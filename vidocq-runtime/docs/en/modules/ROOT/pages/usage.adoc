@@ -678,6 +678,9 @@ Config extension (xref:modules/vidocq-runtime-extensions.adoc#microprofile-requi
 
 == Health
 
+From the application directory, run `vidocq extension add health-knock`, restart the application and request `/health`.
+To report the state of a dependency, add a check like this one.
+
 [source,java]
 ----
 @Liveness
