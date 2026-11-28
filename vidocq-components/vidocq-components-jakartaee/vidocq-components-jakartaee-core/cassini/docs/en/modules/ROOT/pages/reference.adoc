@@ -194,6 +194,9 @@ Cassini does not need Vauban. `cassini-cdi` finds the running container through 
 `AsyncResponse`, `CompletionCallback`, `ConnectionCallback`,
 `EntityPart`, `EntityPart.Builder` (multipart §3.5.4).
 
+[#connection-callback]
+A `ConnectionCallback` registered on a suspended `AsyncResponse` runs once, when the transport sees the client go away (Chappe watches the connection of a suspended request). A callback registered after that, by a resource method that registers it late or that started after the client left, runs at its registration, with the same `AsyncResponse`: the disconnect it waits for does not come again.
+
 Client side (`cassini-client`): `Client`, `ClientBuilder`, `WebTarget`, `Invocation`, `Invocation.Builder`, `AsyncInvoker`, `ClientRequestContext`, `ClientResponseContext`, `ClientRequestFilter`, `ClientResponseFilter`.
 
 [#client-failure-listener]

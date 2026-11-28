@@ -1236,7 +1236,7 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 ## BUG-20261128-10 — `AsyncDisconnectTest` fails when the client closes before the resource registered its callbacks
 
 - **Date**: 2026-11-28 (pull request build of Vidocq/vidocq#849, run 6265)
-- **Status**: FIXED in the test (refactor/cassini-errorprone); the runtime behaviour is unchanged and open to question
+- **Status**: FIXED in the test (refactor/cassini-errorprone); the runtime behaviour is fixed under BUG-20261128-05
 - **Symptom**: `connectionCallbackFiresWhenClientDisconnectsWhileSuspended` failed once on a loaded CI runner
   (`ConnectionCallback.onDisconnect should fire when the client closes ==> expected: <true> but was: <false>`), while
   the log shows the disconnect detected (`IOException: Client disconnected` from `Invoker.prepareAsyncResponse`). It
@@ -1251,3 +1251,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   callbacks. The test waits on it, up to 10 s, before it closes the socket, instead of sleeping 400 ms. Firing a
   `ConnectionCallback` registered after the disconnect would be a runtime change; it is left to a decision of its own.
 - **Regression test**: the same test, 15 runs in a row locally without a failure.
+
+## BUG-20261128-05 — A `ConnectionCallback` registered after the client disconnected never runs
+
+- **Date**: 2026-11-28
+- **Status**: FIXED (fix/cassini-late-connection-callback)
+- **Symptom**: a resource method that registers a `ConnectionCallback` on its `AsyncResponse` (any `register` form,
+  class or instance) after the transport saw the client go away never has `onDisconnect` called: the callback waits
+  for a disconnect that already happened. A second disconnect notice would also have run the callbacks registered
+  before it a second time.
+- **Minimal repro**: `AsyncConnectionCallbackTest`: `fireDisconnect()`, then `register(callback)` (instance, class,
+  several instances); and 16 registrations racing one `fireDisconnect()` on virtual threads, each callback must run
+  exactly once.
+- **Cause**: `CassiniAsyncResponseImpl.fireDisconnect()` ran the list of callbacks registered at that moment and kept
+  no trace of the disconnect, so `register` only added to the list (BUG-20261128-10 is the flaky test it caused).
+- **Fix**: decision of the maintainer: a `ConnectionCallback` registered after the disconnect runs at its
+  registration, once, with this `AsyncResponse`; the ones registered before still run once. The disconnect flag and
+  the pending list share one lock: `fireDisconnect` sets the flag and takes the list, `register` adds to the list
+  only while the flag is clear and otherwise runs the callback, so a registration racing the disconnect is neither
+  lost nor run twice. The callbacks run outside the lock; a second `fireDisconnect` does nothing.
+- **Regression test**: `AsyncConnectionCallbackTest` (5 tests, the race one repeated 50 times).

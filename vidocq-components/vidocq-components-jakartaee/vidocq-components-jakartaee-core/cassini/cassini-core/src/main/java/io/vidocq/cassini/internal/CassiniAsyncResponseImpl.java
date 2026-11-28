@@ -131,13 +131,17 @@ public final class CassiniAsyncResponseImpl implements AsyncResponse {
 
     // §8.2: registered lifecycle callbacks. CompletionCallback fires once the
     // request processing finishes (fired by the Invoker); ConnectionCallback
-    // fires on premature client disconnect — registration is supported, but
-    // detection requires a transport notification Chappe does not expose yet
-    // (see ASYNC.md, deferred with the CompletionStage propagation chantier).
+    // fires on premature client disconnect, when the transport notifies it
+    // (CassiniHttpExchange.onClientDisconnect), or at registration once it was seen.
     private final java.util.List<jakarta.ws.rs.container.CompletionCallback> completionCallbacks =
             new CopyOnWriteArrayList<>();
+    // The ConnectionCallbacks waiting for a disconnect, and whether it was seen: both guarded by
+    // connectionLock, so that a registration racing the disconnect is neither lost nor run twice
+    // (BUG-20261128-05). The callbacks run outside the lock.
+    private final Object connectionLock = new Object();
     private final java.util.List<jakarta.ws.rs.container.ConnectionCallback> connectionCallbacks =
-            new CopyOnWriteArrayList<>();
+            new java.util.ArrayList<>();
+    private boolean disconnected;
     private final AtomicBoolean completionFired = new AtomicBoolean(false);
 
     @Override
@@ -164,7 +168,7 @@ public final class CassiniAsyncResponseImpl implements AsyncResponse {
             recognized.add(jakarta.ws.rs.container.CompletionCallback.class);
         }
         if (callback instanceof jakarta.ws.rs.container.ConnectionCallback dc) {
-            connectionCallbacks.add(dc);
+            registerConnectionCallback(dc);
             recognized.add(jakarta.ws.rs.container.ConnectionCallback.class);
         }
         return recognized;
@@ -204,12 +208,38 @@ public final class CassiniAsyncResponseImpl implements AsyncResponse {
         }
     }
 
-    /** §8.2: premature client disconnect (transport notification required). */
+    /**
+     * §8.2: premature client disconnect (transport notification required). Runs the
+     * ConnectionCallbacks registered so far, once; a later call does nothing. A callback
+     * registered after this call runs at its registration (BUG-20261128-05).
+     */
     public void fireDisconnect() {
-        for (var cb : connectionCallbacks) {
-            try {
-                cb.onDisconnect(this);
-            } catch (RuntimeException _) { /* same as above */ }
+        java.util.List<jakarta.ws.rs.container.ConnectionCallback> toRun;
+        synchronized (connectionLock) {
+            if (disconnected) return;
+            disconnected = true;
+            toRun = java.util.List.copyOf(connectionCallbacks);
+            connectionCallbacks.clear();
+        }
+        for (var cb : toRun) onDisconnect(cb);
+    }
+
+    private void registerConnectionCallback(jakarta.ws.rs.container.ConnectionCallback callback) {
+        synchronized (connectionLock) {
+            if (!disconnected) {
+                connectionCallbacks.add(callback);
+                return;
+            }
+        }
+        // The client is already gone: the disconnect this callback waits for will not come again.
+        onDisconnect(callback);
+    }
+
+    private void onDisconnect(jakarta.ws.rs.container.ConnectionCallback callback) {
+        try {
+            callback.onDisconnect(this);
+        } catch (RuntimeException _) {
+            // a callback failure must not break response delivery
         }
     }
 

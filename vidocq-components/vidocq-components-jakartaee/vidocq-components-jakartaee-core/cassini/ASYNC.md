@@ -11,7 +11,7 @@
 | **Chunked SSE streaming** | **Chappe** | VT + lazy-commit latch (see below) — the 3 SSE challenges are lifted, TCK 2538 PASS | ✅ passes |
 | Chunked SSE streaming | JDK | Progressive push through direct `OutputStream` | ✅ passes |
 | `CompletionCallback` | all | Registered on `CassiniAsyncResponseImpl`, fired by the Invoker when async processing ends (unmapped throwable passed per §8.2) | ✅ |
-| `ConnectionCallback` | all | Registration supported; `onDisconnect` firing needs a transport disconnect notification Chappe does not expose yet (deferred with the CompletionStage chantier) | — |
+| `ConnectionCallback` | Chappe (any transport implementing `CassiniHttpExchange.onClientDisconnect`) | Fired once on client disconnect; a callback registered after the disconnect runs at its registration (BUG-20261128-05) | ✅ |
 
 ### Implementation notes (M2i, the hard-won ones)
 
@@ -202,7 +202,10 @@ polling read probe (plaintext HTTP/1.1, body-less requests; see the Chappe
 javadoc for the contract). The Invoker arms it when a request suspends: on
 disconnect it fires the registered JAX-RS `ConnectionCallback`s, then fails
 the completion so the waiting virtual thread is freed instead of working for
-a dead client until its own timeout.
+a dead client until its own timeout. Each callback runs once: a callback
+registered after the disconnect was seen (the resource method registers it
+late, or the client left before the method ran) runs right away, at its
+registration, with the same `AsyncResponse` (BUG-20261128-05).
 
 ### Historical analysis (kept for context)
 
