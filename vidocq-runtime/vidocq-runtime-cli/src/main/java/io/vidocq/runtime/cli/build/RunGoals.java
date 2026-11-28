@@ -51,11 +51,28 @@ public final class RunGoals {
      * ({@code maven.compiler.failOnError=false}): the goal reports it and waits for a fix (BUG-20261030-12).
      */
     public static List<String> dev(String profile, boolean portExplicit, int port, boolean debug) {
+        return dev(profile, portExplicit, port, debug, HttpsOptions.NONE);
+    }
+
+    /**
+     * {@link #dev(String, boolean, int, boolean)} with the HTTPS options: the port, the certificate and the key are
+     * system properties of the application, and {@code --https-self-signed} is the goal's own
+     * {@code vidocq.dev.httpsSelfSigned}, which generates the certificate.
+     */
+    public static List<String> dev(String profile, boolean portExplicit, int port, boolean debug, HttpsOptions https) {
         List<String> args = new ArrayList<>(List.of(PROCESS_CLASSES, "vidocq:dev",
                 "-Dmaven.compiler.failOnError=false"));
         args.add("-Dvidocq.profile=" + profile);
+        List<String> properties = new ArrayList<>();
         if (portExplicit) {
-            args.add("-Dvidocq.dev.systemProperties=" + PORT_KEY + "=" + port);
+            properties.add(PORT_KEY + "=" + port);
+        }
+        properties.addAll(https.systemProperties());
+        if (!properties.isEmpty()) {
+            args.add("-Dvidocq.dev.systemProperties=" + String.join(",", properties));
+        }
+        if (https.selfSigned()) {
+            args.add("-Dvidocq.dev.httpsSelfSigned=true");
         }
         if (debug) {
             args.add("-Dvidocq.dev.debug=true");
@@ -112,6 +129,15 @@ public final class RunGoals {
 
     /** {@code vidocq:run}, which forks the lifecycle up to {@code process-classes} itself: {@code vidocq run}. */
     public static List<String> run(boolean portExplicit, int port, Path configFile, boolean debug) {
+        return run(portExplicit, port, configFile, debug, HttpsOptions.NONE);
+    }
+
+    /**
+     * {@link #run(boolean, int, Path, boolean)} with the HTTPS options, system properties of the application.
+     * {@link HttpsOptions#selfSigned()} is not read: {@code vidocq:run} generates no certificate.
+     */
+    public static List<String> run(boolean portExplicit, int port, Path configFile, boolean debug,
+                                   HttpsOptions https) {
         List<String> args = new ArrayList<>(List.of("vidocq:run"));
         List<String> properties = new ArrayList<>();
         if (portExplicit) {
@@ -120,6 +146,7 @@ public final class RunGoals {
         if (configFile != null) {
             properties.add("vidocq.config.file=" + configFile);
         }
+        properties.addAll(https.systemProperties());
         if (!properties.isEmpty()) {
             args.add("-Dvidocq.run.systemProperties=" + String.join(",", properties));
         }

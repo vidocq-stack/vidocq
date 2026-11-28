@@ -78,10 +78,17 @@ class CliGoalAlignmentTest {
             new Row("run", "run", true, options(
                     valued("--port", "9090"), "vidocq.run.systemProperties",
                     valued("--config", "app.properties"), "vidocq.run.systemProperties",
+                    valued("--https-port", "8443"), "vidocq.run.systemProperties",
+                    valued("--tls-cert", "server.crt"), "vidocq.run.systemProperties",
+                    valued("--tls-key", "server.key"), "vidocq.run.systemProperties",
                     "--debug", "vidocq.run.debug")),
             new Row("dev", "dev", true, options(
                     valued("--port", "9090"), "vidocq.dev.systemProperties",
                     valued("--profile", "prod"), "vidocq.profile",
+                    valued("--https-port", "8443"), "vidocq.dev.systemProperties",
+                    valued("--tls-cert", "server.crt"), "vidocq.dev.systemProperties",
+                    valued("--tls-key", "server.key"), "vidocq.dev.systemProperties",
+                    "--https-self-signed", "vidocq.dev.httpsSelfSigned",
                     "--debug", "vidocq.dev.debug")),
             new Row("test", "test", true, options("--once", "vidocq.test.once")),
             new Row("idea", "idea", true, options(

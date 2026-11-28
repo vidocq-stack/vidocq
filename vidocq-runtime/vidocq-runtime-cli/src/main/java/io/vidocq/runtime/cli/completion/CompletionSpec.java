@@ -82,13 +82,17 @@ public final class CompletionSpec {
 
     private static final String CHECK = "--check";
     private static final String PORT = "--port";
+    private static final String HTTPS_PORT = "--https-port";
+    private static final String TLS_CERT = "--tls-cert";
+    private static final String TLS_KEY = "--tls-key";
     private static final String KIND = "--kind";
     private static final String MAVEN_PROFILE = "--maven-profile";
 
     /** Offered anywhere after the context. */
     static final Map<String, List<String>> ARGUMENTS = ordered(
-            "run", List.of(PORT, "--config", "--debug", MAVEN_PROFILE),
-            "dev", List.of(PORT, "--profile", "--debug", MAVEN_PROFILE),
+            "run", List.of(PORT, "--config", HTTPS_PORT, TLS_CERT, TLS_KEY, "--debug", MAVEN_PROFILE),
+            "dev", List.of(PORT, "--profile", HTTPS_PORT, TLS_CERT, TLS_KEY, "--https-self-signed", "--debug",
+                    MAVEN_PROFILE),
             "test", List.of("--once", MAVEN_PROFILE),
             "doctor", List.of("--fix", "--verbose"),
             "idea", List.of(CHECK, "--strict", KIND),
@@ -110,11 +114,15 @@ public final class CompletionSpec {
             "create --extension", extensionIds(),
             "pom convert --to", List.of("parentless", "parent"),
             "idea --kind", List.of("maven", "application"),
-            "run --config", List.of(FILES)));
+            "run --config", List.of(FILES),
+            "run " + TLS_CERT, List.of(FILES),
+            "run " + TLS_KEY, List.of(FILES),
+            "dev " + TLS_CERT, List.of(FILES),
+            "dev " + TLS_KEY, List.of(FILES)));
 
     /** Options followed by a value — nothing is offered for a free-form one. */
     static final Set<String> VALUE_OPTIONS = withShortAliases(Set.of(
-            PORT, "--config", "--profile", "--name",
+            PORT, "--config", "--profile", "--name", HTTPS_PORT, TLS_CERT, TLS_KEY,
             "--group-id", "--package", "--extension", "--vidocq-version", "--parent-version", KIND,
             "--to", MAVEN_PROFILE));
 

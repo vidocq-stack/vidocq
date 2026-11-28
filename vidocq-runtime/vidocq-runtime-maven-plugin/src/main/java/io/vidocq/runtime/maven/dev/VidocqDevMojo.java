@@ -212,6 +212,15 @@ public class VidocqDevMojo extends AbstractMojo {
     @Parameter(property = "vidocq.dev.systemProperties", defaultValue = "")
     private String extraSystemProperties;
 
+    /**
+     * Serve the application over HTTPS too, on a self-signed certificate for {@code localhost} the goal generates
+     * into {@code target/vidocq-dev/tls} and hands to the application as {@code vidocq.tls.cert} and
+     * {@code vidocq.tls.key} ({@link DevHttps}). Of the dev mode alone: no other goal, and no packaged application,
+     * generates a certificate.
+     */
+    @Parameter(property = "vidocq.dev.httpsSelfSigned", defaultValue = "false")
+    private boolean httpsSelfSigned;
+
     /** Profile string injected as {@code -Dvidocq.profile=…} in the child. */
     @Parameter(property = "vidocq.profile", defaultValue = "dev")
     private String profile;
@@ -438,6 +447,9 @@ public class VidocqDevMojo extends AbstractMojo {
         mode = layered.mode();
         List<Path> modulePath = layered.modulePath();
         Map<String, String> sysProps = buildSystemProperties();
+        if (httpsSelfSigned) {
+            getLog().info(DevHttps.selfSigned(sysProps, buildDir.toPath()));
+        }
         if (mode == LayerSplit.Mode.ALL) {
             logLayerSplit(layered, sysProps);
         } else {

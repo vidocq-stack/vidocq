@@ -21,6 +21,7 @@ package io.vidocq.runtime.cli;
 
 import io.vidocq.runtime.cli.build.BuildType;
 import io.vidocq.runtime.cli.build.DockerKind;
+import io.vidocq.runtime.cli.build.HttpsOptions;
 import io.vidocq.runtime.cli.completion.Shell;
 
 import java.nio.file.Path;
@@ -47,18 +48,31 @@ public sealed interface Command {
      * name: it keeps the name of 0.4.0 (Vidocq/vidocq#779).
      * <p>{@code mavenProfiles} are the ids of {@code --maven-profile}, which Maven gets as {@code -P<ids>}; here and on
      * every command that runs the project's build.
+     * <p>{@code https} are the HTTPS options typed ({@code --https-port}, {@code --tls-cert}, {@code --tls-key}),
+     * {@link HttpsOptions#NONE} when none was.
      */
-    record Start(int port, boolean portExplicit, Path configFile, boolean debug, List<String> mavenProfiles)
-            implements Command {
+    record Start(int port, boolean portExplicit, Path configFile, boolean debug, List<String> mavenProfiles,
+                 HttpsOptions https) implements Command {
+        /** Without an HTTPS option. */
+        Start(int port, boolean portExplicit, Path configFile, boolean debug, List<String> mavenProfiles) {
+            this(port, portExplicit, configFile, debug, mavenProfiles, HttpsOptions.NONE);
+        }
+
         static Start defaults() { return new Start(8080, false, null, false, List.of()); }
     }
 
     /**
      * See {@link Start} for the meaning of {@code portExplicit} and {@code mavenProfiles}. {@code profile} is the
-     * Vidocq configuration profile of {@code -P}, not a Maven one.
+     * Vidocq configuration profile of {@code -P}, not a Maven one. {@code https} holds
+     * {@code --https-self-signed} too, which only the dev mode has.
      */
-    record Dev(int port, boolean portExplicit, String profile, boolean debug, List<String> mavenProfiles)
-            implements Command {
+    record Dev(int port, boolean portExplicit, String profile, boolean debug, List<String> mavenProfiles,
+               HttpsOptions https) implements Command {
+        /** Without an HTTPS option. */
+        Dev(int port, boolean portExplicit, String profile, boolean debug, List<String> mavenProfiles) {
+            this(port, portExplicit, profile, debug, mavenProfiles, HttpsOptions.NONE);
+        }
+
         static Dev defaults() { return new Dev(8080, false, "dev", false, List.of()); }
     }
 

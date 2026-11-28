@@ -96,6 +96,17 @@ class PluginDescriptorDevDebugTest {
         assertEquals("true", entry.getAttribute("default-value"));
     }
 
+    /** Vidocq/vidocq#877: off unless asked, or every dev session would open an HTTPS port. */
+    @Test
+    void httpsSelfSignedIsABooleanReadingItsPropertyAndDefaultsToFalse() throws Exception {
+        assertEquals("boolean", text(parameter("httpsSelfSigned"), "type"));
+        assertEquals(boolean.class, VidocqDevMojo.class.getDeclaredField("httpsSelfSigned").getType());
+        Element entry = child(child(dev, "configuration"), "httpsSelfSigned");
+        assertNotNull(entry, "<configuration> has no httpsSelfSigned entry");
+        assertEquals("${vidocq.dev.httpsSelfSigned}", entry.getTextContent().strip());
+        assertEquals("false", entry.getAttribute("default-value"));
+    }
+
     /** BUG-20261117-09: the switch of the classes the child loads when it installs the application layer. */
     @Test
     void preloadClassesIsABooleanReadingItsPropertyAndDefaultsToTrue() throws Exception {

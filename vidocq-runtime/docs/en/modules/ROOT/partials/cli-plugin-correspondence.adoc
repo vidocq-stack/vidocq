@@ -15,12 +15,16 @@ one), and hand it each option as the property of the third column.
 | `vidocq run` (`vidocq start` until 0.4.0, still accepted, with a deprecation notice)
 | `vidocq:run`
 | `--port` ↔ `-Dvidocq.run.systemProperties=vidocq.chappe.listener.default.port=<n>`, `--config` ↔
-`-Dvidocq.run.systemProperties=vidocq.config.file=<file>`, `--debug` ↔ `-Dvidocq.run.debug`
+`-Dvidocq.run.systemProperties=vidocq.config.file=<file>`, `--https-port`, `--tls-cert` and `--tls-key` ↔
+`-Dvidocq.run.systemProperties=vidocq.https.port=<n>,vidocq.tls.cert=<file>,vidocq.tls.key=<file>`, `--debug` ↔
+`-Dvidocq.run.debug`
 
 | `vidocq dev`
 | `vidocq:dev`, after `process-classes`
 | `--port` ↔ `-Dvidocq.dev.systemProperties=vidocq.chappe.listener.default.port=<n>`, `--profile` ↔
-`-Dvidocq.profile` (default `dev`), `--debug` ↔ `-Dvidocq.dev.debug`
+`-Dvidocq.profile` (default `dev`), `--https-port`, `--tls-cert` and `--tls-key` ↔
+`-Dvidocq.dev.systemProperties=vidocq.https.port=<n>,vidocq.tls.cert=<file>,vidocq.tls.key=<file>`,
+`--https-self-signed` ↔ `-Dvidocq.dev.httpsSelfSigned`, `--debug` ↔ `-Dvidocq.dev.debug`
 
 | `vidocq test`
 | `vidocq:test`, after `process-classes`

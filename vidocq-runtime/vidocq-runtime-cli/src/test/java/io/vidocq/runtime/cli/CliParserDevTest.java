@@ -19,7 +19,11 @@
  */
 package io.vidocq.runtime.cli;
 
+import io.vidocq.runtime.cli.build.HttpsOptions;
 import org.junit.jupiter.api.Test;
+
+import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -57,6 +61,46 @@ class CliParserDevTest {
         CliException ex = assertThrows(CliException.class,
                 () -> CliParser.parse(new String[]{"dev", "--bogus"}));
         assertTrue(ex.getMessage().contains("dev"));
+    }
+
+    /** Vidocq/vidocq#877. */
+    @Test
+    void theHttpsOptionsAreParsed() {
+        Command.Dev dev = (Command.Dev) CliParser.parse(new String[]{"dev", "--https-port", "9443",
+                "--tls-cert", "certs/dev.crt", "--tls-key", "certs/dev.key"});
+
+        assertEquals(new HttpsOptions(9443, Path.of("certs/dev.crt"), Path.of("certs/dev.key"), false), dev.https());
+        assertEquals(HttpsOptions.NONE, ((Command.Dev) CliParser.parse(new String[]{"dev"})).https());
+    }
+
+    @Test
+    void theSelfSignedCertificateIsAskedForWithOrWithoutAPort() {
+        assertEquals(new HttpsOptions(null, null, null, true),
+                ((Command.Dev) CliParser.parse(new String[]{"dev", "--https-self-signed"})).https());
+        assertEquals(new HttpsOptions(0, null, null, true), ((Command.Dev) CliParser.parse(
+                new String[]{"dev", "--https-self-signed", "--https-port", "0"})).https());
+    }
+
+    @Test
+    void theSelfSignedCertificateExcludesACertificateOfOnesOwn() {
+        for (String option : List.of("--tls-cert", "--tls-key")) {
+            CliException e = assertThrows(CliException.class,
+                    () -> CliParser.parse(new String[]{"dev", "--https-self-signed", option, "file.pem"}));
+            assertTrue(e.getMessage().contains("--https-self-signed"), e.getMessage());
+        }
+    }
+
+    @Test
+    void anHttpsPortOutOfRangeOrAPathWithACommaIsRefused() {
+        for (String port : List.of("-1", "65536", "https")) {
+            CliException e = assertThrows(CliException.class,
+                    () -> CliParser.parse(new String[]{"dev", "--https-port", port}));
+            assertTrue(e.getMessage().contains("--https-port"), e.getMessage());
+        }
+        CliException e = assertThrows(CliException.class,
+                () -> CliParser.parse(new String[]{"dev", "--tls-cert", "a,b.crt"}));
+        assertTrue(e.getMessage().contains("comma"), e.getMessage());
+        assertThrows(CliException.class, () -> CliParser.parse(new String[]{"dev", "--tls-key"}));
     }
 
     @Test

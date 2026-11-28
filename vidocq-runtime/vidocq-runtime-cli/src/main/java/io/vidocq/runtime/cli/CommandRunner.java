@@ -123,8 +123,8 @@ public final class CommandRunner {
     static Optional<List<String>> mavenGoals(Command command) {
         return Optional.ofNullable(switch (command) {
             case Command.Start s -> RunGoals.run(s.portExplicit(), s.port(), s.configFile() == null ? null
-                    : s.configFile().toAbsolutePath(), s.debug());
-            case Command.Dev d -> RunGoals.dev(d.profile(), d.portExplicit(), d.port(), d.debug());
+                    : s.configFile().toAbsolutePath(), s.debug(), s.https());
+            case Command.Dev d -> RunGoals.dev(d.profile(), d.portExplicit(), d.port(), d.debug(), d.https());
             case Command.ContinuousTest t -> RunGoals.test(t.once());
             case Command.Idea(String check, String kind) -> RunGoals.idea(check, kind);
             case Command.Vscode(boolean check) -> RunGoals.vscode(check);

@@ -21,6 +21,7 @@ package io.vidocq.runtime.cli;
 
 import io.vidocq.runtime.cli.build.BuildType;
 import io.vidocq.runtime.cli.build.DockerKind;
+import io.vidocq.runtime.cli.build.HttpsOptions;
 import io.vidocq.runtime.cli.completion.Shell;
 import io.vidocq.runtime.cli.completion.ShortOptions;
 import io.vidocq.runtime.cli.spi.CliPlugins;
@@ -71,6 +72,13 @@ public final class CliParser {
             BUILD, CLEAN, CONFIG, COMPLETION, UPDATE, EXTENSION, POM);
     private static final String DRY_RUN = "--dry-run";
     private static final String PORT = "--port";
+    private static final String HTTPS_PORT = "--https-port";
+    private static final String TLS_CERT = "--tls-cert";
+    private static final String TLS_KEY = "--tls-key";
+    private static final String HTTPS_SELF_SIGNED = "--https-self-signed";
+    private static final String HTTPS_PORT_HELP = "HTTPS listening port (vidocq.https.port), 0 for any free port";
+    private static final String TLS_CERT_HELP = "PEM certificate chain of the HTTPS listener (vidocq.tls.cert)";
+    private static final String TLS_KEY_HELP = "Its PKCS#8 private key, PEM (vidocq.tls.key)";
     private static final String OFFLINE = "--offline";
     private static final String CONFIG_OPTION = "--config";
     private static final String PROFILE_OPTION = "--profile";
@@ -165,6 +173,7 @@ public final class CliParser {
         boolean portExplicit = false;
         Path config = null;
         boolean debug = false;
+        HttpsArguments https = new HttpsArguments();
         List<String> mavenProfiles = new ArrayList<>();
         Iterator<String> it = tokens(args, from);
         while (it.hasNext()) {
@@ -174,10 +183,14 @@ public final class CliParser {
                 case CONFIG_OPTION, "-c"  -> config = Path.of(next(it, CONFIG_OPTION));
                 case DEBUG        -> debug  = true;
                 case MAVEN_PROFILE    -> mavenProfiles.addAll(mavenProfiles(it));
-                default               -> unknownOpt(arg, RUN);
+                default               -> {
+                    if (!https.take(arg, it, false)) {
+                        unknownOpt(arg, RUN);
+                    }
+                }
             }
         }
-        return new Command.Start(port, portExplicit, config, debug, List.copyOf(mavenProfiles));
+        return new Command.Start(port, portExplicit, config, debug, List.copyOf(mavenProfiles), https.options());
     }
 
     private static Command.Dev parseDev(String[] args, int from) {
@@ -185,6 +198,7 @@ public final class CliParser {
         boolean portExplicit = false;
         String profile = "dev";
         boolean debug = false;
+        HttpsArguments https = new HttpsArguments();
         List<String> mavenProfiles = new ArrayList<>();
         Iterator<String> it = tokens(args, from);
         while (it.hasNext()) {
@@ -194,10 +208,74 @@ public final class CliParser {
                 case PROFILE_OPTION, "-P" -> profile = next(it, PROFILE_OPTION);
                 case DEBUG         -> debug   = true;
                 case MAVEN_PROFILE     -> mavenProfiles.addAll(mavenProfiles(it));
-                default                -> unknownOpt(arg, "dev");
+                default                -> {
+                    if (!https.take(arg, it, true)) {
+                        unknownOpt(arg, "dev");
+                    }
+                }
             }
         }
-        return new Command.Dev(port, portExplicit, profile, debug, List.copyOf(mavenProfiles));
+        return new Command.Dev(port, portExplicit, profile, debug, List.copyOf(mavenProfiles), https.options());
+    }
+
+    /** The HTTPS options of {@code run} and {@code dev}, as they are typed. */
+    private static final class HttpsArguments {
+        private Integer port;
+        private Path cert;
+        private Path key;
+        private boolean selfSigned;
+
+        /**
+         * Reads {@code arg} when it is an HTTPS option, with its value.
+         *
+         * @param dev whether the command is {@code dev}, the only one that takes {@code --https-self-signed}
+         * @return {@code false} when {@code arg} is no HTTPS option of the command
+         */
+        boolean take(String arg, Iterator<String> it, boolean dev) {
+            switch (arg) {
+                case HTTPS_PORT -> port = httpsPort(next(it, HTTPS_PORT));
+                case TLS_CERT -> cert = tlsFile(next(it, TLS_CERT), TLS_CERT);
+                case TLS_KEY -> key = tlsFile(next(it, TLS_KEY), TLS_KEY);
+                case HTTPS_SELF_SIGNED -> {
+                    if (!dev) {
+                        throw new CliException(HTTPS_SELF_SIGNED + " is an option of 'vidocq dev' alone: a"
+                                + " self-signed certificate is for the developer's own machine. Give 'vidocq run' "
+                                + TLS_CERT + " and " + TLS_KEY + ".");
+                    }
+                    selfSigned = true;
+                }
+                default -> {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        HttpsOptions options() {
+            if (selfSigned && (cert != null || key != null)) {
+                throw new CliException(HTTPS_SELF_SIGNED + " generates the certificate: leave out " + TLS_CERT
+                        + " and " + TLS_KEY + ", or leave it out.");
+            }
+            return new HttpsOptions(port, cert, key, selfSigned);
+        }
+
+        private static Integer httpsPort(String raw) {
+            int value = parseInt(raw, HTTPS_PORT);
+            if (value < 0 || value > 65_535) {
+                throw new CliException("Option " + HTTPS_PORT + " expects a port, 0 to 65535 (0: any free port),"
+                        + " got: " + raw);
+            }
+            return value;
+        }
+
+        /** A comma would end the value in the list of system properties the goal reads. */
+        private static Path tlsFile(String raw, String option) {
+            if (raw.indexOf(',') >= 0) {
+                throw new CliException("Option " + option + " cannot take a path with a comma: " + raw
+                        + ". Set the key in vidocq.properties instead.");
+            }
+            return Path.of(raw);
+        }
     }
 
     private static Command.ContinuousTest parseTest(String[] args, int from) {
@@ -603,6 +681,9 @@ public final class CliParser {
                 options(ShortOptions.label(RUN, PORT) + " <n>", "HTTP listening port, over the project's own setting",
                         ShortOptions.label(RUN, CONFIG_OPTION) + " <file>",
                         "Path to an external vidocq.properties file",
+                        HTTPS_PORT + " <n>", HTTPS_PORT_HELP,
+                        TLS_CERT + " <file>", TLS_CERT_HELP,
+                        TLS_KEY + " <file>", TLS_KEY_HELP,
                         DEBUG,             "Open a debug agent on port 5005",
                         MAVEN_PROFILE_NAME, MAVEN_PROFILE_HELP);
             }
@@ -616,6 +697,11 @@ public final class CliParser {
                 options(ShortOptions.label("dev", PORT) + " <n>", "HTTP listening port, over the project's own setting",
                         ShortOptions.label("dev", PROFILE_OPTION) + " <name>",
                         "Vidocq config profile to activate (default: dev), not a Maven one",
+                        HTTPS_PORT + " <n>", HTTPS_PORT_HELP,
+                        TLS_CERT + " <file>", TLS_CERT_HELP,
+                        TLS_KEY + " <file>", TLS_KEY_HELP,
+                        HTTPS_SELF_SIGNED, "Serve HTTPS with a self-signed certificate for localhost, generated"
+                                + " in target/vidocq-dev/tls (browsers warn)",
                         DEBUG,              "Force the debug agent on (it is on by default in dev)",
                         MAVEN_PROFILE_NAME, MAVEN_PROFILE_HELP);
             }

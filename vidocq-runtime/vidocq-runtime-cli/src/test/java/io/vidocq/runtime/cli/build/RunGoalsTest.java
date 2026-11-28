@@ -58,6 +58,41 @@ class RunGoalsTest {
                 RunGoals.run(true, 9090, config, true));
     }
 
+    /** Vidocq/vidocq#877: the HTTPS options are configuration keys of the application, the files absolute. */
+    @Test
+    void runPassesTheHttpsPortTheCertificateAndTheKeyAsSystemProperties() {
+        Path cert = Path.of("certs", "server.crt");
+        Path key = Path.of("/etc/app/server.key");
+
+        assertEquals(List.of("vidocq:run", "-Dvidocq.run.systemProperties=vidocq.chappe.listener.default.port=9090,"
+                        + "vidocq.https.port=0,vidocq.tls.cert=" + cert.toAbsolutePath() + ",vidocq.tls.key=" + key),
+                RunGoals.run(true, 9090, null, false, new HttpsOptions(0, cert, key, false)));
+        assertEquals(List.of("vidocq:run", "-Dvidocq.run.systemProperties=vidocq.https.port=9443"),
+                RunGoals.run(false, 8080, null, false, new HttpsOptions(9443, null, null, false)));
+    }
+
+    /** {@code vidocq:run} generates no certificate: the switch of the dev mode never reaches it. */
+    @Test
+    void runIgnoresTheSelfSignedSwitch() {
+        assertEquals(List.of("vidocq:run"),
+                RunGoals.run(false, 8080, null, false, new HttpsOptions(null, null, null, true)));
+    }
+
+    @Test
+    void devPassesTheHttpsOptionsNextToThePortAndAsksForTheSelfSignedCertificate() {
+        assertEquals(List.of("process-classes", "vidocq:dev", "-Dmaven.compiler.failOnError=false",
+                        "-Dvidocq.profile=dev",
+                        "-Dvidocq.dev.systemProperties=vidocq.chappe.listener.default.port=9090,vidocq.https.port=9443",
+                        "-Dvidocq.dev.httpsSelfSigned=true"),
+                RunGoals.dev("dev", true, 9090, false, new HttpsOptions(9443, null, null, true)));
+        Path cert = Path.of("/certs/dev.crt");
+        Path key = Path.of("/certs/dev.key");
+        assertEquals(List.of("process-classes", "vidocq:dev", "-Dmaven.compiler.failOnError=false",
+                        "-Dvidocq.profile=dev",
+                        "-Dvidocq.dev.systemProperties=vidocq.tls.cert=" + cert + ",vidocq.tls.key=" + key),
+                RunGoals.dev("dev", false, 8080, false, new HttpsOptions(null, cert, key, false)));
+    }
+
     /**
      * The goal opens the dev services from {@code target/classes/vidocq.properties} before its first run: without
      * {@code process-classes}, a clean project had none, and the Keycloak dev service fell back to realm

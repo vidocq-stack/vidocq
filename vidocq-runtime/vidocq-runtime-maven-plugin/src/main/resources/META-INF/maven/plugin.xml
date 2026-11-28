@@ -38,6 +38,7 @@
                 <parameter><name>extraJvmArgs</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Extra JVM args passed verbatim to the child, split on whitespace.</description></parameter>
                 <parameter><name>extraSystemProperties</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Comma-separated key=value system properties forwarded to the child as -Dkey=value.</description></parameter>
                 <parameter><name>profile</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Profile string injected as -Dvidocq.profile in the child JVM.</description></parameter>
+                <parameter><name>httpsSelfSigned</name><type>boolean</type><required>false</required><editable>true</editable><description>Serve the application over HTTPS too, on a self-signed certificate for localhost, 127.0.0.1 and ::1 that the goal generates into target/vidocq-dev/tls and hands to the application as vidocq.tls.cert and vidocq.tls.key. Kept from one session to the next, replaced thirty days before it expires. Of the dev mode alone: refused next to key material given as a system property.</description></parameter>
                 <parameter><name>debug</name><type>boolean</type><required>false</required><editable>true</editable><description>Open a JDWP debug agent on the child JVM (default true in dev).</description></parameter>
                 <parameter><name>debugPort</name><type>java.lang.Integer</type><required>false</required><editable>true</editable><description>JDWP listen port for the debug agent. Unset by default: 5005, or a free port with a warning when 5005 is busy. A port set explicitly is never replaced: the goal fails when it is busy. 0 lets the JVM choose one.</description></parameter>
                 <parameter><name>debugHost</name><type>java.lang.String</type><required>false</required><editable>true</editable><description>Interface the debug agent listens on (default 127.0.0.1, this machine only). * or 0.0.0.0 opens it on every interface, an address or a host name on that one; a non-loopback host logs a warning, since whoever connects can run any code in the child JVM.</description></parameter>
@@ -73,6 +74,7 @@
                 <extraJvmArgs implementation="java.lang.String" default-value="">${vidocq.dev.jvmArgs}</extraJvmArgs>
                 <extraSystemProperties implementation="java.lang.String" default-value="">${vidocq.dev.systemProperties}</extraSystemProperties>
                 <profile implementation="java.lang.String" default-value="dev">${vidocq.profile}</profile>
+                <httpsSelfSigned implementation="boolean" default-value="false">${vidocq.dev.httpsSelfSigned}</httpsSelfSigned>
                 <debug implementation="boolean" default-value="true">${vidocq.dev.debug}</debug>
                 <debugPort implementation="java.lang.Integer">${vidocq.dev.debugPort}</debugPort>
                 <debugHost implementation="java.lang.String" default-value="127.0.0.1">${vidocq.dev.debugHost}</debugHost>
