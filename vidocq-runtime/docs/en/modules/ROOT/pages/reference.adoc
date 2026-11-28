@@ -175,7 +175,7 @@ none
 
 | `vidocq.http.insecure-requests`
 | `enabled`
-| `disabled` starts no plain HTTP listener: the application is served over HTTPS only.
+| What the `default` listener does with plain HTTP once the HTTPS listener is configured. `redirect` answers every request with a `308` to the same URL over HTTPS, on the port the HTTPS listener bound; `disabled` starts no plain HTTP listener: the application is served over HTTPS only. Both need the server's key material.
 
 | `vidocq.chappe.listeners`
 | `default`
@@ -215,7 +215,7 @@ none +
 none +
 none +
 `true`
-| Servlet security: users of the in-memory identity store (an `IdentityStore` bean replaces them), by password or by the subject of their TLS client certificate for `CLIENT-CERT`, the HTTPS port of `CONFIDENTIAL` constraints, and session id rotation on login. See xref:modules/vidocq-runtime-extensions.adoc#servlet[Servlet (Foy)].
+| Servlet security: users of the in-memory identity store (an `IdentityStore` bean replaces them), by password or by the subject of their TLS client certificate for `CLIENT-CERT`, the HTTPS port of `CONFIDENTIAL` constraints (unset: the port the HTTPS listener bound), and session id rotation on login. See xref:modules/vidocq-runtime-extensions.adoc#servlet[Servlet (Foy)].
 
 | `vidocq.websocket.allowed-origins`
 | _none_

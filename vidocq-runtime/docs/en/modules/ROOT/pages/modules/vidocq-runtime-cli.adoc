@@ -224,10 +224,10 @@ Run `vidocq help` for the command list, or `vidocq help <command>` for per-comma
 | `vidocq create --name <name> …`
 | Scaffold a new Vidocq Maven application (see <<create>>).
 
-| `vidocq dev [--port] [--profile] [--debug] [--maven-profile]`
+| `vidocq dev [--port] [--profile] [--https-port] [--tls-cert] [--tls-key] [--https-self-signed] [--debug] [--maven-profile]`
 | Run the project in dev mode with live reload, `mvn vidocq:dev` (see <<dev>>).
 
-| `vidocq run [--port] [--config] [--debug] [--maven-profile]`
+| `vidocq run [--port] [--config] [--https-port] [--tls-cert] [--tls-key] [--debug] [--maven-profile]`
 | Build and run the project's application, `mvn vidocq:run` (see <<run>>). `vidocq start`, its name up to 0.4.0, still works and prints a deprecation notice.
 
 | `vidocq test [--once] [--maven-profile]`
@@ -432,9 +432,34 @@ xref:continuous-testing.adoc#paused[Paused, the default]).
 
 | `--port, -p <n>` | HTTP listening port, passed as `vidocq.chappe.listener.default.port` so it outranks the project's own `vidocq.http.port`.
 | `--profile, -P <name>` | Vidocq config profile to activate (`-Dvidocq.profile`, default `dev`): the `%<name>.` keys of `vidocq.properties`. Not a Maven profile, unlike Maven's own `-P`.
+| `--https-port <n>` | HTTPS listening port, passed as `vidocq.https.port`; `0` picks a free port. The listener starts once the application has key material, from `--tls-cert` and `--tls-key`, `--https-self-signed` or its own configuration.
+| `--tls-cert <file>` | PEM certificate chain of the HTTPS listener, passed as `vidocq.tls.cert`.
+| `--tls-key <file>` | Its PKCS#8 private key, PEM, passed as `vidocq.tls.key`.
+| `--https-self-signed` | Serve HTTPS with a self-signed certificate for `localhost` (`-Dvidocq.dev.httpsSelfSigned=true`). See <<dev-https>>.
 | `--debug` | Force the debug agent on (`-Dvidocq.dev.debug=true`); dev mode opens it by default, on this machine only.
 | `--maven-profile <ids>` | Maven profiles to activate, given to Maven as `-P<ids>`. See <<maven-profile>>.
 |===
+
+[#dev-https]
+*HTTPS in dev mode.* `vidocq dev --https-self-signed` starts the HTTPS listener
+(xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]) without any key material of yours: the goal generates an
+EC P-256 key and a self-signed certificate for `localhost`, `127.0.0.1` and `::1` into `target/vidocq-dev/tls/`, and
+hands both files to the application as `vidocq.tls.cert` and `vidocq.tls.key`. No browser trusts the certificate: it
+warns once, and the exception holds from one session to the next, since the files are kept until thirty days before
+the certificate expires, after a year, or until `vidocq clean`. The JDK alone generates it, no tool to install.
+
+[source,bash]
+----
+vidocq dev --https-self-signed                     # https://localhost:8443/, next to http://localhost:8080/
+vidocq dev --https-self-signed --https-port 9443
+vidocq dev --tls-cert certs/dev.crt --tls-key certs/dev.key   # a certificate of your own, mkcert's for example
+----
+
+The option is of the dev mode alone: `vidocq run` refuses it, and no module of the runtime can generate a
+certificate, so a packaged application never serves a self-signed one on its own. It is refused next to `--tls-cert`
+and `--tls-key`, and the start fails when the application's configuration sets a key store
+(`vidocq.tls.key-store`) too. The HTTPS options are system properties of the application: they outrank its
+`vidocq.properties`. A path with a comma cannot be given this way: set the key in `vidocq.properties`.
 
 [#maven-profile]
 *Maven profiles.* `--maven-profile <ids>` activates Maven profiles of the project's pom, on every command that runs
@@ -468,6 +493,9 @@ still runs it, with the same options, after a one-line notice that it is depreca
 
 | `--port, -p <n>` | HTTP listening port, over the project's own setting.
 | `--config, -c <file>` | Path to an external `vidocq.properties` file.
+| `--https-port <n>` | HTTPS listening port, passed as `vidocq.https.port`; `0` picks a free port.
+| `--tls-cert <file>` | PEM certificate chain of the HTTPS listener, passed as `vidocq.tls.cert`.
+| `--tls-key <file>` | Its PKCS#8 private key, PEM, passed as `vidocq.tls.key`. The three options are those of <<dev>>, without `--https-self-signed`, which is of the dev mode alone.
 | `--debug` | Open a debug agent on port `5005` (`-Dvidocq.run.debug=true`).
 | `--maven-profile <ids>` | Maven profiles to activate, given to Maven as `-P<ids>` (see <<maven-profile>>).
 |===

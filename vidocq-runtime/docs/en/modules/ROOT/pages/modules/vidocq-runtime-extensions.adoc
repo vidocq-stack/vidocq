@@ -304,7 +304,7 @@ public class Accounts implements IdentityStore {
 
 | `vidocq.servlet.confidential-port`
 | none
-| HTTPS port a `CONFIDENTIAL` or `INTEGRAL` constraint redirects plain HTTP to. Unset: such a request gets 403.
+| HTTPS port a `CONFIDENTIAL` or `INTEGRAL` constraint redirects plain HTTP to. Unset: the port the HTTPS listener bound (<<https>>), and without an HTTPS listener such a request gets 403. Set it when the clients reach HTTPS on another port than the one the application binds, behind a proxy or a port mapping.
 
 | `vidocq.servlet.rotate-session-id-on-login`
 | `true`
@@ -855,8 +855,31 @@ alias that is not a key entry of the store fails the same way, and so does a sto
 
 The listener logs its address as the others do, `Chappe listener 'https' started on https://localhost:8443/`, and the
 startup report's `http` section declares it. `vidocq.https.host` defaults to the host of the `default` listener, and
-`vidocq.https.port=0` picks a free port. `vidocq.http.insecure-requests=disabled` starts no plain HTTP listener: the
-application is then served over HTTPS only.
+`vidocq.https.port=0` picks a free port.
+
+`vidocq.http.insecure-requests` says what the `default` listener does with plain HTTP next to HTTPS:
+
+[cols="1,4"]
+|===
+| Value | Plain HTTP on the `default` listener
+
+| `enabled` (default)
+| Served like HTTPS: the same mounts on both.
+
+| `redirect`
+| Every request is answered with `308 Permanent Redirect` to the same URL over HTTPS, path and query as they came,
+so a client sends the same method and body again. Nothing of the application is reached over plain HTTP.
+
+| `disabled`
+| No plain HTTP listener: the application is served over HTTPS only.
+|===
+
+The redirect names the host the client asked for, from its `Host` header, and the port the HTTPS listener bound, left
+out for 443: with `vidocq.https.port=0` it follows the port picked. A request without a usable `Host` header, a host
+name or an IP address with an optional port, gets `400`. The startup log and the `http` section of the startup report
+say that the listener redirects. Only the `default` listener redirects: a named listener of
+`vidocq.chappe.listeners`, or one an extension declares, serves mounts the HTTPS listener does not have. Behind a
+proxy that maps the HTTPS port to another one, let the proxy redirect.
 
 A client certificate is asked for with `vidocq.tls.client-auth`: `request` accepts a client without one, `required`
 refuses it at the handshake. Either needs the certificates a client may present, or the CA that issues them, as
@@ -894,6 +917,15 @@ otherwise do nothing. No message carries a password. The listener named `https` 
 The detailed startup report says what each TLS listener speaks, on the row `<listener> tls` of its `http` section:
 `https tls  TLSv1.3, TLSv1.2, the JDK's cipher suites, client certificate required`.
 
+A `CONFIDENTIAL` or `INTEGRAL` constraint of the web application redirects a plain HTTP request to the port the `https`
+listener bound, `vidocq.https.port=0` included; `vidocq.servlet.confidential-port` names another port, the one the
+clients see behind a proxy. Without an HTTPS listener and without that key, such a request gets `403`. The `servlet`
+section of the startup report names the port, `Confidential port`, and where it comes from.
+
+In dev mode, `vidocq dev --https-self-signed` generates a certificate for `localhost` and serves it:
+xref:modules/vidocq-runtime-cli.adoc#dev[`vidocq dev`]. `vidocq run` and `vidocq dev` also take `--https-port`,
+`--tls-cert` and `--tls-key`.
+
 [#https-named-listener]
 ==== TLS on a listener of `vidocq.chappe.listeners`
 
@@ -917,9 +949,6 @@ and a listener without key material stays plain HTTP. A `vidocq.chappe.listener.
 material fails the start, as under `vidocq.tls.*`. The `default` listener takes none of these keys: its mounts go over
 TLS through the `https` listener, next to it or, with `vidocq.http.insecure-requests=disabled`, alone. A listener an
 extension declares itself (<<extension-listeners>>) speaks plain HTTP.
-
-NOTE: A `CONFIDENTIAL` or `INTEGRAL` constraint does not learn the HTTPS port on its own: set
-`vidocq.servlet.confidential-port` to the same port, so that a plain HTTP request is redirected there.
 
 [#extension-listeners]
 === A listener of an extension's own

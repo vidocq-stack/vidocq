@@ -1557,6 +1557,27 @@ xref:usage.adoc#dev-save-while-starting[A save while `vidocq:dev` starts].
 xref:usage.adoc#dev-changed-while-stopped[A change made while `vidocq:dev` did not run].
 
 [#debugger]
+[#dev-https-self-signed]
+== HTTPS in `vidocq:dev` with a self-signed certificate
+
+`mvn vidocq:dev -Dvidocq.dev.httpsSelfSigned=true`, or `vidocq dev --https-self-signed`, serves the application over
+HTTPS too, without key material of yours. Before the application starts, the goal generates an EC P-256 key and a
+self-signed certificate for `localhost`, `127.0.0.1` and `::1` into `target/vidocq-dev/tls/` (`localhost-cert.pem`,
+`localhost-key.pem`, the key readable by its owner alone), and hands the two files to the application as
+`vidocq.tls.cert` and `vidocq.tls.key`: the runtime then starts its `https` listener as for any certificate
+(xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]), on `vidocq.https.port`, 8443 by default.
+
+The files are kept from one session to the next, so that a browser told once to accept the certificate keeps
+accepting it; they are replaced thirty days before the certificate expires, a year after it was made, and `mvn clean`
+removes them. The certificate is no certificate authority and nothing trusts it: it is for the developer's own
+machine. The goal fails when `vidocq.tls.cert`, `vidocq.tls.key` or `vidocq.tls.key-store` is given as a system
+property next to it, and the application fails its start when its own configuration sets a key store.
+
+Only `vidocq:dev` has the parameter. `vidocq:run`, the packaging goals and the runtime itself cannot generate a
+certificate: the code lives in `vidocq-runtime-tooling`, which no application ships, and uses the JDK alone (key pair
+and signature from `java.security`; the X.509 structure is encoded by the tooling, since the JDK has no public API
+that builds a certificate).
+
 == The debug agent of `vidocq:dev` and `vidocq:run`
 
 `vidocq:dev` starts its child JVM with a JDWP agent, and `vidocq:run` does when `-Dvidocq.run.debug=true` asks
