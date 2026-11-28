@@ -143,11 +143,21 @@ the HTTP host
 
 | `vidocq.tls.key-store` +
 `vidocq.tls.key-store-password` +
-`vidocq.tls.key-store-type`
+`vidocq.tls.key-store-type` +
+`vidocq.tls.key-alias`
 | none +
 none +
-`PKCS12`
-| The server's key material as a key store, instead of the PEM files; the key and the store share the password.
+`PKCS12` +
+the only key entry
+| The server's key material as a key store, instead of the PEM files; the key and the store share the password. `key-alias` names the key entry to serve: a store that holds several fails the start without it, listing them.
+
+| `vidocq.tls.protocols`
+| `TLSv1.3,TLSv1.2`
+| The TLS protocols the listener speaks, by their JDK names. One the JDK does not know, or disables (`jdk.tls.disabledAlgorithms`), fails the start.
+
+| `vidocq.tls.cipher-suites`
+| the JDK's
+| The cipher suites the listener offers, by their JDK names, in the server's order of preference. One the JDK does not know or disables fails the start, and so does a list that holds none for the protocols of `vidocq.tls.protocols`.
 
 | `vidocq.tls.client-auth`
 | `none`
@@ -176,6 +186,10 @@ none
 | `0.0.0.0` +
 `8080` (for `default`)
 | Bind of a named listener. Between this key and the `vidocq.http.*` alias, the source of higher ordinal wins (`-Dvidocq.http.port` outranks this key in `vidocq.properties`), and within one source this key wins; any listener other than `default` must declare its port.
+
+| `vidocq.chappe.listener.<name>.tls.*`
+| none
+| The key material of a named listener, which then speaks TLS: every key of `vidocq.tls.*` under the listener's own prefix, such as `vidocq.chappe.listener.admin.tls.cert`. Nothing is taken from `vidocq.tls.*`; the `default` listener takes none. See xref:modules/vidocq-runtime-extensions.adoc#https-named-listener[TLS on a listener of `vidocq.chappe.listeners`].
 
 | `vidocq.http.mount.<name>.*`
 | —

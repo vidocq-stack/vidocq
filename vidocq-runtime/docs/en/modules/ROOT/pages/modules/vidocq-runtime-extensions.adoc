@@ -845,7 +845,13 @@ The certificate file holds the chain, the server's certificate first. The key is
 vidocq.tls.key-store=/etc/myapp/tls/server.p12
 vidocq.tls.key-store-password=${TLS_STORE_PASSWORD}
 # vidocq.tls.key-store-type=JKS, PKCS12 when unset
+# vidocq.tls.key-alias=api, when the store holds several key entries
 ----
+
+The listener serves one key entry of the store. When the store holds several, `vidocq.tls.key-alias` names the one to
+serve; without it the start fails and lists them, `server.p12 holds several key entries, api, legacy: set
+vidocq.tls.key-alias to the one the listener serves`, rather than leaving the choice to the JDK at each handshake. An
+alias that is not a key entry of the store fails the same way, and so does a store that holds certificates only.
 
 The listener logs its address as the others do, `Chappe listener 'https' started on https://localhost:8443/`, and the
 startup report's `http` section declares it. `vidocq.https.host` defaults to the host of the `default` listener, and
@@ -866,10 +872,51 @@ vidocq.tls.client-auth=required
 vidocq.tls.trust-cert=/etc/myapp/tls/partners-ca.crt
 ----
 
+The listener speaks TLS 1.3 and TLS 1.2, and offers the cipher suites of the JDK. Two keys narrow that:
+
+[source,properties]
+----
+vidocq.tls.protocols=TLSv1.3
+vidocq.tls.cipher-suites=TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256
+----
+
+`vidocq.tls.protocols` lists the protocols by their JDK names, comma-separated. `vidocq.tls.cipher-suites` lists the
+cipher suites by their JDK names, in the server's order of preference. The start fails on a name the JDK does not
+know, on a protocol or a cipher suite its security properties disable (`jdk.tls.disabledAlgorithms`: `TLSv1.1`, an
+`RC4` suite), and on a list of cipher suites none of which belongs to a protocol the listener speaks, as a TLS 1.2
+suite alone with `vidocq.tls.protocols=TLSv1.3`: no handshake would succeed. The message lists what the JDK accepts.
+
 The start fails, naming the key, on a file it cannot read, a wrong password, a certificate without its key, PEM files
 and a key store together, or a `vidocq.https.*` or `vidocq.tls.*` key set without key material, which would
 otherwise do nothing. No message carries a password. The listener named `https` belongs to this one:
-`vidocq.chappe.listeners` cannot list it while the key material is configured.
+`vidocq.chappe.listeners` cannot list it while the key material of `vidocq.tls.*` is configured.
+
+The detailed startup report says what each TLS listener speaks, on the row `<listener> tls` of its `http` section:
+`https tls  TLSv1.3, TLSv1.2, the JDK's cipher suites, client certificate required`.
+
+[#https-named-listener]
+==== TLS on a listener of `vidocq.chappe.listeners`
+
+A listener of `vidocq.chappe.listeners` speaks TLS when it has key material of its own, under
+`vidocq.chappe.listener.<name>.tls.`: the keys are those of `vidocq.tls.*`, `client-auth`, `key-alias`, `protocols` and
+`cipher-suites` included. It keeps its host, its port and its mounts; only the transport changes, with HTTP/2 by ALPN.
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,admin
+vidocq.chappe.listener.admin.host=127.0.0.1
+vidocq.chappe.listener.admin.port=9443
+vidocq.chappe.listener.admin.tls.key-store=/etc/myapp/tls/admin.p12
+vidocq.chappe.listener.admin.tls.key-store-password=${ADMIN_STORE_PASSWORD}
+vidocq.chappe.listener.admin.tls.client-auth=required
+vidocq.chappe.listener.admin.tls.trust-cert=/etc/myapp/tls/operators-ca.crt
+----
+
+Each listener has its own settings: it takes nothing from `vidocq.tls.*`, which configures the `https` listener alone,
+and a listener without key material stays plain HTTP. A `vidocq.chappe.listener.<name>.tls.*` key set without key
+material fails the start, as under `vidocq.tls.*`. The `default` listener takes none of these keys: its mounts go over
+TLS through the `https` listener, next to it or, with `vidocq.http.insecure-requests=disabled`, alone. A listener an
+extension declares itself (<<extension-listeners>>) speaks plain HTTP.
 
 NOTE: A `CONFIDENTIAL` or `INTEGRAL` constraint does not learn the HTTPS port on its own: set
 `vidocq.servlet.confidential-port` to the same port, so that a plain HTTP request is redirected there.
