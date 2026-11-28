@@ -28,6 +28,14 @@
             <groupId>io.vidocq.humboldt</groupId>
             <artifactId>humboldt-rest</artifactId>
         </dependency>
+        <!-- OTLP over gRPC (otel.exporter.otlp.protocol=grpc), on Chappe's gRPC client. humboldt-runtime leaves it
+             provided, so that Humboldt alone carries no Chappe jar: the extension assembles the runtime and brings it
+             (Vidocq/vidocq#837). -->
+        <dependency>
+            <groupId>io.vidocq.humboldt</groupId>
+            <artifactId>humboldt-exporter-otlp-grpc</artifactId>
+            <version>${humboldt.version}</version>
+        </dependency>
         <!-- OTel autoconfigure SPI discovery bridged to the Humboldt SDK (span/metric
              exporters, samplers, propagators, resources, customizers). The interop
              module declares the OTel SDK artifacts as provided; the extension supplies

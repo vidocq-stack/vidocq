@@ -9,9 +9,12 @@ tracing, metrics, logs) into the Vidocq lifecycle.
   via `VidocqConfiguration` (priority: sys-prop > env > vidocq.properties).
 - **`beforeStart()`**: calls `HumboldtAutoConfigure.configure(env)` which assembles
   the 3 SDKs (`SdkTracerProvider` + `SdkMeterProvider` + `SdkLoggerProvider`)
-  with OTLP/HTTP exporters (`otel.exporter.otlp.protocol`: `http/protobuf`, the
-  default, or `http/json`) and W3C propagators, then installs the
-  result as `GlobalOpenTelemetry`.
+  with OTLP exporters (`otel.exporter.otlp.protocol`: `http/protobuf`, the
+  default, `http/json`, or `grpc` on the collector's port 4317) and W3C
+  propagators, then installs the result as `GlobalOpenTelemetry`. The
+  extension brings `humboldt-exporter-otlp-grpc` (on Chappe's
+  `chappe-grpc-client`), which `humboldt-runtime` leaves `provided`, and requires
+  its Java module so that it resolves on the module path.
 - **`onStop()`**: ordered flush + shutdown (5 s timeout each).
 
 Priority **100** — starts before application extensions

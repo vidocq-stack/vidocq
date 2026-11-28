@@ -49,4 +49,23 @@ class HumboldtProtocolBridgeTest {
         assertEquals("http/json", env.get("OTEL_EXPORTER_OTLP_METRICS_PROTOCOL"));
         assertEquals("http/json", env.get("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"));
     }
+
+    @Test
+    void grpc_and_the_general_and_per_signal_timeouts_are_bridged() {
+        Map<String, String> vidocqProperties = Map.of(
+                "otel.exporter.otlp.protocol", "grpc",
+                "otel.exporter.otlp.timeout", "5000",
+                "otel.exporter.otlp.traces.timeout", "1000",
+                "otel.exporter.otlp.metrics.timeout", "2000",
+                "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT", "3000");
+
+        Map<String, String> env = HumboldtExtension.bridgeFromVidocqConfig(
+                key -> Optional.ofNullable(vidocqProperties.get(key)));
+
+        assertEquals("grpc", env.get("OTEL_EXPORTER_OTLP_PROTOCOL"));
+        assertEquals("5000", env.get("OTEL_EXPORTER_OTLP_TIMEOUT"));
+        assertEquals("1000", env.get("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"));
+        assertEquals("2000", env.get("OTEL_EXPORTER_OTLP_METRICS_TIMEOUT"));
+        assertEquals("3000", env.get("OTEL_EXPORTER_OTLP_LOGS_TIMEOUT"));
+    }
 }

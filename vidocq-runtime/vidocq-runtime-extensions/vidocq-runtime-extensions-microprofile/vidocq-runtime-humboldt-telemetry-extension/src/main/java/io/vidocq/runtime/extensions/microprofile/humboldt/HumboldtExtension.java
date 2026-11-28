@@ -328,11 +328,16 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
             "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
             "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
             "OTEL_EXPORTER_OTLP_HEADERS",
-            // OTLP/HTTP encoding: http/protobuf or http/json (grpc fails the start), general then per signal.
+            // OTLP protocol: http/protobuf, http/json or grpc, general then per signal.
             "OTEL_EXPORTER_OTLP_PROTOCOL",
             "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
             "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL",
             "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL",
+            // OTLP timeout in milliseconds (HTTP request timeout, gRPC deadline), general then per signal.
+            "OTEL_EXPORTER_OTLP_TIMEOUT",
+            "OTEL_EXPORTER_OTLP_TRACES_TIMEOUT",
+            "OTEL_EXPORTER_OTLP_METRICS_TIMEOUT",
+            "OTEL_EXPORTER_OTLP_LOGS_TIMEOUT",
             "OTEL_TRACES_EXPORTER",
             "OTEL_METRICS_EXPORTER",
             "OTEL_LOGS_EXPORTER",

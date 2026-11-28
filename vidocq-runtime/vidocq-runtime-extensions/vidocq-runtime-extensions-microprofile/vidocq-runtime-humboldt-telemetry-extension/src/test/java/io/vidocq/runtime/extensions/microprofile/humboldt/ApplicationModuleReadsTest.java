@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * An application that requires this extension reads the OpenTelemetry API ({@code Span}, {@code Tracer}) and {@code @WithSpan}; without them a created application had to add both {@code requires} by hand (BUG-20261030-09).
@@ -51,5 +52,23 @@ class ApplicationModuleReadsTest {
         }
 
         assertEquals(Set.of("io.opentelemetry.api", "io.opentelemetry.instrumentation_annotations"), transitive.stream().filter(m -> m.startsWith("io.opentelemetry.")).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    @Test
+    void theExtensionResolvesTheGrpcExporter() throws IOException {
+        // humboldt-runtime reads the OTLP/gRPC exporter `requires static`: on the module path it is resolved only
+        // because this extension requires it, so that otel.exporter.otlp.protocol=grpc works (Vidocq/vidocq#837).
+        ModuleDescriptor descriptor;
+        try (InputStream in = Files.newInputStream(Path.of("target", "classes", "module-info.class"))) {
+            descriptor = ModuleDescriptor.read(in);
+        }
+        Set<String> required = new TreeSet<>();
+        for (ModuleDescriptor.Requires requires : descriptor.requires()) {
+            if (!requires.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC)) {
+                required.add(requires.name());
+            }
+        }
+
+        assertTrue(required.contains("io.vidocq.humboldt.exporter.otlp.grpc"), required::toString);
     }
 }
