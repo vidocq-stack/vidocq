@@ -77,18 +77,18 @@ class TlsConfigurationTest {
 
     @Test
     void anEncryptedPemKeyWithoutItsPasswordFailsNamingTheKey() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.cert", files.serverCert.toString(),
-                "vidocq.tls.key", files.serverEncryptedKey.toString())));
+                "vidocq.tls.key", files.serverEncryptedKey.toString()));
         assertTrue(e.getMessage().contains("vidocq.tls.key-password"), e.getMessage());
     }
 
     @Test
     void aWrongKeyPasswordFailsWithoutPrintingIt() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.cert", files.serverCert.toString(),
                 "vidocq.tls.key", files.serverEncryptedKey.toString(),
-                "vidocq.tls.key-password", "not-the-password-77")));
+                "vidocq.tls.key-password", "not-the-password-77"));
         assertTrue(e.getMessage().contains("vidocq.tls.key"), e.getMessage());
         assertFalse(fullText(e).contains("not-the-password-77"), fullText(e));
     }
@@ -115,58 +115,57 @@ class TlsConfigurationTest {
 
     @Test
     void aWrongKeyStorePasswordFailsWithoutPrintingIt() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.key-store", files.serverStore.toString(),
-                "vidocq.tls.key-store-password", "wrong-store-secret-99")));
+                "vidocq.tls.key-store-password", "wrong-store-secret-99"));
         assertTrue(e.getMessage().contains("vidocq.tls.key-store"), e.getMessage());
         assertFalse(fullText(e).contains("wrong-store-secret-99"), fullText(e));
     }
 
     @Test
     void aKeyStoreWithoutPasswordFails() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
-                "vidocq.tls.key-store", files.serverStore.toString())));
+        IllegalArgumentException e = refused(Map.of(
+                "vidocq.tls.key-store", files.serverStore.toString()));
         assertTrue(e.getMessage().contains("vidocq.tls.key-store-password"), e.getMessage());
     }
 
     @Test
     void aCertificateWithoutItsKeyFails() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
-                "vidocq.tls.cert", files.serverCert.toString())));
+        IllegalArgumentException e = refused(Map.of(
+                "vidocq.tls.cert", files.serverCert.toString()));
         assertTrue(e.getMessage().contains("vidocq.tls.key"), e.getMessage());
     }
 
     @Test
     void pemAndKeyStoreTogetherFail() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.cert", files.serverCert.toString(),
                 "vidocq.tls.key", files.serverKey.toString(),
                 "vidocq.tls.key-store", files.serverStore.toString(),
-                "vidocq.tls.key-store-password", TlsFiles.PASSWORD)));
+                "vidocq.tls.key-store-password", TlsFiles.PASSWORD));
         assertTrue(e.getMessage().contains("vidocq.tls.key-store"), e.getMessage());
     }
 
     @Test
     void anHttpsKeyWithoutKeyMaterialFails() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> resolve(Map.of("vidocq.https.port", "8443")));
+        IllegalArgumentException e = refused(Map.of("vidocq.https.port", "8443"));
         assertTrue(e.getMessage().contains("vidocq.tls.cert"), e.getMessage());
     }
 
     @Test
     void aMissingFileFailsNamingItsKey() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.cert", files.dir.resolve("absent.crt").toString(),
-                "vidocq.tls.key", files.serverKey.toString())));
+                "vidocq.tls.key", files.serverKey.toString()));
         assertTrue(e.getMessage().contains("vidocq.tls.cert"), e.getMessage());
     }
 
     @Test
     void aPkcs1KeyIsRefusedWithTheCommandThatConvertsIt() throws Exception {
         Path pkcs1 = TlsFiles.write(files.dir.resolve("rsa.key"), TlsFiles.pem("RSA PRIVATE KEY", new byte[] {1, 2}));
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.cert", files.serverCert.toString(),
-                "vidocq.tls.key", pkcs1.toString())));
+                "vidocq.tls.key", pkcs1.toString()));
         assertTrue(e.getMessage().contains("openssl pkcs8 -topk8"), e.getMessage());
     }
 
@@ -184,20 +183,20 @@ class TlsConfigurationTest {
 
     @Test
     void anUnknownClientAuthFailsListingTheValues() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.cert", files.serverCert.toString(),
                 "vidocq.tls.key", files.serverKey.toString(),
-                "vidocq.tls.client-auth", "maybe")));
+                "vidocq.tls.client-auth", "maybe"));
         assertTrue(e.getMessage().contains("none, request, required"), e.getMessage());
     }
 
     @Test
     void askingForAClientCertificateWithoutTrustMaterialFails() {
         // Without it, JSSE would trust the public CAs of the JDK: any certificate they issued would pass.
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.cert", files.serverCert.toString(),
                 "vidocq.tls.key", files.serverKey.toString(),
-                "vidocq.tls.client-auth", "required")));
+                "vidocq.tls.client-auth", "required"));
         assertTrue(e.getMessage().contains("vidocq.tls.trust-store"), e.getMessage());
         assertTrue(e.getMessage().contains("vidocq.tls.trust-cert"), e.getMessage());
     }
@@ -223,29 +222,33 @@ class TlsConfigurationTest {
     @Test
     void insecureRequestsDisabledWithoutHttpsFails() {
         // The application would listen nowhere.
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> resolve(Map.of("vidocq.http.insecure-requests", "disabled")));
+        IllegalArgumentException e = refused(Map.of("vidocq.http.insecure-requests", "disabled"));
         assertTrue(e.getMessage().contains("vidocq.tls.cert"), e.getMessage());
     }
 
     @Test
     void anUnknownInsecureRequestsValueFails() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> resolve(Map.of("vidocq.http.insecure-requests", "redirect")));
+        IllegalArgumentException e = refused(Map.of("vidocq.http.insecure-requests", "redirect"));
         assertTrue(e.getMessage().contains("enabled, disabled"), e.getMessage());
     }
 
     @Test
     void anInvalidPortFails() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> resolve(Map.of(
+        IllegalArgumentException e = refused(Map.of(
                 "vidocq.tls.cert", files.serverCert.toString(),
                 "vidocq.tls.key", files.serverKey.toString(),
-                "vidocq.https.port", "70000")));
+                "vidocq.https.port", "70000"));
         assertTrue(e.getMessage().contains("vidocq.https.port"), e.getMessage());
     }
 
     private static Optional<TlsConfiguration.Https> resolve(Map<String, String> config) {
         return TlsConfiguration.from(TestConfig.of(config), "10.0.0.7");
+    }
+
+    /** The failure of {@code config}, built before the call that must throw. */
+    private static IllegalArgumentException refused(Map<String, String> config) {
+        TestConfig built = TestConfig.of(config);
+        return assertThrows(IllegalArgumentException.class, () -> TlsConfiguration.from(built, "10.0.0.7"));
     }
 
     private static Map<String, String> with(Map<String, String> base, String key, String value) {
