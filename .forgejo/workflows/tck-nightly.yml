@@ -7,14 +7,15 @@
 # The release (release.yml) requires a successful run of every component on the commit it publishes.
 #
 # A component's TCK is what its root pom declares (ci.tck.modules, each run with -Ptck; ci.tck.command, run in
-# its folder). The runtime adds three slow runners (humboldt-telemetry ~256 s, heisenberg-faulttolerance and
-# cyrano-restclient ~183 s each). Left out, as before the monorepo: vidocq-runtime-tck-annotations (its TCK is not
-# on Maven Central) and vidocq-runtime-tck-coreprofile (red on JDK 25 in the TCK's own code, GestionProjet#9). Left
-# out of the install too: vidocq-runtime-tck-foy-servlet. Its Servlet 6.1 TCK jars are not on Maven Central, and
-# Foy's install-tck.sh, which Foy's job runs (tck / FOY, Foy's ci.tck.command), could put them in the runner's
-# repository before the install; but the runner is red on three tests the embedded container cannot pass
-# (ClientCertTests, ClientCertAnnoTests: no https container; HttpSessionxTests.expireHttpSessionxTest: two WARs on
-# one server), so it would turn tck / RUNTIME red every night (BUG-20261123-65).
+# its folder). The runtime adds four slow runners (humboldt-telemetry ~256 s, heisenberg-faulttolerance and
+# cyrano-restclient ~183 s each, foy-servlet ~15 min). Left out, as before the monorepo: vidocq-runtime-tck-annotations
+# (its TCK is not on Maven Central) and vidocq-runtime-tck-coreprofile (red on JDK 25 in the TCK's own code,
+# GestionProjet#9). vidocq-runtime-tck-foy-servlet runs the Servlet 6.1 TCK on the assembled runtime; its TCK jars
+# are not on Maven Central, so the job's prepare step (PREPARE below) runs Foy's install-tck.sh into the runner's
+# repository before the install, which resolves them for that module of the tck profile. Three of its tests are
+# excluded in its pom until the runtime can pass them (BUG-20261123-65): ClientCertTests and ClientCertAnnoTests (no
+# TLS listener in the runtime yet) and HttpSessionxTests.expireHttpSessionxTest (one Servlet application per
+# runtime; the test needs two WARs on one server).
 #
 # A TCK in report mode (job tck-report, REPORT_MODE below) runs here too, but never turns the run red: its failures
 # are a `::warning::` and a job summary (tck-report.py). It is not a release gate yet, and the release requires a
@@ -62,12 +63,16 @@ jobs:
               sys.exit("Unknown component tag(s): " + ", ".join(sorted(wanted - known)))
           SLOW_RUNTIME = ["vidocq-runtime-integration-tests/vidocq-runtime-tck-cyrano-restclient",
                           "vidocq-runtime-integration-tests/vidocq-runtime-tck-heisenberg-faulttolerance",
-                          "vidocq-runtime-integration-tests/vidocq-runtime-tck-humboldt-telemetry"]
+                          "vidocq-runtime-integration-tests/vidocq-runtime-tck-humboldt-telemetry",
+                          "vidocq-runtime-integration-tests/vidocq-runtime-tck-foy-servlet"]
           # Left out of the install as well (header): a module of the tck profile whose TCK jar Maven cannot resolve
-          # fails the whole install of its component (the runtime's, every night since the monorepo); the Servlet
-          # runner, also red on three harness limits.
-          LEFT_OUT = {"vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-annotations",
-                      "vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-foy-servlet"}
+          # fails the whole install of its component (the runtime's, every night since the monorepo).
+          LEFT_OUT = {"vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-annotations"}
+          # Run from the root before the install (header): tag -> the command that puts into the runner's repository
+          # the TCK artifacts a module of the component's tck profile needs and Maven Central lacks.
+          PREPARE = {"RUNTIME": 'TCK_LOCAL_REPOSITORY="$HOME/.m2/repository" '
+                                "vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/"
+                                "foy/install-tck.sh"}
           # Report mode (header): tag -> the command, run in the component's folder, and the report it writes there.
           # The command gets JDBC_URL, JDBC_USER and JDBC_PASSWORD of the job's PostgreSQL service.
           REPORT_MODE = {"NOETHER": {
@@ -111,6 +116,7 @@ jobs:
                   commands.append(get("ci.tck.command"))
               if commands:
                   include.append({"tag": c["tag"], "path": c["path"], "commands": " && ".join(commands),
+                                  "prepare": PREPARE.get(c["tag"], ""),
                                   "modules": ",".join(dict.fromkeys(reactor(c["path"])))})
           print("matrix=" + json.dumps({"include": include}))
           print("report-matrix=" + json.dumps({"include": report}))
@@ -128,6 +134,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: https://codefloe.com/Vidocq/ci/setup-maven@main
+      - name: Prepare the TCK artifacts Maven Central lacks
+        if: matrix.prepare != ''
+        run: bash -c "$PREPARE"
+        env:
+          PREPARE: ${{ matrix.prepare }}
       # The component's modules (its tck profile's too) and what they depend on, not the whole reactor: each job
       # used to compile every module of the monorepo before running one component's TCK.
       - name: Build & install the component and its upstream

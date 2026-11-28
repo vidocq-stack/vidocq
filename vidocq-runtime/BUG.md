@@ -57,7 +57,7 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261123-65 — The `tck / RUNTIME` job of the TCK nightly runs no TCK: its install fails on the Servlet TCK jars
 
 - **Date**: 2026-11-23
-- **Status**: FIXED in `9dac7a224` (TCK nightly run 5885 on that commit: every component green, the runtime's 8 suites ran); the Servlet TCK itself: see the follow-up
+- **Status**: FIXED in `9dac7a224` (TCK nightly run 5885 on that commit: every component green, the runtime's 8 suites ran); the Servlet TCK: Foy's in the nightly since `dc4f28ab1`, the runtime runner since the pull request of branch `ci/runtime-servlet-tck-nightly`, with 3 tests excluded (second follow-up). OPEN for those 3 exclusions
 - **Module**: `.forgejo/workflows/tck-nightly.yml` (job `plan`), `vidocq-runtime-tck-foy-servlet`
 - **Symptom**: `tck / RUNTIME` is red every night (runs 5557, 5646 and 5759, 2026-11-21 to 2026-11-23). The step
   "Build & install the component and its upstream" stops on `vidocq-runtime-tck-foy-servlet`: `Could not find
@@ -85,6 +85,20 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   WARs on one server). In the nightly it would turn `tck / RUNTIME` red every night. Bringing it in needs either
   those three fixed in the harness, or a decision to exclude them (or run it in report mode). Status: Foy's half
   FIXED; the runtime runner OPEN.
+- **Follow-up (2026-11-28, branch `ci/runtime-servlet-tck-nightly`)**: the three are not harness limits but limits of
+  the runtime, so no harness change can pass them without bypassing it. `ClientCertTests` and `ClientCertAnnoTests`
+  target an `https` container: the runtime has no TLS listener (`ChappeListener.tls` is reserved,
+  `ChappeServerBootstrap` builds no TLS server, `reference.adoc`: "TLS is not implemented yet"), nor any setting for
+  certificate users. `HttpSessionxTests.expireHttpSessionxTest` sends requests to `/servlet_jsh_httpsessionx_web` and
+  `/servlet_jsh_httpsessionx2_web` on one host and port: the runtime serves one Servlet application per boot
+  (`FoyMountHandlerProvider` refuses a second servlet mount), so each WAR gets its own runtime and port. Maintainer
+  decision: run the runner in the nightly with exactly these three excluded, listed with their reasons in
+  `vidocq-runtime-tck-foy-servlet/tck-excludes.txt` (a surefire `excludesFile`, since `<excludes>` refuses a method
+  filter) and in `TCK.md`. `tck-nightly.yml` no longer leaves the runner out: it is the fourth slow runner of
+  `tck / RUNTIME`, and a prepare step runs Foy's `install-tck.sh` with `TCK_LOCAL_REPOSITORY=$HOME/.m2/repository`
+  before the install, which resolves the TCK jars for that module of the tck profile. Local run: 1711 run, 0 failures, 0 errors, 7 skipped, 14 min 30 s (`foy-tck`: 1714 run, 7 skipped; the difference is exactly the three exclusions).
+  Still OPEN: the two client-certificate exclusions go with the HTTPS work in progress, the third with the multi-WAR
+  study.
 
 ## BUG-20261123-45 — `DevHandover` links a `VidocqExtension#id()` that does not exist; a stub README left in a removed folder
 

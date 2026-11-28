@@ -169,6 +169,10 @@
                     <includes>
                         <include>**/*Tests.class</include>
                     </includes>
+                    <!-- Three tests the assembled runtime cannot pass yet, each with its reason in the file
+                         (BUG-20261123-65, TCK.md); foy-tck runs and passes them. A file, because surefire refuses a
+                         method filter in <excludes>. -->
+                    <excludesFile>${project.basedir}/tck-excludes.txt</excludesFile>
                     <workingDirectory>${project.build.directory}/tck-workdir</workingDirectory>
                     <trimStackTrace>false</trimStackTrace>
                     <systemPropertyVariables>

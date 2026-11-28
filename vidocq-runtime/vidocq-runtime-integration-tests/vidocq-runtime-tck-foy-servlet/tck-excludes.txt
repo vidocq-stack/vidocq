@@ -1,0 +1,16 @@
+# Tests of the Jakarta Servlet 6.1 TCK this runner does not run (surefire excludesFile), until the assembled runtime
+# can pass them. Foy's own foy-tck runs and passes all three. BUG-20261123-65 in vidocq-runtime/BUG.md, and
+# vidocq-runtime-integration-tests/TCK.md, follow them.
+
+# Surefire's default exclusion, which an excludesFile replaces: nested classes.
+**/*$*
+
+# CLIENT-CERT over https (@TargetsContainer("https")): the runtime has no TLS listener yet (ChappeListener.tls is
+# reserved). The HTTPS work in progress removes these two lines.
+servlet/tck/spec/security/clientcert/ClientCertTests
+servlet/tck/spec/security/clientcertanno/ClientCertAnnoTests
+
+# Two WARs on one server (/servlet_jsh_httpsessionx_web and /servlet_jsh_httpsessionx2_web on one host and port): the
+# runtime serves one Servlet application per boot (FoyMountHandlerProvider refuses a second one). A multi-WAR study
+# is under way.
+servlet/tck/api/jakarta_servlet_http/httpsessionx/HttpSessionxTests#expireHttpSessionxTest

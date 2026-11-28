@@ -153,9 +153,19 @@ this runner certifies the assembly a real application gets.
 
 The TCK is **not on Maven Central**: Foy's `install-tck.sh` downloads the Eclipse bundle, checks its SHA-256 and
 installs `servlet-tck-runtime`, `servlet-tck-util` and the `servlet-tck` parent pom (`foy/foy-tck/README.md`). Point
-`TCK_LOCAL_REPOSITORY` at the local repository the build below uses. The runner is in neither the pull-request list
-nor the nightly job: Foy's job runs Foy's own `foy-tck`, but this runner is red on the three harness limits below,
-and would turn `tck / RUNTIME` red every night (BUG-20261123-65).
+`TCK_LOCAL_REPOSITORY` at the local repository the build below uses. The runner is not in the pull-request list; the
+TCK nightly runs it in `tck / RUNTIME`, after a prepare step that runs `install-tck.sh` into the runner's
+`~/.m2/repository` before the install (BUG-20261123-65).
+
+**Excluded tests (3)**, in `vidocq-runtime-tck-foy-servlet/tck-excludes.txt` (surefire `excludesFile`: it takes a
+method filter, which `<excludes>` refuses). Foy's own `foy-tck` runs and passes all three; they come back as the
+runtime closes each gap:
+
+| Test | Reason | Removed by |
+|------|--------|------------|
+| `spec.security.clientcert.ClientCertTests` | CLIENT-CERT over https: the runtime has no TLS listener yet (`ChappeListener.tls` is reserved, `ChappeServerBootstrap` starts no TLS server) | the HTTPS work in progress |
+| `spec.security.clientcertanno.ClientCertAnnoTests` | same | the HTTPS work in progress |
+| `api.jakarta_servlet_http.httpsessionx.HttpSessionxTests.expireHttpSessionxTest` | the test drives `/servlet_jsh_httpsessionx_web` and `/servlet_jsh_httpsessionx2_web` on one host and port; the runtime serves one Servlet application per boot (`FoyMountHandlerProvider` refuses a second) | the multi-WAR study |
 
 ```bash
 # from the monorepo root, with a scratch local repository in $REPO
@@ -164,6 +174,8 @@ TCK_LOCAL_REPOSITORY=$REPO vidocq-components/vidocq-components-jakartaee/vidocq-
 cd vidocq-runtime && ../mvnw -ntp -Dmaven.repo.local=$REPO -Dmaven.repo.local.tail=$HOME/.m2/repository \
   -Ptck -pl vidocq-runtime-integration-tests/vidocq-runtime-tck-foy-servlet test
 ```
+
+**With the exclusions (2026-11-28, `main` at `06be1dc5e`, 14 min 30 s):** 1711 run, **1704 passing**, 0 failures, 0 errors, 7 skipped (the HTTP/2 push tests, as in `foy-tck`). Against `foy-tck`'s 1714 run, 1707 passing: the difference is the three excluded tests and nothing else; `HttpSessionxTests` runs its 7 other tests.
 
 **Re-run (2026-11-28, `main` at `9564a93a5`, 14 min 33 s):** 1714 run, 1704 passing, 3 errors, 7 skipped: the
 same three as below (`ClientCertTests`, `ClientCertAnnoTests`, `HttpSessionxTests.expireHttpSessionxTest`).
@@ -191,9 +203,9 @@ Ibarra since foy#52). Every difference is explained:
 | Tests | Cause | Follow-up |
 |-------|-------|-----------|
 | ~~`ServletContext40Tests` JSP ×3, `SecFormTests` `test2`/`test2_anno`~~ | the runtime had no JSP engine | fixed: the Ibarra extension (vidocq#232) and the harness compiling each war's pages at deployment; pass |
-| `ClientCertTests`, `ClientCertAnnoTests` | the embedded container has no `https` container; `foy-tck` passes them with a TLS one | harness |
+| `ClientCertTests`, `ClientCertAnnoTests` | the runtime has no TLS listener; `foy-tck` passes them with a TLS one | excluded until the runtime serves https |
 | ~~`ServletContext30Tests` `getEffectiveMajorVersion`/`MinorVersion` ×4~~ | Foy: `FoyChappeBoot` never applied the `web.xml` version; only foy-tck's harness set it | fixed in Foy (foy#33, `8b0b81d`): pass |
-| `HttpSessionxTests.expireHttpSessionxTest` | the test drives two WARs on one server; the container boots one runtime per WAR, each on its own port | harness limit |
+| `HttpSessionxTests.expireHttpSessionxTest` | the test drives two WARs on one server; the runtime serves one Servlet application per boot, so the container boots one runtime per WAR, each on its own port | excluded until the multi-WAR study concludes |
 | ~~`Aordering4Tests.absoluteOrderingTest`~~ | a `@WebListener` of a fragment that `<absolute-ordering>` excludes was registered: the harness loads the classes from the TCK jar, so their code source never named the fragment | fixed (vidocq#228, BUG-20261018-01): the Servlet extension attributes a class to the jar its class file resolves to; pass |
 
 What the first runs found, all fixed:
