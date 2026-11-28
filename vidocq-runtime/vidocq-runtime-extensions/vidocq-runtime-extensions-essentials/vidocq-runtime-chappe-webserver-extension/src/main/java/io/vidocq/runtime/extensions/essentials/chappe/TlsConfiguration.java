@@ -140,7 +140,8 @@ final class TlsConfiguration {
         }
         SSLContext context;
         try {
-            context = SSLContext.getInstance("TLS");
+            // TLSv1.3 negotiates TLS 1.3 or 1.2, never an older version, whatever the JDK's security properties say.
+            context = SSLContext.getInstance("TLSv1.3");
             // No trust material: no client certificate is asked for, and the JDK's default is never consulted.
             context.init(keys.getKeyManagers(), trust.orElse(null), null);
         } catch (GeneralSecurityException e) {

@@ -64,7 +64,7 @@ class TlsConfigurationTest {
         assertEquals("10.0.0.7", https.host());
         assertEquals(ClientAuth.NONE, https.clientAuth());
         assertTrue(https.httpEnabled());
-        assertEquals("TLS", https.sslContext().getProtocol());
+        assertEquals("TLSv1.3", https.sslContext().getProtocol());
     }
 
     @Test
