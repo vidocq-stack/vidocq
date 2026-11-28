@@ -62,6 +62,10 @@ public class VidocqEmbeddedContainer implements DeployableContainer<VidocqContai
     /** Read by the Servlet extension: the context path, and mount prefix, of the application. */
     private static final String SERVLET_CONTEXT_PATH = "vidocq.servlet.context-path";
     private static final int BIND_ATTEMPTS = 3;
+    private static final String DEFAULT_HOST = "vidocq.chappe.listener.default.host";
+    private static final String DEFAULT_PORT = "vidocq.chappe.listener.default.port";
+    private static final String HTTPS_HOST = "vidocq.https.host";
+    private static final String HTTPS_PORT = "vidocq.https.port";
 
     private VidocqContainerConfig config;
     private final Map<Archive<?>, DeploymentState> deployments = new LinkedHashMap<>();
@@ -171,12 +175,20 @@ public class VidocqEmbeddedContainer implements DeployableContainer<VidocqContai
             // Boot Vidocq with extracted classes. A free port is probed, then bound by the runtime
             // a little later: another process may take it in between ("Failed to bind"), which a
             // run of a few hundred boots meets. Such a boot is retried on another port.
+            // The runtime configuration of the container, then, for an https one, its HTTPS listener: the tests are
+            // told its port, and the plain HTTP listener stays next to it.
+            config.configurationProperties().forEach(System::setProperty);
             VidocqBootstrap bootstrap;
             int port;
             for (int attempt = 1; ; attempt++) {
                 port = config.getPort() == 0 ? findFreePort() : config.getPort();
-                System.setProperty("vidocq.chappe.listener.default.host", config.getHost());
-                System.setProperty("vidocq.chappe.listener.default.port", String.valueOf(port));
+                System.setProperty(DEFAULT_HOST, config.getHost());
+                System.setProperty(DEFAULT_PORT, String.valueOf(port));
+                if (config.isHttps()) {
+                    port = findFreePort();
+                    System.setProperty(HTTPS_HOST, config.getHost());
+                    System.setProperty(HTTPS_PORT, String.valueOf(port));
+                }
                 bootstrap = VidocqBootstrap.create();
                 if (started(bootstrap, beanClassNames, attempt)) {
                     break;
@@ -205,7 +217,7 @@ public class VidocqEmbeddedContainer implements DeployableContainer<VidocqContai
 
         } catch (Exception e) {
             Thread.currentThread().setContextClassLoader(previousTccl);
-            System.clearProperty(SERVLET_CONTEXT_PATH);
+            clearListenerProperties();
             if (materialized != null) {
                 closeQuietly(materialized);
             }
@@ -241,13 +253,19 @@ public class VidocqEmbeddedContainer implements DeployableContainer<VidocqContai
             state.bootstrap().shutdown();
         } finally {
             Thread.currentThread().setContextClassLoader(state.previousContextClassLoader());
-            System.clearProperty("vidocq.chappe.listener.default.host");
-            System.clearProperty("vidocq.chappe.listener.default.port");
-            System.clearProperty(SERVLET_CONTEXT_PATH);
+            clearListenerProperties();
             closeQuietly(state.materialized());
             DeploymentApplicationLayer.clear();
             deleteQuietly(pagesWork.remove(archive));
         }
+    }
+
+    /** Clears the system properties a deployment set: the listeners, the context path, the configuration. */
+    private void clearListenerProperties() {
+        for (String key : List.of(DEFAULT_HOST, DEFAULT_PORT, HTTPS_HOST, HTTPS_PORT, SERVLET_CONTEXT_PATH)) {
+            System.clearProperty(key);
+        }
+        config.configurationProperties().keySet().forEach(System::clearProperty);
     }
 
     /** Removes {@code root} and what is under it; nothing for {@code null}. */

@@ -12,10 +12,9 @@
 # (its TCK is not on Maven Central) and vidocq-runtime-tck-coreprofile (red on JDK 25 in the TCK's own code,
 # GestionProjet#9). vidocq-runtime-tck-foy-servlet runs the Servlet 6.1 TCK on the assembled runtime; its TCK jars
 # are not on Maven Central, so the job's prepare step (PREPARE below) runs Foy's install-tck.sh into the runner's
-# repository before the install, which resolves them for that module of the tck profile. Three of its tests are
-# excluded in its pom until the runtime can pass them (BUG-20261123-65): ClientCertTests and ClientCertAnnoTests (no
-# TLS listener in the runtime yet) and HttpSessionxTests.expireHttpSessionxTest (one Servlet application per
-# runtime; the test needs two WARs on one server).
+# repository before the install, which resolves them for that module of the tck profile. One of its tests is
+# excluded in its pom until the runtime can pass it (BUG-20261123-65): HttpSessionxTests.expireHttpSessionxTest (one
+# Servlet application per runtime; the test needs two WARs on one server).
 #
 # A TCK in report mode (job tck-report, REPORT_MODE below) runs here too, but never turns the run red: its failures
 # are a `::warning::` and a job summary (tck-report.py). It is not a release gate yet, and the release requires a

@@ -157,6 +157,72 @@
                 </executions>
             </plugin>
             <plugin>
+                <!-- CLIENT-CERT (Vidocq/vidocq#872): the TCK's client certificate, cts_cert, its key store
+                     clientcert.jks, from the TCK jar. -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>unpack-tck-certificates</id>
+                        <phase>generate-test-resources</phase>
+                        <goals><goal>unpack</goal></goals>
+                        <configuration>
+                            <artifactItems>
+                                <artifactItem>
+                                    <groupId>jakarta.tck</groupId>
+                                    <artifactId>servlet-tck-runtime</artifactId>
+                                    <version>${servlet.tck.version}</version>
+                                </artifactItem>
+                            </artifactItems>
+                            <includes>certificates/**</includes>
+                            <outputDirectory>${project.build.directory}/tck-certificates</outputDirectory>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <!-- CLIENT-CERT (Vidocq/vidocq#872): the key store of the runtime's HTTPS listener (SAN 127.0.0.1 and
+                     localhost) and the TCK client's trust store of it. Build time only: the JDK's keytool, the
+                     <delete> keeps it idempotent. The runtime trusts cts_cert itself (vidocq.tls.trust-cert). -->
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-antrun-plugin</artifactId>
+                <version>3.1.0</version>
+                <executions>
+                    <execution>
+                        <id>generate-tls-stores</id>
+                        <phase>process-test-resources</phase>
+                        <goals><goal>run</goal></goals>
+                        <configuration>
+                            <target>
+                                <property name="tls.dir" value="${project.build.directory}/tls"/>
+                                <property name="keytool" value="${java.home}/bin/keytool"/>
+                                <delete dir="${tls.dir}"/>
+                                <mkdir dir="${tls.dir}"/>
+                                <exec executable="${keytool}" failonerror="true">
+                                    <arg line="-genkeypair -alias vidocq-tck -keyalg RSA -keysize 2048 -validity 3650"/>
+                                    <arg value="-dname"/><arg value="CN=localhost, O=Vidocq TCK"/>
+                                    <arg value="-ext"/><arg value="SAN=ip:127.0.0.1,dns:localhost"/>
+                                    <arg value="-keystore"/><arg value="${tls.dir}/server.p12"/>
+                                    <arg line="-storetype PKCS12 -storepass changeit -keypass changeit"/>
+                                </exec>
+                                <exec executable="${keytool}" failonerror="true">
+                                    <arg line="-exportcert -rfc -alias vidocq-tck"/>
+                                    <arg value="-keystore"/><arg value="${tls.dir}/server.p12"/>
+                                    <arg line="-storepass changeit"/>
+                                    <arg value="-file"/><arg value="${tls.dir}/server.pem"/>
+                                </exec>
+                                <exec executable="${keytool}" failonerror="true">
+                                    <arg line="-importcert -noprompt -alias vidocq-tck"/>
+                                    <arg value="-file"/><arg value="${tls.dir}/server.pem"/>
+                                    <arg value="-keystore"/><arg value="${tls.dir}/client-trust.p12"/>
+                                    <arg line="-storetype PKCS12 -storepass changeit"/>
+                                </exec>
+                            </target>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
@@ -189,6 +255,19 @@
                         <vidocq.servlet.users.j2ee.roles>Administrator,Employee</vidocq.servlet.users.j2ee.roles>
                         <vidocq.servlet.users.javajoe.password>javajoe</vidocq.servlet.users.javajoe.password>
                         <vidocq.servlet.users.javajoe.roles>Manager,Employee</vidocq.servlet.users.javajoe.roles>
+                        <!-- CLIENT-CERT (Vidocq/vidocq#872): the TCK client's certificate is a certificate user. -->
+                        <vidocq.servlet.users.cts.subject-dn>CN=CTS, OU=Java Software, O=Sun Microsystems Inc., L=Burlington, ST=MA, C=US</vidocq.servlet.users.cts.subject-dn>
+                        <vidocq.servlet.users.cts.roles>Administrator</vidocq.servlet.users.cts.roles>
+                        <!-- The TCK client presents the CTS certificate and trusts the runtime's; the `https` container
+                             of arquillian.xml reads the runtime's stores from these two folders. -->
+                        <javax.net.ssl.keyStore>${project.build.directory}/tck-certificates/certificates/clientcert.jks</javax.net.ssl.keyStore>
+                        <javax.net.ssl.keyStorePassword>changeit</javax.net.ssl.keyStorePassword>
+                        <javax.net.ssl.keyStoreType>JKS</javax.net.ssl.keyStoreType>
+                        <javax.net.ssl.trustStore>${project.build.directory}/tls/client-trust.p12</javax.net.ssl.trustStore>
+                        <javax.net.ssl.trustStorePassword>changeit</javax.net.ssl.trustStorePassword>
+                        <javax.net.ssl.trustStoreType>PKCS12</javax.net.ssl.trustStoreType>
+                        <vidocq.tck.tls.dir>${project.build.directory}/tls</vidocq.tck.tls.dir>
+                        <vidocq.tck.certificates.dir>${project.build.directory}/tck-certificates/certificates</vidocq.tck.certificates.dir>
                         <!-- HTTP/2 server push is an accepted gap of Foy on Chappe (deprecated in 6.1):
                              the TCK's own switch skips the tests that need it. -->
                         <servlet.tck.support.http2Push>false</servlet.tck.support.http2Push>

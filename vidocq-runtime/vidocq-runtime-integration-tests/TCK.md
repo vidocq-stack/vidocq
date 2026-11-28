@@ -157,14 +157,14 @@ installs `servlet-tck-runtime`, `servlet-tck-util` and the `servlet-tck` parent 
 TCK nightly runs it in `tck / RUNTIME`, after a prepare step that runs `install-tck.sh` into the runner's
 `~/.m2/repository` before the install (BUG-20261123-65).
 
-**Excluded tests (3)**, in `vidocq-runtime-tck-foy-servlet/tck-excludes.txt` (surefire `excludesFile`: it takes a
-method filter, which `<excludes>` refuses). Foy's own `foy-tck` runs and passes all three; they come back as the
-runtime closes each gap:
+**Excluded test (1)**, in `vidocq-runtime-tck-foy-servlet/tck-excludes.txt` (surefire `excludesFile`: it takes a
+method filter, which `<excludes>` refuses). Foy's own `foy-tck` runs and passes it; it comes back once the runtime
+closes the gap. The two CLIENT-CERT classes were excluded too, until the runtime served https (Vidocq/vidocq#872):
 
 | Test | Reason | Removed by |
 |------|--------|------------|
-| `spec.security.clientcert.ClientCertTests` | CLIENT-CERT over https: the runtime has no TLS listener yet (`ChappeListener.tls` is reserved, `ChappeServerBootstrap` starts no TLS server) | the HTTPS work in progress |
-| `spec.security.clientcertanno.ClientCertAnnoTests` | same | the HTTPS work in progress |
+| ~~`spec.security.clientcert.ClientCertTests`~~ | CLIENT-CERT over https: the runtime had no TLS listener | removed by Vidocq/vidocq#872: pass |
+| ~~`spec.security.clientcertanno.ClientCertAnnoTests`~~ | same | removed by Vidocq/vidocq#872: pass |
 | `api.jakarta_servlet_http.httpsessionx.HttpSessionxTests.expireHttpSessionxTest` | the test drives `/servlet_jsh_httpsessionx_web` and `/servlet_jsh_httpsessionx2_web` on one host and port; the runtime serves one Servlet application per boot (`FoyMountHandlerProvider` refuses a second) | the multi-WAR study |
 
 ```bash
@@ -174,6 +174,18 @@ TCK_LOCAL_REPOSITORY=$REPO vidocq-components/vidocq-components-jakartaee/vidocq-
 cd vidocq-runtime && ../mvnw -ntp -Dmaven.repo.local=$REPO -Dmaven.repo.local.tail=$HOME/.m2/repository \
   -Ptck -pl vidocq-runtime-integration-tests/vidocq-runtime-tck-foy-servlet test
 ```
+
+**CLIENT-CERT (2026-11-28, Vidocq/vidocq#872, branch `feat/runtime-https` on `main` `06be1dc5e`, 14 min 38 s, without
+the exclusions):** 1714 run, **1706 passing**, 1 error, 7 skipped. `ClientCertTests` and `ClientCertAnnoTests` pass:
+the runtime has an HTTPS listener now, and `arquillian.xml` declares the `https` container of their
+`@TargetsContainer("https")` (`https=true` on the embedded container, which boots the deployment with
+`vidocq.https.port` on a free port and the runtime configuration of its `configuration` property). The listener serves
+with a key store `keytool` generates at build (`target/tls/server.p12`, SAN `127.0.0.1` and `localhost`), asks for a
+client certificate (`vidocq.tls.client-auth=request`) and trusts the TCK's `cts_cert`; the surefire configuration
+declares its subject as a certificate user (`vidocq.servlet.users.cts.subject-dn`, role `Administrator`), and the TCK
+client presents `clientcert.jks` and trusts the generated certificate (`javax.net.ssl.*`). The error was
+`HttpSessionxTests.expireHttpSessionxTest`, which `tck-excludes.txt` still excludes: with it, 1713 run, 1706 passing,
+0 failures, 0 errors.
 
 **With the exclusions (2026-11-28, `main` at `06be1dc5e`, 14 min 30 s):** 1711 run, **1704 passing**, 0 failures, 0 errors, 7 skipped (the HTTP/2 push tests, as in `foy-tck`). Against `foy-tck`'s 1714 run, 1707 passing: the difference is the three excluded tests and nothing else; `HttpSessionxTests` runs its 7 other tests.
 
@@ -203,7 +215,7 @@ Ibarra since foy#52). Every difference is explained:
 | Tests | Cause | Follow-up |
 |-------|-------|-----------|
 | ~~`ServletContext40Tests` JSP ×3, `SecFormTests` `test2`/`test2_anno`~~ | the runtime had no JSP engine | fixed: the Ibarra extension (vidocq#232) and the harness compiling each war's pages at deployment; pass |
-| `ClientCertTests`, `ClientCertAnnoTests` | the runtime has no TLS listener; `foy-tck` passes them with a TLS one | excluded until the runtime serves https |
+| ~~`ClientCertTests`, `ClientCertAnnoTests`~~ | the runtime had no TLS listener; `foy-tck` passes them with a TLS one | fixed (Vidocq/vidocq#872): the HTTPS listener, certificate users, an `https` container; pass |
 | ~~`ServletContext30Tests` `getEffectiveMajorVersion`/`MinorVersion` ×4~~ | Foy: `FoyChappeBoot` never applied the `web.xml` version; only foy-tck's harness set it | fixed in Foy (foy#33, `8b0b81d`): pass |
 | `HttpSessionxTests.expireHttpSessionxTest` | the test drives two WARs on one server; the runtime serves one Servlet application per boot, so the container boots one runtime per WAR, each on its own port | excluded until the multi-WAR study concludes |
 | ~~`Aordering4Tests.absoluteOrderingTest`~~ | a `@WebListener` of a fragment that `<absolute-ordering>` excludes was registered: the harness loads the classes from the TCK jar, so their code source never named the fragment | fixed (vidocq#228, BUG-20261018-01): the Servlet extension attributes a class to the jar its class file resolves to; pass |

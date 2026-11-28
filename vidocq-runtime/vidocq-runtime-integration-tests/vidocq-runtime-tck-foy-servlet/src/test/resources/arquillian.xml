@@ -4,12 +4,32 @@
             xsi:schemaLocation="http://jboss.org/schema/arquillian
                 http://jboss.org/schema/arquillian/arquillian_1_0.xsd">
 
-    <container qualifier="vidocq" default="true">
-        <configuration>
-            <property name="host">127.0.0.1</property>
-            <property name="port">0</property>
-            <!-- Each test WAR under /<war name>, as the TCK expects. -->
-            <property name="servletContextPerArchive">true</property>
-        </configuration>
-    </container>
+    <group qualifier="vidocq-servlet" default="true">
+        <container qualifier="vidocq" default="true">
+            <configuration>
+                <property name="host">127.0.0.1</property>
+                <property name="port">0</property>
+                <!-- Each test WAR under /<war name>, as the TCK expects. -->
+                <property name="servletContextPerArchive">true</property>
+            </configuration>
+        </container>
+        <!-- @TargetsContainer("https"): the CLIENT-CERT tests (Vidocq/vidocq#872). The runtime's HTTPS listener serves
+             the war with the build-generated key store, asks for a client certificate and trusts the TCK's cts_cert,
+             a certificate user of the surefire configuration. -->
+        <container qualifier="https">
+            <configuration>
+                <property name="host">127.0.0.1</property>
+                <property name="port">0</property>
+                <property name="servletContextPerArchive">true</property>
+                <property name="https">true</property>
+                <!-- One entry per ';': Arquillian folds the lines of a property into one. -->
+                <property name="configuration">
+                    vidocq.tls.key-store=${vidocq.tck.tls.dir}/server.p12;
+                    vidocq.tls.key-store-password=changeit;
+                    vidocq.tls.client-auth=request;
+                    vidocq.tls.trust-cert=${vidocq.tck.certificates.dir}/cts_cert
+                </property>
+            </configuration>
+        </container>
+    </group>
 </arquillian>
