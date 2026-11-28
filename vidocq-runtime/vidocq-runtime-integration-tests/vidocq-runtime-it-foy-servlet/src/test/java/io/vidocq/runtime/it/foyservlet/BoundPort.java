@@ -29,14 +29,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * The port the application's default listener bound, read from the line Chappe logs once it listens. The tests boot
- * the application on port {@code 0}, so the system picks the port as the listener binds it: a port picked beforehand,
- * then closed and bound by the listener, could be taken in between by another process (BUG-20261114-09).
+ * The port a listener of the application bound, the default one or the HTTPS one, read from the line Chappe logs once
+ * it listens. The tests boot the application on port {@code 0}, so the system picks the port as the listener binds
+ * it: a port picked beforehand, then closed and bound by the listener, could be taken in between by another process
+ * (BUG-20261114-09).
  */
 final class BoundPort implements AutoCloseable {
 
     private static final String CHAPPE_LOGGER = "io.vidocq.runtime.extensions.essentials.chappe";
-    private static final Pattern STARTED = Pattern.compile("Chappe listener 'default' started on http://[^/]+:(\\d+)/");
+    private static final Pattern STARTED =
+            Pattern.compile("Chappe listener '([^']+)' started on https?://[^/]+:(\\d+)/");
 
     /** Kept strongly: JUL holds its loggers weakly, and the handler would go with a collected one. */
     private final Logger logger = Logger.getLogger(CHAPPE_LOGGER);
@@ -71,13 +73,19 @@ final class BoundPort implements AutoCloseable {
 
     /** The port of the default listener's last start line. */
     int port() {
+        return port("default");
+    }
+
+    /** The port of the last start line of the listener named {@code listener}, such as {@code https}. */
+    int port(String listener) {
         for (int i = messages.size() - 1; i >= 0; i--) {
             Matcher started = STARTED.matcher(messages.get(i));
-            if (started.find()) {
-                return Integer.parseInt(started.group(1));
+            if (started.find() && started.group(1).equals(listener)) {
+                return Integer.parseInt(started.group(2));
             }
         }
-        throw new AssertionError("no start line of the default listener on " + CHAPPE_LOGGER + ": " + messages);
+        throw new AssertionError("no start line of the " + listener + " listener on " + CHAPPE_LOGGER + ": "
+                + messages);
     }
 
     @Override

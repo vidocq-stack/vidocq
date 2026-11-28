@@ -29,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
@@ -37,8 +38,9 @@ import java.util.TreeSet;
 /**
  * The user base and the transport rules of Servlet security (Servlet 6.1 chapter 13), handed to Foy.
  * The user base is the application's {@link IdentityStore} bean when it has one, else the users of
- * {@code vidocq.servlet.users.<name>.password} and {@code .roles}, meant for development: Foy keeps
- * only a salted digest of each password, but the configuration holds it in clear.
+ * {@code vidocq.servlet.users.<name>.password}, {@code .subject-dn} and {@code .roles}. A password user is meant
+ * for development: Foy keeps only a salted digest of each password, but the configuration holds it in clear. A
+ * subject user is a certificate user of CLIENT-CERT: a TLS client whose leaf certificate has that subject DN.
  *
  * @param users                  the configured users, by name
  * @param confidentialPort       {@code vidocq.servlet.confidential-port}: the HTTPS port a
@@ -51,27 +53,44 @@ record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<
     static final String USERS_PREFIX = "vidocq.servlet.users.";
     static final String CONFIDENTIAL_PORT = "vidocq.servlet.confidential-port";
     static final String ROTATE_SESSION_ID = "vidocq.servlet.rotate-session-id-on-login";
+    private static final String SUBJECT_DN = ".subject-dn";
+    /** The keys of a user, after {@code vidocq.servlet.users.<name>.}. */
+    private static final Set<String> PROPERTIES = Set.of("password", "subject-dn", "roles");
 
-    /** A configured user; {@code password} is wiped once handed to Foy. */
+    /**
+     * A configured user; {@code password} is wiped once handed to Foy.
+     *
+     * @param password  the password, {@code null} for a user that only logs in by certificate
+     * @param subjectDn the subject DN of its client certificate, {@code null} for a user that only logs in by password
+     */
     // A char[], not a String, so that it can be wiped; equals, hashCode and toString are written for it below.
     @SuppressWarnings("ArrayRecordComponent")
-    record User(String name, char[] password, List<String> roles) {
+    record User(String name, char[] password, List<String> roles, String subjectDn) {
+
+        /** A user that logs in by password only. */
+        User(String name, char[] password, List<String> roles) {
+            this(name, password, roles, null);
+        }
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof User(String otherName, char[] otherSecret, List<String> otherRoles)
-                    && name.equals(otherName) && Arrays.equals(password, otherSecret) && roles.equals(otherRoles);
+            return other instanceof User(String otherName, char[] otherSecret, List<String> otherRoles,
+                                         String otherSubject)
+                    && name.equals(otherName) && Arrays.equals(password, otherSecret) && roles.equals(otherRoles)
+                    && Objects.equals(subjectDn, otherSubject);
         }
 
         @Override
         public int hashCode() {
-            return 31 * (31 * name.hashCode() + Arrays.hashCode(password)) + roles.hashCode();
+            return 31 * (31 * (31 * name.hashCode() + Arrays.hashCode(password)) + roles.hashCode())
+                    + Objects.hashCode(subjectDn);
         }
 
         /** Leaves the secret out. */
         @Override
         public String toString() {
-            return "User[name=" + name + ", roles=" + roles + "]";
+            return "User[name=" + name + ", roles=" + roles + (subjectDn == null ? "" : ", subjectDn=" + subjectDn)
+                    + "]";
         }
     }
 
@@ -82,21 +101,27 @@ record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<
             String rest = key.substring(USERS_PREFIX.length());
             int dot = rest.lastIndexOf('.');
             String property = dot < 0 ? "" : rest.substring(dot + 1);
-            if (dot <= 0 || !(property.equals("password") || property.equals("roles"))) {
+            if (dot <= 0 || !PROPERTIES.contains(property)) {
                 throw new IllegalArgumentException("unknown key " + key + ": a user is configured with "
-                        + USERS_PREFIX + "<name>.password and " + USERS_PREFIX + "<name>.roles");
+                        + USERS_PREFIX + "<name>.password or " + USERS_PREFIX + "<name>.subject-dn, and "
+                        + USERS_PREFIX + "<name>.roles");
             }
             names.add(rest.substring(0, dot));
         }
         List<User> users = new ArrayList<>();
         for (String name : names) {
             String passwordKey = USERS_PREFIX + name + ".password";
-            String password = config.getValue(passwordKey).orElseThrow(() -> new IllegalArgumentException(
-                    "user '" + name + "' has no password: set " + passwordKey));
+            String subjectKey = USERS_PREFIX + name + SUBJECT_DN;
+            Optional<String> password = config.getValue(passwordKey);
+            Optional<String> subject = config.getValue(subjectKey).map(String::trim).filter(v -> !v.isEmpty());
+            if (password.isEmpty() && subject.isEmpty()) {
+                throw new IllegalArgumentException("user '" + name + "' has neither a password nor a certificate"
+                        + " subject: set " + passwordKey + ", or " + subjectKey + " for CLIENT-CERT");
+            }
             List<String> roles = config.getValue(USERS_PREFIX + name + ".roles")
                     .map(r -> Arrays.stream(r.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList())
                     .orElse(List.of());
-            users.add(new User(name, password.toCharArray(), roles));
+            users.add(new User(name, password.map(String::toCharArray).orElse(null), roles, subject.orElse(null)));
         }
         OptionalInt port = config.getValue(CONFIDENTIAL_PORT).map(v -> OptionalInt.of(port(v)))
                 .orElse(OptionalInt.empty());
@@ -117,8 +142,19 @@ record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<
         }
         bean.ifPresent(builder::identityStore);
         for (User user : users) {
-            builder.user(user.name(), user.password(), user.roles().toArray(String[]::new));
-            Arrays.fill(user.password(), '\0');
+            String[] roles = user.roles().toArray(String[]::new);
+            if (user.password() != null) {
+                builder.user(user.name(), user.password(), roles);
+                Arrays.fill(user.password(), '\0');
+            }
+            if (user.subjectDn() != null) {
+                try {
+                    builder.certificateUser(user.subjectDn(), roles);
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException(USERS_PREFIX + user.name() + SUBJECT_DN + ": "
+                            + e.getMessage(), e);
+                }
+            }
         }
         confidentialPort.ifPresent(p -> {
             try {

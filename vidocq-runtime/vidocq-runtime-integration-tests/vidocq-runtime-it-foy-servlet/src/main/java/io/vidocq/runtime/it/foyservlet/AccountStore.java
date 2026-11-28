@@ -25,21 +25,39 @@ import jakarta.enterprise.context.ApplicationScoped;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.cert.X509Certificate;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-/** The application's user base, a CDI bean: alice holds the {@code user} role, bob only {@code guest}. */
+import javax.security.auth.x500.X500Principal;
+
+/**
+ * The application's user base, a CDI bean: alice holds the {@code user} role, bob only {@code guest}, and the TLS
+ * client whose certificate subject is {@value #PARTNER_DN} is {@code partner}, with the {@code partner} role
+ * (CLIENT-CERT, Vidocq/vidocq#872).
+ */
 @ApplicationScoped
 public class AccountStore implements IdentityStore {
 
     private static final byte[] PASSWORD = "secret".getBytes(StandardCharsets.UTF_8);
     private static final Map<String, Set<String>> ROLES = Map.of("alice", Set.of("user"), "bob", Set.of("guest"));
 
+    /** The subject of the partner's client certificate. */
+    static final String PARTNER_DN = "CN=partner, O=Vidocq IT";
+
     @Override
     public Optional<Identity> validate(String username, char[] password) {
         boolean match = MessageDigest.isEqual(PASSWORD, new String(password).getBytes(StandardCharsets.UTF_8));
         Set<String> roles = ROLES.get(username);
         return match && roles != null ? Optional.of(Identity.of(username, roles)) : Optional.empty();
+    }
+
+    @Override
+    public Optional<Identity> validate(X509Certificate[] chain) {
+        X500Principal partner = new X500Principal(PARTNER_DN);
+        return partner.equals(chain[0].getSubjectX500Principal())
+                ? Optional.of(Identity.of("partner", Set.of("partner")))
+                : Optional.empty();
     }
 }

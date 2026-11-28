@@ -138,4 +138,66 @@ class ServletSecurityTest {
         assertFalse(alice.toString().contains("secret"), alice.toString());
         assertTrue(alice.toString().contains("alice") && alice.toString().contains("cook"), alice.toString());
     }
+    @Test
+    void readsCertificateUsersBySubject() {
+        ServletSecurity security = ServletSecurity.from(FoyExtensionTest.config(Map.of(
+                "vidocq.servlet.users.billing.subject-dn", "CN=billing, O=Partner Corp, C=FR",
+                "vidocq.servlet.users.billing.roles", "partner",
+                "vidocq.servlet.users.ops.password", "pw",
+                "vidocq.servlet.users.ops.subject-dn", "CN=ops, O=Vidocq")));
+
+        ServletSecurity.User billing = security.users().getFirst();
+        assertEquals("CN=billing, O=Partner Corp, C=FR", billing.subjectDn());
+        assertNull(billing.password(), "a certificate user needs no password");
+        assertEquals(List.of("partner"), billing.roles());
+        ServletSecurity.User ops = security.users().get(1);
+        assertEquals("CN=ops, O=Vidocq", ops.subjectDn());
+        assertEquals("pw", new String(ops.password()));
+    }
+
+    @Test
+    void aUserWithNeitherPasswordNorSubjectNamesBothKeys() {
+        VidocqConfig config = FoyExtensionTest.config(Map.of("vidocq.servlet.users.erin.roles", "admin"));
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> ServletSecurity.from(config));
+
+        assertTrue(e.getMessage().contains("vidocq.servlet.users.erin.password"), e.getMessage());
+        assertTrue(e.getMessage().contains("vidocq.servlet.users.erin.subject-dn"), e.getMessage());
+    }
+
+    @Test
+    void aMalformedSubjectNamesItsKey() {
+        ServletSecurity security = ServletSecurity.from(FoyExtensionTest.config(Map.of(
+                "vidocq.servlet.users.frank.subject-dn", "not a distinguished name")));
+
+        FoyChappeBoot.Builder builder = FoyChappeBoot.builder();
+        Optional<IdentityStore> noBean = Optional.empty();
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> security.applyTo(builder, noBean));
+
+        assertTrue(e.getMessage().contains("vidocq.servlet.users.frank.subject-dn"), e.getMessage());
+    }
+
+    @Test
+    void aCertificateUserIsHandedToFoy() {
+        ServletSecurity security = ServletSecurity.from(FoyExtensionTest.config(Map.of(
+                "vidocq.servlet.users.billing.subject-dn", "CN=billing, O=Partner Corp",
+                "vidocq.servlet.users.billing.roles", "partner")));
+        FoyChappeBoot.Builder builder = FoyChappeBoot.builder();
+
+        security.applyTo(builder, Optional.empty());
+
+        // Foy refuses a subject declared twice: the first declaration went through.
+        assertThrows(IllegalArgumentException.class, () -> builder.certificateUser("CN=billing, O=Partner Corp"));
+    }
+
+    @Test
+    void aCertificateUserComparesItsSubject() {
+        var billing = new ServletSecurity.User("billing", null, List.of("partner"), "CN=billing");
+
+        assertEquals(billing, new ServletSecurity.User("billing", null, List.of("partner"), "CN=billing"));
+        assertEquals(billing.hashCode(),
+                new ServletSecurity.User("billing", null, List.of("partner"), "CN=billing").hashCode());
+        assertNotEquals(billing, new ServletSecurity.User("billing", null, List.of("partner"), "CN=other"));
+        assertTrue(billing.toString().contains("CN=billing"), billing.toString());
+    }
 }
