@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.IntSupplier;
 
 /**
  * The user base and the transport rules of Servlet security (Servlet 6.1 chapter 13), handed to Foy.
@@ -44,7 +45,8 @@ import java.util.TreeSet;
  *
  * @param users                  the configured users, by name
  * @param confidentialPort       {@code vidocq.servlet.confidential-port}: the HTTPS port a
- *                               CONFIDENTIAL constraint redirects to; empty: such a request gets 403
+ *                               CONFIDENTIAL constraint redirects to; empty: the port the runtime's HTTPS
+ *                               listener is bound to, and such a request gets 403 when there is none
  * @param rotateSessionIdOnLogin {@code vidocq.servlet.rotate-session-id-on-login}; empty: Foy's
  *                               default, on
  */
@@ -132,10 +134,12 @@ record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<
     /**
      * Configures {@code builder}.
      *
-     * @param bean the application's {@link IdentityStore} bean, if any
+     * @param bean      the application's {@link IdentityStore} bean, if any
+     * @param httpsPort the port the runtime's HTTPS listener is bound to, asked at each plain request under a
+     *                  CONFIDENTIAL constraint when {@value #CONFIDENTIAL_PORT} is not set; {@code -1}: none
      * @throws IllegalStateException when there is both a bean and configured users
      */
-    void applyTo(FoyChappeBoot.Builder builder, Optional<IdentityStore> bean) {
+    void applyTo(FoyChappeBoot.Builder builder, Optional<IdentityStore> bean, IntSupplier httpsPort) {
         if (bean.isPresent() && !users.isEmpty()) {
             throw new IllegalStateException("the application has an IdentityStore bean and configures "
                     + USERS_PREFIX + "*: keep one user base");
@@ -156,13 +160,16 @@ record ServletSecurity(List<User> users, OptionalInt confidentialPort, Optional<
                 }
             }
         }
-        confidentialPort.ifPresent(p -> {
+        if (confidentialPort.isPresent()) {
             try {
-                builder.confidentialPort(p);
+                builder.confidentialPort(confidentialPort.getAsInt());
             } catch (IllegalArgumentException e) {
                 throw new IllegalArgumentException(CONFIDENTIAL_PORT + ": " + e.getMessage(), e);
             }
-        });
+        } else {
+            // Known once the listener is bound, after this deployment: vidocq.https.port=0 picks it then.
+            builder.confidentialPort(httpsPort);
+        }
         rotateSessionIdOnLogin.ifPresent(builder::rotateSessionIdOnLogin);
     }
 

@@ -55,6 +55,8 @@ public final class FoyExtension implements VidocqExtension, StartupReportContrib
     /** Where the hook that closes the deployments before the servers stop is registered. */
     private final Consumer<Runnable> beforeStop;
     private ServletSettings settings;
+    /** {@code vidocq.servlet.confidential-port} as configured, for the startup report; {@code null} when unset. */
+    private String confidentialPort;
     private FoyDeployments deployments;
     /** The container of the boot this extension started in: the key of its deployments. */
     private Object boot;
@@ -92,6 +94,8 @@ public final class FoyExtension implements VidocqExtension, StartupReportContrib
     @Override
     public void configure(VidocqConfiguration config) {
         this.settings = ServletSettings.from(config);
+        this.confidentialPort = config.property(ServletSecurity.CONFIDENTIAL_PORT).map(String::trim)
+                .filter(v -> !v.isEmpty()).orElse(null);
     }
 
     @Override
@@ -208,12 +212,28 @@ public final class FoyExtension implements VidocqExtension, StartupReportContrib
         section.row("Listener", first.listener());
         section.row("Context path", sc.getContextPath().isEmpty() ? "/" : sc.getContextPath());
         section.row("Session timeout", minutes <= 0 ? "never" : minutes + " min");
+        confidentialPortRow(confidentialPort, FoyDeployments.httpsPort().getAsInt())
+                .ifPresent(port -> section.row("Confidential port", port));
         section.list("Servlets", sc.getServletRegistrations().values().stream()
                 .map(r -> r.getName() + " → " + String.join(", ", r.getMappings()))
                 .sorted().toList());
         section.list("Filters", sc.getFilterRegistrations().values().stream()
                 .map(FoyExtension::filterLine).sorted().toList());
         section.list("Listeners", first.mounted().listenerClassNames());
+    }
+
+    /**
+     * Where a CONFIDENTIAL or INTEGRAL constraint redirects a plain request: the configured port, else the port the
+     * HTTPS listener bound; empty when there is neither, and such a request gets 403.
+     *
+     * @param configured {@code vidocq.servlet.confidential-port}, or {@code null}
+     * @param httpsPort  the port the HTTPS listener is bound to, {@code -1} without one
+     */
+    static Optional<String> confidentialPortRow(String configured, int httpsPort) {
+        if (configured != null) {
+            return Optional.of(configured + " (" + ServletSecurity.CONFIDENTIAL_PORT + ")");
+        }
+        return httpsPort > 0 ? Optional.of(httpsPort + " (the https listener)") : Optional.empty();
     }
 
     /** {@code name → /pattern, servlet-name}: what a filter applies to. */

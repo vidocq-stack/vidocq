@@ -21,6 +21,8 @@ package io.vidocq.runtime.extensions.jakartaee.web.foy;
 
 import io.vidocq.foy.chappe.FoyChappeBoot;
 import io.vidocq.foy.spi.security.RequestAuthentication;
+import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
+import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.extensions.jakartaee.web.foy.live.ServletMount;
 import io.vidocq.runtime.extensions.jakartaee.web.foy.live.ServletMounts;
 import io.vidocq.runtime.spi.ApplicationLayer;
@@ -40,6 +42,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.IntSupplier;
 
 /**
  * Deploys the application with Foy and keeps the live deployments of one boot: the startup report
@@ -136,7 +139,7 @@ final class FoyDeployments {
         // Servlet 6.1 §8.2.4: an initializer gets the classes of the application, which Foy finds by a web.xml or an
         // annotated component only; a war without either, which Vidocq did not build, is named by the runtime.
         builder.applicationRoot(sources.applicationRoots().toArray(URL[]::new));
-        ServletSecurity.from(config).applyTo(builder, ServletSecurity.identityStoreBean(beanManager));
+        ServletSecurity.from(config).applyTo(builder, ServletSecurity.identityStoreBean(beanManager), httpsPort());
         requestAuthentication(java.util.ServiceLoader.load(ServletAuthentication.class), beanManager)
                 .ifPresent(builder::requestAuthentication);
         accessControl(java.util.ServiceLoader.load(ServletAuthentication.class), beanManager)
@@ -149,6 +152,22 @@ final class FoyDeployments {
         } catch (ServletException e) {
             throw new IllegalStateException(e.getMessage(), e);
         }
+    }
+
+    /**
+     * The port the HTTPS listener of {@code vidocq.https.*} is bound to, asked at each request: the listener starts
+     * after the deployment, and binds another port {@code 0} when it starts again.
+     *
+     * @return a source that answers {@code -1} while there is no HTTPS listener
+     */
+    static IntSupplier httpsPort() {
+        ChappeMountPoint mountPoint;
+        try {
+            mountPoint = ChappeMountPoint.instance();
+        } catch (IllegalStateException _) {
+            return () -> -1; // deployed without the Chappe server: no listener of the runtime
+        }
+        return () -> mountPoint.boundPort(ChappeListener.HTTPS).orElse(-1);
     }
 
     /** The hook of the extension that takes over the authentication; empty when none does, two fail. */

@@ -70,6 +70,42 @@ class ServletSectionTest {
         assertEquals("2 min", section.rows.get("Session timeout"));
     }
 
+    /** Vidocq/vidocq#877: where a CONFIDENTIAL constraint redirects a plain request. */
+    @Test
+    void saysWhereAConfidentialConstraintRedirects(@TempDir Path root) throws Exception {
+        FoyExtension extension = new FoyExtension((l, p, h, o) -> {}, deployments);
+        extension.configure(new MapConfiguration(Map.of("vidocq.servlet.confidential-port", " 443 ")));
+        extension.start(null, FoyExtensionTest.config(Map.of("vidocq.servlet.confidential-port", "443")),
+                FoyExtensionTest.loaderWith(root, FoyExtensionTest.WEB_XML));
+        RecordingSection section = new RecordingSection();
+
+        extension.contribute(null, section);
+
+        assertEquals("443 (vidocq.servlet.confidential-port)", section.rows.get("Confidential port"));
+    }
+
+    @Test
+    void theConfidentialPortIsTheOneTheHttpsListenerBoundUnlessConfigured() {
+        assertEquals(Optional.of("43127 (the https listener)"), FoyExtension.confidentialPortRow(null, 43127));
+        assertEquals(Optional.of("443 (vidocq.servlet.confidential-port)"),
+                FoyExtension.confidentialPortRow("443", 43127));
+        assertEquals(Optional.empty(), FoyExtension.confidentialPortRow(null, -1), "no HTTPS listener: 403");
+    }
+
+    @Test
+    void noConfidentialPortRowWithoutAnHttpsListener(@TempDir Path root) throws Exception {
+        FoyExtension extension = new FoyExtension((l, p, h, o) -> {}, deployments);
+        extension.configure(new MapConfiguration(Map.of()));
+        extension.start(null, FoyExtensionTest.config(Map.of()),
+                FoyExtensionTest.loaderWith(root, FoyExtensionTest.WEB_XML));
+        RecordingSection section = new RecordingSection();
+
+        extension.contribute(null, section);
+
+        assertFalse(section.rows.containsKey("Confidential port"), section.rows.toString());
+        assertEquals(-1, FoyDeployments.httpsPort().getAsInt(), "no Chappe server in this test");
+    }
+
     @Test
     void listsTheContextPathServletsAndFilters(@TempDir Path root) throws Exception {
         FoyExtension extension = new FoyExtension((l, p, h, o) -> {}, deployments);

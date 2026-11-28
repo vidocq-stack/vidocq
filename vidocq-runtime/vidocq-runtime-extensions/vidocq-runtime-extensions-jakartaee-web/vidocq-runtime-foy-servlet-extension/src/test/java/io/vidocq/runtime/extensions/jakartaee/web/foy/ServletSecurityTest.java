@@ -105,7 +105,7 @@ class ServletSecurityTest {
 
         FoyChappeBoot.Builder builder = FoyChappeBoot.builder();
         Optional<IdentityStore> bean = Optional.of(IdentityStore.none());
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> security.applyTo(builder, bean));
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> security.applyTo(builder, bean, () -> -1));
 
         assertTrue(e.getMessage().contains("IdentityStore bean"), e.getMessage());
         assertTrue(e.getMessage().contains("vidocq.servlet.users"), e.getMessage());
@@ -119,7 +119,7 @@ class ServletSecurityTest {
         FoyChappeBoot.Builder builder = FoyChappeBoot.builder();
         Optional<IdentityStore> noBean = Optional.empty();
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> security.applyTo(builder, noBean));
+                () -> security.applyTo(builder, noBean, () -> -1));
 
         assertTrue(e.getMessage().contains("vidocq.servlet.confidential-port"), e.getMessage());
     }
@@ -172,7 +172,7 @@ class ServletSecurityTest {
         FoyChappeBoot.Builder builder = FoyChappeBoot.builder();
         Optional<IdentityStore> noBean = Optional.empty();
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> security.applyTo(builder, noBean));
+                () -> security.applyTo(builder, noBean, () -> -1));
 
         assertTrue(e.getMessage().contains("vidocq.servlet.users.frank.subject-dn"), e.getMessage());
     }
@@ -184,7 +184,7 @@ class ServletSecurityTest {
                 "vidocq.servlet.users.billing.roles", "partner")));
         FoyChappeBoot.Builder builder = FoyChappeBoot.builder();
 
-        security.applyTo(builder, Optional.empty());
+        security.applyTo(builder, Optional.empty(), () -> -1);
 
         // Foy refuses a subject declared twice: the first declaration went through.
         assertThrows(IllegalArgumentException.class, () -> builder.certificateUser("CN=billing, O=Partner Corp"));
