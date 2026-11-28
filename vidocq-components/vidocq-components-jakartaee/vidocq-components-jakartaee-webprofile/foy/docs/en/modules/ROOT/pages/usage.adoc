@@ -733,6 +733,7 @@ With neither, every login fails: protected resources stay unreachable. The store
 Two more settings:
 
 * `confidentialPort(int)` — the HTTPS port a CONFIDENTIAL or INTEGRAL constraint redirects plain HTTP requests to (`302`). By default (`-1`) such a request gets `403`.
+* `confidentialPort(IntSupplier)` — the same port, asked at each plain request: for an HTTPS listener whose port is known once it is bound (port `0`), after the deployment. An answer that is no TCP port gets the request `403`.
 * `rotateSessionIdOnLogin(boolean)` — a successful login changes the id of an existing session (session fixation defence). On by default; turning it off re-opens session fixation.
 
 === Constraints and login in `web.xml`

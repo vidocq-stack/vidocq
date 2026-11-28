@@ -238,6 +238,9 @@ Each run writes a fresh `META-INF/services/io.vidocq.foy.spi.gen.WebComponent` a
 | `Builder.confidentialPort(int port)`
 | HTTPS port a CONFIDENTIAL/INTEGRAL constraint redirects plain HTTP to (`302`). Default `-1`: such a request gets `403`. Any other value outside 1–65535 throws `IllegalArgumentException`.
 
+| `Builder.confidentialPort(IntSupplier port)`
+| The same port, asked at each plain request under such a constraint, on the request thread: the port of an HTTPS listener bound to port `0` is known after the deployment, and changes when the listener starts again. An answer outside 1–65535 gets the request `403`. Replaces a port given as an `int`, and the other way round.
+
 | `Builder.rotateSessionIdOnLogin(boolean rotate)`
 | Whether a successful login changes the id of an existing session. Default `true`; `false` re-opens session fixation.
 

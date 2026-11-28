@@ -23,6 +23,8 @@ import io.vidocq.foy.spi.security.AccessControl;
 import io.vidocq.foy.spi.security.IdentityStore;
 import io.vidocq.foy.spi.security.RequestAuthentication;
 
+import java.util.function.IntSupplier;
+
 /**
  * Container-side security settings of a deployment, chosen by the embedder.
  *
@@ -35,9 +37,13 @@ import io.vidocq.foy.spi.security.RequestAuthentication;
  *                               Authentication implementation); {@code null}: the container's own mechanisms
  * @param accessControl         runtime that decides the access to every resource (a Jakarta Authorization
  *                               implementation); {@code null}: the security constraints decide
+ * @param confidentialPortSource asked for the HTTPS port at each plain request, instead of
+ *                               {@code confidentialPort}: the port of a listener known once it is bound;
+ *                               {@code null}: {@code confidentialPort} is the port
  */
 public record SecuritySettings(IdentityStore identityStore, int confidentialPort, boolean rotateSessionIdOnLogin,
-                               RequestAuthentication requestAuthentication, AccessControl accessControl) {
+                               RequestAuthentication requestAuthentication, AccessControl accessControl,
+                               IntSupplier confidentialPortSource) {
 
     public static final SecuritySettings DEFAULTS = new SecuritySettings(IdentityStore.none(), -1, true, null, null);
 
@@ -50,9 +56,29 @@ public record SecuritySettings(IdentityStore identityStore, int confidentialPort
         this(identityStore, confidentialPort, rotateSessionIdOnLogin, requestAuthentication, null);
     }
 
+    public SecuritySettings(IdentityStore identityStore, int confidentialPort, boolean rotateSessionIdOnLogin,
+                            RequestAuthentication requestAuthentication, AccessControl accessControl) {
+        this(identityStore, confidentialPort, rotateSessionIdOnLogin, requestAuthentication, accessControl, null);
+    }
+
     public SecuritySettings {
         if (identityStore == null) identityStore = IdentityStore.none();
         checkConfidentialPort(confidentialPort);
+    }
+
+    /**
+     * The HTTPS port a plain request under a CONFIDENTIAL/INTEGRAL constraint is redirected to, now: what
+     * {@code confidentialPortSource} answers when there is one, else {@code confidentialPort}.
+     *
+     * @return the port, or {@code -1} when there is none, or the source answered something that is no TCP port:
+     *         the request gets 403
+     */
+    public int redirectPort() {
+        if (confidentialPortSource == null) {
+            return confidentialPort;
+        }
+        int port = confidentialPortSource.getAsInt();
+        return port < 1 || port > 65_535 ? -1 : port;
     }
 
     /**
@@ -68,23 +94,33 @@ public record SecuritySettings(IdentityStore identityStore, int confidentialPort
     }
 
     public SecuritySettings withIdentityStore(IdentityStore s) {
-        return new SecuritySettings(s, confidentialPort, rotateSessionIdOnLogin, requestAuthentication, accessControl);
+        return new SecuritySettings(s, confidentialPort, rotateSessionIdOnLogin, requestAuthentication, accessControl,
+                confidentialPortSource);
     }
 
+    /** A fixed port, which replaces a source set before. */
     public SecuritySettings withConfidentialPort(int port) {
         return new SecuritySettings(identityStore, port, rotateSessionIdOnLogin, requestAuthentication, accessControl);
     }
 
+    /** A source asked at each plain request, which replaces a fixed port set before; {@code null} removes it. */
+    public SecuritySettings withConfidentialPortSource(IntSupplier source) {
+        return new SecuritySettings(identityStore, -1, rotateSessionIdOnLogin, requestAuthentication, accessControl,
+                source);
+    }
+
     public SecuritySettings withRotateSessionIdOnLogin(boolean rotate) {
-        return new SecuritySettings(identityStore, confidentialPort, rotate, requestAuthentication, accessControl);
+        return new SecuritySettings(identityStore, confidentialPort, rotate, requestAuthentication, accessControl,
+                confidentialPortSource);
     }
 
     public SecuritySettings withRequestAuthentication(RequestAuthentication hook) {
-        return new SecuritySettings(identityStore, confidentialPort, rotateSessionIdOnLogin, hook, accessControl);
+        return new SecuritySettings(identityStore, confidentialPort, rotateSessionIdOnLogin, hook, accessControl,
+                confidentialPortSource);
     }
 
     public SecuritySettings withAccessControl(AccessControl control) {
         return new SecuritySettings(identityStore, confidentialPort, rotateSessionIdOnLogin, requestAuthentication,
-                control);
+                control, confidentialPortSource);
     }
 }

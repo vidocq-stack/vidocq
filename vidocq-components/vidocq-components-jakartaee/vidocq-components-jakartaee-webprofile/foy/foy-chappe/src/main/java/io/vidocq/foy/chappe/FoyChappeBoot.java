@@ -71,6 +71,7 @@ import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 
 /**
@@ -225,6 +226,7 @@ public final class FoyChappeBoot {
         private AccessControl accessControl;
         private InMemoryIdentityStore.Builder users;
         private int confidentialPort = -1;
+        private IntSupplier confidentialPortSource;
         private boolean rotateSessionIdOnLogin = true;
         private RequestLimits requestLimits = RequestLimits.DEFAULTS;
 
@@ -437,6 +439,22 @@ public final class FoyChappeBoot {
          */
         public Builder confidentialPort(int port) {
             this.confidentialPort = SecuritySettings.checkConfidentialPort(port);
+            this.confidentialPortSource = null;
+            return this;
+        }
+
+        /**
+         * HTTPS port a CONFIDENTIAL/INTEGRAL constraint redirects plain HTTP to, asked at each such request: for
+         * the port of an HTTPS listener that is known once it is bound, after this deployment, and that changes
+         * when the listener starts again on port {@code 0}. An answer that is no TCP port ({@code -1}: no HTTPS
+         * listener) gets the request 403. Replaces a port given by {@link #confidentialPort(int)}, and the other
+         * way round.
+         *
+         * @param port the source of the port, called on request threads
+         */
+        public Builder confidentialPort(IntSupplier port) {
+            this.confidentialPortSource = Objects.requireNonNull(port, "port");
+            this.confidentialPort = -1;
             return this;
         }
 
@@ -515,7 +533,7 @@ public final class FoyChappeBoot {
             if (identityStore != null) store = identityStore;
             else store = users != null ? users.build() : IdentityStore.none();
             return new SecuritySettings(store, confidentialPort, rotateSessionIdOnLogin, requestAuthentication,
-                    accessControl);
+                    accessControl, confidentialPortSource);
         }
 
         /**

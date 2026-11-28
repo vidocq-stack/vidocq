@@ -146,6 +146,14 @@ class FoyChappeBootTest {
     }
 
     @Test
+    void aConfidentialPortSourceReplacesAFixedPortAndBack() {
+        var b = plainApp(null);
+        assertThrows(NullPointerException.class, () -> b.confidentialPort((java.util.function.IntSupplier) null));
+        assertEquals(9443, b.confidentialPort(8443).confidentialPort(() -> 9443).securitySettings().redirectPort());
+        assertEquals(8443, b.confidentialPort(8443).securitySettings().redirectPort());
+    }
+
+    @Test
     void requestLimitsAreConfigurableAndReachTheContext() throws Exception {
         try (var mounted = plainApp(null).contextPath("/").build().orElseThrow()) {
             assertEquals(RequestLimits.DEFAULTS, mounted.deployment().servletContext().requestLimits());

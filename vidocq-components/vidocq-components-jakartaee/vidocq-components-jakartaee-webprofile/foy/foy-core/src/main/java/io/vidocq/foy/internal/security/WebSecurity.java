@@ -228,15 +228,15 @@ public final class WebSecurity {
     }
 
     /**
-     * A CONFIDENTIAL/INTEGRAL constraint on a plain request (section 13.8). With a configured HTTPS
-     * port, the client is redirected to the same URI over HTTPS, whatever the method (a request
+     * A CONFIDENTIAL/INTEGRAL constraint on a plain request (section 13.8). With an HTTPS port, configured
+     * or answered by the port source at this request, the client is redirected to the same URI over HTTPS, whatever the method (a request
      * body is not carried over). The redirect host is the client's {@code Host} header when it is a
      * plain host name (letters, digits, dots, hyphens): the client can only redirect itself. Without
      * an HTTPS port, or when the Host is malformed, an IPv6 literal or carries userinfo, or the raw
      * URI or query holds a space, control or non-ASCII character, the request is refused with 403.
      */
     private void refuseInsecure(HttpServletRequestImpl req, HttpServletResponse res) throws IOException {
-        int port = settings.confidentialPort();
+        int port = settings.redirectPort();
         String host = req.getServerName();
         String uri = req.getRequestURI();
         String query = req.getQueryString();

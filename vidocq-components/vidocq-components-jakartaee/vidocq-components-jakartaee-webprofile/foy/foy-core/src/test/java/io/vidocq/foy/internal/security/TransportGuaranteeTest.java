@@ -88,6 +88,49 @@ class TransportGuaranteeTest {
         assertEquals("https://example.org:8443/conf/x?y=1", res.getHeader("Location"));
     }
 
+    private static WebSecurity security(java.util.function.IntSupplier port) {
+        var settings = SecuritySettings.DEFAULTS.withConfidentialPortSource(port);
+        var table = ConstraintTable.builder()
+                .descriptor(constraint(List.of("/conf/*"), List.of(), List.of(), null, "CONFIDENTIAL")).build();
+        return new WebSecurity(table, new BasicAuthenticator(settings.identityStore(), "r"), settings);
+    }
+
+    @Test
+    void aPortSourceIsAskedAtEachPlainRequest() throws Exception {
+        // The port of a listener bound to port 0 is known after the deployment, and changes when it starts again.
+        int[] bound = {-1};
+        WebSecurity security = security(() -> bound[0]);
+
+        var before = new HttpServletResponseImpl();
+        assertFalse(security.admit(request(false, "example.org"), before, "/conf/x"));
+        assertEquals(403, before.getStatus(), "no HTTPS listener yet");
+
+        bound[0] = 43127;
+        var after = new HttpServletResponseImpl();
+        assertFalse(security.admit(request(false, "example.org"), after, "/conf/x"));
+        assertEquals("https://example.org:43127/conf/x?y=1", after.getHeader("Location"));
+    }
+
+    @Test
+    void aPortSourceThatAnswersNoTcpPortRefuses() throws Exception {
+        for (int answer : new int[] {0, -5, 65_536}) {
+            var res = new HttpServletResponseImpl();
+            assertFalse(security(() -> answer).admit(request(false, "example.org"), res, "/conf/x"));
+            assertEquals(403, res.getStatus(), "port " + answer);
+            assertNull(res.getHeader("Location"));
+        }
+    }
+
+    @Test
+    void aFixedPortReplacesAPortSourceAndBack() {
+        var settings = SecuritySettings.DEFAULTS.withConfidentialPortSource(() -> 9443);
+        assertEquals(9443, settings.redirectPort());
+        assertEquals(8443, settings.withConfidentialPort(8443).redirectPort());
+        assertEquals(-1, SecuritySettings.DEFAULTS.redirectPort());
+        assertEquals(9443, settings.withRotateSessionIdOnLogin(false).withIdentityStore(null)
+                .withRequestAuthentication(null).withAccessControl(null).redirectPort(), "kept by every with");
+    }
+
     @Test
     void theDefaultHttpsPortIsLeftOutAndAnAbsentQueryAddsNoQuestionMark() throws Exception {
         var res = new HttpServletResponseImpl();
