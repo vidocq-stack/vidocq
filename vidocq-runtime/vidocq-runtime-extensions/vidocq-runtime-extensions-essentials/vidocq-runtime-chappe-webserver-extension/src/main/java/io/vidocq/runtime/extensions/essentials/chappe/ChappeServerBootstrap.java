@@ -194,28 +194,34 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
             runHookSilently(h, "beforeStart");
         }
 
-        // vidocq.http.insecure-requests=redirect: read with the HTTPS listener, which it needs.
-        boolean redirect = https != null && InsecureRequests.from(context.config()) == InsecureRequests.REDIRECT;
+        // vidocq.http.insecure-requests says something once there is an HTTPS listener, which it needs.
+        InsecureRequests insecure = https == null ? InsecureRequests.ENABLED : InsecureRequests.from(context.config());
         Router defaultRouter = null;
         for (ChappeMountPoint.Declaration d : mountPoint.declarations()) {
             Router router = mountPoint.buildRouter(d.listener().name());
             if (ChappeListener.DEFAULT.equals(d.listener().name())) {
                 defaultRouter = router;
-                if (https != null && !https.httpEnabled()) {
-                    continue; // vidocq.http.insecure-requests=disabled: its mounts are served over HTTPS only
-                }
-                if (redirect) {
-                    startRedirecting(d);
-                    continue;
-                }
+                startDefault(d, router, insecure);
+            } else {
+                start(d.listener(), d.options(), router, ownTls.get(d.listener().name()));
             }
-            start(d.listener(), d.options(), router, ownTls.get(d.listener().name()));
         }
         if (https != null) {
             // The same router as the default listener: one set of routes, two transports.
             Router router = defaultRouter != null ? defaultRouter : mountPoint.buildRouter(ChappeListener.DEFAULT);
             start(new ChappeListener(ChappeListener.HTTPS, https.host(), https.port(), true), ListenerOptions.DEFAULTS,
                     router, https);
+        }
+    }
+
+    /** Starts the {@value ChappeListener#DEFAULT} listener, or not, as {@code vidocq.http.insecure-requests} says. */
+    private void startDefault(ChappeMountPoint.Declaration declaration, Router router, InsecureRequests insecure) {
+        switch (insecure) {
+            case ENABLED -> start(declaration.listener(), declaration.options(), router, null);
+            case REDIRECT -> startRedirecting(declaration);
+            case DISABLED -> LOG.log(System.Logger.Level.DEBUG, LISTENER + declaration.listener().name()
+                    + "' is not started: its mounts are served over HTTPS only (" + InsecureRequests.KEY
+                    + "=disabled)");
         }
     }
 

@@ -99,20 +99,7 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
         }
         List<String> started = new ArrayList<>();
         for (String name : names) {
-            Optional<String> url = mp.boundUrl(name);
-            if (url.isPresent()) {
-                section.listener(name, url.get());
-                boolean redirects = mp.redirectsToHttps(name);
-                if (redirects) {
-                    // vidocq.http.insecure-requests=redirect: nothing is served there.
-                    section.row(name + " redirects to", mp.boundUrl(ChappeListener.HTTPS).orElse(ChappeListener.HTTPS));
-                }
-                started.add(name + " " + url.get() + (redirects ? " (redirects to https)" : ""));
-                // What a TLS listener speaks: protocols, cipher suites, client certificate (vidocq#877).
-                mp.tlsDescription(name).ifPresent(tls -> section.row(name + " tls", tls));
-                // A prefix several mounts share: who is asked, in which order (vidocq#802).
-                mp.sharedPrefixes(name).forEach((prefix, owners) -> section.list(name + " " + prefix, owners));
-            }
+            declare(mp, name, section).ifPresent(started::add);
         }
         if (started.isEmpty()) {
             section.summary("no listener started");
@@ -122,6 +109,29 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
         } else {
             section.summary(String.join(", ", started));
         }
+    }
+
+    /**
+     * Declares a listener of the configuration, or the HTTPS one, in the section, when it started.
+     *
+     * @return its words in the summary, empty when it did not start
+     */
+    private static Optional<String> declare(ChappeMountPoint mp, String name, StartupReportSection section) {
+        Optional<String> url = mp.boundUrl(name);
+        if (url.isEmpty()) {
+            return Optional.empty();
+        }
+        section.listener(name, url.get());
+        boolean redirects = mp.redirectsToHttps(name);
+        if (redirects) {
+            // vidocq.http.insecure-requests=redirect: nothing is served there.
+            section.row(name + " redirects to", mp.boundUrl(ChappeListener.HTTPS).orElse(ChappeListener.HTTPS));
+        }
+        // What a TLS listener speaks: protocols, cipher suites, client certificate (vidocq#877).
+        mp.tlsDescription(name).ifPresent(tls -> section.row(name + " tls", tls));
+        // A prefix several mounts share: who is asked, in which order (vidocq#802).
+        mp.sharedPrefixes(name).forEach((prefix, owners) -> section.list(name + " " + prefix, owners));
+        return Optional.of(name + " " + url.get() + (redirects ? " (redirects to https)" : ""));
     }
 
     @Override

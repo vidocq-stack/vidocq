@@ -103,6 +103,8 @@ public final class SelfSignedCertificate {
     private static final byte[] EXT_KEY_USAGE = oid(2, 5, 29, 37);
     private static final byte[] SERVER_AUTH = oid(1, 3, 6, 1, 5, 5, 7, 3, 1);
 
+    private static final SecureRandom RANDOM = new SecureRandom();
+
     private static final byte[] TRUE = {(byte) 0xff};
     private static final byte[] LOOPBACK_V4 = {127, 0, 0, 1};
     private static final byte[] LOOPBACK_V6 = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
@@ -216,7 +218,7 @@ public final class SelfSignedCertificate {
     /** A positive serial number of sixteen random bytes (RFC 5280 §4.1.2.2: at most twenty, never negative). */
     private static byte[] serialNumber() {
         byte[] serial = new byte[16];
-        new SecureRandom().nextBytes(serial);
+        RANDOM.nextBytes(serial);
         serial[0] = (byte) ((serial[0] & 0x3f) | 0x40); // positive, and no leading zero byte to trim
         return serial;
     }

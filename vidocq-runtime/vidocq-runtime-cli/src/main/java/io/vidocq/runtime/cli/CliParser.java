@@ -76,6 +76,7 @@ public final class CliParser {
     private static final String TLS_CERT = "--tls-cert";
     private static final String TLS_KEY = "--tls-key";
     private static final String HTTPS_SELF_SIGNED = "--https-self-signed";
+    private static final String FILE_VALUE = " <file>";
     private static final String HTTPS_PORT_HELP = "HTTPS listening port (vidocq.https.port), 0 for any free port";
     private static final String TLS_CERT_HELP = "PEM certificate chain of the HTTPS listener (vidocq.tls.cert)";
     private static final String TLS_KEY_HELP = "Its PKCS#8 private key, PEM (vidocq.tls.key)";
@@ -679,11 +680,11 @@ public final class CliParser {
                         "starts it with its dependencies and extensions on the module path.",
                         "'vidocq start', its name up to 0.4.0, still works and says it is deprecated.");
                 options(ShortOptions.label(RUN, PORT) + " <n>", "HTTP listening port, over the project's own setting",
-                        ShortOptions.label(RUN, CONFIG_OPTION) + " <file>",
+                        ShortOptions.label(RUN, CONFIG_OPTION) + FILE_VALUE,
                         "Path to an external vidocq.properties file",
                         HTTPS_PORT + " <n>", HTTPS_PORT_HELP,
-                        TLS_CERT + " <file>", TLS_CERT_HELP,
-                        TLS_KEY + " <file>", TLS_KEY_HELP,
+                        TLS_CERT + FILE_VALUE, TLS_CERT_HELP,
+                        TLS_KEY + FILE_VALUE, TLS_KEY_HELP,
                         DEBUG,             "Open a debug agent on port 5005",
                         MAVEN_PROFILE_NAME, MAVEN_PROFILE_HELP);
             }
@@ -698,8 +699,8 @@ public final class CliParser {
                         ShortOptions.label("dev", PROFILE_OPTION) + " <name>",
                         "Vidocq config profile to activate (default: dev), not a Maven one",
                         HTTPS_PORT + " <n>", HTTPS_PORT_HELP,
-                        TLS_CERT + " <file>", TLS_CERT_HELP,
-                        TLS_KEY + " <file>", TLS_KEY_HELP,
+                        TLS_CERT + FILE_VALUE, TLS_CERT_HELP,
+                        TLS_KEY + FILE_VALUE, TLS_KEY_HELP,
                         HTTPS_SELF_SIGNED, "Serve HTTPS with a self-signed certificate for localhost, generated"
                                 + " in target/vidocq-dev/tls (browsers warn)",
                         DEBUG,              "Force the debug agent on (it is on by default in dev)",
