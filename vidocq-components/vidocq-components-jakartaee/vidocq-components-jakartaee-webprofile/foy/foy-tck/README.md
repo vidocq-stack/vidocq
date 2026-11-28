@@ -26,30 +26,29 @@ This module:
 
 ### Prerequisites: install TCK artifacts
 
-The Eclipse Foundation TCK is **not** published on Maven Central. You must
-download the zip and install the 3 artifacts in the local repository once:
+The Eclipse Foundation TCK is **not** published on Maven Central. From the Foy
+folder, `install-tck.sh` downloads the bundle, checks it and installs its three
+artifacts (`jakarta.tck:servlet-tck:6.1.0` pom, `servlet-tck-runtime:6.1.0`,
+`servlet-tck-util:6.1.0`) once:
 
 ```bash
-# Download the TCK
-curl -Lo /tmp/jakarta-servlet-tck-6.1.0.zip \
-  https://download.eclipse.org/jakartaee/servlet/6.1/jakarta-servlet-tck-6.1.0.zip
-unzip /tmp/jakarta-servlet-tck-6.1.0.zip -d /tmp/servlet-tck
-
-# Install the 3 artifacts into ~/.m2
-./mvnw install:install-file \
-  -Dfile=/tmp/servlet-tck/jakarta-servlet-tck/lib/servlet-tck-runtime-6.1.0.jar \
-  -DgroupId=jakarta.tck -DartifactId=servlet-tck-runtime -Dversion=6.1.0 \
-  -Dpackaging=jar
-./mvnw install:install-file \
-  -Dfile=/tmp/servlet-tck/jakarta-servlet-tck/lib/servlet-tck-util-6.1.0.jar \
-  -DgroupId=jakarta.tck -DartifactId=servlet-tck-util -Dversion=6.1.0 \
-  -Dpackaging=jar
-# The aggregate POM (optional, referenced by some pluggability tests)
-./mvnw install:install-file \
-  -Dfile=/tmp/servlet-tck/jakarta-servlet-tck/pom.xml \
-  -DgroupId=jakarta.tck -DartifactId=servlet-tck -Dversion=6.1.0 \
-  -Dpackaging=pom
+./install-tck.sh            # install if missing (idempotent)
+./install-tck.sh --force    # download and install again
+./install-tck.sh --verify   # only check (exit 1 when missing)
 ```
+
+- The bundle is
+  https://download.eclipse.org/jakartaee/servlet/6.1/jakarta-servlet-tck-6.1.0.zip;
+  its SHA-256, `1170697a87622a920bd50f0a68ed594c6efc5e17dd370566312194c4e12bec29`,
+  is the one Eclipse publishes next to it (`.zip.sha256`), pinned in the script.
+  `TCK_URL` (a `file://` URL works for an offline copy) and `TCK_SHA256` override them.
+- The artifacts are installed as the bundle's own `artifacts/artifact-install.sh`
+  installs them (explicit coordinates, generated POMs), the way
+  `tck-baseline.txt` was measured.
+- They go into `.tck-repository/` in the Foy folder, the local repository
+  `run-official-tck-servlet6.1.sh` reads (`TCK_LOCAL_REPOSITORY` moves both), with
+  `-Dmaven.repo.local.tail=$HOME/.m2/repository`: nothing is written into
+  `~/.m2/repository`. Artifacts installed there by hand before still count.
 
 ### Running the TCK
 
@@ -90,13 +89,19 @@ Both calls read and write a local repository private to the checkout,
 `~/.m2/repository`, which they only read (`-Dmaven.repo.local=…
 -Dmaven.repo.local.tail=$HOME/.m2/repository`): the install of a branch never
 replaces the published Foy snapshot the other builds of the machine resolve
-(BUG-20261123-57). The TCK artifacts installed into `~/.m2` above are still found.
+(BUG-20261123-57). The TCK artifacts `install-tck.sh` installs are found there,
+and so are those installed into `~/.m2` by hand before.
 
 ### CI Integration
 
-A pull request runs no TCK, and the `TCK nightly` workflow of the monorepo does
-not run this one: Foy's root POM declares no `ci.tck.*` property, because the
-Servlet 6.1 TCK artifacts are not public and a CI runner does not have them.
+A pull request runs no TCK. The `TCK nightly` workflow of the monorepo runs
+this one in its job `tck / FOY`, once a day, on demand on a branch and for a
+release: Foy's root POM declares
+`./install-tck.sh && ./run-official-tck-servlet6.1.sh --no-install --all` in
+`ci.tck.command` (the workflow has already installed Foy and its upstream). The
+run fails on a red test: every test but the 7 HTTP/2 push ones passes
+(`tck-baseline.txt`). Until 2026-11-28 it ran only by hand, the artifacts being
+out of any runner's reach (BUG-20261123-65).
 
 ## Programmatic Harness
 

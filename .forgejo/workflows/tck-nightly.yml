@@ -10,8 +10,11 @@
 # its folder). The runtime adds three slow runners (humboldt-telemetry ~256 s, heisenberg-faulttolerance and
 # cyrano-restclient ~183 s each). Left out, as before the monorepo: vidocq-runtime-tck-annotations (its TCK is not
 # on Maven Central) and vidocq-runtime-tck-coreprofile (red on JDK 25 in the TCK's own code, GestionProjet#9). Left
-# out of the install too: vidocq-runtime-tck-foy-servlet, whose Servlet 6.1 TCK jars are not public
-# (BUG-20261123-65).
+# out of the install too: vidocq-runtime-tck-foy-servlet. Its Servlet 6.1 TCK jars are not on Maven Central, and
+# Foy's install-tck.sh, which Foy's job runs (tck / FOY, Foy's ci.tck.command), could put them in the runner's
+# repository before the install; but the runner is red on three tests the embedded container cannot pass
+# (ClientCertTests, ClientCertAnnoTests: no https container; HttpSessionxTests.expireHttpSessionxTest: two WARs on
+# one server), so it would turn tck / RUNTIME red every night (BUG-20261123-65).
 #
 # A TCK in report mode (job tck-report, REPORT_MODE below) runs here too, but never turns the run red: its failures
 # are a `::warning::` and a job summary (tck-report.py). It is not a release gate yet, and the release requires a
@@ -61,7 +64,8 @@ jobs:
                           "vidocq-runtime-integration-tests/vidocq-runtime-tck-heisenberg-faulttolerance",
                           "vidocq-runtime-integration-tests/vidocq-runtime-tck-humboldt-telemetry"]
           # Left out of the install as well (header): a module of the tck profile whose TCK jar Maven cannot resolve
-          # fails the whole install of its component (the runtime's, every night since the monorepo).
+          # fails the whole install of its component (the runtime's, every night since the monorepo); the Servlet
+          # runner, also red on three harness limits.
           LEFT_OUT = {"vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-annotations",
                       "vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-foy-servlet"}
           # Report mode (header): tag -> the command, run in the component's folder, and the report it writes there.

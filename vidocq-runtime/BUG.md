@@ -57,7 +57,7 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261123-65 — The `tck / RUNTIME` job of the TCK nightly runs no TCK: its install fails on the Servlet TCK jars
 
 - **Date**: 2026-11-23
-- **Status**: FIXED in `9dac7a224` (TCK nightly run 5885 on that commit: every component green, the runtime's 8 suites ran)
+- **Status**: FIXED in `9dac7a224` (TCK nightly run 5885 on that commit: every component green, the runtime's 8 suites ran); the Servlet TCK itself: see the follow-up
 - **Module**: `.forgejo/workflows/tck-nightly.yml` (job `plan`), `vidocq-runtime-tck-foy-servlet`
 - **Symptom**: `tck / RUNTIME` is red every night (runs 5557, 5646 and 5759, 2026-11-21 to 2026-11-23). The step
   "Build & install the component and its upstream" stops on `vidocq-runtime-tck-foy-servlet`: `Could not find
@@ -72,6 +72,19 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Fix**: `LEFT_OUT` names `vidocq-runtime-tck-foy-servlet` as well. The plan no longer lists it (checked locally,
   before 1, after 0). The Servlet TCK still runs in no nightly, for Foy as for the runtime: it needs the jars on a
   repository the runners read.
+- **Follow-up (2026-11-28, branch `ci/foy-servlet-tck-nightly`)**: the jars are public after all, in the Eclipse
+  bundle `jakarta-servlet-tck-6.1.0.zip` on download.eclipse.org. Foy's new `install-tck.sh` downloads it, checks the
+  SHA-256 Eclipse publishes and installs the three artifacts into the local repository Foy's run script reads; Foy's
+  root POM declares `./install-tck.sh && ./run-official-tck-servlet6.1.sh --no-install --all` in `ci.tck.command`,
+  so the nightly runs Foy's Servlet TCK (job `tck / FOY`). Run locally the nightly's way: 1707/1714, 7 skipped,
+  0 failures, tally identical to `foy-tck/tck-baseline.txt`.
+  `vidocq-runtime-tck-foy-servlet` stays in `LEFT_OUT`: the jars were not all it lacked. Run locally with them (the
+  runtime installed with the nightly's install step): 1714 run, 1704 passing, **3 errors**, 7 skipped, 14 min 33 s,
+  the three harness limits `vidocq-runtime-integration-tests/TCK.md` names (`ClientCertTests` and
+  `ClientCertAnnoTests`: no `https` container in the embedded one; `HttpSessionxTests.expireHttpSessionxTest`: two
+  WARs on one server). In the nightly it would turn `tck / RUNTIME` red every night. Bringing it in needs either
+  those three fixed in the harness, or a decision to exclude them (or run it in report mode). Status: Foy's half
+  FIXED; the runtime runner OPEN.
 
 ## BUG-20261123-45 — `DevHandover` links a `VidocqExtension#id()` that does not exist; a stub README left in a removed folder
 

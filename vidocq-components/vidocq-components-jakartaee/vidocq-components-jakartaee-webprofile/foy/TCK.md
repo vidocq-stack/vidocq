@@ -5,6 +5,18 @@ First full-suite measurement run. Unlike cassini/champollion/vauban, this is a
 Vidocq runtime to serve Cassini-style stacks, and several spec chapters are not
 implemented yet. This report quantifies exactly which ones.
 
+## 0. In the TCK nightly (2026-11-28)
+
+The suite joins the `TCK nightly` workflow (job `tck / FOY`, BUG-20261123-65): `install-tck.sh` downloads the Eclipse
+bundle (SHA-256 `1170697a87622a920bd50f0a68ed594c6efc5e17dd370566312194c4e12bec29`, the value Eclipse publishes in
+`jakarta-servlet-tck-6.1.0.zip.sha256`, and the one `sha256sum` gives for the downloaded zip) and installs the three
+artifacts; Foy's root POM runs `./install-tck.sh && ./run-official-tck-servlet6.1.sh --no-install --all`.
+
+Run locally on `main` at `9564a93a5`, the way the nightly runs it: Foy and its upstream installed with the workflow's
+install step (`-Ptck -am -pl <Foy's modules>`) into a scratch local repository, then that command with
+`TCK_LOCAL_REPOSITORY` on the same repository: **1707 passing / 1714 run, 7 skipped**, 0 errors, 0 failures,
+11 min 51 s, exit 0. The tally is identical to `foy-tck/tck-baseline.txt`, line for line.
+
 ## 0. Re-run after the undeploy limits (2026-11-15)
 
 `main` at `995ee3c` (Vidocq/foy#106: one longest-match rule for `getContext`, `Retry-After` on the 503 of an

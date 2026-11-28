@@ -151,14 +151,22 @@ the shared Chappe listener under `/<war name>` (`servletContextPerArchive` of th
 container). Foy's own `foy-tck` certifies the brick alone, driving Foy's internals without CDI;
 this runner certifies the assembly a real application gets.
 
-The TCK is **not on Maven Central**: install `servlet-tck-runtime`, `servlet-tck-util` and the
-`servlet-tck` parent pom from the Eclipse bundle (same procedure as `foy/foy-tck/README.md`). It is
-therefore in neither the pull-request list nor the nightly job, like `vidocq-runtime-tck-annotations`.
+The TCK is **not on Maven Central**: Foy's `install-tck.sh` downloads the Eclipse bundle, checks its SHA-256 and
+installs `servlet-tck-runtime`, `servlet-tck-util` and the `servlet-tck` parent pom (`foy/foy-tck/README.md`). Point
+`TCK_LOCAL_REPOSITORY` at the local repository the build below uses. The runner is in neither the pull-request list
+nor the nightly job: Foy's job runs Foy's own `foy-tck`, but this runner is red on the three harness limits below,
+and would turn `tck / RUNTIME` red every night (BUG-20261123-65).
 
 ```bash
-./mvnw -ntp install -DskipTests
-./mvnw -ntp -Ptck -pl vidocq-runtime-integration-tests/vidocq-runtime-tck-foy-servlet test
+# from the monorepo root, with a scratch local repository in $REPO
+TCK_LOCAL_REPOSITORY=$REPO vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/install-tck.sh
+./mvnw -ntp -Dmaven.repo.local=$REPO -Dmaven.repo.local.tail=$HOME/.m2/repository install -DskipTests
+cd vidocq-runtime && ../mvnw -ntp -Dmaven.repo.local=$REPO -Dmaven.repo.local.tail=$HOME/.m2/repository \
+  -Ptck -pl vidocq-runtime-integration-tests/vidocq-runtime-tck-foy-servlet test
 ```
+
+**Re-run (2026-11-28, `main` at `9564a93a5`, 14 min 33 s):** 1714 run, 1704 passing, 3 errors, 7 skipped: the
+same three as below (`ClientCertTests`, `ClientCertAnnoTests`, `HttpSessionxTests.expireHttpSessionxTest`).
 
 **Result (2026-10-19, Foy main `826672b`, Ibarra `6b68c8e`, 14 min 23 s):** 1714 run, **1704 passing**, 3 errors,
 7 skipped (api 858/859, spec 198/207, pluggability 646/646, compat 2/2). The TCK's JSP pages now run:

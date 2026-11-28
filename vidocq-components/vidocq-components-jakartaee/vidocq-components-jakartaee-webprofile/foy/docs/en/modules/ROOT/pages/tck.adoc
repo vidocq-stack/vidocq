@@ -128,13 +128,25 @@ Per-class figures come from `foy-tck/tck-tally.sh <log>`, which prints `<class> 
 
 === Prerequisites
 
-Install the official Jakarta Servlet 6.1 TCK artefacts (non-public) into your local M2:
+The official Jakarta Servlet 6.1 TCK artefacts are not on Maven Central:
 
 * `jakarta.tck:servlet-tck-runtime:6.1.0`
 * `jakarta.tck:servlet-tck-util:6.1.0`
 * `jakarta.tck:servlet-tck:6.1.0` (pom)
 
-Detailed procedure in link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/foy-tck/README.md[`foy-tck/README.md`].
+`install-tck.sh`, in the Foy folder, downloads the Eclipse bundle (`jakarta-servlet-tck-6.1.0.zip` on
+`download.eclipse.org`), checks it against the SHA-256 Eclipse publishes next to it (pinned in the script), and
+installs the three into `.tck-repository/` in the Foy folder, the local repository the run script reads
+(`TCK_LOCAL_REPOSITORY` moves both). Nothing is written into `~/.m2/repository`. It is idempotent (`--force` installs
+again, `--verify` only checks); artefacts installed by hand in `~/.m2/repository` count as installed.
+
+[source,bash]
+----
+cd vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy
+./install-tck.sh
+----
+
+Details in link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/foy/foy-tck/README.md[`foy-tck/README.md`].
 
 === Run the TCK
 
@@ -158,13 +170,16 @@ prints the Maven commands, and `--help` lists every mode.
 
 Every Maven call of the script reads and writes `.tck-repository/` in the Foy folder (`TCK_LOCAL_REPOSITORY` moves
 it), above `~/.m2/repository`, which it only reads: the install of a branch never replaces the published Foy snapshot
-the other builds of the machine resolve. The TCK artefacts installed in `~/.m2/repository` are still found there.
+the other builds of the machine resolve. `install-tck.sh` installs the TCK artefacts there; those installed by hand in
+`~/.m2/repository` are still found there.
 
 === CI integration
 
 A pull request runs no TCK. The `TCK nightly` workflow of the monorepo (`.forgejo/workflows/tck-nightly.yml`) runs
 what a component's root POM names in `ci.tck.modules` and `ci.tck.command`, once a day, on demand on a branch and for
-a release. Foy's root POM names neither: the Servlet 6.1 TCK artefacts are not public, so the suite runs by hand,
-with the script above, on a machine where they are installed.
+a release. Foy's root POM names `./install-tck.sh && ./run-official-tck-servlet6.1.sh --no-install --all` in
+`ci.tck.command` (job `tck / FOY`): the workflow has installed Foy and its upstream, the script downloads the TCK
+artefacts, and the run fails on a red test. Before 2026-11-28 the suite ran only by hand, the artefacts being out of
+any CI runner's reach (BUG-20261123-65).
 
 Surefire reports live in `foy-tck/target/surefire-reports/`.

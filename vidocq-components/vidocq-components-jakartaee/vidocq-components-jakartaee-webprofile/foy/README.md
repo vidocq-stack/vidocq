@@ -92,9 +92,10 @@ without touching `foy-core`.
 ./run-official-tck-servlet6.1.sh -Dtest=ServletTests
 ```
 
-Prerequisites: official TCK artifacts installed locally
-(`jakarta.tck:servlet-tck-runtime:6.1.0`, `servlet-tck-util:6.1.0`,
-`servlet-tck:6.1.0`).
+Prerequisites: the official TCK artifacts (`jakarta.tck:servlet-tck-runtime:6.1.0`,
+`servlet-tck-util:6.1.0`, `servlet-tck:6.1.0`), not on Maven Central: `./install-tck.sh`
+downloads the Eclipse bundle, checks its SHA-256 and installs them into `.tck-repository/`,
+the local repository the run script reads.
 
 ## Build
 
