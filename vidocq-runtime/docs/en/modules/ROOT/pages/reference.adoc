@@ -129,6 +129,44 @@ The `io.vidocq.runtime.extensions.*` modules each correspond to a built-in exten
 | `8080`
 | Port of the `default` listener (HTTP/1.1 + H2c). Alias for `vidocq.chappe.listener.default.port`.
 
+| `vidocq.https.port` +
+`vidocq.https.host`
+| `8443` +
+the HTTP host
+| The HTTPS listener, which serves what the `default` listener serves, HTTP/2 by ALPN included. It starts when the server's key material is configured, `vidocq.tls.cert` and `vidocq.tls.key` or `vidocq.tls.key-store`; `0` picks a free port. See xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS].
+
+| `vidocq.tls.cert` +
+`vidocq.tls.key` +
+`vidocq.tls.key-password`
+| none
+| The server's certificate chain and its private key, PEM files. The key is PKCS#8 (`-----BEGIN PRIVATE KEY-----`), or encrypted PKCS#8 with its password.
+
+| `vidocq.tls.key-store` +
+`vidocq.tls.key-store-password` +
+`vidocq.tls.key-store-type`
+| none +
+none +
+`PKCS12`
+| The server's key material as a key store, instead of the PEM files; the key and the store share the password.
+
+| `vidocq.tls.client-auth`
+| `none`
+| Whether the HTTPS listener asks a client for a certificate: `none`, `request` (optional) or `required`. Anything but `none` needs `vidocq.tls.trust-store` or `vidocq.tls.trust-cert`.
+
+| `vidocq.tls.trust-store` +
+`vidocq.tls.trust-store-password` +
+`vidocq.tls.trust-store-type` +
+`vidocq.tls.trust-cert`
+| none +
+none +
+`PKCS12` +
+none
+| The certificates a client may present, or the CAs that issue them: a key store, or a comma-separated list of PEM files, or both.
+
+| `vidocq.http.insecure-requests`
+| `enabled`
+| `disabled` starts no plain HTTP listener: the application is served over HTTPS only.
+
 | `vidocq.chappe.listeners`
 | `default`
 | CSV list of listeners to start. It cannot list a listener an extension declares itself, such as the dev console's `dev` (xref:modules/vidocq-runtime-extensions.adoc#extension-listeners[A listener of an extension's own]).
@@ -154,14 +192,16 @@ The `io.vidocq.runtime.extensions.*` modules each correspond to a built-in exten
 | The Servlet extension: context path (the `web.xml` `<default-context-path>` when unset), listener, session timeout in seconds, and the default response encoding when no descriptor declares a `<response-character-encoding>` (`ISO-8859-1` restores the Servlet default). See xref:modules/vidocq-runtime-extensions.adoc#servlet[Servlet (Foy)].
 
 | `vidocq.servlet.users.<name>.password`+
+`vidocq.servlet.users.<name>.subject-dn` +
 `vidocq.servlet.users.<name>.roles` +
 `vidocq.servlet.confidential-port` +
 `vidocq.servlet.rotate-session-id-on-login`
 | none +
 none +
 none +
+none +
 `true`
-| Servlet security: development users of the in-memory identity store (an `IdentityStore` bean replaces them), the HTTPS port of `CONFIDENTIAL` constraints, and session id rotation on login. See xref:modules/vidocq-runtime-extensions.adoc#servlet[Servlet (Foy)].
+| Servlet security: users of the in-memory identity store (an `IdentityStore` bean replaces them), by password or by the subject of their TLS client certificate for `CLIENT-CERT`, the HTTPS port of `CONFIDENTIAL` constraints, and session id rotation on login. See xref:modules/vidocq-runtime-extensions.adoc#servlet[Servlet (Foy)].
 
 | `vidocq.websocket.allowed-origins`
 | _none_
@@ -257,9 +297,6 @@ the one backend
 | `127.0.0.1`
 | Address of the dev console. Not a loopback address: `VIDOCQ-DEVC-002`. Anything but ASCII letters, digits and `.-_:%[]`: `VIDOCQ-DEVC-003`, and `127.0.0.1`.
 |===
-
-TLS is not implemented yet: `vidocq.https.port`, `vidocq.tls.cert` and `vidocq.tls.key` are
-*planned*, and setting them today has no effect.
 
 [NOTE]
 ====

@@ -260,12 +260,26 @@ vidocq.servlet.response-character-encoding=ISO-8859-1
 
 === Security
 
-Foy enforces the security constraints of `web.xml` and `@ServletSecurity`, with BASIC, FORM or `HttpServletRequest.login`. It checks credentials against a user base, which the extension supplies:
+Foy enforces the security constraints of `web.xml` and `@ServletSecurity`, with BASIC, FORM, CLIENT-CERT or `HttpServletRequest.login`. It checks credentials against a user base, which the extension supplies:
 
 * an application bean that implements `io.vidocq.foy.spi.security.IdentityStore`: `validate(user, password)` returns the caller's `Identity`, with its roles, or empty to refuse;
 * otherwise, users declared in the configuration, for development: `vidocq.servlet.users.<name>.password` and `vidocq.servlet.users.<name>.roles`, a comma-separated list. Foy keeps only a salted digest of each password, but the configuration holds it in clear.
 
 Without either, every login fails. A bean and configured users together fail at startup.
+
+[[servlet-client-cert]]
+`CLIENT-CERT` authenticates the TLS client certificate of the HTTPS listener (<<https>>): its leaf's subject is
+looked up among the configured users that declare `vidocq.servlet.users.<name>.subject-dn`, and the caller gets that
+user's roles. The remote user is the subject DN, as the specification says. A user may have a password, a subject or
+both. Spacing and the case of attribute names and values do not matter; the order of the RDNs does.
+
+[source,properties]
+----
+vidocq.tls.client-auth=required
+vidocq.tls.trust-cert=/etc/myapp/tls/partners-ca.crt
+vidocq.servlet.users.billing.subject-dn=CN=billing, O=Partner Corp, C=FR
+vidocq.servlet.users.billing.roles=partner
+----
 
 [source,java]
 ----
@@ -283,9 +297,10 @@ public class Accounts implements IdentityStore {
 | Key | Default | Description
 
 | `vidocq.servlet.users.<name>.password` +
+`vidocq.servlet.users.<name>.subject-dn` +
 `vidocq.servlet.users.<name>.roles`
 | none
-| A user of the in-memory store and its comma-separated roles. Not allowed next to an `IdentityStore` bean.
+| A user of the in-memory store, by password, by the subject DN of its client certificate, or both, and its comma-separated roles. Not allowed next to an `IdentityStore` bean.
 
 | `vidocq.servlet.confidential-port`
 | none
@@ -805,6 +820,59 @@ A listener an extension declares for itself is left to that extension's section:
 
 [#chappe-websocket-origins]
 A native Chappe WebSocket mount (`vidocq.http.mount.<name>.type=websocket`), and any other WebSocket route of the mount point (`ChappeMountPoint.webSocket(...)` or a router an extension adds), takes the same origin rule as the Jakarta WebSocket endpoints of Foy: `vidocq.websocket.allowed-origins` lists the origins allowed besides the server's own, `*` allows any, and a malformed entry stops the start. See <<foy-websocket>>.
+
+[#https]
+=== HTTPS [.tag-new]#NEW#
+
+Configure the server's key material and the runtime starts a second listener, `https`, next to the `default` one. It
+serves the same mounts: the web application, the REST resources, the static files and the WebSocket routes, over TLS,
+with HTTP/2 negotiated by ALPN (`h2`, then `http/1.1`). The JDK does the TLS: no dependency is added.
+
+[source,properties]
+----
+vidocq.https.port=8443
+vidocq.tls.cert=/etc/myapp/tls/server.crt
+vidocq.tls.key=/etc/myapp/tls/server.key
+----
+
+The certificate file holds the chain, the server's certificate first. The key is a PKCS#8 PEM file,
+`-----BEGIN PRIVATE KEY-----`, or `-----BEGIN ENCRYPTED PRIVATE KEY-----` with `vidocq.tls.key-password`. A PKCS#1 key
+(`-----BEGIN RSA PRIVATE KEY-----`) is refused with the command that converts it:
+`openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key`. A key store replaces both files:
+
+[source,properties]
+----
+vidocq.tls.key-store=/etc/myapp/tls/server.p12
+vidocq.tls.key-store-password=${TLS_STORE_PASSWORD}
+# vidocq.tls.key-store-type=JKS, PKCS12 when unset
+----
+
+The listener logs its address as the others do, `Chappe listener 'https' started on https://localhost:8443/`, and the
+startup report's `http` section declares it. `vidocq.https.host` defaults to the host of the `default` listener, and
+`vidocq.https.port=0` picks a free port. `vidocq.http.insecure-requests=disabled` starts no plain HTTP listener: the
+application is then served over HTTPS only.
+
+A client certificate is asked for with `vidocq.tls.client-auth`: `request` accepts a client without one, `required`
+refuses it at the handshake. Either needs the certificates a client may present, or the CA that issues them, as
+trust material: a key store, `vidocq.tls.trust-store` (with `-password` and `-type`), or PEM files,
+`vidocq.tls.trust-cert`, comma-separated. Without trust material the start fails: the JDK would otherwise trust its own
+public CAs, and accept a certificate any of them issued. The chain a client presented reaches a handler as
+`Request.tls()`, and a servlet as the `jakarta.servlet.request.X509Certificate` attribute; the Servlet extension
+authenticates it with `CLIENT-CERT` (<<servlet-client-cert>>).
+
+[source,properties]
+----
+vidocq.tls.client-auth=required
+vidocq.tls.trust-cert=/etc/myapp/tls/partners-ca.crt
+----
+
+The start fails, naming the key, on a file it cannot read, a wrong password, a certificate without its key, PEM files
+and a key store together, or a `vidocq.https.*` or `vidocq.tls.*` key set without key material, which would
+otherwise do nothing. No message carries a password. The listener named `https` belongs to this one:
+`vidocq.chappe.listeners` cannot list it while the key material is configured.
+
+NOTE: A `CONFIDENTIAL` or `INTEGRAL` constraint does not learn the HTTPS port on its own: set
+`vidocq.servlet.confidential-port` to the same port, so that a plain HTTP request is redirected there.
 
 [#extension-listeners]
 === A listener of an extension's own

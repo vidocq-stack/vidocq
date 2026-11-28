@@ -275,8 +275,9 @@ MicroProfile Config. System properties and environment variables override it, an
 | `vidocq.http.port` (default `8080`) and `vidocq.http.host` (default `0.0.0.0`).
 
 | HTTPS, key stores, TLS settings
-| Not implemented yet: the `vidocq.https.*` and `vidocq.tls.*` keys are planned and do nothing today. Terminate TLS
-in front of the application, at a reverse proxy or the ingress.
+| `vidocq.https.port` (default `8443`) and the server's key material, PEM files (`vidocq.tls.cert`,
+`vidocq.tls.key`) or a key store (`vidocq.tls.key-store`, `vidocq.tls.key-store-password`); client certificates with
+`vidocq.tls.client-auth` and a trust store (xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]).
 
 | Context root
 | `vidocq.servlet.context-path` and `vidocq.rest.context-path` (<<context-root>>).
