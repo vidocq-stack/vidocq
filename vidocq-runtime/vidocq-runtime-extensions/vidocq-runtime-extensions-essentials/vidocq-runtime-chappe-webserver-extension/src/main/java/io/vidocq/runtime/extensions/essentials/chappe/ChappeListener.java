@@ -36,8 +36,9 @@ import java.util.Objects;
  * @param host listening host
  * @param port listening port
  * @param tls {@code true} for a TLS listener: the {@value #HTTPS} listener of {@code vidocq.https.*} and
- *        {@code vidocq.tls.*}, which {@link ChappeServerBootstrap} starts itself. A listener an extension declares is
- *        started without TLS whatever this says.
+ *        {@code vidocq.tls.*}, which {@link ChappeServerBootstrap} starts itself, or a listener of
+ *        {@code vidocq.chappe.listeners} with key material of its own, {@code vidocq.chappe.listener.<name>.tls.*}.
+ *        The configuration decides: a listener an extension declares is started without TLS whatever this says.
  */
 public record ChappeListener(String name, String host, int port, boolean tls) {
 

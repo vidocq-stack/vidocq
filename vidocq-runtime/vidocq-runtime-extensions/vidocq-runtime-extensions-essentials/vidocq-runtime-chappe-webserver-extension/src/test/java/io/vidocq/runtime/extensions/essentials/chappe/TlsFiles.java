@@ -99,24 +99,29 @@ final class TlsFiles {
 
     /** A client context that trusts the server certificate and presents no certificate. */
     SSLContext anonymousClient() throws GeneralSecurityException {
-        return client(null);
+        return client(null, serverCertificate);
+    }
+
+    /** A client context that trusts {@code certificate} alone and presents no certificate. */
+    SSLContext clientTrusting(X509Certificate certificate) throws GeneralSecurityException {
+        return client(null, certificate);
     }
 
     /** A client context that trusts the server certificate and presents the client certificate. */
     SSLContext certifiedClient() throws GeneralSecurityException, IOException {
         KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
         kmf.init(load(clientStore), PASSWORD.toCharArray());
-        return client(kmf);
+        return client(kmf, serverCertificate);
     }
 
-    private SSLContext client(KeyManagerFactory keys) throws GeneralSecurityException {
+    private static SSLContext client(KeyManagerFactory keys, X509Certificate server) throws GeneralSecurityException {
         KeyStore trusted = KeyStore.getInstance("PKCS12");
         try {
             trusted.load(null, null);
         } catch (IOException e) {
             throw new GeneralSecurityException(e);
         }
-        trusted.setCertificateEntry("server", serverCertificate);
+        trusted.setCertificateEntry("server", server);
         TrustManagerFactory tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
         tmf.init(trusted);
         SSLContext context = SSLContext.getInstance("TLS");
@@ -231,5 +236,38 @@ final class TlsFiles {
                 "-srcstorepass", PASSWORD, "-destkeystore", jks.toString(), "-deststoretype", "JKS",
                 "-deststorepass", PASSWORD, "-destkeypass", PASSWORD, "-noprompt");
         return jks;
+    }
+
+    /** The alias of the key entry {@link #twoKeyStore()} adds to the one of the server, {@code server}. */
+    static final String SECOND_ALIAS = "second";
+
+    /**
+     * A copy of the server key store with a second key entry, {@value #SECOND_ALIAS}, of another certificate for the
+     * same addresses. Written once.
+     */
+    Path twoKeyStore() throws Exception {
+        Path two = dir.resolve("two-keys.p12");
+        if (!Files.exists(two)) {
+            Files.copy(serverStore, two);
+            keytool("-genkeypair", "-alias", SECOND_ALIAS, "-keyalg", "EC", "-groupname", "secp256r1", "-validity", "2",
+                    "-dname", "CN=second, O=Vidocq", "-ext", "san=ip:127.0.0.1,dns:localhost",
+                    "-storetype", "PKCS12", "-keystore", two.toString(), "-storepass", PASSWORD, "-keypass", PASSWORD);
+        }
+        return two;
+    }
+
+    /** The certificate of the {@value #SECOND_ALIAS} entry of {@link #twoKeyStore()}. */
+    X509Certificate secondCertificate() throws Exception {
+        return (X509Certificate) load(twoKeyStore()).getCertificate(SECOND_ALIAS);
+    }
+
+    /** A key store that holds the server certificate and no key. */
+    Path certificateStore() throws Exception {
+        Path store = dir.resolve("certificates.p12");
+        if (!Files.exists(store)) {
+            keytool("-importcert", "-alias", "server", "-file", serverCert.toString(), "-storetype", "PKCS12",
+                    "-keystore", store.toString(), "-storepass", PASSWORD, "-noprompt");
+        }
+        return store;
     }
 }

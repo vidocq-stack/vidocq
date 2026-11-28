@@ -62,6 +62,8 @@ import java.util.Optional;
  *   <li>{@code vidocq.chappe.listeners} — CSV list of listeners (default: {@code default})</li>
  *   <li>{@code vidocq.chappe.listener.<name>.host} — host (default: {@code 0.0.0.0})</li>
  *   <li>{@code vidocq.chappe.listener.<name>.port} — port (default: 8080 for {@code default}, required otherwise)</li>
+ *   <li>{@code vidocq.chappe.listener.<name>.tls.*} — the listener's own key material, the keys of
+ *       {@code vidocq.tls.*}: it then speaks TLS (any listener but {@value ChappeListener#DEFAULT})</li>
  *   <li>{@code vidocq.https.*}, {@code vidocq.tls.*} and {@code vidocq.http.insecure-requests} — the
  *       {@value ChappeListener#HTTPS} listener, which serves the mounts of {@value ChappeListener#DEFAULT} over TLS,
  *       next to it or alone ({@link TlsConfiguration})</li>
@@ -181,6 +183,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
             mountPoint.declareListener(l);
         }
         TlsConfiguration.Https https = httpsListener(context.config(), configured);
+        // A listener of the configuration with key material of its own, vidocq.chappe.listener.<name>.tls.*
+        Map<String, TlsConfiguration.Https> ownTls = TlsConfiguration.ofListeners(context.config(), configured);
         mountPoint.freeze();
 
         for (Runnable h : mountPoint.beforeStartHooks()) {
@@ -196,7 +200,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                     continue; // vidocq.http.insecure-requests=disabled: its mounts are served over HTTPS only
                 }
             }
-            start(d.listener(), d.options(), router, null);
+            start(d.listener(), d.options(), router, ownTls.get(d.listener().name()));
         }
         if (https != null) {
             // The same router as the default listener: one set of routes, two transports.
@@ -228,7 +232,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     /**
      * Starts one listener, on a free port when its own is taken and its options allow it, then says where.
      *
-     * @param tls the TLS settings of the {@value ChappeListener#HTTPS} listener, {@code null} for plain HTTP
+     * @param tls the TLS settings of the {@value ChappeListener#HTTPS} listener, or of a listener of the configuration
+     *        with key material of its own, {@code null} for plain HTTP
      */
     private void start(ChappeListener declared, ListenerOptions options, Router router, TlsConfiguration.Https tls) {
         // What it speaks decides its URL: a declaration that asks for TLS without TLS settings is served plain.
@@ -254,6 +259,9 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         serverListeners.add(l);
         InetSocketAddress bound = server.localAddress();
         recordBound(l, bound);
+        if (tls != null) {
+            mountPoint.recordTls(l.name(), TlsMaterial.describe(tls.sslContext()));
+        }
 
         if (fellBack) {
             LOG.log(System.Logger.Level.WARNING, LISTENER + l.name() + "': port " + l.port()

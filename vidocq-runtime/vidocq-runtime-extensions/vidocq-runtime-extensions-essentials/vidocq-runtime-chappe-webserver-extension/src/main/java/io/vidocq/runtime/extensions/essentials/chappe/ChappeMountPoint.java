@@ -81,6 +81,8 @@ public final class ChappeMountPoint {
     private volatile boolean frozen;
     /** The URL each started listener really listens on, by name: read by report sections and the dev console. */
     private final Map<String, String> boundUrls = new ConcurrentHashMap<>();
+    /** What each started TLS listener speaks, by name: read by the startup report. */
+    private final Map<String, String> tlsDescriptions = new ConcurrentHashMap<>();
     /** The pages extensions advertised, by listener, in the order they were advertised. */
     private final Map<String, List<Page>> pages = new LinkedHashMap<>();
     /** The owners of the mounts of each shared prefix, in their order, by listener: for the startup report. */
@@ -222,9 +224,25 @@ public final class ChappeMountPoint {
         boundUrls.put(listenerName, ChappeListener.url(bound, tls));
     }
 
+    /** Records what a TLS listener speaks, once its server is started, for the startup report. */
+    void recordTls(String listenerName, String description) {
+        tlsDescriptions.put(listenerName, description);
+    }
+
+    /**
+     * What a started TLS listener speaks: its protocols, its cipher suites, whether it asks a client for a
+     * certificate.
+     * @param listenerName the listener name
+     * @return the description, empty for a listener that is not started or speaks plain HTTP
+     */
+    public Optional<String> tlsDescription(String listenerName) {
+        return Optional.ofNullable(tlsDescriptions.get(listenerName));
+    }
+
     /** Forgets every address, once the servers are stopped. */
     void clearBound() {
         boundUrls.clear();
+        tlsDescriptions.clear();
     }
 
     /**

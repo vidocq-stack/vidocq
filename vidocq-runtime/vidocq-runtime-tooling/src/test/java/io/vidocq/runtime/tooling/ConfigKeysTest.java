@@ -69,6 +69,11 @@ class ConfigKeysTest {
         // nor suggest vidocq.http.port for vidocq.https.port
         assertTrue(ConfigKeys.isKnown("vidocq.https.port"));
         assertTrue(ConfigKeys.isKnown("vidocq.tls.key-store"));
+        // Vidocq/vidocq#877: the key alias, the protocols, the cipher suites, and the TLS keys of a named listener
+        for (String key : new String[] {"vidocq.tls.key-alias", "vidocq.tls.protocols", "vidocq.tls.cipher-suites",
+            "vidocq.chappe.listener.admin.tls.cert"}) {
+            assertTrue(ConfigKeys.isKnown(key), key);
+        }
         assertEquals(Optional.empty(), ConfigKeys.suggestion("vidocq.https.port"));
     }
 

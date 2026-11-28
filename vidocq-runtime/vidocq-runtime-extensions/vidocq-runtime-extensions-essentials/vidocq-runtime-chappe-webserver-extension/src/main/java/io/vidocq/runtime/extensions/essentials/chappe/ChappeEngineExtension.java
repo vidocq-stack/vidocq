@@ -86,25 +86,28 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
             section.summary("no listener started");
             return;
         }
-        List<String> started = new ArrayList<>();
+        List<String> names = new ArrayList<>();
         for (ChappeMountPoint.Declaration d : mp.declarations()) {
-            if (d.owner() != null) {
-                continue;
+            if (d.owner() == null) {
+                names.add(d.listener().name());
             }
-            String name = d.listener().name();
+        }
+        if (!names.contains(ChappeListener.HTTPS)) {
+            // Not a declaration: the HTTPS listener serves the routes of the default one over TLS.
+            names.add(ChappeListener.HTTPS);
+        }
+        List<String> started = new ArrayList<>();
+        for (String name : names) {
             Optional<String> url = mp.boundUrl(name);
             if (url.isPresent()) {
                 section.listener(name, url.get());
                 started.add(name + " " + url.get());
+                // What a TLS listener speaks: protocols, cipher suites, client certificate (vidocq#877).
+                mp.tlsDescription(name).ifPresent(tls -> section.row(name + " tls", tls));
                 // A prefix several mounts share: who is asked, in which order (vidocq#802).
                 mp.sharedPrefixes(name).forEach((prefix, owners) -> section.list(name + " " + prefix, owners));
             }
         }
-        // Not a declaration: the HTTPS listener serves the routes of the default one over TLS.
-        mp.boundUrl(ChappeListener.HTTPS).ifPresent(url -> {
-            section.listener(ChappeListener.HTTPS, url);
-            started.add(ChappeListener.HTTPS + " " + url);
-        });
         if (started.isEmpty()) {
             section.summary("no listener started");
         } else if (context.verbosity() == Verbosity.DETAILED) {

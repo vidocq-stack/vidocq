@@ -68,7 +68,7 @@ class ConfigValuesTest {
     void theTlsPasswordsAreConfigured() {
         // The HTTPS listener's keys (Vidocq/vidocq#872): the passwords never reach the page.
         for (String key : new String[] {"vidocq.tls.key-password", "vidocq.tls.key-store-password",
-            "vidocq.tls.trust-store-password"}) {
+            "vidocq.tls.trust-store-password", "vidocq.chappe.listener.admin.tls.key-store-password"}) {
             assertEquals("configured", ConfigValues.shown(key, "changeit", LaunchMode.DEV), key);
         }
         assertEquals("/etc/app/server.p12", ConfigValues.shown("vidocq.tls.key-store", "/etc/app/server.p12",

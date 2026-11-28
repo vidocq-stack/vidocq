@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
+import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.TlsInfo;
 import io.vidocq.runtime.spi.Suspendable;
@@ -41,6 +42,7 @@ import java.util.Optional;
 import java.util.logging.Level;
 
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLParameters;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -73,10 +75,13 @@ class ChappeServerHttpsTest {
         new ChappeEngineExtension().configure(null);
         bootstrap = new ChappeServerBootstrap();
         // Who called: the subject of the client certificate, or "anonymous".
-        ChappeMountPoint.instance().router(ChappeListener.DEFAULT).get("/who", request -> Response.ok(
-                request.tls().map(TlsInfo::peerCertificates).filter(chain -> !chain.isEmpty())
-                        .map(chain -> chain.getFirst().getSubjectX500Principal().getName())
-                        .orElse(request.tls().isPresent() ? "anonymous" : "plain")));
+        ChappeMountPoint.instance().router(ChappeListener.DEFAULT).get("/who", ChappeServerHttpsTest::who);
+    }
+
+    private static Response who(Request request) {
+        return Response.ok(request.tls().map(TlsInfo::peerCertificates).filter(chain -> !chain.isEmpty())
+                .map(chain -> chain.getFirst().getSubjectX500Principal().getName())
+                .orElse(request.tls().isPresent() ? "anonymous" : "plain"));
     }
 
     @AfterEach
@@ -179,6 +184,173 @@ class ChappeServerHttpsTest {
 
         assertEquals(List.of(ChappeListener.DEFAULT, "https"), List.copyOf(section.listeners.keySet()));
         assertEquals("https://127.0.0.1:" + port("https") + "/", section.listeners.get("https"));
+    }
+
+    @Test
+    void aNamedListenerSpeaksTlsWithItsOwnKeyMaterial() throws Exception {
+        ChappeMountPoint.instance().router("admin").get("/who", ChappeServerHttpsTest::who);
+        try (LogRecords logs = new LogRecords(ChappeServerBootstrap.class.getName())) {
+            start(admin());
+
+            assertEquals("anonymous", get(files.anonymousClient(), "https", "admin").body());
+            assertEquals("plain", get(null, "http", ChappeListener.DEFAULT).body());
+            assertFalse(bootstrap.boundAddresses().containsKey("https"), "no key material in vidocq.tls.*");
+
+            String url = "https://127.0.0.1:" + port("admin") + "/";
+            assertEquals(Optional.of(url), ChappeMountPoint.instance().boundUrl("admin"));
+            assertTrue(logs.messages(Level.INFO).contains("Chappe listener 'admin' started on " + url),
+                    logs.messages().toString());
+        }
+    }
+
+    @Test
+    void aNamedListenerAsksForAClientCertificateOnItsOwn() throws Exception {
+        ChappeMountPoint.instance().router("admin").get("/who", ChappeServerHttpsTest::who);
+        Map<String, String> config = admin();
+        config.putAll(pem());
+        config.put("vidocq.chappe.listener.admin.tls.client-auth", "required");
+        config.put("vidocq.chappe.listener.admin.tls.trust-cert", files.clientCert.toString());
+        start(config);
+
+        assertEquals(TlsFiles.CLIENT_DN.replace(", ", ","), get(files.certifiedClient(), "https", "admin").body());
+        SSLContext anonymous = files.anonymousClient();
+        assertThrows(IOException.class, () -> get(anonymous, "https", "admin"),
+                "the admin listener requires a certificate");
+        assertEquals("anonymous", get(anonymous, "https", "https").body(), "the https listener asks for none");
+    }
+
+    @Test
+    void aNamedTlsListenerServesAgainAfterAResume() throws Exception {
+        ChappeMountPoint.instance().router("admin").get("/who", ChappeServerHttpsTest::who);
+        start(admin());
+        Suspendable suspendable = bootstrap;
+
+        suspendable.suspend();
+        suspendable.resume();
+
+        assertEquals("anonymous", get(files.anonymousClient(), "https", "admin").body());
+    }
+
+    @Test
+    void aMistakeInTheTlsKeysOfANamedListenerFailsTheStartWithNothingListening() {
+        Map<String, String> config = admin();
+        config.put("vidocq.chappe.listener.admin.tls.protocols", "TLSv9");
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> start(config));
+        assertTrue(e.getMessage().contains("vidocq.chappe.listener.admin.tls.protocols"), e.getMessage());
+        assertTrue(bootstrap.boundAddresses().isEmpty());
+    }
+
+    @Test
+    void theKeyAliasChoosesTheCertificateTheListenerServes() throws Exception {
+        Map<String, String> config = new HashMap<>(ports());
+        config.put("vidocq.tls.key-store", files.twoKeyStore().toString());
+        config.put("vidocq.tls.key-store-password", TlsFiles.PASSWORD);
+        config.put("vidocq.tls.key-alias", TlsFiles.SECOND_ALIAS);
+        start(config);
+
+        assertEquals("anonymous", get(files.clientTrusting(files.secondCertificate()), "https", "https").body());
+        SSLContext trustsTheOther = files.anonymousClient();
+        assertThrows(IOException.class, () -> get(trustsTheOther, "https", "https"),
+                "the entry 'server' is not the one served");
+    }
+
+    @Test
+    void aClientOfAProtocolTheConfigurationLeavesOutFailsTheHandshake() throws Exception {
+        Map<String, String> config = pem();
+        config.put("vidocq.tls.protocols", "TLSv1.3");
+        start(config);
+
+        assertEquals("TLSv1.3", get(files.anonymousClient(), protocol("TLSv1.3")).sslSession().orElseThrow()
+                .getProtocol());
+        SSLContext client = files.anonymousClient();
+        SSLParameters tls12 = protocol("TLSv1.2");
+        assertThrows(IOException.class, () -> get(client, tls12));
+    }
+
+    @Test
+    void tls12IsSpokenByDefault() throws Exception {
+        start(pem());
+
+        assertEquals("TLSv1.2", get(files.anonymousClient(), protocol("TLSv1.2")).sslSession().orElseThrow()
+                .getProtocol());
+    }
+
+    @Test
+    void theHandshakeNegotiatesACipherSuiteOfTheConfiguration() throws Exception {
+        Map<String, String> config = pem();
+        config.put("vidocq.tls.cipher-suites", "TLS_CHACHA20_POLY1305_SHA256,TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256");
+        start(config);
+
+        assertEquals("TLS_CHACHA20_POLY1305_SHA256", get(files.anonymousClient(), protocol("TLSv1.3")).sslSession()
+                .orElseThrow().getCipherSuite());
+        assertEquals("TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256", get(files.anonymousClient(), protocol("TLSv1.2"))
+                .sslSession().orElseThrow().getCipherSuite());
+    }
+
+    @Test
+    void theStartupReportSaysWhatEachTlsListenerSpeaks() {
+        Map<String, String> config = admin();
+        config.putAll(pem());
+        config.put("vidocq.chappe.listener.admin.tls.protocols", "TLSv1.3");
+        start(config);
+
+        assertEquals(Optional.of("TLSv1.3, TLSv1.2, the JDK's cipher suites"),
+                ChappeMountPoint.instance().tlsDescription("https"));
+        assertEquals(Optional.of("TLSv1.3, the JDK's cipher suites"),
+                ChappeMountPoint.instance().tlsDescription("admin"));
+        assertEquals(Optional.empty(), ChappeMountPoint.instance().tlsDescription(ChappeListener.DEFAULT));
+
+        ChappeListenersSectionTest.Recorded section = new ChappeListenersSectionTest.Recorded();
+        new ChappeEngineExtension().contribute(ChappeListenersSectionTest.detailed(), section);
+
+        assertEquals("https://127.0.0.1:" + port("admin") + "/", section.listeners.get("admin"));
+        assertEquals(List.of("admin tls", "https tls"), section.other);
+    }
+
+    @Test
+    void aTlsListenerNamedHttpsIsReportedOnceWhenVidocqTlsGivesNoKeyMaterial() {
+        Map<String, String> config = new HashMap<>(ports());
+        config.remove("vidocq.https.port");
+        config.put("vidocq.chappe.listeners", "default,https");
+        config.put("vidocq.chappe.listener.https.host", "127.0.0.1");
+        config.put("vidocq.chappe.listener.https.port", "0");
+        config.put("vidocq.chappe.listener.https.tls.cert", files.serverCert.toString());
+        config.put("vidocq.chappe.listener.https.tls.key", files.serverKey.toString());
+        start(config);
+
+        ChappeListenersSectionTest.Recorded section = new ChappeListenersSectionTest.Recorded();
+        new ChappeEngineExtension().contribute(ChappeListenersSectionTest.detailed(), section);
+
+        assertEquals("2 listeners", section.summary);
+        assertEquals(List.of("https tls"), section.other);
+    }
+
+    /** The {@code default} listener and an {@code admin} one with its own PEM key material. */
+    private static Map<String, String> admin() {
+        Map<String, String> config = new HashMap<>(ports());
+        config.remove("vidocq.https.port");
+        config.put("vidocq.chappe.listeners", "default,admin");
+        config.put("vidocq.chappe.listener.admin.host", "127.0.0.1");
+        config.put("vidocq.chappe.listener.admin.port", "0");
+        config.put("vidocq.chappe.listener.admin.tls.cert", files.serverCert.toString());
+        config.put("vidocq.chappe.listener.admin.tls.key", files.serverKey.toString());
+        return config;
+    }
+
+    private static SSLParameters protocol(String protocol) {
+        SSLParameters parameters = new SSLParameters();
+        parameters.setProtocols(new String[] {protocol});
+        return parameters;
+    }
+
+    /** {@code GET /who} on the {@code https} listener, by a client that speaks {@code parameters} only. */
+    private HttpResponse<String> get(SSLContext tls, SSLParameters parameters) throws IOException, InterruptedException {
+        try (HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).sslContext(tls)
+                .sslParameters(parameters).build()) {
+            return client.send(HttpRequest.newBuilder(URI.create("https://127.0.0.1:" + port("https") + "/who"))
+                    .timeout(Duration.ofSeconds(5)).GET().build(), HttpResponse.BodyHandlers.ofString());
+        }
     }
 
     private static Map<String, String> ports() {

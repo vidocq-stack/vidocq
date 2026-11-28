@@ -89,11 +89,24 @@ vidocq.https.port=8443
 vidocq.tls.cert=/etc/myapp/tls/server.crt
 vidocq.tls.key=/etc/myapp/tls/server.key
 # or: vidocq.tls.key-store=/etc/myapp/tls/server.p12 and vidocq.tls.key-store-password
+# a store of several key entries: vidocq.tls.key-alias
 # client certificates: vidocq.tls.client-auth=request|required and vidocq.tls.trust-cert (or vidocq.tls.trust-store)
+# vidocq.tls.protocols (TLSv1.3,TLSv1.2 when unset) and vidocq.tls.cipher-suites (the JDK's when unset)
+```
+
+A listener of `vidocq.chappe.listeners` speaks TLS with key material of its own (Vidocq/vidocq#877): the same keys
+under `vidocq.chappe.listener.<name>.tls.`. It takes nothing from `vidocq.tls.*`, and the `default` listener takes
+none of these keys.
+
+```properties
+vidocq.chappe.listeners=default,admin
+vidocq.chappe.listener.admin.port=9443
+vidocq.chappe.listener.admin.tls.cert=/etc/myapp/tls/admin.crt
+vidocq.chappe.listener.admin.tls.key=/etc/myapp/tls/admin.key
 ```
 
 ## Limitations (current milestone)
 
-- TLS on the `https` listener only: a named listener of `vidocq.chappe.listeners`, or one an extension declares,
-  speaks plain HTTP.
+- A listener an extension declares speaks plain HTTP: TLS is for the `https` listener and the listeners of
+  `vidocq.chappe.listeners`.
 - `ChappeMountPoint` accessible via a static holder — a CDI `@Produces` exposure will be added later without breaking the API.
