@@ -217,9 +217,9 @@ public final class ChappeMountPoint {
         return advertised == null ? List.of() : List.copyOf(advertised);
     }
 
-    /** Records where a listener really listens, once its server is started. */
-    void recordBound(String listenerName, InetSocketAddress bound) {
-        boundUrls.put(listenerName, ChappeListener.httpUrl(bound));
+    /** Records where a listener really listens, once its server is started, with the scheme of its URL. */
+    void recordBound(String listenerName, InetSocketAddress bound, boolean tls) {
+        boundUrls.put(listenerName, ChappeListener.url(bound, tls));
     }
 
     /** Forgets every address, once the servers are stopped. */
@@ -228,7 +228,8 @@ public final class ChappeMountPoint {
     }
 
     /**
-     * The URL a listener really listens on, as its start line logs it: {@code http://localhost:43127/}, with the port
+     * The URL a listener really listens on, as its start line logs it: {@code http://localhost:43127/}, or
+     * {@code https://localhost:8443/} for the {@value ChappeListener#HTTPS} listener, with the port
      * it bound when the configured one was {@code 0} or taken. Known once {@link ChappeServerBootstrap} has started
      * the servers, so from any {@code contribute} of the startup report and afterwards; forgotten when they stop.
      * @param listenerName the listener name, such as {@value ChappeListener#DEFAULT}

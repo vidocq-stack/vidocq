@@ -51,11 +51,11 @@ public final class ConfigKeys {
     static final Set<String> KNOWN_NAMESPACES = Set.of(
             "app", "appName", "appDescription", "appVersion", "banner",
             "chappe", "checkpom", "compress", "config", "console", "data", "dev",
-            "distDir", "distName", "docker", "http", "icon",
+            "distDir", "distName", "docker", "http", "https", "icon",
             "includeResources", "installerDir", "jlink", "jpackageType",
             "jvmArgs", "launch", "launcher", "log", "mainClass", "mainModule", "pool",
             "profile", "rest", "runtimeImage", "scriptName", "startup", "stripDebug",
-            "vendor");
+            "tls", "vendor");
 
     private ConfigKeys() {}
 

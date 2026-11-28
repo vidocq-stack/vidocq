@@ -35,12 +35,21 @@ import java.util.Objects;
  * @param name logical name (e.g. {@code default}, {@code admin})
  * @param host listening host
  * @param port listening port
- * @param tls {@code true} to enable TLS (reserved — not implemented in this milestone)
+ * @param tls {@code true} for a TLS listener: the {@value #HTTPS} listener of {@code vidocq.https.*} and
+ *        {@code vidocq.tls.*}, which {@link ChappeServerBootstrap} starts itself. A listener an extension declares is
+ *        started without TLS whatever this says.
  */
 public record ChappeListener(String name, String host, int port, boolean tls) {
 
     /** Default listener name. */
     public static final String DEFAULT = "default";
+
+    /**
+     * The name of the HTTPS listener, which serves the mounts of {@value #DEFAULT} over TLS when the configuration
+     * gives the server's key material ({@code vidocq.tls.cert} and {@code vidocq.tls.key}, or
+     * {@code vidocq.tls.key-store}).
+     */
+    public static final String HTTPS = "https";
 
     public ChappeListener {
         Objects.requireNonNull(name, "name");
@@ -69,6 +78,18 @@ public record ChappeListener(String name, String host, int port, boolean tls) {
      * @return the URL, never {@code null}
      */
     public static String httpUrl(InetSocketAddress bound) {
+        return url(bound, false);
+    }
+
+    /**
+     * The URL a browser opens for a listener bound at {@code bound}, as {@link #httpUrl} writes it, with the
+     * {@code https} scheme for a TLS listener: {@code https://localhost:8443/}.
+     *
+     * @param bound the address a server listens on
+     * @param tls   whether the listener speaks TLS
+     * @return the URL, never {@code null}
+     */
+    public static String url(InetSocketAddress bound, boolean tls) {
         Objects.requireNonNull(bound, "bound");
         InetAddress address = bound.getAddress();
         String host;
@@ -82,7 +103,7 @@ public record ChappeListener(String name, String host, int port, boolean tls) {
         } else {
             host = address.getHostAddress();
         }
-        return "http://" + host + ":" + bound.getPort() + "/";
+        return (tls ? "https://" : "http://") + host + ":" + bound.getPort() + "/";
     }
 
     /**

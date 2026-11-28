@@ -73,6 +73,11 @@ class ChappeListenersSectionTest {
 
     private static final StartupReportContext CONTEXT = context(Verbosity.DETAILED);
 
+    /** The context of a detailed report, for the other tests of the section. */
+    static StartupReportContext detailed() {
+        return CONTEXT;
+    }
+
     private static StartupReportContext context(Verbosity verbosity) {
         return new StartupReportContext() {
         @Override public Verbosity verbosity() { return verbosity; }

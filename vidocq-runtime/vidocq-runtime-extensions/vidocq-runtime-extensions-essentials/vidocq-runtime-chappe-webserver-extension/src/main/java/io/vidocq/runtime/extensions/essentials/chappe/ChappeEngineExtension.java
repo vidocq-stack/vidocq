@@ -41,7 +41,7 @@ import java.util.Optional;
  * <p>The effective startup of the Chappe servers is ensured by
  * {@link ChappeServerBootstrap} at the end of the chain (priority 10,000).</p>
  * <p><b>Startup report:</b> writes the {@code http} section, which declares every listener of the configuration
- * with the URL it really listens on. Its priority puts it before the sections that declare routes, so that they
+ * with the URL it really listens on, and the {@value ChappeListener#HTTPS} listener when it started. Its priority puts it before the sections that declare routes, so that they
  * print absolute URLs and read them through {@code routeUrls}: every {@code contribute} runs after every
  * {@code onStart}, when the servers are already listening. A listener an extension declared for itself, such as
  * the dev console's, is left to that extension's section.</p>
@@ -100,6 +100,11 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
                 mp.sharedPrefixes(name).forEach((prefix, owners) -> section.list(name + " " + prefix, owners));
             }
         }
+        // Not a declaration: the HTTPS listener serves the routes of the default one over TLS.
+        mp.boundUrl(ChappeListener.HTTPS).ifPresent(url -> {
+            section.listener(ChappeListener.HTTPS, url);
+            started.add(ChappeListener.HTTPS + " " + url);
+        });
         if (started.isEmpty()) {
             section.summary("no listener started");
         } else if (context.verbosity() == Verbosity.DETAILED) {

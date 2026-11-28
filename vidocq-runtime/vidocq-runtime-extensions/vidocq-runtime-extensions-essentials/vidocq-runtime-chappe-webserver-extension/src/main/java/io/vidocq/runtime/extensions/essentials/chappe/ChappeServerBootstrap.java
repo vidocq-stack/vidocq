@@ -62,6 +62,9 @@ import java.util.Optional;
  *   <li>{@code vidocq.chappe.listeners} — CSV list of listeners (default: {@code default})</li>
  *   <li>{@code vidocq.chappe.listener.<name>.host} — host (default: {@code 0.0.0.0})</li>
  *   <li>{@code vidocq.chappe.listener.<name>.port} — port (default: 8080 for {@code default}, required otherwise)</li>
+ *   <li>{@code vidocq.https.*}, {@code vidocq.tls.*} and {@code vidocq.http.insecure-requests} — the
+ *       {@value ChappeListener#HTTPS} listener, which serves the mounts of {@value ChappeListener#DEFAULT} over TLS,
+ *       next to it or alone ({@link TlsConfiguration})</li>
  *   <li>{@value #PORT_FILE} — internal to the test launcher of {@code @VidocqTest}: the file the default listener
  *       writes the port it bound to</li>
  * </ul>
@@ -92,6 +95,9 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
      */
     static final String PORT_FILE = "vidocq.chappe.listener.default.port-file";
 
+    /** The host a listener binds when the configuration names none. */
+    private static final String DEFAULT_HOST = "0.0.0.0";
+
     private final List<Server> servers = new ArrayList<>();
     /** The value of {@link #PORT_FILE}, or {@code null}. */
     private String portFile;
@@ -99,8 +105,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     private final Map<String, InetSocketAddress> boundAddresses = new LinkedHashMap<>();
     private ChappeMountPoint mountPoint;
 
-    /** The names of {@link #servers}, same order: a restart records the address under the listener's name. */
-    private final List<String> serverNames = new ArrayList<>();
+    /** The listeners of {@link #servers}, same order: a restart records the address under the listener's name. */
+    private final List<ChappeListener> serverListeners = new ArrayList<>();
     private boolean suspended;
 
     /**
@@ -131,7 +137,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         for (int i = 0; i < servers.size(); i++) {
             Server s = servers.get(i);
             s.start();
-            recordBound(serverNames.get(i), s.localAddress());
+            recordBound(serverListeners.get(i), s.localAddress());
         }
         suspended = false;
         LOG.log(System.Logger.Level.INFO, "Resumed " + servers.size() + " Chappe listener(s)");
@@ -157,7 +163,10 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 // Claimed by ChappeMountConfigExtension, declared here so the shared vidocq.http.
                 // namespace is audited as a whole rather than half-claimed.
                 "vidocq.http.mount.*",
-                WEBSOCKET_ORIGINS_KEY);
+                WEBSOCKET_ORIGINS_KEY,
+                TlsConfiguration.HTTPS_PREFIX + "*",
+                TlsConfiguration.TLS_PREFIX + "*",
+                TlsConfiguration.INSECURE_REQUESTS);
     }
 
     @Override
@@ -167,32 +176,74 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         this.portFile = context.config().getValue(PORT_FILE, String.class).orElse(null);
 
         // after the extensions' own listeners: a name the configuration shares with one of them fails here
-        for (ChappeListener l : resolveListeners(context.config())) {
+        List<ChappeListener> configured = resolveListeners(context.config());
+        for (ChappeListener l : configured) {
             mountPoint.declareListener(l);
         }
+        TlsConfiguration.Https https = httpsListener(context.config(), configured);
         mountPoint.freeze();
 
         for (Runnable h : mountPoint.beforeStartHooks()) {
             runHookSilently(h, "beforeStart");
         }
 
+        Router defaultRouter = null;
         for (ChappeMountPoint.Declaration d : mountPoint.declarations()) {
-            start(d.listener(), d.options(), mountPoint.buildRouter(d.listener().name()));
+            Router router = mountPoint.buildRouter(d.listener().name());
+            if (ChappeListener.DEFAULT.equals(d.listener().name())) {
+                defaultRouter = router;
+                if (https != null && !https.httpEnabled()) {
+                    continue; // vidocq.http.insecure-requests=disabled: its mounts are served over HTTPS only
+                }
+            }
+            start(d.listener(), d.options(), router, null);
+        }
+        if (https != null) {
+            // The same router as the default listener: one set of routes, two transports.
+            Router router = defaultRouter != null ? defaultRouter : mountPoint.buildRouter(ChappeListener.DEFAULT);
+            start(new ChappeListener(ChappeListener.HTTPS, https.host(), https.port(), true), ListenerOptions.DEFAULTS,
+                    router, https);
         }
     }
 
-    /** Starts one listener, on a free port when its own is taken and its options allow it, then says where. */
-    private void start(ChappeListener l, ListenerOptions options, Router router) {
+    /**
+     * The HTTPS listener of the configuration, or {@code null}; read before any server starts, so that a mistake in
+     * its keys fails the boot with nothing listening.
+     *
+     * @throws IllegalStateException when another listener is named {@value ChappeListener#HTTPS}
+     */
+    private TlsConfiguration.Https httpsListener(VidocqConfig config, List<ChappeListener> configured) {
+        String httpHost = configured.stream().filter(l -> ChappeListener.DEFAULT.equals(l.name()))
+                .map(ChappeListener::host).findFirst().orElse(DEFAULT_HOST);
+        TlsConfiguration.Https https = TlsConfiguration.from(config, httpHost).orElse(null);
+        boolean nameTaken = mountPoint.declarations().stream()
+                .anyMatch(d -> ChappeListener.HTTPS.equals(d.listener().name()));
+        if (https != null && nameTaken) {
+            throw new IllegalStateException(LISTENER + ChappeListener.HTTPS + "' is the HTTPS listener of "
+                    + "vidocq.https.* and vidocq.tls.*; give the other listener another name");
+        }
+        return https;
+    }
+
+    /**
+     * Starts one listener, on a free port when its own is taken and its options allow it, then says where.
+     *
+     * @param tls the TLS settings of the {@value ChappeListener#HTTPS} listener, {@code null} for plain HTTP
+     */
+    private void start(ChappeListener declared, ListenerOptions options, Router router, TlsConfiguration.Https tls) {
+        // What it speaks decides its URL: a declaration that asks for TLS without TLS settings is served plain.
+        ChappeListener l = declared.tls() == (tls != null) ? declared
+                : new ChappeListener(declared.name(), declared.host(), declared.port(), tls != null);
         Server server;
         boolean fellBack = false;
         try {
-            server = startServer(l, l.port(), options, router);
+            server = startServer(l, l.port(), options, router, tls);
         } catch (RuntimeException failed) {
             if (!options.anyPortWhenTaken() || l.port() == 0 || !portTaken(failed)) {
                 throw failed;
             }
             try {
-                server = startServer(l, 0, options, router);
+                server = startServer(l, 0, options, router, tls);
             } catch (RuntimeException alsoFailed) {
                 failed.addSuppressed(alsoFailed);
                 throw failed;
@@ -200,16 +251,16 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
             fellBack = true;
         }
         servers.add(server);
-        serverNames.add(l.name());
+        serverListeners.add(l);
         InetSocketAddress bound = server.localAddress();
-        recordBound(l.name(), bound);
+        recordBound(l, bound);
 
         if (fellBack) {
             LOG.log(System.Logger.Level.WARNING, LISTENER + l.name() + "': port " + l.port()
                     + " is taken, listening on port " + bound.getPort() + " instead");
         }
         LOG.log(options.quiet() ? System.Logger.Level.DEBUG : System.Logger.Level.INFO,
-                LISTENER + l.name() + "' started on " + ChappeListener.httpUrl(bound));
+                LISTENER + l.name() + "' started on " + ChappeListener.url(bound, l.tls()));
 
         if (options.onBound() != null) {
             try {
@@ -222,9 +273,10 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     }
 
     /** Records the address a listener bound, and writes the port of the default one to {@link #PORT_FILE}, if set. */
-    private void recordBound(String name, InetSocketAddress bound) {
+    private void recordBound(ChappeListener listener, InetSocketAddress bound) {
+        String name = listener.name();
         boundAddresses.put(name, bound);
-        mountPoint.recordBound(name, bound);
+        mountPoint.recordBound(name, bound, listener.tls());
         if (portFile != null && ChappeListener.DEFAULT.equals(name)) {
             writePort(portFile, bound.getPort());
         }
@@ -250,11 +302,16 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         }
     }
 
-    private static Server startServer(ChappeListener l, int port, ListenerOptions options, Router router) {
+    private static Server startServer(ChappeListener l, int port, ListenerOptions options, Router router,
+                                      TlsConfiguration.Https tls) {
         Server.Builder builder = Server.builder()
                 .host(l.host())
                 .port(port)
                 .handler(router);
+        if (tls != null) {
+            // Chappe negotiates h2 then http/1.1 by ALPN unless told otherwise.
+            builder.tls(tls.sslContext(), tls.clientAuth());
+        }
         if (options.shutdownGracePeriod() != null) {
             builder.shutdownGracePeriod(options.shutdownGracePeriod());
         }
@@ -294,7 +351,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
             }
         }
         servers.clear();
-        serverNames.clear();
+        serverListeners.clear();
         suspended = false;
         boundAddresses.clear();
         if (stopping != null) {
@@ -333,7 +390,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
 
             String host = (isDefault ? valueOrAlias(config, hostKey, HTTP_HOST_ALIAS, String.class)
                     : config.getValue(hostKey, String.class))
-                    .orElse("0.0.0.0");
+                    .orElse(DEFAULT_HOST);
             int port = (isDefault ? valueOrAlias(config, portKey, HTTP_PORT_ALIAS, Integer.class)
                     : config.getValue(portKey, Integer.class))
                     .orElse(isDefault ? 8080 : -1);

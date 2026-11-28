@@ -81,7 +81,19 @@ vidocq.chappe.listener.admin.host=127.0.0.1
 vidocq.chappe.listener.admin.port=9090
 ```
 
+HTTPS (Vidocq/vidocq#872): the server's key material starts the `https` listener, which serves the mounts of
+`default` over TLS, HTTP/2 by ALPN included. Every key is in the runtime reference, *MicroProfile Config keys*.
+
+```properties
+vidocq.https.port=8443
+vidocq.tls.cert=/etc/myapp/tls/server.crt
+vidocq.tls.key=/etc/myapp/tls/server.key
+# or: vidocq.tls.key-store=/etc/myapp/tls/server.p12 and vidocq.tls.key-store-password
+# client certificates: vidocq.tls.client-auth=request|required and vidocq.tls.trust-cert (or vidocq.tls.trust-store)
+```
+
 ## Limitations (current milestone)
 
-- TLS not implemented (planned: `.tls=true` attribute + keystore).
+- TLS on the `https` listener only: a named listener of `vidocq.chappe.listeners`, or one an extension declares,
+  speaks plain HTTP.
 - `ChappeMountPoint` accessible via a static holder — a CDI `@Produces` exposure will be added later without breaking the API.

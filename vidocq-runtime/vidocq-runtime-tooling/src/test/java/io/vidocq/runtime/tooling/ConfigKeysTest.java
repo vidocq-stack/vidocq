@@ -64,6 +64,15 @@ class ConfigKeysTest {
     }
 
     @Test
+    void theHttpsKeysAreRecognized() {
+        // read by the Chappe extension (the HTTPS listener, Vidocq/vidocq#872), so `vidocq doctor` must not flag them,
+        // nor suggest vidocq.http.port for vidocq.https.port
+        assertTrue(ConfigKeys.isKnown("vidocq.https.port"));
+        assertTrue(ConfigKeys.isKnown("vidocq.tls.key-store"));
+        assertEquals(Optional.empty(), ConfigKeys.suggestion("vidocq.https.port"));
+    }
+
+    @Test
     void unknownVidocqNamespacesAreRejected() {
         assertFalse(ConfigKeys.isKnown("vidocq.htpp.port"));
         assertFalse(ConfigKeys.isKnown("vidocq.bogus"));
