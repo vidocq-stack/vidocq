@@ -20,10 +20,16 @@ Output: `target/tck-transactions-output.log` + `target/tck-report-transactions.t
 
 The runner calls `../install-tck.sh` which:
 
-1. downloads `https://download.eclipse.org/jakartaee/transactions/2.0/jakarta-transactions-tck-2.0.1.zip`;
+1. downloads `https://download.eclipse.org/jakartaee/transactions/2.0/jakarta-transactions-tck-2.0.1.zip` and checks
+   it against the SHA-256 Eclipse publishes next to it (pinned in the script);
 2. unpacks into `mansart-transactions/.tck-cache/transactions-tck/`;
-3. installs `lib/jtatck.jar` in M2 under `jakarta.transaction:jakarta.transaction-tck:2.0.1`;
+3. installs `lib/jtatck.jar` under `jakarta.transaction:jakarta.transaction-tck:2.0.1`;
 4. installs harness auxiliary jars (`tsharness.jar`, `sigtest.jar`, `javatest.jar`) under `io.vidocq.mansart:mansart-tck-*`.
+
+The jars go into the local repository the runner reads: `.tck-repository/` in the Mansart folder
+(`TCK_LOCAL_REPOSITORY` moves it, for the install and the run alike), with
+`-Dmaven.repo.local.tail=$HOME/.m2/repository`; nothing is written into `~/.m2/repository`. A `jtatck.jar` an older
+version of the script installed there still counts as installed.
 
 Idempotent (`--force` to re-install, `--verify` to check only).
 
@@ -31,7 +37,8 @@ Idempotent (`--force` to re-install, `--verify` to check only).
 
 ```bash
 TCK_VER=2.0.1           ./run-official-tck-transactions-2.0.sh tsharness
-TCK_URL=file:///…/x.zip ../install-tck.sh --force
+TCK_URL=file:///…/x.zip ../install-tck.sh --force        # TCK_SHA256=… to check that copy
+TCK_LOCAL_REPOSITORY=/some/repository ../install-tck.sh
 ```
 
 ## Harness architecture

@@ -46,6 +46,11 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
   `-Dmaven.repo.local=<Noether folder>/.tck-repository -Dmaven.repo.local.tail=$HOME/.m2/repository`
   (`TCK_LOCAL_REPOSITORY` moves the first): it installs and resolves there first, and only reads `~/.m2`, where
   `install-tck.sh` still installs the official TCK jars (released, unchanged). `.tck-repository/` is git-ignored.
+- **Follow-up (2026-11-28, branch `build/tck-install-local-repository`)**: `install-tck.sh` wrote the TCK jars into
+  `~/.m2` itself. It now installs them into the same `.tck-repository/` (`TCK_LOCAL_REPOSITORY`, which the run script
+  passes on), with `~/.m2/repository` as the tail; the SHA-256 Eclipse publishes for 3.2.1 is pinned. The run script
+  reads the spec-tests jar from either repository, so a TCK an older install left in `~/.m2` still counts. Test:
+  `tools/test_install_tck.py` (the install on a fake bundle served from a `file://` URL).
 
 ## BUG-20261009-01 — A nullable foreign key to a primitive identifier loads identifier zero
 

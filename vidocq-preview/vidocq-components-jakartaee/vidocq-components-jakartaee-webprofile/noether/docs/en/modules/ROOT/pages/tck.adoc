@@ -89,8 +89,8 @@ provisional Validation provider used by Noether's tests; it is not a Noether del
 
 Every Maven call of both scripts reads and writes `.tck-repository/` in the Noether folder (`TCK_LOCAL_REPOSITORY`
 moves it), above `~/.m2/repository`, which they only read: the install of a branch never replaces the published
-Noether snapshot the other builds of the machine resolve. The TCK artefacts `install-tck.sh` installs in
-`~/.m2/repository` are still found there.
+Noether snapshot the other builds of the machine resolve. `install-tck.sh` installs the TCK artefacts into the
+first; those an older version of the script installed in `~/.m2/repository` are still found there.
 
 A pull request runs no TCK. The `TCK nightly` workflow of the monorepo runs the Persistence runner in *report mode*,
 in its job `tck-report / NOETHER`: once a day on `main`, and when the workflow is dispatched with `NOETHER` or with

@@ -23,16 +23,24 @@ the JARs and POMs (not published on public Maven Central).
 ### Automatic method (recommended)
 
 The `install-tck.sh` script at the root downloads the official ZIPs from
-`download.eclipse.org`, extracts the artifacts, and installs them with their
-real POMs using `mvn install:install-file`.
+`download.eclipse.org`, checks their SHA-256 against the value Eclipse publishes
+next to each ZIP (pinned in the script), extracts the artifacts, and installs them
+with their real POMs using `mvn install:install-file`.
 
 ```bash
 ./install-tck.sh          # JSON-P + JSON-B
 ./install-tck.sh jsonp    # JSON-P 2.1 only
 ./install-tck.sh jsonb    # JSON-B 3.0 only
+./install-tck.sh --force  # download and install again
 ```
 
-Idempotent: it does not re-download if the JARs are already present in `~/.m2/`.
+The artifacts go into the local repository the run scripts read: `.tck-repository/`
+in this folder (`TCK_LOCAL_REPOSITORY` moves it, for the install and the runs alike),
+with `-Dmaven.repo.local.tail=$HOME/.m2/repository`. Nothing is written into
+`~/.m2/repository`. Idempotent: it does not re-download when the JARs are already
+in that repository, or in `~/.m2/repository`, where an older version of the script
+installed them. `JSONP_URL` / `JSONP_SHA256` and `JSONB_URL` / `JSONB_SHA256` point
+it at another copy of a ZIP (a `file://` URL works for an offline mirror).
 
 ### Installed Maven coordinates
 
@@ -93,7 +101,8 @@ Output: `champollion-tck/target/tck-report-jsonb.txt`
 
 ### When the TCK is not installed
 
-The scripts check for the TCK JAR in the local M2 and **exit with code 78**
+The scripts check for the TCK JAR in `.tck-repository/` (or `TCK_LOCAL_REPOSITORY`)
+and in `~/.m2/repository`, and **exit with code 78**
 (`EX_CONFIG`) if it is missing, so that a caller can tell a missing TCK (a
 skip) from a failing one.
 

@@ -5,7 +5,7 @@
 | Layer | Status | Verification |
 |---|---|---|
 | Eclipse zip auto-recovery | ✅ | `./install-tck.sh --verify` |
-| M2 installation (`jakarta.transaction:jakarta.transaction-tck:2.0.1`) | ✅ | `ls $HOME/.m2/repository/jakarta/transaction/jakarta.transaction-tck/2.0.1/` |
+| Local repository installation (`jakarta.transaction:jakarta.transaction-tck:2.0.1`) | ✅ | `ls ../.tck-repository/jakarta/transaction/jakarta.transaction-tck/2.0.1/` (or `$TCK_LOCAL_REPOSITORY`) |
 | Java adapter (`MansartTckProvider`, `MansartUserTransaction`) | ✅ | `mansart-transactions-tck/src/main/java/` |
 | JUnit smoke wiring 5 tests | ✅ 5/5 | `./run-official-tck-transactions-2.0.sh smoke` |
 | TCK fixtures build via tsant | ✅ M6b | `./run-official-tck-transactions-2.0.sh tsharness` (auto-template ts.jte + ant build.all.tests) |

@@ -63,6 +63,11 @@ short id, date, symptom, minimal repro, cause hypothesis, status. Update on each
   repository in a script run) instead of `~/.m2`; the Jakarta API jars and the TCK jar `install-tck.sh` installs stay
   in `~/.m2`. `.tck-repository/` is git-ignored.
 - **Left as is**: the Data script's marker names version `1.0.0-SNAPSHOT`, so it installs on every run.
+- **Follow-up (2026-11-28, branch `build/tck-install-local-repository`)**: `mansart-transactions/install-tck.sh` wrote
+  the TCK jar and the harness jars into `~/.m2` itself. It now installs them into the same `.tck-repository/`
+  (`TCK_LOCAL_REPOSITORY`), with `~/.m2/repository` as the tail, and checks the ZIP against the SHA-256 Eclipse
+  publishes; a TCK jar an older install left in `~/.m2` still counts. Test: `InstallTckScriptTest`
+  (`mansart-transactions-tck`, the install on a fake bundle served from a `file://` URL).
 
 ## MANSART-068 — A repository on a named data store cannot be injected by its parameterized supertype
 

@@ -155,7 +155,8 @@ delta in `TCK.md` when it closes.
 prints a counter. PASS = 0 is the expected, correct outcome — 17 pass anyway, none of them thanks to a provider
 (see `TCK.md`).
 
-- [x] Install the TCK artifacts in the local M2: `noether-jpa-tck/install-tck.sh` downloads the bundle, checks
+- [x] Install the TCK artifacts in a local Maven repository (`.tck-repository/` in the Noether folder since
+      2026-11-28, never `~/.m2`): `noether-jpa-tck/install-tck.sh` downloads the bundle, checks
       its published SHA-256, installs the jars with their POMs (`-DpomFile`, unlike the bundle's own
       `artifact-install.sh`) and unpacks it in `.tck-cache/` for the SQL scripts.
 - [x] `noether-jpa-tck/` — standalone Model 4.0.0 POM, **out of the reactor**, no Java.

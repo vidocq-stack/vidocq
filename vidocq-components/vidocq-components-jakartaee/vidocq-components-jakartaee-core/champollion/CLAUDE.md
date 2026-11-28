@@ -5,8 +5,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Prerequisites
 
 - **Java 25** + **Maven 3.10.0** (`.sdkmanrc` provided — use `sdk env`)
-- Official TCKs must be installed in the local M2 (not on Maven Central); `./install-tck.sh`
-  downloads the official ZIPs and installs them:
+- Official TCKs must be installed in a local Maven repository (not on Maven Central); `./install-tck.sh`
+  downloads the official ZIPs and installs them into `.tck-repository/`, the one the run scripts read
+  (`TCK_LOCAL_REPOSITORY` moves it):
   - `jakarta.json:jakarta.json-tck:2.1.x` (JSON-P 2.1)
   - `jakarta.json.bind:jakarta.json.bind-tck:3.0.x` (JSON-B 3.0)
 - A pull request runs no TCK; the `TCK nightly` workflow of the monorepo runs both suites

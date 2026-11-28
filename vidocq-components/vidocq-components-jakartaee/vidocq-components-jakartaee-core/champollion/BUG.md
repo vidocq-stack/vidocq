@@ -81,6 +81,11 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   `maven-dependency-plugin`) instead of a fixed `~/.m2` path. `champollion-tck` gets a `script-tests` profile, active
   by default, that brings JUnit Jupiter for its own test; the official profiles do not compile it. `.tck-repository/`
   is git-ignored.
+- **Follow-up (2026-11-28, branch `build/tck-install-local-repository`)**: `install-tck.sh` wrote the TCK jars into
+  `~/.m2` itself, the last write there a local run made. It now installs them into the same `.tck-repository/`
+  (`TCK_LOCAL_REPOSITORY`), with `~/.m2/repository` as the tail, and checks each ZIP against the SHA-256 Eclipse
+  publishes; the run scripts look for the TCK jar in both repositories, so a TCK an older install left in `~/.m2`
+  still counts. Test: `OfficialTckScriptTest` (the install on fake bundles served from `file://` URLs).
 
 ## BUG-20261121-02 — Codegen: an incremental build reorders the bindings files, and `vidocq dev` restarts the application at a save that changed nothing
 

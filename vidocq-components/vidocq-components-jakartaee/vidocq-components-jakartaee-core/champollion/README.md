@@ -78,7 +78,7 @@ mvn -ntp install -DskipTests      # reactor build (8 modules)
 mvn test                          # unit tests
 ```
 
-Official TCKs (non-public artifacts, must be installed in local M2):
+Official TCKs (non-public artifacts, installed into `.tck-repository/`, the local repository the run scripts read):
 
 ```bash
 ./install-tck.sh                  # download the official Eclipse ZIPs

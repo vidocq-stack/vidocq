@@ -8,7 +8,7 @@
 #   ./run-official-tck-jsonb-3.0.sh -Dtest=Foo         # targeted test
 #
 # The official jakarta.json.bind:jakarta-json-bind-tck TCK must be
-# installed in the local M2 repository (see TCK.md).
+# installed in the local Maven repository the script reads (./install-tck.sh, see TCK.md).
 
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -23,13 +23,21 @@ TCK_DIR="champollion-tck"
 LOG="$TCK_DIR/target/tck-jsonb-output.log"
 REPORT="$TCK_DIR/target/tck-report-jsonb.txt"
 
-# Check that the TCK is present in the local M2 repository
-TCK_JAR="$HOME/.m2/repository/jakarta/json/bind/jakarta.json.bind-tck/3.0.0/jakarta.json.bind-tck-3.0.0.jar"
-if [ ! -f "$TCK_JAR" ]; then
+# Every Maven call reads and writes a local repository private to this checkout, above the shared
+# ~/.m2/repository it only reads: an install from a branch never shadows the published snapshot every
+# other build of the machine resolves (BUG-20261123-57). TCK_LOCAL_REPOSITORY moves it. install-tck.sh
+# installs the TCK jars there too; an older install left them in ~/.m2/repository, found through the tail.
+LOCAL_REPOSITORY="${TCK_LOCAL_REPOSITORY:-$PWD/.tck-repository}"
+REPOSITORY_ARGS=("-Dmaven.repo.local=$LOCAL_REPOSITORY" "-Dmaven.repo.local.tail=$HOME/.m2/repository")
+
+# Check that the TCK is in one of the two repositories
+TCK_JAR="jakarta/json/bind/jakarta.json.bind-tck/3.0.0/jakarta.json.bind-tck-3.0.0.jar"
+if [ ! -f "$LOCAL_REPOSITORY/$TCK_JAR" ] && [ ! -f "$HOME/.m2/repository/$TCK_JAR" ]; then
     echo ""
     echo "═══════════════════════════════════════════════════════════════════"
-    echo "  Jakarta JSON-B 3.0 TCK not found in the local M2 repository."
-    echo "  Expected: $TCK_JAR"
+    echo "  Jakarta JSON-B 3.0 TCK not found in the local Maven repository."
+    echo "  Expected: $LOCAL_REPOSITORY/$TCK_JAR"
+    echo "        or: $HOME/.m2/repository/$TCK_JAR"
     echo ""
     echo "  Run ./install-tck.sh to download and install it."
     echo "  See also TCK.md."
@@ -37,12 +45,6 @@ if [ ! -f "$TCK_JAR" ]; then
     echo ""
     exit 78  # EX_CONFIG (skip)
 fi
-
-# Every Maven call reads and writes a local repository private to this checkout, above the shared
-# ~/.m2/repository it only reads: an install from a branch never shadows the published snapshot every
-# other build of the machine resolves (BUG-20261123-57). TCK_LOCAL_REPOSITORY moves it.
-LOCAL_REPOSITORY="${TCK_LOCAL_REPOSITORY:-$PWD/.tck-repository}"
-REPOSITORY_ARGS=("-Dmaven.repo.local=$LOCAL_REPOSITORY" "-Dmaven.repo.local.tail=$HOME/.m2/repository")
 
 echo ">>> 1. Build Champollion reactor (skip tests) into $LOCAL_REPOSITORY"
 ./mvnw -ntp "${REPOSITORY_ARGS[@]}" install -DskipTests >/dev/null 2>&1 || mvn -ntp "${REPOSITORY_ARGS[@]}" install -DskipTests >/dev/null

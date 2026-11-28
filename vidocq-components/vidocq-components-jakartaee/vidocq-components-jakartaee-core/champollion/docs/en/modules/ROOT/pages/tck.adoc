@@ -88,7 +88,7 @@ As of today, **none**. Should a spec-interpretation divergence appear later, it 
 
 === Install the official TCKs
 
-Champollion's `install-tck.sh` downloads the official ZIPs from `download.eclipse.org` and installs them via `mvn install:install-file` with their genuine POMs (idempotent — won't re-download if already present):
+Champollion's `install-tck.sh` downloads the official ZIPs from `download.eclipse.org`, checks their SHA-256 against the value Eclipse publishes next to each one (pinned in the script), and installs them via `mvn install:install-file` with their genuine POMs into `.tck-repository/` in Champollion's folder, the local repository the run scripts read (`TCK_LOCAL_REPOSITORY` moves both). Nothing is written into `~/.m2/repository`. It is idempotent: it does not download again a TCK already in that repository, or in `~/.m2/repository`, where an older version of the script installed it; `--force` installs again.
 
 [source,bash]
 ----
@@ -132,7 +132,8 @@ Report: `champollion-tck/target/tck-report-jsonp.txt`.
 Every Maven call of both scripts (and of `run-official-conformance-protobuf.sh`) reads and writes `.tck-repository/`
 in Champollion's folder (`TCK_LOCAL_REPOSITORY` moves it), above `~/.m2/repository`, which they only read: the
 install of a branch never replaces the published Champollion snapshot the other builds of the machine resolve. The
-TCK jars `install-tck.sh` installs in `~/.m2/repository` are still found there.
+TCK jars `install-tck.sh` installs are in the first; those an older version of the script installed in
+`~/.m2/repository` are still found there.
 
 NOTE: Both scripts run the full suite when called without an argument. They still accept `smoke`, but that mode names a `BasicSmokeTest` class that does not exist in the repository, so it fails with "No tests matching pattern". Both scripts exit non-zero when the TCK fails.
 
@@ -142,7 +143,7 @@ Report: `champollion-tck/target/tck-report-jsonb.txt`.
 
 === Behaviour when the TCK is not installed
 
-The scripts check the presence of the TCK jar in `~/.m2/`. If absent: exit `78` (`EX_CONFIG`, clean _skip_), so that a caller can tell a missing TCK from a failing one.
+The scripts check the presence of the TCK jar in `.tck-repository/` (or `TCK_LOCAL_REPOSITORY`) and in `~/.m2/repository`. If absent: exit `78` (`EX_CONFIG`, clean _skip_), so that a caller can tell a missing TCK from a failing one.
 
 A pull request runs no TCK. The `TCK nightly` workflow of the monorepo runs both suites once a day, on demand on a branch, and for a release: Champollion's root `pom.xml` declares them in `ci.tck.command`, with `install-tck.sh` first, so a CI runner needs no pre-installed TCK. Run both suites locally, or dispatch that workflow on the branch, before merging a change they cover.
 

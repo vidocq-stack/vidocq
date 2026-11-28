@@ -105,10 +105,14 @@ because this standalone runner has `pom` packaging; this command never invokes t
 
 ## How it works
 
-1. **`install-tck.sh`** downloads the bundle from eclipse.org, checks its **SHA-256** against the one published
-   next to it, installs `persistence-tck-spec-tests`, `persistence-tck-common`, `dbprocedures` (with their POMs and
-   sources) and the parent POM into the local Maven repository, and unpacks the bundle into
-   `../.tck-cache/persistence-tck-3.2.1/` (the SQL scripts exist only there). Idempotent; `--force`, `--verify`.
+1. **`install-tck.sh`** downloads the bundle from eclipse.org, checks its **SHA-256** against the one Eclipse
+   publishes next to it (pinned in the script for 3.2.1; `TCK_SHA256` for another copy), installs
+   `persistence-tck-spec-tests`, `persistence-tck-common`, `dbprocedures` (with their POMs and sources) and the
+   parent POM into the local repository the run reads, `.tck-repository/` in the Noether folder
+   (`TCK_LOCAL_REPOSITORY` moves both, with `-Dmaven.repo.local.tail=$HOME/.m2/repository`; nothing is written into
+   `~/.m2/repository`), and unpacks the bundle into `../.tck-cache/persistence-tck-3.2.1/` (the SQL scripts exist only
+   there). Idempotent: a TCK an older version of the script installed in `~/.m2/repository` still counts; `--force`,
+   `--verify`. Its tests: `python3 -m unittest discover -s tools -v`.
    Then `tools/tck_fixture_patch.py prepare` selects the spec-tests jar (TCK-BUG-001 derived copy by default).
 2. **The database**: the script starts PostgreSQL, applies the official `postgresql.ddl.persistence.sql` and
    `postgresql.ddl.persistence.sprocs.sql` with `psql` inside the container (the initial `DROP` errors are expected,

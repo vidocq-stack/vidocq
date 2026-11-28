@@ -17,7 +17,7 @@ cd "$(dirname "$0")"
 
 MODE="${1:-smoke}"
 TCK_VER="${TCK_VER:-2.0.1}"
-TCK_JAR="$HOME/.m2/repository/jakarta/transaction/jakarta.transaction-tck/${TCK_VER}/jakarta.transaction-tck-${TCK_VER}.jar"
+TCK_JAR_PATH="jakarta/transaction/jakarta.transaction-tck/${TCK_VER}/jakarta.transaction-tck-${TCK_VER}.jar"
 TCK_DIR="../.tck-cache/transactions-tck"
 
 LOG="target/tck-transactions-output.log"
@@ -26,8 +26,8 @@ REPORT="target/tck-report-transactions.txt"
 # Every Maven call reads and writes a local repository private to this checkout, above the shared
 # ~/.m2/repository it only reads: an install from a branch never shadows the published snapshot every
 # other build of the machine resolves (BUG-20261123-57). TCK_LOCAL_REPOSITORY moves it. The default sits
-# in the Mansart folder, shared with the Data runner. The TCK jars install-tck.sh installs stay in
-# ~/.m2/repository (TCK_JAR above), found through the tail.
+# in the Mansart folder, shared with the Data runner. ../install-tck.sh installs the TCK jars there too;
+# an older install left them in ~/.m2/repository, found through the tail.
 LOCAL_REPOSITORY="${TCK_LOCAL_REPOSITORY:-$(cd ../.. && pwd)/.tck-repository}"
 REPOSITORY_ARGS=("-Dmaven.repo.local=$LOCAL_REPOSITORY" "-Dmaven.repo.local.tail=$HOME/.m2/repository")
 
@@ -46,12 +46,15 @@ fi
 mkdir -p target
 
 ensure_tck_extracted() {
-    if [ -f "$TCK_JAR" ] && [ -d "$TCK_DIR/lib" ]; then return 0; fi
-    echo ">>> TCK non installé → auto-récupération via ../install-tck.sh"
-    if [ ! -x ../install-tck.sh ]; then
-        echo "❌ ../install-tck.sh introuvable ou non exécutable."; return 78
+    if { [ -f "$LOCAL_REPOSITORY/$TCK_JAR_PATH" ] || [ -f "$HOME/.m2/repository/$TCK_JAR_PATH" ]; } \
+            && [ -d "$TCK_DIR/lib" ]; then
+        return 0
     fi
-    ../install-tck.sh install
+    echo ">>> TCK not installed: fetching it with ../install-tck.sh"
+    if [ ! -x ../install-tck.sh ]; then
+        echo "../install-tck.sh is missing or not executable."; return 78
+    fi
+    TCK_LOCAL_REPOSITORY="$LOCAL_REPOSITORY" ../install-tck.sh install
 }
 
 run_smoke() {

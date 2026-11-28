@@ -73,6 +73,7 @@
                 <configuration>
                     <includes>
                         <include>**/MansartTckSmoke*.java</include>
+                        <include>**/InstallTckScriptTest.java</include>
                     </includes>
                 </configuration>
             </plugin>

@@ -46,7 +46,7 @@ done
 TCK_VER=3.2.1
 TCK_VALIDATION="${TCK_VALIDATION:-off}"
 TCK_FIXTURES="${TCK_FIXTURES:-patched}"
-OFFICIAL_SPEC_JAR="${HOME}/.m2/repository/jakarta/tck/persistence-tck-spec-tests/$TCK_VER/persistence-tck-spec-tests-$TCK_VER.jar"
+SPEC_JAR_PATH="jakarta/tck/persistence-tck-spec-tests/$TCK_VER/persistence-tck-spec-tests-$TCK_VER.jar"
 FIXTURES_DIR="target/tck-fixtures"
 PG_IMAGE="${PG_IMAGE:-postgres:17-alpine}"
 SQL_DIR="../.tck-cache/persistence-tck-$TCK_VER/sql/postgresql"
@@ -60,8 +60,8 @@ DB_PASSWORD=cts1
 # Every Maven call reads and writes a local repository private to this checkout, above the shared
 # ~/.m2/repository it only reads: an install from a branch never shadows the published snapshot every
 # other build of the machine resolves (BUG-20261123-57). TCK_LOCAL_REPOSITORY moves it. The default sits
-# in the Noether folder, where the provider is installed from. The TCK jars install-tck.sh installs stay
-# in ~/.m2/repository (OFFICIAL_SPEC_JAR above), found through the tail.
+# in the Noether folder, where the provider is installed from. install-tck.sh installs the TCK jars there
+# too; an older install left them in ~/.m2/repository, found through the tail.
 LOCAL_REPOSITORY="${TCK_LOCAL_REPOSITORY:-$(cd ../.. && pwd)/.tck-repository}"
 REPOSITORY_ARGS=("-Dmaven.repo.local=$LOCAL_REPOSITORY" "-Dmaven.repo.local.tail=$HOME/.m2/repository")
 
@@ -72,7 +72,9 @@ rm -rf target/failsafe-reports
 mkdir -p target
 
 echo ">>> TCK artifacts"
-./install-tck.sh
+TCK_LOCAL_REPOSITORY="$LOCAL_REPOSITORY" ./install-tck.sh
+OFFICIAL_SPEC_JAR="$LOCAL_REPOSITORY/$SPEC_JAR_PATH"
+[ -f "$OFFICIAL_SPEC_JAR" ] || OFFICIAL_SPEC_JAR="$HOME/.m2/repository/$SPEC_JAR_PATH"
 
 echo ">>> Spec-tests fixtures: $TCK_FIXTURES (the installed official jar is only read, never modified)"
 SPEC_JAR="$(python3 -I tools/tck_fixture_patch.py prepare --mode "$TCK_FIXTURES" --source "$OFFICIAL_SPEC_JAR" \

@@ -95,7 +95,7 @@ Manual reproduction:
 ----
 # from the root of the monorepo
 cd vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/mansart/mansart-transactions
-./install-tck.sh                           # download + unpack
+./install-tck.sh                           # download, check the SHA-256, unpack, install into ../.tck-repository
 cd .tck-cache/transactions-tck/bin
 $EDITOR ts.jte                             # JAVA_HOME, jta.classes, Mansart provider
 ant build && ant runclient
@@ -137,6 +137,8 @@ None to date. The Jakarta Data TCK runs in the `TCK nightly` workflow on H2 in m
 
 Every Maven call of both scripts reads and writes `.tck-repository/` in Mansart's folder (`TCK_LOCAL_REPOSITORY`
 moves it), above `~/.m2/repository`, which they only read: the install of a branch never replaces the published
-Mansart snapshot the other builds of the machine resolve.
+Mansart snapshot the other builds of the machine resolve. `mansart-transactions/install-tck.sh` installs the
+Transactions TCK jars into that repository too; a TCK jar an older version of the script installed in `~/.m2` is
+still found there.
 
 Prerequisites: none for Jakarta Data, whose TCK Maven resolves from Maven Central. The full Jakarta Transactions suite needs the official zip from Eclipse and Apache Ant: `mansart-transactions/install-tck.sh` downloads and unpacks it (see `mansart-transactions/TCK.md`).
