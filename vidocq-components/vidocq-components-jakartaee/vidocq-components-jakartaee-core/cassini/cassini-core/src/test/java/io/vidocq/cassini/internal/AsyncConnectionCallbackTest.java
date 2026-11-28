@@ -24,16 +24,17 @@ import jakarta.ws.rs.container.ConnectionCallback;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A {@link ConnectionCallback} registered after the client disconnected runs right away, once, with the
@@ -104,27 +105,30 @@ class AsyncConnectionCallbackTest {
     }
 
     @RepeatedTest(50)
-    void aRegistrationRacingTheDisconnectRunsExactlyOnce() throws InterruptedException {
+    void aRegistrationRacingTheDisconnectRunsExactlyOnce() throws Exception {
         var response = new CassiniAsyncResponseImpl();
         int callbacks = 16;
-        var counts = new AtomicInteger[callbacks];
+        var counts = new ArrayList<AtomicInteger>();
+        var tasks = new ArrayList<Future<?>>();
         var start = new CountDownLatch(1);
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
             for (int i = 0; i < callbacks; i++) {
-                var count = counts[i] = new AtomicInteger();
-                executor.submit(() -> {
+                var count = new AtomicInteger();
+                counts.add(count);
+                tasks.add(executor.submit(() -> {
                     start.await();
                     return response.register((ConnectionCallback) _ -> count.incrementAndGet());
-                });
+                }));
             }
-            executor.submit(() -> {
+            tasks.add(executor.submit(() -> {
                 start.await();
                 response.fireDisconnect();
                 return null;
-            });
+            }));
             start.countDown();
-            executor.shutdown();
-            assertTrue(executor.awaitTermination(10, TimeUnit.SECONDS));
+            for (var task : tasks) {
+                task.get(10, TimeUnit.SECONDS);
+            }
         }
         for (var count : counts) {
             assertEquals(1, count.get(), "every callback runs exactly once, whichever side won the race");
