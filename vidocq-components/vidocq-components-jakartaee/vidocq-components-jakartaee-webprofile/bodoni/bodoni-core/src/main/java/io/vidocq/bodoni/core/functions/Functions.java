@@ -42,20 +42,12 @@ public final class Functions {
         return nn(string).contains(nn(substring));
     }
 
-    /**
-     * {@code fn:containsIgnoreCase}. The comparison is char-wise and locale-independent
-     * ({@link String#regionMatches(boolean, int, String, int, int)}), so it does not change
-     * with the default locale (Turkish dotted / dotless i).
-     */
+    /** {@code fn:containsIgnoreCase}. */
+    // Tags 3.0 §15.3: "as in fn:contains(fn:toUpperCase(string), fn:toUpperCase(substring))", and fn:toUpperCase
+    // follows the default locale (§15.16), as the reference implementation does (BUG-20261128-06).
+    @SuppressWarnings("StringCaseLocaleUsage")
     public static boolean containsIgnoreCase(String string, String substring) {
-        String in = nn(string);
-        String sub = nn(substring);
-        for (int i = 0, last = in.length() - sub.length(); i <= last; i++) {
-            if (in.regionMatches(true, i, sub, 0, sub.length())) {
-                return true;
-            }
-        }
-        return false;
+        return nn(string).toUpperCase().contains(nn(substring).toUpperCase());
     }
 
     /** {@code fn:endsWith}. */

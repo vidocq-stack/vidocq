@@ -3,6 +3,24 @@
 Reproducible bugs (internal issue, regression, incorrect behavior not yet fixed).
 Entry format: `short id · date · symptom · minimal repro · cause hypothesis · status`.
 
+## BUG-20261128-06 · 2026-11-28 · `fn:containsIgnoreCase` ignores the default locale, unlike `fn:toUpperCase`
+
+- Symptom: under the `tr-TR` default locale, `fn:containsIgnoreCase('file', 'FILE')` was `true`, while
+  `fn:toUpperCase('file')` is `FİLE` (dotted capital I) there, so `fn:contains(fn:toUpperCase('file'),
+  fn:toUpperCase('FILE'))` is `false`. Upper-casing that changes the length was missed too:
+  `fn:containsIgnoreCase('Straße', 'STRASSE')` was `false`.
+- Minimal repro: `FunctionsTest#containsIgnoreCaseUpperCasesBothStringsInTheDefaultLocaleAsTheSpecificationSays`
+  and `#containsIgnoreCaseComparesTheUpperCaseStringsNotTheCharacters`.
+- Cause: `Functions.containsIgnoreCase` compared char by char with `String.regionMatches(true, …)`, which does not
+  depend on the locale. Tags 3.0 §15.3 defines the function "as in `fn:contains(fn:toUpperCase(string),
+  fn:toUpperCase(substring))`", and `fn:toUpperCase` follows the default locale (§15.16, kept in Bodoni). Both
+  reference implementations upper-case the two strings with `String.toUpperCase()`: Eclipse's
+  `org.glassfish.wasp.taglibs.standard.functions.Functions` and Apache's
+  `org.apache.taglibs.standard.functions.Functions`.
+- Status: FIXED (branch `fix/bodoni-contains-ignore-case-locale`): `containsIgnoreCase` is
+  `toUpperCase(string).contains(toUpperCase(substring))` in the default locale, Error Prone's
+  `StringCaseLocaleUsage` suppressed with the spec as its reason, as for `toUpperCase` and `toLowerCase`.
+
 ## BUG-20261123-58 · 2026-11-23 · The TCK nightly ran no Bodoni TCK
 
 - Symptom: the `TCK nightly` workflow of the monorepo runs for a component only what its root POM names in

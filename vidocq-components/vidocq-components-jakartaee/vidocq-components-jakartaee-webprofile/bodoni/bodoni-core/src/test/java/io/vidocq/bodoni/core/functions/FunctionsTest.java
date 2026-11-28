@@ -118,17 +118,31 @@ class FunctionsTest {
     }
 
     @Test
-    void containsIgnoreCaseDoesNotDependOnTheDefaultLocale() {
-        // Turkish dotted/dotless i: "file".toUpperCase() is "FİLE" under tr-TR.
+    void containsIgnoreCaseUpperCasesBothStringsInTheDefaultLocaleAsTheSpecificationSays() {
+        // Tags 3.0 §15.3: fn:contains(fn:toUpperCase(string), fn:toUpperCase(substring)), and fn:toUpperCase follows
+        // the default locale (§15.16), as the reference implementation does (BUG-20261128-06).
+        // Turkish dotted/dotless i: "file".toUpperCase() is "FİLE" under tr-TR, "FILE" stays "FILE".
         Locale saved = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag("tr-TR"));
+            assertFalse(Functions.containsIgnoreCase("file", "FILE"));
+            assertFalse(Functions.containsIgnoreCase("PROFILE", "fil"));
+            assertTrue(Functions.containsIgnoreCase("PROF\u0130LE", "fil"));
+            assertTrue(Functions.containsIgnoreCase("title", "T\u0130T"));
+            assertFalse(Functions.containsIgnoreCase("file", "FILES"));
+            Locale.setDefault(Locale.ENGLISH);
             assertTrue(Functions.containsIgnoreCase("file", "FILE"));
             assertTrue(Functions.containsIgnoreCase("PROFILE", "fil"));
-            assertFalse(Functions.containsIgnoreCase("file", "FILES"));
         } finally {
             Locale.setDefault(saved);
         }
+    }
+
+    @Test
+    void containsIgnoreCaseComparesTheUpperCaseStringsNotTheCharacters() {
+        // "ß".toUpperCase() is "SS": the upper-cased strings match where a char-wise comparison does not.
+        assertTrue(Functions.containsIgnoreCase("Stra\u00dfe", "STRASSE"));
+        assertTrue(Functions.containsIgnoreCase("STRASSE", "stra\u00df"));
     }
 
     @Test
