@@ -255,9 +255,9 @@ class HumboldtAutoConfigureExportersTest {
     }
 
     @Test
-    void grpc_fails_the_configuration_with_a_clear_message() {
+    void an_unknown_protocol_fails_the_configuration_naming_its_key() {
         Map<String, String> env = enabled(OTLP, NONE, NONE);
-        env.put(PROTOCOL, "grpc");
+        env.put(PROTOCOL, "http/xml");
 
         EnvConfig config = EnvConfig.of(env, Map.of());
 
@@ -265,13 +265,13 @@ class HumboldtAutoConfigureExportersTest {
                 () -> HumboldtAutoConfigure.configure(config));
 
         assertTrue(e.getMessage().contains("OTEL_EXPORTER_OTLP_PROTOCOL")
-                && e.getMessage().contains("gRPC is not supported yet"), e.getMessage());
+                && e.getMessage().contains("otel.exporter.otlp.protocol"), e.getMessage());
     }
 
     @Test
-    void a_per_signal_grpc_names_its_key() {
+    void a_per_signal_unknown_protocol_names_its_key() {
         Map<String, String> env = enabled(NONE, NONE, OTLP);
-        env.put("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "grpc");
+        env.put("OTEL_EXPORTER_OTLP_LOGS_PROTOCOL", "grpc/json");
 
         EnvConfig config = EnvConfig.of(env, Map.of());
 
@@ -282,9 +282,38 @@ class HumboldtAutoConfigureExportersTest {
     }
 
     @Test
+    void an_invalid_timeout_fails_the_configuration_naming_its_key() {
+        Map<String, String> env = enabled(OTLP, NONE, NONE);
+        env.put("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "ten seconds");
+        EnvConfig config = EnvConfig.of(env, Map.of());
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> HumboldtAutoConfigure.configure(config));
+        assertTrue(e.getMessage().contains("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT"), e.getMessage());
+
+        env.remove("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT");
+        env.put("OTEL_EXPORTER_OTLP_TIMEOUT", "0");
+        EnvConfig zero = EnvConfig.of(env, Map.of());
+        IllegalArgumentException z = assertThrows(IllegalArgumentException.class,
+                () -> HumboldtAutoConfigure.configure(zero));
+        assertTrue(z.getMessage().contains("OTEL_EXPORTER_OTLP_TIMEOUT"), z.getMessage());
+    }
+
+    @Test
+    void the_http_exporters_take_the_otlp_timeout() {
+        Map<String, String> env = enabled(OTLP, OTLP, OTLP);
+        env.put("OTEL_EXPORTER_OTLP_TIMEOUT", "5000");
+        env.put("OTEL_EXPORTER_OTLP_LOGS_TIMEOUT", "4000");
+
+        exportOneOfEach(env);
+
+        assertEquals(Map.of("/v1/traces", PROTOBUF, "/v1/metrics", PROTOBUF, "/v1/logs", PROTOBUF), contentTypes);
+    }
+
+    @Test
     void the_protocol_of_a_signal_without_an_otlp_exporter_is_not_read() {
         Map<String, String> env = enabled(NONE, LOGGING, NONE);
-        env.put(PROTOCOL, "grpc");
+        env.put(PROTOCOL, "http/xml");
 
         try (AutoConfiguredHumboldt h = HumboldtAutoConfigure.configure(EnvConfig.of(env, Map.of()))) {
             assertTrue(h.sdkTracerProvider().getSpanProcessors().isEmpty());

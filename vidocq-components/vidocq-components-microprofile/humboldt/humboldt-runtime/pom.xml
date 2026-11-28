@@ -47,11 +47,42 @@
             <groupId>io.vidocq.humboldt</groupId>
             <artifactId>humboldt-otel-api</artifactId>
         </dependency>
+        <!--
+            OTLP over gRPC (otel.exporter.otlp.protocol=grpc), on Chappe's gRPC client: provided, so that Humboldt
+            alone carries no Chappe jar. An application that exports over gRPC adds it; the Vidocq Telemetry extension
+            brings it. Without it, grpc fails the start with a message that names the artifact.
+        -->
+        <dependency>
+            <groupId>io.vidocq.humboldt</groupId>
+            <artifactId>humboldt-exporter-otlp-grpc</artifactId>
+            <scope>provided</scope>
+        </dependency>
 
+        <!-- Test only: Chappe's server, as the gRPC OTLP receiver of HumboldtAutoConfigureGrpcTest. -->
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-core</artifactId>
+            <version>${chappe.version}</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Tests only: HumboldtAutoConfigureGrpcTest starts Chappe's server as its gRPC receiver.
+                         @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
+                    <argLine>@{argLine} --add-reads io.vidocq.humboldt.runtime=io.vidocq.chappe.api</argLine>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

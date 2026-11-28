@@ -56,6 +56,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 import static io.opentelemetry.api.common.AttributeKey.stringKey;
 
@@ -67,28 +68,40 @@ import static io.opentelemetry.api.common.AttributeKey.stringKey;
  * <ul>
  *   <li>{@code OTEL_SERVICE_NAME} — default {@code "humboldt"}</li>
  *   <li>{@code OTEL_RESOURCE_ATTRIBUTES} — comma-separated {@code key=value} pairs</li>
- *   <li>{@code OTEL_EXPORTER_OTLP_ENDPOINT} — default {@code http://localhost:4318}</li>
- *   <li>{@code OTEL_EXPORTER_OTLP_TRACES_ENDPOINT} / {@code _METRICS_ENDPOINT} / {@code _LOGS_ENDPOINT} — per-signal overrides</li>
+ *   <li>{@code OTEL_EXPORTER_OTLP_ENDPOINT} — default {@code http://localhost:4318} ({@code http://localhost:4317}
+ *       over {@code grpc}); over OTLP/HTTP the signal path ({@code /v1/traces}, ...) is appended to it, over gRPC
+ *       it is used as it is</li>
+ *   <li>{@code OTEL_EXPORTER_OTLP_TRACES_ENDPOINT} / {@code _METRICS_ENDPOINT} / {@code _LOGS_ENDPOINT} — per-signal
+ *       overrides, used as they are</li>
  *   <li>{@code OTEL_TRACES_EXPORTER} / {@code OTEL_METRICS_EXPORTER} / {@code OTEL_LOGS_EXPORTER} — {@code otlp} | {@code none} | {@code in-memory} | {@code logging} (traces only)</li>
  *   <li>{@code OTEL_TRACES_SAMPLER} — {@code always_on} | {@code always_off} | {@code traceidratio} | {@code parentbased_always_on}</li>
  *   <li>{@code OTEL_TRACES_SAMPLER_ARG} — ratio (double) for {@code traceidratio}</li>
- *   <li>{@code OTEL_EXPORTER_OTLP_HEADERS} — comma-separated {@code key=value} pairs</li>
- *   <li>{@code OTEL_EXPORTER_OTLP_PROTOCOL} — {@code http/protobuf} (default) | {@code http/json}; {@code grpc} is
- *       refused (not supported yet), as is any other value</li>
+ *   <li>{@code OTEL_EXPORTER_OTLP_HEADERS} — comma-separated {@code key=value} pairs (gRPC metadata over
+ *       {@code grpc})</li>
+ *   <li>{@code OTEL_EXPORTER_OTLP_PROTOCOL} — {@code http/protobuf} (default) | {@code http/json} | {@code grpc};
+ *       any other value is refused. {@code grpc} needs {@code humboldt-exporter-otlp-grpc}, which this module
+ *       reads only {@code requires static}: without it, the start fails with a message that names it</li>
  *   <li>{@code OTEL_EXPORTER_OTLP_TRACES_PROTOCOL} / {@code _METRICS_PROTOCOL} / {@code _LOGS_PROTOCOL} —
  *       per-signal overrides</li>
+ *   <li>{@code OTEL_EXPORTER_OTLP_TIMEOUT} — milliseconds, default {@code 10000}: the timeout of each OTLP/HTTP
+ *       request, the deadline of each gRPC call; {@code OTEL_EXPORTER_OTLP_TRACES_TIMEOUT} / {@code _METRICS_TIMEOUT}
+ *       / {@code _LOGS_TIMEOUT} override it per signal. A value that is not a positive number is refused</li>
  * </ul>
  *
- * <p>The protocol of a signal is read only when its exporter is {@code otlp}. When none is set, Humboldt
- * exports {@code http/protobuf}, the OpenTelemetry SDK default.</p>
+ * <p>The protocol, the endpoint and the timeout of a signal are read only when its exporter is {@code otlp}. When no
+ * protocol is set, Humboldt exports {@code http/protobuf}, the OpenTelemetry SDK default.</p>
  *
- * <p>Deferred to M7: {@code OTEL_EXPORTER_OTLP_TIMEOUT},
- * {@code MP_TELEMETRY_SDK_DISABLED}, {@code MP_TELEMETRY_PROPAGATORS}.</p>
+ * <p>Deferred to M7: {@code MP_TELEMETRY_SDK_DISABLED}, {@code MP_TELEMETRY_PROPAGATORS}.</p>
  */
 public final class HumboldtAutoConfigure {
 
     private static final Logger LOG = System.getLogger(HumboldtAutoConfigure.class.getName());
     private static final String DEFAULT_ENDPOINT = "http://localhost:4318";
+    /** The OTLP/gRPC endpoint of a collector on this host, the OpenTelemetry SDK default for {@code grpc}. */
+    private static final String DEFAULT_GRPC_ENDPOINT = "http://localhost:4317";
+    /** The OpenTelemetry SDK default of {@code OTEL_EXPORTER_OTLP_TIMEOUT}. */
+    private static final Duration DEFAULT_OTLP_TIMEOUT = Duration.ofSeconds(10);
+    static final String OTLP_HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
     /** Exporter name ({@code OTEL_*_EXPORTER}) that disables the signal's exporter. */
     private static final String NONE = "none";
     /** Exporter name ({@code OTEL_*_EXPORTER}) that keeps the signal's data in memory, for tests. */
@@ -378,60 +391,148 @@ public final class HumboldtAutoConfigure {
         };
     }
 
-    private static OtlpHttpSpanExporter buildOtlpSpanExporter(EnvConfig env) {
-        String endpoint = otlpEndpoint(env, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "/v1/traces");
-        OtlpHttpSpanExporter.Builder b = OtlpHttpSpanExporter.builder().setEndpoint(endpoint)
-                .setProtocol(otlpProtocol(env, "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"));
-        applyHeaders(env, b::addHeader);
+    private static SpanExporter buildOtlpSpanExporter(EnvConfig env) {
+        OtlpTarget target = otlpTarget(env, "TRACES", "/v1/traces");
+        if (target.protocol() == OtlpProtocol.GRPC) {
+            try {
+                return OtlpGrpcExporters.span(target);
+            } catch (NoClassDefFoundError e) {
+                throw grpcExporterMissing(target, e);
+            }
+        }
+        OtlpHttpSpanExporter.Builder b = OtlpHttpSpanExporter.builder().setEndpoint(target.endpoint())
+                .setProtocol(target.protocol()).setRequestTimeout(target.timeout());
+        target.headers().forEach(header -> b.addHeader(header.getKey(), header.getValue()));
         return b.build();
     }
 
-    private static OtlpHttpMetricExporter buildOtlpMetricExporter(EnvConfig env) {
-        String endpoint = otlpEndpoint(env, "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "/v1/metrics");
-        OtlpHttpMetricExporter.Builder b = OtlpHttpMetricExporter.builder().setEndpoint(endpoint)
-                .setProtocol(otlpProtocol(env, "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL"));
-        applyHeaders(env, b::addHeader);
+    private static MetricExporter buildOtlpMetricExporter(EnvConfig env) {
+        OtlpTarget target = otlpTarget(env, "METRICS", "/v1/metrics");
+        if (target.protocol() == OtlpProtocol.GRPC) {
+            try {
+                return OtlpGrpcExporters.metric(target);
+            } catch (NoClassDefFoundError e) {
+                throw grpcExporterMissing(target, e);
+            }
+        }
+        OtlpHttpMetricExporter.Builder b = OtlpHttpMetricExporter.builder().setEndpoint(target.endpoint())
+                .setProtocol(target.protocol()).setRequestTimeout(target.timeout());
+        target.headers().forEach(header -> b.addHeader(header.getKey(), header.getValue()));
         return b.build();
     }
 
-    private static OtlpHttpLogExporter buildOtlpLogExporter(EnvConfig env) {
-        String endpoint = otlpEndpoint(env, "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT", "/v1/logs");
-        OtlpHttpLogExporter.Builder b = OtlpHttpLogExporter.builder().setEndpoint(endpoint)
-                .setProtocol(otlpProtocol(env, "OTEL_EXPORTER_OTLP_LOGS_PROTOCOL"));
-        applyHeaders(env, b::addHeader);
+    private static LogRecordExporter buildOtlpLogExporter(EnvConfig env) {
+        OtlpTarget target = otlpTarget(env, "LOGS", "/v1/logs");
+        if (target.protocol() == OtlpProtocol.GRPC) {
+            try {
+                return OtlpGrpcExporters.log(target);
+            } catch (NoClassDefFoundError e) {
+                throw grpcExporterMissing(target, e);
+            }
+        }
+        OtlpHttpLogExporter.Builder b = OtlpHttpLogExporter.builder().setEndpoint(target.endpoint())
+                .setProtocol(target.protocol()).setRequestTimeout(target.timeout());
+        target.headers().forEach(header -> b.addHeader(header.getKey(), header.getValue()));
         return b.build();
     }
 
-    /** The signal-specific endpoint if set, otherwise {@code OTEL_EXPORTER_OTLP_ENDPOINT} (or the default) + path. */
-    private static String otlpEndpoint(EnvConfig env, String signalEndpointKey, String signalPath) {
+    /**
+     * Where and how a signal exports over OTLP: its protocol, endpoint, headers and timeout, each from the
+     * signal-specific key when set ({@code OTEL_EXPORTER_OTLP_<SIGNAL>_*}), otherwise from the general one.
+     */
+    private static OtlpTarget otlpTarget(EnvConfig env, String signal, String signalPath) {
+        String prefix = "OTEL_EXPORTER_OTLP_" + signal;
+        String protocolKey = signalOrGeneral(env, prefix + "_PROTOCOL", "OTEL_EXPORTER_OTLP_PROTOCOL");
+        OtlpProtocol protocol = otlpProtocol(env, protocolKey);
+        String endpointKey = signalOrGeneral(env, prefix + "_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT");
+        return new OtlpTarget(protocolKey, protocol, endpointKey,
+                otlpEndpoint(env, protocol, prefix + "_ENDPOINT", signalPath), otlpHeaders(env),
+                otlpTimeout(env, signalOrGeneral(env, prefix + "_TIMEOUT", "OTEL_EXPORTER_OTLP_TIMEOUT")));
+    }
+
+    /** {@code signalKey} if it is set, otherwise {@code generalKey}. */
+    private static String signalOrGeneral(EnvConfig env, String signalKey, String generalKey) {
+        return env.get(signalKey).isPresent() ? signalKey : generalKey;
+    }
+
+    /**
+     * The endpoint of a signal, as the OpenTelemetry SDK resolves it: the signal-specific endpoint if set, as it is;
+     * otherwise, over OTLP/HTTP, {@code OTEL_EXPORTER_OTLP_ENDPOINT} (or {@code http://localhost:4318}) + the signal
+     * path, and over gRPC {@code OTEL_EXPORTER_OTLP_ENDPOINT} (or {@code http://localhost:4317}) as it is, since the
+     * path of a gRPC call is its service method.
+     */
+    static String otlpEndpoint(EnvConfig env, OtlpProtocol protocol, String signalEndpointKey, String signalPath) {
+        if (protocol == OtlpProtocol.GRPC) {
+            return env.getOrDefault(signalEndpointKey,
+                    env.getOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT", DEFAULT_GRPC_ENDPOINT));
+        }
         return env.getOrDefault(signalEndpointKey,
                 env.getOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT", DEFAULT_ENDPOINT) + signalPath);
     }
 
     /**
-     * The signal-specific protocol if set, otherwise {@code OTEL_EXPORTER_OTLP_PROTOCOL}, otherwise
-     * {@code http/protobuf}.
+     * The protocol {@code key} names, {@code http/protobuf} when it is not set.
      *
-     * @throws IllegalArgumentException naming the key, for {@code grpc} (not supported yet) or an unknown value
+     * @throws IllegalArgumentException naming the key, for an unknown value
      */
-    private static OtlpProtocol otlpProtocol(EnvConfig env, String signalProtocolKey) {
-        String key = env.get(signalProtocolKey).isPresent() ? signalProtocolKey : "OTEL_EXPORTER_OTLP_PROTOCOL";
+    private static OtlpProtocol otlpProtocol(EnvConfig env, String key) {
         return env.get(key).map(value -> {
             try {
                 return OtlpProtocol.fromConfigValue(value);
             } catch (IllegalArgumentException e) {
-                throw new IllegalArgumentException(key + " (" + EnvConfig.envToProp(key) + "): " + e.getMessage(), e);
+                throw new IllegalArgumentException(named(key) + ": " + e.getMessage(), e);
             }
         }).orElse(OtlpProtocol.HTTP_PROTOBUF);
     }
 
-    private static void applyHeaders(EnvConfig env, java.util.function.BiConsumer<String, String> setter) {
-        env.get("OTEL_EXPORTER_OTLP_HEADERS").ifPresent(raw ->
+    /**
+     * The timeout {@code key} names, in milliseconds as in the OpenTelemetry SDK; 10 s when it is not set.
+     *
+     * @throws IllegalArgumentException naming the key, for a value that is not a positive number of milliseconds
+     */
+    private static Duration otlpTimeout(EnvConfig env, String key) {
+        return env.get(key).map(value -> {
+            long millis;
+            try {
+                millis = Long.parseLong(value);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException(named(key) + ": '" + value + "' is not a number of milliseconds",
+                        e);
+            }
+            if (millis <= 0) {
+                throw new IllegalArgumentException(named(key) + ": the timeout must be positive, not " + value);
+            }
+            return Duration.ofMillis(millis);
+        }).orElse(DEFAULT_OTLP_TIMEOUT);
+    }
+
+    /** The {@code key=value} pairs of {@code OTEL_EXPORTER_OTLP_HEADERS}, comma-separated; malformed ones skipped. */
+    private static List<Map.Entry<String, String>> otlpHeaders(EnvConfig env) {
+        List<Map.Entry<String, String>> headers = new ArrayList<>();
+        env.get(OTLP_HEADERS).ifPresent(raw ->
             Arrays.stream(raw.split(",")).forEach(pair -> {
                 int idx = pair.indexOf('=');
                 if (idx > 0) {
-                    setter.accept(pair.substring(0, idx).trim(), pair.substring(idx + 1).trim());
+                    headers.add(Map.entry(pair.substring(0, idx).trim(), pair.substring(idx + 1).trim()));
                 }
             }));
+        return List.copyOf(headers);
+    }
+
+    /** {@code KEY (key.as.property)}, how an error names a configuration key. */
+    static String named(String key) {
+        return key + " (" + EnvConfig.envToProp(key) + ")";
+    }
+
+    /**
+     * The start failure when a signal exports over gRPC and {@code humboldt-exporter-otlp-grpc} is not there, or not
+     * in the module graph.
+     */
+    private static IllegalStateException grpcExporterMissing(OtlpTarget target, NoClassDefFoundError e) {
+        return new IllegalStateException(named(target.protocolKey()) + " is grpc, and OTLP over gRPC needs"
+                + " io.vidocq.humboldt:humboldt-exporter-otlp-grpc (Java module io.vidocq.humboldt.exporter.otlp.grpc),"
+                + " which the application does not have: add it (the Vidocq Telemetry extension brings it; on the"
+                + " module path, a module of the application requires it, or --add-modules names it), or set the"
+                + " protocol to http/protobuf and the endpoint to the collector's OTLP/HTTP port, 4318 by default", e);
     }
 }

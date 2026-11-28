@@ -43,6 +43,9 @@ module io.vidocq.humboldt.runtime {
     requires transitive io.vidocq.humboldt.sdk.log;
     requires transitive io.vidocq.humboldt.propagator.w3c;
     requires transitive io.vidocq.humboldt.exporter.otlp.http;
+    // OTLP over gRPC, when the application brings humboldt-exporter-otlp-grpc (the Vidocq Telemetry extension does):
+    // without it, otel.exporter.otlp.protocol=grpc fails the start with a message that names the artifact.
+    requires static io.vidocq.humboldt.exporter.otlp.grpc;
     requires transitive io.opentelemetry.api;
     requires java.logging;
     // JvmMetricsBinder uses java.lang.management.* (MemoryMXBean, ThreadMXBean, etc.)
