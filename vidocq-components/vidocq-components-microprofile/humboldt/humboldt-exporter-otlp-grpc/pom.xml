@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-parent</artifactId>
+        <version>0.5.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>humboldt-exporter-otlp-grpc</artifactId>
+    <name>Humboldt :: Exporter OTLP gRPC</name>
+    <description>OTLP/gRPC exporter (traces, metrics, logs): the protobuf messages of humboldt-exporter-otlp-http in gRPC unary calls, over Chappe's gRPC client (HTTP/2, h2c or TLS). No dependency outside the JDK, Humboldt and Chappe.</description>
+
+    <dependencies>
+        <!-- The protobuf encoders of the ExportXxxServiceRequest messages, and OtlpProtocol. -->
+        <dependency>
+            <groupId>io.vidocq.humboldt</groupId>
+            <artifactId>humboldt-exporter-otlp-http</artifactId>
+        </dependency>
+        <!--
+            The gRPC transport: unary calls over HTTP/2 with the grpc-status trailers, which the JDK HttpClient
+            cannot read. It is a transport library with no API of its own to depend on instead. This module is the
+            opt-in for OTLP over gRPC: humboldt-runtime leaves it provided, so Humboldt alone carries no Chappe jar,
+            and the Vidocq Telemetry extension brings it.
+        -->
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-grpc-client</artifactId>
+            <version>${chappe.version}</version>
+        </dependency>
+
+        <!-- Test only: Chappe's server, as the gRPC OTLP receiver of the end-to-end tests (h2c and TLS). -->
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-core</artifactId>
+            <version>${chappe.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+</project>

@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 import io.vidocq.humboldt.cdi.archfixture.CdiReachingIntoTheExporter;
+import io.vidocq.humboldt.exporter.otlp.grpc.archfixture.GrpcExporterReachingIntoTheRuntime;
 import io.vidocq.humboldt.otel.interop.archfixture.InteropReachingIntoTheLogSdk;
 import io.vidocq.humboldt.sdk.trace.archfixture.TraceReachingIntoTheRuntime;
 import io.vidocq.humboldt.sdk.trace.archfixture.TraceUsingALibrary;
@@ -67,7 +68,12 @@ class ArchitectureRulesSelfTest {
                 ruleWith("LAYERS", ArchitectureRules.LAYERS, TraceReachingIntoTheRuntime.class),
                 ruleWith("ADAPTER_DEPENDENCIES", ArchitectureRules.ADAPTER_DEPENDENCIES, CdiReachingIntoTheExporter.class),
                 ruleWith("LAYERS", ArchitectureRules.LAYERS, CdiReachingIntoTheExporter.class),
-                ruleWith("INTEROP_DEPENDENCIES", ArchitectureRules.INTEROP_DEPENDENCIES, InteropReachingIntoTheLogSdk.class));
+                ruleWith("INTEROP_DEPENDENCIES", ArchitectureRules.INTEROP_DEPENDENCIES, InteropReachingIntoTheLogSdk.class),
+                ruleWith(
+                        "GRPC_EXPORTER_DEPENDENCIES",
+                        ArchitectureRules.GRPC_EXPORTER_DEPENDENCIES,
+                        GrpcExporterReachingIntoTheRuntime.class),
+                ruleWith("LAYERS", ArchitectureRules.LAYERS, GrpcExporterReachingIntoTheRuntime.class));
     }
 
     @ParameterizedTest(name = "{0} catches {1}")

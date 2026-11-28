@@ -22,11 +22,12 @@ package io.vidocq.humboldt.exporter.otlp.http;
 import java.util.Locale;
 
 /**
- * The OTLP/HTTP encodings the exporters speak, named as {@code otel.exporter.otlp.protocol} names them
- * (OpenTelemetry SDK configuration).
+ * The OTLP protocols, named as {@code otel.exporter.otlp.protocol} names them (OpenTelemetry SDK configuration).
  *
- * <p>OTLP over gRPC ({@code grpc}) is not supported yet: {@link #fromConfigValue(String)} refuses it, rather than
- * exporting with another protocol than the one configured.</p>
+ * <p>The OTLP/HTTP exporters of this module speak {@link #HTTP_PROTOBUF} and {@link #HTTP_JSON}. {@link #GRPC} is
+ * spoken by the exporters of {@code humboldt-exporter-otlp-grpc} (Java module
+ * {@code io.vidocq.humboldt.exporter.otlp.grpc}); an OTLP/HTTP exporter builder refuses it, rather than exporting
+ * with another protocol than the one configured.</p>
  */
 public enum OtlpProtocol {
 
@@ -34,7 +35,13 @@ public enum OtlpProtocol {
     HTTP_JSON("http/json", "application/json"),
 
     /** {@code http/protobuf}: the protobuf binary encoding, {@code Content-Type: application/x-protobuf}. */
-    HTTP_PROTOBUF("http/protobuf", "application/x-protobuf");
+    HTTP_PROTOBUF("http/protobuf", "application/x-protobuf"),
+
+    /**
+     * {@code grpc}: the protobuf binary encoding in a gRPC unary call over HTTP/2, {@code Content-Type:
+     * application/grpc}; exported by {@code humboldt-exporter-otlp-grpc}.
+     */
+    GRPC("grpc", "application/grpc");
 
     private final String configValue;
     private final String contentType;
@@ -57,8 +64,8 @@ public enum OtlpProtocol {
     /**
      * The protocol a value of {@code otel.exporter.otlp.protocol} names, ignoring case and surrounding blanks.
      *
-     * @throws IllegalArgumentException for {@code grpc}, not supported yet, and for any other value than
-     *                                  {@code http/json} and {@code http/protobuf}
+     * @throws IllegalArgumentException for any other value than {@code http/protobuf}, {@code http/json} and
+     *                                  {@code grpc}
      */
     public static OtlpProtocol fromConfigValue(String value) {
         String normalized = value == null ? "" : value.strip().toLowerCase(Locale.ROOT);
@@ -67,13 +74,7 @@ public enum OtlpProtocol {
                 return protocol;
             }
         }
-        if (normalized.equals("grpc")) {
-            throw new IllegalArgumentException("OTLP protocol 'grpc': OTLP over gRPC is not supported yet."
-                    + " Humboldt exports over OTLP/HTTP: set otel.exporter.otlp.protocol to http/protobuf (or"
-                    + " http/json) and point otel.exporter.otlp.endpoint at the collector's OTLP/HTTP port,"
-                    + " 4318 by default");
-        }
-        throw new IllegalArgumentException("OTLP protocol '" + value + "' is not supported: use http/protobuf"
-                + " or http/json");
+        throw new IllegalArgumentException("OTLP protocol '" + value + "' is not supported: use http/protobuf,"
+                + " http/json or grpc");
     }
 }

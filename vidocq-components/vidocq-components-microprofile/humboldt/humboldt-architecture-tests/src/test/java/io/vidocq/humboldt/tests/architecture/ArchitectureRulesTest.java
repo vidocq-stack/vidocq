@@ -62,6 +62,9 @@ class ArchitectureRulesTest {
         assertTrue(
                 SHIPPED.contain("io.vidocq.humboldt.runtime.HumboldtAutoConfigure"),
                 "humboldt-runtime imported");
+        assertTrue(
+                SHIPPED.contain("io.vidocq.humboldt.exporter.otlp.grpc.OtlpGrpcSpanExporter"),
+                "humboldt-exporter-otlp-grpc imported");
     }
 
     static Stream<Named<ArchRule>> rules() {
@@ -70,6 +73,7 @@ class ArchitectureRulesTest {
                 named("SDK_DEPENDENCIES", ArchitectureRules.SDK_DEPENDENCIES),
                 named("ADAPTER_DEPENDENCIES", ArchitectureRules.ADAPTER_DEPENDENCIES),
                 named("INTEROP_DEPENDENCIES", ArchitectureRules.INTEROP_DEPENDENCIES),
+                named("GRPC_EXPORTER_DEPENDENCIES", ArchitectureRules.GRPC_EXPORTER_DEPENDENCIES),
                 named("NO_OTEL_SDK", ArchitectureRules.NO_OTEL_SDK),
                 named("LAYERS", ArchitectureRules.LAYERS),
                 named("NO_REFLECTION", ArchitectureRules.NO_REFLECTION),

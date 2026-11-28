@@ -29,8 +29,11 @@
  *   <li>simple retry on 5xx (bounded exponential backoff)</li>
  * </ul>
  *
- * <p>OTLP over gRPC is not supported yet: it needs gRPC on Chappe.</p>
+ * <p>OTLP over gRPC ({@code grpc}) is exported by {@code humboldt-exporter-otlp-grpc}, on Chappe's gRPC client; it
+ * reuses the protobuf encoders of this module, exported to it alone.</p>
  */
+// The module of the qualified export below is built after this one: its absence here is expected.
+@SuppressWarnings("module")
 module io.vidocq.humboldt.exporter.otlp.http {
 
     requires transitive io.vidocq.humboldt.sdk.trace;
@@ -44,4 +47,6 @@ module io.vidocq.humboldt.exporter.otlp.http {
     requires static jdk.httpserver;
 
     exports io.vidocq.humboldt.exporter.otlp.http;
+    // The protobuf encoders, for the OTLP/gRPC exporters: the same ExportXxxServiceRequest messages.
+    exports io.vidocq.humboldt.exporter.otlp.http.internal to io.vidocq.humboldt.exporter.otlp.grpc;
 }

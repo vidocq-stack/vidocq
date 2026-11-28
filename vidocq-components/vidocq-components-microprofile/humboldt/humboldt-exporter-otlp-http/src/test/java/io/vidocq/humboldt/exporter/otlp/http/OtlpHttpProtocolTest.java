@@ -183,12 +183,22 @@ class OtlpHttpProtocolTest {
     }
 
     @Test
-    void grpc_is_refused_with_what_to_set_instead() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> OtlpProtocol.fromConfigValue("grpc"));
+    void grpc_names_the_grpc_protocol() {
+        assertEquals(OtlpProtocol.GRPC, OtlpProtocol.fromConfigValue(" GRPC "));
+        assertEquals("grpc", OtlpProtocol.GRPC.configValue());
+        assertEquals("application/grpc", OtlpProtocol.GRPC.contentType());
+    }
 
-        assertTrue(e.getMessage().contains("gRPC is not supported yet"), e.getMessage());
-        assertTrue(e.getMessage().contains("http/protobuf") && e.getMessage().contains("4318"), e.getMessage());
+    @Test
+    void an_http_exporter_refuses_grpc_and_names_the_grpc_exporter() {
+        IllegalArgumentException span = assertThrows(IllegalArgumentException.class,
+                () -> OtlpHttpSpanExporter.builder().setProtocol(OtlpProtocol.GRPC));
+        assertThrows(IllegalArgumentException.class,
+                () -> OtlpHttpMetricExporter.builder().setProtocol(OtlpProtocol.GRPC));
+        assertThrows(IllegalArgumentException.class,
+                () -> OtlpHttpLogExporter.builder().setProtocol(OtlpProtocol.GRPC));
+
+        assertTrue(span.getMessage().contains("humboldt-exporter-otlp-grpc"), span.getMessage());
     }
 
     @ParameterizedTest
@@ -197,7 +207,7 @@ class OtlpHttpProtocolTest {
         IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
                 () -> OtlpProtocol.fromConfigValue(value));
 
-        assertTrue(e.getMessage().contains("http/json") && e.getMessage().contains("http/protobuf"),
-                e.getMessage());
+        assertTrue(e.getMessage().contains("http/json") && e.getMessage().contains("http/protobuf")
+                && e.getMessage().contains("grpc"), e.getMessage());
     }
 }

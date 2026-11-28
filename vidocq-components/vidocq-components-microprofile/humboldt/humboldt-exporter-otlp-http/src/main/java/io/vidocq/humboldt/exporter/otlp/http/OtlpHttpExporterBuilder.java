@@ -57,8 +57,15 @@ public abstract sealed class OtlpHttpExporterBuilder<B extends OtlpHttpExporterB
     /**
      * Sets the encoding of the requests: {@link OtlpProtocol#HTTP_PROTOBUF}, the default, or
      * {@link OtlpProtocol#HTTP_JSON}; {@code null} is ignored.
+     *
+     * @throws IllegalArgumentException for {@link OtlpProtocol#GRPC}: OTLP over gRPC is exported by the exporters of
+     *                                  {@code humboldt-exporter-otlp-grpc}, not over OTLP/HTTP
      */
     public B setProtocol(OtlpProtocol protocol) {
+        if (protocol == OtlpProtocol.GRPC) {
+            throw new IllegalArgumentException("An OTLP/HTTP exporter speaks http/protobuf or http/json, not grpc:"
+                    + " OTLP over gRPC is exported by the exporters of io.vidocq.humboldt:humboldt-exporter-otlp-grpc");
+        }
         if (protocol != null) this.protocol = protocol;
         return self();
     }

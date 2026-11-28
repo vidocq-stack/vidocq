@@ -122,6 +122,7 @@
         <module>humboldt-sdk-trace</module>
         <module>humboldt-propagator-w3c</module>
         <module>humboldt-exporter-otlp-http</module>
+        <module>humboldt-exporter-otlp-grpc</module>
         <module>humboldt-sdk-metric</module>
         <module>humboldt-sdk-log</module>
         <module>humboldt-cdi</module>
@@ -219,6 +220,11 @@
             <dependency>
                 <groupId>io.vidocq.humboldt</groupId>
                 <artifactId>humboldt-exporter-otlp-http</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.humboldt</groupId>
+                <artifactId>humboldt-exporter-otlp-grpc</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

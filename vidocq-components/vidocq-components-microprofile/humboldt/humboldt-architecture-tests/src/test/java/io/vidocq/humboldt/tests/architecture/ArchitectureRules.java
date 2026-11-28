@@ -52,6 +52,7 @@ final class ArchitectureRules {
     private static final String LOG = "io.vidocq.humboldt.sdk.log..";
     private static final String W3C = "io.vidocq.humboldt.propagator.w3c..";
     private static final String EXPORTER = "io.vidocq.humboldt.exporter.otlp.http..";
+    private static final String GRPC_EXPORTER = "io.vidocq.humboldt.exporter.otlp.grpc..";
     private static final String HUMBOLDT_CONTEXT = "io.vidocq.humboldt.context..";
     private static final String RUNTIME = "io.vidocq.humboldt.runtime..";
     private static final String CDI = "io.vidocq.humboldt.cdi..";
@@ -89,8 +90,32 @@ final class ArchitectureRules {
                     LOG,
                     W3C,
                     EXPORTER,
+                    // The runtime reads the gRPC exporter (requires static), through OtlpGrpcExporters alone.
+                    GRPC_EXPORTER,
                     RUNTIME),
             "CLAUDE.md, Architectural constraints 1 and 2; module-info.java of the SDK modules");
+
+    /**
+     * Module descriptor of humboldt-exporter-otlp-grpc: the JDK, the OpenTelemetry API, the Humboldt SDK, the
+     * protobuf encoders of the OTLP/HTTP exporter, and Chappe's gRPC client with the status codes of Chappe's API.
+     * Chappe is the one transport library the gRPC exporter reads; no grpc-java, no Netty (CLAUDE.md, Architectural
+     * constraints 2).
+     */
+    static final ArchRule GRPC_EXPORTER_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
+            new String[] {GRPC_EXPORTER},
+            Packages.of(
+                    Jdk.RUNTIME,
+                    OTEL_API,
+                    OTEL_CONTEXT,
+                    COMMON,
+                    TRACE,
+                    METRIC,
+                    LOG,
+                    EXPORTER,
+                    GRPC_EXPORTER,
+                    "io.vidocq.chappe.grpc.client..",
+                    "io.vidocq.chappe.api"),
+            "module-info.java of humboldt-exporter-otlp-grpc; CLAUDE.md, Architectural constraints 2");
 
     /**
      * Module descriptors of humboldt-cdi and humboldt-rest: Jakarta CDI, Interceptor, Annotation and REST, the
@@ -147,14 +172,16 @@ final class ArchitectureRules {
     /** CLAUDE.md, Architectural constraints 1: "No import io.opentelemetry.sdk.* in humboldt", the interop apart. */
     static final ArchRule NO_OTEL_SDK = VidocqArchRules.neverDependOn(
             new String[] {
-                HUMBOLDT_API, HUMBOLDT_SPI, COMMON, HUMBOLDT_CONTEXT, TRACE, METRIC, LOG, W3C, EXPORTER, CDI, REST, RUNTIME
+                HUMBOLDT_API, HUMBOLDT_SPI, COMMON, HUMBOLDT_CONTEXT, TRACE, METRIC, LOG, W3C, EXPORTER, GRPC_EXPORTER, CDI,
+                REST, RUNTIME
             },
             new String[] {"io.opentelemetry.sdk.."},
             "CLAUDE.md, Architectural constraints 1");
 
     /**
      * The module descriptors: humboldt-api is the bottom layer and reads no other Humboldt module; the signal SDKs
-     * build on it and on the common SDK; the exporter builds on the SDKs; the adapters and the runtime sit on top
+     * build on it and on the common SDK; the exporter builds on the SDKs, the gRPC exporter on the exporter; the
+     * adapters and the runtime sit on top
      * and nothing builds on them. The context storage is reached through the OpenTelemetry {@code ServiceLoader}
      * only.
      */
@@ -163,13 +190,16 @@ final class ArchitectureRules {
             Layer.named("API").in(HUMBOLDT_API, HUMBOLDT_SPI).accessesNoLayer(),
             Layer.named("Common")
                     .in(COMMON)
-                    .accessibleOnlyBy("Trace", "Metric", "Log", "Exporter", "Runtime", "Interop"),
+                    .accessibleOnlyBy("Trace", "Metric", "Log", "Exporter", "GrpcExporter", "Runtime", "Interop"),
             Layer.named("Context").in(HUMBOLDT_CONTEXT).accessibleByNone(),
-            Layer.named("Trace").in(TRACE).accessibleOnlyBy("Exporter", "CDI", "REST", "Runtime", "Interop"),
-            Layer.named("Metric").in(METRIC).accessibleOnlyBy("Exporter", "Runtime", "Interop"),
-            Layer.named("Log").in(LOG).accessibleOnlyBy("Exporter", "Runtime"),
+            Layer.named("Trace")
+                    .in(TRACE)
+                    .accessibleOnlyBy("Exporter", "GrpcExporter", "CDI", "REST", "Runtime", "Interop"),
+            Layer.named("Metric").in(METRIC).accessibleOnlyBy("Exporter", "GrpcExporter", "Runtime", "Interop"),
+            Layer.named("Log").in(LOG).accessibleOnlyBy("Exporter", "GrpcExporter", "Runtime"),
             Layer.named("W3C").in(W3C).accessibleOnlyBy("REST", "Runtime", "Interop"),
-            Layer.named("Exporter").in(EXPORTER).accessibleOnlyBy("Runtime"),
+            Layer.named("Exporter").in(EXPORTER).accessibleOnlyBy("GrpcExporter", "Runtime"),
+            Layer.named("GrpcExporter").in(GRPC_EXPORTER).accessibleOnlyBy("Runtime"),
             Layer.named("CDI").in(CDI).accessibleByNone(),
             Layer.named("REST").in(REST).accessibleByNone(),
             Layer.named("Runtime").in(RUNTIME).accessibleByNone(),
