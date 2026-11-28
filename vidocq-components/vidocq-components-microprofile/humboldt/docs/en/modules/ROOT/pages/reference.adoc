@@ -40,7 +40,13 @@ This page consolidates Humboldt's public surface: artifacts to declare, exported
 
 | `io.vidocq.humboldt`
 | `humboldt-exporter-otlp-http`
-| OTLP/HTTP exporter (JSON encoding only — no protobuf) via `java.net.http.HttpClient`.
+| OTLP/HTTP exporter, `http/protobuf` and `http/json` encodings, via `java.net.http.HttpClient`.
+
+| `io.vidocq.humboldt`
+| `humboldt-exporter-otlp-grpc`
+| OTLP/gRPC exporter (`grpc`) [.tag-new]#NEW#, over Chappe's gRPC client (`io.vidocq.chappe:chappe-grpc-client`, HTTP/2 in
+cleartext or over TLS). `humboldt-runtime` reads it `provided`: an application that exports over gRPC adds it; the
+Vidocq Telemetry extension brings it.
 
 | `io.vidocq.humboldt`
 | `humboldt-cdi`
@@ -106,7 +112,10 @@ All versions are `{project-version}`.
 | `W3CPropagators.get()` — composite TraceContext + Baggage.
 
 | `io.vidocq.humboldt.exporter.otlp.http`
-| `OtlpHttpSpanExporter`, `OtlpHttpMetricExporter`, `OtlpHttpLogExporter`, exponential retry. The OTLP/JSON encoders (`OtlpJsonEncoder` and friends) live in the non-exported `...otlp.http.internal` package.
+| `OtlpHttpSpanExporter`, `OtlpHttpMetricExporter`, `OtlpHttpLogExporter`, `OtlpProtocol`, exponential retry. The OTLP/JSON and protobuf encoders live in the `...otlp.http.internal` package, exported only to `io.vidocq.humboldt.exporter.otlp.grpc`.
+
+| `io.vidocq.humboldt.exporter.otlp.grpc`
+| `OtlpGrpcSpanExporter`, `OtlpGrpcMetricExporter`, `OtlpGrpcLogExporter` and their builders: endpoint, headers (gRPC metadata), timeout (the deadline of each call), connect timeout, retry budget, `SSLContext`. Requires `io.vidocq.chappe.grpc.client`. `io.vidocq.humboldt.runtime` reads it `requires static`.
 
 | `io.vidocq.humboldt.cdi`
 | `@WithSpan` annotation (re-exported), `WithSpanInterceptor`, `HumboldtBuildCompatibleExtension`, Tracer/Meter/Logger producers.
@@ -133,7 +142,7 @@ Upstream, the OpenTelemetry jars are automatic modules, which export every packa
 
 A module-layer test checks the result with `opentelemetry-exporter-otlp` 1.67 and the JDK sender: a span, a metric and a log record are exported (to a closed port, the only failure being the connection), with the exporter in the same layer as Humboldt's modules and in a child layer. The other modules of the lists (the OkHttp sender, the Jaeger remote sampler, ...) rest on `jdeps` only. An artifact that is not in the lists, such as an incubating (`-alpha`) one, must be given `--add-exports <module>/<package>=<consumer>` for each package it uses, where `<module>` is the Humboldt module that holds the package: `io.opentelemetry.api` for the `io.opentelemetry.api.*` packages, `io.opentelemetry.context` for `io.opentelemetry.context.internal.shaded` and `io.opentelemetry.common.impl` (`opentelemetry-common` is shaded into `humboldt-otel-context`). For 1.67.0-alpha, `opentelemetry-sdk-extension-incubator` uses `io.opentelemetry.context.internal.shaded` and `opentelemetry-api-incubator` uses `io.opentelemetry.common.impl`. The option applies to the boot layer only.
 
-`io.vidocq.humboldt.*.internal` packages are never exported. Any direct access fails with a clear Java Modules crash.
+`io.vidocq.humboldt.*.internal` packages are not exported, but for the encoders of `io.vidocq.humboldt.exporter.otlp.http.internal`, exported to `io.vidocq.humboldt.exporter.otlp.grpc` alone. Any other access fails with a clear Java Modules crash.
 
 [#bean-archives]
 === Bean archives
@@ -180,6 +189,7 @@ public class TelemetryBootstrap {
 * **Keep the server's own telemetry off** — `mpTelemetry` on Open Liberty, the OpenTelemetry subsystem elsewhere. The WAR carries Humboldt's repackaged OpenTelemetry API (`humboldt-otel-api`, `humboldt-otel-context`); a server that also exposes its own `io.opentelemetry` API to applications gives you two copies and two SDKs.
 * **The MicroProfile Rest Client API is `provided`** in `humboldt-rest`: enable the server's Rest Client feature (`mpRestClient-4.0` on Open Liberty) for client spans, or leave `humboldt-rest`'s `RestClientListener` unused.
 * **Nothing else to exclude** — the Jakarta APIs are `provided`. `humboldt-it-openliberty` builds its WAR with exactly these dependencies.
+* **OTLP over gRPC is an opt-in jar** — `humboldt-runtime` leaves `humboldt-exporter-otlp-grpc` `provided`, so the WAR carries no Chappe jar. To export with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, add `io.vidocq.humboldt:humboldt-exporter-otlp-grpc`; it brings `chappe-grpc-client`, `chappe-http` and `chappe-api`, and nothing outside the JDK. Without it, `grpc` fails the start with a message that names the artifact.
 ====
 
 == Configuration keys
@@ -233,19 +243,21 @@ Humboldt reads standard OpenTelemetry env vars, with fallback to equivalent syst
 
 [[exporter-defaults]]An exporter key left unset is `otlp`, through the OpenTelemetry SPI discovery too: setting `OTEL_EXPORTER_OTLP_ENDPOINT` (and enabling the SDK) is enough to export the three signals. Until now the discovery set the unset keys to `none`, and nothing was exported unless the three keys were named. A bridged OpenTelemetry exporter (`OTEL_TRACES_EXPORTER=in-memory` from an SPI provider, as the TCK does) still replaces Humboldt's own.
 
-=== OTLP HTTP endpoint
+=== OTLP endpoint
 
 [cols="2,1,2"]
 |===
 | Key | Default | Effect
 
 | `OTEL_EXPORTER_OTLP_ENDPOINT`
-| `http://localhost:4318`
-| Common endpoint (suffix `/v1/traces` etc. added automatically).
+| `http://localhost:4318`, `http://localhost:4317` for `grpc`
+| Common endpoint. Over OTLP/HTTP, the signal path (`/v1/traces`, `/v1/metrics`, `/v1/logs`) is added to it; over
+gRPC it is used as it is, `http://host:port` (cleartext HTTP/2) or `https://host:port` (TLS, with the JVM's trust
+store), since the path of a gRPC call is its service method.
 
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
 | _(inherited)_
-| Traces override.
+| Traces override, used as it is.
 
 | `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`
 | _(inherited)_
@@ -257,17 +269,23 @@ Humboldt reads standard OpenTelemetry env vars, with fallback to equivalent syst
 
 | `OTEL_EXPORTER_OTLP_HEADERS`
 | _(empty)_
-| Comma-separated HTTP headers `key1=value1,key2=value2`.
+| Comma-separated headers `key1=value1,key2=value2`: HTTP headers, or gRPC metadata over `grpc` (names in lower case;
+a header gRPC cannot carry, such as a value outside printable ASCII, fails the start).
 
 | `OTEL_EXPORTER_OTLP_TIMEOUT`
-| _(not read)_
-| Not read by Humboldt — the request timeout is the exporter-builder default (10 s).
+| `10000`
+| Milliseconds [.tag-new]#NEW#: the timeout of each OTLP/HTTP request, the deadline of each gRPC call (sent as
+`grpc-timeout`). A value that is not a positive number fails the start. Up to 0.4 it was not read.
+
+| `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT`, `_METRICS_TIMEOUT`, `_LOGS_TIMEOUT`
+| _(inherited)_
+| Per-signal overrides.
 
 | `OTEL_EXPORTER_OTLP_PROTOCOL`
 | `http/protobuf`
-| Encoding of the OTLP/HTTP requests: `http/protobuf` (the protobuf binary format, `Content-Type:
-application/x-protobuf`) or `http/json` (OTLP/JSON, `application/json`). `grpc` fails the start: OTLP over gRPC is not
-supported yet. Any other value fails the start too. Read only for a signal whose exporter is `otlp`.
+| `http/protobuf` (the protobuf binary format, `Content-Type: application/x-protobuf`), `http/json` (OTLP/JSON,
+`application/json`) or `grpc` [.tag-new]#NEW# (the protobuf messages in a gRPC unary call over HTTP/2, see
+<<otlp-grpc>>). Any other value fails the start. Read only for a signal whose exporter is `otlp`.
 
 | `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`
 | _(inherited)_
@@ -291,11 +309,35 @@ the OpenTelemetry dev service set `http/protobuf`. Both encoders are hand-writte
 `humboldt-exporter-otlp-http` against the opentelemetry-proto messages (`ExportTraceServiceRequest`,
 `ExportMetricsServiceRequest`, `ExportLogsServiceRequest`) and add no runtime dependency.
 
+[#otlp-grpc]
+=== OTLP over gRPC
+
+With `grpc`, each batch is one unary call to the collector's OTLP/gRPC service, as the OpenTelemetry SDK makes it:
+`/opentelemetry.proto.collector.trace.v1.TraceService/Export`, `/opentelemetry.proto.collector.metrics.v1.MetricsService/Export`
+or `/opentelemetry.proto.collector.logs.v1.LogsService/Export`, carrying the same protobuf message as `http/protobuf`.
+The exporters (`OtlpGrpcSpanExporter`, `OtlpGrpcMetricExporter`, `OtlpGrpcLogExporter`) live in
+`humboldt-exporter-otlp-grpc` and run on Chappe's gRPC client: no grpc-java, no Netty, no protobuf-java.
+
+* *Transport*: `http://host:port` is cleartext HTTP/2 with prior knowledge (what a collector listens on at 4317),
+  `https://host:port` is TLS with ALPN `h2`, the host name checked against the certificate, with the JVM's default
+  `SSLContext` (its trust store: `javax.net.ssl.trustStore`). `OTEL_EXPORTER_OTLP_CERTIFICATE` and the client
+  certificate keys are not read; an application that builds the exporters itself can pass an `SSLContext`.
+* *Retries*: a call that ends with `CANCELLED`, `DEADLINE_EXCEEDED`, `ABORTED`, `OUT_OF_RANGE`, `UNAVAILABLE` or
+  `DATA_LOSS`, or that cannot reach the collector, is made again up to 3 times, after 100 ms, 200 ms, 400 ms.
+  `RESOURCE_EXHAUSTED` is retryable in OTLP only with a `RetryInfo`, which Humboldt does not read: it is final, as
+  every other status.
+* *Compression*: none. Requests go uncompressed, and `OTEL_EXPORTER_OTLP_COMPRESSION` is not read, as over OTLP/HTTP.
+* *Where it comes from*: `humboldt-runtime` reads the module `requires static` and its artifact `provided`, so that
+  Humboldt alone carries no Chappe jar. The Vidocq Telemetry extension brings it. Elsewhere, add
+  `io.vidocq.humboldt:humboldt-exporter-otlp-grpc`; without it, `grpc` fails the start with a message that names the
+  artifact. On the module path, the module must be resolved: a module of the application requires it, or
+  `--add-modules io.vidocq.humboldt.exporter.otlp.grpc`.
+
 [[checkpoint-restore]]
 === Checkpoint and restore (CRaC)
 
-Each OTLP exporter keeps its connections to the collector in the pool of a JDK `HttpClient`, and a CRaC checkpoint
-refuses a process with an open socket. `AutoConfiguredHumboldt.release()` exports what the processors and the metric
+Each OTLP/HTTP exporter keeps its connections to the collector in the pool of a JDK `HttpClient`, each OTLP/gRPC
+exporter its HTTP/2 connection, and a CRaC checkpoint refuses a process with an open socket. `AutoConfiguredHumboldt.release()` exports what the processors and the metric
 readers hold, waits for the requests in flight, then closes the client of each OTLP exporter; `reopen()` builds new
 ones after the restore. The providers, processors and exporters stay the same objects, so an application or an
 instrumentation that holds them keeps working. Between `release()` and `reopen()` an export fails at once and its data
@@ -432,7 +474,7 @@ No B3 by default. With the optional `humboldt-otel-interop` bridge on the module
 | Exporter | Output
 
 | `otlp`
-| OTLP/HTTP POST, protobuf (`http/protobuf`, the default) or JSON (`http/json`) encoding, chosen by `OTEL_EXPORTER_OTLP_PROTOCOL`; no gRPC.
+| OTLP/HTTP POST, protobuf (`http/protobuf`, the default) or JSON (`http/json`) encoding, or an OTLP/gRPC unary call (`grpc`), chosen by `OTEL_EXPORTER_OTLP_PROTOCOL`.
 
 | `in-memory`
 | `InMemorySpanExporter` / `InMemoryMetricExporter` / `InMemoryLogRecordExporter` buffers — used by tests, accessible via the `AutoConfiguredHumboldt` accessors.

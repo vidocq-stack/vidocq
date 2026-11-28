@@ -708,7 +708,8 @@ Each Quarkus extension an application uses maps to a Vidocq runtime extension, o
 | The OpenTelemetry API and `@WithSpan`. The SDK is off until `otel.sdk.disabled=false`, which
   `vidocq extension add telemetry-humboldt` writes. The exporter sends OTLP over HTTP to port `4318` of a standard
   collector, protobuf-encoded with the `otel.exporter.otlp.protocol=http/protobuf` the same command writes
-  (`http/json` also works); there is no gRPC exporter, which Quarkus uses by default, and `grpc` stops the start.
+  (`http/json` also works). Quarkus exports over gRPC by default: `otel.exporter.otlp.protocol=grpc` keeps that,
+  with the endpoint on the collector's gRPC port, `4317`.
 
 | `quarkus-smallrye-openapi`
 | `openapi-grimm`, `openapi-ui-grimm`

@@ -809,8 +809,8 @@ hand.
 span. `@Observed` becomes `@WithSpan` (`io.opentelemetry.instrumentation.annotations`), and `Tracer` is the
 OpenTelemetry one. The SDK is off until `otel.sdk.disabled=false`, which `vidocq extension add telemetry-humboldt`
 writes. The exporter sends OTLP over HTTP (port `4318` of a standard collector), protobuf-encoded with the
-`otel.exporter.otlp.protocol=http/protobuf` the same command writes (`http/json` also works); there is no gRPC
-exporter, and `grpc` stops the start.
+`otel.exporter.otlp.protocol=http/protobuf` the same command writes (`http/json` also works). OTLP over gRPC works
+too: `otel.exporter.otlp.protocol=grpc`, with the endpoint on the collector's gRPC port, `4317`.
 
 *OpenAPI.* springdoc annotations (`io.swagger.v3.oas.annotations`) become MicroProfile OpenAPI annotations
 (`org.eclipse.microprofile.openapi.annotations`): `@Operation` and `@APIResponse` keep their meaning, in another

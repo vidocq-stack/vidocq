@@ -68,11 +68,11 @@ Conformant to `org.eclipse.microprofile.telemetry:microprofile-telemetry-api:2.1
 | **OTLP HTTP/JSON** | `humboldt-exporter-otlp-http` | optional, content-type `application/json` |
 | **Logging stdout** | `humboldt-exporter-logging` | human-readable format for dev |
 | **In-memory** | `humboldt-sdk-testing` | `InMemorySpanExporter` / `InMemoryMetricReader` for TCK & tests |
-| **OTLP gRPC** | `humboldt-exporter-otlp-grpc` | **post-MVP**, transport via future `chappe-grpc` (cf. §3.5) — no grpc-java, no Netty |
+| **OTLP gRPC** | `humboldt-exporter-otlp-grpc` | **delivered** (Vidocq/vidocq#837), transport via `chappe-grpc-client` (cf. §3.5, merged in #841) — no grpc-java, no Netty |
 
 ### 2.4 Out of scope v1
 
-- gRPC OTLP exporter **in v1** (grpc-java/Netty rejected). **Post-MVP via future `chappe-grpc` module** — detailed proposal §3.5, item recorded in `chappe/tasks/todo.md` Phase 7. MP Telemetry 2.1 TCK compliance targeted with OTLP/HTTP-protobuf only.
+- gRPC OTLP exporter **in v1** (grpc-java/Netty rejected). **Post-MVP via future `chappe-grpc-client` module** — detailed proposal §3.5, item recorded in `chappe/tasks/todo.md` Phase 7. MP Telemetry 2.1 TCK compliance targeted with OTLP/HTTP-protobuf only.
 - Bytecode auto-instrumentation (`opentelemetry-javaagent`) — Humboldt **does not ship a JVM agent**; everything goes through CDI interceptors + generated Jakarta REST/Servlet filters
 - Prometheus exporter, Zipkin, Jaeger (legacy) — can be added later as external modules
 - OpenCensus shim
@@ -109,7 +109,7 @@ Conformant to `org.eclipse.microprofile.telemetry:microprofile-telemetry-api:2.1
 | `io.opentelemetry:opentelemetry-sdk` (and all the `-sdk-*`) | **This is exactly what we reimplement.** Otherwise Humboldt is just a repackaging — no differentiation. |
 | `io.opentelemetry:opentelemetry-exporter-otlp` | Rewritten with chappe-client. |
 | `io.opentelemetry:opentelemetry-exporter-sender-okhttp` / `-grpc` | OkHttp = Square; gRPC pulls Netty. Both rejected. |
-| `io.grpc:grpc-*` | Transitive Netty **rejected**. Native Vidocq solution: **`chappe-grpc` module** (proposed in Chappe Phase 7, cf. §3.5). Wire gRPC = HTTP/2 + trailers + 5-byte length-prefixed framing — chappe already has H2 + trailers; only framing is missing. No need for grpc-java/Netty/perfmark. |
+| `io.grpc:grpc-*` | Transitive Netty **rejected**. Native Vidocq solution: **`chappe-grpc-client` module** (proposed in Chappe Phase 7, cf. §3.5). Wire gRPC = HTTP/2 + trailers + 5-byte length-prefixed framing — chappe already has H2 + trailers; only framing is missing. No need for grpc-java/Netty/perfmark. |
 | `io.netty:*` | Same. chappe covers H1/H2/H3. |
 | `com.google.guava:*` | JDK 25 has everything (records, `List.copyOf`, etc.). |
 | `org.slf4j:slf4j-api` (compile) | Accepted ONLY as `requires static` in `humboldt-bridge-slf4j` — optional module. |
@@ -124,16 +124,21 @@ Protobuf-java weighs ~1.7 MB. Two options were evaluated:
 
 **Plan decision**: start with option A for M3 (TCK velocity), reclassify in M8/M9 based on the measured footprint (`humboldt-exporter-otlp-http` must stay < 400 KB to remain compatible with a future minimal Vidocq jlink). The hand-rolled variant is documented in `docs/.../performance.adoc` as ADR-002.
 
-### 3.5 `chappe-grpc` proposal (native gRPC transport, without grpc-java or Netty)
+### 3.5 `chappe-grpc-client` proposal (native gRPC transport, without grpc-java or Netty)
+
+> **Delivered** (2026-11): the module is `chappe-grpc-client` (Java module `io.vidocq.chappe.grpc.client`, Vidocq/vidocq#841);
+> the server side already lived in `chappe-api` / `chappe-http`. Its client API is `GrpcClient.builder(URI)` /
+> `GrpcRequest` / `GrpcResponse`, not the sketch below. `humboldt-exporter-otlp-grpc` exports OTLP over it
+> (Vidocq/vidocq#837): an opt-in jar, `provided` in `humboldt-runtime`, brought by the Vidocq Telemetry extension.
 
 **Observation**: wire gRPC is just a thin layer above HTTP/2:
 
 - HTTP/2 mandatory (path = `/<service>/<method>`, content-type `application/grpc+proto`) — ✅ chappe already has this (RFC 9113 compliant, HPACK Huffman, flow control)
 - HTTP Trailers (status returned via trailers `grpc-status` / `grpc-message`) — ✅ chappe already has H2 trailers (used for chunked TE)
 - Length-prefixed message framing: 1 byte `compressed?` + 4 bytes `big-endian length` + payload — **trivial to write in pure Java**
-- Serialization: protobuf (for OTLP) — left to the caller, out of scope `chappe-grpc`
+- Serialization: protobuf (for OTLP) — left to the caller, out of scope `chappe-grpc-client`
 
-**Proposal**: create a `chappe-grpc` module in the chappe reactor, **without a protobuf dependency**. `chappe-grpc` only provides the gRPC wire format (framing + trailers + status codes + unary RPC) on top of `chappe-http`. Protobuf bytes are handled by the caller (here Humboldt encodes the OTLP messages itself).
+**Proposal**: create a `chappe-grpc-client` module in the chappe reactor, **without a protobuf dependency**. `chappe-grpc-client` only provides the gRPC wire format (framing + trailers + status codes + unary RPC) on top of `chappe-http`. Protobuf bytes are handled by the caller (here Humboldt encodes the OTLP messages itself).
 
 Server API sketch:
 
@@ -160,11 +165,11 @@ byte[] response = client.unary(
     payloadBytes);
 ```
 
-**Estimated `chappe-grpc` effort**: 3-5 days (unary RPC first; server/client/bidi streaming later if needed). **Zero new dependency** — this is pure HTTP/2.
+**Estimated `chappe-grpc-client` effort**: 3-5 days (unary RPC first; server/client/bidi streaming later if needed). **Zero new dependency** — this is pure HTTP/2.
 
 **Humboldt coupling**:
-- v1 (MP Telemetry 2.1 TCK): OTLP/HTTP-protobuf only → 100% Vidocq without `chappe-grpc`
-- Post-MVP: `humboldt-exporter-otlp-grpc` (M7+) **conditioned on delivery of `chappe-grpc`**
+- v1 (MP Telemetry 2.1 TCK): OTLP/HTTP-protobuf only → 100% Vidocq without `chappe-grpc-client`
+- Post-MVP: `humboldt-exporter-otlp-grpc` (M7+) **conditioned on delivery of `chappe-grpc-client`**
 
 Item filed in `chappe/tasks/todo.md` in Phase 7 (preparing extended Vidocq extensions) to frame the work on the chappe side.
 
@@ -1104,7 +1109,7 @@ No `0.1.0-final` tag without :
 | **@WithSpan reflection** | Runtime (BeanManager + dynamic interceptor) | **APT + Class-File API** → static MethodHandle |
 | **Context storage** | ThreadLocal | **ScopedValue** (JEP 506) |
 | **Batch export thread** | Platform (`Executors.newScheduledThreadPool(1)`) | **Virtual Thread** |
-| **OTLP transport** | gRPC (default, via Netty) or HTTP/protobuf (alt) | **HTTP/protobuf** only in v1. gRPC post-MVP via native zero-dep `chappe-grpc` (§3.5), not via grpc-java/Netty |
+| **OTLP transport** | gRPC (default, via Netty) or HTTP/protobuf (alt) | **HTTP/protobuf** only in v1. gRPC post-MVP via native zero-dep `chappe-grpc-client` (§3.5), not via grpc-java/Netty |
 | **Cold start (Hello REST + 1 span)** | ~600 ms (measured on JDK 21 + equivalent Quarkus 3.x) | **target < 80 ms** (vidocq + humboldt) |
 | **Span allocation (steady state)** | ~350 ns + ~480 B/span (OTel SDK 1.39 measurement) | **target < 200 ns + 0 B/span** (object pooling) |
 | **AOT-ready (GraalVM native-image)** | Partial (manual reflect-config required) | **Native**: no runtime reflection thanks to APT, no dynamic proxy, ServiceLoader only |
@@ -1122,7 +1127,7 @@ Intentional product differentiation: **less magic, more codegen, virtual-thread 
 
 | Risk | Probability | Impact | Mitigation |
 |---|---|---|---|
-| **MP Telemetry 2.1 TCK requires gRPC OTLP** | Medium | High (re-scope or schedule) | M0 TCK audit — if gRPC is required: prioritize delivery of `chappe-grpc` (§3.5) then `humboldt-exporter-otlp-grpc`. If only HTTP/protobuf is required (main hypothesis, cf. §15.2 item 5), gRPC remains post-MVP. **No grpc-java/Netty dependency in any case.** |
+| **MP Telemetry 2.1 TCK requires gRPC OTLP** | Medium | High (re-scope or schedule) | M0 TCK audit — if gRPC is required: prioritize delivery of `chappe-grpc-client` (§3.5) then `humboldt-exporter-otlp-grpc`. If only HTTP/protobuf is required (main hypothesis, cf. §15.2 item 5), gRPC remains post-MVP. **No grpc-java/Netty dependency in any case.** |
 | **OTel API 1.39 contains `final`/internal classes used by the TCK** | Medium | Medium | TCK bytecode reading (Vidocq HOWTO-CLAUDE.md methodology) to identify required surfaces; possibly embed an SPI shim. |
 | **ScopedValueContextStorage incompatible with a third-party lib that calls `Context.current()` cross-thread without wrapping** | Medium | Medium | Provide compatibility mode `OTEL_JAVA_CONTEXT_STORAGE=threadlocal` which falls back to the reference ThreadLocal implementation. |
 | **Protobuf 4.27 has a Maven module-name bug** | Low | Low | Test very early in M3; hand-rolled encoder fallback already planned (§3.4 option B). |
@@ -1136,7 +1141,7 @@ Intentional product differentiation: **less magic, more codegen, virtual-thread 
 2. **OTel API version aligned with MP Telemetry 2.1**: 1.39? 1.40? To anchor in the parent property.
 3. **Semantic conventions**: stable 1.27 HTTP/network — confirm alignment with what the TCK expects.
 4. **Eclipse / EFTL policy** for the MP Telemetry TCK: public Central artifact or not? If yes, it simplifies installation.
-5. **gRPC OTLP**: strictly required by the TCK or only HTTP? Target: OTLP/HTTP-protobuf is enough for 2.1 compliance (to be validated in M0). If gRPC is required: use the `chappe-grpc` proposal (§3.5) — no grpc-java/Netty dependency.
+5. **gRPC OTLP**: strictly required by the TCK or only HTTP? Target: OTLP/HTTP-protobuf is enough for 2.1 compliance (to be validated in M0). If gRPC is required: use the `chappe-grpc-client` proposal (§3.5) — no grpc-java/Netty dependency.
 6. **Is Vauban CDI Lite sufficient?** Interceptor binding tests on `@WithSpan` with Vauban from M1 on a prototype, Yann Blazart validation expected.
 7. **Leyden CDS compatibility**: validate that ScopedValue + Class-File API generated classes survive an AppCDS dump.
 

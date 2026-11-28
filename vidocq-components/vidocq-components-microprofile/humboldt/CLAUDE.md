@@ -45,7 +45,8 @@ humboldt-api                       ← public facade + stable SPI (M0)
 humboldt-sdk-common                ← Resource, Clock, Attributes, IdGenerator (M1)
 humboldt-context                   ← Virtual-Threads-friendly ContextStorage (ThreadLocal; ScopedValue postponed to M8) (M1)
 humboldt-sdk-trace                 ← SdkTracerProvider, SpanProcessor, samplers, BatchSpanProcessor VT (M2)
-humboldt-exporter-otlp-http        ← OTLP/HTTP-JSON exporter via java.net.http.HttpClient (M3; protobuf + chappe-client = M3b)
+humboldt-exporter-otlp-http        ← OTLP/HTTP exporter (protobuf, JSON) via java.net.http.HttpClient (M3; chappe-client = M3b)
+humboldt-exporter-otlp-grpc        ← OTLP/gRPC exporter on Chappe's chappe-grpc-client (opt-in, Vidocq/vidocq#837)
 humboldt-propagator-w3c            ← W3C TraceContext + Baggage (M3)
 humboldt-sdk-metric                ← Counter/Histogram/UpDownCounter/Gauge, PeriodicReader (M4)
 humboldt-sdk-log                   ← LogRecordProcessor, JUL/SLF4J bridge (M5)
@@ -61,7 +62,7 @@ humboldt-tck                       ← official TCK runner, in-reactor behind th
 **Key architectural decisions** (see `PLAN.md`):
 
 - **OTel API accepted as a dependency** (`opentelemetry-api`, `opentelemetry-context`, `opentelemetry-semconv`). SDK and third-party exporters **rejected**.
-- **gRPC OTLP = post-MVP** via future module `chappe-grpc` (see `chappe/tasks/todo.md` Phase 7) — never via grpc-java/Netty.
+- **OTLP/gRPC** via `humboldt-exporter-otlp-grpc` on Chappe's `chappe-grpc-client` (Vidocq/vidocq#837) — never via grpc-java/Netty. It is an opt-in jar: `humboldt-runtime` reads it `requires static` / `provided`, the Vidocq Telemetry extension brings it.
 - **English-only documentation** under `docs/en/` (vidocq-docs ADR 0004).
 - **Static codegen** (Class-File API JEP 484 + APT) rather than runtime reflection or bytecode agents.
 

@@ -20,7 +20,7 @@ See [`PLAN.md`](PLAN.md) for the detailed roadmap M0 → M9, and [`tasks/todo.md
 - ✅ Configuration `OTEL_*` / `MP_TELEMETRY_*` via [Ravel](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-microprofile/ravel) (MicroProfile Config)
 - ✅ **OTLP/HTTP** exporter, `http/protobuf` (default) or `http/json`, via the JDK `HttpClient`; encoders hand-written, no runtime dependency
 - ✅ Jakarta REST auto-instrumentation via [Cassini](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/cassini) + CDI via [Vauban](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban)
-- 🚧 **OTLP gRPC** exporter (post-MVP — awaits the `chappe-grpc` module, see PLAN.md §3.5)
+- ✅ **OTLP/gRPC** exporter (`grpc`, port 4317), module `humboldt-exporter-otlp-grpc`, on Chappe's gRPC client `chappe-grpc-client`; opt-in jar, brought by the Vidocq Telemetry extension
 - ❌ No JVM bytecode agent (instrumentation via APT + Class-File API at build time, never hot)
 - ❌ No Netty / grpc-java / OkHttp / Guava dependency
 
@@ -32,7 +32,7 @@ See [`PLAN.md`](PLAN.md) for the detailed roadmap M0 → M9, and [`tasks/todo.md
 | Runtime reflection | yes (Weld + OTel reflection) | **no** — APT + Class-File API at `process-classes` |
 | Virtual threads pinning | risk (`ThreadLocal` Context) | **no** — `ScopedValue<Context>` (JEP 506) |
 | AOT-ready (GraalVM, Leyden) | partial | **yes** by design |
-| OTLP transport v1 | gRPC or HTTP | **HTTP** only, protobuf or JSON (gRPC via future native `chappe-grpc`) |
+| OTLP transport | gRPC or HTTP | **HTTP**, protobuf or JSON, and **gRPC** via the native `chappe-grpc-client` (no grpc-java, no Netty) |
 
 ## Getting started
 

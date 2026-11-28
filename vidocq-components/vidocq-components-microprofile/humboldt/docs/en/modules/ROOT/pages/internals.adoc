@@ -2,7 +2,7 @@
 :description: SDK pipeline, BatchSpanProcessor on virtual threads, JEP 506 ScopedValue, build-time wiring, bootstrap sequence.
 
 [.lead]
-Humboldt runs on a simple principle: no runtime reflection on the hot path, no external bytecode library, anything computable at compile time is computed there. This page describes the internal pipeline (`TracerProvider` → `Processor` → `Exporter`), the `ScopedValue` vs `ThreadLocal` choice, the build-time wiring policy (and its one deliberate dynamic-proxy exception), and the deliberate absence of a gRPC stack.
+Humboldt runs on a simple principle: no runtime reflection on the hot path, no external bytecode library, anything computable at compile time is computed there. This page describes the internal pipeline (`TracerProvider` → `Processor` → `Exporter`), the `ScopedValue` vs `ThreadLocal` choice, the build-time wiring policy (and its one deliberate dynamic-proxy exception), and how OTLP over gRPC runs without a gRPC stack.
 
 [#generated-code]
 == Generated code and reflective fallback
@@ -150,11 +150,20 @@ There is **one deliberate exception to the no-dynamic-proxy rule**: `HumboldtTel
 
 No `Class.forName`, `Method.invoke`, `Class.getDeclaredFields()` on the hot path. The only dynamic proxies are the two injected current-`Span` / current-`Baggage` CDI beans described above (a fixed, statically-known pair of interfaces). The remaining introspection goes through the `ServiceLoader` SPI, natively handled by GraalVM native-image and Leyden CDS through the standard JVM reachability metadata. Since the OTLP payload (protobuf by default, or JSON) is produced by hand-written internal encoders, there is no protobuf runtime and no extra `reflect-config.json` to maintain.
 
-== Deliberate absence of gRPC
+[#otlp-grpc]
+== OTLP over gRPC without a gRPC stack
 
-Humboldt only transports HTTP/1.1 and HTTP/2 (via `java.net.http.HttpClient`). No `grpc-java`, no `netty-codec-http2`. Consequence: no OTLP/gRPC transport in v1.
+No `grpc-java`, no `netty-codec-http2`, no `protobuf-java`. The OTLP/HTTP exporters post over `java.net.http.HttpClient`.
+The JDK client cannot read HTTP/2 trailers, which carry `grpc-status`, so the OTLP/gRPC exporters of
+`humboldt-exporter-otlp-grpc` call through Chappe's gRPC client (`chappe-grpc-client`): unary calls on Chappe's own
+HTTP/2 framing and HPACK codec, in cleartext with prior knowledge or over TLS with ALPN `h2`, on virtual threads. The
+message of each call is the protobuf `ExportXxxServiceRequest` that `http/protobuf` posts, written by the same encoders:
+the `internal` package of `humboldt-exporter-otlp-http` is exported to the gRPC module alone.
 
-The future `chappe-grpc` module (cf. PLAN.md §3.5) will implement gRPC natively on top of the existing Chappe transport. At that point a `humboldt-exporter-otlp-grpc` module will ship, without `grpc-java` or Netty.
+`humboldt-runtime` reads the gRPC exporter `requires static`, its artifact `provided`. The one class that names its
+types, `OtlpGrpcExporters`, fails to load when the module is absent, and `HumboldtAutoConfigure` turns that
+`NoClassDefFoundError` into a start failure that names the artifact. So Humboldt alone, on an application server,
+carries no Chappe jar; the Vidocq Telemetry extension requires the module, which resolves it on the module path.
 
 == Internal metrology
 

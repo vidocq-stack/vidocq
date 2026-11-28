@@ -5,7 +5,7 @@
 image::humboldt-logo.png[Humboldt,300,role=module-logo]
 
 [.lead]
-Humboldt is the MicroProfile Telemetry 2.2 implementation (OpenTelemetry 1.67) of the Vidocq ecosystem. It rewrites its own OpenTelemetry SDK (traces, metrics, logs) directly on top of the public OTel API surface, and integrates with xref:vauban::index.adoc[Vauban] for CDI and xref:cassini::index.adoc[Cassini] for JAX-RS instrumentation; configuration comes from the standard `OTEL_*` environment variables and `otel.*` system properties. Goal: 100 % official TCK conformance, with no `opentelemetry-sdk` / `opentelemetry-exporter-*` dependency, no Netty, no gRPC stack.
+Humboldt is the MicroProfile Telemetry 2.2 implementation (OpenTelemetry 1.67) of the Vidocq ecosystem. It rewrites its own OpenTelemetry SDK (traces, metrics, logs) directly on top of the public OTel API surface, and integrates with xref:vauban::index.adoc[Vauban] for CDI and xref:cassini::index.adoc[Cassini] for JAX-RS instrumentation; configuration comes from the standard `OTEL_*` environment variables and `otel.*` system properties. Goal: 100 % official TCK conformance, with no `opentelemetry-sdk` / `opentelemetry-exporter-*` dependency, no Netty, no grpc-java.
 
 == Origin of the name
 
@@ -82,7 +82,7 @@ flowchart LR
   Runtime --> Log
 ....
 
-Humboldt exports over the JDK's `java.net.http.HttpClient` (HTTP/1.1 + H2). No Netty, grpc-java, OkHttp, Guava or any third-party HTTP stack. The future OTLP gRPC exporter will ship through a native `chappe-grpc` module (cf. PLAN.md §3.5).
+Humboldt exports OTLP/HTTP over the JDK's `java.net.http.HttpClient`, and OTLP/gRPC over Chappe's gRPC client (`humboldt-exporter-otlp-grpc`, on `chappe-grpc-client`). No Netty, grpc-java, OkHttp, Guava or any third-party HTTP stack.
 
 == What Humboldt guarantees
 
@@ -90,7 +90,7 @@ Humboldt exports over the JDK's `java.net.http.HttpClient` (HTTP/1.1 + H2). No N
 * *Almost no runtime reflection* -- CDI wiring is generated at compile time (Vauban processor); the only dynamic proxies are the two injected current-`Span` / current-`Baggage` beans.
 * *No virtual-thread pinning from the context* -- `ScopedValue<Context>` (JEP 506, M8 roadmap).
 * *AOT-ready by design* (GraalVM, Leyden).
-* *OTLP transport v1*: HTTP only, `http/protobuf` (the default) or `http/json`; gRPC through the future native `chappe-grpc`, and `grpc` fails the start until then.
+* *OTLP transport*: HTTP, `http/protobuf` (the default) or `http/json`, and gRPC (`grpc`, through the opt-in `humboldt-exporter-otlp-grpc` on Chappe's gRPC client).
 
 == Chapters
 

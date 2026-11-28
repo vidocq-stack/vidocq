@@ -38,7 +38,7 @@ If your code only uses these APIs, migration is essentially a dependency swap.
 | _(dropped — internal encoder)_
 
 | `io.grpc:grpc-netty` + `io.netty:netty-*`
-| _(dropped — no gRPC in v1)_
+| `io.vidocq.humboldt:humboldt-exporter-otlp-grpc`, for OTLP over gRPC: on Chappe's gRPC client, no grpc-java, no Netty
 
 | `io.opentelemetry:opentelemetry-api`
 | _(not re-implemented — repackaged as `io.vidocq.humboldt:humboldt-otel-api`, module `io.opentelemetry.api`)_
@@ -49,34 +49,30 @@ If your code only uses these APIs, migration is essentially a dependency swap.
 
 Direct consequence: ~25 third-party jars → self-contained `humboldt-*` jars with zero external runtime dependency (see the "At a glance" table on the xref:index.adoc[index]).
 
-== gRPC → HTTP transport switch
+[#otlp-grpc]
+== OTLP over gRPC
 
-If the current configuration uses gRPC:
-
-[source,bash]
-----
-# Before
-export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4317
-----
-
-After — point the endpoint at the HTTP receiver (standard port 4318) and choose an OTLP/HTTP encoding:
-`http/protobuf`, the OpenTelemetry default and Humboldt's when the key is unset, or `http/json`. `grpc` fails the
-start with a message that says so: Humboldt does not speak OTLP over gRPC yet.
+A configuration that exports over gRPC keeps working [.tag-new]#NEW#: `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` and the
+collector's gRPC port, 4317 (the default endpoint for `grpc` when none is set).
 
 [source,bash]
 ----
 export OTEL_SDK_DISABLED=false
-export OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
+export OTEL_EXPORTER_OTLP_PROTOCOL=grpc
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4317
 ----
 
-NOTE: Up to 0.4.0 Humboldt did not read `OTEL_EXPORTER_OTLP_PROTOCOL` and always sent OTLP/JSON, so a configuration that
-still says `grpc` started. It now stops the start: set `http/protobuf` or `http/json`, or remove the key.
+The exporters live in `humboldt-exporter-otlp-grpc`, on Chappe's gRPC client. Under Vidocq the Telemetry extension
+brings it. With Humboldt alone, add `io.vidocq.humboldt:humboldt-exporter-otlp-grpc`: `humboldt-runtime` leaves it
+`provided`, and without it `grpc` fails the start with a message that names the artifact. Requests are not compressed,
+and an `https://` endpoint uses the JVM's trust store (see xref:reference.adoc#otlp-grpc[OTLP over gRPC]).
 
-The Collector accepts both transports in parallel (receivers `otlp.protocols.grpc` and `otlp.protocols.http`). The only infra-side requirement: the `http` receiver must be enabled.
+OTLP/HTTP stays the default: `http/protobuf` on port 4318, or `http/json`. The Collector accepts both transports in
+parallel (receivers `otlp.protocols.grpc` and `otlp.protocols.http`).
 
-For architectures that strictly depend on gRPC (compression, explicit H2 multiplexing), wait for the upcoming `humboldt-exporter-otlp-grpc` module (post-MVP, on top of `chappe-grpc`).
+NOTE: Up to 0.4.0 Humboldt did not read `OTEL_EXPORTER_OTLP_PROTOCOL` and always sent OTLP/JSON over HTTP, so a
+configuration that said `grpc` started and exported JSON to whatever endpoint it named. Now `grpc` exports over gRPC:
+point the endpoint at the collector's gRPC port, or set `http/protobuf` for its HTTP port.
 
 == classpath → Java Modules switch
 
@@ -153,6 +149,11 @@ otel.exporter.otlp.protocol=http/json
 +
 An application created with `vidocq extension add telemetry-humboldt` already says `http/protobuf` and sees no change.
 See xref:reference.adoc#otlp-protocol[OTLP protocol].
+* **`grpc` exports over gRPC** — `otel.exporter.otlp.protocol=grpc` used to fail the start; it now exports to the
+collector's OTLP/gRPC services, and the default endpoint for it is `http://localhost:4317`. With Humboldt alone, add
+`humboldt-exporter-otlp-grpc` (see <<otlp-grpc>>).
+* **`otel.exporter.otlp.timeout` is read** — with its per-signal forms, in milliseconds (default 10000), for OTLP/HTTP
+and gRPC. 0.4 did not read it; a value that is not a positive number now fails the start, naming the key.
 
 == Migration checklist
 
@@ -160,7 +161,7 @@ See xref:reference.adoc#otlp-protocol[OTLP protocol].
 . [x] Add `humboldt-runtime` + the integration modules you need.
 . [x] Complete `module-info.java`.
 . [x] Align env vars on `OTEL_*`, and set `OTEL_SDK_DISABLED=false` (the MP Telemetry default is disabled).
-. [x] Point `OTEL_EXPORTER_OTLP_ENDPOINT` at the Collector's HTTP port (4318) if current usage is gRPC (4317).
+. [x] Keep `OTEL_EXPORTER_OTLP_ENDPOINT` on the Collector's gRPC port (4317) with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, or point it at the HTTP port (4318) with `http/protobuf`.
 . [x] Run the application test suite.
 . [x] Check spans in the Collector — `service.name`, HTTP attributes, consistent latencies.
 . [x] Measure the footprint delta (jars, RAM, startup) — record in `BENCH.md`.
