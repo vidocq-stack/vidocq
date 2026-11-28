@@ -29,14 +29,16 @@ public final class GrpcWithoutTheExporterMain {
 
     private GrpcWithoutTheExporterMain() {}
 
-    public static void main(String[] args) {
+    /** @param args the protocol key to set to {@code grpc}; the traces one when none is given */
+    public static void main(String... args) {
+        String protocolKey = args.length > 0 ? args[0] : "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL";
         EnvConfig env = EnvConfig.of(Map.of(
                 "OTEL_SDK_DISABLED", "false",
                 "OTEL_TRACES_EXPORTER", "otlp",
                 "OTEL_METRICS_EXPORTER", "none",
                 "OTEL_LOGS_EXPORTER", "none",
-                "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "grpc"), Map.of());
-        try (AutoConfiguredHumboldt _ = HumboldtAutoConfigure.configure(env)) {
+                protocolKey, "grpc"), Map.of());
+        try (var _ = HumboldtAutoConfigure.configure(env)) {
             System.out.println("STARTED");
         } catch (IllegalStateException e) {
             System.out.println("REFUSED " + e.getMessage());

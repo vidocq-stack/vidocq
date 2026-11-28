@@ -102,6 +102,7 @@ public final class HumboldtAutoConfigure {
     /** The OpenTelemetry SDK default of {@code OTEL_EXPORTER_OTLP_TIMEOUT}. */
     private static final Duration DEFAULT_OTLP_TIMEOUT = Duration.ofSeconds(10);
     static final String OTLP_HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
+    private static final String OTLP_ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT";
     /** Exporter name ({@code OTEL_*_EXPORTER}) that disables the signal's exporter. */
     private static final String NONE = "none";
     /** Exporter name ({@code OTEL_*_EXPORTER}) that keeps the signal's data in memory, for tests. */
@@ -444,7 +445,7 @@ public final class HumboldtAutoConfigure {
         String prefix = "OTEL_EXPORTER_OTLP_" + signal;
         String protocolKey = signalOrGeneral(env, prefix + "_PROTOCOL", "OTEL_EXPORTER_OTLP_PROTOCOL");
         OtlpProtocol protocol = otlpProtocol(env, protocolKey);
-        String endpointKey = signalOrGeneral(env, prefix + "_ENDPOINT", "OTEL_EXPORTER_OTLP_ENDPOINT");
+        String endpointKey = signalOrGeneral(env, prefix + "_ENDPOINT", OTLP_ENDPOINT);
         return new OtlpTarget(protocolKey, protocol, endpointKey,
                 otlpEndpoint(env, protocol, prefix + "_ENDPOINT", signalPath), otlpHeaders(env),
                 otlpTimeout(env, signalOrGeneral(env, prefix + "_TIMEOUT", "OTEL_EXPORTER_OTLP_TIMEOUT")));
@@ -464,10 +465,10 @@ public final class HumboldtAutoConfigure {
     static String otlpEndpoint(EnvConfig env, OtlpProtocol protocol, String signalEndpointKey, String signalPath) {
         if (protocol == OtlpProtocol.GRPC) {
             return env.getOrDefault(signalEndpointKey,
-                    env.getOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT", DEFAULT_GRPC_ENDPOINT));
+                    env.getOrDefault(OTLP_ENDPOINT, DEFAULT_GRPC_ENDPOINT));
         }
         return env.getOrDefault(signalEndpointKey,
-                env.getOrDefault("OTEL_EXPORTER_OTLP_ENDPOINT", DEFAULT_ENDPOINT) + signalPath);
+                env.getOrDefault(OTLP_ENDPOINT, DEFAULT_ENDPOINT) + signalPath);
     }
 
     /**

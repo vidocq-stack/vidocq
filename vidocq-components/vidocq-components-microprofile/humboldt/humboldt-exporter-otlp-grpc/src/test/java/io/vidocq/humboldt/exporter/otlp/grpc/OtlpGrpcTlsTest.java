@@ -64,7 +64,7 @@ class OtlpGrpcTlsTest {
     }
 
     @Test
-    void an_untrusted_certificate_fails_the_export() throws Exception {
+    void an_untrusted_certificate_fails_the_export() {
         try (OtlpGrpcReceiver receiver = OtlpGrpcReceiver.tls(tls.server)) {
             // The JVM's default trust store does not hold the self-signed certificate.
             OtlpGrpcLogExporter logs = OtlpGrpcLogExporter.builder()

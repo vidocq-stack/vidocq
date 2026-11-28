@@ -191,12 +191,14 @@ class OtlpHttpProtocolTest {
 
     @Test
     void an_http_exporter_refuses_grpc_and_names_the_grpc_exporter() {
+        OtlpHttpSpanExporter.Builder spans = OtlpHttpSpanExporter.builder();
+        OtlpHttpMetricExporter.Builder metrics = OtlpHttpMetricExporter.builder();
+        OtlpHttpLogExporter.Builder logs = OtlpHttpLogExporter.builder();
+
         IllegalArgumentException span = assertThrows(IllegalArgumentException.class,
-                () -> OtlpHttpSpanExporter.builder().setProtocol(OtlpProtocol.GRPC));
-        assertThrows(IllegalArgumentException.class,
-                () -> OtlpHttpMetricExporter.builder().setProtocol(OtlpProtocol.GRPC));
-        assertThrows(IllegalArgumentException.class,
-                () -> OtlpHttpLogExporter.builder().setProtocol(OtlpProtocol.GRPC));
+                () -> spans.setProtocol(OtlpProtocol.GRPC));
+        assertThrows(IllegalArgumentException.class, () -> metrics.setProtocol(OtlpProtocol.GRPC));
+        assertThrows(IllegalArgumentException.class, () -> logs.setProtocol(OtlpProtocol.GRPC));
 
         assertTrue(span.getMessage().contains("humboldt-exporter-otlp-grpc"), span.getMessage());
     }
