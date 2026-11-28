@@ -41,7 +41,8 @@ import java.util.Optional;
  * <p>The effective startup of the Chappe servers is ensured by
  * {@link ChappeServerBootstrap} at the end of the chain (priority 10,000).</p>
  * <p><b>Startup report:</b> writes the {@code http} section, which declares every listener of the configuration
- * with the URL it really listens on, and the {@value ChappeListener#HTTPS} listener when it started. Its priority puts it before the sections that declare routes, so that they
+ * with the URL it really listens on, the {@value ChappeListener#HTTPS} listener when it started, and whether the
+ * default listener only redirects to it. Its priority puts it before the sections that declare routes, so that they
  * print absolute URLs and read them through {@code routeUrls}: every {@code contribute} runs after every
  * {@code onStart}, when the servers are already listening. A listener an extension declared for itself, such as
  * the dev console's, is left to that extension's section.</p>
@@ -101,7 +102,12 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
             Optional<String> url = mp.boundUrl(name);
             if (url.isPresent()) {
                 section.listener(name, url.get());
-                started.add(name + " " + url.get());
+                boolean redirects = mp.redirectsToHttps(name);
+                if (redirects) {
+                    // vidocq.http.insecure-requests=redirect: nothing is served there.
+                    section.row(name + " redirects to", mp.boundUrl(ChappeListener.HTTPS).orElse(ChappeListener.HTTPS));
+                }
+                started.add(name + " " + url.get() + (redirects ? " (redirects to https)" : ""));
                 // What a TLS listener speaks: protocols, cipher suites, client certificate (vidocq#877).
                 mp.tlsDescription(name).ifPresent(tls -> section.row(name + " tls", tls));
                 // A prefix several mounts share: who is asked, in which order (vidocq#802).

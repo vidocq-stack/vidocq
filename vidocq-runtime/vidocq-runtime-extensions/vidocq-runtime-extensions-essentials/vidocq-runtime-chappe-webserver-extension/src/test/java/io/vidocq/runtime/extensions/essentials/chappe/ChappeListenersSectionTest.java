@@ -78,6 +78,11 @@ class ChappeListenersSectionTest {
         return CONTEXT;
     }
 
+    /** The context of a report that prints the summary alone. */
+    static StartupReportContext summary() {
+        return context(Verbosity.SUMMARY);
+    }
+
     private static StartupReportContext context(Verbosity verbosity) {
         return new StartupReportContext() {
         @Override public Verbosity verbosity() { return verbosity; }

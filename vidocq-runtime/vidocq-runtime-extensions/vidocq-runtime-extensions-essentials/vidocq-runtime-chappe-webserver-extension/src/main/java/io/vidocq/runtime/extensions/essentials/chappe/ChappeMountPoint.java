@@ -38,6 +38,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -83,6 +85,10 @@ public final class ChappeMountPoint {
     private final Map<String, String> boundUrls = new ConcurrentHashMap<>();
     /** What each started TLS listener speaks, by name: read by the startup report. */
     private final Map<String, String> tlsDescriptions = new ConcurrentHashMap<>();
+    /** The port each started listener really listens on, by name. */
+    private final Map<String, Integer> boundPorts = new ConcurrentHashMap<>();
+    /** The listeners that answer every request with a redirect to the HTTPS listener. */
+    private final Set<String> redirecting = ConcurrentHashMap.newKeySet();
     /** The pages extensions advertised, by listener, in the order they were advertised. */
     private final Map<String, List<Page>> pages = new LinkedHashMap<>();
     /** The owners of the mounts of each shared prefix, in their order, by listener: for the startup report. */
@@ -222,6 +228,12 @@ public final class ChappeMountPoint {
     /** Records where a listener really listens, once its server is started, with the scheme of its URL. */
     void recordBound(String listenerName, InetSocketAddress bound, boolean tls) {
         boundUrls.put(listenerName, ChappeListener.url(bound, tls));
+        boundPorts.put(listenerName, bound.getPort());
+    }
+
+    /** Records that a listener serves nothing itself: it redirects every request to the HTTPS listener. */
+    void recordRedirecting(String listenerName) {
+        redirecting.add(listenerName);
     }
 
     /** Records what a TLS listener speaks, once its server is started, for the startup report. */
@@ -243,6 +255,30 @@ public final class ChappeMountPoint {
     void clearBound() {
         boundUrls.clear();
         tlsDescriptions.clear();
+        boundPorts.clear();
+        redirecting.clear();
+    }
+
+    /**
+     * The port a listener really listens on: the one it bound when the configured one was {@code 0} or taken.
+     * Known once {@link ChappeServerBootstrap} has started the servers, and read again after a resume, which binds
+     * another port for a listener configured on port {@code 0}; forgotten when the servers stop. A handler may
+     * call it at each request.
+     * @param listenerName the listener name, such as {@value ChappeListener#HTTPS}
+     * @return the port; empty when no server of that name is listening
+     */
+    public OptionalInt boundPort(String listenerName) {
+        Integer port = boundPorts.get(listenerName);
+        return port == null ? OptionalInt.empty() : OptionalInt.of(port);
+    }
+
+    /**
+     * Whether a listener answers every request with a redirect to the {@value ChappeListener#HTTPS} listener
+     * ({@code vidocq.http.insecure-requests=redirect}) instead of serving its mounts.
+     * @param listenerName the listener name, such as {@value ChappeListener#DEFAULT}
+     */
+    public boolean redirectsToHttps(String listenerName) {
+        return redirecting.contains(listenerName);
     }
 
     /**

@@ -91,6 +91,7 @@ vidocq.tls.key=/etc/myapp/tls/server.key
 # or: vidocq.tls.key-store=/etc/myapp/tls/server.p12 and vidocq.tls.key-store-password
 # a store of several key entries: vidocq.tls.key-alias
 # client certificates: vidocq.tls.client-auth=request|required and vidocq.tls.trust-cert (or vidocq.tls.trust-store)
+# plain HTTP next to it: vidocq.http.insecure-requests=enabled (default) | redirect (308 to HTTPS) | disabled
 # vidocq.tls.protocols (TLSv1.3,TLSv1.2 when unset) and vidocq.tls.cipher-suites (the JDK's when unset)
 ```
 
@@ -104,6 +105,9 @@ vidocq.chappe.listener.admin.port=9443
 vidocq.chappe.listener.admin.tls.cert=/etc/myapp/tls/admin.crt
 vidocq.chappe.listener.admin.tls.key=/etc/myapp/tls/admin.key
 ```
+
+`ChappeMountPoint.instance().boundPort("https")` gives the port a listener bound, `vidocq.https.port=0` included: the
+Servlet extension redirects a `CONFIDENTIAL` constraint there (Vidocq/vidocq#877).
 
 ## Limitations (current milestone)
 

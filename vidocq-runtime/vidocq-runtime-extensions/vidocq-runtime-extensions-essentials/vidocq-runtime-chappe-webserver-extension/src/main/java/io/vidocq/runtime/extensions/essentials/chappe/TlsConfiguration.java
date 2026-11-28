@@ -52,7 +52,7 @@ final class TlsConfiguration {
     static final String KEY_STORE = TLS_PREFIX + TlsMaterial.KEY_STORE;
     /** What the keys of a listener of {@code vidocq.chappe.listeners} start with, its name next. */
     static final String LISTENER_PREFIX = "vidocq.chappe.listener.";
-    static final String INSECURE_REQUESTS = "vidocq.http.insecure-requests";
+    static final String INSECURE_REQUESTS = InsecureRequests.KEY;
 
     /** The port of the HTTPS listener when {@value #HTTPS_PORT} is not set. */
     static final int DEFAULT_PORT = 8443;
@@ -65,7 +65,9 @@ final class TlsConfiguration {
      * @param port        its port, {@code 0} for a free one
      * @param sslContext  the server's key material, and the trust material that checks a client certificate
      * @param clientAuth  whether a client is asked for a certificate
-     * @param httpEnabled {@code false} when {@value #INSECURE_REQUESTS} is {@code disabled}: no plain HTTP listener
+     * @param httpEnabled {@code false} when {@value #INSECURE_REQUESTS} is {@code disabled}: no plain HTTP listener;
+     *                    {@code true} for {@code redirect} too, whose plain listener only redirects
+     *                    ({@link InsecureRequests})
      */
     record Https(String host, int port, SSLContext sslContext, ClientAuth clientAuth, boolean httpEnabled) {}
 
@@ -80,12 +82,13 @@ final class TlsConfiguration {
      *         is set that needs key material the configuration does not give
      */
     static Optional<Https> from(VidocqConfig config, String httpHost) {
-        boolean httpEnabled = httpEnabled(config);
+        InsecureRequests insecure = InsecureRequests.from(config);
+        boolean httpEnabled = insecure != InsecureRequests.DISABLED;
         Optional<String> cert = value(config, CERT);
         Optional<String> key = value(config, KEY);
         Optional<String> keyStore = value(config, KEY_STORE);
         if (cert.isEmpty() && key.isEmpty() && keyStore.isEmpty()) {
-            checkNothingNeedsKeyMaterial(config, httpEnabled);
+            checkNothingNeedsKeyMaterial(config, insecure);
             return Optional.empty();
         }
         TlsMaterial.Tls tls = TlsMaterial.read(config, TLS_PREFIX).orElseThrow();
@@ -141,17 +144,18 @@ final class TlsConfiguration {
 
     /**
      * Without key material, fails when the configuration still asks for something of the HTTPS listener: a key of
-     * its namespaces, or no plain HTTP listener.
+     * its namespaces, or a plain HTTP listener that is absent or only redirects to it.
      */
-    private static void checkNothingNeedsKeyMaterial(VidocqConfig config, boolean httpEnabled) {
+    private static void checkNothingNeedsKeyMaterial(VidocqConfig config, InsecureRequests insecure) {
         List<String> orphans = orphanKeys(config);
         if (!orphans.isEmpty()) {
             throw new IllegalArgumentException(String.join(", ", orphans) + " set, but no server certificate: set "
                     + CERT + " and " + KEY + ", or " + KEY_STORE + ", to start the HTTPS listener");
         }
-        if (!httpEnabled) {
-            throw new IllegalArgumentException(INSECURE_REQUESTS + "=disabled leaves no listener: set " + CERT
-                    + " and " + KEY + ", or " + KEY_STORE + ", to start the HTTPS listener");
+        if (insecure != InsecureRequests.ENABLED) {
+            throw new IllegalArgumentException(INSECURE_REQUESTS + "=" + insecure.name().toLowerCase(Locale.ROOT)
+                    + (insecure == InsecureRequests.DISABLED ? " leaves no listener" : " has nowhere to redirect to")
+                    + ": set " + CERT + " and " + KEY + ", or " + KEY_STORE + ", to start the HTTPS listener");
         }
     }
 
@@ -165,15 +169,6 @@ final class TlsConfiguration {
         }
         set.sort(null);
         return set;
-    }
-
-    private static boolean httpEnabled(VidocqConfig config) {
-        return switch (value(config, INSECURE_REQUESTS).orElse("enabled").toLowerCase(Locale.ROOT)) {
-            case "enabled" -> true;
-            case "disabled" -> false;
-            default -> throw new IllegalArgumentException(INSECURE_REQUESTS + " is one of enabled, disabled, got '"
-                    + value(config, INSECURE_REQUESTS).orElseThrow() + "'");
-        };
     }
 
     private static int port(VidocqConfig config) {

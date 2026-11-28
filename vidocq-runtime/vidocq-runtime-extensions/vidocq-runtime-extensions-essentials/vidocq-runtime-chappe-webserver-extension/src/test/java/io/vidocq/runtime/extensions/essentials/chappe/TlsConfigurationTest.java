@@ -231,8 +231,26 @@ class TlsConfigurationTest {
 
     @Test
     void anUnknownInsecureRequestsValueFails() {
+        IllegalArgumentException e = refused(Map.of("vidocq.http.insecure-requests", "sometimes"));
+        assertTrue(e.getMessage().contains("enabled, redirect, disabled"), e.getMessage());
+        assertTrue(e.getMessage().contains("'sometimes'"), e.getMessage());
+    }
+
+    @Test
+    void insecureRequestsRedirectKeepsTheHttpListener() {
+        assertTrue(resolve(Map.of(
+                "vidocq.tls.cert", files.serverCert.toString(),
+                "vidocq.tls.key", files.serverKey.toString(),
+                "vidocq.http.insecure-requests", " Redirect ")).orElseThrow().httpEnabled());
+    }
+
+    @Test
+    void insecureRequestsRedirectWithoutHttpsFails() {
+        // The redirect would lead nowhere.
         IllegalArgumentException e = refused(Map.of("vidocq.http.insecure-requests", "redirect"));
-        assertTrue(e.getMessage().contains("enabled, disabled"), e.getMessage());
+        assertTrue(e.getMessage().contains("vidocq.http.insecure-requests=redirect has nowhere to redirect to"),
+                e.getMessage());
+        assertTrue(e.getMessage().contains("vidocq.tls.cert"), e.getMessage());
     }
 
     @Test

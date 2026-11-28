@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.essentials.chappe;
 
+import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.WebSocketOrigins;
@@ -66,7 +67,9 @@ import java.util.Optional;
  *       {@code vidocq.tls.*}: it then speaks TLS (any listener but {@value ChappeListener#DEFAULT})</li>
  *   <li>{@code vidocq.https.*}, {@code vidocq.tls.*} and {@code vidocq.http.insecure-requests} — the
  *       {@value ChappeListener#HTTPS} listener, which serves the mounts of {@value ChappeListener#DEFAULT} over TLS,
- *       next to it or alone ({@link TlsConfiguration})</li>
+ *       next to it or alone ({@link TlsConfiguration}); with {@code vidocq.http.insecure-requests=redirect} the
+ *       {@value ChappeListener#DEFAULT} listener serves nothing itself and redirects every request to it
+ *       ({@link HttpsRedirect})</li>
  *   <li>{@value #PORT_FILE} — internal to the test launcher of {@code @VidocqTest}: the file the default listener
  *       writes the port it bound to</li>
  * </ul>
@@ -191,6 +194,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
             runHookSilently(h, "beforeStart");
         }
 
+        // vidocq.http.insecure-requests=redirect: read with the HTTPS listener, which it needs.
+        boolean redirect = https != null && InsecureRequests.from(context.config()) == InsecureRequests.REDIRECT;
         Router defaultRouter = null;
         for (ChappeMountPoint.Declaration d : mountPoint.declarations()) {
             Router router = mountPoint.buildRouter(d.listener().name());
@@ -198,6 +203,10 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 defaultRouter = router;
                 if (https != null && !https.httpEnabled()) {
                     continue; // vidocq.http.insecure-requests=disabled: its mounts are served over HTTPS only
+                }
+                if (redirect) {
+                    startRedirecting(d);
+                    continue;
                 }
             }
             start(d.listener(), d.options(), router, ownTls.get(d.listener().name()));
@@ -208,6 +217,20 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
             start(new ChappeListener(ChappeListener.HTTPS, https.host(), https.port(), true), ListenerOptions.DEFAULTS,
                     router, https);
         }
+    }
+
+    /**
+     * Starts the {@value ChappeListener#DEFAULT} listener as a redirect to the {@value ChappeListener#HTTPS} one:
+     * the port is asked at each request, since the HTTPS listener starts after it and binds another port 0 after a
+     * resume.
+     */
+    private void startRedirecting(ChappeMountPoint.Declaration declaration) {
+        ChappeMountPoint bound = mountPoint;
+        bound.recordRedirecting(declaration.listener().name());
+        start(declaration.listener(), declaration.options(),
+                new HttpsRedirect(() -> bound.boundPort(ChappeListener.HTTPS).orElse(-1)), null);
+        LOG.log(System.Logger.Level.INFO, LISTENER + declaration.listener().name() + "' redirects every request to"
+                + " the '" + ChappeListener.HTTPS + "' listener (" + InsecureRequests.KEY + "=redirect)");
     }
 
     /**
@@ -235,7 +258,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
      * @param tls the TLS settings of the {@value ChappeListener#HTTPS} listener, or of a listener of the configuration
      *        with key material of its own, {@code null} for plain HTTP
      */
-    private void start(ChappeListener declared, ListenerOptions options, Router router, TlsConfiguration.Https tls) {
+    private void start(ChappeListener declared, ListenerOptions options, Handler router, TlsConfiguration.Https tls) {
         // What it speaks decides its URL: a declaration that asks for TLS without TLS settings is served plain.
         ChappeListener l = declared.tls() == (tls != null) ? declared
                 : new ChappeListener(declared.name(), declared.host(), declared.port(), tls != null);
@@ -310,7 +333,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         }
     }
 
-    private static Server startServer(ChappeListener l, int port, ListenerOptions options, Router router,
+    private static Server startServer(ChappeListener l, int port, ListenerOptions options, Handler router,
                                       TlsConfiguration.Https tls) {
         Server.Builder builder = Server.builder()
                 .host(l.host())
