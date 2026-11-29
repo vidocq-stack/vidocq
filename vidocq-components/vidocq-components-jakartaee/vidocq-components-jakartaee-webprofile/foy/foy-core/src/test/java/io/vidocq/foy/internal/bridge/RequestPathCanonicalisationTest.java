@@ -232,7 +232,7 @@ class RequestPathCanonicalisationTest {
         try (Socket s = new Socket(InetAddress.ofLiteral("127.0.0.1"), port)) {
             s.setSoTimeout(10_000);
             OutputStream out = s.getOutputStream();
-            out.write((method + " " + target + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+            out.write((method + " " + target + " HTTP/1.1\r\nHost: localhost:" + port + "\r\nConnection: close\r\n\r\n")
                     .getBytes(StandardCharsets.ISO_8859_1));
             out.flush();
             ByteArrayOutputStream buf = new ByteArrayOutputStream();

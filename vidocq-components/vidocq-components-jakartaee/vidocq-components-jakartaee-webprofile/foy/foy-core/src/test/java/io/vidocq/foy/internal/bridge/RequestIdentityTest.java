@@ -24,6 +24,7 @@ import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Request;
+import io.vidocq.chappe.api.TlsInfo;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import jakarta.servlet.ServletConnection;
 import java.net.InetAddress;
@@ -32,7 +33,9 @@ import org.junit.jupiter.api.Test;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.Set;
@@ -53,6 +56,11 @@ class RequestIdentityTest {
         @Override public Body body() { return Body.empty(); }
         @Override public Map<String, String> pathParams() { return Map.of(); }
         @Override public Map<String, String> queryParams() { return Map.of(); }
+        /** A secure request came over TLS: the session the servlet connection is read from. */
+        @Override public Optional<TlsInfo> tls() {
+            return isSecure ? Optional.of(new TlsInfo("TLSv1.3", "TLS_AES_128_GCM_SHA256", new byte[] {1}, List.of()))
+                    : Optional.empty();
+        }
     }
 
     private static final InetSocketAddress LOCAL = new InetSocketAddress(InetAddress.ofLiteral("127.0.0.1"), 8080);

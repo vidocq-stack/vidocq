@@ -257,6 +257,8 @@ When the undeploy and a failed `onOpen` both close a session, `onClose` hears th
 * **Wrappers: `startAsync()` throws `IllegalStateException` in an error page**, for both the zero-argument and the `(request, response)` forms.
 * **`getProtocol()` returns `HTTP/2.0` on HTTP/2** (it was `HTTP/2`), as the Servlet Javadoc requires. The `IOException` message that refuses an HTTP upgrade on HTTP/2 now reads "HTTP upgrade is not supported over HTTP/2.0".
 * **`getServletConnection().getConnectionId()` is now Chappe's decimal connection counter** for every request served by Chappe: unique for the JVM and shared by every request of a connection. The socket address pair remains only as a fallback for a `Request` that does not come from Chappe. `getProtocolRequestId()` is the stream id on HTTP/2.
+* **`getServerPort()` is the default port of the scheme for a `Host` without a port**, 80 or 443, where it was the port of the listener: `Host: shop.example` names the port the client reached, which behind a reverse proxy or a port mapping is not the one Foy listens on (RFC 9110 section 4.2; Tomcat, Jetty and Undertow answer the same). `getRequestURL()` and the `Location` of `sendRedirect` follow. A request without a `Host` header still gets the port of the listener. A bracketed IPv6 `Host` (`[::1]:8080`) is read whole, and a port that is none no longer fails the request (BUG-20261129-01).
+* **`getServletConnection().isSecure()` and its `h2`/`h2c` protocol say whether the connection carries TLS** (`Request.tls()`), no longer whether the request is secure: behind a proxy that ended TLS, `request.isSecure()` is `true` and the connection of the last hop is not encrypted.
 
 == Common pitfalls
 

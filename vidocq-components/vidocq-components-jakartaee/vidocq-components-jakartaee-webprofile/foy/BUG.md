@@ -1,5 +1,32 @@
 # BUG.md — foy
 
+## BUG-20261129-01 — `getServerPort()` behind a proxy or a port mapping, an IPv6 `Host`, and a `Host` whose port is none
+
+- Date: 2026-11-29 (found while making the runtime read `Forwarded` and `X-Forwarded-*`, Vidocq/vidocq#884).
+- Symptom: three defects of `HttpServletRequestImpl.getServerName()` / `getServerPort()`, which read the `Host`
+  header:
+  1. `Host: shop.example`, without a port, answered the port of the listener (8080), so `getRequestURL()` and the
+     `Location` of `sendRedirect("/x")` named `http://shop.example:8080/...`, a port the client never reached,
+     behind a reverse proxy that keeps the `Host` header or a port mapping (`-p 80:8080`);
+  2. `Host: [2001:db8::1]:8443` answered the server name `[2001` and failed on the port;
+  3. `Host: shop.example:http` (a port that is no number) threw `NumberFormatException` out of
+     `getServerPort()`: a `500` for a header any client writes.
+  And `getServletConnection().isSecure()` answered `request.isSecure()`, which is no longer the connection's once a
+  trusted proxy says the client came over `https`.
+- Repro: `ServerNameAndPortTest` (`foy-core`), red before the fix (`expected: <80> but was: <8080>`,
+  `expected: <[2001:db8::1]> but was: <[2001>`, `NumberFormat For input string: "http"`,
+  `theServletConnectionIsTheOneOfTheLastHop`).
+- Cause: the port was cut at the first `':'` and parsed with `Integer.parseInt`; without one, the code fell back to
+  `chappe.localAddress().getPort()`. The Servlet Javadoc reads "the part after ':' in the Host header value, if
+  any, or the server port where the client connection was accepted on"; a `Host` without a port names the default
+  port of the scheme (RFC 9110 section 4.2), which is what Tomcat, Jetty and Undertow answer.
+- Status: FIXED on `feat/runtime-forwarded` (Vidocq/vidocq#884). A `Host` without a port is on port 80 or 443 by
+  the scheme of the request; the brackets of an IPv6 literal are kept; a port that is none falls back to the port
+  of the listener, as a request without `Host` does. `getServletConnection()` reads `Request.tls()`.
+  `RequestPathCanonicalisationTest` sent `Host: localhost` to an ephemeral port and expected that port in
+  `getRequestURL()`: its raw client now sends `Host: localhost:<port>`, as a real client does.
+  Verification: `foy-core` (1510 tests) green; the official Servlet TCK runs in the nightly.
+
 ## BUG-20261123-56 — `foy-chappe` requires CDI on the module path, and Foy ships the annotation API
 
 - Date: 2026-11-23 (found by a review of the bricks' scopes against the workspace rule "a brick depends on APIs").

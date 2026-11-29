@@ -735,21 +735,52 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
 
     // ---- Connection / server ----
 
+    /**
+     * The host of the {@code Host} header, a bracketed IPv6 literal with its brackets; the address of the
+     * listener when the request has no {@code Host}.
+     */
     @Override public String getServerName() {
         String host = getHeader("Host");
         if (host != null) {
-            int idx = host.indexOf(':');
+            int idx = portSeparator(host);
             return idx < 0 ? host : host.substring(0, idx);
         }
         return chappe.localAddress() != null ? chappe.localAddress().getHostString() : "localhost";
     }
+    /**
+     * The port of the {@code Host} header. A {@code Host} without a port is on the default port of the scheme
+     * (RFC 9110 section 4.2), the one the client reached: behind a reverse proxy or a port mapping, that is not
+     * the port of the listener. The port of the listener answers when the request has no {@code Host}, or a
+     * port that is none.
+     */
     @Override public int getServerPort() {
         String host = getHeader("Host");
         if (host != null) {
-            int idx = host.indexOf(':');
-            if (idx >= 0) return Integer.parseInt(host.substring(idx + 1));
+            int idx = portSeparator(host);
+            if (idx < 0 || idx == host.length() - 1) return chappe.isSecure() ? 443 : 80;
+            int port = portOf(host, idx + 1);
+            if (port >= 0) return port;
         }
         return chappe.localAddress() != null ? chappe.localAddress().getPort() : -1;
+    }
+
+    /** The index of the {@code ':'} before the port of a {@code Host} value, after the brackets of an IPv6
+     *  literal; -1 without a port. */
+    private static int portSeparator(String host) {
+        int bracket = host.startsWith("[") ? host.indexOf(']') : -1;
+        return host.indexOf(':', bracket + 1);
+    }
+
+    /** The port written from {@code start}, 0 to 65535; -1 for anything else. */
+    private static int portOf(String host, int start) {
+        if (host.length() - start > 5) return -1;
+        int port = 0;
+        for (int i = start; i < host.length(); i++) {
+            char c = host.charAt(i);
+            if (c < '0' || c > '9') return -1;
+            port = port * 10 + (c - '0');
+        }
+        return port <= 65_535 ? port : -1;
     }
     @Override public String getRemoteAddr() {
         var addr = chappe.remoteAddress();
@@ -1470,7 +1501,8 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * for the lifetime of the JVM and shared by every request of the connection. A {@code Request}
      * that carries none falls back to the pair of socket addresses, which a later connection may
      * reuse. The protocol is the ALPN identifier ({@code http/1.0}, {@code http/1.1}, {@code h2}
-     * over TLS, {@code h2c} in clear text). {@code getProtocolConnectionId()} is {@code ""}, which
+     * over TLS, {@code h2c} in clear text); TLS is what the connection carries a session of
+     * ({@code Request.tls()}), whatever {@code isSecure()} answers for the request. {@code getProtocolConnectionId()} is {@code ""}, which
      * is correct for HTTP/1.x and HTTP/2 alike.
      */
     @Override public ServletConnection getServletConnection() {
@@ -1479,12 +1511,15 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         var connectionId = chappe.connectionId();
         String id = connectionId.isPresent() ? Long.toString(connectionId.getAsLong())
                 : endpoint(remote) + "-" + endpoint(local);
+        // The connection, not the request: behind a proxy that ended TLS the request is secure and its last
+        // hop is not (ServletConnection.isSecure).
+        boolean encrypted = chappe.tls().isPresent();
         String protocol = switch (chappe.version()) {
             case HTTP_1_0 -> "http/1.0";
             case HTTP_1_1 -> "http/1.1";
-            case HTTP_2 -> chappe.isSecure() ? "h2" : "h2c";
+            case HTTP_2 -> encrypted ? "h2" : "h2c";
         };
-        return new Connection(id, protocol, chappe.isSecure());
+        return new Connection(id, protocol, encrypted);
     }
 
     private static String endpoint(java.net.InetSocketAddress a) {
