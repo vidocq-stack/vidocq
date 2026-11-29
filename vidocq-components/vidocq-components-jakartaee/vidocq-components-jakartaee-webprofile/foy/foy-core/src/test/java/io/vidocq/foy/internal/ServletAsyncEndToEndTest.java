@@ -46,6 +46,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -426,6 +427,65 @@ class ServletAsyncEndToEndTest {
 
         assertThrows(IOException.class, () -> get("/late"));
         assertInstanceOf(IOException.class, writerDone.get(5, TimeUnit.SECONDS));
+    }
+
+    /**
+     * BUG-20261010-02, the limit of the fence: a thread of the application's own executor is known
+     * to the container by its identity only, and a pool gives the same thread to the task of a
+     * later cycle. That thread must write in the later cycle, also when the container ended the
+     * earlier one itself (timeout): refusing by thread identity would break this application.
+     */
+    @Test
+    void aPooledApplicationThreadWritesInTheCycleAfterATimeout() throws Exception {
+        var firstWritten = new CountDownLatch(1);
+        var writers = new CopyOnWriteArrayList<Thread>();
+        var failures = new CopyOnWriteArrayList<Throwable>();
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            HttpServlet s = new HttpServlet() {
+                @Override
+                protected void doGet(HttpServletRequest req, HttpServletResponse resp) {
+                    boolean first = req.getDispatcherType() == DispatcherType.REQUEST;
+                    AsyncContext ac = req.startAsync();
+                    if (first) {
+                        ac.setTimeout(50);
+                        ac.addListener(new Recorder() {
+                            @Override public void onTimeout(AsyncEvent event) {
+                                awaitQuietly(firstWritten);
+                                event.getAsyncContext().dispatch();
+                            }
+                        });
+                    }
+                    pool.execute(() -> {
+                        writers.add(Thread.currentThread());
+                        try {
+                            resp.getOutputStream().write(first ? '1' : '2');
+                        } catch (IOException | RuntimeException e) {
+                            failures.add(e);
+                        }
+                        // The first task leaves its cycle open: the timeout ends it.
+                        if (first) firstWritten.countDown();
+                        else ac.complete();
+                    });
+                }
+            };
+            start(s, "/pooled");
+
+            HttpResponse<String> r = get("/pooled");
+            assertEquals(List.of(), failures, "the pooled thread was refused in the second cycle");
+            assertEquals(200, r.statusCode());
+            assertEquals("12", r.body());
+            assertEquals(2, writers.size());
+            assertSame(writers.get(0), writers.get(1), "both cycles were served by the one pool thread");
+        }
+    }
+
+    private static void awaitQuietly(CountDownLatch latch) {
+        try {
+            if (!latch.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("the first task never wrote");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
     }
 
     /**

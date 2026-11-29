@@ -1576,7 +1576,7 @@ Statuses: `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 ## BUG-20261010-02 — async timeout lets the pipeline thread and an async thread write the response concurrently
 
 - **Date**: 2026-10-10
-- **Status**: PARTIAL — data race FIXED (Task 5.6 + fix round 1); residual gap below (threads the application manages itself)
+- **Status**: PARTIAL — data race FIXED (Task 5.6 + fix round 1); residual gap below (threads the application manages itself): no fix without refusing valid applications, maintainer decision pending (2026-11-29)
 - **Module**: `foy-core` (`ChappeServletBridge.runPipeline`, `ServletOutputStreamImpl`, `ResponsePipe`)
 - **Symptom**: after an `AsyncContext` timeout, `awaitAsyncIfStarted` returns while the async
   thread (`AsyncContext.start`) may still be writing. The pipeline thread then runs
@@ -1621,6 +1621,26 @@ Statuses: `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
     `AsyncContext.start`) is refused from the end of its cycle only until a later cycle re-opens
     the output; it is not known to the container, so it cannot be retired. Memory safety holds
     (every output operation takes the lock); only the logical interleaving of bytes is the app's.
+  - 2026-11-29 (branch `fix/foy-async-timeout-residual`) : the residual gap studied for a fix; none made, tests
+    added. When the gap opens: a cycle ends while a thread of the application's own executor still writes, and a
+    later `startAsync` on the same request opens the output again (a listener's `dispatch()` in `onTimeout` or
+    `onError`, or the thread's own `dispatch()` followed by more writes). Without a new cycle nothing changes: the
+    timeout's error dispatch cannot call `startAsync`, and the output stays claimed to the end of the request.
+    Why the container cannot close it: it sees threads, not tasks. The stale task and the task of the new cycle
+    hold the same response, stream and writer objects (a wrapper keeps them across an ASYNC dispatch), and a pool
+    gives the same thread to both. Retiring by identity the threads that wrote during a cycle the container
+    ended, tried on this branch and reverted, refuses a valid application: one pool thread writes in a cycle, the
+    cycle times out, the listener dispatches, the target starts a new cycle and the same pool thread writes
+    again. Both new tests failed with it (`IOException: the async cycle ended`). Retiring only a thread already
+    refused once between the two cycles has the same flaw (the pool reuses it for the retry) and misses a writer
+    that did not write in that short window. A virtual thread is no proof either
+    (`Executors.newSingleThreadExecutor(Thread.ofVirtual().factory())`). Servlet 6.1 section 2.3.3.4 leaves this
+    to the application: the response is not thread safe, and the developer serialises access to it.
+    Tests: `ServletAsyncEndToEndTest.aPooledApplicationThreadWritesInTheCycleAfterATimeout` (the valid application
+    a fix by identity breaks) and `ResponseOutputFenceTest.anApplicationThreadIsRefusedBetweenCyclesAndAdmittedByTheNextOne`
+    (the gap as it stands). `usage.adoc` says when the gap opens and what to use instead (`AsyncContext.start`).
+    Open question for the maintainer: close the entry as a documented limit (the application's duty by the
+    specification), or accept refusing pooled threads after a timeout or an error.
 
 ## BUG-20261010-03 — kept non-blocking bytes are sent blocking at the end of a cycle, with no Foy-side bound
 

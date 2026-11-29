@@ -26,6 +26,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -162,6 +164,35 @@ class ResponseOutputFenceTest {
         assertInstanceOf(IOException.class, stale.get(5, TimeUnit.SECONDS));
         assertNull(onOtherThread(() -> out.write('n')), "a thread of the new cycle may write");
         assertEquals("n", body(res));
+    }
+
+    /**
+     * The residual gap of BUG-20261010-02, as it stands: a thread the application manages itself is
+     * refused from the end of its cycle, and admitted again once a later cycle opens the output. The
+     * container knows it by its identity only, which a pool hands to the next task: it cannot tell
+     * a task still running from the next one (see {@code ServletAsyncEndToEndTest}).
+     */
+    @Test
+    void anApplicationThreadIsRefusedBetweenCyclesAndAdmittedByTheNextOne() throws Exception {
+        var res = new HttpServletResponseImpl();
+        var out = res.getOutputStream();
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            res.openOutput(_ -> {});                         // cycle N
+            assertNull(on(pool, () -> out.write('a')));
+            res.claimOutput();                               // cycle N ends: the thread is not one it started
+            assertInstanceOf(IOException.class, on(pool, () -> out.write('s')));
+            res.openOutput(_ -> {});                         // cycle N+1
+            assertNull(on(pool, () -> out.write('b')), "the pool thread may serve the new cycle");
+        }
+        assertEquals("ab", body(res), "the refused byte never reaches the body");
+    }
+
+    /** Runs {@code action} on {@code pool} and returns what it threw, or {@code null}. */
+    private static Throwable on(ExecutorService pool, ThrowingRunnable action) throws Exception {
+        return pool.submit(() -> {
+            try { action.run(); return null; }
+            catch (Throwable t) { return t; }
+        }).get(5, TimeUnit.SECONDS);
     }
 
     @Test
