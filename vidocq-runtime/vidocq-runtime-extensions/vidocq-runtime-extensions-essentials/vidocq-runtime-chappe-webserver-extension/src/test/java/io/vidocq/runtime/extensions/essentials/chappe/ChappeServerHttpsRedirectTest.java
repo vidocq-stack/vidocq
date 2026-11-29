@@ -244,7 +244,7 @@ class ChappeServerHttpsRedirectTest {
     }
 
     private static String location(String response) {
-        for (String line : response.split("\r\n")) {
+        for (String line : response.split("\r\n", -1)) {
             if (line.regionMatches(true, 0, "location:", 0, 9)) {
                 return line.substring(9).trim();
             }
