@@ -85,6 +85,8 @@ public final class ChappeMountPoint {
     private final Map<String, String> boundUrls = new ConcurrentHashMap<>();
     /** What each started TLS listener speaks, by name: read by the startup report. */
     private final Map<String, String> tlsDescriptions = new ConcurrentHashMap<>();
+    /** The Strict-Transport-Security header each started TLS listener sends, by name: read by the startup report. */
+    private final Map<String, String> hstsHeaders = new ConcurrentHashMap<>();
     /** The port each started listener really listens on, by name. */
     private final Map<String, Integer> boundPorts = new ConcurrentHashMap<>();
     /** The listeners that answer every request with a redirect to the HTTPS listener. */
@@ -241,6 +243,21 @@ public final class ChappeMountPoint {
         tlsDescriptions.put(listenerName, description);
     }
 
+    /** Records the Strict-Transport-Security header a TLS listener sends, once its server is started. */
+    void recordHsts(String listenerName, String header) {
+        hstsHeaders.put(listenerName, header);
+    }
+
+    /**
+     * The {@code Strict-Transport-Security} header a started TLS listener adds to every response that has none
+     * ({@code vidocq.https.hsts.*}, {@code vidocq.chappe.listener.<name>.hsts.*}).
+     * @param listenerName the listener name
+     * @return the value of the header, empty for a listener that is not started or sends none
+     */
+    public Optional<String> hstsHeader(String listenerName) {
+        return Optional.ofNullable(hstsHeaders.get(listenerName));
+    }
+
     /**
      * What a started TLS listener speaks: its protocols, its cipher suites, whether it asks a client for a
      * certificate.
@@ -255,6 +272,7 @@ public final class ChappeMountPoint {
     void clearBound() {
         boundUrls.clear();
         tlsDescriptions.clear();
+        hstsHeaders.clear();
         boundPorts.clear();
         redirecting.clear();
     }

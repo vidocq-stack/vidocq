@@ -65,11 +65,14 @@ import java.util.Optional;
  *   <li>{@code vidocq.chappe.listener.<name>.port} — port (default: 8080 for {@code default}, required otherwise)</li>
  *   <li>{@code vidocq.chappe.listener.<name>.tls.*} — the listener's own key material, the keys of
  *       {@code vidocq.tls.*}: it then speaks TLS (any listener but {@value ChappeListener#DEFAULT})</li>
+ *   <li>{@code vidocq.chappe.listener.<name>.hsts.*} — the HSTS of such a listener, the keys of
+ *       {@code vidocq.https.hsts.*} ({@link Hsts})</li>
  *   <li>{@code vidocq.https.*}, {@code vidocq.tls.*} and {@code vidocq.http.insecure-requests} — the
  *       {@value ChappeListener#HTTPS} listener, which serves the mounts of {@value ChappeListener#DEFAULT} over TLS,
  *       next to it or alone ({@link TlsConfiguration}); with {@code vidocq.http.insecure-requests=redirect} the
  *       {@value ChappeListener#DEFAULT} listener serves nothing itself and redirects every request to it
- *       ({@link HttpsRedirect})</li>
+ *       ({@link HttpsRedirect}); {@code vidocq.https.hsts.*} adds a {@code Strict-Transport-Security} header to
+ *       every response of the {@value ChappeListener#HTTPS} listener ({@link Hsts})</li>
  *   <li>{@value #PORT_FILE} — internal to the test launcher of {@code @VidocqTest}: the file the default listener
  *       writes the port it bound to</li>
  * </ul>
@@ -268,16 +271,19 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         // What it speaks decides its URL: a declaration that asks for TLS without TLS settings is served plain.
         ChappeListener l = declared.tls() == (tls != null) ? declared
                 : new ChappeListener(declared.name(), declared.host(), declared.port(), tls != null);
+        // HSTS goes over TLS only: a browser ignores it over plain HTTP (RFC 6797 section 7.2).
+        Hsts hsts = tls == null ? null : tls.hsts();
+        Handler handler = hsts == null ? router : hsts.apply(router);
         Server server;
         boolean fellBack = false;
         try {
-            server = startServer(l, l.port(), options, router, tls);
+            server = startServer(l, l.port(), options, handler, tls);
         } catch (RuntimeException failed) {
             if (!options.anyPortWhenTaken() || l.port() == 0 || !portTaken(failed)) {
                 throw failed;
             }
             try {
-                server = startServer(l, 0, options, router, tls);
+                server = startServer(l, 0, options, handler, tls);
             } catch (RuntimeException alsoFailed) {
                 failed.addSuppressed(alsoFailed);
                 throw failed;
@@ -290,6 +296,9 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         recordBound(l, bound);
         if (tls != null) {
             mountPoint.recordTls(l.name(), TlsMaterial.describe(tls.sslContext()));
+        }
+        if (hsts != null) {
+            mountPoint.recordHsts(l.name(), hsts.header());
         }
 
         if (fellBack) {

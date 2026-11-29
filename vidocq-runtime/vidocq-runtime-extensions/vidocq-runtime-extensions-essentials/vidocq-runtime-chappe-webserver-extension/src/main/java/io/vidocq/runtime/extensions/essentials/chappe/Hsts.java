@@ -1,0 +1,187 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.runtime.extensions.essentials.chappe;
+
+import io.vidocq.chappe.api.Body;
+import io.vidocq.chappe.api.ConnectionUpgrade;
+import io.vidocq.chappe.api.GrpcDispatch;
+import io.vidocq.chappe.api.GrpcWebDispatch;
+import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.chappe.api.WebSocketUpgrade;
+import io.vidocq.runtime.spi.config.VidocqConfig;
+
+import java.time.Duration;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+/**
+ * HTTP Strict Transport Security (RFC 6797) of a TLS listener: the {@code Strict-Transport-Security} header it adds
+ * to every response, read from {@code vidocq.https.hsts.*} for the {@value ChappeListener#HTTPS} listener and from
+ * {@code vidocq.chappe.listener.<name>.hsts.*} for a listener of the configuration with key material of its own.
+ *
+ * <ul>
+ *   <li>{@value #MAX_AGE} — an ISO-8601 duration, such as {@code P365D}, sent in seconds; unset, no header. HSTS is
+ *       off by default: a browser keeps it for the whole max-age, so a host that goes back to plain HTTP is
+ *       unreachable for its users until then; {@code PT0S} tells the browsers to forget it.</li>
+ *   <li>{@value #INCLUDE_SUB_DOMAINS} — {@code true} adds {@code includeSubDomains} (default {@code false}).</li>
+ *   <li>{@value #PRELOAD} — {@code true} adds {@code preload} (default {@code false}); it needs
+ *       {@value #INCLUDE_SUB_DOMAINS} and a max-age of at least one year, which the preload lists ask for.</li>
+ * </ul>
+ *
+ * <p>Only a TLS listener sends it: a browser ignores the header over plain HTTP (RFC 6797 section 7.2). A response
+ * that already carries the header, set by the application, is left as it is, and so is a response that hands the
+ * connection or the stream over (WebSocket, upgrade, gRPC).
+ *
+ * @param maxAge            how long a browser remembers to reach the host over HTTPS only
+ * @param includeSubDomains whether the sub-domains of the host are reached over HTTPS only too
+ * @param preload           whether the host asks to be on the preload lists of the browsers
+ */
+record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
+
+    static final String HEADER = "Strict-Transport-Security";
+    static final String MAX_AGE = "max-age";
+    static final String INCLUDE_SUB_DOMAINS = "include-sub-domains";
+    static final String PRELOAD = "preload";
+
+    /** The shortest max-age the preload lists accept. */
+    static final Duration ONE_YEAR = Duration.ofDays(365);
+
+    private static final List<String> KEYS = List.of(MAX_AGE, INCLUDE_SUB_DOMAINS, PRELOAD);
+
+    /**
+     * Reads the HSTS keys of {@code prefix}, such as {@code vidocq.https.hsts.}.
+     *
+     * @return the settings, empty when no key of the prefix is set
+     * @throws IllegalArgumentException naming the key, when a key is unknown or invalid, a flag is set without a
+     *         max-age, or {@value #PRELOAD} is asked without {@value #INCLUDE_SUB_DOMAINS} and a one-year max-age
+     */
+    static Optional<Hsts> read(VidocqConfig config, String prefix) {
+        List<String> set = TlsMaterial.keysSet(config, prefix);
+        if (set.isEmpty()) {
+            return Optional.empty();
+        }
+        for (String name : set) {
+            if (!KEYS.contains(name.substring(prefix.length()))) {
+                throw new IllegalArgumentException(name + " is not a key of HSTS: " + prefix + MAX_AGE + ", " + prefix
+                        + INCLUDE_SUB_DOMAINS + ", " + prefix + PRELOAD);
+            }
+        }
+        Optional<String> rawMaxAge = TlsMaterial.value(config, prefix + MAX_AGE);
+        if (rawMaxAge.isEmpty()) {
+            throw new IllegalArgumentException(String.join(", ", set) + " set, but no " + prefix + MAX_AGE
+                    + ": HSTS is sent once it has a max-age, such as P365D");
+        }
+        Duration maxAge = maxAge(prefix + MAX_AGE, rawMaxAge.get());
+        boolean includeSubDomains = flag(config, prefix + INCLUDE_SUB_DOMAINS);
+        boolean preload = flag(config, prefix + PRELOAD);
+        if (preload && !includeSubDomains) {
+            throw new IllegalArgumentException(prefix + PRELOAD + " needs " + prefix + INCLUDE_SUB_DOMAINS
+                    + "=true, as the preload lists of the browsers do");
+        }
+        if (preload && maxAge.compareTo(ONE_YEAR) < 0) {
+            throw new IllegalArgumentException(prefix + PRELOAD + " needs a " + prefix + MAX_AGE
+                    + " of at least one year (P365D), as the preload lists of the browsers do, got '"
+                    + rawMaxAge.get() + "'");
+        }
+        return Optional.of(new Hsts(maxAge, includeSubDomains, preload));
+    }
+
+    private static Duration maxAge(String key, String raw) {
+        try {
+            Duration maxAge = Duration.parse(raw);
+            if (!maxAge.isNegative()) {
+                return maxAge;
+            }
+        } catch (DateTimeParseException _) {
+            // reported below
+        }
+        throw new IllegalArgumentException(key + " is an ISO-8601 duration, zero or more, such as P365D or PT1H,"
+                + " got '" + raw + "'");
+    }
+
+    private static boolean flag(VidocqConfig config, String key) {
+        Optional<String> raw = TlsMaterial.value(config, key);
+        if (raw.isEmpty()) {
+            return false;
+        }
+        return switch (raw.get().toLowerCase(Locale.ROOT)) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException(key + " is true or false, got '" + raw.get() + "'");
+        };
+    }
+
+    /** The value of the header: {@code max-age=31536000; includeSubDomains; preload}. */
+    String header() {
+        return "max-age=" + maxAge.toSeconds() + (includeSubDomains ? "; includeSubDomains" : "")
+                + (preload ? "; preload" : "");
+    }
+
+    /** {@code next}, whose responses carry the header unless they have one already. */
+    Handler apply(Handler next) {
+        String value = header();
+        return request -> withHeader(next.handle(request), value);
+    }
+
+    private static Response withHeader(Response response, String value) {
+        if (response == null || handsOver(response) || response.headers().contains(HEADER)) {
+            return response;
+        }
+        Headers.Builder headers = Headers.builder();
+        for (Headers.Entry e : response.headers()) {
+            headers.add(e.name(), e.value());
+        }
+        headers.add(HEADER, value);
+        return new WithHeaders(response, headers.build());
+    }
+
+    /** Whether the transport hands the connection or the stream over instead of writing the response as such. */
+    private static boolean handsOver(Response response) {
+        return response instanceof WebSocketUpgrade || response instanceof ConnectionUpgrade
+                || response instanceof GrpcDispatch || response instanceof GrpcWebDispatch;
+    }
+
+    /**
+     * {@code original} with other headers. The body and the trailers are still asked of {@code original}, the
+     * trailers once the body has been read: trailers computed from the body survive.
+     */
+    private record WithHeaders(Response original, Headers headers) implements Response {
+
+        @Override
+        public StatusCode status() {
+            return original.status();
+        }
+
+        @Override
+        public Body body() {
+            return original.body();
+        }
+
+        @Override
+        public Headers trailers() {
+            return original.trailers();
+        }
+    }
+}

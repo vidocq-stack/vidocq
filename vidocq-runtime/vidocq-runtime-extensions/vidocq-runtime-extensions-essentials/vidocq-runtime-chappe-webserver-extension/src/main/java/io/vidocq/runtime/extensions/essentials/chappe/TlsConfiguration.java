@@ -53,6 +53,8 @@ final class TlsConfiguration {
     /** What the keys of a listener of {@code vidocq.chappe.listeners} start with, its name next. */
     static final String LISTENER_PREFIX = "vidocq.chappe.listener.";
     static final String INSECURE_REQUESTS = InsecureRequests.KEY;
+    /** The HSTS keys of the {@value ChappeListener#HTTPS} listener ({@link Hsts}). */
+    static final String HSTS_PREFIX = HTTPS_PREFIX + "hsts.";
 
     /** The port of the HTTPS listener when {@value #HTTPS_PORT} is not set. */
     static final int DEFAULT_PORT = 8443;
@@ -68,8 +70,10 @@ final class TlsConfiguration {
      * @param httpEnabled {@code false} when {@value #INSECURE_REQUESTS} is {@code disabled}: no plain HTTP listener;
      *                    {@code true} for {@code redirect} too, whose plain listener only redirects
      *                    ({@link InsecureRequests})
+     * @param hsts        the {@code Strict-Transport-Security} header it adds to every response, {@code null} for none
      */
-    record Https(String host, int port, SSLContext sslContext, ClientAuth clientAuth, boolean httpEnabled) {}
+    record Https(String host, int port, SSLContext sslContext, ClientAuth clientAuth, boolean httpEnabled,
+                 Hsts hsts) {}
 
     private TlsConfiguration() {}
 
@@ -93,13 +97,15 @@ final class TlsConfiguration {
         }
         TlsMaterial.Tls tls = TlsMaterial.read(config, TLS_PREFIX).orElseThrow();
         String host = value(config, HTTPS_HOST).orElse(httpHost);
-        return Optional.of(new Https(host, port(config), tls.sslContext(), tls.clientAuth(), httpEnabled));
+        Hsts hsts = Hsts.read(config, HSTS_PREFIX).orElse(null);
+        return Optional.of(new Https(host, port(config), tls.sslContext(), tls.clientAuth(), httpEnabled, hsts));
     }
 
     /**
      * Reads the TLS settings of each listener of {@code vidocq.chappe.listeners}:
-     * {@code vidocq.chappe.listener.<name>.tls.*}, the keys of {@code vidocq.tls.*} under the listener's own prefix.
-     * A listener takes nothing from {@code vidocq.tls.*}, which is the {@value ChappeListener#HTTPS} listener's.
+     * {@code vidocq.chappe.listener.<name>.tls.*}, the keys of {@code vidocq.tls.*} under the listener's own prefix,
+     * and {@code vidocq.chappe.listener.<name>.hsts.*}, those of {@code vidocq.https.hsts.*}. A listener takes nothing
+     * from {@code vidocq.tls.*} nor {@code vidocq.https.*}, which are the {@value ChappeListener#HTTPS} listener's.
      *
      * @param listeners the listeners of the configuration
      * @return by listener name, those that speak TLS: the ones whose prefix gives key material
@@ -119,12 +125,15 @@ final class TlsConfiguration {
      * @return the listener over TLS, on its own host and port, empty when its prefix gives no key material
      * @throws IllegalArgumentException when a key is invalid, a file cannot be read, a password is wrong, a key of
      *         the prefix is set without key material, or the listener is {@value ChappeListener#DEFAULT}, whose
-     *         mounts go over TLS through the {@value ChappeListener#HTTPS} listener
+     *         mounts go over TLS through the {@value ChappeListener#HTTPS} listener, or an HSTS key is set for a
+     *         listener that speaks plain HTTP
      */
     static Optional<Https> ofListener(VidocqConfig config, ChappeListener listener) {
         String prefix = LISTENER_PREFIX + listener.name() + ".tls.";
+        String hstsPrefix = LISTENER_PREFIX + listener.name() + ".hsts.";
         List<String> set = TlsMaterial.keysSet(config, prefix);
         if (set.isEmpty()) {
+            checkNoHsts(config, listener, hstsPrefix);
             return Optional.empty();
         }
         if (ChappeListener.DEFAULT.equals(listener.name())) {
@@ -138,8 +147,29 @@ final class TlsConfiguration {
                     + new TlsMaterial(config, prefix).keyMaterialHint() + ", for the listener '" + listener.name()
                     + "' to speak TLS");
         }
+        Hsts hsts = Hsts.read(config, hstsPrefix).orElse(null);
         return Optional.of(new Https(listener.host(), listener.port(), tls.get().sslContext(), tls.get().clientAuth(),
-                true));
+                true, hsts));
+    }
+
+    /**
+     * Fails when an HSTS key is set for a listener that speaks plain HTTP: a browser ignores the header there
+     * (RFC 6797 section 7.2), so the key would do nothing.
+     */
+    private static void checkNoHsts(VidocqConfig config, ChappeListener listener, String hstsPrefix) {
+        List<String> set = TlsMaterial.keysSet(config, hstsPrefix);
+        if (set.isEmpty()) {
+            return;
+        }
+        String keys = String.join(", ", set);
+        if (ChappeListener.DEFAULT.equals(listener.name())) {
+            throw new IllegalArgumentException(keys + " set, but the " + ChappeListener.DEFAULT + " listener speaks"
+                    + " plain HTTP, where HSTS is ignored: the " + ChappeListener.HTTPS + " listener serves its mounts"
+                    + " over TLS, with " + HSTS_PREFIX + "*");
+        }
+        throw new IllegalArgumentException(keys + " set, but the listener '" + listener.name() + "' speaks plain"
+                + " HTTP, where HSTS is ignored: " + new TlsMaterial(config, LISTENER_PREFIX + listener.name()
+                + ".tls.").keyMaterialHint() + ", for it to speak TLS");
     }
 
     /**

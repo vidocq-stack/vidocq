@@ -129,6 +129,8 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
         }
         // What a TLS listener speaks: protocols, cipher suites, client certificate (vidocq#877).
         mp.tlsDescription(name).ifPresent(tls -> section.row(name + " tls", tls));
+        // The Strict-Transport-Security header it adds to every response (vidocq#880).
+        mp.hstsHeader(name).ifPresent(hsts -> section.row(name + " hsts", hsts));
         // A prefix several mounts share: who is asked, in which order (vidocq#802).
         mp.sharedPrefixes(name).forEach((prefix, owners) -> section.list(name + " " + prefix, owners));
         return Optional.of(name + " " + url.get() + (redirects ? " (redirects to https)" : ""));

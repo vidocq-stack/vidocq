@@ -71,7 +71,10 @@ class ConfigKeysTest {
         assertTrue(ConfigKeys.isKnown("vidocq.tls.key-store"));
         // Vidocq/vidocq#877: the key alias, the protocols, the cipher suites, and the TLS keys of a named listener
         for (String key : new String[] {"vidocq.tls.key-alias", "vidocq.tls.protocols", "vidocq.tls.cipher-suites",
-            "vidocq.chappe.listener.admin.tls.cert"}) {
+            "vidocq.chappe.listener.admin.tls.cert",
+            // Vidocq/vidocq#880: HSTS, of the HTTPS listener and of a named one
+            "vidocq.https.hsts.max-age", "vidocq.https.hsts.include-sub-domains", "vidocq.https.hsts.preload",
+            "vidocq.chappe.listener.admin.hsts.max-age"}) {
             assertTrue(ConfigKeys.isKnown(key), key);
         }
         assertEquals(Optional.empty(), ConfigKeys.suggestion("vidocq.https.port"));

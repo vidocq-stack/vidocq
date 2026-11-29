@@ -93,7 +93,12 @@ vidocq.tls.key=/etc/myapp/tls/server.key
 # client certificates: vidocq.tls.client-auth=request|required and vidocq.tls.trust-cert (or vidocq.tls.trust-store)
 # plain HTTP next to it: vidocq.http.insecure-requests=enabled (default) | redirect (308 to HTTPS) | disabled
 # vidocq.tls.protocols (TLSv1.3,TLSv1.2 when unset) and vidocq.tls.cipher-suites (the JDK's when unset)
+# HSTS (Vidocq/vidocq#880), off when unset: vidocq.https.hsts.max-age=P365D (an ISO-8601 duration),
+# vidocq.https.hsts.include-sub-domains=true, vidocq.https.hsts.preload=true (needs both of the others, a year at least)
 ```
+
+HSTS adds `Strict-Transport-Security` to every response of a TLS listener, never over plain HTTP, and leaves alone the
+one an application set; a named TLS listener has its own keys, `vidocq.chappe.listener.<name>.hsts.*`.
 
 A listener of `vidocq.chappe.listeners` speaks TLS with key material of its own (Vidocq/vidocq#877): the same keys
 under `vidocq.chappe.listener.<name>.tls.`. It takes nothing from `vidocq.tls.*`, and the `default` listener takes
