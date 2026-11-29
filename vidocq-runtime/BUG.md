@@ -57,7 +57,7 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261123-65 — The `tck / RUNTIME` job of the TCK nightly runs no TCK: its install fails on the Servlet TCK jars
 
 - **Date**: 2026-11-23
-- **Status**: FIXED in `9dac7a224` (TCK nightly run 5885 on that commit: every component green, the runtime's 8 suites ran); the Servlet TCK: Foy's in the nightly since `dc4f28ab1`, the runtime runner since the pull request of branch `ci/runtime-servlet-tck-nightly`, with 3 tests excluded (second follow-up), 1 since Vidocq/vidocq#872. OPEN for that exclusion
+- **Status**: FIXED in `9dac7a224` (TCK nightly run 5885 on that commit: every component green, the runtime's 8 suites ran); the Servlet TCK: Foy's in the nightly since `dc4f28ab1`, the runtime runner since the pull request of branch `ci/runtime-servlet-tck-nightly`, with 3 tests excluded (second follow-up), 1 since Vidocq/vidocq#872. OPEN for that exclusion (Vidocq/vidocq#874)
 - **Module**: `.forgejo/workflows/tck-nightly.yml` (job `plan`), `vidocq-runtime-tck-foy-servlet`
 - **Symptom**: `tck / RUNTIME` is red every night (runs 5557, 5646 and 5759, 2026-11-21 to 2026-11-23). The step
   "Build & install the component and its upstream" stops on `vidocq-runtime-tck-foy-servlet`: `Could not find
@@ -104,6 +104,15 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `ClientCertAnnoTests` pass, and `tck-excludes.txt` no longer lists them. Run locally without any exclusion: 1714
   run, 1706 passing, 1 error (`HttpSessionxTests.expireHttpSessionxTest`), 7 skipped, 14 min 38 s. Still OPEN for that
   one exclusion, which goes with the multi-WAR study.
+- **Follow-up (2026-11-29, branch `fix/runtime-session-expire-tck`)**: the exclusion re-examined, for a cause in the
+  runtime's sessions (expiry timing, session configuration, scavenger). There is none: in the 2026-11-28 run without
+  the exclusion, the test's last request, `GET /servlet_jsh_httpsessionx2_web/expireHttpSession`, went to the first
+  WAR's listener (`127.0.0.1:44535`; the second WAR's runtime listened on `127.0.0.1:41493`) and Chappe answered 404
+  (`Unexpected 404 received from target server!`, then `setMaxInactiveIntervalTest failed!` after the test's 11 s
+  wait). The second WAR's `ExpireHttpSession` servlet never ran. The TCK assumes one host and port for the two WARs of
+  the class, which the runtime cannot meet until several boots of one JVM share a listener: Vidocq/vidocq#874, whose
+  last pull request removes the exclusion. `tck-excludes.txt` and `TCK.md` now say so and name the ticket. Still OPEN
+  for that exclusion.
 
 ## BUG-20261123-45 — `DevHandover` links a `VidocqExtension#id()` that does not exist; a stub README left in a removed folder
 

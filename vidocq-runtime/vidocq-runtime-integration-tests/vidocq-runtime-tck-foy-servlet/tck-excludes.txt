@@ -5,7 +5,10 @@
 # Surefire's default exclusion, which an excludesFile replaces: nested classes.
 **/*$*
 
-# Two WARs on one server (/servlet_jsh_httpsessionx_web and /servlet_jsh_httpsessionx2_web on one host and port): the
-# runtime serves one Servlet application per boot (FoyMountHandlerProvider refuses a second one). A multi-WAR study
-# is under way.
+# Two WARs behind one host and port. The class deploys /servlet_jsh_httpsessionx_web and
+# /servlet_jsh_httpsessionx2_web; the test creates a session in the first, waits 11 s, then sends
+# GET /servlet_jsh_httpsessionx2_web/expireHttpSession to the host and port of the first. The runtime serves one
+# Servlet application per boot (FoyMountHandlerProvider refuses a second one), so the embedded container boots one
+# runtime per WAR, each on its own port: the request reaches the first WAR's listener, which answers 404. Session
+# expiry is not involved. Vidocq/vidocq#874 (several boots behind one listener) removes this line.
 servlet/tck/api/jakarta_servlet_http/httpsessionx/HttpSessionxTests#expireHttpSessionxTest

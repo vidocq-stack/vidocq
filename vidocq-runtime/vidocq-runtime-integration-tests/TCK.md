@@ -165,7 +165,23 @@ closes the gap. The two CLIENT-CERT classes were excluded too, until the runtime
 |------|--------|------------|
 | ~~`spec.security.clientcert.ClientCertTests`~~ | CLIENT-CERT over https: the runtime had no TLS listener | removed by Vidocq/vidocq#872: pass |
 | ~~`spec.security.clientcertanno.ClientCertAnnoTests`~~ | same | removed by Vidocq/vidocq#872: pass |
-| `api.jakarta_servlet_http.httpsessionx.HttpSessionxTests.expireHttpSessionxTest` | the test drives `/servlet_jsh_httpsessionx_web` and `/servlet_jsh_httpsessionx2_web` on one host and port; the runtime serves one Servlet application per boot (`FoyMountHandlerProvider` refuses a second) | the multi-WAR study |
+| `api.jakarta_servlet_http.httpsessionx.HttpSessionxTests.expireHttpSessionxTest` | the test drives `/servlet_jsh_httpsessionx_web` and `/servlet_jsh_httpsessionx2_web` on one host and port; the runtime serves one Servlet application per boot (`FoyMountHandlerProvider` refuses a second), each on its own port (details below) | Vidocq/vidocq#874 (several boots behind one listener) |
+
+**Why `expireHttpSessionxTest` fails on the runtime (checked 2026-11-29 against the 2026-11-28 run without the
+exclusion):** it is a routing failure, not a session one. `HttpSessionxTests` deploys two WARs. The test asks
+`/servlet_jsh_httpsessionx_web/TestServlet` for a session (`getNewSession`, `setMaxInactiveIntervalTest`), waits 11 s, then sends
+`GET /servlet_jsh_httpsessionx2_web/expireHttpSession` to **the same host and port**. The embedded container boots one
+runtime per WAR, each with its own Chappe listener on its own free port (in that run `127.0.0.1:44535` for the first
+WAR, `127.0.0.1:41493` for the second): the second request reaches the first WAR's listener, where nothing is mounted
+under `/servlet_jsh_httpsessionx2_web`, and Chappe answers 404. The TCK reports
+`Unexpected 404 received from target server! Request path: /servlet_jsh_httpsessionx2_web/expireHttpSession`, then
+`[BaseUrlClient] setMaxInactiveIntervalTest failed!` (the name of the last `apitest` the client was given) after
+11.01 s. The servlet of the second WAR never runs: session expiry, the session configuration and the scavenger of the
+runtime are not involved. The 7 other tests of the class pass: 3 stay in the first WAR, and 4 reach the second from
+the first one's servlet, through `ServletContext.getContext("/servlet_jsh_httpsessionx2_web")` (Foy's
+`CrossContextRegistry` is JVM-wide), never with a request of their own. `foy-tck` passes the test because its Arquillian container mounts every WAR on one Chappe
+server (`ServletTestHost`). No setting of the runtime or of the harness closes the gap today: one listener serving
+several boots of one JVM is Vidocq/vidocq#874, whose last pull request removes the exclusion.
 
 ```bash
 # from the monorepo root, with a scratch local repository in $REPO
@@ -217,7 +233,7 @@ Ibarra since foy#52). Every difference is explained:
 | ~~`ServletContext40Tests` JSP ×3, `SecFormTests` `test2`/`test2_anno`~~ | the runtime had no JSP engine | fixed: the Ibarra extension (vidocq#232) and the harness compiling each war's pages at deployment; pass |
 | ~~`ClientCertTests`, `ClientCertAnnoTests`~~ | the runtime had no TLS listener; `foy-tck` passes them with a TLS one | fixed (Vidocq/vidocq#872): the HTTPS listener, certificate users, an `https` container; pass |
 | ~~`ServletContext30Tests` `getEffectiveMajorVersion`/`MinorVersion` ×4~~ | Foy: `FoyChappeBoot` never applied the `web.xml` version; only foy-tck's harness set it | fixed in Foy (foy#33, `8b0b81d`): pass |
-| `HttpSessionxTests.expireHttpSessionxTest` | the test drives two WARs on one server; the runtime serves one Servlet application per boot, so the container boots one runtime per WAR, each on its own port | excluded until the multi-WAR study concludes |
+| `HttpSessionxTests.expireHttpSessionxTest` | the test drives two WARs on one server; the runtime serves one Servlet application per boot, so the container boots one runtime per WAR, each on its own port | excluded until Vidocq/vidocq#874 (the request to the second WAR gets a 404 from the first one's listener) |
 | ~~`Aordering4Tests.absoluteOrderingTest`~~ | a `@WebListener` of a fragment that `<absolute-ordering>` excludes was registered: the harness loads the classes from the TCK jar, so their code source never named the fragment | fixed (vidocq#228, BUG-20261018-01): the Servlet extension attributes a class to the jar its class file resolves to; pass |
 
 What the first runs found, all fixed:
