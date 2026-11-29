@@ -39,6 +39,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class HstsTest {
 
     private static final String PREFIX = "vidocq.https.hsts.";
+    /** A request of a TLS listener. */
+    private static final ProxyRequest OVER_TLS = ProxyRequest.of("127.0.0.1", true);
 
     @Test
     void noMaxAgeNoHeader() {
@@ -117,7 +119,7 @@ class HstsTest {
     void theHeaderIsAddedToAResponseThatHasNone() throws Exception {
         Response response = Response.builder().status(io.vidocq.chappe.api.StatusCode.OK)
                 .header("Content-Type", "text/plain").trailer("x-check", "1").body("hi").build();
-        Response wrapped = hsts().apply(request -> response).handle(null);
+        Response wrapped = hsts().apply(request -> response).handle(OVER_TLS);
 
         assertEquals(List.of("max-age=31536000"), wrapped.headers().all("Strict-Transport-Security"));
         assertEquals(Optional.of("text/plain"), wrapped.headers().first("Content-Type"));
@@ -131,7 +133,7 @@ class HstsTest {
         Response response = Response.builder().status(io.vidocq.chappe.api.StatusCode.OK)
                 .header("strict-transport-security", "max-age=5").build();
 
-        assertSame(response, hsts().apply(request -> response).handle(null));
+        assertSame(response, hsts().apply(request -> response).handle(OVER_TLS));
     }
 
     @Test
@@ -139,7 +141,16 @@ class HstsTest {
         Response grpc = new GrpcDispatch(call -> { });
         Handler next = (Request request) -> grpc;
 
-        assertSame(grpc, hsts().apply(next).handle(null));
+        assertSame(grpc, hsts().apply(next).handle(OVER_TLS));
+    }
+
+    @Test
+    void aRequestATrustedProxyForwardedAsHttpGetsNoHeader() throws Exception {
+        Response response = Response.ok("hi");
+        Request forwardedAsHttp = new ProxiedRequest(OVER_TLS, OVER_TLS.remoteAddress(), "http", OVER_TLS.headers(),
+                true);
+
+        assertSame(response, hsts().apply(request -> response).handle(forwardedAsHttp));
     }
 
     private static Hsts hsts() {

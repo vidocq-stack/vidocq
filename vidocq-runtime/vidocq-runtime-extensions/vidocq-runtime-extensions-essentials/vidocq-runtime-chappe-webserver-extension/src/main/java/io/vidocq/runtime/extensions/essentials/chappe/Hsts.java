@@ -52,7 +52,9 @@ import java.util.Optional;
  *
  * <p>Only a TLS listener sends it: a browser ignores the header over plain HTTP (RFC 6797 section 7.2). A response
  * that already carries the header, set by the application, is left as it is, and so is a response that hands the
- * connection or the stream over (WebSocket, upgrade, gRPC).
+ * connection or the stream over (WebSocket, upgrade, gRPC). On a TLS listener that trusts proxies
+ * ({@link ProxySettings}), the response to a request a trusted proxy forwarded as {@code http} carries none
+ * either: its client reads it over plain HTTP.
  *
  * @param maxAge            how long a browser remembers to reach the host over HTTPS only
  * @param includeSubDomains whether the sub-domains of the host are reached over HTTPS only too
@@ -143,7 +145,11 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
     /** {@code next}, whose responses carry the header unless they have one already. */
     Handler apply(Handler next) {
         String value = header();
-        return request -> withHeader(next.handle(request), value);
+        return request -> {
+            Response response = next.handle(request);
+            // false on a TLS listener only for a request a trusted proxy forwarded as http
+            return request.isSecure() ? withHeader(response, value) : response;
+        };
     }
 
     private static Response withHeader(Response response, String value) {

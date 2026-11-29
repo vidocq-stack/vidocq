@@ -87,6 +87,8 @@ public final class ChappeMountPoint {
     private final Map<String, String> tlsDescriptions = new ConcurrentHashMap<>();
     /** The Strict-Transport-Security header each started TLS listener sends, by name: read by the startup report. */
     private final Map<String, String> hstsHeaders = new ConcurrentHashMap<>();
+    /** By listener name, the proxies it trusts and the headers it reads from them. */
+    private final Map<String, String> trustedProxies = new ConcurrentHashMap<>();
     /** The port each started listener really listens on, by name. */
     private final Map<String, Integer> boundPorts = new ConcurrentHashMap<>();
     /** The listeners that answer every request with a redirect to the HTTPS listener. */
@@ -243,6 +245,22 @@ public final class ChappeMountPoint {
         tlsDescriptions.put(listenerName, description);
     }
 
+    /** Records the proxies a listener trusts and the headers it reads from them, once its server is started. */
+    void recordProxies(String listenerName, String description) {
+        trustedProxies.put(listenerName, description);
+    }
+
+    /**
+     * The proxies a started listener trusts to say where a request comes from, and the headers it reads from them:
+     * {@code Forwarded from 10.0.0.0/8, ::1} ({@code vidocq.http.proxy.*},
+     * {@code vidocq.chappe.listener.<name>.proxy.*}).
+     * @param listenerName the listener name
+     * @return the description, empty for a listener that is not started or trusts no proxy
+     */
+    public Optional<String> trustedProxies(String listenerName) {
+        return Optional.ofNullable(trustedProxies.get(listenerName));
+    }
+
     /** Records the Strict-Transport-Security header a TLS listener sends, once its server is started. */
     void recordHsts(String listenerName, String header) {
         hstsHeaders.put(listenerName, header);
@@ -273,6 +291,7 @@ public final class ChappeMountPoint {
         boundUrls.clear();
         tlsDescriptions.clear();
         hstsHeaders.clear();
+        trustedProxies.clear();
         boundPorts.clear();
         redirecting.clear();
     }

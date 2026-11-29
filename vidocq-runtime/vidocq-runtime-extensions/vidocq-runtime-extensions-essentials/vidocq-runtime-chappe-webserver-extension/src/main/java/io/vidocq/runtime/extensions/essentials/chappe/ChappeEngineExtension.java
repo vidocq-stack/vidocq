@@ -131,6 +131,8 @@ public final class ChappeEngineExtension implements VidocqExtension, StartupRepo
         mp.tlsDescription(name).ifPresent(tls -> section.row(name + " tls", tls));
         // The Strict-Transport-Security header it adds to every response (vidocq#880).
         mp.hstsHeader(name).ifPresent(hsts -> section.row(name + " hsts", hsts));
+        // The proxies it trusts to say the scheme, the client and the host of a request (vidocq#884).
+        mp.trustedProxies(name).ifPresent(proxies -> section.row(name + " trusted proxies", proxies));
         // A prefix several mounts share: who is asked, in which order (vidocq#802).
         mp.sharedPrefixes(name).forEach((prefix, owners) -> section.list(name + " " + prefix, owners));
         return Optional.of(name + " " + url.get() + (redirects ? " (redirects to https)" : ""));

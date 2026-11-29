@@ -36,6 +36,11 @@ import java.util.function.IntSupplier;
  * <p>The host of the target is the one the client named in its {@code Host} header, so a client can only redirect
  * itself; the port is the one the HTTPS listener bound, left out for 443. A request whose host or target could not
  * be copied safely into a {@code Location} header gets {@code 400}.
+ *
+ * <p>On a listener that trusts proxies ({@link ProxySettings}), a request a trusted proxy forwarded as
+ * {@code https} already came over HTTPS as far as the proxy: it is served. One forwarded as {@code http} is
+ * redirected to the forwarded host on the default HTTPS port: the clients reach the proxy, whose port is not the
+ * one the HTTPS listener bound.
  */
 final class HttpsRedirect implements Handler {
 
@@ -43,15 +48,30 @@ final class HttpsRedirect implements Handler {
     private static final int MAX_HOST_LENGTH = 253;
 
     private final IntSupplier httpsPort;
+    private final Handler forwardedAsHttps;
 
     /** @param httpsPort the port the HTTPS listener is bound to now, anything below 1 when it is not listening */
     HttpsRedirect(IntSupplier httpsPort) {
+        this(httpsPort, null);
+    }
+
+    /**
+     * @param httpsPort        the port the HTTPS listener is bound to now, anything below 1 when it is not listening
+     * @param forwardedAsHttps what serves a request a trusted proxy forwarded as {@code https}, {@code null} on a
+     *                         listener that trusts no proxy
+     */
+    HttpsRedirect(IntSupplier httpsPort, Handler forwardedAsHttps) {
         this.httpsPort = httpsPort;
+        this.forwardedAsHttps = forwardedAsHttps;
     }
 
     @Override
-    public Response handle(Request request) {
-        int port = httpsPort.getAsInt();
+    public Response handle(Request request) throws Exception {
+        boolean forwarded = request instanceof ProxiedRequest proxied && proxied.forwarded();
+        if (forwarded && forwardedAsHttps != null && request.isSecure()) {
+            return forwardedAsHttps.handle(request);
+        }
+        int port = forwarded ? DEFAULT_HTTPS_PORT : httpsPort.getAsInt();
         if (port < 1) {
             return refuse(StatusCode.SERVICE_UNAVAILABLE, "The HTTPS listener is not listening.");
         }
