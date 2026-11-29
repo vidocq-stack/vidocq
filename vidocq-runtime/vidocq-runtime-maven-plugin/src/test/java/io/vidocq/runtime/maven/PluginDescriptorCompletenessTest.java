@@ -95,6 +95,52 @@ class PluginDescriptorCompletenessTest {
         assertEquals(List.of(), missing);
     }
 
+    /**
+     * The other way round: every parameter the plugin.xml declares must be a field of its mojo, or Maven fails the goal
+     * with "Cannot find 'project' in class ...". The jpackage and docker goals still declared the {@code project} their
+     * mojos no longer had, and the nightly could not build the images of the runtime examples.
+     */
+    @Test
+    void everyParameterOfThePluginDescriptorIsAMojoField() throws IOException {
+        String xml = Files.readString(CLASSES.resolve("META-INF/maven/plugin.xml"));
+        Map<String, ClassModel> classes = readClasses();
+        List<String> unknown = new ArrayList<>();
+        Matcher mojo = Pattern.compile("<mojo>(.*?)</mojo>", Pattern.DOTALL).matcher(xml);
+        int mojos = 0;
+        while (mojo.find()) {
+            mojos++;
+            String body = mojo.group(1);
+            String goal = tag(body, "goal");
+            ClassModel model = classes.get(tag(body, "implementation").replace('.', '/'));
+            if (model == null) {
+                unknown.add(goal + ": no class " + tag(body, "implementation"));
+                continue;
+            }
+            List<String> fields = new ArrayList<>();
+            for (ClassModel type = model; type != null; type = superclass(type, classes)) {
+                type.fields().forEach(f -> fields.add(f.fieldName().stringValue()));
+            }
+            int parameters = body.indexOf("<parameters>");
+            if (parameters < 0) {
+                continue;
+            }
+            Matcher name = Pattern.compile("<parameter>\\s*<name>([^<]+)</name>")
+                    .matcher(body.substring(parameters, body.indexOf("</parameters>", parameters)));
+            while (name.find()) {
+                if (!fields.contains(name.group(1))) {
+                    unknown.add(goal + ": parameter " + name.group(1) + " is no field of " + tag(body, "implementation"));
+                }
+            }
+        }
+        assertNotEquals(0, mojos, "no mojo in the plugin.xml");
+        assertEquals(List.of(), unknown);
+    }
+
+    private static String tag(String xml, String name) {
+        int start = xml.indexOf("<" + name + ">") + name.length() + 2;
+        return xml.substring(start, xml.indexOf("</" + name + ">", start)).strip();
+    }
+
     /** Whether the {@code <configuration>} element of {@code name} carries {@code bound}, as text or default value. */
     private static boolean configured(String mojo, String name, String bound) {
         Matcher element = Pattern.compile("<" + Pattern.quote(name) + "(\\s[^>]*)?(/>|>([^<]*)</" + Pattern.quote(name) + ">)")
