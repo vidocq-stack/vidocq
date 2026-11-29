@@ -1052,7 +1052,7 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   CASSINI-065, which a Vauban freeze records.
 
 ## CASSINI-063 — On Weld, `CassiniScopeExtension` adds no scope: a scope-less `@Path` class stays `@Dependent`
-- **Date**: 2026-11-17 — **Status**: OPEN
+- **Date**: 2026-11-17 — **Status**: FIXED (fix/cassini-063-064, 2026-11-29)
 - **Severity**: low to medium. On Weld a scope-less resource is `@Dependent`, not `@RequestScoped` as on Vauban and as
   the extension's Javadoc says: no client proxy, a new instance on each lookup, and its `@PreDestroy` at shutdown
   (CASSINI-062).
@@ -1066,13 +1066,20 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `@Enhancement(types = Object.class, withAnnotations = …)` without `withSubtypes = true`. The CDI 4.1 language model
   then matches `java.lang.Object` alone, which Weld follows; Vauban applies the method to every class. For a provider
   the outcome is the same, `@Dependent` being Weld's default.
-- **Fix**: none yet. Candidate: `withSubtypes = true` on both methods, with a Weld test of the scope of a scope-less
-  `@Path` class. `withSubtypes = true` alone would make every scope-less generic `@Path` class fail to deploy on Weld:
-  it would get `@RequestScoped`, and Weld rejects a generic managed bean that is not `@Dependent` (WELD-000071). The
-  fix must also give a generic class `@Dependent`, which is the Cassini companion of Vauban BUG-20261117-35.
+- **Cause**: the hypothesis, confirmed: with `withSubtypes = true` Weld calls both methods.
+- **Fix**: `withSubtypes = true` on `addPathDefaultScope` and `addProviderDefaultScope`. A generic class gets
+  `@Dependent` since CASSINI-065, so a scope-less generic `@Path` class still deploys on Weld (WELD-000071 otherwise).
+  Vauban reads `types = Object.class` as every class with or without `withSubtypes` (`BceTypeMatcher`): nothing
+  changes there. On Weld, and on any container that follows the language model, a scope-less `@Path` class of an
+  archive in discovery mode `all` is now `@RequestScoped`, as the Javadoc and the documentation said: one instance per
+  request behind a client proxy, destroyed with the request context.
+- **Verification**: `WeldDefaultScopeTest` (cassini-it-weld; red before: `@Path class` was `Dependent`), scopes of a
+  plain and a generic scope-less `@Path` class and of a scope-less `@Provider`, and a scope-less resource served over
+  HTTP; `CassiniScopeExtensionTest.thePathAndProviderEnhancementsMatchEverySubtypeOfObject`. Logs `red.log` and
+  `green2.log` of the session scratchpad (`cassini-063-064/`).
 
 ## CASSINI-064 — A resource or provider whose bean has only non-default qualifiers is built by Cassini
-- **Date**: 2026-11-17 — **Status**: OPEN
+- **Date**: 2026-11-17 — **Status**: FIXED (fix/cassini-063-064, 2026-11-29)
 - **Severity**: medium. The class is a bean, but Cassini builds it with its no-arg constructor: no injection, no
   interceptors, no `@PostConstruct`, and not the contextual instance of its scope.
 - **Symptom**: `@Path("/tagged") @Dependent @Tagged class TaggedResource`, where `@Tagged` is a qualifier: its bean
@@ -1081,13 +1088,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   builds the class itself (`CassiniStackBuilderImpl.resolver` and `instantiateProvider`). `CdiBeanProvider` throws
   `Not a resolvable CDI bean` for it on Weld 6.0.4, for the same reason.
 - **Minimal repro**: `BoundedGenericBeanTest.aClassWhoseBeanHasOnlyAnotherQualifierIsStillNotManaged`
-  (cassini-cdi-vauban), which pins today's behaviour, the same on Vauban main and on vauban#335, and
-  `WeldBoundedGenericBeansTest.aClassWhoseBeanHasOnlyAnotherQualifierIsStillNotResolvable` (cassini-it-weld).
+  (cassini-cdi-vauban), which pinned the behaviour, the same on Vauban main and on vauban#335, and
+  `WeldBoundedGenericBeansTest.aClassWhoseBeanHasOnlyAnotherQualifierIsStillNotResolvable` (cassini-it-weld). Both
+  are replaced by the tests of the fix.
 - **Cause**: a lookup by class asks for `@Default`, and Cassini has no other qualifier to ask for.
-- **Fix**: none yet; no parked branch (nothing was written for it in the CASSINI-061 round). A fix takes the bean of
-  the class whatever its qualifiers and serves it as CASSINI-061 serves a bean found by its bean class, plus a client
-  proxy for a normal scope, which `contextualInstance` looks behind in both providers: CASSINI-065 removed that
-  normal-scoped path, which only a generic class took, and such a class is not generic.
+- **Fix**: `BeansByClass.beanOf`, which both providers ask only for a class whose raw type resolves no bean, takes
+  the beans of that bean class that name the class among their bean types: those with `@Default` first, as before
+  (CASSINI-061), and, when none has it, those of any qualifier, resolved with `BeanManager.resolve`. The bean is
+  served by its scope. `@Dependent`: as CASSINI-061 serves one, a new instance on each lookup, a resource destroyed at
+  the end of its request. A normal scope: the client proxy, from `BeanManager.getReference` with the bean
+  (`BeanOfClass.scopedReference`, typed as `Object` for a class no client proxy stands for, CASSINI-066), which
+  `VaubanBeanProvider` keeps in its `Resolution`; `contextualInstance` looks behind it in both providers, so the
+  `@Context` fields are set on the instance of the scope. `@Singleton`: its one instance, never released by a request.
+- **Verification**: red then green, logs `red.log` and `green2.log` of the session scratchpad (`cassini-063-064/`):
+  `QualifiedBeanTest` (cassini-cdi-vauban, `VaubanBeanProvider` and `CdiBeanProvider` on Vauban: `@Dependent`,
+  `@RequestScoped`, `@Singleton` resources and a scope-less provider), `QualifiedBeansTest` (cassini-it-vauban) and
+  `WeldQualifiedBeansTest` (cassini-it-weld) over HTTP: injection, `@PostConstruct`, `@Context` on a `@RequestScoped`
+  resource, one instance per request, destroyed with it, and an injected `@Provider` filter.
 
 ## CASSINI-065 — `CassiniScopeExtension` gives a generic `@Path` class `@RequestScoped`, which CDI 4.1 §3.1 forbids
 - **Date**: 2026-11-18 — **Status**: FIXED (fix/vauban-bug-stack)
