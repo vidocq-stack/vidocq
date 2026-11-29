@@ -216,6 +216,19 @@ class VidocqArchRulesTest {
         RuleAssertions.assertKept(rule, DefinesAHiddenClass.class, InvokesAHandle.class, BuildsAMethodType.class);
     }
 
+    /**
+     * The lock-free pattern: a class takes {@code VarHandle}s on its own fields, which reads no other class's member.
+     * The same call on any other class is a deep access.
+     */
+    @Test
+    void aVarHandleOnTheCallersOwnClassIsKeptAndOnAnotherClassCaught() {
+        ArchRule rule = VidocqArchRules.noReflection(ReflectionExceptions.none(), SOURCE);
+        RuleAssertions.assertKept(rule, OwnsItsVarHandles.class);
+        RuleAssertions.assertViolated(rule, FindsAVarHandleOnAnotherClass.class);
+        RuleAssertions.assertViolated(rule, FindsAStaticVarHandleOnAnotherClass.class);
+        RuleAssertions.assertViolated(rule, FindsAVarHandleByName.class);
+    }
+
     @Test
     void aDeepAccessThroughJavaLangInvokeIsSparedInADocumentedAdapter() {
         ReflectionExceptions byClass = ReflectionExceptions.builder()
@@ -411,6 +424,46 @@ class VidocqArchRulesTest {
     static final class FindsAVarHandleByName {
         VarHandle counter(Class<?> type) throws ReflectiveOperationException {
             return MethodHandles.lookup().findStaticVarHandle(type, "counter", long.class);
+        }
+    }
+
+    /** Takes VarHandles on its own fields, instance and static, whatever the type of the field. */
+    static final class OwnsItsVarHandles {
+        private static final VarHandle STATE;
+        private static final VarHandle NEXT;
+        private static final VarHandle COUNT;
+        private static long count;
+        private volatile int state;
+        private volatile Object next;
+
+        static {
+            try {
+                MethodHandles.Lookup lookup = MethodHandles.lookup();
+                STATE = lookup.findVarHandle(OwnsItsVarHandles.class, "state", int.class);
+                NEXT = lookup.findVarHandle(OwnsItsVarHandles.class, "next", Object.class);
+                COUNT = MethodHandles.lookup().findStaticVarHandle(OwnsItsVarHandles.class, "count", long.class);
+            } catch (ReflectiveOperationException e) {
+                throw new ExceptionInInitializerError(e);
+            }
+        }
+
+        boolean advance() {
+            COUNT.getAndAdd(1L);
+            return STATE.compareAndSet(this, 0, 1) && NEXT.compareAndSet(this, null, this) && state + count > 0
+                    && next != null;
+        }
+    }
+
+    static final class FindsAVarHandleOnAnotherClass {
+        VarHandle state() throws ReflectiveOperationException {
+            return MethodHandles.lookup().findVarHandle(OwnsItsVarHandles.class, "state", int.class);
+        }
+    }
+
+    static final class FindsAStaticVarHandleOnAnotherClass {
+        VarHandle count() throws ReflectiveOperationException {
+            return MethodHandles.privateLookupIn(OwnsItsVarHandles.class, MethodHandles.lookup())
+                    .findStaticVarHandle(OwnsItsVarHandles.class, "count", long.class);
         }
     }
 

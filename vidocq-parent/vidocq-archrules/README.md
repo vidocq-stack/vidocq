@@ -41,6 +41,13 @@ calls that read a member or a class by name or from a reflective object: `find*`
 `MethodHandles.lookup()`, `Lookup.defineClass` / `defineHiddenClass` (code generation), `MethodType`, and invoking a
 `MethodHandle` that an adapter or generated code produced.
 
+It also lets through the lock-free pattern: `findVarHandle` / `findStaticVarHandle` whose class is the literal
+`Self.class` of the calling class itself, a `VarHandle` on one of its own fields
+(`MethodHandles.lookup().findVarHandle(Node.class, "next", Node.class)` inside `Node`). ArchUnit does not keep the
+arguments of a call, so the rule reads the caller's class file with the Class-File API to find that first argument.
+On any other class, or on a `Class` held in a variable or a parameter, the call stays a deep access. A nested class
+that looks up a field of its outer class is a deep access too: declare it as an adapter.
+
 A brick declares an adapter, a place where reflection is wanted, with a mandatory reason, by package, by annotation
 or by class (a class entry also covers its nested classes, an annotation on an outer class covers what it encloses):
 
@@ -68,7 +75,7 @@ bytecode (`Class` is the receiver in both cases), so such a call is declared as 
 <dependency>
     <groupId>io.vidocq</groupId>
     <artifactId>vidocq-archrules</artifactId>
-    <version>0.4.0-SNAPSHOT</version>
+    <version>0.5.0-SNAPSHOT</version> <!-- the version of the reactor, the one of io.vidocq:vidocq-parent -->
     <scope>test</scope>
 </dependency>
 ```

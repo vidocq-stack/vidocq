@@ -113,7 +113,9 @@ public final class VidocqArchRules {
      * {@code MethodHandles.Lookup} calls that read a member or a class by name or from a reflective object
      * ({@code find*}, {@code unreflect*}). What reads no user member by name stays allowed:
      * {@code MethodHandles.lookup()}, {@code Lookup.defineClass} / {@code defineHiddenClass} (code generation),
-     * {@code MethodType}, and invoking a {@code MethodHandle} an adapter or generated code produced.
+     * {@code MethodType}, invoking a {@code MethodHandle} an adapter or generated code produced, and the lock-free
+     * pattern: {@code findVarHandle} / {@code findStaticVarHandle} on the literal {@code Self.class} of the calling
+     * class itself, a {@code VarHandle} on its own field. On any other class they are a deep access.
      *
      * <p>The description of the rule lists every adapter with its reason, and a violation says how to declare a
      * new one: see {@link ReflectionExceptions}.
@@ -136,7 +138,12 @@ public final class VidocqArchRules {
                 .orShould()
                 .callMethodWhere(target(owner(type(MethodHandles.class))).and(target(nameMatching("privateLookupIn"))))
                 .orShould()
-                .callMethodWhere(target(owner(type(MethodHandles.Lookup.class))).and(target(nameMatching(LOOKUP_CALLS))))
+                .callMethodWhere(DescribedPredicate.describe(
+                        "target owner type java.lang.invoke.MethodHandles$Lookup and target name matching '"
+                                + LOOKUP_CALLS + "', but a VarHandle on a field of the caller's own class",
+                        call -> call.getTarget().getOwner().isEquivalentTo(MethodHandles.Lookup.class)
+                                && call.getTarget().getName().matches(LOOKUP_CALLS)
+                                && !OwnVarHandles.onTheCallersOwnClass(call)))
                 .because(reason(
                         "no reflection that reads or invokes user code outside the documented adapters; to document"
                                 + " an adapter, declare it with its reason in ReflectionExceptions ("
