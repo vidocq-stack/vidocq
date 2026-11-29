@@ -121,7 +121,8 @@ class ProxySettingsTest {
     }
 
     private static String refused(Map<String, String> config, String listener) {
-        return assertThrows(IllegalArgumentException.class,
-                () -> ProxySettings.ofListener(TestConfig.of(config), listener)).getMessage();
+        TestConfig settings = TestConfig.of(config);
+        return assertThrows(IllegalArgumentException.class, () -> ProxySettings.ofListener(settings, listener))
+                .getMessage();
     }
 }

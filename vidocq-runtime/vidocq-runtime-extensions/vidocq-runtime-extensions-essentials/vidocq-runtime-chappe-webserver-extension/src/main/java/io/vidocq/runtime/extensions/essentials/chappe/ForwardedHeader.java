@@ -43,6 +43,8 @@ final class ForwardedHeader {
     static final String NAME = "Forwarded";
 
     private static final int MAX_PORT = 65_535;
+    /** The parameters the runtime reads, in the order of the components of {@link Element}. */
+    private static final List<String> READ = List.of("for", "proto", "host");
 
     /**
      * Who a hop was: an address and a port, or nobody the runtime can name.
@@ -57,7 +59,7 @@ final class ForwardedHeader {
         /** {@code unknown}, or an obfuscated identifier: the proxy chose not to say. */
         static final Node UNKNOWN = new Node(null, 0, false);
         /** A value that is no node. */
-        static final Node MALFORMED = new Node(null, 0, true);
+        static final Node NOT_A_NODE = new Node(null, 0, true);
 
         /**
          * Reads a node: {@code 192.0.2.43}, {@code 192.0.2.43:47011}, {@code [2001:db8::17]},
@@ -69,26 +71,37 @@ final class ForwardedHeader {
             if (value.equalsIgnoreCase("unknown") || value.startsWith("_")) {
                 return UNKNOWN;
             }
-            String literal = value;
-            String port = null;
             if (value.startsWith("[")) {
-                int close = value.indexOf(']');
-                if (close < 0 || (close + 1 < value.length() && value.charAt(close + 1) != ':')) {
-                    return MALFORMED;
-                }
-                literal = value.substring(1, close);
-                port = close + 1 < value.length() ? value.substring(close + 2) : null;
-                if (literal.indexOf(':') < 0) {
-                    return MALFORMED;
-                }
-            } else if (value.indexOf(':') >= 0 && value.indexOf(':') == value.lastIndexOf(':')) {
-                // one colon: an IPv4 address and its port; several: a bare IPv6 address
-                literal = value.substring(0, value.indexOf(':'));
-                port = value.substring(value.indexOf(':') + 1);
+                return bracketed(value);
             }
+            int colon = value.indexOf(':');
+            if (colon >= 0 && colon == value.lastIndexOf(':')) {
+                // one colon: an IPv4 address and its port; several: a bare IPv6 address
+                return of(value.substring(0, colon), value.substring(colon + 1));
+            }
+            return of(value, null);
+        }
+
+        /** {@code [2001:db8::17]} or {@code [2001:db8::17]:4711}. */
+        private static Node bracketed(String value) {
+            int close = value.indexOf(']');
+            boolean alone = close == value.length() - 1;
+            if (close < 0 || (!alone && value.charAt(close + 1) != ':')) {
+                return NOT_A_NODE;
+            }
+            String literal = value.substring(1, close);
+            if (literal.indexOf(':') < 0) {
+                return NOT_A_NODE;
+            }
+            return of(literal, alone ? null : value.substring(close + 2));
+        }
+
+        private static Node of(String literal, String rawPort) {
             InetAddress literalAddress = ForwardedHeader.address(literal);
-            return literalAddress == null ? MALFORMED
-                    : new Node(literalAddress, port == null ? 0 : port(port), false);
+            if (literalAddress == null) {
+                return NOT_A_NODE;
+            }
+            return new Node(literalAddress, rawPort == null ? 0 : port(rawPort), false);
         }
 
         /** The port, {@code 0} for an obfuscated one ({@code _port}) or anything that is not a port. */
@@ -111,7 +124,7 @@ final class ForwardedHeader {
     record Element(Node node, String proto, String host) {
 
         /** An element that could not be read: it names nobody. */
-        static final Element MALFORMED = new Element(Node.MALFORMED, null, null);
+        static final Element MALFORMED = new Element(Node.NOT_A_NODE, null, null);
     }
 
     private ForwardedHeader() {}
@@ -132,40 +145,24 @@ final class ForwardedHeader {
     }
 
     private static Element element(String text) {
-        String node = null;
-        String proto = null;
-        String host = null;
+        // for, proto, host: each at most once
+        String[] read = new String[READ.size()];
         for (String pair : cut(text, ';')) {
             int equals = pair.indexOf('=');
             String value = equals < 1 ? null : unquote(pair.substring(equals + 1).trim());
             if (value == null) {
                 return Element.MALFORMED;
             }
-            switch (pair.substring(0, equals).trim().toLowerCase(Locale.ROOT)) {
-                case "for" -> {
-                    if (node != null) {
-                        return Element.MALFORMED;
-                    }
-                    node = value;
+            // by, and the extensions: nothing the runtime reads
+            int index = READ.indexOf(pair.substring(0, equals).trim().toLowerCase(Locale.ROOT));
+            if (index >= 0) {
+                if (read[index] != null) {
+                    return Element.MALFORMED;
                 }
-                case "proto" -> {
-                    if (proto != null) {
-                        return Element.MALFORMED;
-                    }
-                    proto = value;
-                }
-                case "host" -> {
-                    if (host != null) {
-                        return Element.MALFORMED;
-                    }
-                    host = value;
-                }
-                default -> {
-                    // by, and the extensions: nothing the runtime reads
-                }
+                read[index] = value;
             }
         }
-        return new Element(node == null ? Node.UNKNOWN : Node.parse(node), proto, host);
+        return new Element(read[0] == null ? Node.UNKNOWN : Node.parse(read[0]), read[1], read[2]);
     }
 
     /**
