@@ -24,7 +24,7 @@ shipped module (Vidocq/vidocq#289): allowed dependencies per module, layers, no
 foundational brick, Mansart's pool through its adapter only, no reflection outside
 the documented fallbacks (nor its `java.lang.invoke` form: a private lookup, a
 member found by name), no platform thread, no `ThreadLocal`. Each entry of
-`ArchitectureRules.REFLECTIVE_FALLBACKS` and `DEEP_LOOKUP_ADAPTERS` carries its
+`ArchitectureRules.REFLECTIVE_FALLBACKS` carries its
 reason; never add one without it, and drop it once its class stops reflecting
 (the self-test fails otherwise).
 

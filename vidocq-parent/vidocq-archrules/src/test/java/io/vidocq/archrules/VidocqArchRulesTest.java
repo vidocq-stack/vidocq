@@ -22,6 +22,10 @@ package io.vidocq.archrules;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.lang.invoke.VarHandle;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.reflect.ParameterizedType;
@@ -201,6 +205,40 @@ class VidocqArchRulesTest {
     }
 
     @Test
+    void theIntentRuleStopsADeepAccessThroughJavaLangInvoke() {
+        ArchRule rule = VidocqArchRules.noReflection(ReflectionExceptions.none(), SOURCE);
+        RuleAssertions.assertViolated(rule, ReadsAPrivateFieldThroughALookup.class);
+        RuleAssertions.assertViolated(rule, FindsAVirtualMethodByName.class);
+        RuleAssertions.assertViolated(rule, FindsAConstructor.class);
+        RuleAssertions.assertViolated(rule, FindsAVarHandleByName.class);
+        RuleAssertions.assertViolated(rule, FindsAClassByName.class);
+        RuleAssertions.assertViolated(rule, UnreflectsAMethod.class);
+        RuleAssertions.assertKept(rule, DefinesAHiddenClass.class, InvokesAHandle.class, BuildsAMethodType.class);
+    }
+
+    @Test
+    void aDeepAccessThroughJavaLangInvokeIsSparedInADocumentedAdapter() {
+        ReflectionExceptions byClass = ReflectionExceptions.builder()
+                .inClass(VidocqArchRulesTest.class.getName(), "the test class stands for an adapter")
+                .build();
+        RuleAssertions.assertKept(
+                VidocqArchRules.noReflection(byClass, SOURCE),
+                ReadsAPrivateFieldThroughALookup.class,
+                FindsAVirtualMethodByName.class,
+                CoreClass.class);
+    }
+
+    @Test
+    void aDeepAccessFailsWithAReadableMessage() {
+        ArchRule rule = VidocqArchRules.noReflection(ReflectionExceptions.none(), SOURCE);
+        AssertionError error = assertThrows(
+                AssertionError.class, () -> RuleAssertions.assertKept(rule, ReadsAPrivateFieldThroughALookup.class));
+        String message = error.getMessage();
+        assertTrue(message.contains("privateLookupIn"), message);
+        assertTrue(message.contains("findGetter"), message);
+    }
+
+    @Test
     void theStrictThreadRuleCatchesPoolsAndPlatformThreads() {
         ArchRule rule = VidocqArchRules.noPlatformThreads(PlatformThreads.NONE, SOURCE);
         RuleAssertions.assertViolated(rule, UsesAFixedThreadPool.class);
@@ -348,6 +386,61 @@ class VidocqArchRulesTest {
     static final class LoadsByTheClassLoader {
         Class<?> load(ClassLoader loader, String name) throws ClassNotFoundException {
             return loader.loadClass(name);
+        }
+    }
+
+    static final class ReadsAPrivateFieldThroughALookup {
+        Object read(Class<?> type, Object target) throws Throwable {
+            MethodHandles.Lookup lookup = MethodHandles.privateLookupIn(type, MethodHandles.lookup());
+            return lookup.findGetter(type, "value", int.class).invoke(target);
+        }
+    }
+
+    static final class FindsAVirtualMethodByName {
+        MethodHandle length() throws ReflectiveOperationException {
+            return MethodHandles.lookup().findVirtual(String.class, "length", MethodType.methodType(int.class));
+        }
+    }
+
+    static final class FindsAConstructor {
+        MethodHandle create(Class<?> type) throws ReflectiveOperationException {
+            return MethodHandles.publicLookup().findConstructor(type, MethodType.methodType(void.class));
+        }
+    }
+
+    static final class FindsAVarHandleByName {
+        VarHandle counter(Class<?> type) throws ReflectiveOperationException {
+            return MethodHandles.lookup().findStaticVarHandle(type, "counter", long.class);
+        }
+    }
+
+    static final class FindsAClassByName {
+        Class<?> find(String name) throws ReflectiveOperationException {
+            return MethodHandles.lookup().findClass(name);
+        }
+    }
+
+    static final class UnreflectsAMethod {
+        MethodHandle handle(MethodHandles.Lookup lookup, Object method) throws ReflectiveOperationException {
+            return lookup.unreflectGetter((java.lang.reflect.Field) method);
+        }
+    }
+
+    static final class DefinesAHiddenClass {
+        Class<?> define(byte[] bytes) throws IllegalAccessException {
+            return MethodHandles.lookup().defineHiddenClass(bytes, true).lookupClass();
+        }
+    }
+
+    static final class InvokesAHandle {
+        int call(MethodHandle handle, String value) throws Throwable {
+            return (int) handle.invokeExact(value);
+        }
+    }
+
+    static final class BuildsAMethodType {
+        MethodType type() {
+            return MethodType.methodType(int.class, String.class);
         }
     }
 

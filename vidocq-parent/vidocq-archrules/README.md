@@ -33,6 +33,14 @@ carries a type or a flag: `Type`, `ParameterizedType`, `WildcardType`, `TypeVari
 `GenericDeclaration` and `Modifier` (a JAX-RS `MessageBodyReader` signature, a JSON-B type token, a generic
 `Converter<T>`), so a brick no longer lists the classes that merely hold a type.
 
+The `java.lang.invoke` route to the same members is reflection too (Vidocq/vidocq#712): the rule forbids
+`MethodHandles.privateLookupIn` (deep access to the private members of another class) and the `MethodHandles.Lookup`
+calls that read a member or a class by name or from a reflective object: `find*` (`findVirtual`, `findStatic`,
+`findSpecial`, `findConstructor`, `findGetter`, `findSetter`, `findStaticGetter`, `findStaticSetter`,
+`findVarHandle`, `findStaticVarHandle`, `findClass`) and `unreflect*`. It lets through what reads no member by name:
+`MethodHandles.lookup()`, `Lookup.defineClass` / `defineHiddenClass` (code generation), `MethodType`, and invoking a
+`MethodHandle` that an adapter or generated code produced.
+
 A brick declares an adapter, a place where reflection is wanted, with a mandatory reason, by package, by annotation
 or by class (a class entry also covers its nested classes, an annotation on an outer class covers what it encloses):
 

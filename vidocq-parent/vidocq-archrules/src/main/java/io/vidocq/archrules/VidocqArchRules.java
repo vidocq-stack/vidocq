@@ -28,6 +28,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.library.Architectures.layeredArchitecture;
 
+import java.lang.invoke.MethodHandles;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -56,6 +57,12 @@ public final class VidocqArchRules {
 
     private static final String REFLECTIVE_CALLS = "forName|newInstance|getDeclared.*|getMethods?|getFields?"
             + "|getConstructors?|getRecordComponents|getAnnotations?|getAnnotationsByType|isAnnotationPresent";
+
+    /**
+     * The {@code MethodHandles.Lookup} calls that reach a member, or a class, by name or from a reflective object:
+     * the {@code java.lang.invoke} route to what {@link #REFLECTIVE_CALLS} reads (Vidocq/vidocq#712).
+     */
+    private static final String LOOKUP_CALLS = "find.*|unreflect.*";
 
     /** The {@code java.lang.reflect} types that carry a type or a flag and read no member. */
     private static final Set<String> TYPE_ONLY = Set.of(
@@ -101,6 +108,13 @@ public final class VidocqArchRules {
      * type or a flag and read no member: they are allowed everywhere, as is any call that does not read a member
      * ({@code getName}, {@code getGenericSuperclass}...).
      *
+     * <p>The {@code java.lang.invoke} route to the same members is reflection too (Vidocq/vidocq#712):
+     * {@code MethodHandles.privateLookupIn} (deep access to the private members of another class) and the
+     * {@code MethodHandles.Lookup} calls that read a member or a class by name or from a reflective object
+     * ({@code find*}, {@code unreflect*}). What reads no user member by name stays allowed:
+     * {@code MethodHandles.lookup()}, {@code Lookup.defineClass} / {@code defineHiddenClass} (code generation),
+     * {@code MethodType}, and invoking a {@code MethodHandle} an adapter or generated code produced.
+     *
      * <p>The description of the rule lists every adapter with its reason, and a violation says how to declare a
      * new one: see {@link ReflectionExceptions}.
      *
@@ -119,6 +133,10 @@ public final class VidocqArchRules {
                 .callMethodWhere(target(owner(type(Class.class))).and(target(nameMatching(REFLECTIVE_CALLS))))
                 .orShould()
                 .callMethodWhere(target(owner(type(ClassLoader.class))).and(target(nameMatching("loadClass"))))
+                .orShould()
+                .callMethodWhere(target(owner(type(MethodHandles.class))).and(target(nameMatching("privateLookupIn"))))
+                .orShould()
+                .callMethodWhere(target(owner(type(MethodHandles.Lookup.class))).and(target(nameMatching(LOOKUP_CALLS))))
                 .because(reason(
                         "no reflection that reads or invokes user code outside the documented adapters; to document"
                                 + " an adapter, declare it with its reason in ReflectionExceptions ("

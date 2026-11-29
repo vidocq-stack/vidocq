@@ -112,11 +112,10 @@ loader.
 checks their meta-annotations.
 |===
 
-The shared rule does not see the `java.lang.invoke` route to the same members (Vidocq/vidocq-parent#34). Until it
-does, the local rule `NO_DEEP_LOOKUP` holds that route: a private lookup (`MethodHandles.privateLookupIn`), a member
-or a class found by name (`Lookup.find*`) or an unreflected member (`Lookup.unreflect*`) is allowed only in the
-reflective fallbacks above and in the classes that `ArchitectureRules.DEEP_LOOKUP_ADAPTERS` lists with their reason.
-Defining a hidden class, and combining or invoking method handles, stay free.
+The shared rule also holds the `java.lang.invoke` route to the same members (Vidocq/vidocq#712): a private lookup
+(`MethodHandles.privateLookupIn`), a member or a class found by name (`Lookup.find*`) or an unreflected member
+(`Lookup.unreflect*`) is reflection under another name, allowed only in the reflective fallbacks. Defining a hidden
+class, and combining or invoking method handles, stay free. One fallback takes that route alone:
 
 [cols="2,3"]
 |===
