@@ -271,9 +271,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         // What it speaks decides its URL: a declaration that asks for TLS without TLS settings is served plain.
         ChappeListener l = declared.tls() == (tls != null) ? declared
                 : new ChappeListener(declared.name(), declared.host(), declared.port(), tls != null);
-        // HSTS goes over TLS only: a browser ignores it over plain HTTP (RFC 6797 section 7.2).
-        Hsts hsts = tls == null ? null : tls.hsts();
-        Handler handler = hsts == null ? router : hsts.apply(router);
+        Handler handler = withHsts(router, tls);
         Server server;
         boolean fellBack = false;
         try {
@@ -294,12 +292,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         serverListeners.add(l);
         InetSocketAddress bound = server.localAddress();
         recordBound(l, bound);
-        if (tls != null) {
-            mountPoint.recordTls(l.name(), TlsMaterial.describe(tls.sslContext()));
-        }
-        if (hsts != null) {
-            mountPoint.recordHsts(l.name(), hsts.header());
-        }
+        recordTls(l, tls);
 
         if (fellBack) {
             LOG.log(System.Logger.Level.WARNING, LISTENER + l.name() + "': port " + l.port()
@@ -315,6 +308,23 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 LOG.log(System.Logger.Level.WARNING,
                         LISTENER + l.name() + "': its onBound callback failed", e);
             }
+        }
+    }
+
+    /** {@code router}, adding the HSTS header of {@code tls} when it has one, or {@code router} itself. */
+    private static Handler withHsts(Handler router, TlsConfiguration.Https tls) {
+        // HSTS goes over TLS only: a browser ignores it over plain HTTP (RFC 6797 section 7.2).
+        return tls == null || tls.hsts() == null ? router : tls.hsts().apply(router);
+    }
+
+    /** Records what a started TLS listener speaks and the HSTS header it sends, for the startup report. */
+    private void recordTls(ChappeListener listener, TlsConfiguration.Https tls) {
+        if (tls == null) {
+            return;
+        }
+        mountPoint.recordTls(listener.name(), TlsMaterial.describe(tls.sslContext()));
+        if (tls.hsts() != null) {
+            mountPoint.recordHsts(listener.name(), tls.hsts().header());
         }
     }
 

@@ -66,8 +66,8 @@ class HstsTest {
     @Test
     void aMaxAgeThatIsNotADurationFailsNamingTheKey() {
         for (String value : List.of("365d", "forever", "-P1D")) {
-            IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                    () -> read(Map.of(PREFIX + "max-age", value)), value);
+            Map<String, String> config = Map.of(PREFIX + "max-age", value);
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> read(config), value);
             assertTrue(e.getMessage().startsWith(PREFIX + "max-age "), e.getMessage());
             assertTrue(e.getMessage().contains("P365D"), e.getMessage());
         }
@@ -75,41 +75,41 @@ class HstsTest {
 
     @Test
     void aFlagThatIsNotABooleanFailsNamingTheKey() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> read(Map.of(PREFIX + "max-age", "P365D", PREFIX + "include-sub-domains", "yes please")));
+        Map<String, String> config = Map.of(PREFIX + "max-age", "P365D", PREFIX + "include-sub-domains", "yes please");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> read(config));
         assertTrue(e.getMessage().contains(PREFIX + "include-sub-domains is true or false, got 'yes please'"),
                 e.getMessage());
     }
 
     @Test
     void aFlagWithoutMaxAgeFailsTheStart() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> read(Map.of(PREFIX + "include-sub-domains", "true")));
+        Map<String, String> config = Map.of(PREFIX + "include-sub-domains", "true");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> read(config));
         assertTrue(e.getMessage().contains(PREFIX + "include-sub-domains set, but no " + PREFIX + "max-age"),
                 e.getMessage());
     }
 
     @Test
     void preloadNeedsIncludeSubDomains() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> read(Map.of(PREFIX + "max-age", "P365D", PREFIX + "preload", "true")));
+        Map<String, String> config = Map.of(PREFIX + "max-age", "P365D", PREFIX + "preload", "true");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> read(config));
         assertTrue(e.getMessage().contains(PREFIX + "preload needs " + PREFIX + "include-sub-domains=true"),
                 e.getMessage());
     }
 
     @Test
     void preloadNeedsAMaxAgeOfAtLeastOneYear() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> read(Map.of(PREFIX + "max-age", "P364D", PREFIX + "include-sub-domains", "true",
-                        PREFIX + "preload", "true")));
+        Map<String, String> config = Map.of(PREFIX + "max-age", "P364D", PREFIX + "include-sub-domains", "true",
+                PREFIX + "preload", "true");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> read(config));
         assertTrue(e.getMessage().contains(PREFIX + "preload needs a " + PREFIX + "max-age of at least one year"),
                 e.getMessage());
     }
 
     @Test
     void anUnknownKeyFailsTheStart() {
-        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
-                () -> read(Map.of(PREFIX + "max-age", "P365D", PREFIX + "maxage", "P1D")));
+        Map<String, String> config = Map.of(PREFIX + "max-age", "P365D", PREFIX + "maxage", "P1D");
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> read(config));
         assertTrue(e.getMessage().startsWith(PREFIX + "maxage is not a key of HSTS"), e.getMessage());
     }
 

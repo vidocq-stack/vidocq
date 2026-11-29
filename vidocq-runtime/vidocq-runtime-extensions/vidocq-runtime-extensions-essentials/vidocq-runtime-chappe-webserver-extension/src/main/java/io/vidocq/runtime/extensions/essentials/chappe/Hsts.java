@@ -42,12 +42,12 @@ import java.util.Optional;
  * {@code vidocq.chappe.listener.<name>.hsts.*} for a listener of the configuration with key material of its own.
  *
  * <ul>
- *   <li>{@value #MAX_AGE} — an ISO-8601 duration, such as {@code P365D}, sent in seconds; unset, no header. HSTS is
- *       off by default: a browser keeps it for the whole max-age, so a host that goes back to plain HTTP is
- *       unreachable for its users until then; {@code PT0S} tells the browsers to forget it.</li>
- *   <li>{@value #INCLUDE_SUB_DOMAINS} — {@code true} adds {@code includeSubDomains} (default {@code false}).</li>
- *   <li>{@value #PRELOAD} — {@code true} adds {@code preload} (default {@code false}); it needs
- *       {@value #INCLUDE_SUB_DOMAINS} and a max-age of at least one year, which the preload lists ask for.</li>
+ *   <li>{@value #MAX_AGE_KEY} — an ISO-8601 duration, such as {@code P365D}, sent in seconds; unset, no header.
+ *       HSTS is off by default: a browser keeps it for the whole max-age, so a host that goes back to plain HTTP
+ *       is unreachable for its users until then; {@code PT0S} tells the browsers to forget it.</li>
+ *   <li>{@value #INCLUDE_SUB_DOMAINS_KEY} — {@code true} adds {@code includeSubDomains} (default {@code false}).</li>
+ *   <li>{@value #PRELOAD_KEY} — {@code true} adds {@code preload} (default {@code false}); it needs
+ *       {@value #INCLUDE_SUB_DOMAINS_KEY} and a max-age of at least one year, which the preload lists ask for.</li>
  * </ul>
  *
  * <p>Only a TLS listener sends it: a browser ignores the header over plain HTTP (RFC 6797 section 7.2). A response
@@ -60,22 +60,23 @@ import java.util.Optional;
  */
 record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
 
-    static final String HEADER = "Strict-Transport-Security";
-    static final String MAX_AGE = "max-age";
-    static final String INCLUDE_SUB_DOMAINS = "include-sub-domains";
-    static final String PRELOAD = "preload";
+    static final String STRICT_TRANSPORT_SECURITY = "Strict-Transport-Security";
+    static final String MAX_AGE_KEY = "max-age";
+    static final String INCLUDE_SUB_DOMAINS_KEY = "include-sub-domains";
+    static final String PRELOAD_KEY = "preload";
 
     /** The shortest max-age the preload lists accept. */
     static final Duration ONE_YEAR = Duration.ofDays(365);
 
-    private static final List<String> KEYS = List.of(MAX_AGE, INCLUDE_SUB_DOMAINS, PRELOAD);
+    private static final List<String> KEYS = List.of(MAX_AGE_KEY, INCLUDE_SUB_DOMAINS_KEY, PRELOAD_KEY);
 
     /**
      * Reads the HSTS keys of {@code prefix}, such as {@code vidocq.https.hsts.}.
      *
      * @return the settings, empty when no key of the prefix is set
      * @throws IllegalArgumentException naming the key, when a key is unknown or invalid, a flag is set without a
-     *         max-age, or {@value #PRELOAD} is asked without {@value #INCLUDE_SUB_DOMAINS} and a one-year max-age
+     *         max-age, or {@value #PRELOAD_KEY} is asked without {@value #INCLUDE_SUB_DOMAINS_KEY} and a one-year
+     *         max-age
      */
     static Optional<Hsts> read(VidocqConfig config, String prefix) {
         List<String> set = TlsMaterial.keysSet(config, prefix);
@@ -84,24 +85,24 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
         }
         for (String name : set) {
             if (!KEYS.contains(name.substring(prefix.length()))) {
-                throw new IllegalArgumentException(name + " is not a key of HSTS: " + prefix + MAX_AGE + ", " + prefix
-                        + INCLUDE_SUB_DOMAINS + ", " + prefix + PRELOAD);
+                throw new IllegalArgumentException(name + " is not a key of HSTS: " + prefix + MAX_AGE_KEY + ", "
+                        + prefix + INCLUDE_SUB_DOMAINS_KEY + ", " + prefix + PRELOAD_KEY);
             }
         }
-        Optional<String> rawMaxAge = TlsMaterial.value(config, prefix + MAX_AGE);
+        Optional<String> rawMaxAge = TlsMaterial.value(config, prefix + MAX_AGE_KEY);
         if (rawMaxAge.isEmpty()) {
-            throw new IllegalArgumentException(String.join(", ", set) + " set, but no " + prefix + MAX_AGE
+            throw new IllegalArgumentException(String.join(", ", set) + " set, but no " + prefix + MAX_AGE_KEY
                     + ": HSTS is sent once it has a max-age, such as P365D");
         }
-        Duration maxAge = maxAge(prefix + MAX_AGE, rawMaxAge.get());
-        boolean includeSubDomains = flag(config, prefix + INCLUDE_SUB_DOMAINS);
-        boolean preload = flag(config, prefix + PRELOAD);
+        Duration maxAge = maxAge(prefix + MAX_AGE_KEY, rawMaxAge.get());
+        boolean includeSubDomains = flag(config, prefix + INCLUDE_SUB_DOMAINS_KEY);
+        boolean preload = flag(config, prefix + PRELOAD_KEY);
         if (preload && !includeSubDomains) {
-            throw new IllegalArgumentException(prefix + PRELOAD + " needs " + prefix + INCLUDE_SUB_DOMAINS
+            throw new IllegalArgumentException(prefix + PRELOAD_KEY + " needs " + prefix + INCLUDE_SUB_DOMAINS_KEY
                     + "=true, as the preload lists of the browsers do");
         }
         if (preload && maxAge.compareTo(ONE_YEAR) < 0) {
-            throw new IllegalArgumentException(prefix + PRELOAD + " needs a " + prefix + MAX_AGE
+            throw new IllegalArgumentException(prefix + PRELOAD_KEY + " needs a " + prefix + MAX_AGE_KEY
                     + " of at least one year (P365D), as the preload lists of the browsers do, got '"
                     + rawMaxAge.get() + "'");
         }
@@ -146,14 +147,14 @@ record Hsts(Duration maxAge, boolean includeSubDomains, boolean preload) {
     }
 
     private static Response withHeader(Response response, String value) {
-        if (response == null || handsOver(response) || response.headers().contains(HEADER)) {
+        if (response == null || handsOver(response) || response.headers().contains(STRICT_TRANSPORT_SECURITY)) {
             return response;
         }
         Headers.Builder headers = Headers.builder();
         for (Headers.Entry e : response.headers()) {
             headers.add(e.name(), e.value());
         }
-        headers.add(HEADER, value);
+        headers.add(STRICT_TRANSPORT_SECURITY, value);
         return new WithHeaders(response, headers.build());
     }
 
