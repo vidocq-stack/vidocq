@@ -1576,7 +1576,7 @@ Statuses: `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 ## BUG-20261010-02 — async timeout lets the pipeline thread and an async thread write the response concurrently
 
 - **Date**: 2026-10-10
-- **Status**: PARTIAL — data race FIXED (Task 5.6 + fix round 1); residual gap below (threads the application manages itself): no fix without refusing valid applications, maintainer decision pending (2026-11-29)
+- **Status**: CLOSED — documented limit (maintainer decision 2026-11-29). The data race is FIXED (Task 5.6 + fix round 1); the residual gap below (threads the application manages itself) stays: Servlet 6.1 section 2.3.3.4 makes the thread safety of the response the application's duty, and refusing pooled application threads after a timeout or an error would break valid applications (tests merged in #887). Documented in `usage.adoc`, `reference.adoc` and `migration.adoc`
 - **Module**: `foy-core` (`ChappeServletBridge.runPipeline`, `ServletOutputStreamImpl`, `ResponsePipe`)
 - **Symptom**: after an `AsyncContext` timeout, `awaitAsyncIfStarted` returns while the async
   thread (`AsyncContext.start`) may still be writing. The pipeline thread then runs
@@ -1641,6 +1641,10 @@ Statuses: `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
     (the gap as it stands). `usage.adoc` says when the gap opens and what to use instead (`AsyncContext.start`).
     Open question for the maintainer: close the entry as a documented limit (the application's duty by the
     specification), or accept refusing pooled threads after a timeout or an error.
+  - 2026-11-29 (maintainer decision, branch `docs/foy-async-limit`) : closed as a documented limit. Foy does not
+    refuse pooled application threads after a timeout or an error. `usage.adoc` (async section), `reference.adoc`
+    (Servlet 6.1 API comparison, async row) and `migration.adoc` (streaming and async behaviour changes) state the
+    limit and the advice: stop your own tasks before a dispatch, or run them with `AsyncContext.start`.
 
 ## BUG-20261010-03 — kept non-blocking bytes are sent blocking at the end of a cycle, with no Foy-side bound
 

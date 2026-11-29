@@ -694,7 +694,7 @@ On a TLS connection the five Servlet 6.1 section 3.10 attributes are seeded when
 
 | Async (`AsyncContext`)
 | ✅
-| Cycles, `AsyncListener` events (`onStartAsync`, `onTimeout`, `onError`, `onComplete`), timeout routed to an error dispatch (`500`, error pages applied); see xref:usage.adoc#async-asynccontext[Usage].
+| Cycles, `AsyncListener` events (`onStartAsync`, `onTimeout`, `onError`, `onComplete`), timeout routed to an error dispatch (`500`, error pages applied). When a cycle ends the container takes the output back: an `AsyncContext.start` thread is refused for good, a thread of the application's own executor only until a later cycle opens the output again (section 2.3.3.4 leaves the response's thread safety to the application; documented limit, BUG-20261010-02). See xref:usage.adoc#async-asynccontext[Usage].
 
 | Response streaming and buffering
 | ✅
