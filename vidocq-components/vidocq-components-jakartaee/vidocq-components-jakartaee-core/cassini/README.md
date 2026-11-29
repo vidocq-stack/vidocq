@@ -528,7 +528,7 @@ The 135 skipped tests cover: `servlet` (outside SE-Bootstrap), `xml_binding` (JA
 ./mvnw -ntp install -DskipTests  # build only
 ```
 
-The `cassini-tck` module is **in-reactor, gated behind the `tck` Maven profile** (TCK harmonisation). Use the dedicated script `./run-official-tck-restful-4.0.sh`, or directly `./mvnw -Ptck,tck-official -pl cassini-tck verify`.
+The `cassini-tck` module is **in-reactor, gated behind the `tck` Maven profile** (TCK harmonisation). Use the dedicated script `./run-official-tck-restful-4.0.sh`, or directly `./mvnw -Ptck,tck-official -pl cassini-tck verify`. `-Ptck` alone runs the module's own tests (the harness smoke test and the script test) on the module path, without the official suite.
 
 ---
 

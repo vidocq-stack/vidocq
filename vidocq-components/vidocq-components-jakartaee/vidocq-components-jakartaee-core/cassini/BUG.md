@@ -1288,3 +1288,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   only while the flag is clear and otherwise runs the callback, so a registration racing the disconnect is neither
   lost nor run twice. The callbacks run outside the lock; a second `fireDisconnect` does nothing.
 - **Regression test**: `AsyncConnectionCallbackTest` (5 tests, the race one repeated 50 times).
+
+## BUG-20261129-02 — `-Ptck` without `tck-official` fails `CassiniHarnessSmokeTest` with an `InaccessibleObjectException`
+
+- **Date**: 2026-11-29
+- **Status**: FIXED (fix/cassini-tck-profile)
+- **Symptom**: `./mvnw -Ptck -pl <cassini>/cassini-tck test`, an entry point the workspace `AGENTS.md` lists, fails
+  `CassiniHarnessSmokeTest.harnessServesPing`: `Unable to make public java.lang.String ...PingResource.pong()
+  accessible: module io.vidocq.cassini.tck does not "exports io.vidocq.cassini.tck" to module io.vidocq.cassini.core`.
+  The script's smoke test (`-Ptck,tck-official`) passes.
+- **Minimal repro**: on `main` at 461025e34, the command above, with the upstream modules installed.
+- **Cause**: `tck-official` runs surefire on the class path (`useModulePath=false`); without it surefire runs the
+  tests on the module path, patched into `io.vidocq.cassini.tck`, whose test package is not open to Cassini.
+  `ResourceScanner.accessible` calls `setAccessible` on each resource method, and `CassiniTestHarness` instantiates
+  the resource class reflectively (its second failure once the first was granted).
+- **Fix**: the default surefire configuration of `cassini-tck` opens `io.vidocq.cassini.tck` to
+  `io.vidocq.cassini.core` and `io.vidocq.cassini.testing` (`--add-opens` in its `argLine`), as an application opens
+  its resource package; `tck-official` keeps its own `argLine` and the class path.
+- **Regression test**: `CassiniHarnessSmokeTest` under `-Ptck` alone (3 tests green) and under `-Ptck,tck-official
+  -Dtest=CassiniHarnessSmokeTest` (green).

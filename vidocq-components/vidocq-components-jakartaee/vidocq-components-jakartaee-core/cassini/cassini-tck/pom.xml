@@ -201,6 +201,19 @@
                 </configuration>
             </plugin>
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Without tck-official the tests run on the module path, patched into
+                         io.vidocq.cassini.tck: cassini-core's ResourceScanner opens each resource
+                         method (setAccessible) and cassini-testing instantiates the resource, so the
+                         test package must be open to both, as an application's resource package is.
+                         tck-official runs on the class path and sets its own argLine.
+                         @{argLine} keeps the JaCoCo agent. -->
+                    <argLine>@{argLine} --add-opens io.vidocq.cassini.tck/io.vidocq.cassini.tck=io.vidocq.cassini.core,io.vidocq.cassini.testing</argLine>
+                </configuration>
+            </plugin>
+            <plugin>
                 <groupId>org.sonatype.central</groupId>
                 <artifactId>central-publishing-maven-plugin</artifactId>
                 <configuration>
