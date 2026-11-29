@@ -202,10 +202,16 @@ final class WebSocketTakeover implements WebSocketHandler {
      * The 101 response chappe completes the handshake with: the handler's subprotocol and the headers the
      * application set (chappe drops the ones it writes itself).
      *
+     * <p>The open connection reports the remote address and the security of {@code handshake}, the request the
+     * bridge received, rather than those of the TCP connection: a handler in front of the bridge, such as the
+     * runtime's view of a trusted proxy, may have named another client or another scheme, which the Servlet
+     * request of the handshake already reports (Vidocq/vidocq#884).
+     *
+     * @param handshake the request the bridge received, or {@code null} for the connection's own
      * @throws IllegalArgumentException when chappe refuses the subprotocol or a header
      */
-    Response response(Headers headers) {
-        return new WebSocketUpgrade(this, handler.subprotocol(), null, headers);
+    Response response(Request handshake, Headers headers) {
+        return new WebSocketUpgrade(this, handler.subprotocol(), handshake, headers);
     }
 
     @Override

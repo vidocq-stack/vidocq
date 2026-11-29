@@ -109,6 +109,11 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         if (chappe != null) chappe.tls().ifPresent(t -> TlsAttributes.seed(t, attributes));
     }
 
+    /** The request chappe handed over, as the handlers in front of the bridge made it; {@code null} in a test. */
+    Request chappeRequest() {
+        return chappe;
+    }
+
     /**
      * The client certificate chain of the connection, leaf first, as the TLS handshake delivered it:
      * a fresh array, empty on a plain connection or when the client sent no certificate. It is read

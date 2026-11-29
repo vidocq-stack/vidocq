@@ -800,7 +800,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         if (handler instanceof WebSocketUpgradeHandler ws) {
             // A WebSocket takeover: chappe speaks RFC 6455 and writes the 101 itself.
             try {
-                return new WebSocketTakeover(ws, upgradeContext, loader).response(headers.build());
+                return new WebSocketTakeover(ws, upgradeContext, loader).response(req.chappeRequest(), headers.build());
             } catch (IllegalArgumentException e) {
                 LOG.log(System.Logger.Level.WARNING,
                         "WebSocket upgrade to {0} not performed, the upgrade response is invalid: {1}",

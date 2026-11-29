@@ -19,6 +19,8 @@
  */
 package io.vidocq.foy.internal;
 
+import io.vidocq.chappe.api.ForwardingRequest;
+import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.foy.internal.bridge.ChappeServletBridge;
 import io.vidocq.foy.internal.container.VidocqServletContext;
@@ -40,6 +42,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
@@ -56,6 +60,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -126,6 +131,8 @@ class WebSocketTakeoverEndToEndTest {
         final AtomicBoolean openAtClose = new AtomicBoolean(true);
         /** The name of the thread {@code onClose} ran on. */
         final AtomicReference<String> closeThread = new AtomicReference<>();
+        /** What the peer said of the remote end in {@code onOpen}: its address, its port and whether it is secure. */
+        final AtomicReference<String> peerView = new AtomicReference<>();
     }
 
     /** Far more than the socket buffers hold: to a peer that does not read, the send blocks. */
@@ -178,6 +185,24 @@ class WebSocketTakeoverEndToEndTest {
         WebSocket ws = connect(new TextListener(echoed, new CompletableFuture<>()));
         ws.sendText("hi", true).get(5, TimeUnit.SECONDS);
         assertEquals("hi", echoed.get(5, TimeUnit.SECONDS));
+        ws.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS);
+    }
+
+    @Test
+    void thePeerIsTheClientOfTheRequestTheBridgeReceived() throws Exception {
+        // What a handler in front of the bridge made of the request, such as the runtime's view of a trusted
+        // proxy (Vidocq/vidocq#884): another client, which reached the proxy over TLS. The open connection
+        // reports it as the handshake request did, not the peer of the TCP connection.
+        start(new VidocqServletContext("/"), request -> new ForwardingRequest() {
+            @Override public Request delegate() { return request; }
+            @Override public InetSocketAddress remoteAddress() {
+                return new InetSocketAddress(InetAddress.ofLiteral("203.0.113.9"), 0);
+            }
+            @Override public String scheme() { return "https"; }
+            @Override public boolean isSecure() { return true; }
+        });
+        WebSocket ws = connect(new TextListener(new CompletableFuture<>(), new CompletableFuture<>()));
+        assertEquals("203.0.113.9|0|true", probe.peerView.get());
         ws.sendClose(WebSocket.NORMAL_CLOSURE, "done").get(5, TimeUnit.SECONDS);
     }
 
@@ -1135,6 +1160,11 @@ class WebSocketTakeoverEndToEndTest {
     }
 
     private void start(VidocqServletContext ctx) {
+        start(ctx, UnaryOperator.identity());
+    }
+
+    /** Starts the bridge behind a handler that hands it {@code view} of each request the server received. */
+    private void start(VidocqServletContext ctx, UnaryOperator<Request> view) {
         context = ctx;
         var servlet = new HttpServlet() {
             @Override
@@ -1149,7 +1179,7 @@ class WebSocketTakeoverEndToEndTest {
                 List.of(new ServletDispatcher.Mapping(UrlPatternMatcher.of("/ws"), servlet, "WS"))),
                 new FilterRegistry(List.of()), TestSecurity.permitAll(context),
                 new SessionManager(new InMemorySessionStore(), context, 1800), "/");
-        var r = TestServerLauncher.start(bridge);
+        var r = TestServerLauncher.start(request -> bridge.handle(view.apply(request)));
         this.server = r.server;
         this.port = r.port;
     }
@@ -1194,6 +1224,8 @@ class WebSocketTakeoverEndToEndTest {
                     if (probe.failOpen) throw new IllegalStateException("onOpen refused");
                     if (probe.failOpenWithError) throw new ExceptionInInitializerError("static initializer failed");
                     peer.set(p);
+                    probe.peerView.set(p.remoteAddress().getAddress().getHostAddress() + "|"
+                            + p.remoteAddress().getPort() + "|" + p.isSecure());
                     probe.events.add("open");
                     probe.loaders.add(Thread.currentThread().getContextClassLoader());
                     if (probe.blockASend) probe.sender.set(Thread.ofVirtual().start(() -> sendOutsideAnEvent(p)));

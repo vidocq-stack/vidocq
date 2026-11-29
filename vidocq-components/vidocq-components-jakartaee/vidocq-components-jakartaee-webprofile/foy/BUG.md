@@ -1,5 +1,24 @@
 # BUG.md — foy
 
+## BUG-20261129-30 — An open WebSocket reports the proxy, not the client the handshake request named
+
+- Date: 2026-11-29 (the known gap of Vidocq/vidocq#884).
+- Symptom: behind a trusted proxy (`vidocq.http.proxy.trusted`), the handshake request of a WebSocket saw the
+  client the proxy forwarded (`getRemoteAddr()`, `isSecure()`), but the open connection did not: the
+  `jakarta.websocket.endpoint.remoteAddress` user property of a Foy session, and `WebSocketPeer.remoteAddress()` /
+  `isSecure()` of a `WebSocketUpgradeHandler`, named the proxy and the plain connection. `Session.isSecure()` and
+  `Session.getRequestURI()` already followed the handshake request.
+- Repro: `WebSocketTakeoverEndToEndTest.thePeerIsTheClientOfTheRequestTheBridgeReceived` (`foy-core`):
+  `expected: <203.0.113.9|0|true> but was: <127.0.0.1|40182|false>`; in the assembled runtime,
+  `FoyWebSocketForwardedTest.anOpenSessionSeesTheClientTheTrustedProxySaw` (`vidocq-runtime-it-foy-websocket`):
+  `expected: <203.0.113.9|true|wss://shop.example/view> but was: <127.0.0.1|true|wss://shop.example/view>`.
+- Cause: `WebSocketTakeover.response` built the `WebSocketUpgrade` without a handshake request, so chappe opened the
+  connection on the raw request it parsed, whose remote address and security are those of the TCP connection, and
+  not on the request the handlers in front of the bridge (the runtime's `ForwardedRequests`) handed to Foy. A native
+  Chappe WebSocket route was not affected: the router passes the request it matched.
+- Status: FIXED on `fix/websocket-forwarded-view` (Vidocq/vidocq#884). The bridge hands chappe the request it
+  received (`HttpServletRequestImpl.chappeRequest()`), and the connection reports its remote address and security.
+
 ## BUG-20261129-01 — `getServerPort()` behind a proxy or a port mapping, an IPv6 `Host`, and a `Host` whose port is none
 
 - Date: 2026-11-29 (found while making the runtime read `Forwarded` and `X-Forwarded-*`, Vidocq/vidocq#884).
