@@ -173,6 +173,14 @@ none +
 none
 | The certificates a client may present, or the CAs that issue them: a key store, or a comma-separated list of PEM files, or both.
 
+| `vidocq.https.hsts.max-age` +
+`vidocq.https.hsts.include-sub-domains` +
+`vidocq.https.hsts.preload`
+| unset: no header +
+`false` +
+`false`
+| HSTS: the `Strict-Transport-Security` header the HTTPS listener adds to every response that has none, never over plain HTTP. `max-age` is an ISO-8601 duration (`P365D`), sent in seconds; `preload` needs `include-sub-domains=true` and a max-age of at least one year. A named TLS listener takes the same keys under `vidocq.chappe.listener.<name>.hsts.`. See xref:modules/vidocq-runtime-extensions.adoc#hsts[HSTS].
+
 | `vidocq.http.insecure-requests`
 | `enabled`
 | What the `default` listener does with plain HTTP once the HTTPS listener is configured. `redirect` answers every request with a `308` to the same URL over HTTPS, on the port the HTTPS listener bound; `disabled` starts no plain HTTP listener: the application is served over HTTPS only. Both need the server's key material.

@@ -926,6 +926,51 @@ In dev mode, `vidocq dev --https-self-signed` generates a certificate for `local
 xref:modules/vidocq-runtime-cli.adoc#dev[`vidocq dev`]. `vidocq run` and `vidocq dev` also take `--https-port`,
 `--tls-cert` and `--tls-key`.
 
+[#hsts]
+==== HSTS
+
+`vidocq.https.hsts.max-age` makes the `https` listener add a `Strict-Transport-Security` header (RFC 6797) to every
+response: a browser that received it reaches the host over HTTPS only, even from an `http://` link, for that long.
+
+[source,properties]
+----
+vidocq.https.hsts.max-age=P365D
+vidocq.https.hsts.include-sub-domains=true
+# vidocq.https.hsts.preload=true
+----
+
+[cols="2,1,4"]
+|===
+| Key | Default | Meaning
+
+| `vidocq.https.hsts.max-age`
+| unset: no header
+| How long a browser remembers it, an ISO-8601 duration as every duration key of the runtime: `P365D`, `PT1H`. Sent
+in seconds, `max-age=31536000`. `PT0S` tells the browsers to forget the host.
+
+| `vidocq.https.hsts.include-sub-domains`
+| `false`
+| `true` adds `includeSubDomains`: every sub-domain of the host is reached over HTTPS only too.
+
+| `vidocq.https.hsts.preload`
+| `false`
+| `true` adds `preload`, the consent the preload lists of the browsers ask for. It needs `include-sub-domains=true`
+and a max-age of at least one year (`P365D`), as those lists do: the start fails otherwise.
+|===
+
+HSTS is off by default, and turning it on is a commitment: a browser keeps it for the whole max-age, so a host that
+goes back to plain HTTP, or a sub-domain that has no certificate, stays unreachable for its users until then. Start
+with a short max-age, `PT5M`, then raise it.
+
+The header goes on every response of the TLS listener, an error page included, and never over plain HTTP, where a
+browser ignores it (RFC 6797 section 7.2): not on the `default` listener, nor on its redirects with
+`vidocq.http.insecure-requests=redirect`. A response that already carries a `Strict-Transport-Security` header, set
+by the application, keeps its own. The start fails, naming the key, on a max-age that is not a duration or is
+negative, a flag other than `true` or `false`, an unknown key under `vidocq.https.hsts.`, a flag without a max-age,
+and, as for any `vidocq.https.*` key, an HSTS key without the key material of the `https` listener. The detailed
+startup report shows the header on the row `<listener> hsts` of the `http` section:
+`https hsts  max-age=31536000; includeSubDomains`.
+
 [#https-named-listener]
 ==== TLS on a listener of `vidocq.chappe.listeners`
 
@@ -949,6 +994,10 @@ and a listener without key material stays plain HTTP. A `vidocq.chappe.listener.
 material fails the start, as under `vidocq.tls.*`. The `default` listener takes none of these keys: its mounts go over
 TLS through the `https` listener, next to it or, with `vidocq.http.insecure-requests=disabled`, alone. A listener an
 extension declares itself (<<extension-listeners>>) speaks plain HTTP.
+
+Such a listener sends HSTS (<<hsts>>) with keys of its own, `vidocq.chappe.listener.<name>.hsts.max-age`,
+`include-sub-domains` and `preload`: it takes nothing from `vidocq.https.hsts.*`. An HSTS key of a listener that
+speaks plain HTTP, the `default` one included, fails the start.
 
 [#extension-listeners]
 === A listener of an extension's own
