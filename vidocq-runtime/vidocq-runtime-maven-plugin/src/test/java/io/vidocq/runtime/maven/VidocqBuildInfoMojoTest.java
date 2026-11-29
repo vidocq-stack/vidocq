@@ -20,9 +20,9 @@
 package io.vidocq.runtime.maven;
 
 import io.vidocq.runtime.core.banner.BuildInfo;
-import io.vidocq.runtime.maven.buildinfo.BuildIdentity;
-import io.vidocq.runtime.maven.buildinfo.GitCommitTime;
-import io.vidocq.runtime.maven.buildinfo.GitStatus;
+import io.vidocq.buildinfo.BuildIdentity;
+import io.vidocq.buildinfo.GitCommitTime;
+import io.vidocq.buildinfo.GitStatus;
 import org.apache.maven.model.Model;
 import org.apache.maven.project.MavenProject;
 import org.junit.jupiter.api.Test;

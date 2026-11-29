@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    How Eclipse's Maven integration (m2e: Eclipse, VS Code's Java extension) treats build-info, which
+    io.vidocq:vidocq-parent binds at initialize: it writes the identity of a Maven build, the IDE ignores it instead of
+    flagging it on every pom ("Plugin execution not covered by lifecycle configuration").
+-->
+<lifecycleMappingMetadata>
+    <pluginExecutions>
+        <pluginExecution>
+            <pluginExecutionFilter>
+                <goals>
+                    <goal>build-info</goal>
+                </goals>
+            </pluginExecutionFilter>
+            <action>
+                <ignore/>
+            </action>
+        </pluginExecution>
+    </pluginExecutions>
+</lifecycleMappingMetadata>

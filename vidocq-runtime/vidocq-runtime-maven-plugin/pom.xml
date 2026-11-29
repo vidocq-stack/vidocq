@@ -57,6 +57,13 @@
              tool on every extension module, so a compile/runtime edge back onto it would make the reactor cyclic.
              DevConsoleJars resolves it and its SPI through Aether instead (VidocqDevMojo#resolveConsoleArtifact),
              the same repositories/local cache as any other artifact, under this plugin's own version. -->
+        <!-- The build identity, read from .git without running git: vidocq:build-info writes it with the classes
+             vidocq-parent's own build identity plugin writes it with (Vidocq/vidocq#713). -->
+        <dependency>
+            <groupId>io.vidocq</groupId>
+            <artifactId>vidocq-build-info-maven-plugin</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>io.vidocq.vauban</groupId>
             <artifactId>vauban-core</artifactId>

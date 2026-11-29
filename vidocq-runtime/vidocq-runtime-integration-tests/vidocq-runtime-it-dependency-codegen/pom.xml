@@ -184,12 +184,10 @@
                     <scope>test</scope>
                     <!-- What the fixture needs beyond the plugins this module runs, as it never reaches Central
                          (src/it/it-settings.xml): maven-install-plugin, which this build runs only when it
-                         installs, and git-commit-id-maven-plugin, whose version ranges (bcutil [1.81,1.82)) need
-                         the maven-metadata-local.xml an installation writes: the outer repository only holds
-                         maven-metadata-central.xml, which a file: repository does not read. -->
+                         installs, and vidocq-build-info-maven-plugin, which vidocq-parent binds (Vidocq/vidocq#713). -->
                     <extraArtifacts>
                         <extraArtifact>org.apache.maven.plugins:maven-install-plugin:${maven.install.plugin.version}:maven-plugin</extraArtifact>
-                        <extraArtifact>io.github.git-commit-id:git-commit-id-maven-plugin:${git-commit-id.plugin.version}:maven-plugin</extraArtifact>
+                        <extraArtifact>io.vidocq:vidocq-build-info-maven-plugin:${project.version}:maven-plugin</extraArtifact>
                     </extraArtifacts>
                 </configuration>
                 <executions>

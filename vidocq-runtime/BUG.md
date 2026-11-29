@@ -1183,6 +1183,9 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   file from `io.vidocq:vidocq-parent`'s `git-commit-id-maven-plugin`, so a local build from a linked worktree still
   names the main checkout's commit there (seen on a plugin jar installed from a worktree at `c53d19a8`: `053f4e8d`).
   `vidocq-parent` cannot bind `vidocq:build-info`, the plugin being built with it: an issue there.
+  Covered by Vidocq/vidocq#713 (`fix/build-identity-worktree`): `vidocq-parent` binds its own
+  `vidocq-build-info-maven-plugin`, which takes the classes of `buildinfo/` (moved there, package
+  `io.vidocq.buildinfo`); `vidocq:build-info` uses them from that module.
 
 ## BUG-20261117-05 — A save made while `vidocq:dev` starts is not applied: the application starts without it, and nothing says so
 

@@ -20,9 +20,9 @@
 package io.vidocq.runtime.maven;
 
 import io.vidocq.runtime.core.banner.BuildInfo;
-import io.vidocq.runtime.maven.buildinfo.BuildIdentity;
-import io.vidocq.runtime.maven.buildinfo.GitCommitTime;
-import io.vidocq.runtime.maven.buildinfo.GitStatus;
+import io.vidocq.buildinfo.BuildIdentity;
+import io.vidocq.buildinfo.GitCommitTime;
+import io.vidocq.buildinfo.GitStatus;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -37,8 +37,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Writes the build identity the startup banner and the dev console read,
@@ -111,24 +109,6 @@ public class VidocqBuildInfoMojo extends AbstractMojo {
      * answer}.
      */
     static String describe(BuildIdentity identity) {
-        if (identity.isUnversioned()) {
-            return BuildIdentity.UNVERSIONED + " (no git repository), built " + identity.builtAt();
-        }
-        StringBuilder text = new StringBuilder(identity.abbreviatedCommit()).append(" on ").append(identity.branch());
-        if (identity.dirty() != null) {
-            text.append(Boolean.TRUE.equals(identity.dirty()) ? ", dirty" : ", clean");
-        }
-        text.append(", built ").append(identity.builtAt());
-        List<String> untold = new ArrayList<>();
-        if (identity.dirty() == null) {
-            untold.add("the dirty flag");
-        }
-        if (identity.committedAt() == null) {
-            untold.add("the commit time");
-        }
-        if (!untold.isEmpty()) {
-            text.append(", without ").append(String.join(" and ", untold)).append(": the git command did not answer");
-        }
-        return text.toString();
+        return identity.summary();
     }
 }

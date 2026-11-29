@@ -10,6 +10,7 @@
     <!-- vidocq-archrules: the shared architecture rules every brick runs as ArchUnit tests (Vidocq/vidocq#289).
          Build and test tooling, test scope in the bricks, never part of what a brick ships. -->
     <modules>
+        <module>vidocq-build-info-maven-plugin</module>
         <module>vidocq-archrules</module>
     </modules>
 
@@ -152,11 +153,9 @@
              Header template lives at <repo-root>/etc/license-header.txt. -->
         <license.maven.plugin.version>5.1.1</license.maven.plugin.version>
         <license.year>2026</license.year>
-        <!-- git-commit-id-maven-plugin: writes the per-artifact build identity
-             file (see <build><plugins>). Latest 9.x line. -->
-        <git-commit-id.plugin.version>9.2.0</git-commit-id.plugin.version>
-        <!-- The pattern of git.dirty in the build identity file; CI sets ^none (see the plugin below). -->
-        <vidocq.build-info.dirty>^git.dirty$</vidocq.build-info.dirty>
+        <!-- Whether the build identity file carries git.dirty; CI sets it to false (see the plugin below). The
+             former value ^none, a pattern of git-commit-id-maven-plugin, reads as false as well. -->
+        <vidocq.build-info.dirty>true</vidocq.build-info.dirty>
 
         <!--
             central-publishing-maven-plugin's autoPublish flag, exposed as a
@@ -186,6 +185,17 @@
     <build>
         <pluginManagement>
             <plugins>
+                <!-- The build identity: bound by the profile vidocq-build-info below. The version is this parent's,
+                     written out: ${project.version} would be the child's version in a repository outside the
+                     monorepo. versions:set moves it with the reactor, as the plugin is a module of it. -->
+                <plugin>
+                    <groupId>io.vidocq</groupId>
+                    <artifactId>vidocq-build-info-maven-plugin</artifactId>
+                    <version>0.5.0-SNAPSHOT</version>
+                    <configuration>
+                        <dirty>${vidocq.build-info.dirty}</dirty>
+                    </configuration>
+                </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>
                     <artifactId>maven-compiler-plugin</artifactId>
@@ -370,7 +380,11 @@
                     </execution>
                 </executions>
             </plugin>
+        </plugins>
+    </build>
 
+    <profiles>
+        <profile>
             <!--
                 Build identity, inherited and ACTIVE in every child reactor: each
                 jar carries META-INF/vidocq/build-info/<artifactId>.properties
@@ -378,80 +392,79 @@
                 git.commit.time, git.dirty), read by the Vidocq startup banner.
                 The file name is per artifact because, on the class path, a fixed
                 name would make every brick read the first jar's file.
-                - pom-packaged modules are skipped (skipPoms, default true);
-                - -Dmaven.gitcommitid.skip=true disables it;
-                - git.dirty is the costly one: the plugin computes it from a
-                  status of the whole working tree, in every module (1:43 over the
-                  monorepo's reactor on a laptop, 13 min on a CI runner, against
-                  3 s without it). CI checks out a clean tree, so it leaves the
-                  property out with -Dvidocq.build-info.dirty=^none (a jar without
-                  git.dirty reads as clean);
+                The plugin is vidocq-build-info-maven-plugin, a module of this
+                parent (Vidocq/vidocq#713): it reads the commit from .git as git
+                does, through the .git file of a linked worktree (gitdir: and
+                commondir), where git-commit-id-maven-plugin, which wrote the file
+                before, named the main checkout's commit. The dirty flag and the
+                commit time come from the git command; without its answer they are
+                left out, and the log says so.
+                - pom-packaged modules are skipped;
+                - -Dvidocq.build-info.skip=true disables it;
+                - git.dirty runs a status of the whole working tree in every
+                  module. CI checks out a clean tree, so it leaves the key out
+                  with -Dvidocq.build-info.dirty=false (a jar without git.dirty
+                  reads as clean);
                 - outside a git repository the build still succeeds, with only
                   git.build.version and git.build.time.
                 Do NOT set project.build.outputTimestamp outside the release
-                profile: once set, the plugin writes it as git.build.time instead
-                of the wall-clock time, and two local builds of the same commit
-                become indistinguishable.
+                profile: once set, it is written as git.build.time instead of the
+                wall-clock time, and two local builds of the same commit become
+                indistinguishable.
+                Bound in this profile, active where a module has sources
+                (src/main), and not in <build><plugins>: this parent and the
+                aggregators are built before the plugin, and a pom module has
+                nothing to identify. The plugin's version and settings are in
+                <pluginManagement>.
             -->
-            <plugin>
-                <groupId>io.github.git-commit-id</groupId>
-                <artifactId>git-commit-id-maven-plugin</artifactId>
-                <version>${git-commit-id.plugin.version}</version>
-                <executions>
-                    <execution>
-                        <id>vidocq-build-info</id>
-                        <phase>initialize</phase>
-                        <goals><goal>revision</goal></goals>
-                    </execution>
-                </executions>
-                <configuration>
-                    <abbrevLength>8</abbrevLength>
-                    <dateFormat>yyyy-MM-dd'T'HH:mm:ssXXX</dateFormat>
-                    <dateFormatTimeZone>UTC</dateFormatTimeZone>
-                    <failOnNoGitDirectory>false</failOnNoGitDirectory>
-                    <failOnUnableToExtractRepoInfo>false</failOnUnableToExtractRepoInfo>
-                    <generateGitPropertiesFile>true</generateGitPropertiesFile>
-                    <generateGitPropertiesFilename>${project.build.outputDirectory}/META-INF/vidocq/build-info/${project.artifactId}.properties</generateGitPropertiesFilename>
-                    <includeOnlyProperties>
-                        <includeOnlyProperty>^git.build.version$</includeOnlyProperty>
-                        <includeOnlyProperty>^git.build.time$</includeOnlyProperty>
-                        <includeOnlyProperty>^git.commit.id.abbrev$</includeOnlyProperty>
-                        <includeOnlyProperty>^git.commit.time$</includeOnlyProperty>
-                        <includeOnlyProperty>${vidocq.build-info.dirty}</includeOnlyProperty>
-                    </includeOnlyProperties>
-                </configuration>
-            </plugin>
-        </plugins>
-    </build>
-
-    <profiles>
+            <id>vidocq-build-info</id>
+            <activation>
+                <file>
+                    <exists>${basedir}/src/main</exists>
+                </file>
+            </activation>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>io.vidocq</groupId>
+                        <artifactId>vidocq-build-info-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>vidocq-build-info</id>
+                                <phase>initialize</phase>
+                                <goals><goal>build-info</goal></goals>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
         <profile>
             <id>release</id>
             <properties>
                 <!-- Reproducible release jars: every zip entry is stamped with the
-                     commit time (set by git-commit-id-maven-plugin at initialize).
-                     Release-only on purpose, see the plugin in <build><plugins>. -->
+                     commit time (set by vidocq-build-info-maven-plugin at initialize).
+                     Release-only on purpose, see the profile vidocq-build-info. -->
                 <project.build.outputTimestamp>${git.commit.time}</project.build.outputTimestamp>
             </properties>
             <build>
+                <pluginManagement>
+                    <plugins>
+                        <!-- Same identity file minus git.build.time, so that two builds
+                             of the same commit are byte-for-byte identical. The version
+                             is immutable on Central; commit, dirty and commit time are
+                             enough to identify a release. -->
+                        <plugin>
+                            <groupId>io.vidocq</groupId>
+                            <artifactId>vidocq-build-info-maven-plugin</artifactId>
+                            <configuration>
+                                <buildTime>false</buildTime>
+                                <dirty>true</dirty>
+                            </configuration>
+                        </plugin>
+                    </plugins>
+                </pluginManagement>
                 <plugins>
-                    <!-- Same identity file minus git.build.time, so that two builds
-                         of the same commit are byte-for-byte identical. The version
-                         is immutable on Central; commit, dirty and commit time are
-                         enough to identify a release. -->
-                    <plugin>
-                        <groupId>io.github.git-commit-id</groupId>
-                        <artifactId>git-commit-id-maven-plugin</artifactId>
-                        <configuration>
-                            <includeOnlyProperties combine.self="override">
-                                <includeOnlyProperty>^git.build.version$</includeOnlyProperty>
-                                <includeOnlyProperty>^git.commit.id.abbrev$</includeOnlyProperty>
-                                <includeOnlyProperty>^git.commit.time$</includeOnlyProperty>
-                                <includeOnlyProperty>^git.dirty$</includeOnlyProperty>
-                            </includeOnlyProperties>
-                        </configuration>
-                    </plugin>
-
                     <plugin>
                         <groupId>org.apache.maven.plugins</groupId>
                         <artifactId>maven-source-plugin</artifactId>

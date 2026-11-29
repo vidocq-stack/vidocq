@@ -17,9 +17,8 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.maven.buildinfo;
+package io.vidocq.buildinfo;
 
-import io.vidocq.runtime.core.banner.BuildInfo;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledOnOs;
 import org.junit.jupiter.api.condition.OS;
@@ -40,9 +39,10 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
- * Vidocq/vidocq#380: what {@code vidocq:build-info} writes, the identity {@code git-commit-id-maven-plugin} writes
- * for the jars of {@code io.vidocq:vidocq-parent}, read by the runtime's {@link BuildInfo}. Without a repository the
- * build does not fail: the commit reads {@value BuildIdentity#UNVERSIONED}, and the build time is still written.
+ * Vidocq/vidocq#380, #713: the build identity {@code vidocq:build-info} writes for an application and
+ * {@code vidocq-build-info:build-info} for the jars of {@code io.vidocq:vidocq-parent}, read by the runtime's
+ * {@code BuildInfo} (its round trip is tested with the runtime's Maven plugin). Without a repository the build does not
+ * fail: the commit reads {@value BuildIdentity#UNVERSIONED}, and the build time is still written.
  */
 class BuildIdentityTest {
 
@@ -138,40 +138,6 @@ class BuildIdentityTest {
         assertEquals(Instant.parse("2026-11-07T10:00:00Z"), BuildIdentity.buildTime("1980-02-01T00:00:00Z", clock));
         assertEquals(Instant.parse("2026-11-07T10:00:00Z"), BuildIdentity.buildTime("1980-01-01T00:00:00Z", clock));
         assertEquals(Instant.parse("2026-11-07T10:00:00Z"), BuildIdentity.buildTime("0", clock));
-    }
-
-    /** The file is the one the startup banner reads, in the archive of the application. */
-    @Test
-    void theFileIsWhatTheRuntimeReads() throws IOException {
-        Path repo = repository(dir.resolve("repo"), "ref: refs/heads/main\n", COMMIT);
-        Path classes = dir.resolve("classes");
-        Path file = classes.resolve(BuildInfo.resource("todo"));
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, BuildIdentity.collect(repo, "1.0.0-SNAPSHOT", BUILT, d -> Optional.of(false),
-                (d, commit) -> Optional.of(COMMITTED)).properties());
-
-        BuildInfo read = BuildInfo.read(null, null, classes.toUri());
-
-        assertEquals("1.0.0-SNAPSHOT", read.version());
-        assertEquals("9beafc47", read.commit());
-        assertEquals(false, read.dirty());
-        assertEquals(BUILT, read.builtAt());
-        assertEquals(COMMITTED, read.committedAt());
-    }
-
-    @Test
-    void anUnversionedFileReadsUnversionedInTheRuntime() throws IOException {
-        Path classes = dir.resolve("classes");
-        Path file = classes.resolve(BuildInfo.resource("todo"));
-        Files.createDirectories(file.getParent());
-        Files.writeString(file, BuildIdentity.collect(dir.resolve("plain"), "1.0.0-SNAPSHOT", BUILT, GitStatus.NONE,
-                GitCommitTime.NONE).properties());
-
-        BuildInfo read = BuildInfo.read(null, null, classes.toUri());
-
-        assertEquals(BuildInfo.UNVERSIONED, read.commit());
-        assertEquals(BUILT, read.builtAt());
-        assertEquals(BuildIdentity.UNVERSIONED, BuildInfo.UNVERSIONED, "the plugin writes the word the runtime shows");
     }
 
     /** The dirty flag comes from {@code git status --porcelain}, when the command is there and answers. */

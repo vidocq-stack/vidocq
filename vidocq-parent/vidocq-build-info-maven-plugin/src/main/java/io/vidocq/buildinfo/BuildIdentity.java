@@ -17,7 +17,7 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.runtime.maven.buildinfo;
+package io.vidocq.buildinfo;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -26,13 +26,16 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
- * The identity of a build of an application, what {@code vidocq:build-info} writes into
- * {@code META-INF/vidocq/build-info/<artifactId>.properties} and the runtime's {@code BuildInfo} reads: the keys
- * {@code git-commit-id-maven-plugin} writes for the jars of {@code io.vidocq:vidocq-parent}, plus the full commit and
- * the branch (Vidocq/vidocq#380).
+ * The identity of a build, what {@code META-INF/vidocq/build-info/<artifactId>.properties} holds and the runtime's
+ * {@code BuildInfo} reads: {@code vidocq:build-info} writes every key for an application (Vidocq/vidocq#380), and
+ * {@code vidocq-build-info:build-info} the keys {@code git-commit-id-maven-plugin} wrote for the jars of
+ * {@code io.vidocq:vidocq-parent}, without the full commit and the branch (Vidocq/vidocq#713).
  *
  * <p>Outside any git repository the build does not fail: the commit and the branch read {@value #UNVERSIONED}, and
  * the build time is still written. Without an answer from the {@code git} command, the dirty flag and the commit time
@@ -120,19 +123,67 @@ public record BuildIdentity(String version, String commit, String branch, Boolea
      * tell.
      */
     public String properties() {
+        return properties(key -> true);
+    }
+
+    /** The content of the properties file, as {@link #properties()} writes it, with the keys {@code kept} alone. */
+    public String properties(Predicate<String> kept) {
         StringBuilder out = new StringBuilder();
-        line(out, "git.branch", branch);
-        line(out, "git.build.time", instant(builtAt));
-        line(out, "git.build.version", version);
-        line(out, "git.commit.id.abbrev", abbreviatedCommit());
-        line(out, "git.commit.id.full", commit);
-        if (committedAt != null) {
-            line(out, "git.commit.time", instant(committedAt));
-        }
-        if (dirty != null) {
-            line(out, "git.dirty", dirty.toString());
+        for (String[] entry : entries()) {
+            if (kept.test(entry[0])) {
+                line(out, entry[0], entry[1]);
+            }
         }
         return out.toString();
+    }
+
+    /** Every key and its value, sorted by key; {@code git.commit.time} and {@code git.dirty} when git could tell. */
+    private List<String[]> entries() {
+        List<String[]> entries = new ArrayList<>();
+        entries.add(new String[] {"git.branch", branch});
+        entries.add(new String[] {"git.build.time", instant(builtAt)});
+        entries.add(new String[] {"git.build.version", version});
+        entries.add(new String[] {"git.commit.id.abbrev", abbreviatedCommit()});
+        entries.add(new String[] {"git.commit.id.full", commit});
+        if (committedAt != null) {
+            entries.add(new String[] {"git.commit.time", instant(committedAt)});
+        }
+        if (dirty != null) {
+            entries.add(new String[] {"git.dirty", dirty.toString()});
+        }
+        return entries;
+    }
+
+    /**
+     * What the log of a build says: {@code 9beafc47 on main, dirty, built 2026-11-07T17:36:03Z}, or
+     * {@code unversionned (no git repository), built …}; what the {@code git} command did not tell is named:
+     * {@code …, without the commit time: the git command did not answer}.
+     */
+    public String summary() {
+        return summary(true);
+    }
+
+    /** {@link #summary()}, where the dirty flag is named as missing only when it was {@code asked} for. */
+    public String summary(boolean dirtyAsked) {
+        if (isUnversioned()) {
+            return UNVERSIONED + " (no git repository), built " + builtAt;
+        }
+        StringBuilder text = new StringBuilder(abbreviatedCommit()).append(" on ").append(branch);
+        if (dirty != null) {
+            text.append(Boolean.TRUE.equals(dirty) ? ", dirty" : ", clean");
+        }
+        text.append(", built ").append(builtAt);
+        List<String> untold = new ArrayList<>();
+        if (dirty == null && dirtyAsked) {
+            untold.add("the dirty flag");
+        }
+        if (committedAt == null) {
+            untold.add("the commit time");
+        }
+        if (!untold.isEmpty()) {
+            text.append(", without ").append(String.join(" and ", untold)).append(": the git command did not answer");
+        }
+        return text.toString();
     }
 
     /** An instant as both keys of a time read it, to the second: {@code 2026-11-07T17:36:03Z}. */

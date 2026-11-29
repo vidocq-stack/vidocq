@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Written by hand, as for the other plugins of the monorepo; BuildInfoMojo and this file must name the same
+     parameters (PluginDescriptorTest). -->
+<plugin>
+    <name>Vidocq :: Build identity plugin</name>
+    <description>Writes the build identity of a jar built with io.vidocq:vidocq-parent (Vidocq/vidocq#713)</description>
+    <groupId>io.vidocq</groupId>
+    <artifactId>vidocq-build-info-maven-plugin</artifactId>
+    <version>@project.version@</version>
+    <goalPrefix>vidocq-build-info</goalPrefix>
+    <isolatedRealm>false</isolatedRealm>
+    <inheritedByDefault>true</inheritedByDefault>
+
+    <mojos>
+        <mojo>
+            <goal>build-info</goal>
+            <description>Write META-INF/vidocq/build-info/&lt;artifactId&gt;.properties: git.build.version, git.build.time, git.commit.id.abbrev, git.commit.time and git.dirty, and set them as project properties. The commit is read from .git without running git, through the .git file of a linked worktree (gitdir: and commondir); the dirty flag and the commit time come from the git command, and are left out without its answer. Outside a repository, only the version and the build time.</description>
+            <requiresDependencyResolution>none</requiresDependencyResolution>
+            <requiresDirectInvocation>false</requiresDirectInvocation>
+            <requiresProject>true</requiresProject>
+            <requiresOnline>false</requiresOnline>
+            <aggregator>false</aggregator>
+            <phase>initialize</phase>
+            <implementation>io.vidocq.buildinfo.BuildInfoMojo</implementation>
+            <language>java</language>
+            <instantiationStrategy>per-lookup</instantiationStrategy>
+            <threadSafe>true</threadSafe>
+            <parameters>
+                <parameter><name>project</name><type>org.apache.maven.project.MavenProject</type><required>true</required><editable>false</editable><description>The Maven project</description></parameter>
+                <parameter><name>outputFile</name><type>java.io.File</type><required>true</required><editable>true</editable><description>The file written</description></parameter>
+                <parameter><name>skip</name><type>boolean</type><required>false</required><editable>true</editable><description>Write nothing</description></parameter>
+                <parameter><name>buildTime</name><type>boolean</type><required>false</required><editable>true</editable><description>Write git.build.time; the release profile leaves it out, so that two builds of a commit are the same bytes</description></parameter>
+                <parameter><name>dirty</name><type>boolean</type><required>false</required><editable>true</editable><description>Write git.dirty, from a git status of the working tree; CI leaves it out</description></parameter>
+                <parameter><name>outputTimestamp</name><type>java.lang.String</type><required>false</required><editable>false</editable><description>project.build.outputTimestamp: the build time when the pom sets one</description></parameter>
+            </parameters>
+            <configuration>
+                <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+                <outputFile implementation="java.io.File" default-value="${project.build.outputDirectory}/META-INF/vidocq/build-info/${project.artifactId}.properties"/>
+                <skip implementation="boolean" default-value="false">${vidocq.build-info.skip}</skip>
+                <buildTime implementation="boolean" default-value="true"/>
+                <dirty implementation="boolean" default-value="true">${vidocq.build-info.dirty}</dirty>
+                <outputTimestamp implementation="java.lang.String" default-value="${project.build.outputTimestamp}"/>
+            </configuration>
+        </mojo>
+    </mojos>
+</plugin>
