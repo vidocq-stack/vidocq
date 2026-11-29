@@ -27,7 +27,7 @@ import jakarta.websocket.server.ServerContainer;
 import jakarta.websocket.server.ServerEndpointConfig;
 
 /**
- * Adds {@link EchoEndpoint} to the {@code ServerContainer} Foy puts in the context, with the
+ * Adds {@link EchoEndpoint} and {@link ViewEndpoint} to the {@code ServerContainer} Foy puts in the context, with the
  * container's default configurator: the origin policy is Foy's, found by {@code ServiceLoader}.
  */
 @WebListener
@@ -35,6 +35,8 @@ public class EndpointRegistrar implements ServletContextListener {
 
     /** A path template with five variables, the most the container supports. */
     public static final String PATH = "/ws/{a}/{b}/{c}/{d}/{e}";
+    /** The path of {@link ViewEndpoint}. */
+    public static final String VIEW_PATH = "/view";
 
     @Override
     public void contextInitialized(ServletContextEvent event) {
@@ -42,6 +44,7 @@ public class EndpointRegistrar implements ServletContextListener {
                 .getAttribute(ServerContainer.class.getName());
         try {
             container.addEndpoint(ServerEndpointConfig.Builder.create(EchoEndpoint.class, PATH).build());
+            container.addEndpoint(ServerEndpointConfig.Builder.create(ViewEndpoint.class, VIEW_PATH).build());
         } catch (DeploymentException e) {
             throw new IllegalStateException("The echo endpoint is refused", e);
         }

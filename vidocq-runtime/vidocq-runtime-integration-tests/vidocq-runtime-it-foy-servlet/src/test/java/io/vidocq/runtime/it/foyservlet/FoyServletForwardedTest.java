@@ -38,8 +38,11 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The assembled runtime behind a reverse proxy that ends TLS (Vidocq/vidocq#884). The test is the proxy: it connects
@@ -132,6 +135,25 @@ class FoyServletForwardedTest {
     }
 
     @Test
+    void theSessionCookieIsSecureForARequestForwardedAsHttps() throws Exception {
+        boot(Map.of("vidocq.http.proxy.trusted", "127.0.0.1"));
+
+        // A plain listener: only the scheme the trusted proxy forwarded makes the cookie Secure.
+        assertTrue(secure(sessionCookie(get("/cart?add=a", FORWARDED, BY_THE_PROXY))));
+        assertFalse(secure(sessionCookie(get("/cart?add=a", FORWARDED,
+                "for=203.0.113.9;proto=http;host=shop.example"))));
+        assertFalse(secure(sessionCookie(get("/cart?add=a"))));
+    }
+
+    @Test
+    void theSessionCookieOfAPeerThatIsNotATrustedProxyIsNotSecure() throws Exception {
+        boot(Map.of("vidocq.http.proxy.trusted", "10.0.0.0/8"));
+
+        assertFalse(secure(sessionCookie(get("/cart?add=a", FORWARDED, BY_THE_PROXY, "X-Forwarded-Proto",
+                "https"))));
+    }
+
+    @Test
     void theXForwardedHeadersAreReadWhenAskedFor() throws Exception {
         boot(Map.of("vidocq.http.proxy.trusted", "127.0.0.1", "vidocq.http.proxy.headers", "x-forwarded"));
 
@@ -150,6 +172,20 @@ class FoyServletForwardedTest {
                 get("/request-view", FORWARDED, BY_THE_PROXY, "X-Forwarded-Proto", "https").body());
         assertEquals("http://127.0.0.1:" + port + "/api/|http://127.0.0.1:" + port + "/api/items/where|false",
                 get("/api/items/where", FORWARDED, BY_THE_PROXY).body());
+    }
+
+    /** The session cookie a response sets: {@code /cart} opens a session. */
+    private static String sessionCookie(HttpResponse<String> response) {
+        assertEquals(200, response.statusCode(), response.body());
+        return response.headers().allValues("Set-Cookie").stream()
+                .filter(cookie -> cookie.startsWith("JSESSIONID="))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("no session cookie: " + response.headers().map()));
+    }
+
+    /** Whether a {@code Set-Cookie} value carries the {@code Secure} attribute. */
+    private static boolean secure(String cookie) {
+        return Pattern.compile(";\\s*Secure\\s*(;|$)", Pattern.CASE_INSENSITIVE).matcher(cookie).find();
     }
 
     /** Boots the application on plain HTTP, port 0, with {@code extra} on top. */

@@ -104,7 +104,7 @@ Behind a reverse proxy (Vidocq/vidocq#884): `vidocq.http.proxy.trusted=10.0.0.0/
 and CIDR ranges, whose forwarding headers are read, `Forwarded` (RFC 7239) by default, `X-Forwarded-For`, `-Proto`,
 `-Host` and `-Port` with `vidocq.http.proxy.headers=x-forwarded`. `ForwardedRequests` then hands the router each
 request as its client sent it to the first trusted proxy (scheme, remote address, `Host`), so every mount reads the
-same. Nobody is trusted by default; a request of any other peer is served without these headers. A named listener
+same, an open WebSocket included. Nobody is trusted by default; a request of any other peer is served without these headers. A named listener
 has its own keys, `vidocq.chappe.listener.<name>.proxy.*`.
 
 A listener of `vidocq.chappe.listeners` speaks TLS with key material of its own (Vidocq/vidocq#877): the same keys

@@ -236,7 +236,7 @@ A filter registered for `/*`, after the application's filters, recognises the up
 [#websocket-origins]
 === Same-origin policy
 
-The container default of `checkOrigin` protects against cross-site WebSocket hijacking. A request without `Origin` (not a browser) is accepted. Otherwise the origin is accepted when it names the same host as the request: its host and port equal the `Host` header's; the scheme is not compared. A `Host` without a port means the default port of the origin's scheme, so a TLS-terminating proxy that forwards `Host: app.example.com` for `Origin: https://app.example.com` is accepted although the request reaches Foy over plain HTTP. A proxy that rewrites `Host` needs the public origin listed.
+The container default of `checkOrigin` protects against cross-site WebSocket hijacking. A request without `Origin` (not a browser) is accepted. Otherwise the origin is accepted when it names the same host as the request: its host and port equal the `Host` header's; the scheme is not compared. A `Host` without a port means the default port of the origin's scheme, so a TLS-terminating proxy that forwards `Host: app.example.com` for `Origin: https://app.example.com` is accepted although the request reaches Foy over plain HTTP. A proxy that rewrites `Host` needs the public origin listed, unless the Vidocq runtime trusts it (`vidocq.http.proxy.trusted`) and it forwards the public host (`Forwarded: host=`, `X-Forwarded-Host`): the check then compares the origin with that host.
 
 The context init parameter `io.vidocq.foy.websocket.allowed-origins` lists further origins:
 

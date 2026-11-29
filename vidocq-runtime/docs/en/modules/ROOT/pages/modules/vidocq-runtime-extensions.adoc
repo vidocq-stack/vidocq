@@ -1022,10 +1022,17 @@ request forwarded as `https` is confidential), `vidocq.http.insecure-requests=re
 | The `Host` header, hence `getServerName()`, `getServerPort()`, the base URI of `UriInfo`, the `Location` of
 `sendRedirect` and of the redirects to HTTPS, and the same-origin check of a WebSocket handshake. A host without a
 port is on the default port of the scheme, 80 or 443.
+
+| An open WebSocket
+| What its handshake request saw, for as long as the connection lasts. A Jakarta WebSocket `Session`: its
+`jakarta.websocket.endpoint.remoteAddress` user property, `isSecure()` and `getRequestURI()`
+(`wss://shop.example/chat` for a request forwarded as `https`). A Chappe `WebSocket`: `remoteAddress()` and
+`isSecure()`.
 |===
 
 `getLocalAddr()`, `getLocalPort()`, `getServletConnection()` and `Request.tls()` still describe the connection of the
-last hop: a request forwarded as `https` over plain HTTP is secure, has no TLS session and no client certificate.
+last hop: a request forwarded as `https` over plain HTTP is secure, has no TLS session and no client certificate. So
+does the `jakarta.websocket.endpoint.localAddress` user property of a WebSocket session.
 
 Several proxies in a row each add a hop. The runtime walks the chain from the nearest hop, the last written, over the
 trusted proxies, and stops at the first hop that is not one: it is the client, and whatever is written before it came
