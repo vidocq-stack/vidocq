@@ -107,6 +107,126 @@ Your sources, your `module-info.java` and your build do not change with the form
 * `vidocq.app.layer` and `vidocq.app.layer.keep` have no effect on an image
   (xref:modules/vidocq-runtime-maven-plugin.adoc#app-layer-where[where each launch reads them]).
 
+[#https]
+== Serving HTTPS
+
+Whatever the form, HTTPS ends in one of two places: at a proxy in front of the application (a load balancer, an
+ingress, a reverse proxy), or in the application itself, whose runtime then starts an `https` listener next to the
+plain one (xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]). The JDK does the TLS: there is nothing to add to
+the build, and nothing differs between the forms above.
+
+[#https-where]
+=== Where TLS ends
+
+[cols="2,3,3",options="header"]
+|===
+| | TLS at a proxy | TLS in Vidocq
+
+| What the application sees
+| Plain HTTP from the proxy. The runtime reads neither `X-Forwarded-Proto` nor `Forwarded`: a request is secure only
+when it reached a TLS listener of the runtime.
+| The client's TLS connection, with HTTP/2 negotiated by ALPN.
+
+| Redirect to HTTPS, HSTS
+| Done by the proxy. Leave `vidocq.http.insecure-requests` and `vidocq.https.hsts.*` unset.
+| Done by the runtime, with the keys below.
+
+| Client certificates (`CLIENT-CERT`)
+| Only when the proxy itself checks them: the runtime sees no certificate.
+| Checked at the handshake, then mapped to a user
+(xref:modules/vidocq-runtime-extensions.adoc#servlet-client-cert[`CLIENT-CERT`]).
+
+| `CONFIDENTIAL` constraints of `web.xml` or `@ServletSecurity`
+| A request the proxy forwards over plain HTTP is a plain request: it is redirected, or refused with `403`. Such an
+application needs TLS up to the runtime.
+| A plain request is redirected to the HTTPS port.
+|===
+
+Both can be combined: a proxy that opens a new TLS connection to the application, or that passes TLS through.
+
+[#https-key-material]
+=== The certificate and its key
+
+Keep the key material out of the jars and out of the image: mount it at run time, readable by the user the
+application runs as (`65532` in the images of `vidocq:docker`), and point the configuration at it. Either a PEM
+certificate chain and its PKCS#8 key, or a key store:
+
+[source,properties]
+----
+# conf/vidocq.properties
+vidocq.https.port=8443
+vidocq.tls.key-store=/etc/myapp/tls/server.p12
+vidocq.tls.key-store-password=${TLS_STORE_PASSWORD}
+# or a PEM pair: vidocq.tls.cert=/etc/myapp/tls/server.crt and vidocq.tls.key=/etc/myapp/tls/server.key
+----
+
+`${TLS_STORE_PASSWORD}` is expanded when the key is read, here from the environment variable of that name, so the
+password is written in no file. Any key can come from the environment as well, under its name in upper case with `_`
+for every other character, `VIDOCQ_HTTPS_PORT` for instance; the order of the sources is in
+xref:reference.adoc#microprofile-config-keys[the reference]. The start fails, naming the key, on a file it cannot read
+or a wrong password: a key store the mount does not bring stops the application, which does not fall back to plain
+HTTP.
+
+With a container, the `docker run` line of the
+xref:modules/vidocq-runtime-maven-plugin.adoc#docker-jlink-kind[`vidocq:docker` goal] mounts that `conf/` folder, its
+key store under `conf/tls/`, and passes the password from the shell:
+
+[source,bash]
+----
+./mvnw -ntp package vidocq:jlink vidocq:docker -Dvidocq.docker.build=true -Dvidocq.docker.exposedPort=8443
+
+docker run --rm -p 8080:8080 -p 8443:8443 \
+    -e VIDOCQ_CONFIG_DIR=/etc/myapp \
+    -e TLS_STORE_PASSWORD \
+    -v $(pwd)/conf:/etc/myapp:ro \
+    my-app:1.0.0
+----
+
+`vidocq.docker.exposedPort` sets the one port the `Dockerfile` declares (`EXPOSE`); `-p` publishes each port the
+application listens on. The startup log names the listener, `Chappe listener 'https' started on
+https://localhost:8443/`.
+
+[#https-plain-http]
+=== Plain HTTP next to HTTPS
+
+By default the plain listener keeps serving the application. In production, choose with
+`vidocq.http.insecure-requests` (xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]):
+
+* `redirect` answers every plain request with a `308` to the same URL over HTTPS, on the port the HTTPS listener
+bound. Publish that port on the same number (`-p 8443:8443`): with `-p 443:8443`, the redirect would name `8443`, which
+the clients do not reach. When the clients see another port, let what is in front of the application redirect.
+* `disabled` starts no plain listener: the application is served over HTTPS only.
+
+A `CONFIDENTIAL` constraint redirects to the port the HTTPS listener bound as well; when the clients reach HTTPS on
+another port, `vidocq.servlet.confidential-port` names it.
+
+[#https-hsts]
+=== HSTS
+
+`vidocq.https.hsts.max-age` makes browsers reach the host over HTTPS only, for that long
+(xref:modules/vidocq-runtime-extensions.adoc#hsts[HSTS]). A browser keeps it for the whole max-age, even if the host
+goes back to plain HTTP: start short, then raise it once HTTPS has run without trouble.
+
+[source,properties]
+----
+vidocq.https.hsts.max-age=PT5M
+# later: vidocq.https.hsts.max-age=P365D
+# vidocq.https.hsts.include-sub-domains=true, only when every sub-domain serves HTTPS
+----
+
+`vidocq.https.hsts.preload` comes last, if ever: it needs `include-sub-domains=true` and a max-age of a year, and a
+host in the preload lists of the browsers stays there long after the header is gone.
+
+[#https-more]
+=== Further
+
+* A second TLS listener, an admin port with its own certificate and client certificates:
+xref:modules/vidocq-runtime-extensions.adoc#https-named-listener[TLS on a named listener].
+* The key alias of a store with several key entries, the protocols and the cipher suites:
+xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS].
+* HTTPS on a development machine, with a self-signed certificate:
+xref:modules/vidocq-runtime-cli.adoc#dev-https[`vidocq dev --https-self-signed`].
+
 [#not-yet]
 == Not available yet
 
