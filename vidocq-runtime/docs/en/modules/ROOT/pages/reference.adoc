@@ -185,6 +185,12 @@ none
 | `enabled`
 | What the `default` listener does with plain HTTP once the HTTPS listener is configured. `redirect` answers every request with a `308` to the same URL over HTTPS, on the port the HTTPS listener bound; `disabled` starts no plain HTTP listener: the application is served over HTTPS only. Both need the server's key material.
 
+| `vidocq.http.proxy.trusted` +
+`vidocq.http.proxy.headers`
+| unset: no header is read +
+`forwarded`
+| The reverse proxies the `default` and `https` listeners trust to say the scheme, the client address and the host of a request: addresses and CIDR ranges, comma-separated (`10.0.0.0/8, ::1`), never a host name. `headers` chooses what they write: `forwarded`, the `Forwarded` header of RFC 7239, or `x-forwarded`, `X-Forwarded-For`, `-Proto`, `-Host` and `-Port`; one style is read, never both. A request of any other peer is served without these headers. A named listener takes the same keys under `vidocq.chappe.listener.<name>.proxy.`. See xref:modules/vidocq-runtime-extensions.adoc#trusted-proxies[Behind a reverse proxy].
+
 | `vidocq.chappe.listeners`
 | `default`
 | CSV list of listeners to start. It cannot list a listener an extension declares itself, such as the dev console's `dev` (xref:modules/vidocq-runtime-extensions.adoc#extension-listeners[A listener of an extension's own]).

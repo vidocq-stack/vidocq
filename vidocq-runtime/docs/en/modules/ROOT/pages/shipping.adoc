@@ -123,12 +123,14 @@ the build, and nothing differs between the forms above.
 | | TLS at a proxy | TLS in Vidocq
 
 | What the application sees
-| Plain HTTP from the proxy. The runtime reads neither `X-Forwarded-Proto` nor `Forwarded`: a request is secure only
-when it reached a TLS listener of the runtime.
+| Plain HTTP from the proxy, and by default nothing else: a request is secure only when it reached a TLS listener of
+the runtime. With `vidocq.http.proxy.trusted`, the scheme, the client address and the host the proxy forwards
+(<<https-behind-proxy>>).
 | The client's TLS connection, with HTTP/2 negotiated by ALPN.
 
 | Redirect to HTTPS, HSTS
-| Done by the proxy. Leave `vidocq.http.insecure-requests` and `vidocq.https.hsts.*` unset.
+| Done by the proxy. Leave `vidocq.http.insecure-requests` and `vidocq.https.hsts.*` unset: a plain listener sends
+no HSTS, even for a request forwarded as `https`.
 | Done by the runtime, with the keys below.
 
 | Client certificates (`CLIENT-CERT`)
@@ -137,12 +139,42 @@ when it reached a TLS listener of the runtime.
 (xref:modules/vidocq-runtime-extensions.adoc#servlet-client-cert[`CLIENT-CERT`]).
 
 | `CONFIDENTIAL` constraints of `web.xml` or `@ServletSecurity`
-| A request the proxy forwards over plain HTTP is a plain request: it is redirected, or refused with `403`. Such an
-application needs TLS up to the runtime.
+| With `vidocq.http.proxy.trusted`, a request the proxy forwards as `https` is confidential, and one it forwards as
+`http` is redirected to `vidocq.servlet.confidential-port`: set it to the HTTPS port of the proxy. Without it, every
+request from the proxy is a plain request, redirected or refused with `403`.
 | A plain request is redirected to the HTTPS port.
 |===
 
 Both can be combined: a proxy that opens a new TLS connection to the application, or that passes TLS through.
+
+[#https-behind-proxy]
+=== Behind a proxy that ends TLS
+
+Name the proxy, and the runtime reads what it forwards
+(xref:modules/vidocq-runtime-extensions.adoc#trusted-proxies[Behind a reverse proxy]):
+
+[source,properties]
+----
+# the addresses the proxy connects from: an address, a CIDR range, several of them
+vidocq.http.proxy.trusted=10.0.0.0/8
+# the Forwarded header of RFC 7239 by default; X-Forwarded-For, -Proto, -Host and -Port with:
+# vidocq.http.proxy.headers=x-forwarded
+# a CONFIDENTIAL constraint redirects a request forwarded as http to the HTTPS port of the proxy
+vidocq.servlet.confidential-port=443
+----
+
+`request.isSecure()`, `getScheme()`, `getRemoteAddr()`, `getServerName()`, `getServerPort()`, `getRequestURL()`, the
+`Location` of a redirect and the REST `UriInfo` then describe the request the client sent to the proxy. Three things
+make it safe:
+
+* list the proxies only, never a range the clients are in: a trusted address decides the scheme, the address and the
+host of its requests. Unset, the default, no header is read;
+* have the proxy set the headers itself, replacing what the client sent. With several proxies in a row, list them
+all: the first hop that is not listed is taken as the client;
+* keep the listener out of reach of anything but the proxy when you can (a private network, `vidocq.http.host`). A
+request that comes from elsewhere is still served, as a plain one, without its forwarding headers.
+
+The detailed startup report says who is trusted: `default trusted proxies  Forwarded from 10.0.0.0/8`.
 
 [#https-key-material]
 === The certificate and its key
