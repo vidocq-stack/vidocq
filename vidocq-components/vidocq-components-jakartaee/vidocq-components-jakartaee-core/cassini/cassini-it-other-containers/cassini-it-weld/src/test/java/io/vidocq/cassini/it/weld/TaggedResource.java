@@ -19,7 +19,10 @@
  */
 package io.vidocq.cassini.it.weld;
 
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.Dependent;
+import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
@@ -27,16 +30,29 @@ import jakarta.ws.rs.core.MediaType;
 
 /**
  * A resource whose bean has {@link Tagged} and {@code @Any}, no {@code @Default}: a lookup by class does not take it,
- * and Cassini builds it itself (CASSINI-064).
+ * and Cassini built it itself, with no injection (CASSINI-064).
  */
 @Path("/tagged")
 @Dependent
 @Tagged
 public class TaggedResource {
 
+    @Inject
+    Formats formats;
+
+    @PostConstruct
+    void created() {
+        Lifecycles.created(TaggedResource.class);
+    }
+
+    @PreDestroy
+    void destroyed() {
+        Lifecycles.destroyed(TaggedResource.class);
+    }
+
     @GET
     @Produces(MediaType.TEXT_PLAIN)
     public String get() {
-        return "tagged";
+        return "tagged:" + formats.answer();
     }
 }

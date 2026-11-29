@@ -98,7 +98,7 @@ class BoundedGenericBeanTest {
     public @interface Tagged {
     }
 
-    /** Its bean has {@code @Tagged} and {@code @Any}, no {@code @Default}: a lookup by class does not take it. */
+    /** Its bean has {@code @Tagged} and {@code @Any}, no {@code @Default}. */
     @Path("/tagged")
     @Dependent
     @Tagged
@@ -162,15 +162,13 @@ class BoundedGenericBeanTest {
     }
 
     /**
-     * The lookup by bean class changes the type match only: it takes the beans a lookup by class takes, those that
-     * have {@code @Default}. A class whose bean has only another qualifier is still built by Cassini, as before
-     * CASSINI-061 (CASSINI-064).
+     * The lookup by bean class takes the bean of the class whatever its qualifiers: a class whose bean has only
+     * another qualifier was built by Cassini (CASSINI-064, {@link QualifiedBeanTest}).
      */
     @Test
-    void aClassWhoseBeanHasOnlyAnotherQualifierIsStillNotManaged() {
+    void aClassWhoseBeanHasOnlyAnotherQualifierIsManaged() {
         var classes = provider.getResourceClasses();
         assertTrue(classes.contains(TaggedResource.class), classes::toString);
-        var failure = assertThrows(IllegalArgumentException.class, () -> provider.getBean(TaggedResource.class));
-        assertTrue(failure.getMessage().startsWith("Not managed by Vauban"), failure.getMessage());
+        assertNotNull(provider.getBean(TaggedResource.class));
     }
 }

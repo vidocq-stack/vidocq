@@ -48,8 +48,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>{@link #getResourceClasses()} adds {@link CdiRequestScopeFilter}, which activates the request
  * context around each request; {@link #getBean(Class)} returns its single instance.</p>
  *
- * <p>A class its raw type does not resolve, a bounded generic {@code @Dependent} class (CDI 4.1 §5.2.4), is found
- * by its bean class (CASSINI-061).</p>
+ * <p>A class its raw type does not resolve is found by its bean class: a bounded generic {@code @Dependent} class
+ * (CDI 4.1 §5.2.4, CASSINI-061), and a class whose bean has only qualifiers other than {@code @Default}, of any
+ * scope (CASSINI-064).</p>
  */
 public final class CdiBeanProvider implements BeanProvider {
 
@@ -91,9 +92,11 @@ public final class CdiBeanProvider implements BeanProvider {
         if (found == null) {
             throw new IllegalArgumentException("Not a resolvable CDI bean: " + type);
         }
-        // Made as one its raw class resolves: a @Dependent instance, in the creational context of DependentsOwner. A
-        // generic managed bean is @Dependent (CDI 4.1 §3.1): no client proxy to look behind (CASSINI-065).
         BeanManager bm = cdi.getBeanManager();
+        if (found.bean().getScope() != Dependent.class) {
+            return (T) found.scopedReference(bm);
+        }
+        // Made as one its raw class resolves: a @Dependent instance, in the creational context of DependentsOwner.
         Owner owner = fromContext(bm.getContext(ApplicationScoped.class), dependentsOwner, bm);
         return (T) found.reference(bm, owner.context());
     }
@@ -101,8 +104,9 @@ public final class CdiBeanProvider implements BeanProvider {
     /**
      * A resource for one request, destroyed when the request ends: {@code Instance.destroy} for one its raw class
      * resolves, which a {@code @Dependent} instance needs, as the {@code Instance} keeps it until it is destroyed
-     * itself, at shutdown for {@code CDI.current()}; for one found by its bean class, a creational context of its own,
-     * which its bean destroys. A resource of another scope is left to it (CASSINI-062).
+     * itself, at shutdown for {@code CDI.current()}; for a {@code @Dependent} one found by its bean class, a
+     * creational context of its own, which its bean destroys. A resource of another scope is left to it
+     * (CASSINI-062).
      */
     @Override
     @SuppressWarnings("unchecked")
@@ -132,6 +136,12 @@ public final class CdiBeanProvider implements BeanProvider {
         }
         BeanManager bm = cdi.getBeanManager();
         var bean = (Bean<Object>) found.bean();
+        if (bean.getScope() != Dependent.class) {
+            Object scoped = found.scopedReference(bm);
+            // A client proxy that does not extend the resource class: the request runs on the contextual instance.
+            return new RequestInstance<>((T) (type.isInstance(scoped) ? scoped : contextualInstance(type, scoped)),
+                    null);
+        }
         CreationalContext<Object> context = bm.createCreationalContext(bean);
         Object made = found.reference(bm, context);
         return new RequestInstance<>((T) made, () -> bean.destroy(made, context));
@@ -142,7 +152,12 @@ public final class CdiBeanProvider implements BeanProvider {
         if (bean == null) return null;
         BeanManager bm = cdi.getBeanManager();
         Bean<?> resolved = normalScopedBean(bm, type);
-        if (resolved == null) return bean;
+        if (resolved == null) {
+            // A bean found by its bean class has a normal scope when only its qualifiers hid it (CASSINI-064).
+            BeanOfClass found = byBeanClass(type).found();
+            if (found == null || !found.normalScoped()) return bean;
+            resolved = found.bean();
+        }
         // An inactive scope throws ContextNotActiveException, as the client proxy would on its first call: the
         // proxy is no instance to inject into (CASSINI-066).
         Object contextual = fromContext(bm.getContext(resolved.getScope()), resolved, bm);
@@ -151,8 +166,7 @@ public final class CdiBeanProvider implements BeanProvider {
 
     /**
      * The normal-scoped bean {@code type} resolves to, or {@code null}: only such a bean is reached through a client
-     * proxy; for {@code @Dependent} and the other pseudo-scopes, getBean() already returns the instance itself. A bean
-     * found by its bean class (CASSINI-061) is generic, so {@code @Dependent} (CASSINI-065).
+     * proxy; for {@code @Dependent} and the other pseudo-scopes, getBean() already returns the instance itself.
      */
     private static Bean<?> normalScopedBean(BeanManager bm, Class<?> type) {
         try {

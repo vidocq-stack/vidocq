@@ -19,9 +19,11 @@
  */
 package io.vidocq.cassini.cdi.internal;
 
+import jakarta.enterprise.context.NormalScope;
 import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Default;
+import jakarta.enterprise.inject.UnproxyableResolutionException;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import java.lang.annotation.Annotation;
@@ -41,6 +43,9 @@ import java.util.Set;
  * <p>A resource or provider of a bounded generic class, {@code class NumberWriter<T extends Number>}, has the bean
  * type {@code NumberWriter<T extends Number>}, and CDI 4.1 §5.2.4 does not let the raw class {@code NumberWriter}
  * resolve it. Cassini, which asks for a class, then finds the bean by its bean class here.</p>
+ *
+ * <p>So does a class whose bean has only qualifiers other than {@code @Default}, {@code @Tagged class Orders}: a
+ * lookup by class asks for {@code @Default}, and Cassini has no other qualifier to ask for (CASSINI-064).</p>
  */
 public final class BeansByClass {
 
@@ -59,6 +64,27 @@ public final class BeansByClass {
          */
         public Object reference(BeanManager beanManager, CreationalContext<?> context) {
             return beanManager.getReference(bean, type, context);
+        }
+
+        /** Whether the bean has a normal scope, so is reached through a client proxy. */
+        public boolean normalScoped() {
+            return bean.getScope().isAnnotationPresent(NormalScope.class);
+        }
+
+        /**
+         * The reference of a bean of a scope other than {@code @Dependent}, which its scope keeps: the client proxy
+         * of a normal-scoped bean, the one instance of a {@code @Singleton}. A bean with only qualifiers other than
+         * {@code @Default} has any scope (CASSINI-064); a generic one is {@code @Dependent} (CDI 4.1 §3.1). The
+         * client proxy is typed as {@code Object} when none stands for the class, one with a final method (CDI 4.1
+         * §3.10): it implements the interfaces of the class (CASSINI-066).
+         */
+        public Object scopedReference(BeanManager beanManager) {
+            CreationalContext<?> context = beanManager.createCreationalContext(bean);
+            try {
+                return reference(beanManager, context);
+            } catch (UnproxyableResolutionException _) {
+                return beanManager.getReference(bean, Object.class, context);
+            }
         }
     }
 
@@ -82,10 +108,10 @@ public final class BeansByClass {
     }
 
     /**
-     * The bean of {@code beanClass} that typesafe resolution of the raw class would give, were the class not generic:
-     * among the beans of that bean class, those that have the {@code @Default} qualifier, which a lookup by class
-     * requires, and the class itself among their bean types, raw or parameterized (a producer the class declares has
-     * not), resolved as typesafe resolution would, an enabled alternative first.
+     * The bean of {@code beanClass} for a class its raw type resolves no bean for: among the beans of that bean class
+     * that have the class itself among their bean types, raw or parameterized (a producer the class declares has
+     * not), those that have the {@code @Default} qualifier, as a lookup by class requires; when none has it, those
+     * of any qualifier (CASSINI-064). They are resolved as typesafe resolution would, an enabled alternative first.
      *
      * @return the bean and its bean type that names the class, or {@code null} when the class has none
      * @throws jakarta.enterprise.inject.AmbiguousResolutionException when it has more than one and no alternative
@@ -93,11 +119,15 @@ public final class BeansByClass {
      */
     public BeanOfClass beanOf(Class<?> beanClass, BeanManager beanManager) {
         Map<Bean<?>, Type> own = new HashMap<>();
+        Map<Bean<?>, Type> qualified = new HashMap<>();
         for (Bean<?> bean : beans.getOrDefault(beanClass, List.of())) {
             Type type = typeNaming(bean, beanClass);
-            if (type != null && isDefault(bean)) {
-                own.put(bean, type);
+            if (type != null) {
+                (isDefault(bean) ? own : qualified).put(bean, type);
             }
+        }
+        if (own.isEmpty()) {
+            own = qualified;
         }
         if (own.isEmpty()) {
             return null;

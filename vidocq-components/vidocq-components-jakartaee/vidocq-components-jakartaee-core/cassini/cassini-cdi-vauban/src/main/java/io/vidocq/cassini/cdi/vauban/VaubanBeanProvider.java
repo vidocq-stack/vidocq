@@ -43,8 +43,9 @@ import java.util.concurrent.atomic.AtomicReference;
  *
  * <p>Retrieves managed instances via {@link VaubanContainer#select(Class)}
  * and exposes the {@code @Path}/{@code @Provider} classes known to the
- * {@link jakarta.enterprise.inject.spi.BeanManager}. A class its raw type does not resolve, a bounded generic
- * {@code @Dependent} class (CDI 4.1 §5.2.4), is found by its bean class (CASSINI-061).</p>
+ * {@link jakarta.enterprise.inject.spi.BeanManager}. A class its raw type does not resolve is found by its bean
+ * class: a bounded generic {@code @Dependent} class (CDI 4.1 §5.2.4, CASSINI-061), and a class whose bean has only
+ * qualifiers other than {@code @Default}, of any scope (CASSINI-064).</p>
  */
 public final class VaubanBeanProvider implements BeanProvider {
 
@@ -83,18 +84,18 @@ public final class VaubanBeanProvider implements BeanProvider {
         Resolution resolution = resolution(type);
         if (resolution.clientProxy() != null) return (T) resolution.clientProxy();
         try {
-            // @Dependent and the other pseudo-scopes: a new instance on each lookup.
+            // @Dependent: a new instance on each lookup; another pseudo-scope: the instance it keeps.
             BeanOfClass ofBeanClass = resolution.ofBeanClass();
-            return ofBeanClass != null ? (T) dependent(ofBeanClass) : container.select(type);
+            return ofBeanClass != null ? (T) pseudoScoped(ofBeanClass) : container.select(type);
         } catch (RuntimeException e) {
             throw new IllegalArgumentException("Not managed by Vauban: " + type, e);
         }
     }
 
-    /** A new instance of a {@code @Dependent} bean found by its bean class, typed as its class. Its creational
-     *  context is not kept: a provider lives as long as the stack, and {@link #getRequestBean(Class)} ends a
-     *  resource. */
-    private Object dependent(BeanOfClass ofBeanClass) {
+    /** A new instance of a {@code @Dependent} bean found by its bean class, typed as its class, or the one instance
+     *  of a {@code @Singleton} one. The creational context is not kept: a provider lives as long as the stack, and
+     *  {@link #getRequestBean(Class)} ends a {@code @Dependent} resource. */
+    private Object pseudoScoped(BeanOfClass ofBeanClass) {
         BeanManager bm = container.getBeanManager();
         return ofBeanClass.reference(bm, bm.createCreationalContext(ofBeanClass.bean()));
     }
@@ -193,13 +194,16 @@ public final class VaubanBeanProvider implements BeanProvider {
     }
 
     /**
-     * A bounded generic class: its bean, found by its bean class, is served as {@link #resolve} serves a
-     * {@code @Dependent} bean of a raw class, a new instance on each lookup. A generic managed bean is
-     * {@code @Dependent} (CDI 4.1 §3.1), which Vauban checks (BUG-20261117-35), so no client proxy (CASSINI-065).
+     * A class its raw type resolves no bean for: its bean, found by its bean class, is served as {@link #resolve}
+     * serves the bean of a raw class. A bounded generic class is {@code @Dependent} (CDI 4.1 §3.1), which Vauban
+     * checks (BUG-20261117-35): a new instance on each lookup (CASSINI-065). A class whose bean has only qualifiers
+     * other than {@code @Default} has any scope, and its client proxy when that scope is normal (CASSINI-064).
      */
     private Resolution byBeanClass(Class<?> type, BeanManager bm) {
         BeanOfClass ofBeanClass = beansByClass().beanOf(type, bm);
-        return ofBeanClass == null ? UNRESOLVED : new Resolution(ofBeanClass.bean(), null, ofBeanClass);
+        if (ofBeanClass == null) return UNRESOLVED;
+        Object clientProxy = ofBeanClass.normalScoped() ? ofBeanClass.scopedReference(bm) : null;
+        return new Resolution(ofBeanClass.bean(), clientProxy, ofBeanClass);
     }
 
     private static boolean isNormalScoped(Bean<?> bean) {

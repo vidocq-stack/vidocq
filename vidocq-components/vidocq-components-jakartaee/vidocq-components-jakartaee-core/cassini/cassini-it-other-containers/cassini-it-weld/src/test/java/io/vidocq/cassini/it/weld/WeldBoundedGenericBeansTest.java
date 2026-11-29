@@ -114,20 +114,6 @@ class WeldBoundedGenericBeansTest {
     }
 
     /**
-     * The lookup by bean class changes the type match only: it takes the beans a lookup by class takes, those that
-     * have {@code @Default}. A class whose bean has only another qualifier is still built by Cassini, as before
-     * CASSINI-061 (CASSINI-064).
-     */
-    @Test
-    void aClassWhoseBeanHasOnlyAnotherQualifierIsStillNotResolvable() {
-        var provider = new CdiBeanProvider(CDI.current());
-        var classes = provider.getResourceClasses();
-        assertTrue(classes.contains(TaggedResource.class), classes::toString);
-        var failure = assertThrows(IllegalArgumentException.class, () -> provider.getBean(TaggedResource.class));
-        assertTrue(failure.getMessage().startsWith("Not a resolvable CDI bean"), failure.getMessage());
-    }
-
-    /**
      * A {@code @PreDestroy} runs, or does not, at the moments it does for the plain fixtures: a resource's when its
      * request ends, which Weld ran at shutdown only (CASSINI-062).
      */
