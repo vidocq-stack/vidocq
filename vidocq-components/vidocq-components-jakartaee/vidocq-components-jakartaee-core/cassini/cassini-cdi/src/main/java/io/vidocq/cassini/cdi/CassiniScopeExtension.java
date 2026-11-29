@@ -83,9 +83,12 @@ public class CassiniScopeExtension implements BuildCompatibleExtension {
      * {@code @Path} class without a scope → {@code @RequestScoped}. An interface is skipped: it is a
      * client contract (MicroProfile Rest Client), and a scope would make the container generate a
      * client proxy for it (cassini#59).
+     *
+     * <p>{@code withSubtypes}: the CDI 4.1 language model matches {@code types} exactly without it, so
+     * {@code java.lang.Object} alone, and Weld then never called this method (CASSINI-063).</p>
      */
     @SuppressWarnings("unused")
-    @Enhancement(types = Object.class, withAnnotations = Path.class)
+    @Enhancement(types = Object.class, withSubtypes = true, withAnnotations = Path.class)
     public void addPathDefaultScope(ClassConfig clazz) {
         if (clazz.info().isInterface()) return;
         addDefaultScope(clazz, "@Path class", RequestScoped.class);
@@ -93,7 +96,7 @@ public class CassiniScopeExtension implements BuildCompatibleExtension {
 
     /** {@code @Provider} class without a scope → {@code @Dependent}; an interface is skipped. */
     @SuppressWarnings("unused")
-    @Enhancement(types = Object.class, withAnnotations = Provider.class)
+    @Enhancement(types = Object.class, withSubtypes = true, withAnnotations = Provider.class)
     public void addProviderDefaultScope(ClassConfig clazz) {
         if (clazz.info().isInterface()) return;
         // Exclude classes that are also @Path (already handled by addPathDefaultScope)

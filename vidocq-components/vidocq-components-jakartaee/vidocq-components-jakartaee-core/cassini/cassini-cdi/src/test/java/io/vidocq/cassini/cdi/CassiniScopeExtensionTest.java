@@ -115,6 +115,20 @@ class CassiniScopeExtensionTest {
         assertEquals(List.of(jakarta.enterprise.context.Dependent.class), application);
     }
 
+    /**
+     * The CDI 4.1 language model matches {@code types} exactly unless {@code withSubtypes}: {@code Object} alone
+     * named {@code java.lang.Object} only, and Weld never called the two methods (CASSINI-063).
+     */
+    @Test
+    void thePathAndProviderEnhancementsMatchEverySubtypeOfObject() throws NoSuchMethodException {
+        for (String method : List.of("addPathDefaultScope", "addProviderDefaultScope")) {
+            var enhancement = CassiniScopeExtension.class.getMethod(method, ClassConfig.class)
+                    .getAnnotation(jakarta.enterprise.inject.build.compatible.spi.Enhancement.class);
+            assertArrayEquals(new Class<?>[]{Object.class}, enhancement.types(), method);
+            assertTrue(enhancement.withSubtypes(), method);
+        }
+    }
+
     /** A class (or interface) without any annotation; records the annotations added to it. */
     private static ClassConfig config(boolean isInterface, List<Class<?>> added) {
         return config(isInterface, false, added);
