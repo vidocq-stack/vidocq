@@ -22,6 +22,9 @@ package io.vidocq.runtime.it.foyservlet;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.SecurityContext;
+import jakarta.ws.rs.core.UriInfo;
 
 /** No scope on purpose: the REST codegen bundle runs Cassini's extension, which makes it @RequestScoped. */
 @Path("/items")
@@ -30,5 +33,13 @@ public class ItemsResource {
     @Produces("text/plain")
     public String items() {
         return "rest";
+    }
+
+    /** Where the request comes from, as the REST API says it: the base URI, the request URI, whether it is secure. */
+    @GET
+    @Path("/where")
+    @Produces("text/plain")
+    public String where(@Context UriInfo uriInfo, @Context SecurityContext security) {
+        return uriInfo.getBaseUri() + "|" + uriInfo.getRequestUri() + "|" + security.isSecure();
     }
 }

@@ -43,6 +43,7 @@ module io.vidocq.runtime.it.foyservlet {
             io.vidocq.runtime.it.foyservlet.LoginServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.PartnerServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.PoweredByFilter$$FoyComponent,
+            io.vidocq.runtime.it.foyservlet.RequestViewServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.SessionEventsServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.TicketServlet$$FoyComponent,
             io.vidocq.runtime.it.foyservlet.WhoAmIServlet$$FoyComponent;
