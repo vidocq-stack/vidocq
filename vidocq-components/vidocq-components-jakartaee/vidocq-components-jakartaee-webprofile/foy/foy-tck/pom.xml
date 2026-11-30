@@ -46,6 +46,8 @@
         <vauban.version>0.5.0-SNAPSHOT</vauban.version>
         <servlet-api.version>6.1.0</servlet-api.version>
         <ibarra.version>0.5.0-SNAPSHOT</ibarra.version>
+        <!-- The slf4j of the TCK's archives: the version of src/test/tck-resources/pom.xml. -->
+        <tck.slf4j.version>2.0.16</tck.slf4j.version>
     </properties>
 
     <dependencies>
@@ -205,6 +207,65 @@
                                     <outputDirectory>${project.build.directory}/tck-certificates</outputDirectory>
                                 </configuration>
                             </execution>
+                            <execution>
+                                <!-- BUG-20261130-13: the TCK builds its archives with ShrinkWrap Maven Resolver,
+                                     offline (CommonServlets: slf4j-simple and what it needs, read from the workdir
+                                     pom). ShrinkWrap reads one local repository, the one Maven writes
+                                     (maven.repo.local, which Surefire hands to the fork), and knows nothing of
+                                     maven.repo.local.tail: what Maven found in the tail is absent for it. So every
+                                     file of that resolution is copied into the repository Maven writes: the jars
+                                     and POMs of slf4j-simple and slf4j-api, and their parent POMs. A file already
+                                     there is left alone. A new slf4j version may have other parents: list them. -->
+                                <id>copy-tck-archive-libraries</id>
+                                <phase>process-test-resources</phase>
+                                <goals><goal>copy</goal></goals>
+                                <configuration>
+                                    <artifactItems>
+                                        <artifactItem>
+                                            <groupId>org.slf4j</groupId>
+                                            <artifactId>slf4j-simple</artifactId>
+                                            <version>${tck.slf4j.version}</version>
+                                            <type>jar</type>
+                                            <outputDirectory>${settings.localRepository}/org/slf4j/slf4j-simple/${tck.slf4j.version}</outputDirectory>
+                                        </artifactItem>
+                                        <artifactItem>
+                                            <groupId>org.slf4j</groupId>
+                                            <artifactId>slf4j-simple</artifactId>
+                                            <version>${tck.slf4j.version}</version>
+                                            <type>pom</type>
+                                            <outputDirectory>${settings.localRepository}/org/slf4j/slf4j-simple/${tck.slf4j.version}</outputDirectory>
+                                        </artifactItem>
+                                        <artifactItem>
+                                            <groupId>org.slf4j</groupId>
+                                            <artifactId>slf4j-api</artifactId>
+                                            <version>${tck.slf4j.version}</version>
+                                            <type>jar</type>
+                                            <outputDirectory>${settings.localRepository}/org/slf4j/slf4j-api/${tck.slf4j.version}</outputDirectory>
+                                        </artifactItem>
+                                        <artifactItem>
+                                            <groupId>org.slf4j</groupId>
+                                            <artifactId>slf4j-api</artifactId>
+                                            <version>${tck.slf4j.version}</version>
+                                            <type>pom</type>
+                                            <outputDirectory>${settings.localRepository}/org/slf4j/slf4j-api/${tck.slf4j.version}</outputDirectory>
+                                        </artifactItem>
+                                        <artifactItem>
+                                            <groupId>org.slf4j</groupId>
+                                            <artifactId>slf4j-parent</artifactId>
+                                            <version>${tck.slf4j.version}</version>
+                                            <type>pom</type>
+                                            <outputDirectory>${settings.localRepository}/org/slf4j/slf4j-parent/${tck.slf4j.version}</outputDirectory>
+                                        </artifactItem>
+                                        <artifactItem>
+                                            <groupId>org.slf4j</groupId>
+                                            <artifactId>slf4j-bom</artifactId>
+                                            <version>${tck.slf4j.version}</version>
+                                            <type>pom</type>
+                                            <outputDirectory>${settings.localRepository}/org/slf4j/slf4j-bom/${tck.slf4j.version}</outputDirectory>
+                                        </artifactItem>
+                                    </artifactItems>
+                                </configuration>
+                            </execution>
                         </executions>
                     </plugin>
                     <plugin>
@@ -317,16 +378,19 @@
                     <version>6.1.0</version>
                     <scope>test</scope>
                 </dependency>
+                <!-- The TCK resolves slf4j-simple, with its slf4j-api, OFFLINE through the workdir pom
+                     (src/test/tck-resources/pom.xml, same version): both are declared here so that Maven
+                     resolves them; copy-tck-archive-libraries above hands them to ShrinkWrap (BUG-20261130-13). -->
                 <dependency>
                     <groupId>org.slf4j</groupId>
                     <artifactId>slf4j-api</artifactId>
-                    <version>2.0.16</version>
+                    <version>${tck.slf4j.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <dependency>
                     <groupId>org.slf4j</groupId>
                     <artifactId>slf4j-simple</artifactId>
-                    <version>2.0.16</version>
+                    <version>${tck.slf4j.version}</version>
                     <scope>test</scope>
                 </dependency>
                 <!-- JUnit 4 required by org.jboss.arquillian.junit.State (result tracker) -->

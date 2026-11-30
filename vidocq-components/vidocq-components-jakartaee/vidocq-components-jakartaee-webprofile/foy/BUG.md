@@ -1,5 +1,41 @@
 # BUG.md — foy
 
+## BUG-20261130-13 — The Servlet TCK fails on every class when a part of slf4j 2.0.16 sits in the shared `~/.m2`
+
+- Date: 2026-11-30 (`TCK nightly`, run 6623, job `tck / FOY`, commit `03893f5a7`). The run of the day before (6508,
+  `1537e61cc`) was green: 1714 run, 7 skipped.
+- Symptom: `Tests run: 292, Failures: 0, Errors: 181, Skipped: 7`. Every class that builds its archive with
+  `CommonServlets` fails in `getTestArchive()`: `NoResolvedResultException … Failed to read artifact descriptor for
+  org.slf4j:slf4j-simple:jar:2.0.16 … org.slf4j:slf4j-parent:pom:2.0.16 (absent): Could not find artifact`.
+- Repro: a local repository for the run, and behind it a shared one that holds only the POMs of `slf4j-api`,
+  `slf4j-parent` and `slf4j-bom` 2.0.16:
+  `./mvnw -ntp -Dmaven.repo.local=<fresh> -Dmaven.repo.local.tail=<shared>,$HOME/.m2/repository -Ptck,tck-official
+  -pl foy-tck test -Dtest='servlet.tck.api.jakarta_servlet.servlet.ServletTests#DoDestroyedTest'` gives the same
+  trace. `TckArchiveLibrariesTest` (`foy-tck`, `-Ptck`) reads the two POMs.
+- Cause: the TCK resolves `slf4j-simple` with ShrinkWrap Maven Resolver, offline
+  (`Maven.configureResolver().workOffline().loadPomFromFile("pom.xml")`, the workdir pom). ShrinkWrap reads one
+  local repository, `maven.repo.local`, which Surefire hands to the fork, and knows nothing of
+  `maven.repo.local.tail`. Since BUG-20261123-57 the script runs Maven on `.tck-repository` with `~/.m2/repository`
+  as the tail: Maven downloads into `.tck-repository` only what the tail lacks. With an empty `~/.m2` (run 6508: `Cache
+  not found`) the whole of slf4j 2.0.16 went there, and ShrinkWrap found it. Run 6623 restored the Maven cache
+  that the Cassini job of run 6508 had saved under the key the `tck` jobs share; it holds the POMs of `slf4j-api`,
+  `slf4j-parent` and `slf4j-bom` 2.0.16 (Cassini's log of run 6508 downloads `slf4j-simple-2.0.16.pom` and the two
+  jars, and none of those three). Maven then downloaded only `slf4j-simple` and the `slf4j-api` jar into
+  `.tck-repository`, and ShrinkWrap could not read the parent POM. Not a change of the code: the same happens on a
+  developer's machine whose `~/.m2` holds a part of slf4j 2.0.16. The replacement of git-commit-id-maven-plugin
+  (Vidocq/vidocq#890) is not the cause; it only changed the hash of the POMs, hence the cache key.
+- Status: FIXED on `fix/foy-tck-shrinkwrap-repository`. The `tck-official` profile copies every file of that
+  resolution into the repository Maven writes (`copy-tck-archive-libraries`, maven-dependency-plugin `copy` into
+  `${settings.localRepository}`): the jars and POMs of `slf4j-simple` and `slf4j-api`, the POMs of `slf4j-parent`
+  and `slf4j-bom`, wherever Maven found them. A file already there is left alone. Docs: `tck.adoc`,
+  `foy-tck/README.md`.
+- Verification: the repro red before, green after, also with the whole of slf4j 2.0.16 in the shared repository and
+  none in the local one. The full suite in the state of run 6623 (those three POMs in the shared repository): 1714 run,
+  0 failures, 0 errors, 7 skipped.
+- Other runners: `vidocq-runtime-tck-foy-servlet` runs the same TCK class and is safe as the nightly runs it (one
+  repository, no tail), not behind a tail. The Pages and Tags TCKs do not use the resolver; Cassini's workdir pom
+  declares no dependency; the OpenID applications of the Security TCK (not run yet) resolve online.
+
 ## BUG-20261130-12 — `anErrorFromOnOpenClosesWith1011Reports1006AndLeavesNoOpenSession` fails now and then
 
 - Date: 2026-11-30 (pull request build of Vidocq/vidocq#893, run 6612).

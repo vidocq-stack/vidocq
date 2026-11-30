@@ -9,6 +9,10 @@
 
     Surefire forks in target/tck-workdir (see maven-resources-plugin) with
     a copy of this file named pom.xml.
+
+    The resolution is offline, from the local repository Maven writes. The version below is
+    tck.slf4j.version of foy-tck/pom.xml, whose tck-official profile copies every file of this
+    resolution into that repository (BUG-20261130-13): change both together.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"

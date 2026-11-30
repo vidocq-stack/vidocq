@@ -92,6 +92,18 @@ replaces the published Foy snapshot the other builds of the machine resolve
 (BUG-20261123-57). The TCK artifacts `install-tck.sh` installs are found there,
 and so are those installed into `~/.m2` by hand before.
 
+The TCK builds its archives with ShrinkWrap Maven Resolver, offline
+(`CommonServlets`: `slf4j-simple` and what it needs, from the workdir pom
+`src/test/tck-resources/pom.xml`). ShrinkWrap reads one local repository, the
+one Maven writes (`maven.repo.local`, which Surefire hands to the fork), and
+knows nothing of `maven.repo.local.tail`: a file Maven found in
+`~/.m2/repository` is absent for it. The `tck-official` profile therefore
+copies every file of that resolution into the repository Maven writes
+(`copy-tck-archive-libraries`: the jars and POMs of `slf4j-simple` and
+`slf4j-api`, the POMs of `slf4j-parent` and `slf4j-bom`), and leaves alone a
+file already there (BUG-20261130-13). A change of `tck.slf4j.version` changes
+the workdir pom too, and the list if the new version has other parents.
+
 ### CI Integration
 
 A pull request runs no TCK. The `TCK nightly` workflow of the monorepo runs

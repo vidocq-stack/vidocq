@@ -173,6 +173,11 @@ it), above `~/.m2/repository`, which it only reads: the install of a branch neve
 the other builds of the machine resolve. `install-tck.sh` installs the TCK artefacts there; those installed by hand in
 `~/.m2/repository` are still found there.
 
+The TCK builds its archives with ShrinkWrap Maven Resolver, offline: it resolves `slf4j-simple` and what it needs from
+the local repository Maven writes, and never reads the shared one behind it. The `tck-official` profile therefore
+copies those files (two jars, four POMs) into the repository Maven writes before the tests start, wherever Maven
+found them.
+
 === CI integration
 
 A pull request runs no TCK. The `TCK nightly` workflow of the monorepo (`.forgejo/workflows/tck-nightly.yml`) runs
