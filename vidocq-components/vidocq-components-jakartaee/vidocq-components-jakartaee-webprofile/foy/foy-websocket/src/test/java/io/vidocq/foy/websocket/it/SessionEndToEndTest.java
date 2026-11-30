@@ -375,7 +375,7 @@ class SessionEndToEndTest {
         assertTrue(client.closed.await(WAIT, SECONDS), "the client saw no close");
         assertEquals(CloseCodes.UNEXPECTED_CONDITION.getCode(), client.closeCode);
         assertClosedByTheContainer(CLOSES.poll(WAIT, SECONDS), ON_OPEN_FAILED);
-        assertEquals(Set.of(), session.getOpenSessions());
+        assertEquals(Set.of(), awaitNoOpenSession(session));
         assertTrue(CLOSES.isEmpty(), "Endpoint.onClose ran more than once");
     }
 
@@ -652,6 +652,21 @@ class SessionEndToEndTest {
         }
         assertNotNull(current, "the send never started");
         assertEquals(Thread.State.WAITING, state, current.getName());
+    }
+
+    /**
+     * The open sessions of {@code session}'s endpoint, once they are empty or {@link #WAIT} ran out. The session
+     * leaves them after {@code Endpoint.onClose} returned, so a read right after that callback races the container
+     * (BUG-20261130-12).
+     */
+    private static Set<Session> awaitNoOpenSession(Session session) {
+        long deadline = System.nanoTime() + SECONDS.toNanos(WAIT);
+        Set<Session> open = session.getOpenSessions();
+        while (!open.isEmpty() && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+            open = session.getOpenSessions();
+        }
+        return open;
     }
 
     /** The state of {@code thread}, read once, or {@code null} before it started. */

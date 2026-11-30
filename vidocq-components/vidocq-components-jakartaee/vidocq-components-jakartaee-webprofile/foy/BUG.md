@@ -1,5 +1,18 @@
 # BUG.md — foy
 
+## BUG-20261130-12 — `anErrorFromOnOpenClosesWith1011Reports1006AndLeavesNoOpenSession` fails now and then
+
+- Date: 2026-11-30 (pull request build of Vidocq/vidocq#893, run 6612).
+- Symptom: `SessionEndToEndTest.anErrorFromOnOpenClosesWith1011Reports1006AndLeavesNoOpenSession:378`
+  `expected: <[]> but was: <[io.vidocq.foy.websocket.FoySession@7ed733b9]>`; the same test passed 8 runs out of 8
+  locally on the same commit.
+- Repro: not on demand; it depends on the scheduling of the connection thread against the test thread.
+- Cause: the test, not Foy. `FoySession.onClose` calls `Endpoint.onClose`, then removes the session from the
+  container's open sessions (`container.closed(this)`, in a `finally`). The test read `getOpenSessions()` as soon as
+  its `onClose` recorded the close, so it could run between the two.
+- Status: FIXED on `fix/websocket-forwarded-view`: the test waits, up to its usual 5 s, for the open sessions to be
+  empty.
+
 ## BUG-20261129-30 — An open WebSocket reports the proxy, not the client the handshake request named
 
 - Date: 2026-11-29 (the known gap of Vidocq/vidocq#884).
