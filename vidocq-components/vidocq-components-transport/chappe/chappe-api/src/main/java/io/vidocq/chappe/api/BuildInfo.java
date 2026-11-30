@@ -66,7 +66,7 @@ public final class BuildInfo {
 
     /**
      * The value of {@code key}, or {@code "unknown"} when it is missing, blank, or left as the {@code ${...}}
-     * placeholder of a build that could not fill it: without git-commit-id, the commit read
+     * placeholder of a build that could not fill it: without the build identity, the commit read
      * {@code ${git.commit.id.abbrev}} (CHAPPE-038).
      */
     static String value(Properties properties, String key) {

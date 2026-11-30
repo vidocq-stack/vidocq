@@ -73,9 +73,6 @@ Official Tags TCK (Java 25; the first run downloads the official zip for its Der
 ./run-official-tck-tags-3.0.sh smoke|all|-Dtest=…       # official classes; --help for the flags
 ```
 
-Before the repository has its first commit, add `-Dmaven.gitcommitid.skip=true`
-(`git-commit-id-maven-plugin`, from `vidocq-parent`, needs a `HEAD`).
-
 ## License
 
 Disjunctive triple license — `EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later`: see

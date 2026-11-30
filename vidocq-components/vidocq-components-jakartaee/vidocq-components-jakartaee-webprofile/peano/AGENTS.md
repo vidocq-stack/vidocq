@@ -86,8 +86,8 @@ Guide: `docs/writing-a-build-compatible-extension.md` in `Vidocq/vidocq-workspac
   no Vidocq fork needed.
 - The official EL 6.0.1 TCK is `jakarta.tck:jakarta-expression-language-tck:6.0.1`;
   use the run script to install the distribution and execute it (see PLAN.md "TCK plan").
-- The build uses `git-commit-id-maven-plugin` (from `vidocq-parent`): it needs at least
-  one commit in the repository.
+- The build identity of each jar (`vidocq-build-info-maven-plugin`, from `vidocq-parent`) reads `.git`
+  itself: the build goes on outside a repository or before its first commit (Vidocq/vidocq#713).
 
 ## Essential Commands
 

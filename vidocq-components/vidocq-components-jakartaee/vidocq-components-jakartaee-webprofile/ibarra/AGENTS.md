@@ -92,8 +92,8 @@ Guide: `docs/writing-a-build-compatible-extension.md` in `Vidocq/vidocq-workspac
   Explicit `PagePrecompiler.precompileDeployment` may retain individual translation
   failures as compiled error servlets for this harness. Production/plugin packaging
   uses `precompile` and remains fail-fast; never enable a runtime parser fallback.
-- The build uses `git-commit-id-maven-plugin` (from `vidocq-parent`): it needs at least
-  one commit in the repository.
+- The build identity of each jar (`vidocq-build-info-maven-plugin`, from `vidocq-parent`) reads `.git`
+  itself: the build goes on outside a repository or before its first commit (Vidocq/vidocq#713).
 
 ## Essential Commands
 

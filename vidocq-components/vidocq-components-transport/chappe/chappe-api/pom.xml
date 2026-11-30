@@ -18,9 +18,12 @@
     <properties>
         <build.timestamp>${maven.build.timestamp}</build.timestamp>
         <maven.build.timestamp.format>yyyy-MM-dd'T'HH:mm:ss'Z'</maven.build.timestamp.format>
-        <!-- Default when git-commit-id does not run (build outside a git repository). -->
-        <git.commit.id>unknown</git.commit.id>
+        <!-- chappe-build.properties takes git.commit.id.abbrev and git.dirty from the build identity of
+             vidocq-parent (vidocq-build-info-maven-plugin, at initialize), which reads the commit of a linked
+             worktree as git does (Vidocq/vidocq#713). These defaults stay when it cannot tell: a build outside a
+             git repository, or a CI build, which leaves git.dirty out. -->
         <git.commit.id.abbrev>unknown</git.commit.id.abbrev>
+        <git.dirty>unknown</git.dirty>
         <japicmp.skip>false</japicmp.skip>
     </properties>
 
@@ -67,31 +70,5 @@
                 </excludes>
             </resource>
         </resources>
-
-        <plugins>
-            <!-- Build-only, no runtime dependency. -->
-            <plugin>
-                <groupId>io.github.git-commit-id</groupId>
-                <artifactId>git-commit-id-maven-plugin</artifactId>
-                <version>9.0.1</version>
-                <executions>
-                    <execution>
-                        <id>get-the-git-infos</id>
-                        <phase>initialize</phase>
-                        <goals>
-                            <goal>revision</goal>
-                        </goals>
-                    </execution>
-                </executions>
-                <configuration>
-                    <abbrevLength>8</abbrevLength>
-                    <generateGitPropertiesFile>false</generateGitPropertiesFile>
-                    <failOnNoGitDirectory>false</failOnNoGitDirectory>
-                    <failOnUnableToExtractRepoInfo>false</failOnUnableToExtractRepoInfo>
-                    <skipPoms>false</skipPoms>
-                    <verbose>false</verbose>
-                </configuration>
-            </plugin>
-        </plugins>
     </build>
 </project>

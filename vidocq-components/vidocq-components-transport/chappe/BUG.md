@@ -5,6 +5,25 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261130-11 — `chappe-build.properties` names the main checkout's commit in a jar built from a linked worktree
+
+- **Date**: 2026-11-30
+- **Status**: FIXED on `fix/chappe-build-identity`
+- **Module**: `chappe-api` (`chappe-build.properties`, read by `BuildInfo`)
+- **Symptom**: a `chappe-api` jar built from a linked worktree (`git worktree add`, the mani layout) gives
+  `chappe.git.commit` the main checkout's commit, so `BuildInfo.gitCommit()` and the `Server` header (with
+  `exposeBuildInfo`) name a commit the classes were not built from.
+- **Minimal reproduction**: from a worktree at `0a47cb7b` whose main checkout is at `461025e3`,
+  `./mvnw -pl vidocq-components/vidocq-components-transport/chappe/chappe-api -am process-resources`, then
+  `target/classes/chappe-build.properties` reads `chappe.git.commit=461025e3`.
+- **Cause**: `chappe-api/pom.xml` ran its own `git-commit-id-maven-plugin` 9.0.1, which follows a worktree's
+  `.git` file back to the main repository: Vidocq/vidocq#713, fixed for the build identity of `vidocq-parent`.
+- **Fix**: `chappe-api` drops its git-commit-id execution and filters the properties that
+  `vidocq-build-info-maven-plugin`, bound by `vidocq-parent` at `initialize`, sets: `git.commit.id.abbrev`
+  and `git.dirty` (`unknown` when the plugin cannot tell, CI leaving the flag out). `BuildPropertiesCommitTest`
+  compares the filtered commit with `git rev-parse --short=8 HEAD` of the checkout the build ran in (red from a
+  worktree before the fix: `expected <0a47cb7b> but was <461025e3>`).
+
 ## BUG-20261123-55 — `logging.level` of the CLI's YAML was read and never applied
 
 - **Date**: 2026-11-23
