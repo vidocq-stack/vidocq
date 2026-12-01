@@ -46,7 +46,7 @@ Vidocq Runtime inherits TCK passes from its foundational bricks and exposes its 
 | 463 green
 | in-reactor runner on the assembled runtime
 
-| MicroProfile JWT Auth 2.2
+| MicroProfile JWT Auth 2.2 (TCK 2.2.1)
 | 208 green
 | in-reactor runner (one exclusion: the TestNG group `ee-security-optional`)
 
