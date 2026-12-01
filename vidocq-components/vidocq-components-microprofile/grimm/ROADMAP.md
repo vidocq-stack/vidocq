@@ -23,7 +23,7 @@
   without a CDI container.
 - **Layer 2 — CDI integration tests**: multi-component scenarios with Vauban embedded.
   Verify the build pipeline without TCK overhead.
-- **Layer 3 — Official TCK** (`microprofile-openapi-tck:4.2-RC5`): hard 100% PASS contract before
+- **Layer 3 — Official TCK** (`microprofile-openapi-tck:4.2`): hard 100% PASS contract before
   any structural merge. Out-of-reactor module (Model 4.0.0).
 - **Layer 4 — JMH benchmarks**: `grimm-bench` measures scanning throughput and serialization
   latency vs SmallRye OpenAPI on the same JVM.
@@ -297,7 +297,7 @@ endpoint, integrated with Vauban (CDI) and Cassini (JAX-RS).
 
 ### M10 — Official TCK MicroProfile OpenAPI 4.2
 
-**Scope:** Full `microprofile-openapi-tck:4.2-RC5` suite.
+**Scope:** Full `microprofile-openapi-tck:4.2` suite (4.2-RC5 until 2026-12-01).
 
 | Task | Notes | Status |
 |---|---|---|
@@ -309,7 +309,7 @@ endpoint, integrated with Vauban (CDI) and Cassini (JAX-RS).
 | `run-official-tck-mp-openapi-4.2.sh` | Root script: `smoke` / `all` / `matrix` / targeted `-Dtest=...` | ☑ |
 | Smoke TCK green | `GrimmTckSmokeTest` PASS | ☑ |
 | Progressive TCK pass | Iterative runs recorded in `TCK.md` | ☑ |
-| TCK 100% PASS | Full suite green on 4.2-RC5: 367 tests (364 official + 3 Grimm harness tests) | ☑ |
+| TCK 100% PASS | Full suite green on 4.2 (2026-12-01; on 4.2-RC5 before): 367 tests (364 official + 3 Grimm harness tests) | ☑ |
 | `TCK.md` | Current score + documented exclusions (no active exclusions) | ☑ |
 | `grimm-tck/README.md` | Local install procedure + runner architecture documented | ☑ |
 

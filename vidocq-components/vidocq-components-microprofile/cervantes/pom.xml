@@ -59,7 +59,7 @@
             cervantes-mp-jwt-api (module name: org.eclipse.microprofile.jwt).
             Compile dependencies of the spec: jakarta.json-api + jakarta.enterprise.cdi-api.
         -->
-        <microprofile.jwt.version>2.2</microprofile.jwt.version>
+        <microprofile.jwt.version>2.2.1</microprofile.jwt.version>
 
         <!-- Jakarta EE 11 -->
         <jakarta.cdi.version>4.1.0</jakarta.cdi.version>

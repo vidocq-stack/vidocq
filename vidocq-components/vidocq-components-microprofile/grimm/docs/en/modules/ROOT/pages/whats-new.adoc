@@ -4,4 +4,4 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
-_Nothing documented yet for this cycle. Add entries here (and place [.tag-new]#NEW# badges on the relevant pages) as features land on main._
+* xref:tck.adoc[MicroProfile OpenAPI 4.2 final] [.tag-new]#NEW# — Grimm builds on `microprofile-openapi-api` `4.2`, the final of MicroProfile 7.2 published on 2026-11-30, instead of the release candidate `4.2-RC5`, and passes the final TCK `4.2`: 364 / 364 official tests (367 with the 3 Grimm harness tests). The final differs from `4.2-RC5` only by the module version in the API's `module-info.class` and the TCK's license files: an application that declares the API itself moves to `4.2`.

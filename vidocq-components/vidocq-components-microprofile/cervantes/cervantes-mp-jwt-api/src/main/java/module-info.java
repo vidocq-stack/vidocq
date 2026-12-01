@@ -20,7 +20,7 @@
 /**
  * Explicit module descriptor for the MicroProfile JWT 2.2 spec.
  *
- * <p>The official artifact {@code org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.2}
+ * <p>The official artifact {@code org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.2.1}
  * published by the Eclipse Foundation provides NEITHER a {@code module-info.class} NOR an
  * {@code Automatic-Module-Name}; jlink refuses such a module when composing a runtime image.
  * This module-info promotes it to an explicit module without modifying the spec code.

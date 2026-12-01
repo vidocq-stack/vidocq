@@ -5,16 +5,18 @@ Track MicroProfile OpenAPI 4.2 TCK progress here.
 ## Current score
 
 - Status: M10 completed
-- Official TCK: **364/364**. Full suite: **367 tests, 0 failures, 0 errors, 0 skipped** (2026-10-04): the 364 tests of the
+- Official TCK: **364/364**. Full suite: **367 tests, 0 failures, 0 errors, 0 skipped** (2026-12-01, TCK `4.2` final): the 364 tests of the
   official TCK plus 3 Grimm harness tests (`GrimmTckSmokeTest`, 1 test; `DotNameCompatibilityTest`, 2 tests).
-- Run against TCK `4.2-RC5` (byte-identical to the 4.2 final under ballot); re-run on the 4.2 final.
-- Count: 349 on the 4.1 TCK, 367 on 4.2-RC5 (+18):
+- Run against the final TCK `4.2` of MicroProfile 7.2 (Maven Central, 2026-11-30). Its classes and resources are
+  identical to `4.2-RC5`, which passed the same 367 tests on 2026-10-04: only `META-INF/LICENSE` and `NOTICE` changed,
+  and the API jar differs only by the module version in `module-info.class`.
+- Count: 349 on the 4.1 TCK, 367 on 4.2 (+18, the same on 4.2-RC5):
   - `ExternalDocumentationAnnotationTest` (+2: 1 method, run once per format, JSON and YAML);
   - `SchemaExtensionPropertyTest` (+6: plain model tests, each run once);
   - `BeanValidationTest` (+8: four new `@Digits` methods, run once per format);
   - `AirlinesAppTest` (+2: `testExamplesInHeaders`, run once per format).
 - Evidence (Surefire): `grimm-tck/target/surefire-reports/TEST-TestSuite.xml`
-- Last targeted reference also green: `AirlinesAppTest` (**120/120** on 4.2-RC5) in
+- Last targeted reference also green: `AirlinesAppTest` (**120/120** on 4.2) in
   `grimm-tck/target/surefire-reports/TEST-org.eclipse.microprofile.openapi.tck.AirlinesAppTest.xml`
 
 ## Runtime matrix (Cassini/Chappe)

@@ -2,7 +2,7 @@
 :description: Status, runner execution, out-of-reactor architecture, documented exclusions.
 
 [.lead]
-The official MicroProfile OpenAPI 4.2 TCK verifies that an implementation produces a conformant OpenAPI 3.1 document from a set of reference applications and their test classes (`PetStoreAppTest`, `AirlinesAppTest`, `StaticDocumentTest`, `FilterTest`, `ModelReaderAppTest`, `OASConfigServersTest`, …). Grimm passes the *364 / 364* tests of the official TCK `4.2-RC5` (byte-identical to the 4.2 final under ballot), run on 2026-10-04; the run will be repeated on the 4.2 final. The runner executes 367 tests: those 364 plus 3 Grimm harness tests (`GrimmTckSmokeTest`, 1 test; `DotNameCompatibilityTest`, 2 tests). For reference, the same run counted 349 tests on the 4.1 TCK (passed 349 / 349 in May 2026). 4.2-RC5 adds 18: `ExternalDocumentationAnnotationTest` (1 method, run once per JSON and YAML format: 2), `SchemaExtensionPropertyTest` (6 plain model tests, run once each: 6), the 4 new `@Digits` methods of `BeanValidationTest` (run once per format: 8) and `testExamplesInHeaders` (run once per format: 2).
+The official MicroProfile OpenAPI 4.2 TCK verifies that an implementation produces a conformant OpenAPI 3.1 document from a set of reference applications and their test classes (`PetStoreAppTest`, `AirlinesAppTest`, `StaticDocumentTest`, `FilterTest`, `ModelReaderAppTest`, `OASConfigServersTest`, …). Grimm passes the *364 / 364* tests of the official TCK `4.2`, the final of MicroProfile 7.2, run on 2026-12-01 [.tag-new]#NEW#; the release candidate `4.2-RC5`, whose classes and resources are identical, passed the same tests on 2026-10-04. The runner executes 367 tests: those 364 plus 3 Grimm harness tests (`GrimmTckSmokeTest`, 1 test; `DotNameCompatibilityTest`, 2 tests). For reference, the same run counted 349 tests on the 4.1 TCK (passed 349 / 349 in May 2026). 4.2 adds 18: `ExternalDocumentationAnnotationTest` (1 method, run once per JSON and YAML format: 2), `SchemaExtensionPropertyTest` (6 plain model tests, run once each: 6), the 4 new `@Digits` methods of `BeanValidationTest` (run once per format: 8) and `testExamplesInHeaders` (run once per format: 2).
 
 == Status
 
@@ -30,7 +30,7 @@ Any future regression must be logged in Grimm's `TCK.md` with: test name, reason
 
 == Prerequisites
 
-The `org.eclipse.microprofile.openapi:microprofile-openapi-tck:4.2-RC5` artefact is published on Maven Central, like the 4.1 TCK before it: Maven resolves it during the run, with no manual installation.
+The `org.eclipse.microprofile.openapi:microprofile-openapi-tck:4.2` artefact is published on Maven Central, like the 4.1 TCK before it: Maven resolves it during the run, with no manual installation.
 
 [source,bash]
 ----
@@ -80,7 +80,7 @@ Stack assembled by the runner:
 | Layer | Component
 
 | Spec
-| `microprofile-openapi-api` 4.2 (the build pins `4.2-RC5` until the final reaches Maven Central), `jakarta.ws.rs-api` 4.0, `jakarta.enterprise.cdi-api` 4.1
+| `microprofile-openapi-api` 4.2, `jakarta.ws.rs-api` 4.0, `jakarta.enterprise.cdi-api` 4.1
 
 | OpenAPI implementation
 | `grimm-core` + `grimm-cdi-vauban`

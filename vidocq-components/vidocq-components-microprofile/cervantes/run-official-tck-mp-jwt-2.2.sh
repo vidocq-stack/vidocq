@@ -18,8 +18,8 @@
 #   - Every Maven call uses .tck-repository/ here as its local repository, above the
 #     shared ~/.m2/repository it only reads; TCK_LOCAL_REPOSITORY moves it
 #   - The TCK artifacts on Maven Central (downloaded automatically):
-#       org.eclipse.microprofile.jwt:microprofile-jwt-auth-tck:2.2
-#       org.eclipse.microprofile.jwt:microprofile-jwt-auth-tck:2.2:tests
+#       org.eclipse.microprofile.jwt:microprofile-jwt-auth-tck:2.2.1
+#       org.eclipse.microprofile.jwt:microprofile-jwt-auth-tck:2.2.1:tests
 # ---------------------------------------------------------------------------
 set -e
 

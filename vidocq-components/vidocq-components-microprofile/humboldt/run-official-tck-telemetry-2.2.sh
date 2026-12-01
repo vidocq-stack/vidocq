@@ -8,9 +8,9 @@ set -e
 # Stack: TestNG + Arquillian + ShrinkWrap (see humboldt-tck/README.md)
 #
 # Official TCK coordinates (public on Maven Central):
-#   org.eclipse.microprofile.telemetry:microprofile-telemetry-tracing-tck:2.2-RC3
-#   org.eclipse.microprofile.telemetry:microprofile-telemetry-metrics-tck:2.2-RC3
-#   org.eclipse.microprofile.telemetry:microprofile-telemetry-logs-tck:2.2-RC3
+#   org.eclipse.microprofile.telemetry:microprofile-telemetry-tracing-tck:2.2
+#   org.eclipse.microprofile.telemetry:microprofile-telemetry-metrics-tck:2.2
+#   org.eclipse.microprofile.telemetry:microprofile-telemetry-logs-tck:2.2
 #
 # Usage:
 #   ./run-official-tck-telemetry-2.2.sh                       # smoke

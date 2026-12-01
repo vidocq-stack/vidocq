@@ -33,7 +33,7 @@ via [Vauban](https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-component
 sdk env
 ./mvnw -ntp install -DskipTests   # full build
 ./mvnw test                        # unit tests
-./run-official-tck-mp-jwt-2.2.sh   # official TCK (microprofile-jwt-auth-tck:2.2 from Maven Central; `all` runs the full suite)
+./run-official-tck-mp-jwt-2.2.sh   # official TCK (microprofile-jwt-auth-tck:2.2.1 from Maven Central; `all` runs the full suite)
 ```
 
 ## Modules
@@ -51,6 +51,6 @@ sdk env
 
 ## Status
 
-**MicroProfile JWT 2.2 TCK: 208/208 PASS (2026-10-04).** See [`TCK.md`](TCK.md).
+**MicroProfile JWT 2.2 TCK: 208/208 PASS on TCK 2.2.1, the one of MicroProfile 7.2 (2026-12-01).** See [`TCK.md`](TCK.md).
 
 Under active development (milestones M0–M8 in [`ROADMAP.md`](ROADMAP.md)). License: Apache 2.0.

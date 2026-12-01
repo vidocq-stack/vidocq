@@ -83,6 +83,7 @@ Source of truth for milestones and TCK score. TDD at each step (Red â†’ Green â†
 |------|-------|------|------|------|------|
 | 2026-05-26 | MP JWT 2.1 | 206 | 0 | 0 | 100 % ; exclusions : container servlet + group `ee-security-optional` |
 | 2026-10-04 | MP JWT 2.2 | 208 | 0 | 0 | 100 % ; +2 tests (`RsaAndEcSignatureAlgorithmTest`) ; EJB/JACC/Servlet container tests removed upstream, only group `ee-security-optional` still excluded |
+| 2026-12-01 | MP JWT 2.2 (TCK 2.2.1) | 208 | 0 | 0 | 100 % ; the TCK and API of MicroProfile 7.2; same tests as 2.2 |
 
 ## Actioned decisions
 

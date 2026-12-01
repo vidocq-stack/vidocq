@@ -4,6 +4,10 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
+== MicroProfile 7.2
+
+* xref:tck.adoc[The MicroProfile 7.2 finals] [.tag-new]#NEW# — the OpenAPI, Telemetry and JWT extensions build on the versions the MicroProfile 7.2 platform names, published on Maven Central on 2026-11-30: OpenAPI 4.2 (Grimm, was 4.2-RC5), Telemetry 2.2 (Humboldt, was 2.2-RC3) and JWT 2.2.1 (Cervantes, was 2.2). Their TCKs pass on the assembled runtime with the same counts as on the release candidates: OpenAPI 364, Telemetry 85, JWT 208. An application that declares `microprofile-openapi-api` itself moves to `4.2`.
+
 == Web server
 
 * xref:modules/vidocq-runtime-extensions.adoc#declarative-mounts-shared[Static files, REST and servlets on one prefix] [.tag-new]#NEW# — several mounts may share a prefix of a listener, `/` for all three for instance (Vidocq/vidocq#802): each request goes to the first one that has something for it, static files first, then the REST resources, then the servlets, and the last one answers what none before it served. `vidocq.http.mount.<name>.order`, `vidocq.rest.order` and `vidocq.servlet.order` change the order; two mounts of one prefix used to fail the start. The `http` section of the startup report lists each shared prefix with its mounts in order.

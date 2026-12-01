@@ -11,7 +11,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Prerequisites
 
 - **Java 25** + **Maven 3.10.0** (`.sdkmanrc` provided — run `sdk env`)
-- The official TCK `org.eclipse.microprofile.openapi:microprofile-openapi-tck:4.2-RC5` is
+- The official TCK `org.eclipse.microprofile.openapi:microprofile-openapi-tck:4.2` is
   published on Maven Central (as is the 4.1 TCK): Maven resolves it, nothing to install by hand
 
 ## Essential Commands
@@ -144,7 +144,7 @@ reads from `GrimmModelCache` and serves the document as `application/json` or `a
 
 - Framework: **TestNG** (not JUnit — upstream TCK constraint)
 - Arquillian container: Vauban embedded + Cassini/Chappe (HTTP transport for `/openapi`)
-- TCK artifact: `org.eclipse.microprofile.openapi:microprofile-openapi-tck:4.2-RC5`
+- TCK artifact: `org.eclipse.microprofile.openapi:microprofile-openapi-tck:4.2`
 - Test discovery: the `tck-official` profile of `grimm-tck/pom.xml` scans the official TCK jar
   (`dependenciesToScan`); there is no suite file
 - Target score: **100% PASS**
@@ -153,7 +153,7 @@ reads from `GrimmModelCache` and serves the document as `application/json` or `a
 ## Allowed Spec Dependencies
 
 ```
-org.eclipse.microprofile.openapi:microprofile-openapi-api:4.2-RC5
+org.eclipse.microprofile.openapi:microprofile-openapi-api:4.2
 jakarta.ws.rs:jakarta.ws.rs-api:4.0                            (provided)
 jakarta.enterprise:jakarta.enterprise.cdi-api:4.1              (provided)
 jakarta.annotation:jakarta.annotation-api:3.0                   (provided)

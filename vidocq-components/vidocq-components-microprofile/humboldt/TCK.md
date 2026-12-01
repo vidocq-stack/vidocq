@@ -1,8 +1,19 @@
 # Humboldt — MicroProfile Telemetry TCK status
 
-## MicroProfile Telemetry 2.2 (TCK 2.2-RC3, byte-identical to the 2.2 final under ballot; to be re-run on the final once it is published)
+## MicroProfile Telemetry 2.2 (TCK 2.2, the final of MicroProfile 7.2)
 
-Date: 2026-10-29 — OpenTelemetry 1.67.0, instrumentation-annotations 2.31.1, semconv 1.44.0 (first run 2026-10-04 on
+Date: 2026-12-01 — the final TCK `2.2`, published on Maven Central on 2026-11-30, OpenTelemetry 1.67.0,
+instrumentation-annotations 2.31.1, semconv 1.44.0. The three final TCK jars hold the same classes and resources as
+`2.2-RC3`: only `META-INF/LICENSE` and `NOTICE` changed, and their POMs only by version (parent `microprofile-parent`
+3.7 to 3.9, release plugins only).
+Command: `./mvnw -P tck,tck-official -pl vidocq-components/vidocq-components-microprofile/humboldt/humboldt-tck test`
+from the root of the monorepo (the `ci.tck.command` of Humboldt's POM).
+
+```
+Tests run: 85, Failures: 0, Errors: 0, Skipped: 0
+```
+
+Before, on TCK 2.2-RC3: 2026-10-29 — OpenTelemetry 1.67.0, instrumentation-annotations 2.31.1, semconv 1.44.0 (first run 2026-10-04 on
 OpenTelemetry 1.66.0, same result).
 Command: `./run-official-tck-telemetry-2.2.sh all`.
 

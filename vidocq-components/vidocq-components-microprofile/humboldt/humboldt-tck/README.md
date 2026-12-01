@@ -17,8 +17,8 @@ Eclipse TCK against the Humboldt implementation.
   - `org.eclipse.microprofile.telemetry:microprofile-telemetry-metrics-tck:2.1`
   - `org.eclipse.microprofile.telemetry:microprofile-telemetry-logs-tck:2.1`
   - No single `microprofile-telemetry-tck:2.1` aggregator — it is split.
-  - Since 2026-10-04 the runner uses the `2.2-RC3` version of the same three artifacts
-    (MicroProfile Telemetry 2.2) — see [`../TCK.md`](../TCK.md).
+  - The runner uses the `2.2` version of the same three artifacts (MicroProfile Telemetry 2.2), the final
+    since 2026-12-01 (`2.2-RC3` from 2026-10-04) — see [`../TCK.md`](../TCK.md).
 - TCK stack: **TestNG + Arquillian + ShrinkWrap** (not JUnit).
 - The runner's Model 4.0.0 `pom.xml` resolves all its dependencies.
 - `HumboldtTckSmokeTest` validates that Humboldt runtime + TCK classes + OTel

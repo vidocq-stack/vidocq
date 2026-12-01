@@ -141,12 +141,12 @@ door open to CDI 5 later, with the Jakarta EE 12 Web Profile.
 | MicroProfile spec | Implementation | Vidocq extension | Status |
 |---|---|---|---|
 | **Rest Client 4.0** | [cyrano](../cyrano) | `vidocq-runtime-cyrano-rest-client-extension` | ✅ delivered |
-| **Telemetry 2.2** | [humboldt](../humboldt) | `vidocq-runtime-humboldt-telemetry-extension` | ✅ delivered (TCK green: 85, against TCK 2.2-RC3) |
+| **Telemetry 2.2** | [humboldt](../humboldt) | `vidocq-runtime-humboldt-telemetry-extension` | ✅ delivered (TCK green: 85, on the final TCK 2.2) |
 | **Health 4.0** | [knock](../knock) | `vidocq-runtime-knock-health-extension` | ✅ delivered |
 | **Config 3.1** | [ravel](../ravel) | `vidocq-runtime-ravel-config-extension` | ✅ delivered |
 | **Fault Tolerance 4.1** | [heisenberg](../heisenberg) | `vidocq-runtime-heisenberg-fault-tolerance-extension` | ✅ delivered |
 | **JWT Auth 2.2** | [cervantes](../cervantes) | `vidocq-runtime-cervantes-jwt-extension` | ✅ delivered |
-| **OpenAPI 4.2** | [grimm](../grimm) | `vidocq-runtime-grimm-openapi-extension` | ✅ delivered (TCK green: 364, against TCK 4.2-RC5) |
+| **OpenAPI 4.2** | [grimm](../grimm) | `vidocq-runtime-grimm-openapi-extension` | ✅ delivered (TCK green: 364, on the final TCK 4.2) |
 | **Metrics 5.1** (standalone spec, not part of the MicroProfile 7.2 platform) | [dirac](../dirac) | `vidocq-runtime-dirac-metrics-extension` | ✅ delivered (TCK green: 127) |
 
 ## Extensions outside the MicroProfile specs

@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Prerequisites
 
 - **Java 25** + **Maven 3.10.0** (`.sdkmanrc` provided — use `sdk env`)
-- The official TCK `org.eclipse.microprofile.jwt:microprofile-jwt-auth-tck:2.2` is published on
+- The official TCK `org.eclipse.microprofile.jwt:microprofile-jwt-auth-tck:2.2.1` is published on
   Maven Central and downloaded automatically; run it with `./run-official-tck-mp-jwt-2.2.sh all`
 
 ## Essential Commands
@@ -109,7 +109,7 @@ connects the auth filter (jaxrs) to the CDI producer (cdi-vauban) without direct
 ## Allowed Spec Dependencies
 
 ```
-org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.2   (repackaged via cervantes-mp-jwt-api)
+org.eclipse.microprofile.jwt:microprofile-jwt-auth-api:2.2.1 (repackaged via cervantes-mp-jwt-api)
 jakarta.json (via io.vidocq.champollion:champollion-api)
 jakarta.enterprise:jakarta.enterprise.cdi-api:4.1            (provided, cdi-vauban)
 jakarta.ws.rs (via io.vidocq.cassini:cassini-api)            (provided, jaxrs)

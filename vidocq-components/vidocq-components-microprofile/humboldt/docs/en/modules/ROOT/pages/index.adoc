@@ -45,7 +45,7 @@ OpenTelemetry is the _Naturgemälde_ of distributed systems. Humboldt embeds it 
 | Java modules | 15 modules — main ones: `io.vidocq.humboldt.api`, `.sdk.trace`, `.sdk.metric`, `.sdk.log`, `.sdk.common`, `.context`, `.exporter.otlp.http`, `.propagator.w3c`, `.cdi`, `.rest`, `.runtime`, `.otel.interop`, plus the repackaged `io.opentelemetry.api` / `.context` / `.instrumentation_annotations`. Full list: xref:reference.adoc[Reference].
 | Runtime dependencies | None external. The public OpenTelemetry API surface (`opentelemetry-api` 1.67, `-context`, `-instrumentation-annotations`) is repackaged as explicit Java modules inside the `humboldt-otel-*` artifacts; `opentelemetry-semconv` appears only in the TCK harness; no `protobuf-java`, no `microprofile-telemetry-api` jar. Third-party SDK and exporters refused.
 | jlink-ready | ✅
-| MP Telemetry 2.2 TCK | ✅ **85/85 PASS** on the official TCK 2.2-RC3 (byte-identical to the 2.2 final under ballot), 2026-10-29 (see `TCK.md`). The 2.1 TCK passed 85/85 on 2026-06-24.
+| MP Telemetry 2.2 TCK | ✅ **85/85 PASS** on the official TCK 2.2, the final of MicroProfile 7.2, 2026-12-01 (see `TCK.md`); 85/85 on the release candidate 2.2-RC3 before. The 2.1 TCK passed 85/85 on 2026-06-24.
 |===
 
 == Three identity traits
@@ -98,7 +98,7 @@ Humboldt exports OTLP/HTTP over the JDK's `java.net.http.HttpClient`, and OTLP/g
 * xref:concepts.adoc[Concepts] — OpenTelemetry model (Span, Metric, LogRecord, Context, Resource, Scope) and what MP Telemetry 2.2 adds.
 * xref:usage.adoc[Usage] — `@WithSpan`, Tracer/Meter/Logger injection, OTLP exporter, sampling, baggage.
 * xref:internals.adoc[Internals] — SDK pipeline, BatchSpanProcessor on virtual threads, JEP 506, bootstrap sequence.
-* xref:tck.adoc[TCK] — MicroProfile Telemetry 2.2 status (85/85 PASS on TCK 2.2-RC3), commands, in-reactor runner behind the `tck` profile.
+* xref:tck.adoc[TCK] — MicroProfile Telemetry 2.2 status (85/85 PASS on TCK 2.2), commands, in-reactor runner behind the `tck` profile.
 * xref:reference.adoc[Reference] — full Java module table, `OTEL_*` / `otel.*` keys, semantic conventions.
 * xref:migration.adoc[Migration] — from SmallRye Telemetry / Quarkus OpenTelemetry.
 

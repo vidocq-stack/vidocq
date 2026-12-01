@@ -32,7 +32,7 @@
 
     <properties>
         <!-- MicroProfile 7.2 pins JWT 2.2 -->
-        <microprofile.jwt.tck.version>2.2</microprofile.jwt.tck.version>
+        <microprofile.jwt.tck.version>2.2.1</microprofile.jwt.tck.version>
         <!-- Arquillian 1.10.1 avoids MalformedParameterizedTypeException under JDK 25. -->
         <arquillian.tck.version>1.10.1.Final</arquillian.tck.version>
         <jose4j.version>0.9.4</jose4j.version>

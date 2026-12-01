@@ -18,7 +18,7 @@
          versions and silently validate stale M2 jars otherwise (same trap as
          cassini-tck and foy-tck). -->
     <grimm.version>${project.version}</grimm.version>
-    <microprofile.openapi.version>4.2-RC5</microprofile.openapi.version>
+    <microprofile.openapi.version>4.2</microprofile.openapi.version>
     <ravel.version>${project.version}</ravel.version>
     <!-- The Vidocq Runtime (vidocq repository) the official TCK runs on. -->
     <vidocq.version>${project.version}</vidocq.version>

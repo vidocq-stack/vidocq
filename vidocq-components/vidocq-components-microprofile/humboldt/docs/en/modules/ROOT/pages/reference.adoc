@@ -394,7 +394,7 @@ The warning is logged when a scope is closed while another context, attached aft
 
 == Applied semantic conventions
 
-`humboldt-rest` applies the OpenTelemetry HTTP semantic conventions automatically on the server side. It does not depend on `opentelemetry-semconv`: the attribute names are written in its code, against conventions 1.27. The REST tests of the official MicroProfile Telemetry 2.2-RC3 TCK check them, with `opentelemetry-semconv` 1.44.0 in the runner, and pass:
+`humboldt-rest` applies the OpenTelemetry HTTP semantic conventions automatically on the server side. It does not depend on `opentelemetry-semconv`: the attribute names are written in its code, against conventions 1.27. The REST tests of the official MicroProfile Telemetry 2.2 TCK check them, with `opentelemetry-semconv` 1.44.0 in the runner, and pass:
 
 [cols="2,3"]
 |===

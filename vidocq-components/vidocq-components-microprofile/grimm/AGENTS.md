@@ -60,7 +60,7 @@
   module's `pom.xml`, with a comment, never in the descriptor.
 - `grimm-bench` (shaded JMH uber-jar run on the class path) and `grimm-tck` (no main code,
   out-of-reactor TCK on the class path) have no descriptor.
-- `microprofile-openapi-api:4.2-RC5` provides `module-info.class`; use
+- `microprofile-openapi-api:4.2` provides `module-info.class`; use
   `requires org.eclipse.microprofile.openapi` in `module-info.java`.
 - MP Config API is consumed via `io.vidocq.ravel:ravel-mp-config-api`, which provides
   `module org.eclipse.microprofile.config` for Java Modules/jlink compatibility.
@@ -119,7 +119,7 @@ java -jar grimm-bench/target/benchmarks.jar
 
 - The TCK always goes through the root script, which first runs `clean install` on the reactor then
   invokes `./mvnw -f grimm-tck/pom.xml -Ptck-official clean test`.
-- The TCK artifact (`microprofile-openapi-tck` 4.2-RC5, like 4.1) is published on Maven Central:
+- The TCK artifact (`microprofile-openapi-tck` 4.2, like 4.1) is published on Maven Central:
   Maven resolves it, nothing to install by hand.
 
 ## Contribution Conventions

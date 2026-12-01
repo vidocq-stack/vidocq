@@ -28,8 +28,8 @@
     </description>
 
     <properties>
-        <!-- MicroProfile 7.2 pins Telemetry 2.2 — 2.2-RC3 until the final reaches Maven Central (byte-identical). -->
-        <microprofile.telemetry.version>2.2-RC3</microprofile.telemetry.version>
+        <!-- MicroProfile 7.2 pins Telemetry 2.2. -->
+        <microprofile.telemetry.version>2.2</microprofile.telemetry.version>
         <!-- Arquillian 1.10.1 avoids MalformedParameterizedTypeException under JDK 25. -->
         <arquillian.tck.version>1.10.1.Final</arquillian.tck.version>
         <tck.testng.version>7.10.2</tck.testng.version>

@@ -46,7 +46,7 @@ neither downloads nor runs anything TCK-related.
 ./mvnw -Ptck -pl vidocq-runtime-integration-tests -amd test
 ```
 
-## Results (2026-10-04 — full re-run on the assembled runtime, MicroProfile 7.2 release candidates)
+## Results (2026-10-04 — full re-run on the assembled runtime; OpenAPI, JWT and Telemetry re-run on the MicroProfile 7.2 finals on 2026-12-01)
 
 | Runner | Spec | Tests | Container |
 |---|---|---:|---|
@@ -54,17 +54,18 @@ neither downloads nor runs anything TCK-related.
 | `vidocq-runtime-tck-dirac-metrics` | Metrics 5.1 (not in the 7.2 platform) | 127 | Vidocq embedded |
 | `vidocq-runtime-tck-cyrano-restclient` | Rest Client 4.0 | 235 | Vidocq embedded |
 | `vidocq-runtime-tck-heisenberg-faulttolerance` | Fault Tolerance 4.1 | 463 | Vidocq embedded |
-| `vidocq-runtime-tck-grimm-openapi` | OpenAPI 4.2 (TCK 4.2-RC5) | 364 | Vidocq embedded |
-| `vidocq-runtime-tck-cervantes-jwt` | JWT Auth 2.2 | 208 | Vidocq embedded |
-| `vidocq-runtime-tck-humboldt-telemetry` | Telemetry 2.2 (TCK 2.2-RC3) | 85 | Vidocq embedded |
+| `vidocq-runtime-tck-grimm-openapi` | OpenAPI 4.2 (TCK 4.2) | 364 | Vidocq embedded |
+| `vidocq-runtime-tck-cervantes-jwt` | JWT Auth 2.2 (TCK 2.2.1) | 208 | Vidocq embedded |
+| `vidocq-runtime-tck-humboldt-telemetry` | Telemetry 2.2 (TCK 2.2) | 85 | Vidocq embedded |
 | `vidocq-runtime-tck-ravel-config` | Config 3.1 | 378 | Vidocq embedded |
 | **Total** | | **1888** | |
 
-The OpenAPI 4.2 and Telemetry 2.2 runners use the release-candidate TCKs of
-MicroProfile 7.2 (OpenAPI 4.2-RC5, Telemetry 2.2-RC3). A release candidate is expected to be
-byte-identical to the final, but this table is a pre-release run: once the finals reach Maven Central, the
-runners are re-run on them. This is not a
-certification claim. Compared with the 2026-08-27 run: JWT +2
+MicroProfile 7.2 was published on Maven Central on 2026-11-30. On 2026-12-01 the OpenAPI, JWT and Telemetry
+runners moved from the release candidates to the versions the platform names (OpenAPI 4.2-RC5 to 4.2, Telemetry
+2.2-RC3 to 2.2, JWT 2.2 to 2.2.1) and ran again with the same counts: the final TCK jars hold the same classes as the
+release candidates (only their license files changed), and JWT 2.2.1 changes one test, `RsaAndEcSignatureAlgorithmTest`,
+which now packages its JWK Set in the deployment. The five other runners keep their 2026-10-04 counts, unchanged in the
+TCK nightly of 2026-11-30. This is not a certification claim. Compared with the 2026-08-27 run: JWT +2
 (`RsaAndEcSignatureAlgorithmTest`), OpenAPI +18 (346 to 364, the same delta as grimm's own
 harness, whose 367 additionally counts 3 grimm-local tests: `GrimmTckSmokeTest` and
 `DotNameCompatibilityTest`), Telemetry unchanged, the five other runners unchanged.

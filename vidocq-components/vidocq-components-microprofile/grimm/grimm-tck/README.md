@@ -19,7 +19,7 @@ inherit it; without it the run would test the grimm snapshot published on `centr
 1. The script installs the reactor artifacts into `.tck-repository/` of the Grimm folder, a local repository private
    to the checkout above a read-only `~/.m2/repository` (BUG-20261123-57; `TCK_LOCAL_REPOSITORY` moves it); this
    runner resolves them there.
-2. Nothing to install for the TCK itself: `org.eclipse.microprofile.openapi:microprofile-openapi-tck:4.2-RC5` (like the 4.1 TCK)
+2. Nothing to install for the TCK itself: `org.eclipse.microprofile.openapi:microprofile-openapi-tck:4.2` (like the 4.1 TCK)
    is published on Maven Central and resolved by Maven during the run.
 
 ## Commands

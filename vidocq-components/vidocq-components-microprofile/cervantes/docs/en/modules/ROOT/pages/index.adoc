@@ -50,7 +50,7 @@ A JWT is exactly that: a bearer token that presents a signed identity on every H
 | Java | 25 (LTS)
 | Java modules | `io.vidocq.cervantes.api`, `io.vidocq.cervantes.core`, `io.vidocq.cervantes.cdi.vauban`, `io.vidocq.cervantes.jaxrs`, `org.eclipse.microprofile.jwt` (repackaging)
 | Public packages | `io.vidocq.cervantes.api.*` (stable SPI), `io.vidocq.cervantes.cdi.*` (CDI integration), `io.vidocq.cervantes.jaxrs.*` (JAX-RS integration)
-| Runtime dependencies | `microprofile-jwt-auth-api` 2.2, `jakarta.json-api` (via Champollion), `jakarta.enterprise.cdi-api` 4.1, `jakarta.ws.rs-api` 4.0, `jakarta.annotation-api` 3.0, `io.vidocq.ravel:ravel-mp-config-api`, `io.vidocq.vauban:vauban-api` (API types only)
+| Runtime dependencies | `microprofile-jwt-auth-api` 2.2.1, `jakarta.json-api` (via Champollion), `jakarta.enterprise.cdi-api` 4.1, `jakarta.ws.rs-api` 4.0, `jakarta.annotation-api` 3.0, `io.vidocq.ravel:ravel-mp-config-api`, `io.vidocq.vauban:vauban-api` (API types only)
 | Crypto | `java.security` (`Signature`, `KeyFactory`), `javax.crypto` (JWE) — *no* third-party library
 | jlink-ready | ✅ — every sub-module ships its own `module-info.java`, no `Automatic-Module-Name` fallback
 | MP JWT 2.2 TCK | ✅ *208 / 208* (100 %) — see xref:tck.adoc[detailed status]

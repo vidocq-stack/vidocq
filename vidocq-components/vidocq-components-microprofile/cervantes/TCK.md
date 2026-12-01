@@ -10,7 +10,7 @@ with forged tokens.
 Official artifact (published on Maven Central, downloaded automatically when the `tck` profile runs):
 
 ```
-org.eclipse.microprofile.jwt:microprofile-jwt-auth-tck:2.2
+org.eclipse.microprofile.jwt:microprofile-jwt-auth-tck:2.2.1
 ```
 
 Run it with `./run-official-tck-mp-jwt-2.2.sh all` (see below).
@@ -32,10 +32,11 @@ Run it with `./run-official-tck-mp-jwt-2.2.sh all` (see below).
 
 | Date | PASS | FAIL | SKIP | Note |
 |------|------|------|------|------|
-| 2026-10-04 | **208** | 0 | 0 | MP JWT **2.2** — full official suite, **100% PASS** (+2 `RsaAndEcSignatureAlgorithmTest`; the EJB/JACC/Servlet container tests no longer exist in the 2.2 `tests` jar) |
+| 2026-12-01 | **208** | 0 | 0 | MP JWT **2.2.1** (the TCK of MicroProfile 7.2) — full official suite, **100% PASS**; same tests as 2.2, `RsaAndEcSignatureAlgorithmTest` now packages its `rs256es256.jwk` in the deployment |
+| 2026-10-04 | 208 | 0 | 0 | MP JWT **2.2** — full official suite, **100% PASS** (+2 `RsaAndEcSignatureAlgorithmTest`; the EJB/JACC/Servlet container tests no longer exist in the 2.2 `tests` jar) |
 | 2026-06-04 | 206 | 0 | 0 | MP JWT 2.1 — full official suite — 100% PASS (history) |
 
-**208/208 — 100% of the official MicroProfile JWT 2.2 TCK passes (2026-10-04).**
+**208/208 — 100% of the official MicroProfile JWT 2.2 TCK passes (TCK 2.2.1, 2026-12-01).**
 
 Any test exclusion will be documented here with its justification (non-portable spec
 interpretation, environment limitation, etc.).

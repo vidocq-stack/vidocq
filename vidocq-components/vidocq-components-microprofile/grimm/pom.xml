@@ -83,7 +83,7 @@
     <chappe.version>${project.version}</chappe.version>
     <ravel.version>${project.version}</ravel.version>
 
-    <version.mp.openapi>4.2-RC5</version.mp.openapi>
+    <version.mp.openapi>4.2</version.mp.openapi>
     <version.jakarta.ws.rs>4.0.0</version.jakarta.ws.rs>
     <version.jakarta.cdi>4.1.0</version.jakarta.cdi>
     <version.jakarta.annotation>3.0.0</version.jakarta.annotation>
@@ -97,7 +97,7 @@
       grimm-tck is a standalone pom outside the reactor, so versions:set does not reach it: its
       grimm.version is set here to the reactor's version, the branch's, or the run would
       certify the grimm SNAPSHOT published on central-snapshots instead of the change. The official
-      suite (`tck-official`) is microprofile-openapi-tck 4.2-RC5, public on Maven Central; the
+      suite (`tck-official`) is microprofile-openapi-tck 4.2, public on Maven Central; the
       runtime it boots (vidocq-runtime-core, the Cassini and Chappe extensions) comes from
       central-snapshots.
 

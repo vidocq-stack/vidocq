@@ -14,7 +14,7 @@ compatibility request, which was filed for Vidocq 0.3.0.
 > remaining 3 being the documented JDK 25 TCK-helper incompatibility, for which the
 > challenge is **filed and accepted** (see [Status](#status)).
 
-MicroProfile 7.2 (a platform release still under ballot as of 2026-10-04) explicitly allows the Jakarta EE 11 Core Profile as its base, which is the base Vidocq uses.
+MicroProfile 7.2 (released on Maven Central on 2026-11-30) explicitly allows the Jakarta EE 11 Core Profile as its base, which is the base Vidocq uses.
 
 ## 1. What Core Profile 11 certification requires
 
