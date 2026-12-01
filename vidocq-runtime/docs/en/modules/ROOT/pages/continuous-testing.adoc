@@ -164,7 +164,7 @@ The value is `true`, `false` or `paused`, in any case; anything else stops the g
 key. `vidocq:test` always runs the tests: the switch does not apply to it.
 
 [#paused]
-=== Paused, the default
+=== Paused, the default [.tag-new]#NEW#
 
 A new project has a test (`vidocq create` writes `HelloResourceTest`), and running every test after every save, with
 a second set of containers for them, is a cost you may not want while you look at the application itself. So

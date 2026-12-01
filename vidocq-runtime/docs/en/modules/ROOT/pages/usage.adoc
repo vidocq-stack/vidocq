@@ -200,7 +200,7 @@ Changes detected — recompiling: ./mvnw -ntp -q process-classes -DskipTests -Dv
 That run inherits the environment of `vidocq:dev`, so the `MAVEN_ARGS` it shows apply to every recompile: with
 `-U` there, each one checks the remote repositories and takes seconds more.
 
-[[dev-pom-change]]*A change of the dependencies.* `vidocq:dev` resolves the module path once, when it starts.
+[[dev-pom-change]]*A change of the dependencies.* [.tag-new]#NEW# `vidocq:dev` resolves the module path once, when it starts.
 `vidocq extension add` and `vidocq extension remove` change the `pom.xml` and `module-info.java` while it runs, and
 the recompile then builds a module that `requires` a module the running session never resolved. So `vidocq:dev`
 watches the `pom.xml` as well (Vidocq/vidocq#799). After a recompile that succeeded, it reads the `pom.xml` again

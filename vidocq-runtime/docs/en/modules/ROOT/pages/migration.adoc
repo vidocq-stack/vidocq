@@ -71,7 +71,7 @@ The numbers above are indicative and will be updated as `BENCH.md` runs land. Se
 ====
 
 [#from-quarkus]
-== From Quarkus
+== From Quarkus [.tag-new]#NEW#
 
 Quarkus is the closest source: CDI Lite, Jakarta REST and MicroProfile, with the work done at build time. What
 changes is what Quarkus adds on top of the specifications: ArC's shortcuts, RESTEasy Reactive's annotations, Mutiny,
@@ -88,13 +88,13 @@ snippets: xref:migrating-from-quarkus.adoc[Migrating from Quarkus].
 // TODO@user: produce a `helidon-mp-quickstart` migration sample to Vidocq Runtime.
 
 [#from-spring-boot]
-== From Spring Boot
+== From Spring Boot [.tag-new]#NEW#
 
 Spring Boot does not share the Jakarta EE and MicroProfile programming model, so a migration rewrites the
 annotations of the application as well as its build. The guide, area by area, with the mapping table and before and
 after snippets: xref:migrating-from-spring-boot.adoc[Migrating from Spring Boot].
 
-== From Open Liberty, GlassFish or WildFly
+== From Open Liberty, GlassFish or WildFly [.tag-new]#NEW#
 
 xref:migrating-from/jakarta-ee-server.adoc[Migrating from a Jakarta EE application server] covers what the three
 servers share: the WAR becomes a Java module, the server features become extensions, the server configuration
