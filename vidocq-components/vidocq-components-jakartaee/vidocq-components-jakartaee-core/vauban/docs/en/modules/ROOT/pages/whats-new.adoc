@@ -1,9 +1,12 @@
 = What's new
-:description: Everything that changed in this component since the {release-version} release.
+:description: Everything that changed in this component since the 0.4.0 release.
 
 [.lead]
-New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
+Everything that landed in this component since the 0.4.0 release: <<final,Added in 0.5.0>>. Every entry links to the section that documents it, and the [.tag-new]#NEW# badges on those pages mark what 0.5.0 added. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them.
 
-== Maven plugin
+[#final]
+== Added in 0.5.0 (since 0.4.0)
+
+=== Maven plugin
 
 * xref:reference.adoc#declared-uses[`vauban:modularize` declares `uses` by hand] [.tag-new]#NEW# — the new `<uses>` parameter maps an `artifactId`, like `<moduleNames>`, to service types added to the `uses` directives the bytecode scan found (Vidocq/vidocq#697). A lookup whose service type is held in a variable is invisible to the scan, and the module system binds providers ahead of the call: without the directive, a provider module nothing `requires` is left out of the boot layer and of `jlink --bind-services`, and the lookup finds nothing. A named type goes through the checks of the scanned ones and fails the build when it does not pass them; `*` stands for every service type the closure provides that the module may declare. `report.txt` lists the declared types apart from the scanned ones.

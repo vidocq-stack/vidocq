@@ -1,20 +1,23 @@
 = What's new
-:description: Everything that changed in this component since the {release-version} release.
+:description: Everything that changed in this component since the 0.4.0 release.
 
 [.lead]
-New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
+Everything that landed in this component since the 0.4.0 release: <<final,Added in 0.5.0>>. Every entry links to the section that documents it, and the [.tag-new]#NEW# badges on those pages mark what 0.5.0 added. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them.
 
-== MicroProfile 7.2
+[#final]
+== Added in 0.5.0 (since 0.4.0)
+
+=== MicroProfile 7.2
 
 * xref:tck.adoc[The MicroProfile 7.2 finals] [.tag-new]#NEW# — the OpenAPI, Telemetry and JWT extensions build on the versions the MicroProfile 7.2 platform names, published on Maven Central on 2026-11-30: OpenAPI 4.2 (Grimm, was 4.2-RC5), Telemetry 2.2 (Humboldt, was 2.2-RC3) and JWT 2.2.1 (Cervantes, was 2.2). Their TCKs pass on the assembled runtime with the same counts as on the release candidates: OpenAPI 364, Telemetry 85, JWT 208. An application that declares `microprofile-openapi-api` itself moves to `4.2`.
 
-== Web server
+=== Web server
 
 * xref:modules/vidocq-runtime-extensions.adoc#declarative-mounts-shared[Static files, REST and servlets on one prefix] [.tag-new]#NEW# — several mounts may share a prefix of a listener, `/` for all three for instance (Vidocq/vidocq#802): each request goes to the first one that has something for it, static files first, then the REST resources, then the servlets, and the last one answers what none before it served. `vidocq.http.mount.<name>.order`, `vidocq.rest.order` and `vidocq.servlet.order` change the order; two mounts of one prefix used to fail the start. The `http` section of the startup report lists each shared prefix with its mounts in order.
 * xref:modules/vidocq-runtime-extensions.adoc#declarative-mounts[A mount without its `.path` key fails the start] [.tag-new]#NEW# — `vidocq.http.mount.<name>.path` declares a mount, and the other keys of a mount without it were ignored silently: a mount written with a guessed key served nothing, and a `restful` one still turned off the automatic REST mount. The start now fails, naming the missing key and the keys it would have ignored.
 * xref:modules/vidocq-runtime-extensions.adoc#declarative-mounts[Every key of the declarative mounts] [.tag-new]#NEW# — the reference gives the keys common to every mount and those of `static`, `restful` and `websocket`, how to serve a page next to a REST API, and why a folder of static files named like a Java package (`web/`) answers 404 while `static/` and `META-INF/resources/` need no `opens`.
 
-== HTTPS
+=== HTTPS
 
 * xref:modules/vidocq-runtime-extensions.adoc#https[An HTTPS listener] [.tag-new]#NEW# — with key material in the configuration, a PEM certificate chain and its PKCS#8 key (`vidocq.tls.cert`, `vidocq.tls.key`) or a key store (`vidocq.tls.key-store`), the runtime starts a second listener, `https`, on `vidocq.https.port` (8443 by default), next to the `default` one (Vidocq/vidocq#872). It serves the same mounts over TLS, with HTTP/2 negotiated by ALPN; the JDK does the TLS, no dependency is added. A wrong password, an unreadable file or a TLS key set without key material fails the start, naming the key.
 * xref:modules/vidocq-runtime-extensions.adoc#servlet-client-cert[Client certificates and `CLIENT-CERT`] [.tag-new]#NEW# — `vidocq.tls.client-auth=request|required` asks the client for a certificate, checked against the trust material of `vidocq.tls.trust-cert` or `vidocq.tls.trust-store`, never the JDK's public CAs (Vidocq/vidocq#872). The Servlet extension authenticates it with `CLIENT-CERT`: `vidocq.servlet.users.<name>.subject-dn` maps a certificate's subject to a user and its roles.
@@ -24,7 +27,7 @@ New in the `{project-version}` development line — everything listed here lande
 * xref:modules/vidocq-runtime-extensions.adoc#trusted-proxies[Behind a reverse proxy: `Forwarded` and `X-Forwarded-*`] [.tag-new]#NEW# — `vidocq.http.proxy.trusted` names the proxies, addresses and CIDR ranges, whose forwarding headers the runtime reads: the `Forwarded` header of RFC 7239, or `X-Forwarded-For`, `-Proto`, `-Host` and `-Port` with `vidocq.http.proxy.headers=x-forwarded` (Vidocq/vidocq#884). Behind a proxy that ends TLS, `isSecure()`, `getScheme()`, `getRemoteAddr()`, `getServerName()`, `getRequestURL()`, the REST `UriInfo`, the redirects, the `CONFIDENTIAL` constraints, the `Secure` flag of the session cookie and an open WebSocket session then see the request the client sent. Nobody is trusted by default, a peer that is not a listed proxy is served without these headers, and a named listener has its own keys, `vidocq.chappe.listener.<name>.proxy.*`.
 * xref:modules/vidocq-runtime-extensions.adoc#hsts[HSTS] [.tag-new]#NEW# — `vidocq.https.hsts.max-age`, an ISO-8601 duration such as `P365D`, makes the HTTPS listener send `Strict-Transport-Security` on every response, never over plain HTTP; `vidocq.https.hsts.include-sub-domains` and `vidocq.https.hsts.preload` add their directives, and a named TLS listener has its own keys (Vidocq/vidocq#880). Off by default: start with a short max-age.
 
-== CLI
+=== CLI
 
 * xref:modules/vidocq-runtime-cli.adoc#run[`vidocq run`] [.tag-new]#NEW# — the command that runs the application has the name of the goal it runs, `vidocq:run` (Vidocq/vidocq#779). `vidocq start` still works, with a one-line deprecation notice, and completion offers `run` only.
 * xref:modules/vidocq-runtime-cli.adoc#cli-and-plugin[The CLI and the Maven plugin, option by option] [.tag-new]#NEW# — the table of the commands and of the goals gives each option with the property of the goal it stands for, and a test of the CLI fails when a command and its goal drift apart. `vidocq:create` takes `-DvidocqVersion`, as `vidocq create --vidocq-version` (`-DparentVersion` still works); `vidocq create --extension` and `vidocq extension add|remove` also read comma-separated ids, as `-Dextensions` does; `vidocq doctor` and `vidocq:doctor` print the same diagnosis from one implementation, and the goal now gives the verdict and, with `-Dvidocq.doctor.verbose`, the minimum Java version, as the command does.
@@ -32,20 +35,20 @@ New in the `{project-version}` development line — everything listed here lande
 * xref:modules/vidocq-runtime-cli.adoc#extension-ids[Extension ids name the function first] [.tag-new]#NEW# — the catalog ids of `vidocq extension add|remove`, `vidocq create -x` and the `-Dextensions` of the goals put the function first and the codename last: `rest-cassini`, `rest-client-cyrano`, `health-knock`, `persistence-noether` (Vidocq/vidocq#809). The ids up to 0.4.0 (`cassini-rest`, `knock-health`, ...) still resolve to the same extension, and the output names the new one; the function alone names an extension when only one id starts with it (`vidocq extension add health`). The Maven artifactIds do not change: xref:migration.adoc#extension-ids[nothing to migrate].
 * xref:modules/vidocq-runtime-cli.adoc#completion[Short option aliases in shell completion] [.tag-new]#NEW# — after a single dash, completion offers the short aliases of the command next to its long options: `vidocq create -<TAB>` offers `-n`, `-g` and `-x`, `run -<TAB>` adds `-p` and `-c`, `dev -<TAB>` adds `-p` and `-P` (Vidocq/vidocq#782).
 
-== Configuration
+=== Configuration
 
 * xref:modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[Every MicroProfile extension brings Ravel] [.tag-new]#NEW# — the Health, Metrics, OpenAPI, REST Client, Telemetry and Fault Tolerance extensions depend on the Config extension, as the JWT one already did, and their module `requires transitive` its module (Vidocq/vidocq#829). Without it, a key such as `com.example.Svc/call/Retry/maxRetries=5` was ignored without a word. `vidocq extension add health-knock` and `vidocq create -x health-knock` declare `config-ravel` too, with its codegen bundle, and `vidocq doctor` warns on a project that declares a MicroProfile extension without it.
 * xref:reference.adoc#properties-files-order[`vidocq.properties` wins over `application.properties` everywhere] [.tag-new]#NEW# — a key set in both classpath files takes its `vidocq.properties` value with or without `config-ravel`, as Ravel already ordered them, and so do the build-time readers of the two files, such as the persistence units `vidocq:generate` freezes (Vidocq/vidocq#829). Up to 0.4.0, without Ravel, `application.properties` won.
 
-== Jakarta EE web
+=== Jakarta EE web
 
 * xref:modules/vidocq-runtime-extensions.adoc#naming[A `vidocq.naming` link may name a pool name] [.tag-new]#NEW# — `vidocq.naming.comp/env/jdbc/orders = java:comp/env/orders` keeps the name the code used on its server: the lookup of `java:comp/env/jdbc/orders` returns the pool `orders` through the transactions, as `java:comp/env/orders` does (Vidocq/vidocq#831). A chain of links that ends on a pool name, and a link to `java:comp/DefaultDataSource`, work too; a link to a name nothing declares or answers still fails the start.
 
-== Dev mode
+=== Dev mode
 
 * xref:continuous-testing.adoc#paused[`vidocq dev` starts continuous testing paused] [.tag-new]#NEW# — `paused` is the new default of `vidocq.dev.continuousTesting` when the project has `src/test/java`: no test runs and the tests' own dev services do not start until you type `r` then Enter in the terminal, or press *Run all tests* in the dev console's `tests` panel; from then on the session runs them as before (Vidocq/vidocq#798). `vidocq.dev.continuousTesting=true` runs them from the start, as up to 0.4.0.
 * xref:usage.adoc#dev-pom-change[`vidocq dev` restarts on new dependencies after a `pom.xml` change] [.tag-new]#NEW# — `vidocq extension add` while `vidocq dev` runs edits `pom.xml` and `module-info.java`, and the application died on a `FindException`: the session kept the module path it resolved at start. After a recompile, a `pom.xml` whose dependencies changed now restarts the whole session on them, with one line that says why; dependencies that do not resolve keep the previous application running, with a warning (Vidocq/vidocq#799).
 
-== Migration guides
+=== Migration guides
 
 * xref:migration.adoc[Migrating from Spring Boot, Quarkus and Jakarta EE servers] [.tag-new]#NEW# — xref:migrating-from-spring-boot.adoc[From Spring Boot] and xref:migrating-from-quarkus.adoc[From Quarkus] take an application across area by area: CDI, REST, configuration, data, extensions, build, tests and dev mode (Vidocq/vidocq#791, #792); xref:migrating-from/jakarta-ee-server.adoc[From a Jakarta EE application server] covers what Open Liberty, GlassFish and WildFly share, and each server has a page of its own (Vidocq/vidocq#793, #794, #795).

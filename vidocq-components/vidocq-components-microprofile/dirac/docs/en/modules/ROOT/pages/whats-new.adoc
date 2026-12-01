@@ -1,7 +1,10 @@
 = What's new
-:description: Everything that changed in this component since the {release-version} release.
+:description: Everything that changed in this component since the 0.4.0 release.
 
 [.lead]
-New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
+Everything that landed in this component since the 0.4.0 release: <<final,Added in 0.5.0>>. Every entry links to the section that documents it, and the [.tag-new]#NEW# badges on those pages mark what 0.5.0 added. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them.
+
+[#final]
+== Added in 0.5.0 (since 0.4.0)
 
 * xref:usage.adoc#scope-case[`/metrics/APPLICATION` in a Turkish locale] [.tag-new]#NEW# — the scope of `+/metrics/{scope}+` was lower-cased in the default locale: under `tr-TR`, `APPLICATION` became `applıcatıon`, and `/metrics/APPLICATION` and `+/metrics/APPLICATION/{name}+` answered 404. The scope is now read whatever the locale (BUG-20261128-04).
