@@ -212,7 +212,7 @@ See xref:usage.adoc#file-upload[File upload] and xref:reference.adoc#request-bod
 [#upgrading-from-0-3-0]
 == Upgrading from 0.3.0
 
-These changes of {project-version} may need attention:
+These changes of 0.4.0 may need attention:
 
 * [[servlet-built-in-beans]]**`HttpServletRequest`, `HttpSession` and `ServletContext` are beans on Vauban.** `foy-cdi-vauban` now produces them, as CDI requires of a Servlet container (xref:usage.adoc#servlet-built-in-beans[Usage]). An application that declares its own producer of one of these types, without a qualifier, as the workaround of the previous versions, now fails at start with an ambiguous dependency on that type: remove the producer, the injection points get Foy's bean. A producer with a qualifier of its own keeps working.
 

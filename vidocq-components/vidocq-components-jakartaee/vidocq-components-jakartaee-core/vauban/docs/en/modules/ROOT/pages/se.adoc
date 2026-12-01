@@ -50,7 +50,7 @@ With neither `addBeanClasses` nor `addPackages`, `initialize()` discovers beans 
 |===
 
 A `beans.xml` that cannot be read, or that names another mode, fails the start with a
-`DeploymentException`. Before `{project-version}`, Vauban read every `beans.xml` as `all`.
+`DeploymentException`. Before 0.4.0, Vauban read every `beans.xml` as `all`.
 
 == When the boot layer is not enough
 

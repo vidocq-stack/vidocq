@@ -366,5 +366,5 @@ For one run, `mvn vidocq:dev -Dvidocq.dev.continuousTesting=false`. For the proj
 vidocq.dev.continuousTesting=false
 ----
 
-A project without `src/test/java` has it off already. To have the tests run from the start, as before 0.4.1, set
+A project without `src/test/java` has it off already. To have the tests run from the start, as up to 0.4.0, set
 it to `true` the same way.
