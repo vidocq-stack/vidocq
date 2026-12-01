@@ -11,3 +11,12 @@ New in the `{project-version}` development line — everything listed here lande
 == Client
 
 * xref:reference.adoc#client-failure-listener[A client filter hears about a call that fails] [.tag-new]#NEW# — `cassini-client` calls the `Consumer<Throwable>` a request filter left under the property `io.vidocq.rest.client.failure-listener` for a call that ends before its response filters ran, as Cyrano does; Humboldt ends the CLIENT span of a failed call there (Vidocq/vidocq#686).
+
+== CDI
+
+* xref:internals.adoc#qualified-beans[A resource with only non-default qualifiers is served as a bean] [.tag-new]#NEW# — `@Path("/orders") @Tagged class Orders`, whose bean has a qualifier and no `@Default`, was resolved by no lookup by class, and Cassini built it with its no-arg constructor: no injection, no interceptor, no `@PostConstruct`, not the instance of its scope. Cassini now takes the beans of any qualifier when none of that bean class has `@Default`, on Vauban and on any CDI container (CASSINI-064).
+* xref:internals.adoc#default-scopes[The default scopes of resources and providers on Weld] [.tag-new]#NEW# — `CassiniScopeExtension` gives `@RequestScoped` to a `@Path` class without a scope and `@Dependent` to a `@Provider` class on every CDI container: on Weld its enhancements matched nothing, and a `@Path` class stayed `@Dependent` (CASSINI-063).
+
+== Asynchronous responses
+
+* xref:reference.adoc#connection-callback[A `ConnectionCallback` registered after the disconnect runs] [.tag-new]#NEW# — a callback a resource method registers once the client has gone runs at its registration, once, with the same `AsyncResponse`; it never ran, and a second disconnect notice ran the earlier ones again (BUG-20261128-05).

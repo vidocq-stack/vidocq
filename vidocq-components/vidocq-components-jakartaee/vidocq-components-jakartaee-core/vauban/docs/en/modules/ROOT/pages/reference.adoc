@@ -261,7 +261,7 @@ exported or opened to it. Vaadin requires the route packages to be opened anyway
 line per jar whose lookups were redirected.
 
 [[declared-uses]]
-==== Declaring `uses` by hand
+==== Declaring `uses` by hand [.tag-new]#NEW#
 
 A lookup declared at its call runs, but the module system knows of the service only once the call has
 run. Resolution binds services ahead of that: the boot layer, like `Configuration.resolveAndBind`, adds the

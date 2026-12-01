@@ -7,3 +7,9 @@ New in the `{project-version}` development line — everything listed here lande
 == Integration
 
 * xref:internals.adoc#serves-request[Foy says whether the application serves a request] [.tag-new]#NEW# — `FoyChappeBoot.Mounted.serves(Request)` answers whether a servlet maps the path or the container default servlet has a file, a welcome file or a directory redirect for it, without handling the request: no filter runs and no session is touched. The Vidocq runtime asks it when the servlets share their prefix with static files or REST resources (Vidocq/vidocq#802), so a request the application does not serve goes to the next handler of the prefix.
+
+== Behaviour changes
+
+* xref:migration.adoc#server-port-default[`getServerPort()` for a `Host` without a port] [.tag-new]#NEW# — `Host: shop.example` is on the default port of the scheme, 80 or 443, as RFC 9110 says and Tomcat, Jetty and Undertow answer, where Foy answered the port of its listener: `getRequestURL()` and the `Location` of `sendRedirect` named a port the client never reached behind a reverse proxy or a port mapping (Vidocq/vidocq#884, BUG-20261129-01). A bracketed IPv6 `Host` is read whole, and a `Host` whose port is not a number no longer throws out of `getServerPort()`.
+* xref:migration.adoc#servlet-connection-tls[`getServletConnection().isSecure()` is the TLS of the connection] [.tag-new]#NEW# — it says whether the connection carries TLS, no longer whether the request is secure: the two differ once a trusted proxy says the client came over HTTPS (Vidocq/vidocq#884).
+* xref:migration.adoc#websocket-handshake-client[An open WebSocket reports the client of its handshake request] [.tag-new]#NEW# — the `remoteAddress` user property of a session and `WebSocketPeer.remoteAddress()` and `isSecure()` follow the handshake request, so behind a trusted proxy they name the client, not the proxy (Vidocq/vidocq#884, BUG-20261129-30).
