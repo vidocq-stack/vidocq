@@ -163,7 +163,7 @@ jobs:
           python3 -I -B .forgejo/scripts/patch-compat.py "${folders[@]}"
 
       # Vidocq/ci#129 merged (fast-forward): the build root in a patch release.
-      - uses: https://codefloe.com/Vidocq/ci/release-maven@001684f55a2af02dbb8b9ee13049b71e9deaa666
+      - uses: https://codefloe.com/Vidocq/ci/release-maven@c5dab1d15fd45e1d84dcde1fc21f442fb4964d2f
         with:
           java-setup: 'false'
           maven-version: '3.10.0'
