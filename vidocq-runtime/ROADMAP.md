@@ -9,7 +9,8 @@ SPI, lifecycle, packaging (fat jar / jlink via `vidocq-runtime-maven-plugin`).
 
 ## Release plan
 
-Decided on 2026-10-19, revised on 2026-10-27. Each version has a milestone on
+Decided on 2026-10-19, revised on 2026-10-27, brought up to date on 2026-12-02 after the 0.4.0 and 0.5.0
+releases (dates and the order of the plan unchanged). Each version has a milestone on
 [Vidocq/vidocq](https://codefloe.com/Vidocq/vidocq/milestones), which gathers its issues,
 those of the bricks included; the board of all of them is the
 [ROADMAP 1.0 project](https://codefloe.com/Vidocq/-/projects/890). Production readiness — performance, robustness, security —
@@ -22,15 +23,18 @@ half-year (S1, S2), and revisited at each release.
 already carries Servlet, Pages, Expression Language and the Standard Tag Library. A component
 is **certified** — declared ready for production, with its certification filed where a
 specification has one — only once it has passed the security audits and the comparative
-performance tests. 1.0.0 certifies the Core Profile, MicroProfile 7.2 and Persistence 3.2; the
+performance tests. 1.0.0 certifies the Core Profile, MicroProfile 7.2 and Persistence 3.2 (for MicroProfile, the formal
+certification request waits for API jars with a `module-info`: see
+[MicroProfile certification and Java Modules](#microprofile-certification-and-java-modules)); the
 Web Profile is certified later, after the same audits and tests on the web tier.
 
 | Version | Content | Estimate |
 |---|---|---|
 | **0.4.0-RC1** | MicroProfile 7.2 on the staging artifacts; Servlet (Foy), Pages (Ibarra), Expression Language (Peano), Standard Tag Library (Bodoni) | Q4 2026 |
-| **0.4.0** | **MicroProfile 7.2 ready**: every specification of the platform passes its TCK on the assembled runtime (some on release-candidate TCKs byte-identical to the finals); the certification claim itself waits for the platform release; security baseline: `SECURITY.md` and a CVE process, dependency and code scanning in CI, a self-hosted SonarQube Community Build with the community branch plugin analysing every pull request (report mode), the ecosystem's architecture rules as tests, an Error Prone profile in the parent POM (inactive by default), a CycloneDX SBOM per release; the scheduled re-scan of released SBOMs, Error Prone in every repository, image scans and the blocking mode follow in 0.4.1; Persistence 3.2 (Noether, Antoine's project) ships in 0.4.0 as a preview, and is certified in 1.0.0 | **released on 2026-11-24** |
+| **0.4.0** | **MicroProfile 7.2 ready**: every specification of the platform passes its TCK on the assembled runtime (some on release-candidate TCKs byte-identical to the finals); the certification claim waited for the platform release (published on Maven Central on 2026-11-30, see 0.5.0) and still waits for API jars with a `module-info` (see [below](#microprofile-certification-and-java-modules)); security baseline: `SECURITY.md` and a CVE process, dependency and code scanning in CI, a self-hosted SonarQube Community Build with the community branch plugin analysing every pull request (report mode), the ecosystem's architecture rules as tests, an Error Prone profile in the parent POM (inactive by default), a CycloneDX SBOM per release; the scheduled re-scan of released SBOMs, Error Prone in every module and image scans, first planned for a 0.4.1, shipped in 0.5.0 instead, and the SonarQube gate blocks pull requests since the monorepo (2026-11-20); Persistence 3.2 (Noether, Antoine's project) ships in 0.4.0 as a preview, and is certified in 1.0.0 | **released on 2026-11-24** |
+| **0.5.0** | **The application leaves the laptop**: HTTPS with the JDK alone (PEM or key store, client certificates and `CLIENT-CERT`, TLS on named listeners, plain HTTP redirected or off, HSTS, a self-signed certificate in dev), forwarding headers read from trusted reverse proxies only, static files, REST and servlets on one prefix, OTLP over gRPC through Chappe's own gRPC client and OTLP/HTTP in protobuf by default; **MicroProfile 7.2 finals** (OpenAPI 4.2, Telemetry 2.2, JWT 2.2.1; same TCK counts); migration guides from Spring Boot, Quarkus and Jakarta EE servers; patch releases (`x.y.Z` from `maintenance/x.y`, japicmp gate), one aggregate SBOM per release, released SBOMs re-scanned daily (OSV-Scanner), Trivy on the example images, Error Prone in the SonarQube analysis, the Servlet 6.1 TCK in the nightly. Dev line since: 0.6.0-SNAPSHOT | **released on 2026-12-01** |
 | **1.0.0-RC1 — production readiness** | The fixes found by the comparative benchmarks (exceptions thrown on the hot path, generated code left unused such as the static JSON-B generation); fuzzing of every parser exposed to the network; soak and chaos tests; end-to-end benchmarks on a dedicated bench with an external load generator, with a published, reproducible method and a performance regression gate in CI; threat model and internal audit; the static analysis findings fixed on the network-facing bricks; the external audit ordered | Q1 2027 |
-| **1.0.0 — ready for production** | Certified: Core Profile + MicroProfile 7.2 + Persistence 3.2, clean, documented, fast; the other components keep shipping, not certified yet. The fixes of the release candidate and of the external security audit; migration tooling from Spring Boot. The first stable line: the public APIs, configuration keys, extension SPI and Maven plugin goals stay compatible within 1.x | end of S1 2027 |
+| **1.0.0 — ready for production** | Certified: Core Profile + MicroProfile 7.2 + Persistence 3.2 (the MicroProfile certification request itself is filed once the API jars carry a `module-info`, see below), clean, documented, fast; the other components keep shipping, not certified yet. The fixes of the release candidate and of the external security audit; migration tooling from Spring Boot. The first stable line: the public APIs, configuration keys, extension SPI and Maven plugin goals stay compatible within 1.x | end of S1 2027 |
 | **1.1.0 — Web Profile, part 1** | Validation 3.1, Concurrency 3.1, WebSocket 2.2, Security 4.0 + Authentication 3.1 + Authorization 3.0, Transactions full TCK and XA, Debugging Support 2.0; CDI 4.1 Full groundwork (Vauban: Full runner, failure map, deployment and archive model) | S2 2027 |
 | **1.2.0 — Web Profile, part 2** | **CDI 4.1 Full**, Enterprise Beans Lite 4.0 | S1 2028 |
 | **1.3.0 — Web Profile, part 3** | Faces 4.1, written from scratch | S2 2028 |
@@ -46,9 +50,12 @@ security, measured and published, and evidence gathered from two sides — the p
 certifications, and users who confirm it runs their workloads. The release candidate can come as
 early as mid-January 2027 if the performance fixes land; the time up to 1.0.0 goes to the
 external audit and to those outside validations. The Web Profile then comes as 1.x releases,
-which add without breaking; a breaking change would make a 2.0. The 1.0.0 date depends on two
-outside events: the MicroProfile 7.2 platform release and the Persistence certification (Noether shipped in 0.4.0
-as a preview; its certification needs the unmodified official TCK or accepted challenges). From
+which add without breaking; a breaking change would make a 2.0. The 1.0.0 date depended on two
+outside events: the MicroProfile 7.2 platform release, which happened on 2026-11-30, and the Persistence
+certification (Noether shipped in 0.4.0 as a preview; its certification needs the unmodified official TCK or
+accepted challenges), on which it still depends. Filing the MicroProfile certification request depends on a third
+one, MicroProfile API jars with a `module-info`, expected in 2027 (see
+[MicroProfile certification and Java Modules](#microprofile-certification-and-java-modules)). From
 1.1.0 on, the dates follow the CDI Full estimates of the Vauban study (below). Gap analysis and
 per-spec status of the Web Profile: [`WEB-PROFILE.md`](WEB-PROFILE.md).
 
@@ -97,7 +104,9 @@ door open to CDI 5 later, with the Jakarta EE 12 Web Profile.
   benchmarks only (`BENCH.md` of chappe, champollion, vauban, cassini, cervantes…).
 - **Security.** A threat model of the runtime and of each network-facing brick; an internal
   audit against it; an external audit, scoped and time-boxed; every finding fixed or
-  documented. Today: signed releases and signed commits, no threat model, no scanning, no SBOM.
+  documented. Today (2026-12-02): signed releases and signed commits, a threat model draft
+  (`THREAT-MODEL.md`, v0), one aggregate SBOM per release re-scanned every day with OSV-Scanner, Trivy on the
+  example images; the internal and external audits are still to come.
   The external audit is ordered in Q4 2026 for an execution in Q1 2027: a vendor books four to
   eight weeks ahead. Its results and fixes ship in 1.0.0.
 - **Code quality and static analysis.** One central tool, settled on 2026-10-20 (#269, #284):
@@ -123,7 +132,8 @@ door open to CDI 5 later, with the Jakarta EE 12 Web Profile.
   are calibrated and the existing findings cleaned up (#285, bugs and security hotspots first, in
   the order the threat model gives: the network-facing bricks before the others); switching a
   repository's gate to blocking is a separate decision, reviewed at the 0.4.0 release, with the
-  intention of blocking everywhere before 1.0.0-RC1. Set aside, to keep the tool count down:
+  intention of blocking everywhere before 1.0.0-RC1. Update (2026-11-20): since the monorepo, the SonarQube gate
+  blocks every pull request that changes code, and Error Prone joined the analysis on 2026-11-27. Set aside, to keep the tool count down:
   SpotBugs, PMD and Qodana (covered by SonarQube's Java rules), Dependency-Track (OSV-Scanner over
   the SBOMs does the job without a server), the paid Developer Edition, CodeQL (CI use allowed
   only for open source hosted on GitHub.com), Qlty (non-open-source licence), Codacy and
@@ -148,6 +158,20 @@ door open to CDI 5 later, with the Jakarta EE 12 Web Profile.
 | **JWT Auth 2.2** | [cervantes](../cervantes) | `vidocq-runtime-cervantes-jwt-extension` | ✅ delivered |
 | **OpenAPI 4.2** | [grimm](../grimm) | `vidocq-runtime-grimm-openapi-extension` | ✅ delivered (TCK green: 364, on the final TCK 4.2) |
 | **Metrics 5.1** (standalone spec, not part of the MicroProfile 7.2 platform) | [dirac](../dirac) | `vidocq-runtime-dirac-metrics-extension` | ✅ delivered (TCK green: 127) |
+
+### MicroProfile certification and Java Modules
+
+As of 2026-12-02. The MicroProfile 7.2 platform was published on Maven Central on 2026-11-30, and Vidocq 0.5.0 runs on
+its final artifacts: on the assembled runtime, the 8 TCK runners pass 1888 tests (see
+[`vidocq-runtime-integration-tests/TCK.md`](vidocq-runtime-integration-tests/TCK.md)). The API jars of
+Config, Fault Tolerance, Health, JWT, Rest Client and Metrics are still published without a `module-info`, so
+Vidocq repackages them as named Java modules:
+`ravel-mp-config-api`, `heisenberg-mp-ft-api`, `knock-mp-health-api`, `cervantes-mp-jwt-api`,
+`cyrano-mp-rest-client-api` and `dirac-mp-metrics-api`. A compatibility certification request is made with the
+official API jars, so it cannot be filed with these repackagings. The `module-info` is expected in the API jars of
+the next major MicroProfile release (8.0 is the likely candidate), planned for 2027; Vidocq drops its repackaged API
+modules and files the request on that release. Until then, the MicroProfile results are TCK runs, not a
+certification.
 
 ## Extensions outside the MicroProfile specs
 

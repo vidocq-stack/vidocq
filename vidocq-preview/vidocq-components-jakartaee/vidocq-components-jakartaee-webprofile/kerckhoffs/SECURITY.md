@@ -11,7 +11,8 @@ supported line.
 | Version | Supported |
 |---|---|
 | `main` (development, `-SNAPSHOT`) | Fixes land here first |
-| `0.4.x` (first release line: 0.4.0 released on 2026-11-24, as a preview) | Yes |
+| `0.5.x` (0.5.0 released on 2026-12-01, as a preview) | Yes |
+| `0.4.x` (first release line, 0.4.0 released on 2026-11-24) | No |
 
 Before 1.0.0, only the latest release line is supported. From 1.0.0, the latest minor line of
 the current major is supported, and the previous minor line for the security fixes judged
