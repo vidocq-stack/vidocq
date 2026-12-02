@@ -338,7 +338,7 @@ A project created before this change declares `central-snapshots` instead: it ke
 
 [source,bash]
 ----
-vidocq create --name my-api -x rest-cassini --vidocq-version 0.5.0-SNAPSHOT
+vidocq create --name my-api -x rest-cassini --vidocq-version 0.6.0-SNAPSHOT
 ----
 
 A CLI installed from a SNAPSHOT (`VIDOCQ_VERSION=snapshot`, see xref:getting-started.adoc[Getting started]) scaffolds with its own SNAPSHOT runtime, so `--vidocq-version` is not needed there. A SNAPSHOT changes with every push to `main`: run `mvn -U package` to pick up the newest one.
@@ -484,7 +484,7 @@ extensions: the runtime came up empty, with nothing listening.
 Runs `mvn vidocq:run` in the project, through `./mvnw` when there is one: the goal compiles the
 project and starts the application with its dependencies and extensions on the module path.
 
-[[start]]The command has the name of its goal since 0.4.1 (Vidocq/vidocq#779). `vidocq start`, its name up to 0.4.0,
+[[start]]The command has the name of its goal since 0.5.0 (Vidocq/vidocq#779). `vidocq start`, its name up to 0.4.0,
 still runs it, with the same options, after a one-line notice that it is deprecated; completion offers `run` only.
 
 [cols="1,2"]
@@ -955,7 +955,7 @@ pressing TAB never starts a JVM.
 
 Options are offered by their long form. After a single dash the short aliases of the command join
 them: `vidocq create -<TAB>` offers `-n`, `-g` and `-x` next to `--name`, `--group-id` and
-`--extension`, `start -<TAB>` adds `-p` and `-c`, `dev -<TAB>` adds `-p` and `-P`. After `--` only the
+`--extension`, `run -<TAB>` adds `-p` and `-c`, `dev -<TAB>` adds `-p` and `-P`. After `--` only the
 long options are offered.
 
 [source,bash]

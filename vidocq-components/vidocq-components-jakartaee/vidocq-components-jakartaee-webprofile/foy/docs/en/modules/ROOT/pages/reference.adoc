@@ -458,7 +458,7 @@ The roles are application role names, used as they are by the constraints and by
 | Both mean HTTPS required. A plain request gets `403`, or a `302` to `https://<Host>:<confidentialPort><uri>?<query>` when `confidentialPort` is set (no port in the URL for 443). The redirect host comes from the client's `Host` header; an IPv6 literal or an invalid Host, and a raw request URI or query holding a non-ASCII, space or control character, get `403` instead. A `POST` body is not carried over the redirect.
 
 | Reverse proxy
-| Behind a TLS-terminating proxy, `isSecure()` is `false`, so a CONFIDENTIAL constraint redirects again and again. Terminate TLS in Chappe, or do not declare the transport guarantee on such a deployment.
+| Behind a TLS-terminating proxy that is not trusted, `isSecure()` is `false`, so a CONFIDENTIAL constraint redirects again and again. Under the Vidocq runtime, name the proxy in `vidocq.http.proxy.trusted` (xref:vidocq::modules/vidocq-runtime-extensions.adoc#trusted-proxies[Behind a reverse proxy]): the request then carries the scheme the client used. Otherwise terminate TLS in Chappe, or do not declare the transport guarantee on such a deployment.
 
 | Denials
 | `401` and `403` go through the `<error-page>` handling, like `sendError`.

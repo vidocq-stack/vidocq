@@ -422,7 +422,7 @@ The 16 functions, with the signatures of `fn.tld` (spec chapter 15):
 | `fn:trim` | `String trim(String)`
 |===
 
-`fn:toLowerCase`, `fn:toUpperCase` and `fn:containsIgnoreCase` change the case in the default locale of the JVM, as
+[[case-locale]]`fn:toLowerCase`, `fn:toUpperCase` and `fn:containsIgnoreCase` change the case in the default locale of the JVM, as
 the specification says (15.3, 15.15, 15.16) and the reference implementation does: under `tr-TR`,
 `fn:toUpperCase('file')` is `FİLE`, and `fn:containsIgnoreCase('file', 'FILE')` is `false`.
 
