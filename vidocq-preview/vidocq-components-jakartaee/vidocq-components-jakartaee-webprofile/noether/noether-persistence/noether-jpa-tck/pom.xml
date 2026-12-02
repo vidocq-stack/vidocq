@@ -25,7 +25,7 @@
 
     <groupId>io.vidocq.noether</groupId>
     <artifactId>noether-jpa-tck</artifactId>
-    <version>0.5.0-SNAPSHOT</version>
+    <version>0.6.0-SNAPSHOT</version>
     <packaging>pom</packaging>
 
     <name>Noether :: Jakarta Persistence 3.2 :: TCK runner</name>
