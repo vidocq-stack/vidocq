@@ -329,7 +329,7 @@ mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:create \
 | `groupId` | The Maven groupId; `io.example` by default.
 | `package` | The root Java package, which is also the module name; `<groupId>.<name>` by default. It must be a valid Java package name.
 | `extensions` | The catalog ids of the extensions to enable, comma-separated, written in this order.
-| `vidocqVersion` [.tag-new]#NEW# | The Vidocq version the project builds on, the `vidocq-runtime-parent` one with `withParent`; the plugin's own by default, as `vidocq create --vidocq-version` (Vidocq/vidocq#779). From 0.4.0 the BOM versions the Vidocq dependencies, written without a `<version>`.
+| `vidocqVersion` | The Vidocq version the project builds on, the `vidocq-runtime-parent` one with `withParent`; the plugin's own by default, as `vidocq create --vidocq-version` (Vidocq/vidocq#779). From 0.4.0 the BOM versions the Vidocq dependencies, written without a `<version>`.
 | `parentVersion` | The same, under its name up to 0.4.0; `vidocqVersion` outranks it when both are given.
 | `main` | `true` also writes an `@VidocqMain` trampoline, for an IDE Run or a `VidocqApp`.
 | `withParent` | `true` inherits `vidocq-runtime-parent` instead of importing the BOM and loading the plugin as a build extension, as `vidocq create --with-parent` does (<<parentless>>).

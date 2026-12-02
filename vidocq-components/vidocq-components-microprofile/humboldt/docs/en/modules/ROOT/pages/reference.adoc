@@ -44,7 +44,7 @@ This page consolidates Humboldt's public surface: artifacts to declare, exported
 
 | `io.vidocq.humboldt`
 | `humboldt-exporter-otlp-grpc`
-| OTLP/gRPC exporter (`grpc`) [.tag-new]#NEW#, over Chappe's gRPC client (`io.vidocq.chappe:chappe-grpc-client`, HTTP/2 in
+| OTLP/gRPC exporter (`grpc`), over Chappe's gRPC client (`io.vidocq.chappe:chappe-grpc-client`, HTTP/2 in
 cleartext or over TLS). `humboldt-runtime` reads it `provided`: an application that exports over gRPC adds it; the
 Vidocq Telemetry extension brings it.
 
@@ -274,7 +274,7 @@ a header gRPC cannot carry, such as a value outside printable ASCII, fails the s
 
 | `OTEL_EXPORTER_OTLP_TIMEOUT`
 | `10000`
-| Milliseconds [.tag-new]#NEW#: the timeout of each OTLP/HTTP request, the deadline of each gRPC call (sent as
+| Milliseconds: the timeout of each OTLP/HTTP request, the deadline of each gRPC call (sent as
 `grpc-timeout`). A value that is not a positive number fails the start. Up to 0.4 it was not read.
 
 | `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT`, `_METRICS_TIMEOUT`, `_LOGS_TIMEOUT`
@@ -284,7 +284,7 @@ a header gRPC cannot carry, such as a value outside printable ASCII, fails the s
 | `OTEL_EXPORTER_OTLP_PROTOCOL`
 | `http/protobuf`
 | `http/protobuf` (the protobuf binary format, `Content-Type: application/x-protobuf`), `http/json` (OTLP/JSON,
-`application/json`) or `grpc` [.tag-new]#NEW# (the protobuf messages in a gRPC unary call over HTTP/2, see
+`application/json`) or `grpc` (the protobuf messages in a gRPC unary call over HTTP/2, see
 <<otlp-grpc>>). Any other value fails the start. Read only for a signal whose exporter is `otlp`.
 
 | `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`
@@ -301,7 +301,7 @@ a header gRPC cannot carry, such as a value outside printable ASCII, fails the s
 |===
 
 [#otlp-protocol]
-NOTE: Humboldt defaults to `http/protobuf`, as the OpenTelemetry SDK does [.tag-new]#NEW#. Up to 0.4 it
+NOTE: Humboldt defaults to `http/protobuf`, as the OpenTelemetry SDK does. Up to 0.4 it
 defaulted to `http/json`, the only encoding it had up to 0.4.0: an application that relied on that default and whose
 receiver accepts only OTLP/JSON sets `otel.exporter.otlp.protocol=http/json` (see
 xref:migration.adoc#upgrading-from-0-4[Upgrading from Humboldt 0.4]). `vidocq extension add telemetry-humboldt` and
@@ -424,7 +424,7 @@ The warning is logged when a scope is closed while another context, attached aft
 
 `HumboldtClientRequestFilter` starts a CLIENT span for each call of a MicroProfile Rest Client (registered by `HumboldtMpRestClientListener`) or of a Jakarta REST `Client` (registered by `HumboldtClientTracingFeature`), named after the method, with `http.request.method`, `url.full` (without user info or fragment), `server.address` and `server.port` (left out for the scheme's default port), and injects the propagation headers. `HumboldtClientResponseFilter` adds `http.response.status_code` and ends it; any status `≥ 400` sets the span status to `ERROR`.
 
-[.tag-new]#NEW# A call that gets no response (refused connection, timeout, I/O error, interrupt at shutdown), or whose response filters do not all run, never reaches the response filter. With the Vidocq clients, Cyrano and `cassini-client`, the span still ends: the request filter leaves a listener under the request property `io.vidocq.rest.client.failure-listener` (`HumboldtClientRequestFilter.FAILURE_LISTENER_PROPERTY`) that they call with the failure (xref:cyrano::reference.adoc#call-failure-listener[Cyrano's call failure listener]). The span then ends with:
+A call that gets no response (refused connection, timeout, I/O error, interrupt at shutdown), or whose response filters do not all run, never reaches the response filter. With the Vidocq clients, Cyrano and `cassini-client`, the span still ends: the request filter leaves a listener under the request property `io.vidocq.rest.client.failure-listener` (`HumboldtClientRequestFilter.FAILURE_LISTENER_PROPERTY`) that they call with the failure (xref:cyrano::reference.adoc#call-failure-listener[Cyrano's call failure listener]). The span then ends with:
 
 * span status `ERROR`, described as `<SimpleName>: <message>` of the exception;
 * `error.type` set to the exception's fully qualified class name (`java.net.ConnectException`, `java.net.http.HttpTimeoutException`), as the HTTP client conventions ask for a request that fails before a response;
@@ -433,7 +433,7 @@ The warning is logged when a scope is closed while another context, attached aft
 
 The `ProcessingException`, `CompletionException` or `ExecutionException` the client wraps the failure in is unwrapped first. The span ends once, by the listener or by the response filter. Another Jakarta REST client (the server's own, on an application server) does not call the listener: there, the span of a call that gets no response is not ended, so not exported (Vidocq/vidocq#686).
 
-[.tag-new]#NEW# A MicroProfile Rest Client method that returns a `Publisher` (server-sent events) ends its span once the response headers arrive, with `http.response.status_code`, while the stream goes on: the OpenTelemetry HTTP conventions end a client span "after the HTTP response headers are fully read (or when they fail to be read)", and the span is not held open for the life of the stream. A status `≥ 400` sets `ERROR`, as for any call; a connection that fails before any response ends it in error as above. A failure of the stream after the response, or its cancellation, does not change the span. The request, and so the end of the span, waits for the publisher's first subscriber: the span of a `Publisher` nobody subscribes to is never ended. Cyrano runs the response filters of a `Publisher` method since Vidocq/vidocq#822; before, the span of an SSE call never ended.
+A MicroProfile Rest Client method that returns a `Publisher` (server-sent events) ends its span once the response headers arrive, with `http.response.status_code`, while the stream goes on: the OpenTelemetry HTTP conventions end a client span "after the HTTP response headers are fully read (or when they fail to be read)", and the span is not held open for the life of the stream. A status `≥ 400` sets `ERROR`, as for any call; a connection that fails before any response ends it in error as above. A failure of the stream after the response, or its cancellation, does not change the span. The request, and so the end of the span, waits for the publisher's first subscriber: the span of a `Publisher` nobody subscribes to is never ended. Cyrano runs the response filters of a `Publisher` method since Vidocq/vidocq#822; before, the span of an SSE call never ended.
 
 For other client-side attributes (DB, messaging…), Humboldt does not generate them automatically: set them in application code (either as plain `AttributeKey`s, or with the constants from `opentelemetry-semconv` — an artifact Humboldt itself does not ship). Full reference: https://opentelemetry.io/docs/specs/semconv/[OpenTelemetry Semantic Conventions].
 

@@ -149,7 +149,7 @@ An application whose client methods return `Publisher` declares the dependency i
 Such an application cannot be linked with jlink until an explicit `org.reactivestreams` module exists; it runs on the module path as usual.
 
 [#sse-response-filters]
-=== Response filters of a `Publisher` method [.tag-new]#NEW#
+=== Response filters of a `Publisher` method
 
 The `ClientResponseFilter`s of a `Publisher` method run once the response headers arrive, before the first event is delivered, and not when the stream ends: MP Rest Client 4.0 invokes them "when a response is received", server-sent events included. They see the status and the headers, and no entity: the body is the event stream, read after them. The status they leave decides the stream: `400` and above fail it with a `WebApplicationException`, anything else streams the events. A filter that throws fails the stream with its exception. A request a `ClientRequestFilter` aborts with `abortWith` runs them on the abort response, as a synchronous call does.
 
@@ -246,7 +246,7 @@ Two stable SPI packages are exported by `cyrano-api`, plus one runtime SPI in `c
 There is no transport-substitution SPI: the transport is `java.net.http.HttpClient`, and the extension points around a request are the standard JAX-RS/MP providers (`ClientRequestFilter`, `ClientResponseFilter`, `MessageBodyReader`/`Writer`, `ResponseExceptionMapper`, `ParamConverterProvider`, `ClientHeadersFactory`).
 
 [#call-failure-listener]
-=== Call failure listener [.tag-new]#NEW#
+=== Call failure listener
 
 A call that ends before its response filters all ran runs no `ClientResponseFilter`, and Jakarta REST gives a filter no other callback: a filter that opened something on the request side could not close it. A `ClientRequestFilter` may leave a `java.util.function.Consumer<Throwable>` under the request property `io.vidocq.cyrano.spi.Cyrano.CALL_FAILURE_LISTENER_PROPERTY` (`io.vidocq.rest.client.failure-listener`). Cyrano hands it the exception of:
 

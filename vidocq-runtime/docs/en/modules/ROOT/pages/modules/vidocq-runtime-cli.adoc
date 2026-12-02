@@ -479,7 +479,7 @@ used to boot the runtime inside the CLI's own JVM, which holds neither the proje
 extensions: the runtime came up empty, with nothing listening.
 
 [#run]
-=== `vidocq run` [.tag-new]#NEW#
+=== `vidocq run`
 
 Runs `mvn vidocq:run` in the project, through `./mvnw` when there is one: the goal compiles the
 project and starts the application with its dependencies and extensions on the module path.
@@ -1042,7 +1042,7 @@ A newer Vidocq CLI is available: 0.4.1. Run 'vidocq update' to install it (VIDOC
 * `VIDOCQ_NO_UPDATE_CHECK=1` turns it off.
 
 [#cli-and-plugin]
-=== The CLI and the Maven plugin [.tag-new]#NEW#
+=== The CLI and the Maven plugin
 
 The goals themselves are described in
 xref:modules/vidocq-runtime-maven-plugin.adoc#cli-and-plugin[the Maven plugin reference], which gives the same table.

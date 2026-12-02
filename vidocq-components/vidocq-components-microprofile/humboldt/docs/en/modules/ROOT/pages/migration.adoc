@@ -52,7 +52,7 @@ Direct consequence: ~25 third-party jars → self-contained `humboldt-*` jars wi
 [#otlp-grpc]
 == OTLP over gRPC
 
-A configuration that exports over gRPC keeps working [.tag-new]#NEW#: `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` and the
+A configuration that exports over gRPC keeps working: `OTEL_EXPORTER_OTLP_PROTOCOL=grpc` and the
 collector's gRPC port, 4317 (the default endpoint for `grpc` when none is set).
 
 [source,bash]

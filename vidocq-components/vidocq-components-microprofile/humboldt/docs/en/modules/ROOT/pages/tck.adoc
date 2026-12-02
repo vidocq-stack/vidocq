@@ -2,7 +2,7 @@
 :description: MicroProfile Telemetry 2.2 TCK status, in-reactor runner behind the tck profile, commands, Arquillian / ShrinkWrap constraints.
 
 [.lead]
-Humboldt implements **MicroProfile Telemetry 2.2** and passes the official TCK **2.2**, the final of MicroProfile 7.2 [.tag-new]#NEW# — **85/85 PASS** on 2026-12-01 across the three suites (tracing + metrics + logs), with W3C TraceContext + Baggage propagation and `OTEL_*` configuration. The `humboldt-tck` runner is part of the reactor but **gated behind the `tck` Maven profile** (TCK harmonisation — same pattern as the `vidocq-runtime-tck-*` runners and the dirac pilot): a plain `mvn install` neither downloads nor runs anything TCK-related.
+Humboldt implements **MicroProfile Telemetry 2.2** and passes the official TCK **2.2**, the final of MicroProfile 7.2 — **85/85 PASS** on 2026-12-01 across the three suites (tracing + metrics + logs), with W3C TraceContext + Baggage propagation and `OTEL_*` configuration. The `humboldt-tck` runner is part of the reactor but **gated behind the `tck` Maven profile** (TCK harmonisation — same pattern as the `vidocq-runtime-tck-*` runners and the dirac pilot): a plain `mvn install` neither downloads nor runs anything TCK-related.
 
 == Target
 

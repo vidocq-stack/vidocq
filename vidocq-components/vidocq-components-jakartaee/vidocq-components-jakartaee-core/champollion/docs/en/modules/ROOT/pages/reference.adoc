@@ -319,7 +319,7 @@ Neither module is published.
 Bound to `generate-sources`. `<targets>` takes **explicit record FQNs** (present on the compile classpath) — there is no package scanning, no wildcards, no excludes. For each target the Mojo emits a `<FQN>$$Trigger.java` annotated `@JsonbStatic` and runs `javac` with `JsonbStaticProcessor` — 100% delegation to `champollion-codegen-apt`, no duplicated generation logic. Generated sources land in `target/generated-sources/champollion` (added to the compile source roots). If your types are annotated `@JsonbStatic` directly, you do not need this plugin: the APT runs during normal compilation.
 
 [#proto-oneof]
-== Java generated from a `oneof` [.tag-new]#NEW#
+== Java generated from a `oneof`
 
 `champollion-protobuf-codegen` (and `champollion-protobuf-maven-plugin`, which delegates to it) turns each message
 of a `.proto` file into a record. The members of a `oneof` are components of that record, like the other fields of
