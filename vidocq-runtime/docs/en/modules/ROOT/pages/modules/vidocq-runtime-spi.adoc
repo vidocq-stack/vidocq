@@ -131,6 +131,38 @@ That is all. At startup the runtime's `ExtensionLoader` discovers the `provides`
 
 Priorities express real ordering constraints between extensions. The built-in HTTP stack illustrates the idiom: the Chappe engine prepares the server at priority 100, contributors such as the Cassini REST extension mount their handlers around priority 500, and the listener bootstrap opens the sockets last at priority 10 000. Pick a value between the extensions you must run after and before; unrelated extensions can keep the default 1000.
 
+[#describe-keys]
+== Describe the keys your extension reads
+
+An extension ships `src/main/resources/META-INF/vidocq/config-user-keys.properties`, one fact per line, the format of
+xref:reference.adoc#configuration-key-descriptions[Configuration key descriptions]. It needs no code and no
+dependency:
+
+[source,properties]
+----
+# lines that start with # are comments; the first fact is the version of the format
+format=1
+
+vidocq.greeting.prefix|default=Hello
+vidocq.greeting.prefix|doc=The word a greeting starts with.
+
+# a name the application chooses, and a key that exists for one kind of channel only
+vidocq.greeting.channel.<channel>.type|values=console,file
+vidocq.greeting.channel.<channel>.type|doc=Where the channel writes.
+vidocq.greeting.channel.<channel>.path|when=type=file
+vidocq.greeting.channel.<channel>.path|doc=The file the channel appends to.
+----
+
+xref:modules/vidocq-runtime-cli.adoc#doctor[`vidocq doctor`] reads the file from the jars of an application and
+checks the values of its `vidocq.properties`, and a tool completes the keys from it. A key the file forgets is not
+completed, and its value is not checked. Nothing checks that the file follows the code: a key added, renamed or
+removed changes its line in the same change. Describe only what the reading code does: a wrong `type`, `default` or
+`values` warns users falsely.
+
+The startup audit does not read this file yet: declare the keys in `configKeys()` too
+(<<configuration-keys-audit>>). A key `configKeys()` forgets is reported at startup as read by nothing, once the
+extension declares another key of the same namespace.
+
 [#suspendable]
 == Taking part in a checkpoint: `Suspendable`
 

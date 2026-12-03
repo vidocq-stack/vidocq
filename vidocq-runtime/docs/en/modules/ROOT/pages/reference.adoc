@@ -378,10 +378,12 @@ the keys of an application from the jars it uses, without running it.
 A jar has one, both or neither. Both files have the same format.
 
 NOTE: The reader of the format is the module `vidocq-runtime-config-keys` (`io.vidocq.runtime.config.keys`, no
-dependency). In this version the doctor reads the files of the project and of its jars
-(<<key-descriptions-doctor>>). Nothing generates `config-keys.properties` yet, the startup audit does not read the
-files, and no Vidocq extension ships its own: these come next. Until then the doctor has something to say for a
-project, or a library, that writes its file.
+dependency). The doctor reads the files of the project and of its jars (<<key-descriptions-doctor>>). The runtime
+core and the extensions that read `vidocq.*` keys ship their `config-user-keys.properties`; the core's also
+describes the `vidocq.dev.*` keys the Maven plugin and the dev services read in `vidocq.properties`, as their jars are
+not dependencies of an application. Nothing generates `config-keys.properties` yet, so the MicroProfile Config keys,
+`mp.*` included, are not described, and the startup audit does not read the files: it still goes by
+`VidocqExtension.configKeys()`.
 
 === A file
 
