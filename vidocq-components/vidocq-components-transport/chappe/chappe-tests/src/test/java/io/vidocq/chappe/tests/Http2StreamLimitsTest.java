@@ -28,6 +28,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.SocketException;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -685,7 +686,7 @@ class Http2StreamLimitsTest {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (System.nanoTime() < deadline) {
             try {
-                if (h2.poll(500) == null) continue;
+                h2.poll(500); // frames still on the way are skipped, until the stream ends
             } catch (EOFException | SocketException _) {
                 return;
             }
@@ -722,7 +723,7 @@ class Http2StreamLimitsTest {
                     throw new IOException(e);
                 }
                 left--;
-                chunk = "event\n".getBytes();
+                chunk = "event\n".getBytes(StandardCharsets.UTF_8);
                 pos = 0;
             }
             int n = Math.min(len, chunk.length - pos);
