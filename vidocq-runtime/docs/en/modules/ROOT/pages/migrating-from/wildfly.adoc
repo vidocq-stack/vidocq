@@ -19,7 +19,7 @@ A subsystem, or a Galleon layer, enables a specification on the server. Under Vi
 
 | `undertow`
 | `servlet-foy`, on the Chappe HTTP server
-| Its HTTP listener is `vidocq.http.port`. No HTTPS listener yet: terminate TLS in front.
+| Its HTTP listener is `vidocq.http.port`. HTTPS is a second listener: `vidocq.https.port` and `vidocq.tls.*` (xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]).
 
 | `jaxrs` (RESTEasy)
 | `rest-cassini`

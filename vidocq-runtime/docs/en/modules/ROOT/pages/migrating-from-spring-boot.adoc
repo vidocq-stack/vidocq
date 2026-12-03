@@ -236,8 +236,8 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | <<no-equivalent>>
 
 | `server.ssl.*` (HTTPS)
-| None yet: TLS is not implemented
-| None yet
+| An `https` listener, `vidocq.https.port` and `vidocq.tls.*`
+| Change
 | <<config-keys>>
 |===
 
@@ -657,7 +657,9 @@ See xref:usage.adoc#profiles[Profiles].
 | `spring.application.name` | `otel.service.name` | For telemetry.
 | `spring.security.oauth2.resourceserver.jwt.issuer-uri` | `mp.jwt.verify.issuer` | See <<security>>.
 | `spring.security.oauth2.resourceserver.jwt.jwk-set-uri` | `mp.jwt.verify.publickey.location` | See <<security>>.
-| `server.ssl.*` | None | TLS is not implemented yet: put the service behind a proxy that terminates HTTPS.
+| `server.ssl.certificate`, `server.ssl.certificate-private-key` | `vidocq.tls.cert`, `vidocq.tls.key` | PEM files, the key in PKCS#8. HTTPS is a second listener, on `vidocq.https.port` (`8443`); xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS].
+| `server.ssl.key-store`, `server.ssl.key-store-password`, `server.ssl.key-alias` | `vidocq.tls.key-store`, `vidocq.tls.key-store-password`, `vidocq.tls.key-alias` | See xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS].
+| `server.ssl.client-auth` | `vidocq.tls.client-auth` | `want` is `request`, `need` is `required`; both need `vidocq.tls.trust-store` or `vidocq.tls.trust-cert`.
 | `management.*` | None | The health, metrics and OpenAPI paths are fixed (<<operations>>).
 | `logging.level.*` | None | The runtime logs through `System.Logger` and `java.util.logging`: set the levels the `java.util.logging` way.
 |===
@@ -1140,9 +1142,6 @@ threads, which gives the scalability WebFlux was chosen for, with plain method c
 | Spring Cloud discovery, gateway, load balancer
 | None. A Rest Client reads its URL from the configuration (`<configKey>/mp-rest/url`), which an environment variable
   can set per deployment.
-
-| HTTPS in the application (`server.ssl.*`)
-| TLS is not implemented yet. Terminate HTTPS in a proxy in front of the service.
 |===
 
 [#next-steps]
