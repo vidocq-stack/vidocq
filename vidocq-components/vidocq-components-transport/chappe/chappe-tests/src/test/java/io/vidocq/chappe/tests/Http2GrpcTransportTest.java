@@ -21,6 +21,7 @@ package io.vidocq.chappe.tests;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
@@ -37,12 +38,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
+import io.vidocq.chappe.api.GrpcCall;
 import io.vidocq.chappe.api.GrpcHandler;
 import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.http.grpc.GrpcFrameException;
+import io.vidocq.chappe.http.grpc.GrpcFrameReader;
 import io.vidocq.chappe.http.grpc.GrpcFrameWriter;
 import io.vidocq.chappe.http.h2.HpackDecoder;
 
@@ -66,6 +73,8 @@ class Http2GrpcTransportTest {
     private static final int FLAG_END_STREAM = 0x1;
     private static final int FLAG_END_HEADERS = 0x4;
     private static final int FLAG_ACK = 0x1;
+
+    private static final int MAX_MESSAGE = GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE;
 
     private Server server;
     private int port;
@@ -530,6 +539,172 @@ class Http2GrpcTransportTest {
             assertNotNull(accept, "grpc-accept-encoding must be present");
             assertTrue(accept.contains("gzip"), "grpc-accept-encoding must advertise gzip, got " + accept);
             assertTrue(accept.contains("identity"), "grpc-accept-encoding must advertise identity, got " + accept);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 7g. Message size limit (BUG-20261203-21): it applies to the inflated
+    //     message too, and a message past it is RESOURCE_EXHAUSTED.
+    // ------------------------------------------------------------------
+    @Test
+    void aGzipMessageInflatingPastTheLimitIsResourceExhausted() throws Exception {
+        var delivered = new AtomicReference<byte[]>();
+        var status = statusOfGzipMessage(delivered, gzipBytes(new byte[MAX_MESSAGE + 1]));
+
+        assertEquals("8", status.get("grpc-status"));
+        assertTrue(
+                status.get("grpc-message").contains(Integer.toString(MAX_MESSAGE)),
+                "grpc-message must name the limit, got " + status.get("grpc-message"));
+        assertNull(delivered.get(), "the handler must not receive the oversized message");
+    }
+
+    @Test
+    void aGzipMessageInflatingToTheLimitIsDelivered() throws Exception {
+        var delivered = new AtomicReference<byte[]>();
+        var status = statusOfGzipMessage(delivered, gzipBytes(new byte[MAX_MESSAGE]));
+
+        assertEquals("0", status.get("grpc-status"));
+        assertEquals(MAX_MESSAGE, delivered.get().length);
+    }
+
+    /**
+     * The stream lacks its end: a server that inflates the whole message before it measures it fails on
+     * the truncation (INTERNAL), one that stops at the limit never gets that far.
+     */
+    @Test
+    void inflationStopsAtTheLimit() throws Exception {
+        byte[] gz = gzipBytes(new byte[2 * MAX_MESSAGE]);
+        var status = statusOfGzipMessage(new AtomicReference<>(), java.util.Arrays.copyOf(gz, gz.length - 100));
+
+        assertEquals("8", status.get("grpc-status"), "got " + status.get("grpc-message"));
+    }
+
+    @Test
+    void aMessageDeclaredPastTheLimitIsResourceExhausted() throws Exception {
+        startServer("/big", GrpcCall::receive);
+        byte[] prefix =
+                ByteBuffer.allocate(5).put((byte) 0).putInt(MAX_MESSAGE + 1).array();
+
+        try (var socket = new Socket()) {
+            connectAndHandshake(socket);
+            var out = new DataOutputStream(socket.getOutputStream());
+            sendGrpcRequest(out, 1, "/big", true, prefix);
+            var seq = readUntilEndStream(new DataInputStream(socket.getInputStream()), 1);
+
+            assertEquals("8", seq.trailers().get("grpc-status"));
+        }
+    }
+
+    /** A message follows the one that inflates past the limit: it must not be delivered either. */
+    @Test
+    void aHandlerCatchingTheOversizedMessageCannotReportSuccess() throws Exception {
+        var body = new ByteArrayOutputStream();
+        body.write(GrpcFrameWriter.encode(gzipBytes(new byte[MAX_MESSAGE + 1]), true));
+        body.write(GrpcFrameWriter.encode("next".getBytes(StandardCharsets.UTF_8)));
+
+        assertNothingReadAfterTheRefusal("gzip", body.toByteArray());
+    }
+
+    /** The payload of a message declared past the limit is never parsed as frames of its own. */
+    @Test
+    void nothingIsReadFromInsideAMessageDeclaredPastTheLimit() throws Exception {
+        var body = new ByteArrayOutputStream();
+        body.write(ByteBuffer.allocate(5).put((byte) 0).putInt(MAX_MESSAGE + 1).array());
+        body.write(GrpcFrameWriter.encode("hidden".getBytes(StandardCharsets.UTF_8)));
+
+        assertNothingReadAfterTheRefusal("identity", body.toByteArray());
+    }
+
+    @Test
+    void theReaderBoundsWhateverItsDecompressorReturns() {
+        var reader = new GrpcFrameReader(16, compressed -> new byte[17]);
+        var frame = new ByteArrayInputStream(GrpcFrameWriter.encode(new byte[] {1}, true));
+
+        var refusal = assertThrows(GrpcFrameException.class, () -> reader.readMessage(frame));
+
+        assertEquals("gRPC message exceeds the max size of 16 bytes", refusal.getMessage());
+    }
+
+    // ------------------------------------------------------------------
+    // 7h. gzip members: a message may hold several (RFC 1952 §2.2), but a
+    //     long run of empty ones is refused before it exhausts the stack.
+    // ------------------------------------------------------------------
+    @Test
+    void aGzipMessageOfSeveralMembersIsDelivered() throws Exception {
+        var members = new ByteArrayOutputStream();
+        for (int i = 0; i < 32; i++) members.write(gzipBytes(new byte[0]));
+        for (int i = 0; i < 200; i++) members.write(gzipBytes(new byte[] {'a'}));
+        var delivered = new AtomicReference<byte[]>();
+
+        var status = statusOfGzipMessage(delivered, members.toByteArray());
+
+        assertEquals("0", status.get("grpc-status"), "got " + status.get("grpc-message"));
+        assertEquals("a".repeat(200), new String(delivered.get(), StandardCharsets.US_ASCII));
+    }
+
+    @Test
+    void aLongRunOfEmptyGzipMembersIsRefused() throws Exception {
+        var members = new ByteArrayOutputStream();
+        for (int i = 0; i < 700; i++) members.write(gzipBytes(new byte[0]));
+
+        var status = statusOfGzipMessage(new AtomicReference<>(), members.toByteArray());
+
+        assertEquals("13", status.get("grpc-status"));
+        assertTrue(
+                String.valueOf(status.get("grpc-message")).contains("empty gzip members"),
+                "got " + status.get("grpc-message"));
+    }
+
+    /**
+     * Sends {@code body} to a handler that catches the refusal of its first read, reads again, and
+     * then reports success: the second read must fail too, and the call stay RESOURCE_EXHAUSTED.
+     */
+    private void assertNothingReadAfterTheRefusal(String encoding, byte[] body) throws Exception {
+        var secondRead = new CompletableFuture<byte[]>();
+        startServer("/swallow", call -> {
+            try {
+                call.receive();
+            } catch (IOException _) {
+                // the call has already failed
+            }
+            try {
+                secondRead.complete(call.receive());
+            } catch (IOException e) {
+                secondRead.completeExceptionally(e);
+            }
+            call.complete(GrpcStatus.OK, "");
+        });
+
+        try (var socket = new Socket()) {
+            connectAndHandshake(socket);
+            var out = new DataOutputStream(socket.getOutputStream());
+            sendGrpcRequestHeadersWithEncoding(out, 1, "/swallow", false, encoding);
+            writeFrame(out, TYPE_DATA, FLAG_END_STREAM, 1, body);
+            out.flush();
+            var seq = readUntilEndStream(new DataInputStream(socket.getInputStream()), 1);
+
+            assertEquals("8", seq.trailers().get("grpc-status"));
+            var failure = assertThrows(ExecutionException.class, () -> secondRead.get(5, TimeUnit.SECONDS));
+            assertInstanceOf(GrpcFrameException.class, failure.getCause());
+        }
+    }
+
+    /** Sends one gzip message to a handler that records it, and returns the call's trailers. */
+    private Map<String, String> statusOfGzipMessage(AtomicReference<byte[]> delivered, byte[] gzipped)
+            throws IOException {
+        startServer("/gz-limit", call -> {
+            delivered.set(call.receive());
+            call.complete(GrpcStatus.OK, "");
+        });
+
+        try (var socket = new Socket()) {
+            connectAndHandshake(socket);
+            var out = new DataOutputStream(socket.getOutputStream());
+            sendGrpcRequestHeadersWithEncoding(out, 1, "/gz-limit", false, "gzip");
+            writeFrame(out, TYPE_DATA, FLAG_END_STREAM, 1, GrpcFrameWriter.encode(gzipped, true));
+            out.flush();
+            return readUntilEndStream(new DataInputStream(socket.getInputStream()), 1)
+                    .trailers();
         }
     }
 

@@ -26,7 +26,6 @@ import java.io.InputStream;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
 import io.vidocq.chappe.api.GrpcCall;
@@ -93,7 +92,7 @@ public final class GrpcCallImpl implements GrpcCall {
         // the normal pipeline (trailers-only response).
         var clientEncoding = request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
         this.requestEncodingUnsupported = unsupportedEncoding(clientEncoding);
-        this.frameReader = new GrpcFrameReader(GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE, decompressor(clientEncoding));
+        this.frameReader = frameReader(clientEncoding);
         this.bodyStream = stream.createBody().asInputStream();
     }
 
@@ -105,14 +104,19 @@ public final class GrpcCallImpl implements GrpcCall {
                 && !"gzip".equalsIgnoreCase(clientEncoding);
     }
 
-    /** The decompressor of the client's {@code grpc-encoding}: gunzip for gzip, none otherwise. */
-    static GrpcFrameReader.Decompressor decompressor(String clientEncoding) {
-        return "gzip".equalsIgnoreCase(clientEncoding) ? GrpcCallImpl::gunzip : null;
+    /**
+     * The reader of a call's messages, for the client's {@code grpc-encoding}: gunzip for gzip, no
+     * decompressor otherwise. The size limit holds for a message on the wire and once inflated.
+     */
+    static GrpcFrameReader frameReader(String clientEncoding) {
+        int max = GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE;
+        return new GrpcFrameReader(
+                max, "gzip".equalsIgnoreCase(clientEncoding) ? compressed -> gunzip(compressed, max) : null);
     }
 
     @Override
     public byte[] receive() throws IOException {
-        return frameReader.readMessage(bodyStream);
+        return GrpcCallRunner.receive(this, frameReader, bodyStream);
     }
 
     @Override
@@ -317,10 +321,20 @@ public final class GrpcCallImpl implements GrpcCall {
         return baos.toByteArray();
     }
 
-    /** Gzip-decompresses {@code compressed}. */
-    static byte[] gunzip(byte[] compressed) throws IOException {
-        try (var gz = new GZIPInputStream(new ByteArrayInputStream(compressed))) {
-            return gz.readAllBytes();
+    /**
+     * Gzip-decompresses {@code compressed}, inflating no further than one byte past {@code maxSize}:
+     * the input is the peer's, and a few KiB of it can expand to gigabytes.
+     *
+     * @throws GrpcMessageTooLargeException if the inflated message exceeds {@code maxSize}
+     * @throws GrpcFrameException           if it holds too long a run of empty gzip members
+     */
+    private static byte[] gunzip(byte[] compressed, int maxSize) throws IOException {
+        try (var gz = new GzipMessageInputStream(new ByteArrayInputStream(compressed))) {
+            byte[] message = gz.readNBytes(maxSize);
+            if (gz.read() != -1) {
+                throw new GrpcMessageTooLargeException(maxSize);
+            }
+            return message;
         }
     }
 

@@ -20,9 +20,14 @@
 package io.vidocq.chappe.http.grpc;
 
 import java.io.IOException;
+import java.io.Serial;
 
 /** gRPC framing error (invalid format, excessive size, unsupported compression). */
-public final class GrpcFrameException extends IOException {
+public sealed class GrpcFrameException extends IOException permits GrpcMessageTooLargeException {
+
+    /** The value computed for the class while it was final, so that its serialized form stays readable. */
+    @Serial
+    private static final long serialVersionUID = 3798689173173531827L;
 
     public GrpcFrameException(String message) {
         super(message);

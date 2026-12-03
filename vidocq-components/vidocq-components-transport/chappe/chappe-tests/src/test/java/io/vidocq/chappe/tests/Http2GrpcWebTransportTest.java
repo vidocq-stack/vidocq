@@ -38,17 +38,22 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.GZIPOutputStream;
 
+import io.vidocq.chappe.api.GrpcCall;
 import io.vidocq.chappe.api.GrpcHandler;
 import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.http.grpc.GrpcFrameReader;
 import io.vidocq.chappe.http.grpc.GrpcFrameWriter;
 import io.vidocq.chappe.http.grpc.GrpcWebFraming;
 import io.vidocq.chappe.http.h2.HpackDecoder;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * <b>gRPC-Web</b> transport tests over HTTP/2:
@@ -256,6 +261,40 @@ class Http2GrpcWebTransportTest {
         assertEquals("0", parsed.trailers.get("grpc-status"));
     }
 
+    // ------------------------------------------------------------------
+    // 7. A gzip message inflating past the message size limit is
+    //    RESOURCE_EXHAUSTED in both modes over HTTP/2 (BUG-20261203-21).
+    // ------------------------------------------------------------------
+    @ParameterizedTest
+    @ValueSource(strings = {"application/grpc-web", "application/grpc-web-text"})
+    void aGzipMessageInflatingPastTheLimitIsResourceExhausted(String contentType) throws Exception {
+        startServer("/gz-limit", GrpcCall::receive);
+        boolean text = contentType.endsWith("-text");
+        var gzipped = new ByteArrayOutputStream();
+        try (var gz = new GZIPOutputStream(gzipped)) {
+            gz.write(new byte[GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE + 1]);
+        }
+        byte[] framed = GrpcFrameWriter.encode(gzipped.toByteArray(), true);
+
+        try (var socket = new Socket()) {
+            connectAndHandshake(socket);
+            var out = new DataOutputStream(socket.getOutputStream());
+            sendGrpcWebRequest(
+                    out,
+                    1,
+                    "/gz-limit",
+                    contentType,
+                    true,
+                    text ? Base64.getEncoder().encode(framed) : framed,
+                    "gzip");
+            var seq = readUntilEndStream(new DataInputStream(socket.getInputStream()), 1);
+
+            byte[] body = seq.body.toByteArray();
+            var parsed = parseGrpcWebFrames(text ? Base64.getDecoder().decode(body) : body);
+            assertEquals("8", parsed.trailers.get("grpc-status"));
+        }
+    }
+
     // ==================================================================
     // Helpers
     // ==================================================================
@@ -283,6 +322,18 @@ class Http2GrpcWebTransportTest {
     private static void sendGrpcWebRequest(
             DataOutputStream out, int streamId, String path, String contentType, boolean endStream, byte[] body)
             throws IOException {
+        sendGrpcWebRequest(out, streamId, path, contentType, endStream, body, null);
+    }
+
+    private static void sendGrpcWebRequest(
+            DataOutputStream out,
+            int streamId,
+            String path,
+            String contentType,
+            boolean endStream,
+            byte[] body,
+            String encoding)
+            throws IOException {
         var hb = new ByteArrayOutputStream();
         writeLiteral(hb, ":method", "POST");
         writeLiteral(hb, ":scheme", "http");
@@ -290,6 +341,7 @@ class Http2GrpcWebTransportTest {
         writeLiteral(hb, ":path", path);
         writeLiteral(hb, "content-type", contentType);
         writeLiteral(hb, "te", "trailers");
+        if (encoding != null) writeLiteral(hb, "grpc-encoding", encoding);
         int flags = FLAG_END_HEADERS;
         writeFrame(out, TYPE_HEADERS, flags, streamId, hb.toByteArray());
         writeFrame(out, TYPE_DATA, endStream ? FLAG_END_STREAM : 0, streamId, body);

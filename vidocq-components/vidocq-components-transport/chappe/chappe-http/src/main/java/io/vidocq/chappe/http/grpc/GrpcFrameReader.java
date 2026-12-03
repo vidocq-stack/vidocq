@@ -47,6 +47,10 @@ public final class GrpcFrameReader {
      * Decompressor for an already extracted payload. Receives the compressed bytes,
      * must return the decompressed bytes. Throws {@link IOException} if the
      * format is corrupted.
+     * <p>
+     * The payload comes from the peer and may expand without bound: an implementation
+     * must stop inflating once its output passes the reader's maximum message size. The
+     * reader refuses a longer result, but only after the memory has been spent.
      */
     @FunctionalInterface
     public interface Decompressor {
@@ -55,6 +59,8 @@ public final class GrpcFrameReader {
 
     private final int maxMessageSize;
     private final Decompressor decompressor;
+    /** Set once a message was refused for its size: the stream cannot be read past it. */
+    private boolean refused;
 
     public GrpcFrameReader() {
         this(DEFAULT_MAX_MESSAGE_SIZE, null);
@@ -80,11 +86,26 @@ public final class GrpcFrameReader {
      * @return the payload bytes (decompressed if needed), or {@code null}
      *         if the InputStream is closed (clean EOF)
      * @throws IOException        if I/O fails or the format is invalid
-     * @throws GrpcFrameException if the length exceeds {@code maxMessageSize}
-     *                            or if a compressed message arrives without a
-     *                            configured decompressor
+     * @throws GrpcFrameException if the declared length or the decompressed
+     *                            message exceeds {@code maxMessageSize}, or if a
+     *                            compressed message arrives without a
+     *                            configured decompressor. Once a message has been
+     *                            refused for its size, every later call throws too:
+     *                            the unread payload is not a sequence of frames
      */
     public byte[] readMessage(InputStream in) throws IOException {
+        if (refused) {
+            throw new GrpcMessageTooLargeException(maxMessageSize);
+        }
+        try {
+            return readFrame(in);
+        } catch (GrpcMessageTooLargeException e) {
+            refused = true;
+            throw e;
+        }
+    }
+
+    private byte[] readFrame(InputStream in) throws IOException {
         int b0 = in.read();
         if (b0 == -1) return null; // EOF propre entre messages
 
@@ -103,7 +124,7 @@ public final class GrpcFrameReader {
 
         long len = ((long) (b1 & 0xFF) << 24) | ((b2 & 0xFF) << 16) | ((b3 & 0xFF) << 8) | (b4 & 0xFF);
         if (len > maxMessageSize) {
-            throw new GrpcFrameException("gRPC message exceeds max size: " + len + " > " + maxMessageSize);
+            throw new GrpcMessageTooLargeException(maxMessageSize);
         }
 
         byte[] payload = in.readNBytes((int) len);
@@ -116,7 +137,11 @@ public final class GrpcFrameReader {
                 throw new GrpcFrameException("gRPC compressed message received but no decompressor configured "
                         + "(client should send grpc-encoding header or use identity)");
             }
-            return decompressor.decompress(payload);
+            byte[] message = decompressor.decompress(payload);
+            if (message.length > maxMessageSize) {
+                throw new GrpcMessageTooLargeException(maxMessageSize);
+            }
+            return message;
         }
         return payload;
     }

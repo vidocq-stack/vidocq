@@ -60,7 +60,9 @@ public interface GrpcCall {
      * Reads the next message from the client.
      *
      * @return the message bytes, or {@code null} if the client half-closed (END_STREAM)
-     * @throws IOException if I/O or framing fails
+     * @throws IOException if I/O or framing fails. Over HTTP/2, a message larger than 4 MiB, on the
+     *     wire or once decompressed, has then already ended the call with
+     *     {@link GrpcStatus#RESOURCE_EXHAUSTED}.
      */
     byte[] receive() throws IOException;
 

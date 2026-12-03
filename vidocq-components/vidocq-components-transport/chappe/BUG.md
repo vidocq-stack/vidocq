@@ -5,6 +5,37 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261203-21 — a gzip gRPC message was inflated without a size limit
+
+- **Date**: 2026-12-03
+- **Status**: FIXED on `fix/chappe-grpc-gzip-limit`
+- **Module**: `chappe-http` (`GrpcCallImpl`, `GrpcWebCallImpl`, `GrpcFrameReader`)
+- **Origin**: security scan 20261201-F4 (`Vidocq/vidocq-security-scans#7`)
+- **Symptom**: the 4 MiB receive limit applied to the length on the wire only. A `grpc-encoding: gzip` message
+  was inflated with `GZIPInputStream.readAllBytes()`, so a few KiB could expand to any size on the heap, on each
+  of the 100 streams of a connection. It reached every `Router.grpc` route and `Router.grpcWeb` over HTTP/2,
+  binary and text. A declared length past the limit ended the call with `INTERNAL`, not `RESOURCE_EXHAUSTED`.
+- **Minimal repro**: `Http2GrpcTransportTest` and `Http2GrpcWebTransportTest` (`chappe-tests`): a gzip message
+  of 4 MiB + 1 zero bytes reached the handler and the call ended `OK`. Before the fix, 7 new cases were red.
+- **Cause**: the limit was checked in `GrpcFrameReader.readMessage` before decompression, never after, and the
+  inflation had no bound of its own.
+- **Fix**: `gunzip` reads at most 4 MiB, then fails if one more byte follows, so inflation stops at the limit
+  (`inflationStopsAtTheLimit`: a stream cut after the limit is refused for its size, not for the cut).
+  `GrpcFrameReader` also refuses a longer result of any other decompressor. A message past the limit, declared or
+  inflated, ends the call with `RESOURCE_EXHAUSTED` before the handler's read throws, so a handler that catches
+  the exception cannot report success.
+- **Found in review, fixed with it**:
+  - a handler that caught the refusal and read again still got messages until it returned; for a declared oversize,
+    the unread payload was parsed as frames, so bytes inside it came out as messages. `GrpcFrameReader` now fails
+    every read after such a refusal.
+  - about 200,000 empty gzip members in 4 MiB overflowed the stack in the JDK's `GZIPInputStream.read`, which
+    recurses once per consecutive empty member (seen on JDK 25). `GzipMessageInputStream` refuses a message past
+    64 nested reads (`INTERNAL`). Messages of several members are still read.
+- **Not affected**: `chappe-grpc-client` inflates nothing (it asks for `identity` and refuses a compressed
+  response), and the HTTP/1.1 gRPC-Web fallback refuses a compressed request message.
+
+---
+
 ## BUG-20261203-19 — an HTTP/2 client could hold handlers, threads and memory past every limit
 
 - **Date**: 2026-12-03

@@ -20,6 +20,7 @@
 package io.vidocq.chappe.http.grpc;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -55,6 +56,20 @@ final class GrpcCallRunner {
             call.complete(status, message);
         } catch (IOException _) {
             // lost connection: nothing more can reach the client
+        }
+    }
+
+    /**
+     * Reads the next message of {@code call}. One past the size limit ends the call with
+     * {@link GrpcStatus#RESOURCE_EXHAUSTED} before the handler sees the exception, so that whatever
+     * the handler does with it, the status stands.
+     */
+    static byte[] receive(GrpcCall call, GrpcFrameReader reader, InputStream body) throws IOException {
+        try {
+            return reader.readMessage(body);
+        } catch (GrpcMessageTooLargeException e) {
+            completeQuietly(call, GrpcStatus.RESOURCE_EXHAUSTED, e.getMessage());
+            throw e;
         }
     }
 

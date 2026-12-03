@@ -101,8 +101,7 @@ public final class GrpcWebCallImpl implements GrpcCall {
         // Inbound grpc-encoding negotiation (same logic as GrpcCallImpl).
         var clientEncoding = request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
         this.requestEncodingUnsupported = GrpcCallImpl.unsupportedEncoding(clientEncoding);
-        this.frameReader = new GrpcFrameReader(
-                GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE, GrpcCallImpl.decompressor(clientEncoding));
+        this.frameReader = GrpcCallImpl.frameReader(clientEncoding);
 
         // TEXT mode body: read all then Base64-decode. V1 assumes a single
         // unary call (or short client-streaming). Chunk-by-chunk streaming is
@@ -132,7 +131,7 @@ public final class GrpcWebCallImpl implements GrpcCall {
 
     @Override
     public byte[] receive() throws IOException {
-        return frameReader.readMessage(bodyStream);
+        return GrpcCallRunner.receive(this, frameReader, bodyStream);
     }
 
     @Override
