@@ -214,7 +214,10 @@ public final class Http2Connection {
 
     private void frameLoop() throws IOException {
         while (!goawaySent) {
-            Http2Frame frame = frameReader.readFrame(remoteSettings.maxFrameSize());
+            // Frames are read against the limit this endpoint advertised, which the read buffer
+            // holds; the peer's SETTINGS_MAX_FRAME_SIZE bounds only what is sent to it (RFC 9113
+            // §4.2, BUG-20261203-15).
+            Http2Frame frame = frameReader.readFrame(localSettings.maxFrameSize());
             // PRIORITY frames are skipped (null)
             if (frame != null) handleFrame(frame);
         }
@@ -263,24 +266,28 @@ public final class Http2Connection {
 
         var payload = frame.payload();
         Http2Settings oldSettings = remoteSettings;
+        // A value out of its range is a connection error, the settings left as they were (§6.5.2).
         remoteSettings = remoteSettings.applyFrom(payload, payload.remaining());
         // The peer's HEADER_TABLE_SIZE bounds our encoder's table. Our decoder keeps the size we
         // advertise, which only the peer's size updates can lower (RFC 7541 §4.2, CHAPPE-033).
         hpackEncoder.applyPeerMaxTableSize(remoteSettings.headerTableSize());
 
-        // Propagate INITIAL_WINDOW_SIZE change to all open streams (RFC 9113 §6.5.2)
-        int oldWindowSize = oldSettings.initialWindowSize();
-        int newWindowSize = remoteSettings.initialWindowSize();
-        if (newWindowSize != oldWindowSize) {
-            int delta = newWindowSize - oldWindowSize;
+        // Propagate INITIAL_WINDOW_SIZE change to all open streams (RFC 9113 §6.9.2). A window
+        // taken past 2^31-1 is a connection error FLOW_CONTROL_ERROR; computed in a long, so the
+        // sum cannot wrap around into a negative window (BUG-20261203-15).
+        long delta = (long) remoteSettings.initialWindowSize() - oldSettings.initialWindowSize();
+        if (delta != 0) {
             for (var stream : streams.values()) {
-                int newVal = stream.sendWindow() + delta;
-                if (newVal > Integer.MAX_VALUE / 2) {
-                    // Overflow: send RST_STREAM with FLOW_CONTROL_ERROR per RFC 9113 §6.9.2
-                    resetStream(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
-                } else {
-                    stream.incrementSendWindow(delta);
+                long window = stream.sendWindow() + delta;
+                if (window > Integer.MAX_VALUE || window < Integer.MIN_VALUE) {
+                    throw new Http2ConnectionException(
+                            Http2ErrorCode.FLOW_CONTROL_ERROR,
+                            "SETTINGS_INITIAL_WINDOW_SIZE takes the window of stream " + stream.streamId()
+                                    + " past 2^31-1");
                 }
+            }
+            for (var stream : streams.values()) {
+                stream.incrementSendWindow((int) delta);
             }
         }
 
@@ -1096,9 +1103,17 @@ public final class Http2Connection {
             }
 
             // Wait on the connection-level condition if the connection window is the bottleneck,
-            // then on the stream-level one if the stream window is
-            if (connWindow <= 0) awaitConnectionWindow(stream);
-            if (streamWindow <= 0) awaitStreamWindow(stream);
+            // else on the stream-level one if the stream window is. Every turn sends, parks or
+            // fails: with both windows open, only a frame size of 0 or less stops the send, which
+            // no wait would change. Http2Settings refuses such a size (RFC 9113 §6.5.2); this
+            // keeps the loop from spinning if one ever got through (BUG-20261203-15).
+            if (connWindow <= 0) {
+                awaitConnectionWindow(stream);
+            } else if (streamWindow <= 0) {
+                awaitStreamWindow(stream);
+            } else {
+                throw new IOException("no DATA frame can be sent: the peer's max frame size is " + maxFrame);
+            }
         }
     }
 

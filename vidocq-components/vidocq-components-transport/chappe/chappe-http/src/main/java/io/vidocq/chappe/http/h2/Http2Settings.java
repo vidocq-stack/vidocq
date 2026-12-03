@@ -56,8 +56,23 @@ public record Http2Settings(
                 maxHeaderListSize);
     }
 
-    /** Parses a SETTINGS payload and returns the updated settings. */
-    public Http2Settings applyFrom(ByteBuffer payload, int length) {
+    /** The smallest SETTINGS_MAX_FRAME_SIZE a peer may set, 2^14 (RFC 9113 §6.5.2). */
+    public static final int MIN_MAX_FRAME_SIZE = 16_384;
+
+    /** The largest SETTINGS_MAX_FRAME_SIZE a peer may set, 2^24-1 (RFC 9113 §6.5.2). */
+    public static final int MAX_MAX_FRAME_SIZE = 0xFF_FFFF;
+
+    /**
+     * Parses a SETTINGS payload and returns the updated settings. A value out of the range RFC 9113
+     * §6.5.2 gives its setting is a connection error (BUG-20261203-15): SETTINGS_ENABLE_PUSH other
+     * than 0 or 1 and SETTINGS_MAX_FRAME_SIZE outside 2^14..2^24-1 are a PROTOCOL_ERROR,
+     * SETTINGS_INITIAL_WINDOW_SIZE above 2^31-1 (negative as an {@code int}) a FLOW_CONTROL_ERROR.
+     * The other values are 32-bit unsigned: one of 2^31 or more is negative here, and its user
+     * reads it so (an unbounded HEADER_TABLE_SIZE, MAX_CONCURRENT_STREAMS or MAX_HEADER_LIST_SIZE).
+     *
+     * @throws Http2ConnectionException if a value is out of the range of its setting
+     */
+    public Http2Settings applyFrom(ByteBuffer payload, int length) throws Http2ConnectionException {
         int htSize = headerTableSize;
         boolean push = enablePush;
         int maxStreams = maxConcurrentStreams;
@@ -70,10 +85,10 @@ public record Http2Settings(
             int value = payload.getInt();
             switch (id) {
                 case HEADER_TABLE_SIZE -> htSize = value;
-                case ENABLE_PUSH -> push = (value != 0);
+                case ENABLE_PUSH -> push = checkEnablePush(value);
                 case MAX_CONCURRENT_STREAMS -> maxStreams = value;
-                case INITIAL_WINDOW_SIZE -> winSize = value;
-                case MAX_FRAME_SIZE -> maxFrame = value;
+                case INITIAL_WINDOW_SIZE -> winSize = checkInitialWindowSize(value);
+                case MAX_FRAME_SIZE -> maxFrame = checkMaxFrameSize(value);
                 case MAX_HEADER_LIST_SIZE -> maxHeader = value;
                 default -> {
                     // an unknown setting is ignored (RFC 9113 §6.5.2)
@@ -81,6 +96,34 @@ public record Http2Settings(
             }
         }
         return new Http2Settings(htSize, push, maxStreams, winSize, maxFrame, maxHeader);
+    }
+
+    private static boolean checkEnablePush(int value) throws Http2ConnectionException {
+        if (value != 0 && value != 1) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.PROTOCOL_ERROR, "SETTINGS_ENABLE_PUSH must be 0 or 1, got " + unsigned(value));
+        }
+        return value == 1;
+    }
+
+    private static int checkInitialWindowSize(int value) throws Http2ConnectionException {
+        if (value < 0) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.FLOW_CONTROL_ERROR, "SETTINGS_INITIAL_WINDOW_SIZE above 2^31-1: " + unsigned(value));
+        }
+        return value;
+    }
+
+    private static int checkMaxFrameSize(int value) throws Http2ConnectionException {
+        if (value < MIN_MAX_FRAME_SIZE || value > MAX_MAX_FRAME_SIZE) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.PROTOCOL_ERROR, "SETTINGS_MAX_FRAME_SIZE out of 2^14..2^24-1: " + unsigned(value));
+        }
+        return value;
+    }
+
+    private static String unsigned(int value) {
+        return Integer.toUnsignedString(value);
     }
 
     /** Encodes the server settings into a buffer. */

@@ -534,15 +534,9 @@ final class ClientConnection implements Closeable {
         lock.lock();
         try {
             Http2Settings previous = peerSettings;
+            // applyFrom refuses a value out of its range: ENABLE_PUSH, INITIAL_WINDOW_SIZE and
+            // MAX_FRAME_SIZE, with the error code RFC 9113 §6.5.2 names (BUG-20261203-15).
             Http2Settings next = previous.applyFrom(payload, length);
-            if (next.initialWindowSize() < 0) {
-                throw new Http2ConnectionException(
-                        Http2ErrorCode.FLOW_CONTROL_ERROR, "SETTINGS_INITIAL_WINDOW_SIZE above 2^31-1");
-            }
-            if (next.maxFrameSize() < MAX_FRAME_SIZE || next.maxFrameSize() > 0xFFFFFF) {
-                throw new Http2ConnectionException(
-                        Http2ErrorCode.PROTOCOL_ERROR, "SETTINGS_MAX_FRAME_SIZE out of range: " + next.maxFrameSize());
-            }
             if (next.maxConcurrentStreams() < 0) {
                 // An unsigned value of 2^31 or more: as good as unlimited.
                 next = new Http2Settings(

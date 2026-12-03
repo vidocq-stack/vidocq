@@ -5,6 +5,70 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261203-15 — an HTTP/2 peer's SETTINGS could leave a server thread spinning forever
+
+- **Date**: 2026-12-03
+- **Status**: FIXED on `fix/chappe-h2-settings-limits`
+- **Module**: `chappe-http` (`Http2Connection`, `Http2FrameReader`, `Http2Settings`); `chappe-grpc-client`
+  (`ClientConnection.onSettings`, which now relies on `Http2Settings`)
+- **Origin**: security scan 20261201-F2, F5, F6, F9, F11
+- **Symptom**: three denials of service open to any client that reaches an HTTP/2 listener, h2c or TLS:
+  - **frame size** — a client sends `SETTINGS_MAX_FRAME_SIZE` 1 MiB, then any frame longer than 16,384 bytes:
+    the connection's thread spins at 100 % of a core forever and the connection is never served nor closed.
+  - **`SETTINGS_MAX_FRAME_SIZE` out of range** — 0, or 2^31 and more: every response with a body sends its
+    `HEADERS`, then each response thread spins forever in the flow-control wait, one core per response.
+  - **the other values** — `SETTINGS_INITIAL_WINDOW_SIZE` above 2^31-1 was stored negative, and a change that
+    took a stream window past 2^31-1 wrapped around in an `int` (the response then stalled), while a legal change
+    leaving a window between 2^30 and 2^31-1 reset the stream; `SETTINGS_ENABLE_PUSH` 2 and up was accepted.
+- **Minimal repro**: `Http2PeerSettingsLimitsTest` (`chappe-tests`), every read bounded by a 5 s socket timeout.
+  Before the fix: `aFramePastTheAdvertisedMaxFrameSizeIsAFrameSizeError` and its `DATA` twin, `Read timed out`;
+  `aBrokenMaxFrameSizeDoesNotStallAResponseUnderWay` (0 and 2^31), "the server stalled: stream 1 never ended";
+  `aMaxFrameSizeOutOfRangeIsAProtocolError` (6 values), `anInitialWindowSizeAbove2To31Minus1IsAFlowControlError`
+  and `anEnablePushOtherThan0Or1IsAProtocolError`, "the server acknowledged SETTINGS it must refuse";
+  `aWindowSizeChangeThatOverflowsAStreamWindowIsAFlowControlError` and
+  `aWindowSizeChangeWithinTheMaximumKeepsTheStream`, `Read timed out`. 16 of 19 red; the 3 green cases guard the
+  accepted bounds. `Http2FrameReaderProgressTest` (`chappe-http`): both cases timed out after 5 s.
+- **Cause**:
+  - `Http2Connection.frameLoop` read frames against `remoteSettings.maxFrameSize()`, the size the *client*
+    accepts, instead of the 16,384 the server advertised (RFC 9113 §4.2). A frame between 16,384 and the client's
+    value passed the check, and `Http2FrameReader.ensureReadable` waited for more bytes than its 16 KiB buffer
+    holds: `compact()` on a full buffer, a read that returns 0 at once, again.
+  - `Http2Settings.applyFrom` stored every value as is (RFC 9113 §6.5.2 gives ranges). With a max frame size of 0
+    or a negative `int`, `waitForSendWindow` computed `allowed <= 0` with both windows open: it neither returned
+    nor parked.
+  - `handleSettings` added the window delta in an `int` and compared it to `Integer.MAX_VALUE / 2`.
+- **Fix**: frames are read against `localSettings.maxFrameSize()`. `Http2Settings.applyFrom` throws a connection
+  error for a value out of its range: `PROTOCOL_ERROR` for `ENABLE_PUSH` other than 0/1 and `MAX_FRAME_SIZE`
+  outside 2^14..2^24-1, `FLOW_CONTROL_ERROR` for `INITIAL_WINDOW_SIZE` above 2^31-1, as the gRPC client already
+  checked (its duplicate checks are gone). The window delta is computed in a `long`, and a window past 2^31-1 is
+  a connection error `FLOW_CONTROL_ERROR` (§6.9.2). In depth: `ensureReadable` throws `FRAME_SIZE_ERROR` for a
+  frame its buffer cannot hold and fails a read that returns no byte into room; `waitForSendWindow` sends, parks
+  or throws on every turn. Sibling paths checked: there is no `Upgrade: h2c` (no `HTTP2-Settings` header), no
+  WebSocket over HTTP/2 (RFC 8441); gRPC and gRPC-Web send through `sendDataChunked`, fixed with it; `CONTINUATION`
+  frames go through the same reader and size check; the WebSocket frame reader never needs more than 8 bytes in
+  its buffer at once.
+
+## BUG-20261203-16 — `idleTimeout` does not bound an HTTP/2 connection
+
+- **Date**: 2026-12-03
+- **Status**: OPEN
+- **Module**: `chappe-http` (`Http2Connection`), `chappe-core` (`ChappeServer`)
+- **Origin**: security scan 20261201 (reported with F2, F5, F6, F9, F11)
+- **Symptom**: a client that opens an HTTP/2 connection (h2c: `PRI * ` and nothing more; TLS: the handshake with
+  ALPN `h2`, then nothing) holds the connection, its virtual thread and two pooled 16 KiB buffers until it closes
+  it. `ServerConfig.idleTimeout` bounds only the first read of a cleartext connection and the TLS handshake; the
+  rest of the preface and the frame loop read with no deadline.
+- **Minimal repro**: not written. Connect, send `PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n` and an empty `SETTINGS`, then wait
+  past `idleTimeout`: the connection stays open.
+- **Cause**: `Http2FrameReader.ensureReadable` reads the channel directly; `ConnectionWatchdog` is used by
+  `HttpConnection` only (package-private to `io.vidocq.chappe.http`).
+- **What a fix takes**: the bound cannot be "no frame for `idleTimeout`", or a gRPC streaming call or an SSE
+  response that pauses longer than it would be cut. The sound rule is "no open stream and no frame for
+  `idleTimeout`": the frame loop arms the read deadline only while no stream is open, and the thread that closes
+  the last stream arms it while the loop is already blocked in an unbounded read, which `ConnectionWatchdog` does
+  not allow today (one armed wait per side, armed by the reading thread). It also needs the TLS path, where
+  `HttpConnection` itself leaves the keep-alive wait unbounded. Not a contained change: left for its own pull request.
+
 ## BUG-20261130-11 — `chappe-build.properties` names the main checkout's commit in a jar built from a linked worktree
 
 - **Date**: 2026-11-30

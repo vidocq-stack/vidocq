@@ -114,7 +114,7 @@ An HTTP/2 request carries its authority in the `:authority` pseudo-header, not i
 
 Not supported over HTTP/2:
 
-* **Server push** (RFC 9113 §8.4): Chappe never sends `PUSH_PROMISE`; the client's `SETTINGS_ENABLE_PUSH` is read and has no effect. Browsers no longer accept push, and the Servlet specification deprecates it, so a container on Chappe such as Foy answers `newPushBuilder()` with `null`.
+* **Server push** (RFC 9113 §8.4): Chappe never sends `PUSH_PROMISE`; the client's `SETTINGS_ENABLE_PUSH` is read and has no effect (a value other than 0 or 1 ends the connection with `PROTOCOL_ERROR`, RFC 9113 §6.5.2). Browsers no longer accept push, and the Servlet specification deprecates it, so a container on Chappe such as Foy answers `newPushBuilder()` with `null`.
 * **`103 Early Hints`** (RFC 8297), on either protocol: a handler sends one final response, and the only informational response Chappe writes is `100 Continue`, on its own, for a request that expects it. To get a resource loaded early, send a `Link: <...>; rel=preload` header on the final response.
 
 == HTTP/3 / QUIC

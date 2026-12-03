@@ -47,7 +47,7 @@ import org.junit.jupiter.api.Test;
 /**
  * HTTP/2 streams whose exchange is aborted on either side: a response body failing mid-stream
  * resets the stream, a request body cut by a reset or by the end of the connection fails the read,
- * and a flow-control overflow reset releases the response body being sent.
+ * and a flow-control overflow, a stream or a connection error, releases the response body being sent.
  */
 class Http2StreamAbortTest {
 
@@ -56,6 +56,7 @@ class Http2StreamAbortTest {
     private static final int TYPE_HEADERS = 0x1;
     private static final int TYPE_RST_STREAM = 0x3;
     private static final int TYPE_SETTINGS = 0x4;
+    private static final int TYPE_GOAWAY = 0x7;
     private static final int TYPE_WINDOW_UPDATE = 0x8;
     private static final int FLAG_END_STREAM = 0x1;
     private static final int FLAG_END_HEADERS = 0x4;
@@ -218,13 +219,17 @@ class Http2StreamAbortTest {
             writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, encodeRequestHeaders("GET", "/"));
             out.flush();
             awaitFrame(in, TYPE_HEADERS, 1);
-            // SETTINGS_INITIAL_WINDOW_SIZE (0x4) = 2^31-1: the open stream's window overflows.
+            // One byte of WINDOW_UPDATE, then SETTINGS_INITIAL_WINDOW_SIZE (0x4) = 2^31-1: the open
+            // stream's window reaches 2^31, past the maximum. A connection error FLOW_CONTROL_ERROR
+            // (RFC 9113 §6.9.2): a window of exactly 2^31-1 is legal (BUG-20261203-15).
+            writeFrame(out, TYPE_WINDOW_UPDATE, 0, 1, new byte[] {0, 0, 0, 1});
             writeFrame(out, TYPE_SETTINGS, 0, 0, new byte[] {0, 0x4, 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF});
             out.flush();
             assertEquals(
                     FLOW_CONTROL_ERROR,
-                    ByteBuffer.wrap(awaitFrame(in, TYPE_RST_STREAM, 1).payload).getInt());
-            assertTrue(body.closed.await(5, TimeUnit.SECONDS), "the body of the reset stream must be released");
+                    ByteBuffer.wrap(awaitFrame(in, TYPE_GOAWAY, 0).payload, 4, 4)
+                            .getInt());
+            assertTrue(body.closed.await(5, TimeUnit.SECONDS), "the body of the cut stream must be released");
         }
     }
 

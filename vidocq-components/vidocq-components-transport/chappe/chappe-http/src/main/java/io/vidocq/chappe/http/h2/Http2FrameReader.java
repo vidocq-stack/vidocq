@@ -62,7 +62,8 @@ public final class Http2FrameReader {
     /**
      * Reads the next HTTP/2 frame from the channel.
      *
-     * @param maxFrameSize the maximum allowed frame payload size (from peer SETTINGS)
+     * @param maxFrameSize the largest frame payload accepted: the SETTINGS_MAX_FRAME_SIZE this
+     *     endpoint advertised, never the peer's (RFC 9113 §4.2). It must fit the read buffer.
      * @return the parsed frame, or {@code null} for PRIORITY frames (deprecated, RFC 9113 §5.3.2)
      * @throws Http2ConnectionException if a frame size or protocol error is detected
      * @throws EOFException             if the channel is closed before a full frame is read
@@ -252,6 +253,14 @@ public final class Http2FrameReader {
      * @throws IOException  on I/O error
      */
     private void ensureReadable(int needed) throws IOException {
+        // A frame the buffer cannot hold would leave no room to read into, and a read into a full
+        // buffer returns 0 at once: the loop would spin forever (BUG-20261203-15). The caller's
+        // maxFrameSize must fit the buffer; this is the last line of defence when it does not.
+        if (needed > buffer.capacity()) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.FRAME_SIZE_ERROR,
+                    "Frame of " + needed + " bytes exceeds the read buffer of " + buffer.capacity());
+        }
         while (buffer.remaining() < needed) {
             buffer.compact();
             int read;
@@ -262,6 +271,11 @@ public final class Http2FrameReader {
             }
             if (read == -1) {
                 throw new EOFException("Channel closed while waiting for " + needed + " bytes");
+            }
+            if (read == 0) {
+                // The buffer had room: a blocking channel either reads a byte or ends. One that
+                // returns nothing would make this loop spin instead of wait.
+                throw new IOException("Channel read no byte while waiting for " + needed + " bytes");
             }
         }
     }
