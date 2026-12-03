@@ -253,13 +253,16 @@ public final class ChampollionJsonProvider extends JsonProvider {
     }
 
     @Override public JsonParserFactory createParserFactory(Map<String, ?> config) {
-        // No properties supported by JsonParserFactory in JSON-P 2.1.
-        Map<String, ?> snapshot = filterSupported(config, java.util.Set.of());
+        // JSON-P 2.1 defines no parser property; the number limit is Champollion's.
+        Map<String, ?> snapshot = filterSupported(config, java.util.Set.of(NumberLimits.MAX_NUMBER_LENGTH));
+        Integer maxNumberLength = maxNumberLengthOf(config);
         return new JsonParserFactory() {
-            @Override public JsonParser createParser(Reader reader) { return new ChampollionJsonParser(reader); }
-            @Override public JsonParser createParser(InputStream in) { return new ChampollionJsonParser(autoDetectingReader(in)); }
+            @Override public JsonParser createParser(Reader reader) { return parser(reader, maxNumberLength); }
+            @Override public JsonParser createParser(InputStream in) {
+                return parser(autoDetectingReader(in), maxNumberLength);
+            }
             @Override public JsonParser createParser(InputStream in, Charset charset) {
-                return new ChampollionJsonParser(new InputStreamReader(in, charset));
+                return parser(new InputStreamReader(in, charset), maxNumberLength);
             }
             @Override public JsonParser createParser(JsonObject obj) {
                 return new JsonValueParser(obj);
@@ -309,20 +312,39 @@ public final class ChampollionJsonProvider extends JsonProvider {
     }
 
     @Override public JsonReaderFactory createReaderFactory(Map<String, ?> config) {
-        Map<String, ?> snapshot = filterSupported(config, java.util.Set.of(jakarta.json.JsonConfig.KEY_STRATEGY));
+        Map<String, ?> snapshot = filterSupported(config,
+                java.util.Set.of(jakarta.json.JsonConfig.KEY_STRATEGY, NumberLimits.MAX_NUMBER_LENGTH));
         jakarta.json.JsonConfig.KeyStrategy ks = keyStrategyOf(config);
+        Integer maxNumberLength = maxNumberLengthOf(config);
         return new JsonReaderFactory() {
             @Override public JsonReader createReader(Reader reader) {
-                return new ChampollionJsonReader(new ChampollionJsonParser(reader), ks);
+                return new ChampollionJsonReader(parser(reader, maxNumberLength), ks);
             }
             @Override public JsonReader createReader(InputStream in) {
-                return new ChampollionJsonReader(new ChampollionJsonParser(autoDetectingReader(in)), ks);
+                return new ChampollionJsonReader(parser(autoDetectingReader(in), maxNumberLength), ks);
             }
             @Override public JsonReader createReader(InputStream in, Charset charset) {
-                return new ChampollionJsonReader(new ChampollionJsonParser(new InputStreamReader(in, charset)), ks);
+                return new ChampollionJsonReader(parser(new InputStreamReader(in, charset), maxNumberLength), ks);
             }
             @Override public Map<String, ?> getConfigInUse() { return snapshot; }
         };
+    }
+
+    /** A parser of a factory, with the factory's number limit when it has one. */
+    private static ChampollionJsonParser parser(Reader reader, Integer maxNumberLength) {
+        var parser = new ChampollionJsonParser(reader);
+        return maxNumberLength == null ? parser : parser.limitingNumberLength(maxNumberLength);
+    }
+
+    /** The {@link NumberLimits#MAX_NUMBER_LENGTH} property of a factory, or {@code null} without one. */
+    private static Integer maxNumberLengthOf(Map<String, ?> config) {
+        Object v = config == null ? null : config.get(NumberLimits.MAX_NUMBER_LENGTH);
+        if (v == null) return null;
+        int max = v instanceof Integer i ? i : Integer.parseInt(v.toString());
+        if (max <= 0) {
+            throw new IllegalArgumentException(NumberLimits.MAX_NUMBER_LENGTH + " must be positive: " + v);
+        }
+        return max;
     }
 
     /** Lit la property {@code JsonConfig.KEY_STRATEGY} (JSON-P 2.1 §4.6). */

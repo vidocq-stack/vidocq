@@ -82,6 +82,15 @@ public final class ChampollionJsonParser implements JsonParser {
     }
 
     /**
+     * Bounds the number literals of this parser to {@code max} characters instead of
+     * {@link NumberLimits#maxNumberLength()}. For the factories; a {@link #reset} may drop it.
+     */
+    ChampollionJsonParser limitingNumberLength(int max) {
+        tokenizer.maxNumberLength(max);
+        return this;
+    }
+
+    /**
      * Recycles this parser for a new {@link Reader}. The tokenizer is
      * reallocated (light instance: ~32 B + char[BUF_SIZE]) to preserve the
      * {@code final Reader} that lets HotSpot inline {@code read()} in the

@@ -1256,6 +1256,18 @@ public final class ProtobufJsonRuntime {
         }
     }
 
+    // The number limits of champollion-jsonp (BUG-20261203-18): the same system properties and defaults. Declared
+    // here too, since this module depends on the public JSON-P API only.
+    private static final String MAX_NUMBER_LENGTH = "io.vidocq.champollion.jsonp.maxNumberLength";
+    private static final String MAX_BIG_INTEGER_SCALE = "io.vidocq.champollion.jsonp.maxBigIntegerScale";
+    private static final int DEFAULT_MAX_NUMBER_LENGTH = 1_000;
+    private static final int DEFAULT_MAX_BIG_INTEGER_SCALE = 1_000;
+
+    private static int numberLimit(String property, int fallback) {
+        Integer value = Integer.getInteger(property);
+        return value == null || value <= 0 ? fallback : value;
+    }
+
     private static java.math.BigDecimal readBigDecimal(JsonParser parser, JsonParser.Event v,
                                                        String typeName) throws IOException {
         java.math.BigDecimal bd = switch (v) {
@@ -1263,11 +1275,15 @@ public final class ProtobufJsonRuntime {
             case VALUE_STRING -> parseBigDecimal(parser.getString(), typeName);
             default -> throw new IOException("Expected " + typeName + "-compatible JSON, got " + v);
         };
+        // toBigIntegerExact() expands the scale into digits, on both sides ("1e-1000000000" too).
+        int maxScale = numberLimit(MAX_BIG_INTEGER_SCALE, DEFAULT_MAX_BIG_INTEGER_SCALE);
+        if (bd.scale() > maxScale || bd.scale() < -maxScale) {
+            throw new IOException(typeName + " value out of range: scale " + bd.scale() + ", the limit is " + maxScale
+                    + " (system property " + MAX_BIG_INTEGER_SCALE + ")");
+        }
         // Early reject: a BigDecimal with an integer part > 20 digits can never
         // represent a uint64 (max 18446744073709551615, 20 digits).
-        // Avoids toBigIntegerExact() materializing a gigantic number
-        // (e.g. "1e536870000") and timing out the JVM.
-        int integerDigits = bd.precision() - bd.scale();
+        long integerDigits = (long) bd.precision() - bd.scale();
         if (integerDigits > 20) {
             throw new IOException(typeName + " value out of range (integerDigits=" + integerDigits + ")");
         }
@@ -1275,6 +1291,11 @@ public final class ProtobufJsonRuntime {
     }
 
     private static java.math.BigDecimal parseBigDecimal(String s, String typeName) throws IOException {
+        int max = numberLimit(MAX_NUMBER_LENGTH, DEFAULT_MAX_NUMBER_LENGTH);
+        if (s.length() > max) {
+            throw new IOException(typeName + " string longer than " + max + " characters (system property "
+                    + MAX_NUMBER_LENGTH + ")");
+        }
         try {
             return new java.math.BigDecimal(s);
         } catch (NumberFormatException _) {

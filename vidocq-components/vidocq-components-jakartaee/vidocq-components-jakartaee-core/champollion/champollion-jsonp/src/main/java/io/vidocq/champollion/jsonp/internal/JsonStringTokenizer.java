@@ -301,8 +301,10 @@ public final class JsonStringTokenizer extends JsonTokenizer {
                     if ((ch >= '0' && ch <= '9') || ch == '.' || ch == 'e' || ch == 'E' || ch == '+' || ch == '-') r++;
                     else break;
                 }
+                checkNumberLength(r - start); // the message quotes the run
                 throw error("Invalid JSON number: " + s.substring(start, r));
             }
+            checkNumberLength(q - start);
             int consumed = q - srcPos; // 'first' was already tracked
             offset += consumed;
             column += consumed;
@@ -311,14 +313,14 @@ public final class JsonStringTokenizer extends JsonTokenizer {
             return JsonToken.NUMBER;
         }
         valueScratchStart();
-        buffer.append((char) first);
+        appendNumberChar(first);
 
         int c = first;
         if (c == '-') {
             c = read();
             if (c == -1) throw error("Unexpected end after '-'");
             if (c < '0' || c > '9') throw error("Expected digit after '-', got " + describe(c));
-            buffer.append((char) c);
+            appendNumberChar(c);
         }
 
         if (c == '0') {
@@ -327,35 +329,35 @@ public final class JsonStringTokenizer extends JsonTokenizer {
         } else {
             while (true) {
                 int n = peekRead();
-                if (n >= '0' && n <= '9') buffer.append((char) consumePeek());
+                if (n >= '0' && n <= '9') appendNumberChar(consumePeek());
                 else break;
             }
         }
 
         int n = peekRead();
         if (n == '.') {
-            buffer.append((char) consumePeek());
+            appendNumberChar(consumePeek());
             int d = read();
             if (d < '0' || d > '9') throw error("Expected digit after '.', got " + describe(d));
-            buffer.append((char) d);
+            appendNumberChar(d);
             while (true) {
                 int x = peekRead();
-                if (x >= '0' && x <= '9') buffer.append((char) consumePeek());
+                if (x >= '0' && x <= '9') appendNumberChar(consumePeek());
                 else break;
             }
         }
 
         n = peekRead();
         if (n == 'e' || n == 'E') {
-            buffer.append((char) consumePeek());
+            appendNumberChar(consumePeek());
             int s = peekRead();
-            if (s == '+' || s == '-') buffer.append((char) consumePeek());
+            if (s == '+' || s == '-') appendNumberChar(consumePeek());
             int d = read();
             if (d < '0' || d > '9') throw error("Expected digit in exponent, got " + describe(d));
-            buffer.append((char) d);
+            appendNumberChar(d);
             while (true) {
                 int x = peekRead();
-                if (x >= '0' && x <= '9') buffer.append((char) consumePeek());
+                if (x >= '0' && x <= '9') appendNumberChar(consumePeek());
                 else break;
             }
         }

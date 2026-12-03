@@ -69,7 +69,28 @@ public abstract class JsonTokenizer {
     /** Cached materialization of the pending value, or null. */
     protected String valMaterialized;
 
+    /** Longest number literal accepted, in characters (BUG-20261203-18). */
+    private int maxNumberLength = NumberLimits.maxNumberLength();
+
     JsonTokenizer() {}
+
+    final void maxNumberLength(int max) {
+        this.maxNumberLength = max;
+    }
+
+    /** Refuses a number literal of {@code length} characters when it is beyond the limit. */
+    protected final void checkNumberLength(int length) {
+        if (length > maxNumberLength) {
+            throw error("JSON number longer than " + maxNumberLength + " characters (property "
+                    + NumberLimits.MAX_NUMBER_LENGTH + ")");
+        }
+    }
+
+    /** Adds {@code c} to the number literal accumulating in {@link #buffer}, within the limit. */
+    protected final void appendNumberChar(int c) {
+        buffer.append((char) c);
+        checkNumberLength(buffer.length());
+    }
 
     /** Reads the next token. RFC 8259 §2 whitespace is skipped. */
     public abstract JsonToken next();

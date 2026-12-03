@@ -6,6 +6,35 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261203-18 — Numbers of an untrusted document cost unbounded CPU and heap
+
+- **Date** : 2026-12-03
+- **Statut** : FIXED. Vidocq/vidocq-security-scans#8 and #9.
+- **Module touché** : `champollion-jsonp` (`JsonReaderTokenizer`, `JsonStringTokenizer`, `ChampollionJsonNumber`,
+  the parser and reader factories), `champollion-jsonb` (`RuntimeReadRegistry`, the formatted number writer),
+  `champollion-protobuf` (`ProtobufJsonRuntime`).
+- **Symptôme** : (1) a number literal had no length limit, and `new BigDecimal(text)` grows faster than the length;
+  (2) a short literal with a huge exponent was expanded into all its digits by `JsonNumber.bigIntegerValue()` /
+  `bigIntegerValueExact()`, by JSON-B reading a `BigInteger`, by a `@JsonbNumberFormat` writing such a `BigDecimal`
+  back, and by the integer fields of the proto3 JSON mapping with a negative exponent (`1e-1000000000`) or the
+  exponent `1e2147483647`, which the existing digit check let through.
+- **Reproduction minimale** : `NumberLimitsTest`, `JsonbNumberLimitsTest`, `JsonNumberLimitsTest` (protobuf).
+  Measured on Java 25 (Temurin 25+36), single thread, in a scratch program: `new BigDecimal` of 100,000 digits
+  102 ms, 400,000 digits 1.6 s, 1,600,000 digits 26 s; `toBigIntegerExact()` of `1e10000000` 0.8 s; a `DecimalFormat`
+  of `1e10000000` returns 13 million characters.
+- **Cause** : no bound on the text of a number, nor on the scale before an expansion.
+- **Correction** : `NumberLimits`. A number longer than 1000 characters is refused by both tokenizers, while it
+  accumulates; a JSON string converted to a number has the same bound. A scale beyond 1,000, on either side, is
+  not expanded; `bigIntegerValue()` answers zero for a number below one in magnitude without expanding it. A first
+  default of 100,000 (that of Parsson) was rejected in review: 20,000 elements `1e99999` (160 KB) read into a
+  `List<BigInteger>` cost 15 s of CPU and about 800 MB of heap (reviewer's measure). System properties `io.vidocq.champollion.jsonp.maxNumberLength` and `.maxBigIntegerScale`; the length
+  is a property of the JSON-P parser and reader factories too. `champollion-protobuf` declares the two names and
+  defaults again: it depends on the public JSON-P API only (architecture rules).
+- **Change of behaviour** : reading a `BigInteger` from a number with a fraction now throws `JsonbException`, with
+  the `ArithmeticException` as its cause, instead of the bare `ArithmeticException`.
+- **Vérification** : the three test classes, red before the fix (17, 9 and 8 failures). Champollion modules verify;
+  JSON-P TCK 2.1: 179 + 18 tests, 0 failures; JSON-B TCK 3.0: 295 tests, 0 failures, 5 skipped.
+
 ## BUG-20261127-91 — Protobuf: an enum whose constants have a body cannot be written
 
 - **Date** : 2026-11-27

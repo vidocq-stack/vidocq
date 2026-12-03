@@ -72,12 +72,14 @@ public final class ChampollionJsonNumber implements JsonNumber {
     @Override public long longValueExact() { return bigDecimalValue().longValueExact(); }
     @Override public double doubleValue() { return bigDecimalValue().doubleValue(); }
 
+    /** @throws ArithmeticException when the scale of the number is beyond {@link NumberLimits} */
     @Override public BigInteger bigIntegerValue() {
-        return bigDecimalValue().toBigInteger();
+        return NumberLimits.toBigInteger(bigDecimalValue());
     }
 
+    /** @throws ArithmeticException when the number has a fraction, or its scale is beyond {@link NumberLimits} */
     @Override public BigInteger bigIntegerValueExact() {
-        return bigDecimalValue().toBigIntegerExact();
+        return NumberLimits.toBigIntegerExact(bigDecimalValue());
     }
 
     @Override public BigDecimal bigDecimalValue() {

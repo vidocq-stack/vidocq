@@ -246,7 +246,37 @@ All standard `jakarta.json.bind.JsonbConfig` properties are supported (cf. {spec
 | Global registration.
 |===
 
-There are **no Champollion-specific configuration properties** — configuration is the standard `JsonbConfig` surface only. Static bindings are discovered automatically via `ServiceLoader` (`META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding`); to audit which types are statically bound, inspect that services file in the produced jar.
+There are **no Champollion-specific `JsonbConfig` properties** — configuration is the standard `JsonbConfig` surface only (the <<number-limits,limits on numbers>> are set apart from it). Static bindings are discovered automatically via `ServiceLoader` (`META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding`); to audit which types are statically bound, inspect that services file in the produced jar.
+
+[[number-limits]]
+== Limits on numbers [.tag-new]#NEW#
+
+A number of an untrusted document can cost far more than its size: converting a long literal grows faster than its length, and a dozen characters (`1e1000000000`) name a number of a billion digits. Champollion bounds both:
+
+[cols="3,1,4"]
+|===
+| System property | Default | Bounds
+
+| `io.vidocq.champollion.jsonp.maxNumberLength`
+| `1000`
+| The characters of a number: a literal read by a JSON-P parser or reader, hence by JSON-B and by the proto3 JSON mapping (`JsonParsingException`); a JSON string converted to a number, as a `Number` or `@JsonbNumberFormat` property of JSON-B (`JsonbException`) or an integer field of the proto3 mapping.
+
+| `io.vidocq.champollion.jsonp.maxBigIntegerScale`
+| `1000`
+| The absolute scale of a number expanded into all its digits: `JsonNumber.bigIntegerValue()` and `bigIntegerValueExact()` (`ArithmeticException`), reading a `BigInteger` and writing a `BigDecimal` through `@JsonbNumberFormat` in JSON-B (`JsonbException`), the integer fields of the proto3 mapping. `bigIntegerValue()` still answers zero for a number below one in magnitude, whatever its scale: there is nothing to expand.
+|===
+
+These defaults differ from those of Eclipse Parsson, which are 1100 characters and a scale of 100,000: a document holds many numbers, and at 100,000 a list of short literals such as `1e99999` costs seconds of CPU and hundreds of megabytes.
+
+Both are read from the system properties; the length is read when a parser is created, and a `Jsonb` instance may keep its parser, so set them at start. A system property that is no positive integer is ignored, and the default applies. The length may also be set on one JSON-P factory, with the same name as a property of `Json.createParserFactory` or `Json.createReaderFactory`; there, a value that is no positive integer is refused with an `IllegalArgumentException`:
+
+[source,java]
+----
+JsonReaderFactory factory = Json.createReaderFactory(
+        Map.of("io.vidocq.champollion.jsonp.maxNumberLength", 5000));
+----
+
+The scale limit does not apply to `getBigDecimal()`, `doubleValue()`, `intValue()`, `longValue()` and their exact forms: they never expand the exponent. An application that computes with a `BigDecimal` of a document itself must check `scale()` first: `toBigInteger()`, `toPlainString()` and `setScale()` expand it, and so do `add()` and `subtract()` between numbers of distant scales.
 
 == `JsonProvider` & `JsonbProvider`
 

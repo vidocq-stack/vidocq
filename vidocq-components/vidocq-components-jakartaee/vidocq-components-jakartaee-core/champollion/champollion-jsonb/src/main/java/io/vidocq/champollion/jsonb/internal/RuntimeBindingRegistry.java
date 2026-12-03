@@ -655,10 +655,26 @@ final class RuntimeBindingRegistry {
             fmt = new java.text.DecimalFormat(spec.pattern(), sym);
         }
         return (g, value) -> {
-            if (value == null) g.writeNull();
+            if (value == null) {
+                g.writeNull();
+                return;
+            }
+            if (value instanceof BigDecimal decimal) checkExpansion(decimal);
             // A NumberFormat is not thread-safe: each write formats with its own copy.
-            else g.write(((java.text.NumberFormat) fmt.clone()).format(value));
+            g.write(((java.text.NumberFormat) fmt.clone()).format(value));
         };
+    }
+
+    /**
+     * A format writes every digit of a number, so one read from a document as {@code 1e1000000000} and written back
+     * would take a billion characters (BUG-20261203-18).
+     */
+    private static void checkExpansion(BigDecimal value) {
+        try {
+            io.vidocq.champollion.jsonp.internal.NumberLimits.checkScale(value);
+        } catch (ArithmeticException e) {
+            throw new JsonbException("Cannot format number: " + e.getMessage(), e);
+        }
     }
 
     /**

@@ -19,6 +19,7 @@
  */
 package io.vidocq.champollion.jsonb.internal;
 
+import io.vidocq.champollion.jsonp.internal.NumberLimits;
 import jakarta.json.bind.JsonbException;
 import jakarta.json.stream.JsonParser;
 
@@ -430,9 +431,22 @@ final class RuntimeReadRegistry {
         return switch (ev) {
             case VALUE_NULL -> null;
             case VALUE_NUMBER -> parser.getBigDecimal();
-            case VALUE_STRING -> new BigDecimal(parser.getString());
+            case VALUE_STRING -> new BigDecimal(numberText(parser.getString()));
             default -> throw new JsonbException("Cannot deserialize Number from " + ev);
         };
+    }
+
+    /**
+     * The text of a JSON string about to be converted to a number, refused beyond
+     * {@link NumberLimits#maxNumberLength()}: the tokenizer bounds number literals only (BUG-20261203-18).
+     */
+    private static String numberText(String s) {
+        int max = NumberLimits.maxNumberLength();
+        if (s.length() > max) {
+            throw new JsonbException("Number longer than " + max + " characters (system property "
+                    + NumberLimits.MAX_NUMBER_LENGTH + ")");
+        }
+        return s;
     }
 
     private static Class<?> box(Class<?> p) {
@@ -966,7 +980,7 @@ final class RuntimeReadRegistry {
         return p -> {
             var ev = p.next();
             if (ev == JsonParser.Event.VALUE_NULL) return null;
-            String s = p.getString();
+            String s = numberText(p.getString());
             try {
                 // A NumberFormat is not thread-safe: each read parses with its own copy.
                 Number parsed = ((java.text.NumberFormat) fmt.clone()).parse(s);
@@ -2303,7 +2317,13 @@ final class RuntimeReadRegistry {
         }
 
         private static Object readBigInteger(JsonParser p) {
-            return nextIsNull(p) ? null : p.getBigDecimal().toBigIntegerExact();
+            if (nextIsNull(p)) return null;
+            BigDecimal value = p.getBigDecimal();
+            try {
+                return NumberLimits.toBigIntegerExact(value);
+            } catch (ArithmeticException e) {
+                throw new JsonbException("Cannot deserialize BigInteger: " + e.getMessage(), e);
+            }
         }
 
         private static Object readBoolean(JsonParser p) {
