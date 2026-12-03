@@ -69,7 +69,7 @@ vidocq extension add rest-cassini,config-ravel,health-knock
 | `vidocq.http.port=9080`, `vidocq.http.host=0.0.0.0`. The Vidocq default port is `8080`.
 
 | `httpsPort`, `<ssl>`, `<keyStore>`
-| No TLS yet: terminate it in front of the application.
+| `vidocq.https.port` (default `8443`) with `vidocq.tls.cert` and `vidocq.tls.key`, or `vidocq.tls.key-store` (xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]).
 
 | `<webApplication location="shop.war" contextRoot="/shop">`
 | No deployment. `vidocq.servlet.context-path=/shop`, and `vidocq.rest.context-path` for the REST resources

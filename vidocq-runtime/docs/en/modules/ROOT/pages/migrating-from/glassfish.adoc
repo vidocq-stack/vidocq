@@ -65,7 +65,7 @@ equivalent yet].
 | `vidocq.jvmArgs` in the pom, or `JAVA_OPTS` at start (xref:usage.adoc#jvm-options[JVM options]).
 
 | The HTTP listener of `domain.xml` (port `8080`)
-| `vidocq.http.port`, `8080` by default too. No HTTPS listener yet: terminate TLS in front.
+| `vidocq.http.port`, `8080` by default too. HTTPS is a second listener: `vidocq.https.port` and `vidocq.tls.*` (xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS]).
 |===
 
 [#resources]

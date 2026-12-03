@@ -563,7 +563,9 @@ Vidocq ignores the `quarkus.*` keys. Those with a Vidocq key:
 | `quarkus.otel.exporter.otlp.endpoint` | `otel.exporter.otlp.endpoint` | OTLP over HTTP only, see <<extensions>>.
 | `quarkus.rest-client."stock".url` | `stock/mp-rest/url` | The MicroProfile key, with the client's `configKey`.
 | `mp.jwt.*`, `mp.openapi.*`, `otel.*` | The same | Keys of the MicroProfile specifications, read as they are.
-| `quarkus.http.ssl.*` | None | TLS is not implemented yet: put the service behind a proxy that terminates HTTPS.
+| `quarkus.http.ssl-port` | `vidocq.https.port` | `8443` by default in both. xref:modules/vidocq-runtime-extensions.adoc#https[HTTPS] is a second listener.
+| `quarkus.http.ssl.certificate.*` | `vidocq.tls.cert` and `vidocq.tls.key`, or `vidocq.tls.key-store` | PEM files (the key in PKCS#8) or a key store.
+| `quarkus.http.insecure-requests` | `vidocq.http.insecure-requests` | `enabled`, `redirect` or `disabled`.
 | `quarkus.log.*` | None | The runtime logs through `System.Logger` and `java.util.logging`: set the levels the `java.util.logging` way.
 |===
 
