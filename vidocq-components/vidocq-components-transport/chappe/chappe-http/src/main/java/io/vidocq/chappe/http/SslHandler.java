@@ -21,6 +21,7 @@ package io.vidocq.chappe.http;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
@@ -64,15 +65,20 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     /** How long {@link #close()} waits for a concurrent writer before closing without close_notify. */
     private static final long CLOSE_LOCK_WAIT_MS = 100;
 
+    /** How long a writer parks while the engine waits for a delegated task the reading thread runs. */
+    private static final long TASK_WAIT_NANOS = TimeUnit.MILLISECONDS.toNanos(1);
+
     private final SocketChannel channel;
     private final SSLEngine engine;
 
-    // Read buffers (unwrap) — accessed only under readLock
-    private final ByteBuffer netInBuffer;
-    private final ByteBuffer appInBuffer;
+    // Read buffers (unwrap) — accessed only under readLock, or by the handshaking thread. Each one is
+    // replaced by a larger one when the engine enlarges the session's sizes (BUG-20261203-17).
+    private ByteBuffer netInBuffer;
+    private ByteBuffer appInBuffer;
 
-    // Write buffer (wrap) — accessed only under writeLock
-    private final ByteBuffer netOutBuffer;
+    // Write buffer (wrap) — accessed only under writeLock, or by the handshaking thread; enlarged
+    // like the read buffers
+    private ByteBuffer netOutBuffer;
 
     // Separate locks for concurrent read/write
     private final ReentrantLock readLock = new ReentrantLock();
@@ -277,9 +283,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
         boolean wrote = false;
         try {
             for (int i = 0; i < 4 && !engine.isOutboundDone(); i++) {
-                netOutBuffer.clear();
-                SSLEngineResult result = engine.wrap(EMPTY, netOutBuffer);
-                netOutBuffer.flip();
+                SSLEngineResult result = wrapRecord(EMPTY);
                 while (netOutBuffer.hasRemaining()) {
                     BoundedWrites.writeWithTimeout(channel, channel, netOutBuffer, closeWriteTimeout);
                 }
@@ -319,7 +323,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
         // everything. Read only when nothing is buffered or the engine needs more bytes
         // (BUFFER_UNDERFLOW), as readInternal does (CHAPPE-004, chappe#24).
         if (handshakeNeedsBytes || netInBuffer.position() == 0) {
-            int bytesRead = channel.read(netInBuffer);
+            int bytesRead = readRecordBytes();
             if (bytesRead < 0) {
                 throw new IOException("Channel closed during TLS handshake");
             }
@@ -338,13 +342,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     private SSLEngineResult unwrapHandshakeRecords() throws IOException {
         SSLEngineResult result;
         do {
-            appInBuffer.clear();
-            result = engine.unwrap(netInBuffer, appInBuffer);
-            appInBuffer.flip();
-
-            if (result.getStatus() == Status.BUFFER_OVERFLOW) {
-                throw new IOException("appInBuffer overflow during handshake");
-            }
+            result = unwrapRecord();
             if (result.getStatus() == Status.CLOSED) {
                 throw new IOException("SSLEngine closed during handshake");
             }
@@ -356,16 +354,101 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
 
     /** Handshake step {@code NEED_WRAP}; returns the next handshake status. */
     private HandshakeStatus handshakeWrap() throws IOException {
-        netOutBuffer.clear();
-        SSLEngineResult result = engine.wrap(EMPTY, netOutBuffer);
-        netOutBuffer.flip();
-        if (result.getStatus() == Status.BUFFER_OVERFLOW) {
-            throw new IOException("netOutBuffer overflow during handshake");
-        }
+        SSLEngineResult result = wrapHandshakeMessage();
         while (netOutBuffer.hasRemaining()) {
             channel.write(netOutBuffer);
         }
         return result.getHandshakeStatus();
+    }
+
+    // -------------------------------------------------------------------------
+    // Buffers that follow the engine's sizes (BUG-20261203-17)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Reads ciphertext from the socket into {@code netInBuffer} (in write mode), after the engine
+     * answered {@code BUFFER_UNDERFLOW} or before the first unwrap.
+     * <p>
+     * A full buffer means a record longer than it: the JDK's engine accepts records up to about
+     * 33 KB for compatibility ("large fragments"), enlarges the session's packet size and asks for
+     * more bytes. The buffer is then replaced by one of the new size, as {@link SSLEngine} requires.
+     * Read into a full buffer, the socket would return 0 at once and the caller would loop without
+     * ever blocking; when the session's size is no larger than the buffer, the engine can make no
+     * progress and the connection fails instead.
+     *
+     * @return the bytes read, or -1 at the end of the stream
+     */
+    private int readRecordBytes() throws IOException {
+        if (!netInBuffer.hasRemaining()) {
+            int size = engine.getSession().getPacketBufferSize();
+            if (size <= netInBuffer.capacity()) {
+                throw new SSLException("TLS record longer than the " + netInBuffer.capacity()
+                        + "-byte network buffer: the engine accepts no more than " + size);
+            }
+            netInBuffer = ByteBuffer.allocate(size).put(netInBuffer.flip());
+        }
+        return channel.read(netInBuffer);
+    }
+
+    /**
+     * Unwraps one record of {@code netInBuffer} (in read mode) into an emptied {@code appInBuffer},
+     * left in read mode. On {@code BUFFER_OVERFLOW}, {@code appInBuffer} is replaced by one of the
+     * session's application size and the unwrap retried; the buffer is empty when this is called,
+     * so nothing is lost.
+     *
+     * @throws SSLException when the engine overflows a buffer already as large as it asks for
+     */
+    private SSLEngineResult unwrapRecord() throws SSLException {
+        while (true) {
+            appInBuffer.clear();
+            SSLEngineResult result = engine.unwrap(netInBuffer, appInBuffer);
+            appInBuffer.flip();
+            if (result.getStatus() != Status.BUFFER_OVERFLOW) return result;
+            int size = engine.getSession().getApplicationBufferSize();
+            if (size <= appInBuffer.capacity()) {
+                throw new SSLException("TLS record larger than the " + appInBuffer.capacity()
+                        + "-byte application buffer: the engine asks for no more than " + size);
+            }
+            appInBuffer = ByteBuffer.allocate(size).flip();
+        }
+    }
+
+    /**
+     * Wraps {@code src} into an emptied {@code netOutBuffer}, left in read mode. On {@code
+     * BUFFER_OVERFLOW}, {@code netOutBuffer} is replaced by one of the session's packet size (which
+     * the engine enlarges after a large incoming record) and the wrap retried.
+     *
+     * @throws SSLException when the engine overflows a buffer already as large as it asks for
+     */
+    private SSLEngineResult wrapRecord(ByteBuffer src) throws SSLException {
+        while (true) {
+            netOutBuffer.clear();
+            SSLEngineResult result = engine.wrap(src, netOutBuffer);
+            netOutBuffer.flip();
+            if (result.getStatus() != Status.BUFFER_OVERFLOW) return result;
+            int size = engine.getSession().getPacketBufferSize();
+            if (size <= netOutBuffer.capacity()) {
+                throw new SSLException("TLS record larger than the " + netOutBuffer.capacity()
+                        + "-byte network buffer: the engine asks for no more than " + size);
+            }
+            netOutBuffer = ByteBuffer.allocate(size);
+        }
+    }
+
+    /**
+     * Wraps the handshake message the engine asked for ({@code NEED_WRAP}).
+     *
+     * @throws SSLException when the engine produced nothing and still asks for a wrap: the caller
+     *                      would loop on it
+     */
+    private SSLEngineResult wrapHandshakeMessage() throws SSLException {
+        SSLEngineResult result = wrapRecord(EMPTY);
+        if (result.getStatus() == Status.OK
+                && result.bytesProduced() == 0
+                && result.getHandshakeStatus() == HandshakeStatus.NEED_WRAP) {
+            throw new SSLException("TLS engine asks for a wrap and produces nothing");
+        }
+        return result;
     }
 
     /** Handshake step {@code NEED_TASK}; returns the next handshake status. */
@@ -430,14 +513,16 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
             // bytes. So we only read from the socket on BUFFER_UNDERFLOW (the engine
             // genuinely needs more ciphertext). (CHAPPE-004)
             netInBuffer.flip();
-            appInBuffer.clear();
-            SSLEngineResult result = engine.unwrap(netInBuffer, appInBuffer);
+            SSLEngineResult result = unwrapRecord();
             netInBuffer.compact();
-            appInBuffer.flip();
 
             // TLS 1.2 renegotiation would change the session (and client certificate) under the
             // TlsInfo read at the handshake: refuse it and let the caller close the connection.
+            // The engine's delegated tasks are left unrun, so it would answer every later wrap with
+            // NEED_TASK and nothing done: close its outbound side first, so a writer (the error
+            // response, another stream) gets CLOSED instead (BUG-20261203-17).
             if (isRenegotiationAttempt(result)) {
+                engine.closeOutbound();
                 throw new SSLException("TLS renegotiation refused: the session is fixed at the handshake");
             }
 
@@ -453,12 +538,12 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
                 }
                 case BUFFER_UNDERFLOW -> {
                     // Engine needs more ciphertext: now it is safe to block on the socket.
-                    int bytesRead = channel.read(netInBuffer);
+                    int bytesRead = readRecordBytes();
                     if (bytesRead < 0) {
                         return -1;
                     }
                 }
-                case BUFFER_OVERFLOW -> throw new IOException("appInBuffer overflow");
+                case BUFFER_OVERFLOW -> throw new IOException("appInBuffer overflow"); // unwrapRecord never returns it
                 case CLOSED -> {
                     return -1;
                 }
@@ -508,9 +593,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
             } else { // NEED_WRAP — must use writeLock
                 writeLock.lock();
                 try {
-                    netOutBuffer.clear();
-                    engine.wrap(EMPTY, netOutBuffer);
-                    netOutBuffer.flip();
+                    wrapHandshakeMessage(); // a wrap that makes no progress fails: this loop would spin
                     while (netOutBuffer.hasRemaining()) {
                         channel.write(netOutBuffer);
                     }
@@ -538,23 +621,25 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
 
     private int writeInternal(ByteBuffer src) throws IOException {
         int totalWritten = 0;
-        while (src.hasRemaining()) {
-            netOutBuffer.clear();
-            SSLEngineResult result = engine.wrap(src, netOutBuffer);
-            netOutBuffer.flip();
-
-            switch (result.getStatus()) {
-                case OK, CLOSED -> {
-                    while (netOutBuffer.hasRemaining()) {
-                        channel.write(netOutBuffer);
+        boolean closed = false;
+        while (src.hasRemaining() && !closed) {
+            SSLEngineResult result = wrapRecord(src);
+            if (result.getStatus() == Status.OK && result.bytesConsumed() == 0 && result.bytesProduced() == 0) {
+                awaitWrapProgress(result.getHandshakeStatus());
+            } else {
+                switch (result.getStatus()) {
+                    case OK, CLOSED -> {
+                        while (netOutBuffer.hasRemaining()) {
+                            channel.write(netOutBuffer);
+                        }
+                        totalWritten += result.bytesConsumed();
                     }
-                    totalWritten += result.bytesConsumed();
+                    case BUFFER_OVERFLOW ->
+                        throw new IOException("netOutBuffer overflow during write"); // never returned
+                    case BUFFER_UNDERFLOW -> throw new IOException("Unexpected BUFFER_UNDERFLOW during write");
                 }
-                case BUFFER_OVERFLOW -> throw new IOException("netOutBuffer overflow during write");
-                case BUFFER_UNDERFLOW -> throw new IOException("Unexpected BUFFER_UNDERFLOW during write");
+                closed = result.getStatus() == Status.CLOSED;
             }
-
-            if (result.getStatus() == Status.CLOSED) break;
         }
         // The engine's outbound side is closed (close() or a peer close_notify) and refused bytes:
         // nothing written ever will be. Returning 0 would make a "write until done" loop spin until
@@ -563,6 +648,36 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
             throw new ClosedChannelException();
         }
         return totalWritten;
+    }
+
+    /**
+     * A wrap of application data that consumed and produced nothing (BUG-20261203-17): looping on it
+     * at once would spin while holding {@code writeLock}, which {@link #close()} then cannot take.
+     * <ul>
+     *   <li>{@code FINISHED}: the engine reports the end of a handshake once; the next wrap proceeds.</li>
+     *   <li>{@code NEED_TASK}: a post-handshake message (a TLS 1.3 KeyUpdate) waits for its delegated
+     *       task, which the reading thread runs in {@link #handlePostUnwrap}. The writer does not run
+     *       it (that could advance a handshake the reader is about to refuse): it parks a moment and
+     *       retries. It stops once the socket is closed, or once it is interrupted, keeping the
+     *       interrupt status: a park returns at once while that status is set, so the retry would
+     *       spin.</li>
+     *   <li>anything else: the engine makes no progress, and the write fails.</li>
+     * </ul>
+     */
+    private void awaitWrapProgress(HandshakeStatus hs) throws IOException {
+        switch (hs) {
+            case FINISHED -> {
+                // reported once; the next wrap proceeds
+            }
+            case NEED_TASK -> {
+                if (!channel.isOpen()) throw new ClosedChannelException();
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedIOException("interrupted while the TLS engine waits for a delegated task");
+                }
+                LockSupport.parkNanos(this, TASK_WAIT_NANOS);
+            }
+            default -> throw new SSLException("TLS engine makes no progress on a write (handshake status " + hs + ")");
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -624,9 +739,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
         writeLock.lock();
         try {
             engine.closeOutbound();
-            netOutBuffer.clear();
-            engine.wrap(EMPTY, netOutBuffer);
-            netOutBuffer.flip();
+            wrapRecord(EMPTY);
             while (netOutBuffer.hasRemaining()) {
                 BoundedWrites.writeWithTimeout(channel, channel, netOutBuffer, closeWriteTimeout);
             }
@@ -670,9 +783,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
         try {
             if (locked) {
                 engine.closeOutbound();
-                netOutBuffer.clear();
-                engine.wrap(EMPTY, netOutBuffer);
-                netOutBuffer.flip();
+                wrapRecord(EMPTY);
                 while (netOutBuffer.hasRemaining()) {
                     BoundedWrites.writeWithTimeout(channel, channel, netOutBuffer, closeWriteTimeout);
                 }

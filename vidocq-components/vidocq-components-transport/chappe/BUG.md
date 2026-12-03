@@ -89,6 +89,69 @@ cause hypothesis, and status.
   (no idle bound on an HTTP/2 connection) is untouched. The test of the reset budget accepts the end of the connection without the `GOAWAY` frame: the server
   closes with frames of the flood unread, and its TCP reset may discard the `GOAWAY` before the client reads it.
 
+## BUG-20261203-17 — `SslHandler` loops that never block: an oversized record, a refused renegotiation
+
+- **Date**: 2026-12-03
+- **Status**: FIXED on `fix/chappe-tls-handshake-spin`
+- **Module**: `chappe-http` (`SslHandler`)
+- **Origin**: security scan 20261201-F13 (Vidocq/vidocq-security-scans#4); the review of the fix found the
+  renegotiation case, which `main` has too
+- **Symptom**: two spins of a connection's thread at 100 % of a carrier thread. Enough of them hold every carrier
+  thread, the deadline watchdogs included.
+  - **oversized record** — a client that reaches a TLS listener sends one record header declaring 20,000 bytes,
+    then at least 16,704 bytes of it. The handshake spins, before any certificate is checked, until the handshake
+    deadline (`idleTimeout`) closes the socket; with `doHandshake()` and no deadline, forever. A peer that
+    legitimately sends a handshake record longer than 16,709 bytes, which the JDK accepts, was never served either.
+  - **refused renegotiation** — on a TLS 1.2 connection the client starts a new handshake. The read refuses it, and
+    every later write spins forever holding `writeLock`, so `close()` cannot stop it, even once the client is gone:
+    on HTTP/1.1 the error response to the body read the refusal failed, on HTTP/2 or WebSocket any writer running
+    at the time.
+- **Minimal repro**:
+  - `TlsOversizedRecordTest` (`chappe-tests`). Before the fix, 4 of 12 red:
+    `aWholeOversizedHandshakeRecordEndsTheHandshake` (the handshake still RUNNABLE after 5 s),
+    `aPartialOversizedHandshakeRecordParksTheHandshake` (10 samples of the handshake thread, all RUNNABLE), and
+    `aClientHelloInOneLargeRecordIsServed` for TLS 1.2 and 1.3 (a proxy joins the client's 20 KB ClientHello into
+    one record; `Read timed out`). The 8 application data cases were green before the fix: see the cause.
+  - `TlsRefusedRenegotiationWriteTest` (`chappe-tests`). Before the fix, 2 of 2 red:
+    `theWriteAfterARefusedRenegotiationEnds` and `aConcurrentWriterEndsWhenTheReaderRefusesARenegotiation`, the
+    write still running after 5 s.
+- **Cause (refused renegotiation)**: `readInternal` refuses the renegotiation before it runs the engine's delegated
+  tasks. The task stays pending, and from then on the engine answers every wrap with `OK`, 0 bytes consumed, 0
+  produced, `NEED_TASK`. `writeInternal` looped on that result while it held `writeLock`, and never touched the
+  socket, so closing the socket did not stop the loop either.
+- **Fix (refused renegotiation)**: the refusal closes the engine's outbound side before it throws, so a writer gets
+  `CLOSED`, then `ClosedChannelException`. In depth, `writeInternal` no longer loops at once on a wrap that consumed
+  and produced nothing: `FINISHED` (reported once) retries; `NEED_TASK`, which a concurrent writer can see during a
+  TLS 1.3 KeyUpdate until the reading thread runs its task, parks 1 ms, retries, and fails once the socket is
+  closed; any other status fails the write.
+- **Cause (oversized record)**: `netInBuffer` was allocated once at the engine's initial packet size (16,709 bytes) and never grown.
+  For a record longer than that and no longer than 33,093 bytes, the JDK's `SSLEngine` enlarges the session's
+  packet size ("large fragments", `SSLSessionImpl.expandBufferSizes`) and answers `BUFFER_UNDERFLOW`, expecting the
+  caller to enlarge its buffer. `handshakeUnwrap` read into the full buffer, the read returned 0 without blocking,
+  and the loop went round again. `readInternal` had the same loop after the handshake, but there the JDK 25 engine
+  throws `SSLProtocolException: Input record too big` first, as the negotiated session's maximum packet size is
+  fixed; checked by the application data cases of the test, on TLS 1.2 and 1.3.
+- **Fix (oversized record)**: every unwrap and wrap of `SslHandler` follows the engine's sizes, as the `SSLEngine`
+  contract asks.
+  Before reading into a full `netInBuffer`, the buffer is replaced by one of the session's packet size; when that
+  size is no larger, the record cannot fit and the connection fails with an `SSLException`. A `BUFFER_OVERFLOW`
+  replaces `appInBuffer` (application size) or `netOutBuffer` (packet size) the same way, then retries, instead of
+  failing the connection (the handshake's wraps overflowed once a large record had enlarged the session). The
+  engine bounds the growth: a buffer never exceeds 33,093 bytes. In depth: a wrap asked for by `NEED_WRAP` that
+  produces nothing while the engine still asks for one fails, so neither the handshake loop nor the post-handshake
+  loop (`handlePostUnwrap`, which ignored the wrap's result) can turn on it.
+- **Sibling paths checked** by reading the code and the JDK 25 `SSLEngineImpl`. That engine answers `OK` with
+  nothing done only for `NEED_TASK`, for `NEED_WRAP` on an unwrap, for `NEED_UNWRAP` before the first handshake,
+  and once for `FINISHED`. Each loop handles those results as follows:
+  - The handshake loop sends `NEED_TASK` to the tasks, `NEED_WRAP` to a wrap and `NEED_UNWRAP` to a read, and its
+    deadline bounds it.
+  - `readInternal` sends `NEED_TASK` and `NEED_WRAP` to `handlePostUnwrap`, which runs the tasks and wraps.
+  - The close paths (`close`, `closeNotifyAndDrain`, the alert of a rejected handshake) wrap once each, or at most 4
+    times, and write with a bound.
+  - `LingeringClose` clears its buffer before every read.
+  - `chappe-grpc-client` uses an `SSLSocket`, whose buffers and tasks the JDK manages.
+  - `NEED_UNWRAP_AGAIN` is DTLS only.
+
 ## BUG-20261203-15 — an HTTP/2 peer's SETTINGS could leave a server thread spinning forever
 
 - **Date**: 2026-12-03
