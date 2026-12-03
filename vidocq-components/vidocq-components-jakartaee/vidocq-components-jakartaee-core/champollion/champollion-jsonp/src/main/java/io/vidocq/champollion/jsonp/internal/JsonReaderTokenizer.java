@@ -20,6 +20,7 @@
 package io.vidocq.champollion.jsonp.internal;
 
 import jakarta.json.JsonException;
+import jakarta.json.stream.JsonParsingException;
 
 import java.io.IOException;
 import java.io.Reader;
@@ -48,6 +49,9 @@ public final class JsonReaderTokenizer extends JsonTokenizer {
 
     /** Size of the read {@code char[]} buffer. */
     public static final int BUF_SIZE = 512;
+
+    /** The result of a number scan that reached the end of the buffer, where the literal may go on. */
+    private static final int SPANS_BUFFER = -2;
 
     private final Reader reader;
     private final char[] buf = new char[BUF_SIZE];
@@ -84,7 +88,8 @@ public final class JsonReaderTokenizer extends JsonTokenizer {
         return new BigDecimal(buf, valStart, valLen);
     }
 
-    private int read() {
+    @Override
+    int read() {
         if (peek != NO_PEEK) {
             int c = peek;
             peek = NO_PEEK;
@@ -101,7 +106,8 @@ public final class JsonReaderTokenizer extends JsonTokenizer {
         return c;
     }
 
-    private int peekRead() {
+    @Override
+    int peekRead() {
         if (peek != NO_PEEK) return peek;
         if (bufPos >= bufEnd) {
             if (eof) return -1;
@@ -129,13 +135,6 @@ public final class JsonReaderTokenizer extends JsonTokenizer {
         } catch (IOException e) {
             throw new JsonException("I/O error reading JSON", e);
         }
-    }
-
-    private int consumePeek() {
-        int c = peek;
-        peek = NO_PEEK;
-        track(c);
-        return c;
     }
 
     @Override
@@ -291,139 +290,82 @@ public final class JsonReaderTokenizer extends JsonTokenizer {
     /**
      * P11/P12/P13 — in-buffer fast path: when the whole literal lies in the
      * current buffer (its terminator included), the literal is scanned by
-     * RFC 8259 §6 grammar phases (int / frac / exp) in a SINGLE pass — the
-     * former separate validation pass over the alphabet run is fused into the
-     * scan — and recorded as a buffer range; no String until a number accessor
-     * is actually called. Numbers cannot contain newlines, so position
-     * tracking is bulk-applied. Buffer boundaries (any phase hitting
-     * {@code bufEnd}, and the rare pending-peek case) fall back to the
-     * original per-char loop, which also owns the precise error messages for
-     * literals spanning a refill.
+     * RFC 8259 §6 grammar phases (int / frac / exp) in a SINGLE pass and
+     * recorded as a buffer range; no String until a number accessor is
+     * actually called. Buffer boundaries (any phase hitting {@code bufEnd},
+     * and the rare pending-peek case) fall back to {@link #accumulateNumber},
+     * which also owns the precise error messages for literals spanning a
+     * refill.
      */
-    // The labelled block is the single-pass fast path, each break a fall back to the per-char loop: kept inline,
-    // on the hot path of every number read.
-    @SuppressWarnings("LabelledBreakTarget")
     private JsonToken readNumber(int first) {
         // 'first' always comes from this buffer when no refill intervened:
         // both the direct read and the peek path took it at buf[bufPos-1].
         if (peek == NO_PEEK && bufPos > 0 && buf[bufPos - 1] == first) {
-            char[] b = buf;
-            int end = bufEnd;
             int start = bufPos - 1;
-            int q = bufPos;
-            boolean valid = true;
-            fast:
-            {
-                // integer part — 'first' is '-' or a digit
-                if (first == '-') {
-                    if (q >= end) break fast;
-                    char d = b[q];
-                    if (d == '0') q++;
-                    else if (d >= '1' && d <= '9') {
-                        q++;
-                        while (q < end && b[q] >= '0' && b[q] <= '9') q++;
-                    } else valid = false;
-                } else if (first != '0') {
-                    while (q < end && b[q] >= '0' && b[q] <= '9') q++;
-                }
-                // frac part
-                if (valid && q < end && b[q] == '.') {
-                    q++;
-                    if (q >= end) break fast;
-                    if (b[q] >= '0' && b[q] <= '9') {
-                        q++;
-                        while (q < end && b[q] >= '0' && b[q] <= '9') q++;
-                    } else valid = false;
-                }
-                // exp part
-                if (valid && q < end && (b[q] == 'e' || b[q] == 'E')) {
-                    q++;
-                    if (q < end && (b[q] == '+' || b[q] == '-')) q++;
-                    if (q >= end) break fast;
-                    if (b[q] >= '0' && b[q] <= '9') {
-                        q++;
-                        while (q < end && b[q] >= '0' && b[q] <= '9') q++;
-                    } else valid = false;
-                }
-                if (q >= end) break fast; // terminator unknown → literal may span a refill
-                // grammar complete, but a trailing number-alphabet char means
-                // the maximal run is invalid (e.g. "01", "1.2.3", "1e2e3")
-                char t = b[q];
-                if (valid && ((t >= '0' && t <= '9') || t == '.' || t == 'e' || t == 'E' || t == '+' || t == '-')) {
-                    valid = false;
-                }
-                if (!valid) {
-                    // error message = the maximal alphabet run, as before
-                    int r = q;
-                    while (r < end) {
-                        char ch = b[r];
-                        if ((ch >= '0' && ch <= '9') || ch == '.' || ch == 'e' || ch == 'E' || ch == '+' || ch == '-') r++;
-                        else break;
-                    }
-                    checkNumberLength(r - start); // the message quotes the run
-                    throw error("Invalid JSON number: " + new String(b, start, r - start));
-                }
-                checkNumberLength(q - start);
-                int consumed = q - bufPos; // 'first' was already tracked
-                offset += consumed;
-                column += consumed;
-                bufPos = q;
-                valueRange(start, q - start);
+            int end = scanNumber(first);
+            if (end == INVALID_NUMBER) throw invalidNumber(start);
+            if (end != SPANS_BUFFER) {
+                numberRange(start, end, bufPos);
+                bufPos = end;
                 return JsonToken.NUMBER;
             }
         }
-        valueScratchStart();
-        appendNumberChar(first);
+        return accumulateNumber(first);
+    }
 
-        int c = first;
-        if (c == '-') {
-            c = read();
-            if (c == -1) throw error("Unexpected end after '-'");
-            if (c < '0' || c > '9') throw error("Expected digit after '-', got " + describe(c));
-            appendNumberChar(c);
-        }
+    /**
+     * Scans the literal whose first character, {@code first}, stands just before {@code bufPos}. Returns the index
+     * of the character that ends it, {@link #INVALID_NUMBER}, or {@link #SPANS_BUFFER}.
+     */
+    private int scanNumber(int first) {
+        int q = exponentEnd(fractionEnd(integerEnd(first, bufPos)));
+        if (q < 0) return q;
+        if (q >= bufEnd) return SPANS_BUFFER; // terminator unknown
+        // The grammar is complete: one more number character makes the whole run invalid ("01", "1.2.3").
+        return isNumberChar(buf[q]) ? INVALID_NUMBER : q;
+    }
 
-        if (c == '0') {
-            int n = peekRead();
-            if (n >= '0' && n <= '9') throw error("Leading zeros are not allowed in JSON numbers");
-        } else {
-            while (true) {
-                int n = peekRead();
-                if (n >= '0' && n <= '9') appendNumberChar(consumePeek());
-                else break;
-            }
-        }
+    // Each phase takes the index it starts at and returns the one that follows it, or a negative scan result,
+    // which the next phases hand on.
 
-        int n = peekRead();
-        if (n == '.') {
-            appendNumberChar(consumePeek());
-            int d = read();
-            if (d < '0' || d > '9') throw error("Expected digit after '.', got " + describe(d));
-            appendNumberChar(d);
-            while (true) {
-                int x = peekRead();
-                if (x >= '0' && x <= '9') appendNumberChar(consumePeek());
-                else break;
-            }
-        }
+    private int integerEnd(int first, int q) {
+        if (first == '0') return q;
+        if (first != '-') return digitsEnd(q);
+        if (q < bufEnd && buf[q] == '0') return q + 1;
+        return requiredDigitsEnd(q);
+    }
 
-        n = peekRead();
-        if (n == 'e' || n == 'E') {
-            appendNumberChar(consumePeek());
-            int s = peekRead();
-            if (s == '+' || s == '-') appendNumberChar(consumePeek());
-            int d = read();
-            if (d < '0' || d > '9') throw error("Expected digit in exponent, got " + describe(d));
-            appendNumberChar(d);
-            while (true) {
-                int x = peekRead();
-                if (x >= '0' && x <= '9') appendNumberChar(consumePeek());
-                else break;
-            }
-        }
+    private int fractionEnd(int q) {
+        if (q < 0 || q >= bufEnd || buf[q] != '.') return q;
+        return requiredDigitsEnd(q + 1);
+    }
 
-        valueScratchEnd();
-        return JsonToken.NUMBER;
+    private int exponentEnd(int q) {
+        if (q < 0 || q >= bufEnd || (buf[q] != 'e' && buf[q] != 'E')) return q;
+        int digits = q + 1;
+        if (digits < bufEnd && (buf[digits] == '+' || buf[digits] == '-')) digits++;
+        return requiredDigitsEnd(digits);
+    }
+
+    private int requiredDigitsEnd(int q) {
+        if (q >= bufEnd) return SPANS_BUFFER;
+        return isDigit(buf[q]) ? digitsEnd(q + 1) : INVALID_NUMBER;
+    }
+
+    private int digitsEnd(int from) {
+        char[] b = buf;
+        int end = bufEnd;
+        int q = from;
+        while (q < end && isDigit(b[q])) q++;
+        return q;
+    }
+
+    /** The error of an invalid literal starting at {@code start}, quoting its run of number characters. */
+    private JsonParsingException invalidNumber(int start) {
+        int end = start + 1;
+        while (end < bufEnd && isNumberChar(buf[end])) end++;
+        checkNumberLength(end - start); // the message quotes the run
+        return error("Invalid JSON number: " + new String(buf, start, end - start));
     }
 
 }

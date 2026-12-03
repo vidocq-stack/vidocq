@@ -19,6 +19,8 @@
  */
 package io.vidocq.champollion.jsonp.internal;
 
+import jakarta.json.stream.JsonParsingException;
+
 import java.math.BigDecimal;
 
 /**
@@ -79,7 +81,8 @@ public final class JsonStringTokenizer extends JsonTokenizer {
         return new BigDecimal(currentString());
     }
 
-    private int read() {
+    @Override
+    int read() {
         if (peek != NO_PEEK) {
             int c = peek;
             peek = NO_PEEK;
@@ -92,18 +95,12 @@ public final class JsonStringTokenizer extends JsonTokenizer {
         return c;
     }
 
-    private int peekRead() {
+    @Override
+    int peekRead() {
         if (peek != NO_PEEK) return peek;
         if (srcPos >= srcLen) { peek = -1; return -1; }
         peek = src.charAt(srcPos++);
         return peek;
-    }
-
-    private int consumePeek() {
-        int c = peek;
-        peek = NO_PEEK;
-        track(c);
-        return c;
     }
 
     @Override
@@ -240,130 +237,75 @@ public final class JsonStringTokenizer extends JsonTokenizer {
 
     /**
      * P12/P13 — in-source fast path: the literal is scanned by RFC 8259 §6
-     * grammar phases (int / frac / exp) in a SINGLE pass — the former separate
-     * validation pass over the alphabet run is fused into the scan — and
-     * recorded as a source range (end-of-input is a legal terminator in
-     * String mode). The per-char slow loop only remains for the pending-peek
-     * case and owns the precise error messages.
+     * grammar phases (int / frac / exp) in a SINGLE pass and recorded as a
+     * source range (end-of-input is a legal terminator in String mode).
+     * {@link #accumulateNumber} only remains for the pending-peek case.
      */
     private JsonToken readNumber(int first) {
         // 'first' always comes from src when no peek is pending: read() took
         // it at src.charAt(srcPos - 1).
         if (peek == NO_PEEK && srcPos > 0 && src.charAt(srcPos - 1) == first) {
-            final String s = src;
             int start = srcPos - 1;
-            int q = srcPos;
-            int end = srcLen;
-            boolean valid = true;
-            // integer part — 'first' is '-' or a digit
-            if (first == '-') {
-                if (q < end) {
-                    char d = s.charAt(q);
-                    if (d == '0') q++;
-                    else if (d >= '1' && d <= '9') {
-                        q++;
-                        while (q < end && s.charAt(q) >= '0' && s.charAt(q) <= '9') q++;
-                    } else valid = false;
-                } else valid = false; // bare "-" at end of input
-            } else if (first != '0') {
-                while (q < end && s.charAt(q) >= '0' && s.charAt(q) <= '9') q++;
-            }
-            // frac part
-            if (valid && q < end && s.charAt(q) == '.') {
-                q++;
-                if (q < end && s.charAt(q) >= '0' && s.charAt(q) <= '9') {
-                    q++;
-                    while (q < end && s.charAt(q) >= '0' && s.charAt(q) <= '9') q++;
-                } else valid = false;
-            }
-            // exp part
-            if (valid && q < end && (s.charAt(q) == 'e' || s.charAt(q) == 'E')) {
-                q++;
-                if (q < end && (s.charAt(q) == '+' || s.charAt(q) == '-')) q++;
-                if (q < end && s.charAt(q) >= '0' && s.charAt(q) <= '9') {
-                    q++;
-                    while (q < end && s.charAt(q) >= '0' && s.charAt(q) <= '9') q++;
-                } else valid = false;
-            }
-            // grammar complete, but a trailing number-alphabet char means the
-            // maximal run is invalid (e.g. "01", "1.2.3", "1e2e3")
-            if (valid && q < end) {
-                char t = s.charAt(q);
-                if ((t >= '0' && t <= '9') || t == '.' || t == 'e' || t == 'E' || t == '+' || t == '-') {
-                    valid = false;
-                }
-            }
-            if (!valid) {
-                // error message = the maximal alphabet run, as before
-                int r = q;
-                while (r < end) {
-                    char ch = s.charAt(r);
-                    if ((ch >= '0' && ch <= '9') || ch == '.' || ch == 'e' || ch == 'E' || ch == '+' || ch == '-') r++;
-                    else break;
-                }
-                checkNumberLength(r - start); // the message quotes the run
-                throw error("Invalid JSON number: " + s.substring(start, r));
-            }
-            checkNumberLength(q - start);
-            int consumed = q - srcPos; // 'first' was already tracked
-            offset += consumed;
-            column += consumed;
-            srcPos = q;
-            valueRange(start, q - start);
+            int end = scanNumber(first);
+            if (end == INVALID_NUMBER) throw invalidNumber(start);
+            numberRange(start, end, srcPos);
+            srcPos = end;
             return JsonToken.NUMBER;
         }
-        valueScratchStart();
-        appendNumberChar(first);
+        return accumulateNumber(first);
+    }
 
-        int c = first;
-        if (c == '-') {
-            c = read();
-            if (c == -1) throw error("Unexpected end after '-'");
-            if (c < '0' || c > '9') throw error("Expected digit after '-', got " + describe(c));
-            appendNumberChar(c);
-        }
+    /**
+     * Scans the literal whose first character, {@code first}, stands just before {@code srcPos}. Returns the index
+     * that follows it, or {@link #INVALID_NUMBER}.
+     */
+    private int scanNumber(int first) {
+        int q = exponentEnd(fractionEnd(integerEnd(first, srcPos)));
+        // The grammar is complete: one more number character makes the whole run invalid ("01", "1.2.3").
+        if (q >= 0 && q < srcLen && isNumberChar(src.charAt(q))) return INVALID_NUMBER;
+        return q;
+    }
 
-        if (c == '0') {
-            int n = peekRead();
-            if (n >= '0' && n <= '9') throw error("Leading zeros are not allowed in JSON numbers");
-        } else {
-            while (true) {
-                int n = peekRead();
-                if (n >= '0' && n <= '9') appendNumberChar(consumePeek());
-                else break;
-            }
-        }
+    // Each phase takes the index it starts at and returns the one that follows it, or INVALID_NUMBER, which the
+    // next phases hand on.
 
-        int n = peekRead();
-        if (n == '.') {
-            appendNumberChar(consumePeek());
-            int d = read();
-            if (d < '0' || d > '9') throw error("Expected digit after '.', got " + describe(d));
-            appendNumberChar(d);
-            while (true) {
-                int x = peekRead();
-                if (x >= '0' && x <= '9') appendNumberChar(consumePeek());
-                else break;
-            }
-        }
+    private int integerEnd(int first, int q) {
+        if (first == '0') return q;
+        if (first != '-') return digitsEnd(q);
+        if (q < srcLen && src.charAt(q) == '0') return q + 1;
+        return requiredDigitsEnd(q);
+    }
 
-        n = peekRead();
-        if (n == 'e' || n == 'E') {
-            appendNumberChar(consumePeek());
-            int s = peekRead();
-            if (s == '+' || s == '-') appendNumberChar(consumePeek());
-            int d = read();
-            if (d < '0' || d > '9') throw error("Expected digit in exponent, got " + describe(d));
-            appendNumberChar(d);
-            while (true) {
-                int x = peekRead();
-                if (x >= '0' && x <= '9') appendNumberChar(consumePeek());
-                else break;
-            }
-        }
+    private int fractionEnd(int q) {
+        if (q < 0 || q >= srcLen || src.charAt(q) != '.') return q;
+        return requiredDigitsEnd(q + 1);
+    }
 
-        valueScratchEnd();
-        return JsonToken.NUMBER;
+    private int exponentEnd(int q) {
+        if (q < 0 || q >= srcLen || (src.charAt(q) != 'e' && src.charAt(q) != 'E')) return q;
+        int digits = q + 1;
+        if (digits < srcLen && (src.charAt(digits) == '+' || src.charAt(digits) == '-')) digits++;
+        return requiredDigitsEnd(digits);
+    }
+
+    private int requiredDigitsEnd(int q) {
+        return q < srcLen && isDigit(src.charAt(q)) ? digitsEnd(q + 1) : INVALID_NUMBER;
+    }
+
+    private int digitsEnd(int from) {
+        String s = src;
+        int end = srcLen;
+        int q = from;
+        while (q < end && isDigit(s.charAt(q))) q++;
+        return q;
+    }
+
+    /** The error of an invalid literal starting at {@code start}, quoting its run of number characters. */
+    private JsonParsingException invalidNumber(int start) {
+        int end = start + 1;
+        while (end < srcLen && isNumberChar(src.charAt(end))) end++;
+        checkNumberLength(end - start); // the message quotes the run
+        return error("Invalid JSON number: " + src.substring(start, end));
     }
 
 }

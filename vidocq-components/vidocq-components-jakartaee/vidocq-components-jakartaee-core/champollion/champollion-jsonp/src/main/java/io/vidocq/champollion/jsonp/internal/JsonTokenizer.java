@@ -26,7 +26,8 @@ import java.math.BigDecimal;
  *
  * <p>P10.2 — each final subclass duplicates {@link #next()} and its helpers so
  * HotSpot can statically inline {@code read()}/{@code peekRead()} (monomorphic
- * because they are called <em>within</em> a single final class).</p>
+ * because they are called <em>within</em> a single final class). Only the
+ * character-by-character reading of a number is shared here.</p>
  *
  * <p>P12 — lazy pending value. After {@link #next()} returns
  * {@link JsonToken#STRING} or {@link JsonToken#NUMBER}, the scalar value is
@@ -86,8 +87,106 @@ public abstract class JsonTokenizer {
         }
     }
 
+    /** The result of a number scan over the source when the characters are no JSON number. */
+    static final int INVALID_NUMBER = -1;
+
+    /** Consumes and tracks the next character of the source; {@code -1} at its end. */
+    abstract int read();
+
+    /** The next character of the source, held in {@link #peek}; {@code -1} at its end. */
+    abstract int peekRead();
+
+    /** Consumes and tracks the character held in {@link #peek}. */
+    final int consumePeek() {
+        int c = peek;
+        peek = NO_PEEK;
+        track(c);
+        return c;
+    }
+
+    static boolean isDigit(int c) {
+        return c >= '0' && c <= '9';
+    }
+
+    /** True for a character a JSON number is written with, wherever it stands. */
+    static boolean isNumberChar(int c) {
+        return isDigit(c) || c == '.' || c == 'e' || c == 'E' || c == '+' || c == '-';
+    }
+
+    /**
+     * Records the number literal scanned in the source, from {@code start} to {@code end}, as the pending value.
+     * Its characters from {@code position} on are tracked here: those before it were by {@link #read()}. A number
+     * holds no line break.
+     */
+    final void numberRange(int start, int end, int position) {
+        checkNumberLength(end - start);
+        int consumed = end - position;
+        offset += consumed;
+        column += consumed;
+        valueRange(start, end - start);
+    }
+
+    /**
+     * Reads the number literal starting with {@code first} one character at a time into {@link #buffer}: the way
+     * for a literal that is not scanned in the source, and the one that words the errors precisely. Shared by the
+     * subclasses, unlike their scans: it is not their usual path.
+     */
+    final JsonToken accumulateNumber(int first) {
+        valueScratchStart();
+        appendNumberChar(first);
+        accumulateInteger(first);
+        accumulateFraction();
+        accumulateExponent();
+        valueScratchEnd();
+        return JsonToken.NUMBER;
+    }
+
+    private void accumulateInteger(int first) {
+        int leading = first == '-' ? accumulateDigitAfterMinus() : first;
+        if (leading != '0') {
+            accumulateDigits();
+        } else if (isDigit(peekRead())) {
+            throw error("Leading zeros are not allowed in JSON numbers");
+        }
+    }
+
+    private int accumulateDigitAfterMinus() {
+        int c = read();
+        if (c == -1) throw error("Unexpected end after '-'");
+        accumulateRequiredDigit(c, "after '-'");
+        return c;
+    }
+
+    private void accumulateFraction() {
+        if (peekRead() != '.') return;
+        appendNumberChar(consumePeek());
+        accumulateRequiredDigit(read(), "after '.'");
+        accumulateDigits();
+    }
+
+    private void accumulateExponent() {
+        int marker = peekRead();
+        if (marker != 'e' && marker != 'E') return;
+        appendNumberChar(consumePeek());
+        int sign = peekRead();
+        if (sign == '+' || sign == '-') appendNumberChar(consumePeek());
+        accumulateRequiredDigit(read(), "in exponent");
+        accumulateDigits();
+    }
+
+    private void accumulateRequiredDigit(int c, String where) {
+        if (!isDigit(c)) throw error("Expected digit " + where + ", got " + describe(c));
+        appendNumberChar(c);
+    }
+
+    private void accumulateDigits() {
+        while (isDigit(peekRead())) {
+            appendNumberChar(consumePeek());
+        }
+    }
+
     /** Adds {@code c} to the number literal accumulating in {@link #buffer}, within the limit. */
-    protected final void appendNumberChar(int c) {
+    private void appendNumberChar(int c) {
         buffer.append((char) c);
         checkNumberLength(buffer.length());
     }

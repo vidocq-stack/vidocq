@@ -33,7 +33,6 @@ import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
-import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -139,9 +138,8 @@ class NumberLimitsTest {
     @Test
     void aSystemPropertyRaisesTheLength() {
         withProperty(LENGTH, "1500", () -> {
-            forEachSource(digits(1500), p -> p.next());
+            forEachSource(digits(1500), JsonParser::next);
             forEachSource(digits(1501), p -> assertThrows(JsonParsingException.class, p::next));
-            return null;
         });
     }
 
@@ -193,7 +191,6 @@ class NumberLimitsTest {
     void aSystemPropertyRaisesTheScale() {
         withProperty(SCALE, "1001", () -> {
             assertEquals(BigInteger.TEN.pow(1001), parsed("1e1001").bigIntegerValueExact());
-            return null;
         });
     }
 
@@ -203,12 +200,10 @@ class NumberLimitsTest {
         withProperty(SCALE, value, () -> {
             JsonNumber beyond = parsed("1e1001");
             assertThrows(ArithmeticException.class, beyond::bigIntegerValue);
-            return null;
         });
         withProperty(LENGTH, value, () -> {
             forEachSource(digits(1000), JsonParser::next);
             forEachSource(digits(1001), p -> assertThrows(JsonParsingException.class, p::next));
-            return null;
         });
     }
 
@@ -223,11 +218,11 @@ class NumberLimitsTest {
         assertThrows(ArithmeticException.class, huge::longValueExact);
     }
 
-    private static void withProperty(String name, String value, Supplier<Object> action) {
+    private static void withProperty(String name, String value, Runnable action) {
         String before = System.getProperty(name);
         System.setProperty(name, value);
         try {
-            action.get();
+            action.run();
         } finally {
             if (before == null) System.clearProperty(name);
             else System.setProperty(name, before);

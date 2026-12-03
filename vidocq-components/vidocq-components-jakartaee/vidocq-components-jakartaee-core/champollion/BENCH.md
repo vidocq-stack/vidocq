@@ -15,6 +15,53 @@ as baselines.
 
 ---
 
+## BENCH-20261203-01 — Parsing with the number limits and the split number scan (BUG-20261203-18)
+
+- **Date** : 2026-12-03
+- **Commit** : branch `fix/champollion-number-limits` (`751499adf` plus the split of `readNumber`), against
+  `origin/main` (`732b766`)
+- **JVM** : Temurin 25+36 LTS
+- **Hardware** : Apple M5 Max (18 cores) / 128 GB RAM, not pinned. Other builds ran on the machine: load average
+  between 3 and 10 during the runs (indicative)
+- **OS** : macOS 27.2.1
+- **Commande exacte** :
+  ```bash
+  # in a checkout of each of the two states
+  ./mvnw -ntp -Dgib.disable=true -pl <champollion>/champollion-bench -am clean install -Dmaven.test.skip=true
+  # run 1, both builds
+  java -jar benchmarks.jar 'JsonbReadBenchStatic.champollion_(static|runtime)|JsonpParseBench.champollion' \
+      -bm avgt -tu us -f 2 -wi 3 -i 4 -w 2s -r 2s -prof gc
+  # run 2, the cases that differed or were noisy in run 1
+  java -jar benchmarks.jar 'JsonbReadBenchStatic.champollion_runtime|JsonpParseBench.champollion' -p size=SMALL \
+      -bm avgt -tu us -f 8 -wi 3 -i 4 -w 2s -r 2s -prof gc
+  java -jar benchmarks.jar JsonpParseBench.champollion -p size=MEDIUM,LARGE \
+      -bm avgt -tu us -f 5 -wi 3 -i 4 -w 2s -r 2s -prof gc
+  ```
+  `JsonpParseBench` drains a parser on a `Reader`; `JsonbReadBenchStatic` reads from a `String`.
+
+- **Résultats** (`avgt`, µs/op, lower is better; allocation in B/op; delta of the branch against main):
+  ```
+  Run 1 (2 forks x 4 iterations)
+  Benchmark                      size    main                        branch                      delta
+  JsonpParseBench.champollion    SMALL    0.162 ± 0.003    1360       0.172 ± 0.010    1360       +6.2 % (see run 2)
+  JsonpParseBench.champollion    MEDIUM   0.642 ± 0.094    1360       0.608 ± 0.009    1360       noisy on main
+  JsonpParseBench.champollion    LARGE   65.334 ± 4.581    1360      55.510 ± 0.765    1360       noisy on main
+  JsonbReadBenchStatic static    SMALL    0.139 ± 0.001      88       0.137 ± 0.002      88       -1.4 %
+  JsonbReadBenchStatic static    MEDIUM   1.516 ± 0.025    1832       1.522 ± 0.033    1832       +0.4 %
+  JsonbReadBenchStatic static    LARGE  158.423 ± 6.545  187001     153.481 ± 6.562  187001       -3.1 %
+  JsonbReadBenchStatic runtime   SMALL    0.216 ± 0.009     332       0.251 ± 0.023     344       +16 % (see run 2)
+  JsonbReadBenchStatic runtime   MEDIUM   1.905 ± 0.040    3936       1.918 ± 0.043    3912       +0.7 %
+  JsonbReadBenchStatic runtime   LARGE  220.200 ± 5.322  397401     213.526 ± 22.616 397401       -3.0 %
+
+  Run 2 (SMALL: 8 forks; MEDIUM and LARGE: 5 forks)
+  JsonpParseBench.champollion    SMALL    0.167 ± 0.003    1360       0.168 ± 0.002    1360       +0.6 %
+  JsonpParseBench.champollion    MEDIUM   0.589 ± 0.012    1360       0.607 ± 0.004    1360       +3.1 %
+  JsonpParseBench.champollion    LARGE   54.755 ± 0.712    1360      55.326 ± 0.407    1360       +1.0 %
+  JsonbReadBenchStatic runtime   SMALL    0.215 ± 0.005     340       0.215 ± 0.007     337        0.0 %
+  ```
+- **Reading** : no case is more than 5 % slower once repeated; the two that were in run 1 are equal in run 2. The
+  pull parser on the MEDIUM payload is about 3 % slower. Allocation is unchanged.
+
 ## BENCH-20261029-03 — Jsonb reads: the kept parser reuses its tokenizer and remembers member names
 
 - **Date** : 2026-10-29
