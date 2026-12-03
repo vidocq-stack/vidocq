@@ -165,6 +165,18 @@ public final class Http2Connection {
     // (reset or refused, before or while the block arrives) is still decoded, for the HPACK context.
     private Http2Stream pendingHeaderBlock;
 
+    // The frame headers of the pending block's empty CONTINUATION frames, charged against headerBlockCap:
+    // an endless run of them adds nothing to the block, yet each costs a frame (BUG-20261203-23).
+    private int pendingContinuationOverhead;
+
+    // --- Deadlines (BUG-20261203-23) ---
+    // idleTimeout while no stream is served, readTimeout for a frame or a header block once begun.
+    private final Http2Deadlines deadlines;
+
+    // Whether writes are bounded by writeTimeout: the GOAWAY of a deadline is sent only then, as an
+    // unbounded write to a peer that does not read would keep the connection forever.
+    private final boolean boundedWrites;
+
     /**
      * Creates a new cleartext (h2c) HTTP/2 connection.
      *
@@ -195,7 +207,9 @@ public final class Http2Connection {
         this.config = config;
         this.readBuffer = readBuffer;
         this.writeBuffer = ByteBuffer.allocateDirect(WRITE_BUFFER_SIZE);
-        this.frameReader = new Http2FrameReader(readBuffer, readChannel);
+        this.deadlines = new Http2Deadlines(
+                boundNanos(config.idleTimeout()), boundNanos(config.readTimeout()), this::endOnDeadline);
+        this.frameReader = new Http2FrameReader(readBuffer, readChannel, deadlines::frameBegun);
         // A flush stalled past writeTimeout closes the write channel, which is the transport: the
         // SocketChannel for h2c, the SslHandler for TLS. The close fails every writer and the frame
         // loop's read, and close() then cancels every stream.
@@ -214,6 +228,7 @@ public final class Http2Connection {
                 Math.max(saturatedTimes(headerListLimit, 8), MIN_DECODED_HEADER_LIST_CAP));
         this.hpackEncoder = new HpackEncoder();
         this.windowWaitNanos = boundNanos(config.writeTimeout());
+        this.boundedWrites = windowWaitNanos > 0;
     }
 
     /** {@code timeout} in nanoseconds, saturated; 0 for no bound ({@code null}, zero or negative). */
@@ -231,13 +246,18 @@ public final class Http2Connection {
      * <ol>
      *   <li>Validates the client preface</li>
      *   <li>Sends our SETTINGS</li>
+     *   <li>Reads the SETTINGS frame that ends the client preface</li>
      *   <li>Enters the frame loop</li>
      * </ol>
+     * From the start, the connection ends {@code idleTimeout} after it last served a stream, and a
+     * frame or a header block once begun must end within {@code readTimeout} (BUG-20261203-23).
      */
     public void run() {
         try {
+            deadlines.start();
             validateClientPreface();
             frameWriter.writeSettings(localSettings);
+            readPrefaceSettings();
             frameLoop();
         } catch (Http2ConnectionException e) {
             sendGoaway(e.errorCode());
@@ -262,10 +282,43 @@ public final class Http2Connection {
             // Frames are read against the limit this endpoint advertised, which the read buffer
             // holds; the peer's SETTINGS_MAX_FRAME_SIZE bounds only what is sent to it (RFC 9113
             // §4.2, BUG-20261203-15).
-            Http2Frame frame = frameReader.readFrame(localSettings.maxFrameSize());
+            Http2Frame frame = readFrame();
             // PRIORITY frames are skipped (null)
             if (frame != null) handleFrame(frame);
+            endFrame();
         }
+    }
+
+    /**
+     * The client preface ends with a SETTINGS frame, not an acknowledgement (RFC 9113 §3.4): any
+     * other first frame is an invalid preface, a connection error PROTOCOL_ERROR.
+     */
+    private void readPrefaceSettings() throws IOException {
+        Http2Frame frame = readFrame();
+        if (!(frame instanceof Http2Frame.SettingsFrame settings) || settings.ack()) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.PROTOCOL_ERROR, "The client connection preface must end with a SETTINGS frame");
+        }
+        handleFrame(frame);
+        endFrame();
+    }
+
+    /**
+     * Reads the next frame under the frame bound (BUG-20261203-23): the reader starts the clock once
+     * the frame has begun, and so does this method at once while a header block awaits CONTINUATION,
+     * with what is left of the block's budget. The clock stops as soon as the frame is read: the time
+     * the server spends handling it, an ACK waiting for the frame writer included, is not the peer's.
+     */
+    private Http2Frame readFrame() throws IOException {
+        if (expectingContinuationForStream >= 0) deadlines.frameBegun();
+        Http2Frame frame = frameReader.readFrame(localSettings.maxFrameSize());
+        deadlines.frameRead();
+        return frame;
+    }
+
+    /** A frame was handled: unless it left a header block awaiting CONTINUATION, the next one gets a whole budget. */
+    private void endFrame() {
+        if (expectingContinuationForStream < 0) deadlines.frameEnded();
     }
 
     private void handleFrame(Http2Frame frame) throws IOException {
@@ -482,12 +535,18 @@ public final class Http2Connection {
     private void awaitContinuation(Http2Stream stream) {
         pendingHeaderBlock = stream;
         expectingContinuationForStream = stream.streamId();
+        pendingContinuationOverhead = 0;
     }
 
     private void handleContinuation(Http2Frame.ContinuationFrame frame) throws IOException {
         // frameLoop has checked that the frame continues the pending block, on its stream.
         var stream = pendingHeaderBlock;
-        boundHeaderBlock(stream.headerBlockSize(), frame.headerBlock().remaining());
+        // An empty CONTINUATION is charged its frame header, so a run of them cannot go on forever; a
+        // fragment of at least one byte is already bounded by its own bytes.
+        int fragment = frame.headerBlock().remaining();
+        int charge = fragment == 0 ? Http2FrameReader.FRAME_HEADER_SIZE : fragment;
+        boundHeaderBlock(stream.headerBlockSize() + pendingContinuationOverhead, charge);
+        if (fragment == 0) pendingContinuationOverhead += charge;
         stream.appendHeaderFragment(frame.headerBlock());
         if (!frame.endHeaders()) return;
 
@@ -560,15 +619,32 @@ public final class Http2Connection {
         // have half-closed the stream, and its body must not be lost (CHAPPE-016).
         int streamId = stream.streamId();
         Runnable task = withinLimit ? () -> dispatchStream(stream, hasBody) : () -> rejectHeaderList(stream, hasBody);
+        // A served stream holds the connection past idleTimeout until its handler ends. Once a deadline
+        // passed the connection is ending, its GOAWAY maybe sent: the stream is not served, and the
+        // close cancels it (BUG-20261203-23).
+        if (!deadlines.streamServed(streamId)) return;
         // Counted from here to the end of the handler, whatever happens to the stream (BUG-20261203-19).
         runningHandlers.incrementAndGet();
-        Thread.ofVirtual().name("chappe-h2-stream-" + streamId).start(() -> {
-            try {
-                task.run();
-            } finally {
-                runningHandlers.decrementAndGet();
-            }
-        });
+        boolean started = false;
+        try {
+            Thread.ofVirtual().name("chappe-h2-stream-" + streamId).start(() -> {
+                try {
+                    task.run();
+                } finally {
+                    handlerEnded();
+                }
+            });
+            started = true;
+        } finally {
+            // A thread that could not start runs no handler: its place is given back at once.
+            if (!started) handlerEnded();
+        }
+    }
+
+    /** A stream's handler ended, or never started: it leaves the running handlers and the streams served. */
+    private void handlerEnded() {
+        runningHandlers.decrementAndGet();
+        deadlines.streamEnded();
     }
 
     private void handleData(Http2Frame.DataFrame frame) throws IOException {
@@ -1506,8 +1582,12 @@ public final class Http2Connection {
     }
 
     private void sendGoaway(Http2ErrorCode errorCode) {
+        sendGoaway(lastStreamId, errorCode);
+    }
+
+    private void sendGoaway(int lastStream, Http2ErrorCode errorCode) {
         try {
-            frameWriter.writeGoaway(lastStreamId, errorCode);
+            frameWriter.writeGoaway(lastStream, errorCode);
             goawaySent = true;
         } catch (IOException _) {
             // Connection already broken
@@ -1518,7 +1598,26 @@ public final class Http2Connection {
     // Close
     // -------------------------------------------------------------------------
 
+    /**
+     * Ends the connection at a deadline (BUG-20261203-23), on the deadline thread while the frame loop
+     * may be blocked in a read: a GOAWAY first when writes are bounded, then the transport is closed,
+     * which fails the frame loop's read; the loop then cancels every stream. The GOAWAY is NO_ERROR
+     * for an idle connection, and ENHANCE_YOUR_CALM for a peer that stalled mid-frame, as for a peer
+     * that keeps the connection window closed. It names the last stream served: no stream is served
+     * once a deadline passed, so a client knows every later one, refused or never dispatched, can be
+     * retried (RFC 9113 §6.8).
+     */
+    private void endOnDeadline(Http2Deadlines.Expiry expiry) {
+        if (boundedWrites) {
+            var error =
+                    expiry == Http2Deadlines.Expiry.IDLE ? Http2ErrorCode.NO_ERROR : Http2ErrorCode.ENHANCE_YOUR_CALM;
+            sendGoaway(deadlines.lastServedStream(), error);
+        }
+        closeChannels();
+    }
+
     private void close() {
+        deadlines.stop();
         // Cancel all active streams: their pending reads end, the bodies they were sending are
         // released and their senders stop waiting for window.
         for (var stream : streams.values()) {
@@ -1526,8 +1625,11 @@ public final class Http2Connection {
         }
         streams.clear();
         wakeConnectionWindowWaiters();
+        closeChannels();
+    }
 
-        // Close channels — best-effort, ignore close errors
+    /** Closes the channels, best-effort: close errors are ignored. */
+    private void closeChannels() {
         try {
             readChannel.close();
         } catch (IOException _) {

@@ -45,8 +45,14 @@ public final class Http2FrameReader {
     /** Fixed size of the HTTP/2 frame header in bytes. */
     public static final int FRAME_HEADER_SIZE = 9;
 
+    private static final Runnable NOTHING = () -> {};
+
     private final ByteBuffer buffer;
     private final ReadableByteChannel channel;
+    private final Runnable beforeMidFrameRead;
+
+    /** Whether a byte of the frame being read has arrived: a read from then on waits mid-frame. */
+    private boolean frameBegun;
 
     /**
      * Creates a new reader backed by the given buffer and channel.
@@ -55,8 +61,22 @@ public final class Http2FrameReader {
      * @param channel    the channel to read from
      */
     public Http2FrameReader(ByteBuffer readBuffer, ReadableByteChannel channel) {
+        this(readBuffer, channel, NOTHING);
+    }
+
+    /**
+     * Creates a new reader that runs {@code beforeMidFrameRead} before each read that waits for the
+     * rest of a frame already begun, never before a read at a frame boundary: the hook that bounds
+     * a frame once begun (BUG-20261203-23).
+     *
+     * @param readBuffer         the shared read buffer (must be in write mode initially, or empty)
+     * @param channel            the channel to read from
+     * @param beforeMidFrameRead run on the reading thread before such a read
+     */
+    public Http2FrameReader(ByteBuffer readBuffer, ReadableByteChannel channel, Runnable beforeMidFrameRead) {
         this.buffer = readBuffer;
         this.channel = channel;
+        this.beforeMidFrameRead = beforeMidFrameRead;
     }
 
     /**
@@ -70,7 +90,9 @@ public final class Http2FrameReader {
      * @throws IOException              on I/O error
      */
     public Http2Frame readFrame(int maxFrameSize) throws IOException {
+        frameBegun = buffer.hasRemaining();
         ensureReadable(FRAME_HEADER_SIZE);
+        frameBegun = true;
 
         // Length: 24-bit big-endian unsigned integer
         int length = ((buffer.get() & 0xFF) << 16) | ((buffer.get() & 0xFF) << 8) | (buffer.get() & 0xFF);
@@ -262,6 +284,7 @@ public final class Http2FrameReader {
                     "Frame of " + needed + " bytes exceeds the read buffer of " + buffer.capacity());
         }
         while (buffer.remaining() < needed) {
+            if (frameBegun) beforeMidFrameRead.run();
             buffer.compact();
             int read;
             try {
@@ -277,6 +300,7 @@ public final class Http2FrameReader {
                 // returns nothing would make this loop spin instead of wait.
                 throw new IOException("Channel read no byte while waiting for " + needed + " bytes");
             }
+            frameBegun = true;
         }
     }
 

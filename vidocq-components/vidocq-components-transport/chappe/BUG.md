@@ -5,6 +5,73 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261203-23 — an idle or silent HTTP/2 client held its connection and its thread forever
+
+- **Date**: 2026-12-03
+- **Status**: FIXED on `fix/chappe-h2-idle-timeout`
+- **Module**: `chappe-http` (`Http2Connection`, `Http2FrameReader`, new `Http2Deadlines`)
+- **Origin**: security scan 20261201, the defect BUG-20261203-16 left open
+- **Symptom**: `idleTimeout` never applied to an HTTP/2 connection. The preface and the frame loop read with no
+  deadline, over h2c (prior knowledge) and TLS (ALPN `h2`) alike, so each of these held a connection, its virtual
+  thread and two pooled 16 KiB buffers until the client closed it:
+  - a client that connects and sends nothing after the handshake, or part of the preface, or the preface without
+    its `SETTINGS`;
+  - a client done with its requests that goes silent, or keeps the connection with `PING` or `SETTINGS` frames only;
+  - half a frame (part of its 9-byte header, or of its payload), or a `HEADERS` frame without `END_HEADERS` and no
+    `CONTINUATION` after it, whatever streams were open;
+  - an endless run of empty `CONTINUATION` frames: they add nothing to the header block, so its cap never tripped.
+  A first frame other than `SETTINGS` (a `PING`, a `SETTINGS` ACK) was accepted too, against RFC 9113 §3.4.
+- **Minimal repro**: `Http2IdleTimeoutTest` (`chappe-tests`), 18 cases over raw sockets, every read bounded by 5 s
+  (the eighteenth came with the review, below).
+  Before the fix, 14 red, each "the connection is still open 5 s after its last frame" (or still answering
+  `PING`/`SETTINGS` after 5 s): idle after the `SETTINGS` exchange, after a served stream, preface cut, preface
+  without `SETTINGS`, `PING`s or `SETTINGS` every 150 ms, TLS with no preface, TLS idle after the preface, half a
+  frame header, half a frame payload, `HEADERS` without `END_HEADERS`, a first `PING`, a first `SETTINGS` ACK, and
+  20,000 empty `CONTINUATION` frames. Three guard cases were green before and after: a stream served for 4 x
+  `idleTimeout` is not cut, requests closer than `idleTimeout` keep the connection, a header block in timely
+  `CONTINUATION` frames is served.
+- **Cause**: `Http2FrameReader.ensureReadable` and `Http2Connection.validateClientPreface` read the transport with no
+  deadline. `ConnectionWatchdog` bounds one read at a time, armed by the reading thread, and the idle bound of
+  HTTP/2 must be armed by the thread that ends the last stream while the frame loop is already blocked in a read.
+- **Fix**: `Http2Deadlines`, one virtual thread per HTTP/2 connection with two deadlines; past either it sends a
+  `GOAWAY` (only when `writeTimeout` is positive, so the write is bounded) and closes the transport, which fails the
+  blocked read. The `GOAWAY` is `NO_ERROR` for the idle deadline and `ENHANCE_YOUR_CALM` for the frame deadline
+  (the peer stalled, as for a connection window it keeps closed), and names the last stream served: no stream is
+  served once a deadline passed, so a stream refused or never dispatched is not named.
+  - **idle** (`idleTimeout`): armed when `run()` starts, so it covers the preface and the first `SETTINGS`, and
+    again by the handler thread that ends the last stream served. Only the dispatch of a stream disarms it: control
+    frames do not, so `PING` or `SETTINGS` alone cannot hold a connection. A stream dispatched after the deadline
+    passed is not served. A handler thread that fails to start gives its place back at once.
+  - **frame** (`readTimeout`): its clock runs only while the frame loop waits for the peer: from the first read
+    that waits for the rest of a frame already begun (`Http2FrameReader` runs a hook before it), and, while a
+    header block awaits `CONTINUATION`, from the start of each read. It stops as soon as a frame is read, so the
+    time the server spends handling a frame never counts, and a header block keeps what it spent across its
+    frames; the budget is reset once the frame, or the block, is whole. It applies whether streams are served or
+    not.
+  - The first review of the fix (reproduced) found the clock stopped only after the frame was handled: a `PING` in
+    two TCP segments during a slow download waited for the frame writer to send its ACK, and with `readTimeout`
+    300 ms and `writeTimeout` 10 s the connection, and the live download, were cut. `Http2IdleTimeoutTest
+    .aSplitFrameWaitingForTheFrameWriterIsNotCut` (GOAWAY after 532,480 of 8 MiB before the change) holds it.
+  - The first frame after the preface must be a `SETTINGS` that is not an ACK, or `GOAWAY(PROTOCOL_ERROR)`.
+  - An empty `CONTINUATION` frame is charged its 9-byte header against the header block cap
+    (`max(4 * S, 64 KiB)`), so a run of about 7,000 of them ends with `GOAWAY(ENHANCE_YOUR_CALM)`. A non-empty
+    fragment is charged its own bytes, as before, so the cap boundary `Http2HeaderBlockLimitTest` pins is unchanged
+    (charging every frame header moved it, and that test caught it).
+- **Design choice**: a stream being served (its handler runs) is never cut by these deadlines, however long
+  neither side moves on it: gRPC streaming, SSE and long responses rely on it. The server's own waits on such a
+  stream are bounded elsewhere: a body read by `readTimeout` (gRPC exempt), a closed send window and each write by
+  `writeTimeout`. A handler that waits on its own, with nothing to read or write, holds the connection as long as
+  it waits; `SETTINGS_MAX_CONCURRENT_STREAMS` (100) caps how many such streams one connection holds.
+- **Left open**: zero or negative `idleTimeout` disables the idle bound of an HTTP/2 connection that got past its
+  first read (a cleartext first read is cut at once, and an HTTP/1.1 connection waiting for a request is closed at
+  once); zero or negative `readTimeout` disables the frame bound, and a half frame is then bounded
+  only by the idle deadline while no stream is served. The wait after a TLS handshake that negotiated HTTP/1.1, and
+  between HTTP/1.1 keep-alive requests over TLS (`HttpConnection.awaitNextRequest` returns at once for a
+  non-`SocketChannel`), stay unbounded: a different issue. Read, not reproduced: `HttpRequestParser` reads the rest
+  of an HTTP/1.1 request head from the untimed read channel (only the body channel is a `TimedReadChannel`), so a
+  head that stops after its first byte looks unbounded on cleartext too. Chappe has no HTTP/1.1 `Upgrade: h2c`, so
+  there is no upgrade path to bound.
+
 ## BUG-20261203-21 — a gzip gRPC message was inflated without a size limit
 
 - **Date**: 2026-12-03
@@ -311,7 +378,8 @@ cause hypothesis, and status.
 ## BUG-20261203-16 — `idleTimeout` does not bound an HTTP/2 connection
 
 - **Date**: 2026-12-03
-- **Status**: OPEN
+- **Status**: FIXED by BUG-20261203-23 on `fix/chappe-h2-idle-timeout`, for HTTP/2; the TLS HTTP/1.1 wait it
+  names below stays open, outside this entry
 - **Module**: `chappe-http` (`Http2Connection`), `chappe-core` (`ChappeServer`)
 - **Origin**: security scan 20261201 (reported with F2, F5, F6, F9, F11)
 - **Symptom**: a client that opens an HTTP/2 connection (h2c: `PRI * ` and nothing more; TLS: the handshake with

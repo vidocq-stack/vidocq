@@ -193,6 +193,11 @@ final class H2TestConnection implements AutoCloseable {
         out.write(payload);
     }
 
+    /** Writes {@code bytes} as they are (not flushed): part of a frame, or many frames at once. */
+    void rawBytes(byte[] bytes) throws IOException {
+        out.write(bytes);
+    }
+
     void flush() throws IOException {
         out.flush();
     }

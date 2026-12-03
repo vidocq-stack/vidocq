@@ -45,7 +45,9 @@ import javax.net.ssl.SSLContext;
  *     handler ({@code Router.grpc}), or to a gRPC-Web handler ({@code Router.grpcWeb}) in binary
  *     mode, is exempt, so a client or bidi streaming call may pause; a gRPC-Web call in text mode,
  *     whose whole body is read at once, is not. A gRPC content-type on a request to any other
- *     handler exempts nothing. It bounds each read, not the whole body.
+ *     handler exempts nothing. It bounds each read, not the whole body. Over HTTP/2 it also bounds
+ *     a frame once begun, and a header block (HEADERS then CONTINUATION) from its first frame: past
+ *     it the whole connection is closed, gRPC calls included.
  *     Zero or negative disables it; a value too large for nanoseconds in a {@code long} is saturated
  *     (about 73 years). The wait for a next request is bounded by {@code idleTimeout}
  *     instead.
@@ -68,9 +70,16 @@ import javax.net.ssl.SSLContext;
  * @param idleTimeout idle timeout before closing the connection (default: 60s). It also bounds the
  *     whole TLS handshake as one total deadline, not a per-read one: a client that has not
  *     completed its handshake {@code idleTimeout} after the server started it is disconnected.
- *     Use a positive value: zero or negative removes the handshake deadline but does not disable
- *     the idle bound, and a connection waiting for a request may then be closed at once. A very
- *     large value is saturated.
+ *     Over HTTP/2 it bounds a connection that serves no stream, from its preface on: the connection
+ *     ends with {@code GOAWAY(NO_ERROR)} {@code idleTimeout} after it started or after its last
+ *     stream ended. PING, SETTINGS and other frames that serve no request do not restart it; a
+ *     stream whose handler runs holds the connection however long it lasts. Use a positive value.
+ *     Zero or negative does not mean "no bound" everywhere: the first read of a cleartext
+ *     connection, HTTP/1.1 or h2c, is cut at once, so such a connection may be closed before its
+ *     first request; a cleartext HTTP/1.1 connection waiting for its next request is closed at
+ *     once, while over TLS neither that wait nor the first read of an HTTP/1.1 connection is bounded
+ *     by this value yet; the TLS handshake has no deadline; and an HTTP/2 connection that got past
+ *     its first read has no idle bound. A very large value is saturated.
  * @param maxRequestSize maximum request body size in bytes (default: 10 MiB), on HTTP/1.1 and
  *     HTTP/2. A call routed to a gRPC handler, or to a gRPC-Web handler in binary mode, is not
  *     capped: nothing bounds its total, and each message is bounded only when the handler reads it,
