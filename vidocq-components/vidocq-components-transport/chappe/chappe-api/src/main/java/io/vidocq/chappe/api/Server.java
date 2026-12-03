@@ -87,8 +87,9 @@ public interface Server extends AutoCloseable {
         Builder backlog(int backlog);
 
         /**
-         * Bound on each blocking read of a request body, HTTP/1.1 or HTTP/2 (default: 30s); see {@link
-         * ServerConfig#readTimeout()}. {@link Duration#ZERO} or a negative value disables it.
+         * Bound on each blocking read of a request body, HTTP/1.1 or HTTP/2 (default: 30s), and on the
+         * whole HTTP/1.1 request head from its first byte; see {@link ServerConfig#readTimeout()}. {@link
+         * Duration#ZERO} or a negative value disables it.
          */
         Builder readTimeout(Duration timeout);
 

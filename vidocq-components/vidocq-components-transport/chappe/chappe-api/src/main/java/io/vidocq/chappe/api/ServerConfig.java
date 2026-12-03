@@ -48,6 +48,9 @@ import javax.net.ssl.SSLContext;
  *     handler exempts nothing. It bounds each read, not the whole body. Over HTTP/2 it also bounds
  *     a frame once begun, and a header block (HEADERS then CONTINUATION) from its first frame: past
  *     it the whole connection is closed, gRPC calls included.
+ *     Over HTTP/1.1, plaintext and TLS, it also bounds the request head (request line and headers) as a
+ *     whole, from its first byte: a head that has not arrived whole by then closes the connection,
+ *     without a response.
  *     Zero or negative disables it; a value too large for nanoseconds in a {@code long} is saturated
  *     (about 73 years). The wait for a next request is bounded by {@code idleTimeout}
  *     instead.
@@ -76,9 +79,8 @@ import javax.net.ssl.SSLContext;
  *     stream whose handler runs holds the connection however long it lasts. Use a positive value.
  *     Zero or negative does not mean "no bound" everywhere: the first read of a cleartext
  *     connection, HTTP/1.1 or h2c, is cut at once, so such a connection may be closed before its
- *     first request; a cleartext HTTP/1.1 connection waiting for its next request is closed at
- *     once, while over TLS neither that wait nor the first read of an HTTP/1.1 connection is bounded
- *     by this value yet; the TLS handshake has no deadline; and an HTTP/2 connection that got past
+ *     first request; an HTTP/1.1 connection waiting for its next request is closed at once, and
+ *     over TLS it may be closed right after the handshake too; the TLS handshake has no deadline; and an HTTP/2 connection that got past
  *     its first read has no idle bound. A very large value is saturated.
  * @param maxRequestSize maximum request body size in bytes (default: 10 MiB), on HTTP/1.1 and
  *     HTTP/2. A call routed to a gRPC handler, or to a gRPC-Web handler in binary mode, is not

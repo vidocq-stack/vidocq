@@ -54,6 +54,11 @@ public final class HttpConnection {
     private final long idleTimeoutNanos;
     /** {@link #readChannel} bounded by {@code readTimeout}: request bodies are read from it (CHAPPE-022). */
     private final ReadableByteChannel bodyChannel;
+    /**
+     * {@link #readChannel} bounded as a whole by {@code readTimeout}, from the first byte of each request head
+     * (BUG-20261203-24); {@code null} when {@code readTimeout} disables the bound.
+     */
+    private final TimedReadChannel headChannel;
 
     private final WritableByteChannel writeChannel;
     private final Closeable closeable;
@@ -115,6 +120,7 @@ public final class HttpConnection {
         this.watchdog = new ConnectionWatchdog(closeable);
         this.idleTimeoutNanos = ConnectionWatchdog.nanos(config.idleTimeout());
         this.bodyChannel = TimedReadChannel.of(readChannel, watchdog, config.readTimeout());
+        this.headChannel = TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Request head");
         if (prefilledBuffer != null) {
             this.readBuffer = prefilledBuffer;
         } else {
@@ -181,7 +187,7 @@ public final class HttpConnection {
         }
 
         // 4. Expect: 100-continue (RFC 9110 §10.1.1)
-        if ("100-continue".equalsIgnoreCase(request.headers().firstOrNull("Expect"))) {
+        if (expectsContinue(bodyStream)) {
             sendContinue();
         }
         if (bodyStream != null) {
@@ -220,15 +226,19 @@ public final class HttpConnection {
         // blocking SocketChannel reads, so without this an idle
         // keep-alive (or never-sending) client held the connection
         // forever. Clients reading the response to EOF also rely on
-        // this close (Servlet TCK 6.1.0 TrailerTest).
+        // this close (Servlet TCK 6.1.0 TrailerTest). Over TLS too (BUG-20261203-24).
         if (!awaitNextRequest()) {
             return false;
         }
 
-        // 1. Parse request (request-line + headers)
+        // 1. Parse request (request-line + headers). From its first byte, the head must arrive whole
+        // within readTimeout: a bound per read would let a client send one byte just under it, again
+        // and again, and keep the connection for ever (BUG-20261203-24). A deadline that fires closes
+        // the connection, and the read throws: run() ends it without a response.
         ParseResult result;
+        ReadableByteChannel headSource = headChannel != null ? headChannel.restart() : readChannel;
         try {
-            result = parser.parse(readBuffer, readChannel, request, config);
+            result = parser.parse(readBuffer, headSource, request, config);
         } catch (ParseException e) {
             sendError(e.statusCode(), e.getMessage());
             return false;
@@ -252,12 +262,29 @@ public final class HttpConnection {
         return true;
     }
 
-    /** Sends {@code 100 Continue} before the handler reads the body. */
+    /**
+     * Whether the request waits for {@code 100 Continue} before it sends its body (RFC 9110 §10.1.1): an
+     * HTTP/1.1 request with {@code Expect: 100-continue} and a body. An HTTP/1.0 expectation is ignored, and a
+     * request whose framing says no content follows gets its final response alone (BUG-20261203-24).
+     */
+    private boolean expectsContinue(RequestBodyInputStream bodyStream) {
+        return bodyStream != null
+                && request.version() == HttpVersion.HTTP_1_1
+                && "100-continue".equalsIgnoreCase(request.headers().firstOrNull("Expect"));
+    }
+
+    /**
+     * Sends {@code 100 Continue} before the handler reads the body. Each write is bounded by {@code writeTimeout},
+     * as every other write of the connection: a client that pipelines such requests and never reads fills the send
+     * buffer, and an unbounded write held the connection's thread for good (BUG-20261203-24). At the deadline the
+     * watchdog closes the connection and the write throws.
+     */
     private void sendContinue() throws IOException {
         var continueBytes = "HTTP/1.1 100 Continue\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
         var buf = ByteBuffer.wrap(continueBytes);
+        var timed = TimedWriteChannel.of(writeChannel, watchdog, config.writeTimeout());
         while (buf.hasRemaining()) {
-            writeChannel.write(buf);
+            timed.write(buf);
         }
     }
 
@@ -620,14 +647,18 @@ public final class HttpConnection {
      * watchdog thread; arming the per-connection watchdog is a field write
      * and a compare-and-set.</p>
      *
+     * <p>Over TLS the read goes through the {@link SslHandler}, which the
+     * watchdog closes at the deadline: it unwraps the bytes it already holds
+     * before it touches the socket, and returns once a whole record is
+     * decrypted. The first request after the handshake waits here too: the
+     * server no longer reads it before the connection starts
+     * (BUG-20261203-24).</p>
+     *
      * @return {@code true} when request bytes are available; {@code false} on
      *         EOF, idle timeout or interruption (caller closes the connection)
      */
     private boolean awaitNextRequest() {
         if (readBuffer.hasRemaining()) return true; // pipelined bytes
-        if (!(readChannel instanceof SocketChannel)) {
-            return true; // TLS/wrapped channel: keep historical behavior for now
-        }
         readBuffer.compact();
         try {
             return readBoundedByIdleTimeout();

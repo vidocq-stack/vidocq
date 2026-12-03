@@ -39,6 +39,11 @@ import java.time.Duration;
  * write and a compare-and-set, no thread started per read. The socket's blocking mode is never
  * switched: that would take the channel's write lock, and a body read would wait behind a blocked
  * response write.
+ *
+ * <p>A {@linkplain #total total} channel bounds its reads together instead: from {@link #restart()}, all
+ * of them must end within the timeout, and each read is armed with the time left. It bounds an HTTP/1.1
+ * request head (BUG-20261203-24): bounded per read, a client sending one byte just under the timeout,
+ * again and again, would hold the connection for ever.
  */
 final class TimedReadChannel implements ReadableByteChannel {
 
@@ -51,14 +56,23 @@ final class TimedReadChannel implements ReadableByteChannel {
     private final long timeoutMillis;
     /** What is read, named by the timeout. */
     private final String subject;
+    /** Whether the timeout bounds all the reads since {@link #restart()} together, not each one. */
+    private final boolean total;
+    /** The deadline of a total channel ({@link System#nanoTime()}), set by {@link #restart()}. */
+    private long deadlineNanos;
 
     private TimedReadChannel(
-            ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
+            ReadableByteChannel delegate,
+            ConnectionWatchdog watchdog,
+            Duration timeout,
+            String subject,
+            boolean total) {
         this.delegate = delegate;
         this.watchdog = watchdog;
         this.timeoutNanos = ConnectionWatchdog.nanos(timeout);
         this.timeoutMillis = timeoutNanos / 1_000_000;
         this.subject = subject;
+        this.total = total;
     }
 
     /**
@@ -77,8 +91,31 @@ final class TimedReadChannel implements ReadableByteChannel {
      */
     static ReadableByteChannel of(
             ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
-        if (timeout == null || timeout.isZero() || timeout.isNegative()) return delegate;
-        return new TimedReadChannel(delegate, watchdog, timeout, subject);
+        if (disabled(timeout)) return delegate;
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, false);
+    }
+
+    /**
+     * {@code delegate} whose reads from each {@link #restart()} on must all end within {@code timeout}, or
+     * {@code null} when {@code timeout} is {@code null}, zero or negative (no bound). Each read is armed
+     * with the time left; once it is spent, a read throws {@link SocketTimeoutException} at once.
+     *
+     * @param subject what is read, named by the timeout ({@code "Request head"})
+     */
+    static TimedReadChannel total(
+            ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
+        if (disabled(timeout)) return null;
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, true);
+    }
+
+    private static boolean disabled(Duration timeout) {
+        return timeout == null || timeout.isZero() || timeout.isNegative();
+    }
+
+    /** Starts the deadline of a {@link #total total} channel now; returns this channel. */
+    TimedReadChannel restart() {
+        deadlineNanos = System.nanoTime() + timeoutNanos;
+        return this;
     }
 
     @Override
@@ -89,7 +126,9 @@ final class TimedReadChannel implements ReadableByteChannel {
         int ready = readIfReady(dst);
         if (ready != 0) return ready;
 
-        ConnectionWatchdog.Deadline deadline = watchdog.armRead(timeoutNanos);
+        long bound = total ? deadlineNanos - System.nanoTime() : timeoutNanos;
+        if (bound <= 0) throw timedOut(null); // a total channel whose time is spent
+        ConnectionWatchdog.Deadline deadline = watchdog.armRead(bound);
         if (deadline == null) throw timedOut(null);
         int n;
         boolean returned = false;

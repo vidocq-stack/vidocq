@@ -41,7 +41,8 @@ import java.util.concurrent.locks.LockSupport;
  * 80 000 threads and exceptions per second.
  *
  * <p>Here a wait arms a deadline, a field write and a compare-and-set, on one of two slots: the
- * read side (the wait for a next request, a body read) and the write side (a response write).
+ * read side (the wait for a next request, a read of its head, a body read) and the write side (a
+ * response write).
  * The connection's one watchdog thread, started at the first armed wait, sleeps to the nearest
  * deadline and parks while nothing is armed; it never starts another thread. On a connection
  * only its own thread reads, and only one thread writes at a time, so one deadline per side is

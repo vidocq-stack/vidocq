@@ -457,14 +457,11 @@ final class ChappeServer implements Server {
             readBuffer.flip(); // empty
             new Http2Connection(sslHandler, sslHandler, connectionInfo, handler, config, readBuffer).run();
         } else {
-            // HTTP/1.1 — pre-read for the parser
+            // HTTP/1.1 — no pre-read: the connection waits for the first request itself, bounded
+            // by idleTimeout like every next one (BUG-20261203-24). Bytes that came with the
+            // handshake's last flight stay in the SslHandler, which unwraps them first.
             readBuffer.clear();
-            int read = sslHandler.read(readBuffer);
-            if (read == -1) {
-                sslHandler.close();
-                return;
-            }
-            readBuffer.flip();
+            readBuffer.flip(); // empty
             new HttpConnection(
                             HttpConnection.Channels.of(sslHandler),
                             connectionInfo,

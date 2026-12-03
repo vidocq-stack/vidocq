@@ -72,6 +72,51 @@ cause hypothesis, and status.
   head that stops after its first byte looks unbounded on cleartext too. Chappe has no HTTP/1.1 `Upgrade: h2c`, so
   there is no upgrade path to bound.
 
+---
+
+## BUG-20261203-24 — HTTP/1.1 waits no timeout bounded: a request head once started, every wait over TLS, and the 100 Continue write
+
+- **Date**: 2026-12-03
+- **Status**: FIXED on `fix/chappe-h1-wait-bounds`
+- **Module**: `chappe-http` (`HttpConnection`, `TimedReadChannel`), `chappe-core` (`ChappeServer`)
+- **Origin**: security review of the HTTP/1.1 waits; the `100 Continue` write, by the review of the first fix
+- **Symptom**: a client held a connection and its virtual thread for as long as it liked, in the default configuration.
+  - Once the first byte of a request head arrived, the rest of the head was read with no deadline, over plaintext and
+    TLS: with `idleTimeout` and `readTimeout` at 1 s, a client sent `G`, stayed silent 30 s, sent the rest and got
+    `200 OK`.
+  - Over TLS, neither the first read after the handshake nor the wait between two keep-alive requests was bounded by
+    `idleTimeout`: a client that completed its handshake and sent nothing was never closed.
+- **Minimal repro**: `Http1RequestWaitBoundsTest` (`chappe-tests`). Before the fix, five cases timed out on the
+  client's 5 s `SO_TIMEOUT` instead of seeing the server's close: a head stalled after `G` (plaintext and TLS), a head
+  dripped one byte every 100 ms against a 500 ms `readTimeout`, a TLS client silent after its handshake, and an idle
+  TLS keep-alive connection.
+- **Cause**: `HttpRequestParser.parse` read from the connection's raw channel, which nothing timed: only the wait for a
+  head's first byte (`awaitNextRequest`) and the body reads (`TimedReadChannel`) armed the watchdog.
+  `awaitNextRequest` returned at once on any channel but a `SocketChannel`, so over TLS it bounded nothing, and
+  `ChappeServer` read the first request after the handshake itself, with no bound, before the connection started.
+- **Fix**: the head is read through a total `TimedReadChannel`: one deadline of `readTimeout`, started when the head's
+  first byte is in hand, each read armed with the time left. A bound on each read would not do, as a client sending
+  one byte just under it, again and again, would keep the connection for ever. At the deadline the watchdog closes the
+  connection, without a response. Bodies keep their bound on each read, so a slow upload that progresses is not cut.
+  `awaitNextRequest` bounds the wait by `idleTimeout` on any channel, the `SslHandler` included, and `ChappeServer`
+  no longer reads before the HTTP/1.1 connection starts over TLS.
+- **Behaviour changes**: a head that takes longer than `readTimeout` from its first byte is cut; a zero or negative
+  `readTimeout` disables that bound with the body bound. A zero or negative `idleTimeout` keeps its meaning (the wait
+  for a request may be cut at once), now over TLS too.
+- **Found in review, fixed with it**: the `100 Continue` was written with a raw channel write, which no timeout
+  bounded. A client that pipelines requests with `Expect: 100-continue` and never reads fills the server's send
+  buffer; when the stall fell on that write, the connection's thread stayed blocked for good (the review's repro,
+  every timeout at 1 s: still blocked after 20 s, over plaintext). `sendContinue` now writes through the
+  connection's watchdog, bounded by `writeTimeout` as every other write, over plaintext and TLS: at the deadline the
+  connection is closed. `ContinueWriteBoundTest` (`chappe-tests`) parks the write until the channel is closed, so the
+  stall falls on the `100 Continue` every time: before the fix, the connection was still blocked after 15 s,
+  plaintext and TLS. `100 Continue` is no longer sent to an HTTP/1.0 request, whose expectation RFC 9110 §10.1.1
+  says to ignore, nor to a request whose framing says no content follows; both cases were red before the change.
+- **Not covered here**: HTTP/2 (BUG-20261203-16). Each read of the cleartext protocol sniff before the connection
+  starts (up to six, while the bytes match `PRI * `) is bounded by `idleTimeout` alone, not as a whole.
+
+---
+
 ## BUG-20261203-21 — a gzip gRPC message was inflated without a size limit
 
 - **Date**: 2026-12-03
