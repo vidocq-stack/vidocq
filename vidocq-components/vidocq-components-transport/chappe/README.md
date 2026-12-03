@@ -310,8 +310,11 @@ Runtime guarantees:
 - **RFC 6455 §4.2 handshake** — validates `Upgrade: websocket`, `Connection: upgrade`,
   `Sec-WebSocket-Version: 13`, `Sec-WebSocket-Key`; returns `426 Upgrade Required`
   if the version is missing, otherwise `400 Bad Request`.
-- **§5.2 framing** — TEXT/BINARY/PING/PONG/CLOSE/CONTINUATION opcodes, payload up to
-  64 MiB, transparent fragmentation (the handler only sees complete messages).
+- **§5.2 framing** — TEXT/BINARY/PING/PONG/CLOSE/CONTINUATION opcodes, transparent
+  fragmentation (the handler only sees complete messages). A message is limited to 1 MiB,
+  all fragments together, which `ws.maxMessageSize(bytes)` changes; a frame past it gets
+  `1009 MESSAGE_TOO_BIG` from its header, and a payload is held only as its bytes arrive.
+  A peer that stalls inside a frame, or inside a fragmented message, is cut after `readTimeout`.
 - **Mandatory client masking** (§5.1) — an unmasked frame closes the
   connection with `1002 PROTOCOL_ERROR`.
 - **Strict UTF-8 on TEXT** (§8.1) — invalid payload → `1007 INVALID_PAYLOAD_DATA`.

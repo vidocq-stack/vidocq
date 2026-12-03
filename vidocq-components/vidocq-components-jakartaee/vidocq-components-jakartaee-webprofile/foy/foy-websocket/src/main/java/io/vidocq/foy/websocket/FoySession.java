@@ -141,6 +141,11 @@ final class FoySession implements Session, WebSocketListener {
     private volatile long maxIdleTimeout;
     private volatile int maxTextMessageBufferSize;
     private volatile int maxBinaryMessageBufferSize;
+    /**
+     * Orders the changes of the two message limits with what they give the transport: two setters on two threads
+     * cannot leave it the bound one of them computed before the other changed its limit.
+     */
+    private final ReentrantLock limitLock = new ReentrantLock();
 
     /**
      * A session for the handshake of {@code request}, run while the handshake does.
@@ -199,6 +204,7 @@ final class FoySession implements Session, WebSocketListener {
     public void onOpen(WebSocketPeer opened) {
         applicationLoader = Thread.currentThread().getContextClassLoader();
         peer.set(opened);
+        changeLimits(() -> { });
         Map<String, Object> properties = config.getUserProperties();
         if (opened.remoteAddress() != null) {
             properties.put(REMOTE_ADDRESS, opened.remoteAddress());
@@ -422,7 +428,7 @@ final class FoySession implements Session, WebSocketListener {
 
     @Override
     public void setMaxBinaryMessageBufferSize(int length) {
-        maxBinaryMessageBufferSize = length;
+        changeLimits(() -> maxBinaryMessageBufferSize = length);
     }
 
     @Override
@@ -432,7 +438,30 @@ final class FoySession implements Session, WebSocketListener {
 
     @Override
     public void setMaxTextMessageBufferSize(int length) {
-        maxTextMessageBufferSize = length;
+        changeLimits(() -> maxTextMessageBufferSize = length);
+    }
+
+    /**
+     * Runs {@code change} on the message limits, then gives the transport, once it is set, the longest message this
+     * session accepts, so that it holds none this session would refuse (BUG-20261203-20 of Chappe): the binary limit,
+     * or the text limit at 3 bytes per character, the most a UTF-16 character takes in UTF-8. The session still
+     * checks each message against its own limits. Under {@link #limitLock}: the bound computed last is the one the
+     * transport keeps.
+     */
+    private void changeLimits(Runnable change) {
+        limitLock.lock();
+        try {
+            change.run();
+            WebSocketPeer transport = peer.get();
+            if (transport == null) {
+                return;
+            }
+            long text = 3L * Math.max(0, maxTextMessageBufferSize);
+            long longest = Math.max(text, Math.max(0, maxBinaryMessageBufferSize));
+            transport.maxMessageSize((int) Math.min(Integer.MAX_VALUE, longest));
+        } finally {
+            limitLock.unlock();
+        }
     }
 
     @Override

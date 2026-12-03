@@ -53,10 +53,9 @@ public final class WebSocketConnection implements WebSocket {
 
     private static final System.Logger LOG = System.getLogger(WebSocketConnection.class.getName());
 
-    private static final long DEFAULT_MAX_PAYLOAD = 64L * 1024 * 1024; // 64 MiB
-    private static final int MAX_MESSAGE_SIZE = (int) DEFAULT_MAX_PAYLOAD;
+    /** Where the peer's frames are read from: between two frames, and inside one. */
+    private final WebSocketFrameReader.FrameChannels frameChannels;
 
-    private final ReadableByteChannel readChannel;
     private final WritableByteChannel writeChannel;
     private final Closeable closeable;
     private final Closeable abortCloseable;
@@ -69,7 +68,6 @@ public final class WebSocketConnection implements WebSocket {
 
     private final ReentrantLock writeLock = new ReentrantLock();
     private final Map<String, Object> attributes = new LinkedHashMap<>();
-    private final WebSocketFrameReader reader = new WebSocketFrameReader(DEFAULT_MAX_PAYLOAD);
 
     private final Runnable onCloseSent;
 
@@ -77,6 +75,9 @@ public final class WebSocketConnection implements WebSocket {
     private volatile boolean closeSent;
     private volatile boolean closeReceived;
     private volatile boolean aborted;
+    /** {@link #maxMessageSize()}: set by any thread, read by the reading thread at each frame header. */
+    private volatile int maxMessageSize = DEFAULT_MAX_MESSAGE_SIZE;
+
     private int receivedCloseCode = CloseCodes.NO_STATUS_RCVD;
     private String receivedCloseReason = "";
 
@@ -113,8 +114,28 @@ public final class WebSocketConnection implements WebSocket {
             Request handshake,
             String subprotocol,
             Runnable onCloseSent) {
+        this(channels, channels.readChannel(), handler, handshake, subprotocol, onCloseSent);
+    }
+
+    /**
+     * @param channels the I/O the connection runs on; the wait for the first byte of a message reads its {@code
+     *     readChannel}, which nothing bounds: a session may stay idle between two messages
+     * @param inFrameChannel what the rest of a frame is read from, once its first byte arrived, and every frame
+     *     while a fragmented message is partly received: {@code readChannel} bounded by the server's {@code
+     *     readTimeout}, so a peer that stops in the middle of a message does not hold the connection, nor what the
+     *     message assembled (BUG-20261203-20)
+     * @param onCloseSent see {@link #WebSocketConnection(WebSocketChannels, WebSocketHandler, Request, String,
+     *     Runnable)}
+     */
+    public WebSocketConnection(
+            WebSocketChannels channels,
+            ReadableByteChannel inFrameChannel,
+            WebSocketHandler handler,
+            Request handshake,
+            String subprotocol,
+            Runnable onCloseSent) {
         this.onCloseSent = onCloseSent;
-        this.readChannel = channels.readChannel();
+        this.frameChannels = new WebSocketFrameReader.FrameChannels(channels.readChannel(), inFrameChannel);
         this.writeChannel = channels.writeChannel();
         this.closeable = channels.closeable();
         this.abortCloseable = channels.abortCloseable();
@@ -179,46 +200,59 @@ public final class WebSocketConnection implements WebSocket {
         }
     }
 
-    /** The next frame, {@code null} when the peer closed TCP without a Close frame. */
+    /**
+     * The next frame, {@code null} when the peer closed TCP without a Close frame. The wait for it is unbounded
+     * between two messages only: while a message is partly received, what it assembled is held, so the wait for
+     * its next fragment is bounded like the rest of a frame (BUG-20261203-20). The limit is read once the frame's
+     * header arrived: a limit raised while the session waited applies to that frame.
+     */
     private WebSocketFrame readFrameOrNull() throws IOException {
+        var budget = new WebSocketFrameReader.MessageBudget(
+                this::maxMessageSize, messageBuf == null ? 0 : messageBuf.size());
+        var channels = messageBuf == null
+                ? frameChannels
+                : new WebSocketFrameReader.FrameChannels(frameChannels.inFrame(), frameChannels.inFrame());
         try {
-            return reader.readFrame(readBuffer, readChannel);
+            return WebSocketFrameReader.readFrame(readBuffer, channels, budget);
         } catch (EOFException _) {
             return null;
         }
     }
 
     // -- Data frames (TEXT / BINARY / CONTINUATION) --
+    // The reader refused a frame that would take its message past maxMessageSize, from its header.
     private void handleData(WebSocketFrame frame) throws Exception {
-        if (frame.opcode() == WebSocketFrame.OP_CONTINUATION) {
-            if (messageBuf == null) {
-                throw new WebSocketProtocolException(
-                        CloseCodes.PROTOCOL_ERROR, "CONTINUATION without prior data frame");
-            }
-        } else {
-            if (messageBuf != null) {
-                throw new WebSocketProtocolException(
-                        CloseCodes.PROTOCOL_ERROR, "New data frame while previous message incomplete");
+        checkSequence(frame.opcode());
+        ByteBuffer payload = frame.payload();
+        if (messageBuf == null) {
+            if (frame.fin()) {
+                // A message of one frame: dispatched from the frame's own array, without a copy.
+                dispatchMessage(frame.opcode(), payload);
+                return;
             }
             currentDataOpcode = frame.opcode();
-            messageBuf = new ByteArrayOutputStream();
+            messageBuf = new ByteArrayOutputStream(payload.remaining());
         }
-
-        int payloadLen = frame.payload().remaining();
-        if (messageBuf.size() + payloadLen > MAX_MESSAGE_SIZE) {
-            throw new WebSocketProtocolException(
-                    CloseCodes.MESSAGE_TOO_BIG, "Re-assembled message exceeds " + MAX_MESSAGE_SIZE);
-        }
-        var bytes = new byte[payloadLen];
-        frame.payload().get(bytes);
-        messageBuf.write(bytes);
+        messageBuf.write(payload.array(), payload.arrayOffset() + payload.position(), payload.remaining());
 
         if (frame.fin()) {
             var full = messageBuf.toByteArray();
             int op = currentDataOpcode;
             currentDataOpcode = -1;
             messageBuf = null;
-            dispatchMessage(op, full);
+            dispatchMessage(op, ByteBuffer.wrap(full));
+        }
+    }
+
+    /** A continuation continues a message, a text or binary frame starts one (RFC 6455 §5.4). */
+    private void checkSequence(int opcode) throws WebSocketProtocolException {
+        boolean continuation = opcode == WebSocketFrame.OP_CONTINUATION;
+        if (continuation && messageBuf == null) {
+            throw new WebSocketProtocolException(CloseCodes.PROTOCOL_ERROR, "CONTINUATION without prior data frame");
+        }
+        if (!continuation && messageBuf != null) {
+            throw new WebSocketProtocolException(
+                    CloseCodes.PROTOCOL_ERROR, "New data frame while previous message incomplete");
         }
     }
 
@@ -232,7 +266,7 @@ public final class WebSocketConnection implements WebSocket {
     }
 
     // -- Dispatch a full data frame --
-    private void dispatchMessage(int opcode, byte[] payload) throws Exception {
+    private void dispatchMessage(int opcode, ByteBuffer payload) throws Exception {
         if (opcode == WebSocketFrame.OP_TEXT) {
             String text;
             try {
@@ -240,13 +274,13 @@ public final class WebSocketConnection implements WebSocket {
                         .newDecoder()
                         .onMalformedInput(CodingErrorAction.REPORT)
                         .onUnmappableCharacter(CodingErrorAction.REPORT);
-                text = decoder.decode(ByteBuffer.wrap(payload)).toString();
+                text = decoder.decode(payload).toString();
             } catch (CharacterCodingException _) {
                 throw new WebSocketProtocolException(CloseCodes.INVALID_PAYLOAD_DATA, "Invalid UTF-8 in TEXT frame");
             }
             handler.onText(this, text);
         } else {
-            handler.onBinary(this, ByteBuffer.wrap(payload));
+            handler.onBinary(this, payload);
         }
     }
 
@@ -456,6 +490,17 @@ public final class WebSocketConnection implements WebSocket {
         if (value == null) attributes.remove(key);
         else attributes.put(key, value);
         return this;
+    }
+
+    @Override
+    public int maxMessageSize() {
+        return maxMessageSize;
+    }
+
+    @Override
+    public void maxMessageSize(int bytes) {
+        if (bytes < 0) throw new IllegalArgumentException("maxMessageSize must not be negative: " + bytes);
+        maxMessageSize = Math.min(bytes, WebSocketFrameReader.MAX_PAYLOAD);
     }
 
     // -- Helpers --

@@ -54,6 +54,68 @@ cause hypothesis, and status.
   polled once `END_STREAM` had arrived, also ended the body, whatever was queued behind it.
 - **Fix**: the flags are read before the queue, and only an empty queue ends the body or reports the reset. A reader of
   a cancelled stream therefore reads what is queued, within the stream window, before it ends or fails.
+
+---
+
+## BUG-20261203-20 — a WebSocket frame header made the server allocate up to 64 MiB before any payload
+
+- **Date**: 2026-12-03
+- **Status**: FIXED on `fix/chappe-websocket-allocation`
+- **Module**: `chappe-http` (`WebSocketFrameReader`, `WebSocketConnection`, `HttpConnection`), `chappe-api`
+  (`WebSocket`); Foy (`WebSocketPeer`, `WebSocketTakeover`, `FoySession`) passes its session limits down
+- **Origin**: security scan 20261201-F3 (`Vidocq/vidocq-security-scans#6`)
+- **Symptom**: any client that completes a WebSocket handshake, on a native route or a Foy endpoint, sends a
+  14-byte frame header declaring a payload of up to 64 MiB and nothing more: the server allocates the whole
+  declared length at once, then waits for the payload with no deadline. About 16 silent connections per GiB of
+  heap exhaust the memory with a few kilobytes of traffic. Foy's 64 KiB session limit applied only once Chappe had
+  reassembled the message, up to 64 MiB.
+- **Minimal repro**: `WebSocketFrameReaderTest.aDeclaredLengthAllocatesNothingBeforeThePayloadArrives` (a 48 MiB
+  header then EOF: 50,364,920 bytes allocated by the reading thread before the fix, under 1 MiB required);
+  end to end, `WebSocketMessageLimitsTest` (`chappe-tests`): a header of 1 MiB + 1 got no answer within 5 s
+  (`SocketTimeout`), a continuation past a 1000-byte limit too, and a frame stalled after 100 of its 1000 bytes
+  never ended the session, over plaintext and TLS (`Timeout`).
+- **Cause**:
+  - `WebSocketFrameReader.readFrame` did `new byte[(int) payloadLen]` from the header, capped only by the fixed
+    `DEFAULT_MAX_PAYLOAD` (64 MiB) of `WebSocketConnection`, before reading a byte of payload.
+  - The read of the payload went through the raw channel: no `readTimeout` once the session was upgraded.
+  - No per-connection limit: Foy could only refuse a message after Chappe had assembled it.
+- **Fix**:
+  - The payload array grows as the bytes arrive: it starts at what the read buffer holds, or 16 KiB, and doubles
+    up to the declared length. A header alone costs at most 16 KiB.
+  - `WebSocket.maxMessageSize()` / `maxMessageSize(int)` (default methods, default 1 MiB,
+    `WebSocket.DEFAULT_MAX_MESSAGE_SIZE`): the limit of a message, all fragments together, checked from each data
+    frame's header against what the message has left, so a frame past it is refused with 1009 before its payload.
+    A handler raises it in `onOpen`; a negative value is refused, one past `Integer.MAX_VALUE - 8` lowered to it.
+    `WebSocketFrameReader(long)` keeps its public behaviour, its limit lowered to `Integer.MAX_VALUE - 8` too
+    (a limit above 2 GiB used to overflow the cast to `int`).
+    The limit is read once a frame's header arrived, not before the wait for it, so a limit another thread
+    raised while the session was idle applies to the next frame
+    (`WebSocketMaxMessageSizeTest.aLimitRaisedWhileTheSessionWaitsAppliesToTheNextFrame`: 1009 for a 2 MiB
+    message after a raise to 4 MiB, before that).
+  - Each read inside a frame, once its first byte arrived, goes through a `TimedReadChannel` bounded by
+    `readTimeout`, armed on a second `ConnectionWatchdog` of the WebSocket connection: the first one's read side
+    bounds the closing handshake, which another thread may arm while a frame is read. While a fragmented message
+    is partly received, the wait for its next frame is bounded the same way: a 900 KiB fragment without FIN then
+    silence used to hold the connection and its buffer past 4 × `readTimeout`
+    (`WebSocketMessageLimitsTest.aMessageLeftHalfReceivedEndsTheSessionAfterReadTimeout`). The wait between two
+    messages stays unbounded. The timeout reads `WebSocket message read timed out after … ms`.
+  - A message of one frame is dispatched from the frame's own array, without the two copies it used to take.
+  - Foy: `WebSocketPeer.maxMessageSize(int)` (default method, no-op); `FoySession` gives the transport
+    `max(binary limit, 3 × text limit)` at the open and at each `setMax*MessageBufferSize`, so no message the
+    session accepts is refused by the transport. The setters change their limit and give the bound under one
+    lock, so two concurrent setters cannot leave the transport a stale, smaller bound. `WebSocketTakeover`
+    ignores the `UnsupportedOperationException` of a `WebSocket` without a settable limit, which would otherwise
+    fail the session's open.
+- **Memory**: the array of a frame doubles as it fills, so it holds up to about twice the bytes received, three
+  times for the moment of the copy; a fragmented message is assembled the same way.
+- **Compatibility**: the 64 MiB limit of a native route is now 1 MiB (behaviour change, in `migration.adoc`).
+  A Foy session is no longer capped at 64 MiB: very large buffer sizes now let messages that large through.
+  API additions only: two default methods and a constant on `WebSocket`, a default method on Foy's
+  `WebSocketPeer`, a public constructor of `WebSocketConnection` taking the in-frame channel.
+- **Not changed**: no WebSocket client side, no extension (permessage-deflate is not negotiated: RSV bits are a
+  protocol error), so no other allocation from a declared length in the WebSocket code. A message under the
+  transport bound but past Foy's own limit is still read whole before Foy's 1009 (at most 3 × the text limit).
+
 ---
 
 ## BUG-20261203-19 — an HTTP/2 client could hold handlers, threads and memory past every limit

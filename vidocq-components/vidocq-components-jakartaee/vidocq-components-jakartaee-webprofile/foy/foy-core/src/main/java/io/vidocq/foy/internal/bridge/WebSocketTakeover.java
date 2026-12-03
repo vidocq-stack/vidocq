@@ -730,6 +730,13 @@ final class WebSocketTakeover implements WebSocketHandler {
         @Override public boolean isOpen() { return ws.isOpen(); }
         @Override public InetSocketAddress remoteAddress() { return ws.remoteAddress(); }
         @Override public boolean isSecure() { return ws.isSecure(); }
+        @Override public void maxMessageSize(int bytes) {
+            try {
+                ws.maxMessageSize(bytes);
+            } catch (UnsupportedOperationException _) {
+                // A WebSocket without a settable limit (one written before it) keeps its own bound.
+            }
+        }
 
         private void send(Send send) throws IOException {
             try {

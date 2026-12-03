@@ -262,8 +262,9 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   closes with a 1001 Close frame (`onClose`: 1006). Default `0`, no timeout, so an idle
   Vaadin page stays connected. No platform thread for the timer.
 - **Limits.** `getDefaultMaxTextMessageBufferSize()` and the binary one default to 64 KiB
-  (Atmosphere sets its own when configured). Chappe still re-assembles up to its 64 MiB
-  cap before Foy can check; lot 3 decides whether `chappe-api` gets a per-connection limit.
+  (Atmosphere sets its own when configured). The session gives them to Chappe through
+  `WebSocketPeer.maxMessageSize` (the binary limit, or 3 bytes per character of the text
+  one), which refuses a larger message from its frame header (BUG-20261203-20 of Chappe).
 - **Close.** `close(CloseReason)` maps to Chappe's `sendClose`; `onClose(Session, CloseReason)`
   carries the reason of the side that closed first, as Jakarta WebSocket 2.2 §2.1.5 asks
   (decided by the maintainer on 2026-11-15, "respecte la spec", BUG-20261115-08; Foy used to
@@ -416,8 +417,6 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 
 - Whether the TCK needs real fragmentation (streaming a message larger than memory,
   partial frames on the wire) from `chappe-api`; if so, a companion branch in `chappe`.
-- A per-connection maximum message size in `chappe-api`: Chappe still re-assembles up to
-  64 MiB before Foy can refuse a message larger than the session's limit.
 - An abort in `chappe-api`, cutting a WebSocket without a Close frame. Chappe's `close()`
   takes its write lock interruptibly: when it throws before its frame is written, it arms
   no close deadline and nothing cuts TCP, so a vanished peer keeps the socket and the

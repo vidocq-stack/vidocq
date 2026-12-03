@@ -34,6 +34,7 @@ import java.io.Writer;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -78,6 +79,71 @@ class FoySessionTest {
         assertEquals(CloseCodes.TOO_BIG.getCode(), peer.closeCode());
         assertEquals(reason, peer.closeReason());
         TestSessions.assertClosedByTheContainer(endpoint, reason);
+    }
+
+    /**
+     * The transport holds no message the session would refuse anyway: it gets the session's limits, the text one
+     * at 3 bytes per character (UTF-8), from the open on and at each change (BUG-20261203-20 of Chappe).
+     */
+    @Test
+    void theSessionsLimitsBoundWhatTheTransportHolds() {
+        FoySession session = TestSessions.open(new Recorder(s -> { }), peer);
+        assertEquals(3 * 65_536, peer.maxMessageSize(), "64 Ki characters, at most 3 bytes each");
+
+        session.setMaxBinaryMessageBufferSize(1_000_000);
+        assertEquals(1_000_000, peer.maxMessageSize());
+
+        session.setMaxTextMessageBufferSize(500_000);
+        assertEquals(1_500_000, peer.maxMessageSize());
+
+        session.setMaxTextMessageBufferSize(Integer.MAX_VALUE);
+        assertEquals(Integer.MAX_VALUE, peer.maxMessageSize(), "saturated, not overflowed");
+
+        session.setMaxTextMessageBufferSize(-1);
+        session.setMaxBinaryMessageBufferSize(-1);
+        assertEquals(0, peer.maxMessageSize(), "a negative limit refuses every non-empty message");
+    }
+
+    @Test
+    void limitsSetBeforeTheOpenReachTheTransportAtTheOpen() {
+        FoySession session = TestSessions.session(new Recorder(s -> { }));
+        session.setMaxBinaryMessageBufferSize(2_000_000);
+        assertEquals(-1, peer.maxMessageSize(), "no transport before the open");
+
+        session.onOpen(peer);
+
+        assertEquals(2_000_000, peer.maxMessageSize());
+    }
+
+    /**
+     * Two limits set at once by two threads leave the transport with the bound of both, never with the one the slower
+     * call computed before the other changed its limit.
+     */
+    @Test
+    void twoLimitsSetAtOnceLeaveTheTransportWithTheLatestBound() throws Exception {
+        FoySession session = TestSessions.open(new Recorder(s -> { }), peer);
+        peer.holdNextLimit();
+        // The text limit drops to 10: its bound is the binary limit, 65,536, held before it reaches the transport.
+        Thread first = Thread.ofVirtual().start(() -> session.setMaxTextMessageBufferSize(10));
+        assertTrue(peer.limitHeld.await(WAIT, SECONDS), "the first bound must be held");
+
+        Thread second = Thread.ofVirtual().start(() -> session.setMaxBinaryMessageBufferSize(1_000_000));
+        awaitEndedOrWaiting(second);
+        peer.releaseLimit();
+
+        assertTrue(first.join(Duration.ofSeconds(WAIT)), "the first setter must return");
+        assertTrue(second.join(Duration.ofSeconds(WAIT)), "the second setter must return");
+        assertEquals(1_000_000, peer.maxMessageSize());
+    }
+
+    /** Waits until {@code thread} ended or waits for something: here, for the first setter to give its bound. */
+    private static void awaitEndedOrWaiting(Thread thread) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(WAIT).toNanos();
+        Set<Thread.State> settled = Set.of(Thread.State.TERMINATED, Thread.State.WAITING, Thread.State.BLOCKED);
+        while (!settled.contains(thread.getState())) {
+            assertTrue(System.nanoTime() - deadline < 0, "the second setter neither ended nor waited");
+            Thread.onSpinWait();
+        }
     }
 
     @Test

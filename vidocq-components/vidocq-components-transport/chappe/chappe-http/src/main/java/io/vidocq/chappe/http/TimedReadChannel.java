@@ -49,12 +49,16 @@ final class TimedReadChannel implements ReadableByteChannel {
     private final ConnectionWatchdog watchdog;
     private final long timeoutNanos;
     private final long timeoutMillis;
+    /** What is read, named by the timeout. */
+    private final String subject;
 
-    private TimedReadChannel(ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout) {
+    private TimedReadChannel(
+            ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
         this.delegate = delegate;
         this.watchdog = watchdog;
         this.timeoutNanos = ConnectionWatchdog.nanos(timeout);
         this.timeoutMillis = timeoutNanos / 1_000_000;
+        this.subject = subject;
     }
 
     /**
@@ -64,8 +68,17 @@ final class TimedReadChannel implements ReadableByteChannel {
      * @param watchdog the connection's watchdog, which closes the connection at a deadline
      */
     static ReadableByteChannel of(ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout) {
+        return of(delegate, watchdog, timeout, "Request body");
+    }
+
+    /**
+     * {@link #of(ReadableByteChannel, ConnectionWatchdog, Duration)}, whose timeout names {@code subject}: what
+     * is being read ({@code "Request body"}, {@code "WebSocket message"}).
+     */
+    static ReadableByteChannel of(
+            ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
         if (timeout == null || timeout.isZero() || timeout.isNegative()) return delegate;
-        return new TimedReadChannel(delegate, watchdog, timeout);
+        return new TimedReadChannel(delegate, watchdog, timeout, subject);
     }
 
     @Override
@@ -104,7 +117,7 @@ final class TimedReadChannel implements ReadableByteChannel {
     }
 
     private SocketTimeoutException timedOut(IOException cause) {
-        var timedOut = new SocketTimeoutException("Request body read timed out after " + timeoutMillis + " ms");
+        var timedOut = new SocketTimeoutException(subject + " read timed out after " + timeoutMillis + " ms");
         if (cause != null) timedOut.initCause(cause);
         return timedOut;
     }

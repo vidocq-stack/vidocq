@@ -111,4 +111,19 @@ public interface WebSocketPeer {
      * @return {@code true} for {@code wss}
      */
     boolean isSecure();
+
+    /**
+     * Bounds what the transport holds of one incoming message: it refuses a message longer than {@code bytes},
+     * all fragments together, with a close frame of code 1009, from the header of the frame that takes it past
+     * the bound, before holding that frame's payload. A listener calls it at {@link WebSocketListener#onOpen} and
+     * whenever its own limits change; the next frames are read against it. With Chappe the bound starts at
+     * 1 MiB.
+     *
+     * <p>By default it does nothing: a transport that sets no such bound keeps its own.
+     *
+     * @param bytes the longest message, in bytes, at least {@code 0}
+     */
+    default void maxMessageSize(int bytes) {
+        // a transport without a settable bound keeps its own
+    }
 }

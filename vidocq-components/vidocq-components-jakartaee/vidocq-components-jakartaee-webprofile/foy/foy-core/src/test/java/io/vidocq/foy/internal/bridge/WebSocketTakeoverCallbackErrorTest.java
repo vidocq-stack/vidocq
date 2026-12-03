@@ -86,6 +86,34 @@ class WebSocketTakeoverCallbackErrorTest {
         assertEquals(1, destroys.get());
     }
 
+    /**
+     * A transport whose {@code WebSocket} has no settable message limit (one written before it, which inherits the
+     * default that throws) keeps its own: the listener that gives one at its open is not failed by it.
+     */
+    @Test
+    void aLimitGivenToATransportWithoutOneIsIgnored() {
+        var opened = new AtomicInteger();
+        var listener = new WebSocketListener() {
+            @Override
+            public void onOpen(io.vidocq.foy.spi.websocket.WebSocketPeer peer) {
+                peer.maxMessageSize(1000);
+                opened.incrementAndGet();
+            }
+
+            @Override
+            public void onClose(int code, String reason) {
+                closes.incrementAndGet();
+            }
+        };
+        var takeover = new WebSocketTakeover(new Handler(listener), context, getClass().getClassLoader(),
+                NO_BOUND_REACHED);
+
+        assertDoesNotThrow(() -> takeover.onOpen(new StubWebSocket(), null));
+
+        assertEquals(1, opened.get(), "the listener's open ran to its end");
+        assertEquals(0, closes.get(), "the session was not closed");
+    }
+
     private WebSocketTakeover openTakeover(FailingListener listener) throws IOException {
         var takeover = new WebSocketTakeover(new Handler(listener), context, getClass().getClassLoader(),
                 NO_BOUND_REACHED);

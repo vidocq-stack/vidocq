@@ -70,6 +70,12 @@ final class FakePeer implements WebSocketPeer {
     private volatile CountDownLatch closeGate;
     private volatile boolean holdBeforeTheFrame;
     private volatile boolean closesFail;
+    private volatile int maxMessageSize = -1;
+    /** Armed by {@link #holdNextLimit()}: the next limit waits on it. */
+    private volatile CountDownLatch limitGate;
+    private volatile CountDownLatch heldLimit;
+    /** Counted down when a limit is held ({@link #holdNextLimit()}). */
+    final CountDownLatch limitHeld = new CountDownLatch(1);
 
     /** Holds every write until {@link #releaseWrites()} or {@link #vanish()}. */
     void blockWrites() {
@@ -228,6 +234,39 @@ final class FakePeer implements WebSocketPeer {
     @Override
     public boolean isSecure() {
         return false;
+    }
+
+    @Override
+    public void maxMessageSize(int bytes) {
+        CountDownLatch held = limitGate;
+        if (held != null) {
+            limitGate = null;
+            limitHeld.countDown();
+            try {
+                if (!held.await(WAIT_SECONDS, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("the held limit was never released");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException(e);
+            }
+        }
+        maxMessageSize = bytes;
+    }
+
+    /** Holds the next limit the session gives, before it takes effect, until {@link #releaseLimit()}. */
+    void holdNextLimit() {
+        limitGate = new CountDownLatch(1);
+        heldLimit = limitGate;
+    }
+
+    void releaseLimit() {
+        heldLimit.countDown();
+    }
+
+    /** The last limit of a message the session gave the transport, {@code -1} before any. */
+    int maxMessageSize() {
+        return maxMessageSize;
     }
 
     private void control(String kind, ByteBuffer data) throws IOException {

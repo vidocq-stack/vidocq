@@ -142,6 +142,15 @@ class SessionEndToEndTest {
         }
     }
 
+    /** Takes binary messages of 4 MiB at most, past Chappe's own default of 1 MiB. */
+    public static final class LargeLimitEndpoint extends EchoEndpoint {
+        @Override
+        public void onOpen(Session session, EndpointConfig config) {
+            super.onOpen(session, config);
+            session.setMaxBinaryMessageBufferSize(4 * 1024 * 1024);
+        }
+    }
+
     /** Closes a session that has been silent for half a second. */
     public static final class ShortIdleEndpoint extends EchoEndpoint {
         @Override
@@ -278,6 +287,43 @@ class SessionEndToEndTest {
         assertEquals(CloseCodes.GOING_AWAY.getCode(), client.closeCode);
         assertEquals(STOPPING, client.closeReason);
         assertClosedByTheContainer(CLOSES.poll(WAIT, SECONDS), STOPPING);
+    }
+
+    /**
+     * A limit the session raises past Chappe's default reaches the transport: a 3 MiB message arrives whole
+     * (BUG-20261203-20 of Chappe).
+     */
+    @Test
+    void aMessageWithinALimitTheSessionRaisedArrivesWhole() throws Exception {
+        server = WebSocketTestServer.start(endpoint(LargeLimitEndpoint.class));
+        var client = new Client();
+        WebSocket ws = client.connect();
+        byte[] message = new byte[3 * 1024 * 1024];
+        for (int i = 0; i < message.length; i++) message[i] = (byte) (i * 7);
+
+        ws.sendBinary(ByteBuffer.wrap(message), true).get(WAIT, SECONDS);
+
+        assertArrayEquals(message, client.binaries.poll(WAIT, SECONDS));
+    }
+
+    /**
+     * A message past what the session accepts, here a binary message of 256 KiB against the default 64 KiB, is
+     * refused by the transport from its header, before Foy sees it: the peer reads Chappe's 1009, whose reason
+     * names the bound the session gave the transport (3 x 64 Ki), where Foy's own 1009 would name the session's
+     * limit (BUG-20261203-20 of Chappe).
+     */
+    @Test
+    void aMessageFarPastTheLimitIsRefusedByTheTransportWith1009() throws Exception {
+        server = WebSocketTestServer.start(endpoint(EchoEndpoint.class));
+        var client = new Client();
+        WebSocket ws = client.connect();
+
+        ws.sendBinary(ByteBuffer.allocate(256 * 1024), true);
+
+        assertTrue(client.closed.await(WAIT, SECONDS), "the client saw no close");
+        assertEquals(CloseCodes.TOO_BIG.getCode(), client.closeCode);
+        assertEquals("Message of at least 262144 bytes > max 196608", client.closeReason);
+        assertNotNull(CLOSES.poll(WAIT, SECONDS), "Endpoint.onClose did not run");
     }
 
     /**

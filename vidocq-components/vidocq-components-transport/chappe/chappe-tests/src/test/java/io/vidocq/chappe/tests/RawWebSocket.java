@@ -232,23 +232,43 @@ final class RawWebSocket implements Closeable {
 
     /** Sends one frame, FIN set, masked as a client must (RFC 6455 §5.3). */
     void sendMasked(int opcode, byte[] payload) throws IOException {
+        sendMasked(true, opcode, payload);
+    }
+
+    /** Sends one frame masked as a client must (RFC 6455 §5.3), FIN set or not: a fragment. */
+    void sendMasked(boolean fin, int opcode, byte[] payload) throws IOException {
         var frame = new ByteArrayOutputStream(payload.length + 14);
-        frame.write(0x80 | opcode);
-        if (payload.length < 126) {
-            frame.write(0x80 | payload.length);
-        } else if (payload.length <= 0xFFFF) {
-            frame.write(0x80 | 126);
-            frame.write(payload.length >>> 8);
-            frame.write(payload.length);
-        } else {
-            frame.write(0x80 | 127);
-            for (int shift = 56; shift >= 0; shift -= 8) frame.write((int) ((long) payload.length >>> shift));
-        }
+        frame.writeBytes(maskedHeader(fin, opcode, payload.length));
         var mask = new byte[4];
         RANDOM.nextBytes(mask);
         frame.writeBytes(mask);
         for (int i = 0; i < payload.length; i++) frame.write(payload[i] ^ mask[i & 3]);
-        socket.getOutputStream().write(frame.toByteArray());
+        sendRaw(frame.toByteArray());
+    }
+
+    /**
+     * The first bytes of a client frame, up to its extended length: FIN, opcode, the mask bit and
+     * {@code length}, which nothing checks against a payload. The 4-byte masking key follows them.
+     */
+    static byte[] maskedHeader(boolean fin, int opcode, long length) {
+        var header = new ByteArrayOutputStream(10);
+        header.write((fin ? 0x80 : 0) | opcode);
+        if (length < 126) {
+            header.write(0x80 | (int) length);
+        } else if (length <= 0xFFFF) {
+            header.write(0x80 | 126);
+            header.write((int) (length >>> 8));
+            header.write((int) length);
+        } else {
+            header.write(0x80 | 127);
+            for (int shift = 56; shift >= 0; shift -= 8) header.write((int) (length >>> shift));
+        }
+        return header.toByteArray();
+    }
+
+    /** Writes {@code bytes} as they are: a frame header without its payload, half a frame. */
+    void sendRaw(byte[] bytes) throws IOException {
+        socket.getOutputStream().write(bytes);
         socket.getOutputStream().flush();
     }
 

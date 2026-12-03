@@ -266,7 +266,7 @@ A runtime that fills `io.vidocq.foy.websocket.allowed-origins` from its own conf
 | Setting | Default
 
 | Maximum text and binary message
-| 64 KiB (`Session.setMaxTextMessageBufferSize`, `setMaxBinaryMessageBufferSize`); a larger message closes the session with 1009 (`onClose`: 1006).
+| 64 KiB (`Session.setMaxTextMessageBufferSize`, `setMaxBinaryMessageBufferSize`); a larger message closes the session with 1009 (`onClose`: 1006). A message larger than the binary limit and than 3 bytes per character of the text limit is refused by Chappe from its frame header, before its payload is read (`onClose` reason `protocol error:` and Chappe's message).
 
 | Maximum idle timeout
 | `0`, none. `Session.setMaxIdleTimeout` closes an idle session with 1001 (`onClose`: 1006); each session with a timeout has one timer virtual thread.
@@ -311,7 +311,7 @@ This holds also when a Close of the peer arrives just as the container or the ap
 | 1011
 | 1006, `onOpen failed`
 
-| A protocol violation of the peer (a frame Chappe refuses, a text message that is not UTF-8, a message over Chappe's 64 MiB)
+| A protocol violation of the peer (a frame Chappe refuses, a text message that is not UTF-8, a message past the bound Foy gives Chappe from the session's limits)
 | 1002, 1007 or 1009
 | 1006, `protocol error:` and what Chappe found, after `onError`
 

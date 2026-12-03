@@ -346,6 +346,10 @@ public final class HttpConnection {
     /**
      * Step 6a: writes the handshake response and runs the WebSocket session on this thread. Every
      * write of the session, the {@code 101} included, is bounded by {@code writeTimeout} (CHAPPE-055).
+     * Each read inside a frame, once its first byte arrived, and each read while a fragmented message is
+     * partly received, is bounded by {@code readTimeout} (BUG-20261203-20), by a watchdog of its own: the
+     * connection's read side bounds the closing handshake, which another thread may start while a frame is
+     * being read.
      */
     private void runWebSocket(WebSocketUpgrade upgrade) throws IOException {
         var key = request.headers().firstOrNull("Sec-WebSocket-Key");
@@ -356,13 +360,19 @@ public final class HttpConnection {
         var handshakeReq = upgrade.handshakeRequest() != null ? upgrade.handshakeRequest() : request;
         // An abort sends nothing: over TLS it closes the socket under the SslHandler, no close_notify (CHAPPE-060).
         Closeable abortCloseable = closeable instanceof SslHandler ssl ? ssl::abort : closeable;
-        var wsConn = new WebSocketConnection(
-                new WebSocketChannels(readChannel, timedWriteChannel, closeable, readBuffer, abortCloseable),
-                upgrade.handler(),
-                handshakeReq,
-                upgrade.subprotocol(),
-                this::boundCloseHandshake);
-        wsConn.run();
+        var frameWatchdog = new ConnectionWatchdog(closeable);
+        try {
+            var wsConn = new WebSocketConnection(
+                    new WebSocketChannels(readChannel, timedWriteChannel, closeable, readBuffer, abortCloseable),
+                    TimedReadChannel.of(readChannel, frameWatchdog, config.readTimeout(), "WebSocket message"),
+                    upgrade.handler(),
+                    handshakeReq,
+                    upgrade.subprotocol(),
+                    this::boundCloseHandshake);
+            wsConn.run();
+        } finally {
+            frameWatchdog.stop();
+        }
     }
 
     /**

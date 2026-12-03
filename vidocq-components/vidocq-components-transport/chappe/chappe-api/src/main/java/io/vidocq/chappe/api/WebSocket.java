@@ -140,4 +140,33 @@ public interface WebSocket {
 
     /** Sets an attribute. Returns {@code this} for chaining. */
     WebSocket attribute(String key, Object value);
+
+    /** The {@linkplain #maxMessageSize() limit of a message} of a new connection: 1 MiB. */
+    int DEFAULT_MAX_MESSAGE_SIZE = 1024 * 1024;
+
+    /**
+     * The largest data message, text or binary, this connection accepts from the peer: the bytes of its
+     * payload, all fragments together. Control frames are not counted (at most 125 bytes each). By default
+     * {@link #DEFAULT_MAX_MESSAGE_SIZE}.
+     * <p>
+     * A frame that would take a message past it is refused from its header, before any of its payload
+     * arrives: the connection sends a Close frame with {@link CloseCodes#MESSAGE_TOO_BIG} (1009) and ends. A
+     * message is held in memory as its bytes arrive, never ahead of them.
+     */
+    default int maxMessageSize() {
+        return DEFAULT_MAX_MESSAGE_SIZE;
+    }
+
+    /**
+     * Sets {@link #maxMessageSize()} for the next frames of this connection, from any thread. A handler that
+     * accepts larger messages raises it in {@link WebSocketHandler#onOpen onOpen}: the peer's first frame is
+     * read once {@code onOpen} returns. A limit past what one array can hold (about 2 GiB) is lowered to it.
+     *
+     * @param bytes the largest message, in bytes; {@code 0} accepts only empty messages
+     * @throws IllegalArgumentException if {@code bytes} is negative
+     * @throws UnsupportedOperationException when this implementation has no settable limit; Chappe's has one
+     */
+    default void maxMessageSize(int bytes) {
+        throw new UnsupportedOperationException("this WebSocket has no settable message limit");
+    }
 }

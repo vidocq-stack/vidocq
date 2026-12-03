@@ -47,8 +47,9 @@ import java.util.concurrent.locks.LockSupport;
  * only its own thread reads, and only one thread writes at a time, so one deadline per side is
  * enough: arming a side that already holds a live deadline is a programming error. One exception
  * on the read side: a WebSocket session's close hook arms it once, from whichever thread sent the
- * Close frame (CHAPPE-056). That is safe because the session's read loop reads the raw channel and
- * never arms it; a change that arms it there, an idle bound for one, must not collide with the hook.
+ * Close frame (CHAPPE-056). That is safe because the session's read loop never arms it: the reads
+ * inside a frame are bounded by a second watchdog of the session (BUG-20261203-20); a change that
+ * arms this one there, an idle bound for one, must not collide with the hook.
  *
  * <p>A wait that completes and the watchdog that fires race on the slot: exactly one of them
  * wins, so a wait that ends at the deadline either returns on an open connection or fails on a
