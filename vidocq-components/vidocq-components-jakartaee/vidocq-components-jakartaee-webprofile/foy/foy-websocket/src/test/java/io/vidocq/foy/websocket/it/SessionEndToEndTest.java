@@ -310,21 +310,25 @@ class SessionEndToEndTest {
      * A message past what the session accepts, here a binary message of 256 KiB against the default 64 KiB, is
      * refused by the transport from its header, before Foy sees it: the peer reads Chappe's 1009, whose reason
      * names the bound the session gave the transport (3 x 64 Ki), where Foy's own 1009 would name the session's
-     * limit (BUG-20261203-20 of Chappe).
+     * limit (BUG-20261203-20 of Chappe). The raw client sends the header alone: a client still sending the
+     * payload when the server closes may get a reset instead of the Close frame.
      */
     @Test
     void aMessageFarPastTheLimitIsRefusedByTheTransportWith1009() throws Exception {
         server = WebSocketTestServer.start(endpoint(EchoEndpoint.class));
-        var client = new Client();
-        WebSocket ws = client.connect();
+        try (Socket socket = RawHandshake.connect(server.port(), "/echo")) {
+            assertNotNull(SESSIONS.poll(WAIT, SECONDS), "the endpoint did not open");
 
-        // The send may fail or not: the server closes while the message is still on its way.
-        var _ = ws.sendBinary(ByteBuffer.allocate(256 * 1024), true);
+            // A final binary frame, masked, declaring 256 KiB (0x040000), and its mask.
+            socket.getOutputStream().write(new byte[] {
+                    (byte) 0x82, (byte) 0xFF, 0, 0, 0, 0, 0, 4, 0, 0, 1, 2, 3, 4});
+            socket.getOutputStream().flush();
 
-        assertTrue(client.closed.await(WAIT, SECONDS), "the client saw no close");
-        assertEquals(CloseCodes.TOO_BIG.getCode(), client.closeCode);
-        assertEquals("Message of at least 262144 bytes > max 196608", client.closeReason);
-        assertNotNull(CLOSES.poll(WAIT, SECONDS), "Endpoint.onClose did not run");
+            byte[] received = socket.getInputStream().readAllBytes();
+            assertEquals(CloseCodes.TOO_BIG.getCode(), RawHandshake.closeCodeAfterTheHead(received));
+            assertEquals("Message of at least 262144 bytes > max 196608", RawHandshake.closeReasonAfterTheHead(received));
+            assertNotNull(CLOSES.poll(WAIT, SECONDS), "Endpoint.onClose did not run");
+        }
     }
 
     /**

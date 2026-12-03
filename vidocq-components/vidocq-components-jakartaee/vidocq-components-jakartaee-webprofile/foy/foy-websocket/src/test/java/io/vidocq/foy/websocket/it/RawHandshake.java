@@ -72,6 +72,13 @@ final class RawHandshake {
         return ((received[frameAt + 2] & 0xFF) << 8) | (received[frameAt + 3] & 0xFF);
     }
 
+    /** The reason of that Close frame, {@link #closeCodeAfterTheHead} having accepted it. */
+    static String closeReasonAfterTheHead(byte[] received) {
+        int frameAt = new String(received, StandardCharsets.ISO_8859_1).indexOf("\r\n\r\n") + 4;
+        int length = received[frameAt + 1] & 0x7F;
+        return new String(received, frameAt + 4, length - 2, StandardCharsets.UTF_8);
+    }
+
     private static Socket open(int port, String host, String path, String... extraHeaderLines) throws IOException {
         var request = new StringBuilder()
                 .append("GET ").append(path).append(" HTTP/1.1\r\n")
