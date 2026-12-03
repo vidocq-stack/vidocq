@@ -318,7 +318,8 @@ class SessionEndToEndTest {
         var client = new Client();
         WebSocket ws = client.connect();
 
-        ws.sendBinary(ByteBuffer.allocate(256 * 1024), true);
+        // The send may fail or not: the server closes while the message is still on its way.
+        var _ = ws.sendBinary(ByteBuffer.allocate(256 * 1024), true);
 
         assertTrue(client.closed.await(WAIT, SECONDS), "the client saw no close");
         assertEquals(CloseCodes.TOO_BIG.getCode(), client.closeCode);
