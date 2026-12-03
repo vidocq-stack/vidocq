@@ -58,7 +58,12 @@ import javax.net.ssl.SSLContext;
  *     affected by this timeout, however long the gap. Use {@code idleTimeout} to bound
  *     connection inactivity instead. On HTTP/2 it bounds each write of a flushed frame
  *     buffer (up to 16 KiB), and on expiry the whole multiplexed connection is closed, with
- *     every stream on it. Zero or negative: no bound for responses; the writes of a TLS close
+ *     every stream on it. On HTTP/2 it also bounds each wait for a flow-control window the
+ *     client keeps closed, the HTTP/2 form of a client that does not read: past it, a stream
+ *     window still closed resets that stream ({@code RST_STREAM(CANCEL)}), and a connection
+ *     window still closed ends the connection ({@code GOAWAY(ENHANCE_YOUR_CALM)}). Each
+ *     {@code WINDOW_UPDATE} starts a new wait, so a slow client that keeps reading is not cut.
+ *     Zero or negative: no bound for responses; the writes of a TLS close
  *     (close_notify, the alert of a rejected handshake) stay bounded, by 2 s in that case.
  * @param idleTimeout idle timeout before closing the connection (default: 60s). It also bounds the
  *     whole TLS handshake as one total deadline, not a per-read one: a client that has not

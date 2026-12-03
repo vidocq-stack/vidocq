@@ -85,7 +85,13 @@ final class GrpcCallRunner {
         } catch (Exception | LinkageError | AssertionError | StackOverflowError e) {
             // A class that does not link fails the call as an exception does, never leaves it open (CHAPPE-054).
             if (!completed.get()) {
-                completeQuietly(call, GrpcStatus.INTERNAL, String.valueOf(e.getMessage()));
+                // Past the deadline, the failure is most likely the watchdog's cancel (a send it woke
+                // fails): the call ended for its deadline, whichever thread completes it first.
+                if (deadlineNanoTime >= 0L && System.nanoTime() - deadlineNanoTime >= 0L) {
+                    completeQuietly(call, GrpcStatus.DEADLINE_EXCEEDED, "deadline exceeded");
+                } else {
+                    completeQuietly(call, GrpcStatus.INTERNAL, String.valueOf(e.getMessage()));
+                }
             }
         } finally {
             if (watchdog != null) watchdog.interrupt();

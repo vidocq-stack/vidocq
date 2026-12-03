@@ -230,8 +230,27 @@ public final class Http2FrameWriter {
     }
 
     public void writeData(int streamId, byte[] data, int off, int len, boolean endStream) throws IOException {
+        writeData(streamId, data, off, len, endStream, null);
+    }
+
+    /**
+     * {@link #writeData(int, byte[], int, int, boolean) Writes DATA} on {@code stream}, unless either
+     * side reset it: checked under the write lock, so the frame cannot follow this endpoint's
+     * RST_STREAM, which goes through the same lock (RFC 9113 §5.1, BUG-20261203-19).
+     *
+     * @throws IOException if the stream was reset (nothing is written), or the write failed
+     */
+    void writeData(Http2Stream stream, byte[] data, int off, int len, boolean endStream) throws IOException {
+        writeData(stream.streamId(), data, off, len, endStream, stream);
+    }
+
+    private void writeData(int streamId, byte[] data, int off, int len, boolean endStream, Http2Stream guard)
+            throws IOException {
         writeLock.lock();
         try {
+            if (guard != null && guard.isReset()) {
+                throw new IOException("stream " + streamId + " was reset: no DATA after RST_STREAM");
+            }
             int remaining = len;
             int offset = off;
 

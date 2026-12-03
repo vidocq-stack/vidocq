@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.IntConsumer;
@@ -181,6 +182,19 @@ public final class Http2Stream {
         } finally {
             sendLock.unlock();
         }
+        // A sender parked on the connection window waits on the connection's condition: whoever
+        // cancels (the gRPC deadline watchdog included) wakes it too (BUG-20261203-19).
+        Runnable listener = cancelListener.get();
+        if (listener != null) listener.run();
+    }
+
+    // Wakes the connection-window waiters; set by a sender before it parks there. The canceller sets
+    // cancelled then reads this, the sender sets this then reads cancelled: one sees the other.
+    private final AtomicReference<Runnable> cancelListener = new AtomicReference<>();
+
+    /** Runs {@code listener} on every later cancel of the stream. */
+    void onCancel(Runnable listener) {
+        cancelListener.set(listener);
     }
 
     /**
@@ -254,6 +268,23 @@ public final class Http2Stream {
 
     boolean isResetSent() {
         return resetSent;
+    }
+
+    // Set by the connection thread when the peer's RST_STREAM arrives
+    private volatile boolean resetReceived;
+
+    /** Records that the peer reset the stream (RST_STREAM received). */
+    void markResetReceived() {
+        resetReceived = true;
+    }
+
+    /**
+     * Whether either side reset the stream: nothing but PRIORITY may then be sent on it (RFC 9113
+     * §5.1, BUG-20261203-19). A cancel alone is not a reset: a gRPC deadline cancels its stream, then
+     * still ends the call with its trailers.
+     */
+    boolean isReset() {
+        return resetSent || resetReceived;
     }
 
     /** The bound on a body read waiting for the next DATA frame; {@code null} when unbounded. */

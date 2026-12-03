@@ -5,6 +5,90 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261203-19 — an HTTP/2 client could hold handlers, threads and memory past every limit
+
+- **Date**: 2026-12-03
+- **Status**: FIXED on `fix/chappe-h2-stream-limits`
+- **Module**: `chappe-http` (`Http2Connection`)
+- **Origin**: security scan 20261202-F28 (`Vidocq/vidocq-security-scans#5`); `#15` and `#16`, noticed while
+  fixing BUG-20261203-15 and only read until this entry reproduced them
+- **Symptom**: three denials of service open to any client that reaches an HTTP/2 listener, h2c or TLS, in the
+  default configuration:
+  - **trailers on an ended stream (#5)** — a second `HEADERS` with `END_STREAM` on a stream whose request already
+    ended was taken as trailers again, and each one added an end marker to the stream's unbounded body queue for as
+    long as the handler ran: 9-byte frames (an empty header block) grow the heap without bound.
+  - **a send window that never opens (#15)** — a client that sets `SETTINGS_INITIAL_WINDOW_SIZE` to 0, or never
+    credits the connection window, gets the response `HEADERS`, then each response thread waits forever in
+    `awaitStreamWindow` / `awaitConnectionWindow`, holding its body; 100 streams per connection, any number of
+    connections, and `writeTimeout` never fires since nothing is written.
+  - **Rapid Reset (CVE-2023-44487) and MadeYouReset (CVE-2025-8671) (#16)** — `handleRstStream` and `resetStream`
+    drop the stream from the map, so `SETTINGS_MAX_CONCURRENT_STREAMS` stops counting it, while its handler runs
+    on: a loop of `HEADERS` + `RST_STREAM`, or of `HEADERS` + a frame the server must reset (here `DATA` on a
+    half-closed stream), starts any number of handlers at once. Nothing counted resets.
+- **Minimal repro**: `Http2StreamLimitsTest` (`chappe-tests`), every read bounded by a 5 s socket timeout. Before
+  the fix (run on the unchanged `Http2Connection` with the final test, 7 of 11 red; the 4 green cases are guards):
+  `trailersOnAStreamWhoseRequestEndedResetItWithStreamClosed` and `trailersAfterABodyThatEndedResetTheStream`,
+  `Read timed out` (the frame was accepted silently); `aStreamWindowThatNeverOpensResetsTheStreamAfterWriteTimeout`
+  and `aConnectionWindowThatNeverOpensEndsTheConnectionAfterWriteTimeout` (`writeTimeout` 500 ms), `Read timed out`;
+  `rapidResetRunsNoMoreHandlersThanMaxConcurrentStreams` and `madeYouResetRunsNoMoreHandlersThanMaxConcurrentStreams`,
+  "300 handlers ran at once, past SETTINGS_MAX_CONCURRENT_STREAMS" (100 advertised);
+  `aSustainedFloodOfResetsEndsTheConnection`, "50 rounds of 100 resets, and the connection lives on". The guards:
+  trailers that end a request are served, a window opened 500 bytes every 150 ms is not cut, a streamed response
+  with 1.2 s gaps is not cut, three rounds of 100 cancelled streams keep the connection. The heap growth of #5 was
+  not measured: it follows from `Http2Stream.signalEndStream`, which queues one buffer per call.
+- **Cause**:
+  - `handleHeaders` applied the trailers path to any stream still in the map, without the `remoteEnded` check that
+    `handleData` applies.
+  - `awaitStreamWindow` and `awaitConnectionWindow` waited on their conditions with no deadline.
+  - the concurrency check counted `streams.size()`, and a reset removes the stream from the map before its handler
+    ends.
+- **Fix**:
+  - `HEADERS` on a stream whose request ended is a stream error `STREAM_CLOSED` (RFC 9113 §5.1); its block is still
+    decoded for the HPACK context (the test checks a later stream that refers to the dynamic table entry it added).
+  - each wait for a closed send window is bounded by `writeTimeout` (none when zero or negative, as for the writes):
+    a stream window still closed resets its stream with `CANCEL` and releases its body; a connection window still
+    closed ends the connection with `GOAWAY(ENHANCE_YOUR_CALM)` and closes the write channel. Each opening of the
+    window starts a new wait, so a slow client that keeps reading is not cut.
+  - `Http2Connection` counts the handler threads still running; a new stream is refused (`REFUSED_STREAM`) once
+    they reach `SETTINGS_MAX_CONCURRENT_STREAMS`, reset or not. Each reset of a stream still in the map that the
+    peer causes (its `RST_STREAM`, or a stream error: `STREAM_CLOSED`, `FLOW_CONTROL_ERROR`, trailers past the header
+    list limit) takes a token from a bucket of 400 refilled at 100 per second; an empty bucket ends the connection
+    with `GOAWAY(ENHANCE_YOUR_CALM)`. Refused streams, the server's own resets (`NO_ERROR` after an early response,
+    `INTERNAL_ERROR`, `CANCEL` past `maxRequestSize` or a stalled window) do not count.
+  - Not configurable: `ServerConfig` is a record, and a new component would break its binary compatibility. The
+    window bound reuses `writeTimeout`; the reset budget is two constants of `Http2Connection`.
+- **Review follow-up** (same change), each first red:
+  - a stream reset before its handler thread runs skipped nothing: the whole handler ran. `dispatchStream` and
+    `rejectHeaderList` now end such a stream at once; the thread still gives its place back.
+    `Http2ResetStreamGuardsTest.aStreamCancelledBeforeItsThreadRunsSkipsTheHandler` (`chappe-http`): 1 handler
+    invocation before, 0 after.
+  - a cancel woke only the stream's own condition, so a sender parked on the connection window stayed there until
+    `writeTimeout`: a gRPC deadline then ended the call at `writeTimeout`, not at its deadline. A sender now
+    registers a cancel listener on its stream before it parks (`Http2Stream.onCancel`). Once woken, the failed send
+    made the call runner race the watchdog, and the runner won with `INTERNAL` in 5 runs of 5: a handler that fails
+    past its deadline now completes the call with `DEADLINE_EXCEEDED`. `aCancelWakesASenderParkedOnTheConnectionWindow`
+    (still parked 2 s after the cancel, before) and `Http2StreamLimitsTest.aGrpcDeadlineEndsACallParkedOnTheConnectionWindow`
+    (`Read timed out`, then `grpc-status` 13 with the wake alone). The watchdog still waits for the call's lock
+    while a send holds it in a socket write that does not progress: the trailers need the frame writer that write
+    holds (HPACK order), so they could not go out sooner anyway; `writeTimeout` then closes the connection.
+  - after this endpoint reset a gRPC stream (a stalled window) or the peer did, the call runner completed the call
+    and its headers or trailers went out on the reset stream (RFC 9113 §5.1). `Http2Stream.isReset()` (`RST_STREAM`
+    sent or received) now refuses `writeResponseHeaders` and `writeTrailers` before the HPACK encoding, and every
+    `DATA` write under the frame writer's lock (`Http2FrameWriter.writeData(Http2Stream, ...)`, package-private).
+    `aGrpcCallResetForAStalledWindowSendsNoTrailers`, `aGrpcCallThePeerResetSendsNothing`,
+    `aGrpcWebCallThePeerResetSendsNothing` (a HEADERS frame on the reset stream, before) and the two `chappe-http`
+    cases on `writeTrailers` and an empty final `DATA`.
+  - the connection-window wait restarted only when its own stream got the window: ten responses sharing a window
+    opened 100 bytes every 150 ms (`writeTimeout` 500 ms) ended in `GOAWAY(ENHANCE_YOUR_CALM)` after 300 bytes. Any
+    connection `WINDOW_UPDATE` now restarts every waiter's timer.
+    `aConnectionWindowSharedByManyStreamsIsNotCutWhileItProgresses`.
+- **Left open**: a handler that ignores the reset of its stream still holds its place until it returns. A client
+  that opens its window one byte just before each `writeTimeout` holds a response thread indefinitely (the
+  bound is per wait, by design, as for socket writes). Since any connection `WINDOW_UPDATE` restarts every waiter's
+  timer, one 1-byte connection update per `writeTimeout` keeps all the senders of a connection alive. BUG-20261203-16
+  (no idle bound on an HTTP/2 connection) is untouched. The test of the reset budget accepts the end of the connection without the `GOAWAY` frame: the server
+  closes with frames of the flood unread, and its TCP reset may discard the `GOAWAY` before the client reads it.
+
 ## BUG-20261203-15 — an HTTP/2 peer's SETTINGS could leave a server thread spinning forever
 
 - **Date**: 2026-12-03

@@ -26,8 +26,11 @@ import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -63,6 +66,20 @@ public final class Http2Connection {
 
     /** How many reset stream ids are remembered, so the frames the peer already sent on them are ignored. */
     private static final int REMEMBERED_RESET_STREAMS = 256;
+
+    /**
+     * The resets of running streams the peer may cause at once: its RST_STREAM on a stream whose
+     * handler runs (Rapid Reset, CVE-2023-44487), or a stream error the server answers with
+     * RST_STREAM (MadeYouReset, CVE-2025-8671). Four times SETTINGS_MAX_CONCURRENT_STREAMS: a client
+     * may cancel every stream it has open a few times in a row (BUG-20261203-19).
+     */
+    static final int PEER_RESET_BURST = 400;
+
+    /** The resets of running streams the peer may cause per second, once its burst is spent. */
+    static final int PEER_RESETS_PER_SECOND = 100;
+
+    /** Longest wait applied, about 73 years: the saturation the other timeouts apply (CHAPPE-022). */
+    private static final long MAX_WAIT_NANOS = Long.MAX_VALUE / 4;
 
     /**
      * The per-field allowance added to maxHeaderSize for the advertised header-list limit: RFC 9113
@@ -117,6 +134,23 @@ public final class Http2Connection {
 
     // Streams this endpoint reset or refused: frames already in flight on them are ignored (RFC 9113 §5.1)
     private final ResetStreams resetStreams = new ResetStreams(REMEMBERED_RESET_STREAMS);
+
+    // The handler threads still running, a stream reset or not: a reset drops the stream from the
+    // map, not its handler, so they count against SETTINGS_MAX_CONCURRENT_STREAMS (BUG-20261203-19).
+    private final AtomicInteger runningHandlers = new AtomicInteger();
+
+    // The token bucket of the resets of running streams the peer causes (connection thread only).
+    private double peerResetTokens = PEER_RESET_BURST;
+    private long peerResetRefilledAt = System.nanoTime();
+
+    // How long a response waits for a closed send window, from writeTimeout; 0: no bound.
+    private final long windowWaitNanos;
+
+    // Counts the peer's connection WINDOW_UPDATEs: the progress that restarts a sender's wait.
+    private final AtomicLong connectionWindowCredits = new AtomicLong();
+
+    // Set once a stalled connection window ends the connection, so a single GOAWAY goes out.
+    private final AtomicBoolean windowStallClosing = new AtomicBoolean();
 
     // --- Flow control (connection) ---
     private final AtomicInteger connectionRecvWindow = new AtomicInteger(CONNECTION_WINDOW);
@@ -179,6 +213,17 @@ public final class Http2Connection {
                 headerListLimit,
                 Math.max(saturatedTimes(headerListLimit, 8), MIN_DECODED_HEADER_LIST_CAP));
         this.hpackEncoder = new HpackEncoder();
+        this.windowWaitNanos = boundNanos(config.writeTimeout());
+    }
+
+    /** {@code timeout} in nanoseconds, saturated; 0 for no bound ({@code null}, zero or negative). */
+    private static long boundNanos(Duration timeout) {
+        if (timeout == null || timeout.isZero() || timeout.isNegative()) return 0;
+        try {
+            return Math.min(timeout.toNanos(), MAX_WAIT_NANOS);
+        } catch (ArithmeticException _) {
+            return MAX_WAIT_NANOS;
+        }
     }
 
     /**
@@ -311,6 +356,15 @@ public final class Http2Connection {
         // Existing stream -> trailers (RFC 9113 §8.1); END_STREAM must be set.
         var existing = streams.get(streamId);
         if (existing != null) {
+            if (remoteEnded(existing)) {
+                // The request already ended: the stream is half-closed (remote), and HEADERS on it is
+                // a stream error STREAM_CLOSED (RFC 9113 §5.1), as DATA is. Taken as trailers again,
+                // each one queued an end marker for as long as the handler ran (BUG-20261203-19).
+                // The block is still decoded: it may update the HPACK dynamic table (§4.3).
+                discardHeaderBlock(streamId, frame);
+                resetForPeerError(existing, Http2ErrorCode.STREAM_CLOSED);
+                return;
+            }
             if (!frame.endStream()) {
                 throw new Http2ConnectionException(
                         Http2ErrorCode.PROTOCOL_ERROR,
@@ -341,8 +395,12 @@ public final class Http2Connection {
         }
         lastStreamId = streamId;
 
-        // Check max concurrent streams (our limit, not the client's)
-        if (streams.size() >= localSettings.maxConcurrentStreams()) {
+        // Check max concurrent streams (our limit, not the client's). A stream reset by the peer
+        // (Rapid Reset, CVE-2023-44487) or by this endpoint for the peer's error (MadeYouReset,
+        // CVE-2025-8671) has left the map, but its handler may still run: it keeps its place until
+        // the handler ends (BUG-20261203-19).
+        int max = localSettings.maxConcurrentStreams();
+        if (streams.size() >= max || runningHandlers.get() >= max) {
             resetStreams.add(streamId); // the DATA the client already sent on it is ignored
             frameWriter.writeRstStream(streamId, Http2ErrorCode.REFUSED_STREAM);
             discardHeaderBlock(streamId, frame); // still decoded: it may update the HPACK dynamic table
@@ -473,7 +531,7 @@ public final class Http2Connection {
                 // 431; a stream error, and the connection lives on (CHAPPE-032). Fields past the
                 // limit never reach the sink, so a pseudo-header among them goes undetected: the
                 // stream is reset all the same, only with ENHANCE_YOUR_CALM, not PROTOCOL_ERROR.
-                resetStream(stream, Http2ErrorCode.ENHANCE_YOUR_CALM);
+                resetForPeerError(stream, Http2ErrorCode.ENHANCE_YOUR_CALM);
                 return;
             }
             stream.request().setTrailers(trailersBuilder.build());
@@ -502,7 +560,15 @@ public final class Http2Connection {
         // have half-closed the stream, and its body must not be lost (CHAPPE-016).
         int streamId = stream.streamId();
         Runnable task = withinLimit ? () -> dispatchStream(stream, hasBody) : () -> rejectHeaderList(stream, hasBody);
-        Thread.ofVirtual().name("chappe-h2-stream-" + streamId).start(task);
+        // Counted from here to the end of the handler, whatever happens to the stream (BUG-20261203-19).
+        runningHandlers.incrementAndGet();
+        Thread.ofVirtual().name("chappe-h2-stream-" + streamId).start(() -> {
+            try {
+                task.run();
+            } finally {
+                runningHandlers.decrementAndGet();
+            }
+        });
     }
 
     private void handleData(Http2Frame.DataFrame frame) throws IOException {
@@ -518,7 +584,7 @@ public final class Http2Connection {
         if (remoteEnded(stream)) {
             // The request already ended: the stream is half-closed (remote), or closed and not yet
             // dropped. DATA on it is a stream error STREAM_CLOSED (RFC 9113 §5.1, §6.1).
-            resetStream(stream, Http2ErrorCode.STREAM_CLOSED);
+            resetForPeerError(stream, Http2ErrorCode.STREAM_CLOSED);
             replenishConnectionWindow();
             return;
         }
@@ -528,7 +594,7 @@ public final class Http2Connection {
         // bounded by its window, and a stream nobody reads never blocks the others (CHAPPE-024).
         if (flowLength > stream.recvWindow()) {
             // The peer overran the stream window (RFC 9113 §6.9.1): a stream error, the connection lives on.
-            resetStream(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
+            resetForPeerError(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
             replenishConnectionWindow();
             return;
         }
@@ -683,6 +749,7 @@ public final class Http2Connection {
                         Http2ErrorCode.FLOW_CONTROL_ERROR, "Connection send window overflow");
             }
             connectionSendWindow.addAndGet(increment);
+            connectionWindowCredits.incrementAndGet();
             connectionSendLock.lock();
             try {
                 connectionSendWindowAvailable.signalAll();
@@ -695,7 +762,7 @@ public final class Http2Connection {
                 // Check overflow: stream send window must not exceed 2^31-1 (RFC 9113 §6.9.1)
                 int current = stream.sendWindow();
                 if (current > Integer.MAX_VALUE - increment) {
-                    resetStream(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
+                    resetForPeerError(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
                     return;
                 }
                 stream.incrementSendWindow(increment);
@@ -704,13 +771,46 @@ public final class Http2Connection {
         }
     }
 
-    private void handleRstStream(Http2Frame.RstStreamFrame frame) {
+    private void handleRstStream(Http2Frame.RstStreamFrame frame) throws Http2ConnectionException {
         int streamId = frame.streamId();
         var stream = streams.remove(streamId);
         if (stream != null) {
+            stream.markResetReceived(); // nothing more goes out on it (§5.1)
             stream.cancel();
             wakeConnectionWindowWaiters();
+            // A stream still in the map has a handler at work, or about to be: cancelling it is
+            // what Rapid Reset repeats (CVE-2023-44487, BUG-20261203-19).
+            countPeerReset();
         }
+    }
+
+    /**
+     * Resets {@code stream} for an error of the peer (a stream error, RFC 9113 §5.4.2), and counts
+     * the reset against the peer's budget: a peer can make the server reset streams whose handlers
+     * run just as it can reset them itself (MadeYouReset, CVE-2025-8671, BUG-20261203-19).
+     * Connection thread only.
+     */
+    private void resetForPeerError(Http2Stream stream, Http2ErrorCode error) throws IOException {
+        resetStream(stream, error);
+        countPeerReset();
+    }
+
+    /**
+     * Takes one reset of a running stream from the peer's budget, a token bucket of
+     * {@link #PEER_RESET_BURST} refilled at {@link #PEER_RESETS_PER_SECOND}. A peer past it ends the
+     * connection, GOAWAY(ENHANCE_YOUR_CALM) (RFC 9113 §5.4.1, §7): each reset cost the server a
+     * handler and the peer nothing. Connection thread only.
+     */
+    private void countPeerReset() throws Http2ConnectionException {
+        long now = System.nanoTime();
+        double refill = (now - peerResetRefilledAt) * (PEER_RESETS_PER_SECOND / 1e9);
+        peerResetTokens = Math.min(PEER_RESET_BURST, peerResetTokens + refill);
+        peerResetRefilledAt = now;
+        if (peerResetTokens < 1) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.ENHANCE_YOUR_CALM, "Too many streams reset while their handlers ran");
+        }
+        peerResetTokens -= 1;
     }
 
     /** Wakes the senders parked on the connection window, so cancelled streams stop waiting. */
@@ -749,7 +849,9 @@ public final class Http2Connection {
         }
     }
 
-    private void dispatchStream(Http2Stream stream, boolean hasBody) {
+    // package-private for Http2ResetStreamGuardsTest
+    void dispatchStream(Http2Stream stream, boolean hasBody) {
+        if (skipCancelled(stream, hasBody)) return;
         Response handled = null;
         boolean completed = false;
         try {
@@ -833,6 +935,7 @@ public final class Http2Connection {
      * (CHAPPE-032). The other streams of the connection are untouched.
      */
     private void rejectHeaderList(Http2Stream stream, boolean hasBody) {
+        if (skipCancelled(stream, hasBody)) return;
         boolean completed = false;
         try {
             // Claims the response as a dispatch does: the body cap then resets a body still growing
@@ -845,6 +948,19 @@ public final class Http2Connection {
         } finally {
             finishStream(stream, hasBody, completed);
         }
+    }
+
+    /**
+     * Ends at once a stream cancelled before its thread ran (reset by either side, or the connection
+     * gone): no handler, no response, which nothing could receive (BUG-20261203-19). The thread's
+     * place among the running handlers is given back by its caller.
+     *
+     * @return whether the stream was skipped
+     */
+    private boolean skipCancelled(Http2Stream stream, boolean hasBody) {
+        if (!stream.isCancelled()) return false;
+        finishStream(stream, hasBody, false);
+        return true;
     }
 
     /**
@@ -937,8 +1053,8 @@ public final class Http2Connection {
                 // RFC 9113 §8.1: trailer HEADERS frame with END_STREAM=1
                 sendHeaderBlock(stream, () -> hpackEncoder.encodeTrailers(trailers), true);
             } else {
-                // Final empty DATA frame with END_STREAM
-                frameWriter.writeData(stream.streamId(), new byte[0], 0, 0, true);
+                // Final empty DATA frame with END_STREAM, refused on a reset stream
+                frameWriter.writeData(stream, new byte[0], 0, 0, true);
             }
 
             stream.halfCloseLocal();
@@ -984,7 +1100,7 @@ public final class Http2Connection {
             int allowed = waitForSendWindow(stream);
             int chunkSize = Math.min(remaining, allowed);
 
-            frameWriter.writeData(stream.streamId(), buf, offset, chunkSize, false);
+            frameWriter.writeData(stream, buf, offset, chunkSize, false); // refused on a reset stream
 
             // Decrement both windows
             connectionSendWindow.addAndGet(-chunkSize);
@@ -1008,24 +1124,45 @@ public final class Http2Connection {
      * Encodes and writes the response header block of {@code stream} in one step under the frame
      * writer's lock, so blocks reach the wire in the order the HPACK encoder produced them
      * (CHAPPE-034). Used by the gRPC transports, which send their headers whether or not the stream
-     * was cancelled (a gRPC deadline cancels it, then sends {@code DEADLINE_EXCEEDED}).
+     * was cancelled (a gRPC deadline cancels it, then sends {@code DEADLINE_EXCEEDED}), but never on
+     * a stream either side reset (RFC 9113 §5.1, BUG-20261203-19): nothing is then encoded nor sent.
      *
-     * @throws IOException if the write failed (the connection is then closed)
+     * @throws IOException if the stream was reset, or the write failed (the connection is then closed)
      * @throws IllegalArgumentException if a field cannot be encoded; nothing is then sent
      */
     public void writeResponseHeaders(Http2Stream stream, int status, Headers headers, boolean endStream)
             throws IOException {
-        frameWriter.writeHeaderBlock(stream.streamId(), () -> hpackEncoder.encode(status, headers), endStream);
+        frameWriter.writeHeaderBlock(
+                stream.streamId(),
+                () -> {
+                    refuseIfReset(stream);
+                    return hpackEncoder.encode(status, headers);
+                },
+                endStream);
     }
 
     /**
      * Encodes and writes the trailer block of {@code stream}, with END_STREAM, as
-     * {@link #writeResponseHeaders} does for the response header block (CHAPPE-034).
+     * {@link #writeResponseHeaders} does for the response header block (CHAPPE-034), and as it, never
+     * on a stream either side reset.
      *
-     * @throws IOException if the write failed (the connection is then closed)
+     * @throws IOException if the stream was reset, or the write failed (the connection is then closed)
      */
     public void writeTrailers(Http2Stream stream, Headers trailers) throws IOException {
-        frameWriter.writeHeaderBlock(stream.streamId(), () -> hpackEncoder.encodeTrailers(trailers), true);
+        frameWriter.writeHeaderBlock(
+                stream.streamId(),
+                () -> {
+                    refuseIfReset(stream);
+                    return hpackEncoder.encodeTrailers(trailers);
+                },
+                true);
+    }
+
+    /** Fails a header block for a stream either side reset, under the write lock, before its encoding. */
+    private static void refuseIfReset(Http2Stream stream) throws IOException {
+        if (stream.isReset()) {
+            throw new IOException("stream " + stream.streamId() + " was reset: no HEADERS after RST_STREAM");
+        }
     }
 
     /**
@@ -1044,6 +1181,7 @@ public final class Http2Connection {
                     if (stream.isCancelled()) {
                         throw new IOException("stream " + stream.streamId() + " reset before its header block");
                     }
+                    refuseIfReset(stream); // reset without a cancel: an aborted response (INTERNAL_ERROR)
                     return encoder.encode();
                 },
                 endStream);
@@ -1057,8 +1195,9 @@ public final class Http2Connection {
      */
     public void sendDataChunked(Http2Stream stream, byte[] data, int offset, int len, boolean endStream)
             throws IOException {
+        // Every DATA frame is refused on a stream either side reset (RFC 9113 §5.1, BUG-20261203-19).
         if (len == 0) {
-            frameWriter.writeData(stream.streamId(), new byte[0], 0, 0, endStream);
+            frameWriter.writeData(stream, new byte[0], 0, 0, endStream);
             return;
         }
         int off = offset;
@@ -1068,7 +1207,7 @@ public final class Http2Connection {
                 int allowed = waitForSendWindow(stream);
                 int chunk = Math.min(remaining, allowed);
                 boolean last = (remaining - chunk) == 0;
-                frameWriter.writeData(stream.streamId(), data, off, chunk, last && endStream);
+                frameWriter.writeData(stream, data, off, chunk, last && endStream);
                 connectionSendWindow.addAndGet(-chunk);
                 stream.consumeSendWindow(chunk);
                 off += chunk;
@@ -1108,35 +1247,98 @@ public final class Http2Connection {
             // no wait would change. Http2Settings refuses such a size (RFC 9113 §6.5.2); this
             // keeps the loop from spinning if one ever got through (BUG-20261203-15).
             if (connWindow <= 0) {
-                awaitConnectionWindow(stream);
+                if (!awaitConnectionWindow(stream)) connectionWindowStalled();
             } else if (streamWindow <= 0) {
-                awaitStreamWindow(stream);
+                if (!awaitStreamWindow(stream)) streamWindowStalled(stream);
             } else {
                 throw new IOException("no DATA frame can be sent: the peer's max frame size is " + maxFrame);
             }
         }
     }
 
-    private void awaitConnectionWindow(Http2Stream stream) throws InterruptedException {
+    /**
+     * Waits for the connection send window to open, or the stream to be cancelled, until the
+     * connection window has made no progress for {@code writeTimeout} (no bound when it is zero or
+     * negative). Progress is any connection WINDOW_UPDATE, whichever stream then takes the window:
+     * with many streams waiting, each opening serves one of them, and a stream may wait its turn
+     * longer than {@code writeTimeout} while the connection keeps moving (BUG-20261203-19).
+     *
+     * @return {@code false} when the connection window made no progress for all of it
+     */
+    private boolean awaitConnectionWindow(Http2Stream stream) throws InterruptedException {
+        // Whoever cancels the stream, the gRPC deadline watchdog included, wakes this wait.
+        stream.onCancel(this::wakeConnectionWindowWaiters);
         connectionSendLock.lock();
         try {
+            long left = windowWaitNanos;
+            long seenCredits = connectionWindowCredits.get();
             while (connectionSendWindow.get() <= 0 && !stream.isCancelled()) {
-                connectionSendWindowAvailable.await();
+                long credits = connectionWindowCredits.get();
+                if (credits != seenCredits) {
+                    seenCredits = credits;
+                    left = windowWaitNanos; // the connection progressed: a new wait begins
+                }
+                if (windowWaitNanos == 0) {
+                    connectionSendWindowAvailable.await();
+                } else if (left <= 0) {
+                    return false;
+                } else {
+                    left = connectionSendWindowAvailable.awaitNanos(left);
+                }
             }
+            return true;
         } finally {
             connectionSendLock.unlock();
         }
     }
 
-    private static void awaitStreamWindow(Http2Stream stream) throws InterruptedException {
+    /** {@link #awaitConnectionWindow} for the send window of {@code stream}. */
+    private boolean awaitStreamWindow(Http2Stream stream) throws InterruptedException {
         stream.sendLock().lock();
         try {
+            long left = windowWaitNanos;
             while (stream.sendWindow() <= 0 && !stream.isCancelled()) {
-                stream.sendWindowAvailable().await();
+                if (windowWaitNanos == 0) {
+                    stream.sendWindowAvailable().await();
+                } else if (left <= 0) {
+                    return false;
+                } else {
+                    left = stream.sendWindowAvailable().awaitNanos(left);
+                }
             }
+            return true;
         } finally {
             stream.sendLock().unlock();
         }
+    }
+
+    /**
+     * The peer left the stream window closed for {@code writeTimeout}: the HTTP/2 twin of a socket
+     * that refuses the bytes sent to it. The stream is reset with CANCEL, its response body released,
+     * and the response thread freed; the connection and its other streams go on (BUG-20261203-19).
+     * Each WINDOW_UPDATE starts a new wait, so a slow peer that keeps reading is never cut.
+     */
+    private void streamWindowStalled(Http2Stream stream) throws IOException {
+        resetStream(stream, Http2ErrorCode.CANCEL);
+        throw new IOException("stream " + stream.streamId() + ": the peer's window stayed closed for writeTimeout");
+    }
+
+    /**
+     * The peer left the connection send window closed for {@code writeTimeout}: nothing can be sent
+     * on any stream, as when a flush stalls past it. The connection ends, GOAWAY(ENHANCE_YOUR_CALM),
+     * then its transport is closed, which fails the frame loop's read; {@link #close()} then cancels
+     * every stream (BUG-20261203-19).
+     */
+    private void connectionWindowStalled() throws IOException {
+        if (windowStallClosing.compareAndSet(false, true)) {
+            sendGoaway(Http2ErrorCode.ENHANCE_YOUR_CALM);
+            try {
+                writeChannel.close();
+            } catch (IOException _) {
+                // best-effort: the frame loop ends on its next read either way
+            }
+        }
+        throw new IOException("the peer's connection window stayed closed for writeTimeout");
     }
 
     // -------------------------------------------------------------------------

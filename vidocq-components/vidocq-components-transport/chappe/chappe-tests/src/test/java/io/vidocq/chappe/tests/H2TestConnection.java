@@ -45,6 +45,7 @@ final class H2TestConnection implements AutoCloseable {
     static final int TYPE_HEADERS = 0x1;
     static final int TYPE_RST_STREAM = 0x3;
     static final int TYPE_SETTINGS = 0x4;
+    static final int TYPE_PING = 0x6;
     static final int TYPE_GOAWAY = 0x7;
     static final int TYPE_WINDOW_UPDATE = 0x8;
     static final int TYPE_CONTINUATION = 0x9;
