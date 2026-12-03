@@ -76,7 +76,7 @@ The four Servlet I/O models map onto that bridge:
 
 Foy enforces the declarative security of Servlet 6.1 chapter 13 for every request it receives, before any filter or servlet runs. Recipes are in xref:usage.adoc#application-security[Usage].
 
-*Constraints.* The constraints come from `web.xml` and its fragments (`<security-constraint>`), from `@ServletSecurity` on a servlet class, and from `ServletRegistration.Dynamic.setServletSecurity`. They are compiled per url-pattern at deploy time:
+*Constraints.* The constraints come from `web.xml` and its fragments (`<security-constraint>`), from `@ServletSecurity` on a servlet class or xref:usage.adoc#inherited-servlet-security[inherited from its superclass], and from `ServletRegistration.Dynamic.setServletSecurity`. They are compiled per url-pattern at deploy time:
 
 * A request is matched with the servlet mapping rules (exact, longest path prefix, extension, default); only the **best pattern** applies.
 * At that pattern, the constraints that cover the request method **combine**: an empty `auth-constraint` excludes (`403` for everyone), otherwise a constraint without `auth-constraint` leaves the method open, otherwise the allowed roles are unioned. `*` stands for every declared role, `**` for any authenticated user (unless the application declares a role named `**`).

@@ -150,10 +150,13 @@ final class ArchitectureRules {
      * list as {@code NoProductReflectionTest} in foy-core, plus the class of foy-cdi-vauban that page names, and
      * {@code SerialShape}, whose lookups match none of that test's patterns: it looks up the declared
      * {@code serialVersionUID} field and {@code writeObject} method of a class on both sides of a session swap, as
-     * {@code ObjectStreamClass} already does for its descriptor (BUG-20261117-01).
-     * Nested classes share the entry of their top-level class.
+     * {@code ObjectStreamClass} already does for its descriptor (BUG-20261117-01), and
+     * {@code LoadedServletSecurity}, whose {@code getDeclaredAnnotation} they do not match either
+     * (BUG-20261203-07). Nested classes share the entry of their top-level class.
      */
     static final Map<String, String> REFLECTIVE_FALLBACKS = Map.of(
+            "io.vidocq.foy.internal.gen.LoadedServletSecurity",
+            "the @ServletSecurity of a class whose bytes cannot be read, so that its constraint is never dropped",
             "io.vidocq.foy.internal.gen.WebComponentRegistry",
             "the registry tiers: a class loaded by name, the generated companion, the last and logged reflective tier",
             "io.vidocq.foy.internal.boot.ComponentFactory",

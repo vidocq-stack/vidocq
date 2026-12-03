@@ -23,6 +23,7 @@ import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
+import jakarta.servlet.GenericServlet;
 import jakarta.servlet.HttpConstraintElement;
 import jakarta.servlet.HttpMethodConstraintElement;
 import jakarta.servlet.MultipartConfigElement;
@@ -35,6 +36,7 @@ import jakarta.servlet.ServletRequestListener;
 import jakarta.servlet.ServletSecurityElement;
 import jakarta.servlet.annotation.ServletSecurity.EmptyRoleSemantic;
 import jakarta.servlet.annotation.ServletSecurity.TransportGuarantee;
+import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpSessionAttributeListener;
 import jakarta.servlet.http.HttpSessionIdListener;
 import jakarta.servlet.http.HttpSessionListener;
@@ -65,10 +67,17 @@ import java.util.Set;
  * elements that were written explicitly, so the defaults declared by the Servlet 6.1 and
  * Jakarta Annotations definitions are applied here.
  *
+ * <p>{@code @ServletSecurity} is the one {@code @Inherited} Servlet annotation: for a servlet it is
+ * resolved along the superclass chain, the nearest declaration replacing any above it (section
+ * 13.4.1). Each class is read through its own module and class loader. Only for a class of that chain
+ * whose bytes cannot be read is the annotation taken from the loaded class, so that a constraint is
+ * never dropped.
+ *
  * <p>Failures fall into two categories:
  * <ul>
  *   <li><b>unreadable bytes</b> — unreachable, malformed or stale class bytes (including enum
- *       constant names unknown to the running Servlet API): {@link #read(Class)} returns empty
+ *       constant names unknown to the running Servlet API): {@link #read(Class)} returns empty,
+ *       or a plain descriptor carrying only the {@code @ServletSecurity} the class has or inherits,
  *       and logs at {@code DEBUG};</li>
  *   <li><b>annotation misuse</b> forbidden by the specification — both {@code value} and
  *       {@code urlPatterns}, {@code @WebServlet}/{@code @WebFilter}/{@code @WebListener} on a class
@@ -98,6 +107,9 @@ public final class ClassFileDescriptorReader {
             ServletRequestListener.class, ServletRequestAttributeListener.class,
             HttpSessionListener.class, HttpSessionAttributeListener.class, HttpSessionIdListener.class);
 
+    /** The superclasses of the Servlet API, which declare no {@code @ServletSecurity}: the walk up stops there. */
+    private static final Set<Class<?>> UNSECURED_ROOTS = Set.of(Object.class, GenericServlet.class, HttpServlet.class);
+
     private ClassFileDescriptorReader() {
     }
 
@@ -105,22 +117,36 @@ public final class ClassFileDescriptorReader {
      * Reads the descriptor of a web component from its class bytes.
      *
      * @param type the component class
-     * @return the descriptor; empty if the class bytes are not reachable (e.g. generated/hidden
-     *         class), are malformed or stale, or the class is not a web component
+     * @return the descriptor; empty if the class is not a web component, or if its class bytes are
+     *         not reachable (e.g. generated/hidden class), malformed or stale and it neither has nor
+     *         inherits a {@code @ServletSecurity}
      * @throws IllegalArgumentException if the class misuses the Servlet annotations (see the class
      *         documentation)
      */
     public static Optional<WebComponentDescriptor> read(Class<?> type) {
         Optional<byte[]> bytes = bytesOf(type);
         if (bytes.isEmpty()) {
-            return Optional.empty();
+            return securityOnly(type);
         }
         try {
             return Optional.ofNullable(decode(parse(bytes.get(), type), type));
         } catch (MalformedBytesException e) {
             LOG.log(System.Logger.Level.DEBUG, e.getMessage(), e.getCause());
+            return securityOnly(type);
+        }
+    }
+
+    /**
+     * For a class whose own bytes cannot be read: a plain descriptor with the {@code @ServletSecurity}
+     * a servlet has or inherits; empty without one, or for another class.
+     */
+    private static Optional<WebComponentDescriptor> securityOnly(Class<?> type) {
+        ServletSecurityElement security = Servlet.class.isAssignableFrom(type) ? inheritedSecurity(type) : null;
+        if (security == null) {
             return Optional.empty();
         }
+        Kind kind = ServletContainerInitializer.class.isAssignableFrom(type) ? Kind.INITIALIZER : Kind.PLAIN;
+        return Optional.of(WebComponentDescriptor.plain().withKind(kind).withServletSecurity(security));
     }
 
     /**
@@ -264,13 +290,12 @@ public final class ClassFileDescriptorReader {
         Map<String, Object> main = webServlet != null ? webServlet : p.annotations().get(WEB_FILTER);
         MainElements e = main == null ? MainElements.NONE : mainElements(main, kind, type);
         Map<String, Object> multipart = p.annotations().get(MULTIPART);
-        Map<String, Object> security = p.annotations().get(SECURITY);
         Map<String, Object> roles = p.annotations().get(DECLARE_ROLES);
         Map<String, Object> runAs = p.annotations().get(RUN_AS);
         return new WebComponentDescriptor(kind, e.name(), e.patterns(), e.params(), e.load(), e.async(),
                 e.dispatchers(), e.servletNames(),
                 multipart == null ? null : multipart(multipart),
-                security == null ? null : security(security, type),
+                componentSecurity(type, p),
                 roles == null ? List.of() : strings(roles, VALUE),
                 runAs == null ? null : string(runAs, VALUE, null),
                 handlesTypes(p, type));
@@ -379,6 +404,50 @@ public final class ClassFileDescriptorReader {
                 m.get("maxFileSize") instanceof Long l ? l : -1L,
                 m.get("maxRequestSize") instanceof Long l ? l : -1L,
                 m.get("fileSizeThreshold") instanceof Integer i ? i : 0);
+    }
+
+    /** The {@code @ServletSecurity} of a component: a servlet inherits it, another class has only its own. */
+    private static ServletSecurityElement componentSecurity(Class<?> type, Parsed p) {
+        if (Servlet.class.isAssignableFrom(type)) {
+            return inheritedSecurity(type, p);
+        }
+        Map<String, Object> own = p.annotations().get(SECURITY);
+        return own == null ? null : security(own, type);
+    }
+
+    /**
+     * The {@code @ServletSecurity} found from {@code type} up: that of the nearest class of its
+     * superclass chain, itself included, which declares one; {@code null} without one.
+     *
+     * @throws IllegalArgumentException when that declaration is misused
+     */
+    static ServletSecurityElement inheritedSecurity(Class<?> type) {
+        return inheritedSecurity(type, null);
+    }
+
+    /** As {@link #inheritedSecurity(Class)}; {@code own} is the decoded bytes of {@code type}, or {@code null} to read them. */
+    private static ServletSecurityElement inheritedSecurity(Class<?> type, Parsed own) {
+        for (Class<?> c = type; c != null && !UNSECURED_ROOTS.contains(c); c = c.getSuperclass()) {
+            ServletSecurityElement declared = declaredSecurity(c, c == type ? own : null);
+            if (declared != null) {
+                return declared;
+            }
+        }
+        return null;
+    }
+
+    /** The {@code @ServletSecurity} {@code c} itself declares, {@code null} without one. */
+    private static ServletSecurityElement declaredSecurity(Class<?> c, Parsed parsed) {
+        try {
+            Parsed p = parsed != null ? parsed : bytesOf(c).map(b -> parse(b, c)).orElse(null);
+            if (p != null) {
+                Map<String, Object> m = p.annotations().get(SECURITY);
+                return m == null ? null : security(m, c);
+            }
+        } catch (MalformedBytesException e) {
+            LOG.log(System.Logger.Level.DEBUG, e.getMessage(), e.getCause());
+        }
+        return LoadedServletSecurity.declaredBy(c);
     }
 
     private static ServletSecurityElement security(Map<String, Object> m, Class<?> type) {

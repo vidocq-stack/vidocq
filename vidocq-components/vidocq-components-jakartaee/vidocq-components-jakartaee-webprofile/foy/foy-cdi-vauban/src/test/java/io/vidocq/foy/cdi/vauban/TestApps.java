@@ -140,7 +140,7 @@ final class TestApps {
         var files = new ArrayList<File>();
         for (var source : sources) {
             var pkg = match(source, "package\\s+([\\w.]+)\\s*;");
-            var name = match(source, "public\\s+(?:final\\s+)?@?(?:class|interface|enum|record)\\s+(\\w+)");
+            var name = match(source, "public\\s+(?:(?:final|abstract)\\s+)?@?(?:class|interface|enum|record)\\s+(\\w+)");
             var file = src.resolve(pkg.replace('.', '/')).resolve(name + ".java");
             Files.createDirectories(file.getParent());
             Files.writeString(file, source);

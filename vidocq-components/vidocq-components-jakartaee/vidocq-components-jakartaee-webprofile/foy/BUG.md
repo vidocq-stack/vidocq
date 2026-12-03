@@ -1,5 +1,36 @@
 # BUG.md — foy
 
+## BUG-20261203-07 — A servlet whose superclass carries `@ServletSecurity` is deployed unprotected
+
+- Date: 2026-12-03 (security scan 20261201-F7, F8, F10).
+- Symptom: with `@ServletSecurity(@HttpConstraint(rolesAllowed = "admin"))` on an abstract base servlet and an
+  unannotated subclass mapped by `@WebServlet`, `web.xml` or `addServlet`, an anonymous `GET` answered `200`. The
+  annotation is `@Inherited` (Servlet 6.1 section 13.4.1).
+- Repro: `InheritedServletSecurityEndToEndTest`, `InheritedServletSecurityReaderTest` and
+  `CompanionInheritedServletSecurityTest` (`foy-core`), `InheritedServletSecurityGenerationTest` (`foy-processor`),
+  `InheritedServletSecurityThroughCdiTest` (`foy-cdi-vauban`, a real Vauban client proxy).
+- Cause: both descriptor tiers read only the annotations written on the class itself.
+  `ClassFileDescriptorReader` (also behind the reflective tier) read the class's own
+  `RuntimeVisibleAnnotations`; `foy-processor` used `getAnnotationMirrors()`, and its companion takes precedence.
+  A client proxy or intercepted subclass of an annotated servlet bean, handed to `addServlet`, lost the constraint
+  the same way: `WebAppDeployer` describes `instance.getClass()`.
+- Status: FIXED on `fix/foy-inherited-servlet-security`. For a servlet, both tiers walk the superclass chain, and the
+  nearest declaration replaces any above it. The reader reads each superclass through its own module and loader. For
+  a class of that chain whose bytes are unreachable, malformed or stale, it takes `@ServletSecurity` from the loaded
+  class (`LoadedServletSecurity`, `getDeclaredAnnotation`, a new documented reflective fallback of the architecture
+  rules) instead of dropping it. A `WebComponent` provider or `$$FoyComponent` companion without security, as
+  foy-processor 0.5.0 generated for such a subclass, or as generated before the class or a superclass got its
+  constraint, is completed at runtime by `WebComponentRegistry` from the loaded class and its superclasses: no
+  recompilation is needed to protect it. A provider means "no constraint" with an empty `ServletSecurityElement`.
+  Filters, listeners and initializers are not walked. `WebAppDeployer` is unchanged: the walk covers subclass
+  proxies. The `web.xml` and `setServletSecurity` precedence is unchanged.
+- Still needs recompiling (regenerating the companion): a companion that records a constraint keeps it, so a change
+  that alters or removes the annotation it came from, or adds one on a class closer to the servlet (the servlet
+  class included), is not seen.
+- Limits: an instance that only implements `Servlet` (a proxy of an interface) shows no annotation of the object
+  behind it. Where an AOT image serves no class files, the runtime completion depends on retained annotation
+  metadata. `@MultipartConfig`, `@DeclareRoles` and `@RunAs` are not `@Inherited`.
+
 ## BUG-20261130-13 — The Servlet TCK fails on every class when a part of slf4j 2.0.16 sits in the shared `~/.m2`
 
 - Date: 2026-11-30 (`TCK nightly`, run 6623, job `tck / FOY`, commit `03893f5a7`). The run of the day before (6508,

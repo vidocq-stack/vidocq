@@ -22,7 +22,9 @@ package io.vidocq.foy.internal.gen;
 import io.vidocq.foy.spi.gen.WebComponent;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind;
+import jakarta.servlet.Servlet;
 import jakarta.servlet.ServletContainerInitializer;
+import jakarta.servlet.ServletSecurityElement;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -53,7 +55,11 @@ import java.util.function.Supplier;
  * Results are cached per {@link Class} object (identity, never by name), so two classes with the
  * same name from different class loaders are resolved independently.
  *
- * <p>Spec-forbidden annotation misuse detected by the Class-File tier is a deployment failure:
+ * <p>{@code @ServletSecurity} is {@code @Inherited}: a servlet resolved by one of the first two tiers
+ * without security gets the one its class or its superclasses declare, read from the classes actually
+ * loaded.
+ *
+ * <p>Spec-forbidden annotation misuse detected from class bytes is a deployment failure:
  * the {@link IllegalArgumentException} propagates out of {@link #lookup(Class)}.
  */
 public final class WebComponentRegistry {
@@ -151,11 +157,11 @@ public final class WebComponentRegistry {
     private Entry resolve(Class<?> type) {
         WebComponent provided = providers.get(type);
         if (provided != null) {
-            return new Entry(provided, Tier.SERVICE_LOADER);
+            return new Entry(withInheritedSecurity(provided), Tier.SERVICE_LOADER);
         }
         WebComponent companion = companion(type);
         if (companion != null) {
-            return new Entry(companion, Tier.GENERATED_CLASS);
+            return new Entry(withInheritedSecurity(companion), Tier.GENERATED_CLASS);
         }
         // IllegalArgumentException (annotation misuse) propagates: a deployment failure.
         Optional<WebComponentDescriptor> read = ClassFileDescriptorReader.read(type);
@@ -211,9 +217,42 @@ public final class WebComponentRegistry {
         }
     }
 
+    /**
+     * A build-time {@code component}, completed for a servlet whose descriptor has no security with the
+     * {@code @ServletSecurity} of the loaded class or of its nearest superclass that declares one. No
+     * security there means that the build saw none: true of a companion generated before foy-processor
+     * read superclasses, or before the class or a library superclass got its constraint. A declaration
+     * the descriptor records, even an empty one, is kept.
+     *
+     * @throws IllegalArgumentException when the declaration found is misused
+     */
+    private static WebComponent withInheritedSecurity(WebComponent component) {
+        Class<?> type = component.type();
+        WebComponentDescriptor descriptor = component.descriptor();
+        if (descriptor.servletSecurity() != null || !Servlet.class.isAssignableFrom(type)) {
+            return component;
+        }
+        ServletSecurityElement declared = ClassFileDescriptorReader.inheritedSecurity(type);
+        return declared == null ? component
+                : new SecuredComponent(component, descriptor.withServletSecurity(declared));
+    }
+
     /** Unannotated classes are PLAIN, except container initializers. */
     private static Kind kindOf(Class<?> type) {
         return ServletContainerInitializer.class.isAssignableFrom(type) ? Kind.INITIALIZER : Kind.PLAIN;
+    }
+
+    /** A tier 1 or 2 component whose descriptor got the inherited security; instances are the origin's. */
+    private record SecuredComponent(WebComponent origin, WebComponentDescriptor descriptor) implements WebComponent {
+        @Override
+        public Class<?> type() {
+            return origin.type();
+        }
+
+        @Override
+        public Object newInstance() {
+            return origin.newInstance();
+        }
     }
 
     /** Tier 3: descriptor read from the class bytes, hidden-class factory. */

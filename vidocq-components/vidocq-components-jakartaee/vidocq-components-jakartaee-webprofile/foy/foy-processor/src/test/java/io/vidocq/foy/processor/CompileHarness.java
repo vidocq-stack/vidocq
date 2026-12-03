@@ -45,8 +45,12 @@ final class CompileHarness {
         }
     }
 
-    /** sources: FQCN to source text. Compiles on the classpath with FoyWebComponentProcessor. */
-    static Result compile(Path out, Map<String, String> sources) throws Exception {
+    /**
+     * sources: FQCN to source text. Compiles on the classpath with FoyWebComponentProcessor, and with
+     * {@code others} beside it.
+     */
+    static Result compile(Path out, Map<String, String> sources, javax.annotation.processing.Processor... others)
+            throws Exception {
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         var diags = new DiagnosticCollector<JavaFileObject>();
         Path src = Files.createDirectories(out.resolve("src"));
@@ -65,7 +69,10 @@ final class CompileHarness {
             fm.setLocation(StandardLocation.CLASS_PATH, testClasspath());
             var task = compiler.getTask(null, fm, diags, List.of("-proc:full"), null,
                     fm.getJavaFileObjectsFromFiles(files));
-            task.setProcessors(List.of(new FoyWebComponentProcessor()));
+            var processors = new ArrayList<javax.annotation.processing.Processor>();
+            processors.add(new FoyWebComponentProcessor());
+            processors.addAll(List.of(others));
+            task.setProcessors(processors);
             boolean ok = task.call();
             var loader = new URLClassLoader(new java.net.URL[]{classes.toUri().toURL()},
                     CompileHarness.class.getClassLoader());

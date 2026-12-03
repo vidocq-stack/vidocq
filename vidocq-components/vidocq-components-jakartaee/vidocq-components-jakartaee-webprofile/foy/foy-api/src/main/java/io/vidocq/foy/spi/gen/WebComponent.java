@@ -31,7 +31,11 @@ public interface WebComponent {
     /** The described web component class. */
     Class<?> type();
 
-    /** The static metadata of the component (mapping, init parameters, security, ...). */
+    /**
+     * The static metadata of the component (mapping, init parameters, security, ...). For a servlet, a
+     * provider means "no constraint" with an empty {@code ServletSecurityElement}: a {@code null}
+     * security is filled from the {@code @ServletSecurity} of the class chain.
+     */
     WebComponentDescriptor descriptor();
 
     /**

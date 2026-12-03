@@ -26,6 +26,9 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.tools.Diagnostic;
 import java.util.ArrayList;
@@ -113,7 +116,7 @@ record ComponentModel(String packageName,
             return Optional.empty();
         }
         AnnotationMirror multipart = AnnotationReader.find(type, PKG + "annotation.MultipartConfig");
-        AnnotationMirror security = AnnotationReader.find(type, PKG + "annotation.ServletSecurity");
+        AnnotationMirror security = securityAnnotation(type, is(type, SERVLET, env));
         AnnotationMirror roles = AnnotationReader.find(type, "jakarta.annotation.security.DeclareRoles");
         AnnotationMirror runAs = AnnotationReader.find(type, "jakarta.annotation.security.RunAs");
         String pkg = env.getElementUtils().getPackageOf(type).getQualifiedName().toString();
@@ -125,6 +128,24 @@ record ComponentModel(String packageName,
                 roles == null ? List.of() : AnnotationReader.strings(AnnotationReader.values(roles, env).get(VALUE)),
                 runAs == null ? null : (String) AnnotationReader.values(runAs, env).get(VALUE).getValue(),
                 handlesTypes(type, initializer, env)));
+    }
+
+    /**
+     * The {@code @ServletSecurity} of {@code type}, {@code null} without one. A servlet inherits it: the
+     * nearest declaration along the superclass chain replaces any above it (section 13.4.1); another
+     * class has only its own. The walk ends at a superclass javac has not resolved: the container reads
+     * the loaded superclasses of a servlet whose component has no security.
+     */
+    private static AnnotationMirror securityAnnotation(TypeElement type, boolean servlet) {
+        TypeElement current = type;
+        while (true) {
+            AnnotationMirror declared = AnnotationReader.find(current, PKG + "annotation.ServletSecurity");
+            TypeMirror superclass = current.getSuperclass();
+            if (declared != null || !servlet || superclass.getKind() != TypeKind.DECLARED) {
+                return declared;
+            }
+            current = (TypeElement) ((DeclaredType) superclass).asElement();
+        }
     }
 
     /** The {@code @WebServlet}, else the {@code @WebFilter}, else the {@code @WebListener} of {@code type}; {@code null} without one. */

@@ -373,6 +373,8 @@ At deployment, `WebComponentRegistry` (`io.vidocq.foy.internal.gen`) resolves ev
 | Last resort, only when the hidden class cannot be defined. Like the Class-File tier, it needs `opens <package> to io.vidocq.foy.core` for a component in a named module.
 |===
 
+A servlet that one of the first two tiers describes without security gets the `@ServletSecurity` of its loaded class, or of its nearest superclass that has one, read from their class bytes (xref:usage.adoc#inherited-servlet-security[inherited `@ServletSecurity`]). The walk stops at `HttpServlet` and `GenericServlet`. Where an AOT image serves no class files, this fallback depends on the annotation metadata the image retains, so recording the constraint at build, in the generated component, stays the safe path.
+
 The guard test `NoProductReflectionTest` scans the main sources of `foy-core` for three patterns, `getAnnotation(`, `getDeclaredConstructor(` and `Class.forName(`, and fails on any match outside an allow-list of four files:
 
 * `WebComponentRegistry` — the tiers themselves (loading a class by name, the generated companion, the reflective tier);
@@ -383,6 +385,7 @@ The guard test `NoProductReflectionTest` scans the main sources of `foy-core` fo
 The guard covers `foy-core` only, and these three patterns only:
 
 * `foy-cdi-vauban`'s `CdiWebComponentsCreator` also loads the class names recorded at build time with `Class.forName(name, false, loader)` (no initialisation, no reflective instantiation);
+* `foy-core`'s `LoadedServletSecurity` calls `getDeclaredAnnotation(ServletSecurity.class)`, which the patterns do not match, only for a servlet class, or a superclass of it, whose bytes cannot be read (a runtime-defined subclass, a class loader that serves no class files, stale bytes): without it the constraint of that class would be dropped (xref:usage.adoc#inherited-servlet-security[inherited `@ServletSecurity`]);
 * `foy-core`'s `SerialShape` looks members up with `getDeclaredField` and `getDeclaredMethod`, which the patterns do not match: on both sides of a session swap, whether an application class as loaded declares a `serialVersionUID` field or a `writeObject` method. The class file its loader serves need not be the bytes it defined, as a dev swap compiles in place. Nothing is read, invoked or made accessible, and no class of the JDK is looked at (<<session-class-changed>>).
 
 The architecture rule `NO_REFLECTION` of `foy-architecture-tests` checks the bytecode of every shipped module against the same allow-list, `CdiWebComponentsCreator` and `SerialShape` included: a lookup by name, a member or an annotation read reflectively, or a `java.lang.reflect` type, anywhere else fails the build.
