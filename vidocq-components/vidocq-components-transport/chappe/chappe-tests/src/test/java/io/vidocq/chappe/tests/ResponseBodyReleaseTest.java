@@ -55,6 +55,7 @@ class ResponseBodyReleaseTest {
     private static final int TYPE_HEADERS = 0x1;
     private static final int TYPE_RST_STREAM = 0x3;
     private static final int TYPE_SETTINGS = 0x4;
+    private static final int TYPE_PING = 0x6;
     private static final int FLAG_END_STREAM = 0x1;
     private static final int FLAG_END_HEADERS = 0x4;
     private static final int FLAG_ACK = 0x1;
@@ -136,9 +137,11 @@ class ResponseBodyReleaseTest {
     @Test
     void http2BodyIsReleasedWhenTheStreamIsResetBeforeTheHeaders() throws Exception {
         var body = new ObservedBody();
-        var resetSent = new CountDownLatch(1);
+        var handling = new CountDownLatch(1);
+        var resetHandled = new CountDownLatch(1);
         start(_ -> {
-            resetSent.await(5, TimeUnit.SECONDS);
+            handling.countDown();
+            resetHandled.await(5, TimeUnit.SECONDS);
             return Response.builder().body(Body.of(body, -1)).build();
         });
         try (var socket = new Socket()) {
@@ -148,9 +151,17 @@ class ResponseBodyReleaseTest {
             var out = new DataOutputStream(socket.getOutputStream());
             sendPrefaceAndSettings(in, out);
             writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, encodeRequestHeaders("GET", "/"));
-            writeFrame(out, TYPE_RST_STREAM, 0, 1, new byte[] {0, 0, 0, 0x8}); // CANCEL
             out.flush();
-            resetSent.countDown();
+            // Reset only once the handler runs: a stream reset before that never calls it, and no body exists.
+            assertTrue(handling.await(5, TimeUnit.SECONDS));
+            writeFrame(out, TYPE_RST_STREAM, 0, 1, new byte[] {0, 0, 0, 0x8}); // CANCEL
+            writeFrame(out, TYPE_PING, 0, 0, new byte[8]);
+            out.flush();
+            // The PING is answered after the reset before it was handled: the headers are then not yet written.
+            while (readFrameType(in) != TYPE_PING) {
+                // frames sent before the answer are skipped
+            }
+            resetHandled.countDown();
             assertTrue(body.closed.await(5, TimeUnit.SECONDS), "the body of a reset stream must be closed");
         }
     }
