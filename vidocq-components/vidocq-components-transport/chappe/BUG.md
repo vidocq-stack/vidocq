@@ -36,6 +36,26 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261203-22 — an HTTP/2 request body could end before its last DATA was read
+
+- **Date**: 2026-12-03
+- **Status**: FIXED on `fix/chappe-h2-body-eof`
+- **Module**: `chappe-http` (`Http2BodyInputStream`)
+- **Origin**: `Vidocq/vidocq-security-scans#36`; `OtlpGrpcTlsTest` (humboldt) failed once on CI, a unary gRPC call
+  reaching its handler with no message
+- **Symptom**: now and then, a handler read a request body that ended cleanly and was missing its last DATA frames:
+  `GrpcCall.receive()` returned `null`, a form or an upload was cut short, and nothing failed.
+- **Minimal repro**: `Http2BodyEndOfStreamTest` (`chappe-http`). One test delivers the last DATA frame and
+  `END_STREAM` right after the reader found its queue empty, the other cancels a stream its connection still feeds, as
+  a gRPC deadline does; both failed before the fix. With two platform threads and no hook, one investigation run on
+  one machine lost 3 bodies in 1,300,000; a second run lost none in 1,000,000.
+- **Cause**: `ensureBuffer` looked at the queue, then at the `END_STREAM` flag, while the connection thread queues the
+  DATA, then sets the flag. Introduced by 57f933c96 (2026-10-10). The empty wake-up buffer of a deadline cancel,
+  polled once `END_STREAM` had arrived, also ended the body, whatever was queued behind it.
+- **Fix**: the flags are read before the queue, and only an empty queue ends the body or reports the reset. A reader of
+  a cancelled stream therefore reads what is queued, within the stream window, before it ends or fails.
+---
+
 ## BUG-20261203-19 — an HTTP/2 client could hold handlers, threads and memory past every limit
 
 - **Date**: 2026-12-03

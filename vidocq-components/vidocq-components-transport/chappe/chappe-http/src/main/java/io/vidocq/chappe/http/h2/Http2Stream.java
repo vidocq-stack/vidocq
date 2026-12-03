@@ -82,7 +82,7 @@ public final class Http2Stream {
     private volatile boolean inTrailers;
 
     // Data queue for body
-    private final LinkedBlockingQueue<ByteBuffer> dataQueue = new LinkedBlockingQueue<>();
+    private final LinkedBlockingQueue<ByteBuffer> dataQueue;
     private volatile boolean endStreamReceived;
     private volatile boolean cancelled;
 
@@ -115,6 +115,24 @@ public final class Http2Stream {
             int initialSendWindow,
             Duration bodyReadTimeout,
             IntConsumer windowCredit) {
+        this(
+                streamId,
+                initialRecvWindow,
+                initialSendWindow,
+                bodyReadTimeout,
+                windowCredit,
+                new LinkedBlockingQueue<>());
+    }
+
+    /** With a given body queue, for the tests that interleave the connection thread and the reader. */
+    Http2Stream(
+            int streamId,
+            int initialRecvWindow,
+            int initialSendWindow,
+            Duration bodyReadTimeout,
+            IntConsumer windowCredit,
+            LinkedBlockingQueue<ByteBuffer> dataQueue) {
+        this.dataQueue = dataQueue;
         this.streamId = streamId;
         this.state = State.IDLE;
         this.recvWindow = new AtomicInteger(initialRecvWindow);

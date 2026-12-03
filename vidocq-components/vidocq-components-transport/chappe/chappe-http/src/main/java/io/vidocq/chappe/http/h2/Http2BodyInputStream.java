@@ -78,24 +78,20 @@ final class Http2BodyInputStream extends InputStream {
     private boolean ensureBuffer() throws IOException {
         while (current == null || !current.hasRemaining()) {
             failIfTooLarge();
-            if (stream.isDataQueueEmpty() && endedCleanly()) return false;
+            // The flags are read before the queue: the connection thread queues a DATA frame, then records
+            // END_STREAM, so a queue found empty after the flag holds no DATA left to read. An empty buffer
+            // only wakes the reader up and says nothing about what is queued behind it.
+            boolean ended = stream.isEndStreamReceived();
+            boolean cancelled = stream.isCancelled();
+            if (stream.isDataQueueEmpty()) {
+                if (ended) return false;
+                if (cancelled) throw streamReset();
+            }
             current = pollData();
             failIfTooLarge(); // the frame that passed the limit is never handed out
             if (current == null) throw readTimedOut();
-            if (!current.hasRemaining() && endedCleanly()) return false;
         }
         return true;
-    }
-
-    /**
-     * Whether the body reached its END_STREAM; a stream reset before it fails the read.
-     *
-     * @return {@code false} when more DATA may still come
-     */
-    private boolean endedCleanly() throws IOException {
-        if (stream.isEndStreamReceived()) return true;
-        if (stream.isCancelled()) throw streamReset();
-        return false;
     }
 
     /** The next DATA buffer, or {@code null} once the read timeout elapsed. */
