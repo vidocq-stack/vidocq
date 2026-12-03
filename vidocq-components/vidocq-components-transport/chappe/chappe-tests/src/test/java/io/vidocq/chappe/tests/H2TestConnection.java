@@ -124,7 +124,7 @@ final class H2TestConnection implements AutoCloseable {
 
     private final Socket socket;
     private final DataInputStream in;
-    private final DataOutputStream out;
+    private DataOutputStream out;
     private final HpackDecoder decoder = new HpackDecoder(4096, 64 * 1024);
 
     private H2TestConnection(Socket socket) throws IOException {
@@ -195,6 +195,29 @@ final class H2TestConnection implements AutoCloseable {
 
     void flush() throws IOException {
         out.flush();
+    }
+
+    /** What writes frames on this connection. */
+    @FunctionalInterface
+    interface Frames {
+        void write() throws IOException;
+    }
+
+    /**
+     * Sends what {@code frames} writes in a single write. A server that refuses one of those frames and
+     * closes then breaks no later write of the test.
+     */
+    void together(Frames frames) throws IOException {
+        var wire = out;
+        var held = new ByteArrayOutputStream();
+        out = new DataOutputStream(held);
+        try {
+            frames.write();
+        } finally {
+            out = wire;
+        }
+        wire.write(held.toByteArray());
+        wire.flush();
     }
 
     /** The next frame; a HEADERS block is decoded (the server sends small blocks in one frame). */

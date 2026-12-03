@@ -139,11 +139,12 @@ class Http2PeerSettingsLimitsTest {
     void aMaxFrameSizeOutOfRangeIsAProtocolError(int value) throws IOException {
         int port = start(_ -> Response.ok("hello"));
         try (var h2 = connect(port)) {
-            h2.preface();
-            h2.frame(TYPE_SETTINGS, 0, 0, setting(SETTINGS_MAX_FRAME_SIZE, value));
-            // A request right behind it: before the fix its response never ended.
-            h2.headers(1, true, requestHeaders("GET", "/"));
-            h2.flush();
+            h2.together(() -> {
+                h2.preface();
+                h2.frame(TYPE_SETTINGS, 0, 0, setting(SETTINGS_MAX_FRAME_SIZE, value));
+                // A request right behind it: before the fix its response never ended.
+                h2.headers(1, true, requestHeaders("GET", "/"));
+            });
 
             Frame goaway = awaitGoawayRefusingTheSettings(h2, 1);
             assertEquals(PROTOCOL_ERROR, goaway.goawayErrorCode());
