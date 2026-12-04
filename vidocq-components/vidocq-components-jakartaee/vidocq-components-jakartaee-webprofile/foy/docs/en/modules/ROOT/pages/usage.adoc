@@ -2,7 +2,7 @@
 :description: Filters, listeners, async, multipart, sessions, dispatchers, default servlet, welcome files, legacy descriptors, virtual hosts, Vauban CDI integration.
 
 [.lead]
-This page collects recipes for using Foy beyond "hello world". It follows the canonical chapters of Jakarta Servlet 6.1.
+This page collects recipes for using Foy beyond "hello world". It follows the canonical chapters of Jakarta Servlet 6.1. To add Foy to your project: xref:integration.adoc[Integration]. Its settings: xref:configuration.adoc[Configuration].
 
 == Filters
 
@@ -400,7 +400,7 @@ Strict framing::
 The boundary is at most 70 characters (RFC 2046) and every line must end with CRLF: bare LF line endings are not tolerated and make the body malformed. A malformed body makes `getParts()` throw an `IOException`; read through `getParameter*`, it surfaces as an unchecked exception and the client sees `500`, not `400`.
 
 Errors the application does not catch::
-A multipart limit (`maxFileSize`, `maxRequestSize`, the container limits below) or the container body cap thrown out of a servlet answers `413` on a synchronous dispatch. Thrown from a `Runnable` passed to `AsyncContext.start`, it still answers `500`. A form body above `maxFormBodySize` also answers `500` when uncaught.
+A multipart limit (`maxFileSize`, `maxRequestSize`, the container limits below) or `maxChunkedRequestBodySize` thrown out of a servlet answers `413` on a synchronous dispatch. The limit of the Chappe server, reached while the servlet reads a chunked body, answers `500`. Thrown from a `Runnable` passed to `AsyncContext.start`, it still answers `500`. A form body above `maxFormBodySize` also answers `500` when uncaught.
 
 After a successful parse, the rest of the body (the epilogue after the closing delimiter) is read to its end, within the same limits, so the trailer fields of a chunked body are ready. A client that stalls after the closing delimiter of a `Content-Length` body therefore delays the return of `getParts()` until it sends the rest or the read times out.
 
@@ -418,7 +418,7 @@ FoyChappeBoot.builder()
         // ...
 ----
 
-See xref:reference.adoc#request-body-limits[Request body limits] for what each one bounds and what happens when it is exceeded.
+With Vidocq, the defaults apply. To accept a body of more than 10 MiB, the limit of the Chappe server goes up too: xref:configuration.adoc#chunked-explained[Configuration]. What each one bounds and what happens when it is exceeded: xref:reference.adoc#request-body-limits[Request body limits].
 
 == Sessions
 
@@ -731,6 +731,8 @@ FoyChappeBoot.builder().beanManager(bm).identityStore(store).build();
 
 With neither, every login fails: protected resources stay unreachable. The store contract (constant-time comparison, no logging, an exception counts as a refusal) is in xref:reference.adoc#security[Reference].
 
+With Vidocq, the users are configuration keys or a CDI bean: xref:configuration.adoc#users-explained[`vidocq.servlet.users`].
+
 Two more settings:
 
 * `confidentialPort(int)` — the HTTPS port a CONFIDENTIAL or INTEGRAL constraint redirects plain HTTP requests to (`302`). By default (`-1`) such a request gets `403`.
@@ -866,4 +868,4 @@ Server server = Server.builder().port(8443).tls(tls, ClientAuth.WANT)
 
 == Cohabitation with Cassini
 
-Foy and xref:cassini::index.adoc[Cassini] share the same Chappe runtime. On the same Chappe `Router` you can mount `/app` (Foy) and `/api` (Cassini) — each owns its contextPath, the two containers do not interact.
+Foy and xref:cassini::index.adoc[Cassini] share the same Chappe runtime. In a Vidocq application: xref:integration.adoc#next-to-rest[Next to REST]. On the same Chappe `Router` you can mount `/app` (Foy) and `/api` (Cassini) — each owns its contextPath, the two containers do not interact.

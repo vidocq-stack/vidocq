@@ -1,0 +1,154 @@
+= Configuration
+:description: The settings of Peano: which classes get generated accessors, and whether reflection is allowed for the others.
+
+[.lead]
+Peano has three settings. Two say which of your classes get generated accessors when you compile; one says what happens to the others when the application runs.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>
+
+| using Peano from a `main`, or on Tomcat or Open Liberty
+| <<standalone>>
+
+| asking which classes get an accessor, and why a property "cannot be read"
+| <<processor>> and <<reflection-explained>>
+|===
+
+An *accessor* is a class Peano generates next to yours. It reads `order.quantity` by calling `order.quantity()` directly, where an engine usually goes through reflection.
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-peano-el-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no key in `vidocq.properties`, and needs none.
+
+* Which classes get an accessor is an option of the compiler: <<processor>>. With Vidocq, the beans your expressions name have one already.
+* `peano.reflection` is a <<system-properties,system property>>. Written in `vidocq.properties`, it is ignored. Give it to the JVM:
++
+[source,bash]
+----
+JAVA_OPTS="-Dpeano.reflection=deny" ./bin/my-app.sh
+----
++
+The `el` section of the xref:vidocq-extension.adoc#el-report[startup report] shows the value in effect.
+
+The Jakarta Pages of an application use Peano too. Their own settings: xref:{page-component-version}@ibarra::reference.adoc[Ibarra].
+
+[#standalone]
+== Standalone
+
+Nothing to set. `ExpressionFactory.newInstance()` and `new ELProcessor()` find Peano by themselves. What you can change is standard Jakarta EL, on the context you create: `addELResolver` for your own way of reading or converting a value, the function mapper, the variable mapper, `addEvaluationListener`. Examples: xref:getting-started.adoc#custom-text-conversion-and-legacy-editors[Getting started].
+
+[#processor]
+== Which classes get an accessor
+
+`peano-processor` is an annotation processor. It works on a Java module: a project without `module-info.java` is refused, `Accessor type must belong to the current application module`. It writes an accessor for:
+
+* the classes and records you annotate with `@ELAccessible`, and the functional interfaces an expression gives a lambda to;
+* the beans with a name, `@Named` or `@Model`, class or producer method;
+* the classes that the properties of all these hold, and so on: for `cart.lines`, a list of `Line`, `Line` gets one too;
+* the classes you name in an option.
+
+[cols="3,2,5"]
+|===
+| Option of the compiler | Default | Description
+
+| `-Apeano.accessorTypes`
+| none
+| Class names, separated by commas: an accessor for classes you cannot annotate, such as those another processor generates. <<accessor-types-explained,Lines to copy>>
+
+| `-Apeano.autoAccessors`
+| `true`
+| `false` keeps the first and the last of this list only: `@ELAccessible`, and the classes of the option above. <<auto-accessors-explained,Why would I?>>
+|===
+
+[#accessor-types-explained%collapsible]
+.peano.accessorTypes: how do I name a class?
+====
+*Why it exists.* `@ELAccessible` goes on your source. A class that another annotation processor writes has no source to annotate, and a model you want to keep free of any annotation is the same case.
+
+*What to copy.*
+
+[source,xml]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <configuration>
+        <compilerArgs>
+            <arg>-Apeano.accessorTypes=com.acme.model.Order,com.acme.model.Invoice</arg>
+        </compilerArgs>
+    </configuration>
+</plugin>
+----
+
+*What you observe.* A class `Order__PeanoAccessors` in the same package. An expression then reads `order.quantity` even when `com.acme.model` is neither exported nor opened by your Java module.
+
+*What it does not cover.* The classes of your own module only: not those of a library.
+====
+
+[#auto-accessors-explained%collapsible]
+.peano.autoAccessors: why would I turn it off?
+====
+*Why it exists.* Each accessor is a class more in your jar. An application with hundreds of named beans and few expressions may prefer to choose.
+
+*What you observe.* With `false`, a `@Named` bean in a package your module does not export cannot be read any more: `The class 'com.acme.model.Cart_ClientProxy' does not have a readable property 'lines'`.
+
+*What to do then.* Annotate the beans your expressions read with `@ELAccessible`.
+====
+
+[#system-properties]
+== System properties
+
+They apply however Peano runs: with Vidocq, from a `main`, or on a server, where they apply to every application.
+
+[cols="3,2,5"]
+|===
+| System property | Default | Description
+
+| `peano.reflection`
+| `allow`
+| What happens to a class without an accessor: `allow` reads it by reflection, `deny` refuses. <<reflection-explained,Which one?>>
+|===
+
+[#reflection-explained%collapsible]
+.peano.reflection: what does deny prove?
+====
+*Why it exists.* An expression is a text: nothing tells you, when you compile, that it reads a class without an accessor. With `deny`, the first such read says so.
+
+*What you observe.* For a record `Order` with an accessor and a record `Plain` without one, both in a package the module does not export:
+
+[cols="2,3,3"]
+|===
+| | `order.quantity` | `plain.quantity`
+
+| `allow`
+| the value
+| an `ELException`: `... cannot access class com.acme.model.Plain ... because module com.acme does not export com.acme.model to module jakarta.el`
+
+| `deny`
+| the value
+| an `ELException`: `Reflection fallback denied for com.acme.model.Plain; register a generated accessor provider or a custom resolver`
+|===
+
+In a package the module exports, `allow` returns the value.
+
+*When to change it.* In the tests and the development runs of an application that must work without reflection, for a native image for instance.
+
+[source,bash]
+----
+java -Dpeano.reflection=deny ...
+----
+
+Any other value stops the engine: `Invalid peano.reflection value; expected allow or deny`. With Vidocq, the application does not start.
+
+*What it does not cover.* Maps, lists, arrays and resource bundles are always read directly. The resolvers of your own code do what they want. A mistake in a property name also changes its message: with `deny`, `order.nope` says the reflection is denied for `Order`, not that the property does not exist.
+====
+
+[#caches]
+== What cannot be set
+
+A factory remembers the last expressions it parsed, at most 128 of them, each up to 4096 characters. There is no setting for it. Keep one `ExpressionFactory`, or one `ValueExpression` you evaluate many times, rather than creating a factory per evaluation: xref:reference.adoc#dynamic-expression-creation-reuse[Reference].

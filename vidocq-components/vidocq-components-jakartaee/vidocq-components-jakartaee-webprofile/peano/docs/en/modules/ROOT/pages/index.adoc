@@ -54,12 +54,15 @@ Peano is a foundational brick: it depends on no other Vidocq module. Ibarra (Jak
 == Quick links
 
 * xref:getting-started.adoc[Getting started]
+* xref:integration.adoc[Integration]: Vidocq, a `main`, Tomcat, Open Liberty
+* xref:configuration.adoc[Configuration]: the generated accessors and the reflection policy
 * xref:usage.adoc[Usage patterns]
+* xref:vidocq-extension.adoc[With Vidocq: report and dev console]
 * xref:concepts.adoc[Concepts]
 * xref:internals.adoc[Internals]
+* xref:reference.adoc[Reference]
 * xref:tck.adoc[TCK status]
 * xref:performance.adoc[Performance]
-* xref:reference.adoc[Reference]
 * xref:migration.adoc[Migration]
 
 [NOTE]

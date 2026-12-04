@@ -1,0 +1,38 @@
+= With Vidocq: report and dev console
+:description: What the Peano extension of Vidocq does: accessors for the named beans, their declaration in your Java module, and the el section of the startup report.
+
+[.lead]
+What `vidocq-runtime-peano-el-extension` adds to Peano alone.
+
+[#auto-accessors]
+== Accessors for your beans
+
+The beans an expression reaches by name need no annotation. When the application is compiled, the extension generates the xref:configuration.adoc#processor[accessors] of the classes and producer methods annotated `@Named` or `@Model`, and of the application classes their properties hold. `@ELAccessible` is for the other classes.
+
+A bean with a scope, `@ApplicationScoped` for instance, is not given to the expression directly: CDI gives a proxy, a generated class that calls the bean of the moment. The extension tells Peano which bean a proxy stands for, so the accessor of the bean serves it, and nothing is read by reflection.
+
+[#module-declaration]
+== Nothing to declare in your Java module
+
+Without Vidocq, `module-info.java` lists every generated accessor (`provides io.vidocq.peano.spi.AccessorProvider with ...`). Here the build adds that line to the compiled module, at each build, and leaves your source as it is. Your packages need no `opens` and no `exports` for the classes that have an accessor.
+
+[#el-provider]
+== Which engine is used
+
+The extension adds Peano to the application and changes no global setting: `ExpressionFactory.newInstance()` and `new ELProcessor()` find it as the Jakarta EL specification says. Do not put a second engine next to it: the specification takes the first one it finds among the modules of the application. The system property `jakarta.el.ExpressionFactory`, which names an engine, is not read when one is found this way.
+
+[#el-report]
+== The `el` section of the startup report
+
+[source,text]
+----
+el            Expression Language (Peano) | 0 ms
+  Jakarta EL 6.0
+  provider module    io.vidocq.peano.core
+  reflection policy  allow
+----
+
+* `provider module`: the Java module of the engine chosen at the start. Anything else than `io.vidocq.peano.core` means another engine won.
+* `reflection policy`: the value of xref:configuration.adoc#reflection-explained[`peano.reflection`].
+
+The two rows are in the detailed report (`vidocq.startup.report=detailed`). The dev console shows the same section; it has no live figures.
