@@ -27,12 +27,17 @@ import org.jboss.shrinkwrap.api.ShrinkWrap;
 import org.jboss.shrinkwrap.api.spec.JavaArchive;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -79,6 +84,33 @@ class GrimmOpenApiUiIntegrationTest {
         assertTrue(r.contentType() != null && r.contentType().contains("text/html"),
                 "expected HTML content-type, got: " + r.contentType());
         assertTrue(r.body().contains("swagger-ui"), "index.html must reference the swagger-ui assets");
+    }
+
+    /**
+     * MicroProfile OpenAPI 4.1 §5.6 names the user interface {@code /openapi/ui}, without a slash. The page refers to its
+     * assets by relative references, which a browser resolves against the last slash: the page has to be at
+     * {@code /openapi/ui/} (BUG-20261205-42).
+     */
+    @ParameterizedTest
+    @CsvSource({"/openapi/ui, ui/", "/openapi/ui?docExpansion=none, ui/?docExpansion=none"})
+    void theUiWithoutTheLastSlashRedirectsToThePage(String path, String location) throws Exception {
+        URI requested = URI.create(baseUrl.toString()).resolve(path);
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            HttpResponse<String> response = client.send(HttpRequest.newBuilder(requested).build(),
+                    HttpResponse.BodyHandlers.ofString());
+
+            assertEquals(302, response.statusCode());
+            assertEquals(location, response.headers().firstValue("Location").orElse(null));
+            assertEquals("/openapi/ui/", requested.resolve(location).getPath());
+        }
+    }
+
+    /** Only {@code /openapi} is the document (spec §5.1), not every path below it (BUG-20261205-42). */
+    @Test
+    void aPathBelowTheDocumentIsNotTheDocument() throws IOException {
+        assertEquals(404, httpGet("/openapi/swagger-ui.css").statusCode());
+        assertEquals(404, httpGet("/openapi/v1/anything").statusCode());
+        assertEquals(200, httpGet("/openapi/").statusCode());
     }
 
     @Test

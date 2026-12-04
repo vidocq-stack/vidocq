@@ -20,7 +20,10 @@
 package io.vidocq.runtime.extensions.microprofile.grimm.openapi.ui;
 
 import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.Request;
+import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StaticFileHandler;
+import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.spi.ExtensionContext;
@@ -79,10 +82,31 @@ public final class GrimmOpenApiUiExtension implements VidocqExtension {
                 .indexFile("index.html")
                 .cacheControl("public, max-age=86400")
                 .build();
-        ChappeMountPoint.instance().mount(MOUNT_PREFIX, ui);
+        ChappeMountPoint.instance().mount(MOUNT_PREFIX,
+                request -> needsLastSlash(request) ? toLastSlash(request) : ui.handle(request));
         // The sections that describe the default listener, such as rest, offer to open it (Vidocq/vidocq#113).
         ChappeMountPoint.instance().advertise(ChappeListener.DEFAULT, "Swagger UI", MOUNT_PREFIX + "/");
         LOG.log(System.Logger.Level.INFO,
                 "Swagger UI mounted at {0}/ (spec: /openapi?format=json)", MOUNT_PREFIX);
+    }
+
+    /**
+     * Whether the request is for {@value #MOUNT_PREFIX} itself, the address MicroProfile OpenAPI 4.1 §5.6 gives the
+     * user interface. The page refers to its assets by relative references: served there, it would load
+     * {@code /openapi/swagger-ui.css} and find nothing (BUG-20261205-42). The router hands a mount {@code /} with or
+     * without the last slash, hence the address the client asked for.
+     */
+    private static boolean needsLastSlash(Request request) {
+        return "/".equals(request.pathInfo()) && !request.uri().getPath().endsWith("/");
+    }
+
+    /** Sends the client to the page, by a relative reference: it holds behind a proxy that adds a prefix. */
+    private static Response toLastSlash(Request request) {
+        String query = request.uri().getRawQuery();
+        String page = MOUNT_PREFIX.substring(MOUNT_PREFIX.lastIndexOf('/') + 1) + "/";
+        return Response.builder()
+                .status(StatusCode.FOUND)
+                .header("Location", query == null ? page : page + "?" + query)
+                .build();
     }
 }

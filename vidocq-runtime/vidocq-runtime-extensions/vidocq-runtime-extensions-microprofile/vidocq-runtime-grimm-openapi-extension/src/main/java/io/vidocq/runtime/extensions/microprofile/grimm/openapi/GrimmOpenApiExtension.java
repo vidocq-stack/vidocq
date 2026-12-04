@@ -210,8 +210,15 @@ public final class GrimmOpenApiExtension implements VidocqExtension, StartupRepo
         }
     }
 
-    /** Renders the cached OpenAPI document, honouring {@code ?format=} and the {@code Accept} header. */
+    /**
+     * Renders the cached OpenAPI document, honouring {@code ?format=} and the {@code Accept} header. The document is at
+     * {@value #MOUNT_PREFIX} (MicroProfile OpenAPI 4.1 §5.1): what the mount receives below it is not found
+     * (BUG-20261205-42).
+     */
     private static Response render(OpenApiResource resource, Request request) {
+        if (!"/".equals(request.pathInfo())) {
+            return Response.of(StatusCode.NOT_FOUND);
+        }
         String format = request.queryParam("format").orElse(null);
         String accept = request.header("Accept").orElse(null);
         OpenApiResource.RenderedDocument doc = resource.render(format, accept);

@@ -436,6 +436,23 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   saved page, a tag file, an included fragment and a new page each answered with the new content; a page that does not
   compile leaves the former one in service.
 
+## BUG-20261205-42 — `/openapi/ui` loads the OpenAPI document in place of its assets, and `/openapi/<anything>` answers the document
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#952)
+- **Module**: `vidocq-runtime-grimm-openapi-ui-extension` (`GrimmOpenApiUiExtension`),
+  `vidocq-runtime-grimm-openapi-extension` (`GrimmOpenApiExtension`)
+- **Symptom**: `/openapi/ui`, the address MicroProfile OpenAPI 4.1 §5.6 gives the user interface, is a blank page: its
+  style sheets and scripts are the OpenAPI document. `/openapi/ui/` works. Any path below `/openapi`, such as
+  `/openapi/v1/anything`, answers the document with 200.
+- **Repro**: `GrimmOpenApiUiIntegrationTest.theUiWithoutTheLastSlashRedirectsToThePage` (200 instead of 302) and
+  `aPathBelowTheDocumentIsNotTheDocument` (200 instead of 404), in `vidocq-runtime-it-grimm-openapi`.
+- **Cause**: two. The page refers to its assets by relative references (`./swagger-ui.css`), which a browser resolves
+  against the last slash: from `/openapi/ui` it asks for `/openapi/swagger-ui.css`. And the handler of the document, a
+  mount on `/openapi`, ignored the path below its prefix.
+- **Fix**: `/openapi/ui` redirects (302) to `/openapi/ui/`, by a relative reference and with its query. The document
+  answers `/openapi` and `/openapi/`, every other path its mount receives is a 404.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28
