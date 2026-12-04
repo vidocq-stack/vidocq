@@ -4,6 +4,8 @@
 [.lead]
 Recurring patterns with Champollion: event-based streaming, manipulation by JSON Pointer / Patch, JSON-B customization (adapters, serializers, date formats, locales). All recipes are virtual-thread-friendly — no `synchronized`, no application-visible thread-local state.
 
+To put Champollion in your stack: xref:integration.adoc[Integration]. Its settings: xref:configuration.adoc[Configuration].
+
 == JSON-P streaming — parser and generator
 
 === Pull parser (`JsonParser`)
@@ -109,7 +111,7 @@ Jsonb jsonb = JsonbBuilder.newBuilder()
         .build();
 ----
 
-All standard `jakarta.json.bind.JsonbConfig` properties are supported (cf. {spec-jsonb-3-0}).
+What each setting does, and the few that have no effect: xref:configuration.adoc#jsonb-config[Configuration, `JsonbConfig`] (cf. {spec-jsonb-3-0}).
 
 == JSON-B — common annotations
 

@@ -10,7 +10,7 @@ Parsson is the Eclipse Reference Implementation of JSON-P 2.1. The swap is mecha
 
 === Maven
 
-[source,xml]
+[source,xml,subs=attributes+]
 ----
 <!-- Before -->
 <dependency>
@@ -23,7 +23,7 @@ Parsson is the Eclipse Reference Implementation of JSON-P 2.1. The swap is mecha
 <dependency>
   <groupId>io.vidocq.champollion</groupId>
   <artifactId>champollion-jsonp</artifactId>
-  <version>${champollion.version}</version>
+  <version>{project-version}</version>
 </dependency>
 ----
 
@@ -47,7 +47,7 @@ Yasson is the Eclipse Reference Implementation of JSON-B 3.0.
 
 === Maven
 
-[source,xml]
+[source,xml,subs=attributes+]
 ----
 <!-- Before -->
 <dependency>
@@ -60,7 +60,7 @@ Yasson is the Eclipse Reference Implementation of JSON-B 3.0.
 <dependency>
   <groupId>io.vidocq.champollion</groupId>
   <artifactId>champollion-jsonb</artifactId>
-  <version>${champollion.version}</version>
+  <version>{project-version}</version>
 </dependency>
 ----
 
@@ -72,16 +72,24 @@ No application code change. All `@Jsonb*` annotations are standard Jakarta.
 
 To benefit from reflection-free bindings (Champollion's identity-defining strength):
 
-. Add the APT in `provided` scope:
+. Add the annotation processor to the compiler plugin. As a `provided` dependency, it generates nothing:
 +
-[source,xml]
+[source,xml,subs=attributes+]
 ----
-<dependency>
-  <groupId>io.vidocq.champollion</groupId>
-  <artifactId>champollion-codegen-apt</artifactId>
-  <version>${champollion.version}</version>
-  <scope>provided</scope>
-</dependency>
+<plugin>
+  <groupId>org.apache.maven.plugins</groupId>
+  <artifactId>maven-compiler-plugin</artifactId>
+  <version>3.14.1</version>
+  <configuration>
+    <annotationProcessorPaths>
+      <path>
+        <groupId>io.vidocq.champollion</groupId>
+        <artifactId>champollion-codegen-apt</artifactId>
+        <version>{project-version}</version>
+      </path>
+    </annotationProcessorPaths>
+  </configuration>
+</plugin>
 ----
 . Annotate the records to bind with `@JsonbStatic` (`io.vidocq.champollion.jsonb.spi`) — it is the APT's trigger; un-annotated types keep using runtime introspection, except those a JAX-RS resource exchanges (xref:reference.adoc#rest-bindings[REST bindings]).
 . Recompile. The runtime auto-discovers each `<Type>$$Binding` via ServiceLoader. To verify which types are statically bound, inspect the `META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding` entries in the produced jar.

@@ -32,10 +32,10 @@ Consolidated reference for the Maven artifacts, Java modules, supported annotati
 | Annotation processor (`@ProtobufStatic`), `.proto` parser and Java emitter: generates the parser of each `@ProtobufStatic` record at compile time.
 
 | `io.vidocq.champollion:champollion-protobuf-maven-plugin`
-| `generate` Mojo bound to `generate-sources`: reads the `.proto` files of `src/main/proto` (`sourceDirectory`) and writes Java sources to `target/generated-sources/protobuf` (`outputDirectory`), in the package of each file or `javaPackage`; `staticParser` (`false` by default) also generates static parsers. Delegates to `champollion-protobuf-codegen`.
+| `generate` Mojo bound to `generate-sources`: reads the `.proto` files of `src/main/proto` (`sourceDirectory`) and writes Java sources to `target/generated-sources/protobuf` (`outputDirectory`), in the package of each file or `javaPackage`; `staticParser` (`false` by default) also generates static parsers (xref:configuration.adoc#protobuf-plugin[its parameters]). Delegates to `champollion-protobuf-codegen`.
 
 | `io.vidocq.champollion:champollion-codegen-apt`
-| Annotation Processor (scope `provided`) generating `JsonbBinding<T>` at compile time.
+| Annotation processor generating `JsonbBinding<T>` at compile time. It goes in `annotationProcessorPaths` of the compiler plugin; as a `provided` dependency, it generates nothing.
 
 | `io.vidocq.champollion:champollion-codegen-maven-plugin`
 | `champollion:generate` Mojo bound to `generate-sources`; generates bindings for the record FQNs listed explicitly in `<targets>` (no classpath scanning) — for types you cannot annotate yourself.
@@ -148,7 +148,7 @@ Any other type keeps the reflective mapping, and the compiler says why in a note
 Champollion: com.example.shop.Legacy keeps the reflective JSON-B mapping at run time: abstract
 ----
 
-The usual reasons: an abstract class as the type itself (its properties are those of its value's class), a JSON-B annotation on a property the binding cannot honour (an adapter that is neither a bean nor creatable, a creator parameter without a name in a class file…), or `@JsonbVisibility` on the class, a superclass or their package, an annotated interface method a getter implements, an array of a generic type, a property declared on several classes of a hierarchy (an overridden getter), an interface with a default getter. The processor option `-Achampollion.jsonb.rest=false` turns the generation off.
+The usual reasons: an abstract class as the type itself (its properties are those of its value's class), a JSON-B annotation on a property the binding cannot honour (an adapter that is neither a bean nor creatable, a creator parameter without a name in a class file…), or `@JsonbVisibility` on the class, a superclass or their package, an annotated interface method a getter implements, an array of a generic type, a property declared on several classes of a hierarchy (an overridden getter), an interface with a default getter. The processor option `-Achampollion.jsonb.rest=false` turns the generation off (xref:configuration.adoc#processor-options[its options]).
 
 The entity of a `Response` shows in no signature: JAX-RS hands it to JSON-B at run time. The processor reads the method bodies of the compilation — resources, exception mappers, helpers — with the compiler's tree API (`jdk.compiler`, optional) and takes the static type of the entity given to `Response.ok(x)`, `Response.ok(x, type)`, `Response.accepted(x)` and `ResponseBuilder.entity(x)` in any chain (`Response.status(…).entity(x)`, `Response.created(uri).entity(x)`), and the `T` of a `new GenericEntity<T>(…)`, anonymous subclass or not. Those types get their binding like the others, and are listed, by binary name, in `META-INF/champollion/rest-entity-types`: Vidocq's module check opens the packages of those still bound by reflection. An entity whose static type is `Object` keeps the runtime, its class being known at run time only. A compiler that does not expose its trees gets a note, and the entities keep the runtime.
 
@@ -212,41 +212,9 @@ Champollion-specific annotations:
 
 == `JsonbConfig` properties
 
-All standard `jakarta.json.bind.JsonbConfig` properties are supported (cf. {spec-jsonb-3-0}):
+What each property does with Champollion, its default, and the ones that have no effect: xref:configuration.adoc#jsonb-config[Configuration, `JsonbConfig`]. One property is not in the specification, `jsonb.fail-on-unknown-properties`.
 
-[cols="2,5"]
-|===
-| Property | Description
-
-| `JSONB_FORMATTING` (`withFormatting`)
-| Pretty-print with indentation.
-
-| `JSONB_NULL_VALUES` (`withNullValues`)
-| Include `null` properties in the output.
-
-| `JSONB_LOCALE` (`withLocale`)
-| Locale for date / number formats.
-
-| `JSONB_DATE_FORMAT` (`withDateFormat`)
-| Global date / time format.
-
-| `JSONB_PROPERTY_NAMING_STRATEGY`
-| `IDENTITY`, `LOWER_CASE_WITH_DASHES`, `LOWER_CASE_WITH_UNDERSCORES`, `UPPER_CAMEL_CASE`, `CASE_INSENSITIVE`...
-
-| `JSONB_PROPERTY_ORDER_STRATEGY`
-| `LEXICOGRAPHICAL`, `ANY`, `REVERSE`.
-
-| `JSONB_BINARY_DATA_STRATEGY`
-| `BYTE`, `BASE_64`, `BASE_64_URL`.
-
-| `JSONB_ENCODING`
-| `UTF-8` by default.
-
-| `withAdapters(...)`, `withSerializers(...)`, `withDeserializers(...)`
-| Global registration.
-|===
-
-There are **no Champollion-specific configuration properties** — configuration is the standard `JsonbConfig` surface only. Static bindings are discovered automatically via `ServiceLoader` (`META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding`); to audit which types are statically bound, inspect that services file in the produced jar.
+Static bindings are discovered automatically via `ServiceLoader` (`META-INF/services/io.vidocq.champollion.jsonb.spi.JsonbBinding`); to audit which types are statically bound, inspect that services file in the produced jar.
 
 == `JsonProvider` & `JsonbProvider`
 
@@ -255,18 +223,7 @@ Auto-discovered via `ServiceLoader`:
 * `META-INF/services/jakarta.json.spi.JsonProvider` → `io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider`
 * `META-INF/services/jakarta.json.bind.spi.JsonbProvider` → `io.vidocq.champollion.jsonb.internal.ChampollionJsonbProvider`
 
-To force the implementation (multi-impl on the classpath) — JSON-P defines a system property; JSON-B is selected programmatically:
-
-[source,properties]
-----
--Djakarta.json.provider=io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider
-----
-
-[source,java]
-----
-Jsonb jsonb = JsonbBuilder.newBuilder(
-        "io.vidocq.champollion.jsonb.internal.ChampollionJsonbProvider").build();
-----
+With several implementations on the class path, the first one found answers; how to force Champollion: xref:integration.adoc#which-provider[Which implementation wins].
 
 [#other-containers]
 == Other containers
@@ -286,22 +243,22 @@ Champollion does not depend on CDI or on Vauban. When a CDI container runs, it r
 
 Neither module is published.
 
+The recipes, for these containers and for others: xref:integration.adoc[Integration].
+
 [WARNING]
 .Deploying on an application server
 ====
-* **Keep the server's JSON-B off** — `jsonb-3.0` on Open Liberty. With it, `JsonbBuilder.create()` answers with the server's provider (Yasson), not with the Champollion the application bundles; `champollion-it-openliberty` catches it. The server's JSON-P (`jsonp-2.1`, which `restfulWS-3.1` brings) is harmless: `JsonProvider.provider()` still answers with Champollion. Open Liberty's "bring your own provider" features, `jsonpContainer-2.1` and `jsonbContainer-3.0`, are not part of the MicroProfile 7 distribution.
-* **Without the server's JSON-B, Jakarta REST does not map JSON entities** — read and write the body with `Jsonb` yourself, or register a `MessageBodyReader`/`MessageBodyWriter` that does.
-* **Nothing to exclude** — the WAR carries `champollion-jsonb`, `champollion-jsonb-cdi`, `champollion-jsonp`, `champollion-api` and the JSON-P and JSON-B API jars; with `jsonb-3.0` off, the application's copies are used. `champollion-it-openliberty` builds its WAR with exactly these dependencies.
+Keep the JSON-B of the server off (`jsonb-3.0` on Open Liberty). The details, the jars and the class that gives JSON to the Jakarta REST of the server: xref:integration.adoc#open-liberty[Integration, Open Liberty].
 ====
 
 == `champollion-codegen-maven-plugin` Maven plugin
 
-[source,xml]
+[source,xml,subs=attributes+]
 ----
 <plugin>
   <groupId>io.vidocq.champollion</groupId>
   <artifactId>champollion-codegen-maven-plugin</artifactId>
-  <version>${champollion.version}</version>
+  <version>{project-version}</version>
   <executions>
     <execution>
       <goals><goal>generate</goal></goals>
