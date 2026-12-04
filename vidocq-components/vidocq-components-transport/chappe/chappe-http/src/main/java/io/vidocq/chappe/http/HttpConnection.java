@@ -65,8 +65,9 @@ public final class HttpConnection {
      */
     private final TimedReadChannel framingChannel;
     /**
-     * {@link #readChannel} bounded as a whole by {@code readTimeout}, from the start of the drain of a body the handler
-     * left unread (BUG-20261204-05); {@code null} when {@code readTimeout} disables the bound.
+     * {@link #readChannel} for the drain of a body the handler left unread (BUG-20261204-05): no read starts once
+     * {@code readTimeout} has passed since the drain started, and each read is bounded by {@code readTimeout}, so the
+     * drain ends within twice {@code readTimeout}; {@code null} when {@code readTimeout} disables the bound.
      */
     private final TimedReadChannel drainChannel;
 
@@ -133,7 +134,8 @@ public final class HttpConnection {
         this.headChannel = TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Request head");
         this.framingChannel =
                 TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Chunked request body framing");
-        this.drainChannel = TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Request body drain");
+        this.drainChannel =
+                TimedReadChannel.startingWithin(readChannel, watchdog, config.readTimeout(), "Request body drain");
         if (prefilledBuffer != null) {
             this.readBuffer = prefilledBuffer;
         } else {
@@ -493,12 +495,13 @@ public final class HttpConnection {
 
     /**
      * Drains what the handler left of the request body, within {@code config.maxDrainSize()}
-     * (CHAPPE-021) and, as a whole, within {@code readTimeout} from now (BUG-20261204-05): no handler
-     * waits for these bytes, and a bound on each read let a client drip up to {@code maxDrainSize} bytes,
-     * one just under the timeout at a time. {@code false} when the budget or the time ran out, or the
-     * read failed: the connection must then close instead of reading a next request or switching
-     * protocols. Time that runs out between two reads leaves the connection open for its lingering
-     * close; a read still blocked at the deadline is woken by the watchdog, which closes it.
+     * (CHAPPE-021), and with no read started once {@code readTimeout} has passed since now
+     * (BUG-20261204-05): no handler waits for these bytes, and a bound on each read alone let a client
+     * drip up to {@code maxDrainSize} bytes, one just under the timeout at a time. {@code false} when the
+     * budget or the time ran out, or the read failed: the connection must then close instead of reading
+     * a next request or switching protocols. A client that keeps sending has its last read return, and
+     * the drain ends between two reads, leaving the connection open for its lingering close; only a read
+     * that gets nothing for {@code readTimeout} is woken by the watchdog, which closes the connection.
      */
     private boolean drained(RequestBodyInputStream bodyStream) {
         if (drainChannel != null) bodyStream.readRestFrom(drainChannel.restart());

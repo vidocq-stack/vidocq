@@ -9,8 +9,8 @@ cause hypothesis, and status.
 
 - **Date**: 2026-12-04
 - **Status**: FIXED on `fix/chappe-h1-drain-bound`
-- **Module**: `chappe-http` (`HttpConnection`, `ChunkedInputStream`, `FixedLengthInputStream`, `RequestBodyInputStream`,
-  `HttpBodyReader`)
+- **Module**: `chappe-http` (`HttpConnection`, `TimedReadChannel`, `ChunkedInputStream`, `FixedLengthInputStream`,
+  `RequestBodyInputStream`, `HttpBodyReader`)
 - **Origin**: review of the fix of BUG-20261203-24
 - **Symptom**: a client held a connection and its virtual thread far longer than `readTimeout`, sending bytes that
   bring a handler no data, one just under `readTimeout` at a time, over plaintext and TLS.
@@ -24,18 +24,32 @@ cause hypothesis, and status.
   or a trailer section (plaintext and TLS) dripped while the handler reads never cut the handler's read.
 - **Cause**: the body streams read through `TimedReadChannel.of`, a bound on each read, for their data, their framing
   and the drain alike; the drain only counted bytes against `maxDrainSize`.
-- **Fix**: what brings a handler no data is bounded as a whole, through `TimedReadChannel.total` (BUG-20261203-24).
-  The drain reads the rest of the body through a total channel restarted at its start (`RequestBodyInputStream.
-  readRestFrom`): it must end within `readTimeout`, or the connection closes after the response, gracefully (lingering
-  close) when the time ran out between two reads, at once when the watchdog woke a blocked read. `ChunkedInputStream`
-  reads each framing element (the line end after a chunk's data, a chunk-size line with its extensions, the trailer
-  section) through a total channel restarted when it starts reading it: the element, and the wait before it, must
-  fit within `readTimeout`, or the handler's read throws `SocketTimeoutException`. Chunk data keeps its bound on each
+- **Fix**: the drain reads the rest of the body (`RequestBodyInputStream.readRestFrom`) through a new
+  `TimedReadChannel.startingWithin` channel, restarted when the drain starts: no read starts once `readTimeout` has
+  passed, and each read keeps its bound of `readTimeout`, so the drain ends within twice `readTimeout`. Then the
+  connection closes after the response instead of serving a next request. A first version bounded the drain with a
+  total deadline (`TimedReadChannel.total`): the review found that a slow upload that keeps progressing, left unread
+  (400 KB at 80 KB/s), had the deadline fire in the middle of a read, so the watchdog closed the connection at once
+  instead of the lingering close, and the client's next writes failed. With `startingWithin`, the last read of such a
+  client returns, the drain stops between two reads, and the connection gets its lingering close: the response, the
+  end of stream, and up to 2 s or 1 MiB more read and discarded (`aSlowUnreadUploadEndsWithALingeringClose`, red with
+  the total deadline). `ChunkedInputStream` reads each framing element (the line end after a chunk's data, a chunk-size line with its extensions, the trailer
+  section) through a `TimedReadChannel.total` channel (BUG-20261203-24) restarted when it starts reading it: the
+  element, and the wait before it, must fit within `readTimeout`, or the handler's read throws
+  `SocketTimeoutException`. While a drain is under way, the framing left is read from the drain's channel, never from
+  the framing channel, whose deadline would start again at each element. Chunk data keeps its bound on each
   read, so a slow upload that progresses is not cut: the guard cases of the test (a chunked upload of twelve chunks,
   one every 100 ms, plaintext and TLS; a `Content-Length` body dripped the same way; lines that arrive in parts within
   the bound) are served.
+- **Tests added after review**: the line end after a chunk's data dripped as CRs while the handler reads, a chunked
+  body left unread and dripped over TLS, the slow unread upload above, the drain of a chunked body whose framing was
+  read through a framing channel (`BodyDrainTest`), and the new channel mode (`TimedReadChannelTotalTest`).
 - **Behaviour changes**: a slow client whose body the handler leaves unread loses its keep-alive connection when the
-  drain outlasts `readTimeout`. A client that pauses longer than `readTimeout` in the middle of a chunk-size line or of
+  drain is still under way `readTimeout` after it started. If it keeps sending, it gets the lingering close: the
+  response, the server's end of stream (its `close_notify` over TLS), then up to 2 s or 1 MiB during which the server
+  still reads and discards; its writes after that fail, as after any lingering close. If it sends nothing for
+  `readTimeout` while a drain read waits, the watchdog closes the connection at once, as for any stalled body read;
+  the client's writes then fail at once. A client that pauses longer than `readTimeout` in the middle of a chunk-size line or of
   the trailer section is cut; a pause before a line was already bounded by `readTimeout`, now together with the line.
   A zero or negative `readTimeout` disables these bounds with the others. No public API change.
 - **Not covered here**: a client that drips data bytes to a handler that reads them, one just under `readTimeout` at

@@ -43,16 +43,32 @@ import java.time.Duration;
  * <p>A {@linkplain #total total} channel bounds its reads together instead: from {@link #restart()}, all
  * of them must end within the timeout, and each read is armed with the time left. It bounds an HTTP/1.1
  * request head (BUG-20261203-24): bounded per read, a client sending one byte just under the timeout,
- * again and again, would hold the connection for ever. It bounds, for the same reason, the reads that
- * bring a handler no data (BUG-20261204-05): the drain of a body the handler left unread, from its start,
- * and each framing element of a chunked body (a chunk-size line, the line end after a chunk's data, the
- * trailer section). Once the time is spent, a read throws without closing the connection, which may then
- * close gracefully; a read still blocked at the deadline is woken by the watchdog's close.
+ * again and again, would hold the connection for ever. It bounds, for the same reason, each framing
+ * element of a chunked body (a chunk-size line, the line end after a chunk's data, the trailer section),
+ * which brings the handler no data (BUG-20261204-05). Once the time is spent, a read throws without
+ * closing the connection; a read still blocked at the deadline is woken by the watchdog's close.
+ *
+ * <p>A {@linkplain #startingWithin starting-within} channel stops starting reads once the timeout from
+ * {@link #restart()} has passed, and bounds each read by the timeout on its own: all of them end within
+ * twice the timeout. It bounds the drain of a body the handler left unread (BUG-20261204-05): a client that
+ * keeps sending has its last read return, the drain ends between two reads, and the connection closes
+ * gracefully; a total bound would have the watchdog close it in the middle of a read, with the client's
+ * bytes still arriving.
  */
 final class TimedReadChannel implements ReadableByteChannel {
 
     /** See {@link ConnectionWatchdog#MAX_TIMEOUT}. */
     static final Duration MAX_TIMEOUT = ConnectionWatchdog.MAX_TIMEOUT;
+
+    /** How the timeout bounds the reads. */
+    private enum Mode {
+        /** Each read on its own. */
+        EACH_READ,
+        /** All the reads since {@link #restart()} together. */
+        TOTAL,
+        /** Each read on its own, and no read starts once the timeout since {@link #restart()} has passed. */
+        STARTING_WITHIN
+    }
 
     private final ReadableByteChannel delegate;
     private final ConnectionWatchdog watchdog;
@@ -60,23 +76,19 @@ final class TimedReadChannel implements ReadableByteChannel {
     private final long timeoutMillis;
     /** What is read, named by the timeout. */
     private final String subject;
-    /** Whether the timeout bounds all the reads since {@link #restart()} together, not each one. */
-    private final boolean total;
-    /** The deadline of a total channel ({@link System#nanoTime()}), set by {@link #restart()}. */
+
+    private final Mode mode;
+    /** The deadline set by {@link #restart()} ({@link System#nanoTime()}), unused in {@link Mode#EACH_READ}. */
     private long deadlineNanos;
 
     private TimedReadChannel(
-            ReadableByteChannel delegate,
-            ConnectionWatchdog watchdog,
-            Duration timeout,
-            String subject,
-            boolean total) {
+            ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject, Mode mode) {
         this.delegate = delegate;
         this.watchdog = watchdog;
         this.timeoutNanos = ConnectionWatchdog.nanos(timeout);
         this.timeoutMillis = timeoutNanos / 1_000_000;
         this.subject = subject;
-        this.total = total;
+        this.mode = mode;
     }
 
     /**
@@ -96,7 +108,7 @@ final class TimedReadChannel implements ReadableByteChannel {
     static ReadableByteChannel of(
             ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
         if (disabled(timeout)) return delegate;
-        return new TimedReadChannel(delegate, watchdog, timeout, subject, false);
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.EACH_READ);
     }
 
     /**
@@ -109,14 +121,29 @@ final class TimedReadChannel implements ReadableByteChannel {
     static TimedReadChannel total(
             ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
         if (disabled(timeout)) return null;
-        return new TimedReadChannel(delegate, watchdog, timeout, subject, true);
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.TOTAL);
+    }
+
+    /**
+     * {@code delegate} whose reads must start within {@code timeout} from each {@link #restart()}, each read bounded
+     * by {@code timeout} on its own, or {@code null} when {@code timeout} is {@code null}, zero or negative (no
+     * bound). Once the time is spent, a read throws {@link SocketTimeoutException} at once, without closing the
+     * connection; a read started before may wait up to {@code timeout} for its bytes, so all of them end within
+     * twice the timeout.
+     *
+     * @param subject what is read, named by the timeout ({@code "Request body drain"})
+     */
+    static TimedReadChannel startingWithin(
+            ReadableByteChannel delegate, ConnectionWatchdog watchdog, Duration timeout, String subject) {
+        if (disabled(timeout)) return null;
+        return new TimedReadChannel(delegate, watchdog, timeout, subject, Mode.STARTING_WITHIN);
     }
 
     private static boolean disabled(Duration timeout) {
         return timeout == null || timeout.isZero() || timeout.isNegative();
     }
 
-    /** Starts the deadline of a {@link #total total} channel now; returns this channel. */
+    /** Starts the deadline of a {@link #total total} or {@link #startingWithin starting-within} channel now; returns this channel. */
     TimedReadChannel restart() {
         deadlineNanos = System.nanoTime() + timeoutNanos;
         return this;
@@ -130,8 +157,8 @@ final class TimedReadChannel implements ReadableByteChannel {
         int ready = readIfReady(dst);
         if (ready != 0) return ready;
 
-        long bound = total ? deadlineNanos - System.nanoTime() : timeoutNanos;
-        if (bound <= 0) throw timedOut(null); // a total channel whose time is spent
+        long bound = bound();
+        if (bound <= 0) throw timedOut(null); // a total or starting-within channel whose time is spent
         ConnectionWatchdog.Deadline deadline = watchdog.armRead(bound);
         if (deadline == null) throw timedOut(null);
         int n;
@@ -148,6 +175,15 @@ final class TimedReadChannel implements ReadableByteChannel {
         }
         if (!watchdog.disarmRead(deadline)) throw timedOut(null);
         return n;
+    }
+
+    /** How long the next blocking read may wait; zero or negative once the time since {@link #restart()} is spent. */
+    private long bound() {
+        return switch (mode) {
+            case EACH_READ -> timeoutNanos;
+            case TOTAL -> deadlineNanos - System.nanoTime();
+            case STARTING_WITHIN -> deadlineNanos - System.nanoTime() > 0 ? timeoutNanos : 0;
+        };
     }
 
     /**

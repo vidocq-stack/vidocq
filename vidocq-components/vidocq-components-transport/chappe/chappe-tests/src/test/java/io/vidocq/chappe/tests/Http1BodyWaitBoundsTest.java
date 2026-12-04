@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.LockSupport;
 
 import javax.net.ssl.SSLContext;
@@ -134,6 +135,49 @@ class Http1BodyWaitBoundsTest {
         assertUnreadBodyDripCut(false, "Transfer-Encoding: chunked\r\n", "1;" + "a".repeat(1000));
     }
 
+    @Test
+    void anUnreadTlsChunkedBodyDrippedAsFramingIsCutAtTheReadTimeout() throws IOException {
+        assertUnreadBodyDripCut(true, "Transfer-Encoding: chunked\r\n", "1;" + "a".repeat(1000));
+    }
+
+    /**
+     * A slow upload that keeps progressing (about 80 KB/s), left unread and longer than the drain's time: the drain
+     * stops at its deadline between two reads, and the connection ends with a lingering close. The client sees the
+     * response, then a clean end of stream, and may keep sending for a while: the server still reads and discards.
+     * Cut by the watchdog in the middle of a read, the connection was closed at once, and the client's next writes
+     * failed.
+     */
+    @Test
+    void aSlowUnreadUploadEndsWithALingeringClose() throws IOException {
+        int port = start(_ -> Response.ok("pong"), false);
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
+            socket.setSoTimeout(CLIENT_TIMEOUT_MS);
+            OutputStream out = socket.getOutputStream();
+            InputStream in = socket.getInputStream();
+            send(out, "POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 400000\r\n\r\n");
+            assertTrue(readOneResponse(in).startsWith("HTTP/1.1 200"), "the handler answers without reading");
+            var writeFailedAt = new AtomicLong();
+            var done = new AtomicBoolean();
+            Thread feeder =
+                    Thread.ofVirtual().name("steady-upload-feeder").start(() -> steadyUpload(out, writeFailedAt, done));
+            try {
+                assertEquals(-1, in.read(), "a clean end of stream after the response, no reset");
+                long endOfStream = System.nanoTime();
+                letTimePass(Duration.ofMillis(400));
+                long failedAt = writeFailedAt.get();
+                assertTrue(
+                        failedAt == 0
+                                || failedAt - endOfStream
+                                        > Duration.ofMillis(300).toNanos(),
+                        "the server still reads what the client sends after its end of stream");
+            } finally {
+                done.set(true);
+                feeder.interrupt();
+                joinFeeder(feeder);
+            }
+        }
+    }
+
     /** A body left unread that arrives in parts within the bound is drained, and the connection serves on. */
     @Test
     void anUnreadBodyThatArrivesWithinTheReadTimeoutIsDrainedForKeepAlive() throws IOException {
@@ -162,6 +206,12 @@ class Http1BodyWaitBoundsTest {
     @Test
     void aTlsChunkSizeLineDrippedWhileTheHandlerReadsIsCut() throws Exception {
         assertFramingDripCut(true, "", "1;" + "a".repeat(1000));
+    }
+
+    /** The line end after a chunk's data, dripped as carriage returns: no data reaches the handler, whose read is cut. */
+    @Test
+    void aLineEndDrippedAfterChunkDataWhileTheHandlerReadsIsCut() throws Exception {
+        assertFramingDripCut(false, "1\r\nx", "\r".repeat(1000));
     }
 
     /** The trailer section, dripped after the last chunk: the handler's read is cut too. */
@@ -325,24 +375,45 @@ class Http1BodyWaitBoundsTest {
     }
 
     /** Runs {@code body} while a virtual thread writes {@code bytes} to {@code out}, one every {@link #DRIP}. */
-    private static void withDripFeeder(OutputStream out, byte[] bytes, WhileDripping body) throws IOException {
+    private static void withDripFeeder(OutputStream out, byte[] bytes, WhileDripping body) {
         var sent = new AtomicInteger();
         var done = new AtomicBoolean();
         Thread feeder = Thread.ofVirtual().name("body-drip-feeder").start(() -> dripFeed(out, bytes, sent, done));
         try {
             body.run(sent);
-        } catch (IOException | RuntimeException | Error e) {
+        } catch (RuntimeException e) {
             throw e;
         } catch (Exception e) {
             throw new IllegalStateException(e);
         } finally {
             done.set(true);
             feeder.interrupt();
-            try {
-                assertTrue(feeder.join(Duration.ofSeconds(5)), "the drip feeder must stop");
-            } catch (InterruptedException _) {
-                Thread.currentThread().interrupt();
+            joinFeeder(feeder);
+        }
+    }
+
+    private static void joinFeeder(Thread feeder) {
+        try {
+            assertTrue(feeder.join(Duration.ofSeconds(5)), "the feeder must stop");
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
+    }
+
+    /**
+     * Writes 1 KiB every 12 ms (about 80 KB/s) until the test ends; at the first failed write, records when it failed
+     * in {@code writeFailedAt} and stops.
+     */
+    private static void steadyUpload(OutputStream out, AtomicLong writeFailedAt, AtomicBoolean done) {
+        byte[] piece = new byte[1024];
+        try {
+            while (!done.get()) {
+                out.write(piece);
+                out.flush();
+                letTimePass(Duration.ofMillis(12));
             }
+        } catch (IOException _) {
+            writeFailedAt.set(System.nanoTime());
         }
     }
 

@@ -83,6 +83,26 @@ class TimedReadChannelTotalTest {
         assertFalse(closed.get(), "the watchdog never closed the connection");
     }
 
+    /**
+     * BUG-20261204-05: a starting-within channel, the drain's, stops at its deadline between two reads. A read started
+     * before the deadline gets its bytes, and the watchdog never closes the connection: it may then close gracefully.
+     */
+    @Test
+    void aStartingWithinChannelStopsBetweenTwoReadsWithoutClosing() {
+        TimedReadChannel channel =
+                TimedReadChannel.startingWithin(new OneByteAtATime(), watchdog, TIMEOUT, "Request body drain");
+        long start = System.nanoTime();
+        int bytes = readUntilTimedOut(channel.restart());
+        long elapsedMs = (System.nanoTime() - start) / 1_000_000;
+
+        assertTrue(bytes >= 2, "several reads completed before the deadline: " + bytes);
+        assertTrue(elapsedMs >= 300, "the last read started before the deadline ended after it (" + elapsedMs + " ms)");
+        assertTrue(elapsedMs < 2_000, "stopped soon after the deadline (" + elapsedMs + " ms)");
+        assertFalse(closed.get(), "the watchdog never closed the connection");
+        assertNull(
+                TimedReadChannel.startingWithin(new OneByteAtATime(), watchdog, Duration.ZERO, "Request body drain"));
+    }
+
     @Test
     void aDisabledTimeoutGivesNoChannel() {
         assertNull(TimedReadChannel.total(new OneByteAtATime(), watchdog, Duration.ZERO, "Request head"));

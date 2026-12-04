@@ -28,6 +28,7 @@ import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
 
@@ -79,8 +80,33 @@ class BodyDrainTest {
         fixed.readRestFrom(new SlicedChannel("cde", 1));
         assertTrue(HttpBodyReader.drain(fixed, 1 << 20));
 
+        assertChunkedRestDrainedFromItsOwnChannel(null);
+    }
+
+    /**
+     * A chunked body whose framing the handler read through a framing channel, as the connection builds it: the
+     * drain reads the framing that is left from its own channel too, never from the framing channel, whose deadline
+     * would start again at each element.
+     */
+    @Test
+    void theDrainReadsTheFramingLeftFromItsOwnChannel() throws IOException {
+        var watchdog = new ConnectionWatchdog(() -> {});
+        try {
+            assertChunkedRestDrainedFromItsOwnChannel(
+                    TimedReadChannel.total(unused(), watchdog, Duration.ofSeconds(5), "Chunked request body framing"));
+        } finally {
+            watchdog.stop();
+        }
+    }
+
+    /** A chunked body the handler read one byte of, through {@code framing}, then drained from a channel of its own. */
+    private static void assertChunkedRestDrainedFromItsOwnChannel(TimedReadChannel framing) throws IOException {
         var chunked = new ChunkedInputStream(
-                ByteBuffer.wrap("3\r\nab".getBytes(StandardCharsets.US_ASCII)), unused(), null, null, Long.MAX_VALUE);
+                ByteBuffer.wrap("3\r\nab".getBytes(StandardCharsets.US_ASCII)),
+                unused(),
+                framing,
+                null,
+                Long.MAX_VALUE);
         assertEquals('a', chunked.read());
         chunked.readRestFrom(new SlicedChannel("c\r\n2;x\r\nde\r\n0\r\nT: v\r\n\r\n", 1));
         assertTrue(HttpBodyReader.drain(chunked, 1 << 20));

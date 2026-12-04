@@ -116,8 +116,8 @@ public interface Server extends AutoCloseable {
 
         /**
          * Most bytes of a request body the handler left unread that the server reads and discards
-         * to keep an HTTP/1.1 connection (default: 1 MiB), within {@code readTimeout} from the start of
-         * the drain. Past either the connection is closed instead.
+         * to keep an HTTP/1.1 connection (default: 1 MiB), starting no read once {@code readTimeout}
+         * has passed since the drain started. Past either the connection is closed instead.
          * {@code 0} closes the connection whenever a body was left unread.
          *
          * @throws IllegalArgumentException if {@code bytes} is negative
