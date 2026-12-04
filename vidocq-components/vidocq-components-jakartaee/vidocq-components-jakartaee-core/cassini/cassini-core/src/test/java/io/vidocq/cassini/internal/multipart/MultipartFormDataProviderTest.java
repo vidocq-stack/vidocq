@@ -37,13 +37,16 @@ import java.io.InputStream;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -185,6 +188,148 @@ class MultipartFormDataProviderTest {
         assertEquals(400, emptyBoundary.getResponse().getStatus());
     }
 
+    /** RFC 2046: transport padding after a delimiter, a preamble, an epilogue and a quoted boundary. */
+    @Test
+    void transportPaddingPreambleEpilogueAndQuotedBoundaryAreAccepted() throws IOException {
+        String delimiter = "--a b'c";
+        String body = "preamble" + CRLF
+                + delimiter + " \t" + CRLF
+                + "Content-Disposition: form-data; name=\"first\"" + CRLF
+                + CRLF
+                + "one" + CRLF
+                + delimiter + CRLF
+                + "Content-Disposition: form-data; name=\"second\"" + CRLF
+                + CRLF
+                + "two" + CRLF
+                + delimiter + "--" + CRLF
+                + "epilogue " + delimiter + CRLF;
+        MediaType quoted = MediaType.valueOf("multipart/form-data; boundary=\"a b'c\"");
+
+        List<EntityPart> parts = readFrom(quoted, new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(2, parts.size());
+        assertEquals("one", parts.get(0).getContent(String.class));
+        assertEquals("two", parts.get(1).getContent(String.class));
+    }
+
+    @Test
+    void aBinaryPartKeepsItsLineBreaksAndDashes() throws IOException {
+        byte[] content = {0, '\r', '\n', '-', '-', 'X', 'y', '\r', '\n', '\r', '\n', (byte) 0xFF, '\r'};
+        var out = new ByteArrayOutputStream();
+        out.writeBytes((DELIMITER + CRLF + "Content-Disposition: form-data; name=\"bin\"; filename=\"b\"" + CRLF
+                + "Content-Type: application/octet-stream" + CRLF + CRLF).getBytes(StandardCharsets.UTF_8));
+        out.writeBytes(content);
+        out.writeBytes((CRLF + CLOSE_DELIMITER + CRLF).getBytes(StandardCharsets.UTF_8));
+
+        List<EntityPart> parts = MultipartFormDataProvider.parse(out.toByteArray(), BOUNDARY);
+
+        assertEquals(1, parts.size());
+        assertArrayEquals(content, parts.get(0).getContent().readAllBytes());
+    }
+
+    /** BUG-20261204-14: the headers of a part end before the next delimiter, never after it. */
+    @Test
+    void aPartWhoseHeadersDoNotEndBeforeTheNextDelimiterIsDropped() throws IOException {
+        String body = DELIMITER + CRLF
+                + "Content-Disposition: form-data; name=\"broken\"" + CRLF
+                + DELIMITER + CRLF
+                + "Content-Disposition: form-data; name=\"ok\"" + CRLF
+                + CRLF
+                + "kept" + CRLF
+                + CLOSE_DELIMITER + CRLF;
+
+        List<EntityPart> parts = read(body);
+
+        assertEquals(1, parts.size());
+        assertEquals("ok", parts.get(0).getName());
+        assertEquals("kept", parts.get(0).getContent(String.class));
+    }
+
+    @Test
+    void aPartWithNothingBetweenTwoDelimitersIsDropped() throws IOException {
+        assertTrue(read(DELIMITER + CRLF + CRLF + CLOSE_DELIMITER).isEmpty());
+        assertTrue(read(DELIMITER + CRLF + DELIMITER + CRLF + CRLF + CLOSE_DELIMITER).isEmpty());
+    }
+
+    /** BUG-20261204-14: a body without CRLF made every part search the rest of the body. */
+    @Test
+    void aBodyWithoutLineBreaksIsParsedInLinearTime() {
+        byte[] body = ("--B" + "x--B".repeat(256 * 1024) + "--").getBytes(StandardCharsets.US_ASCII);
+
+        List<EntityPart> parts = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                () -> MultipartFormDataProvider.parse(body, "B", Integer.MAX_VALUE,
+                        MultipartFormDataProvider.DEFAULT_MAX_PART_HEADER_SIZE));
+
+        assertTrue(parts.isEmpty());
+    }
+
+    @Test
+    void tooManyPartsIsContentTooLarge() {
+        byte[] body = ("--B" + "x--B".repeat(MultipartFormDataProvider.DEFAULT_MAX_PARTS + 1) + "--")
+                .getBytes(StandardCharsets.US_ASCII);
+        var in = new ByteArrayInputStream(body);
+        var b = new MediaType("multipart", "form-data", Map.of(BOUNDARY_PARAM, "B"));
+
+        var tooMany = assertThrows(WebApplicationException.class, () -> readFrom(b, in));
+
+        assertEquals(413, tooMany.getResponse().getStatus());
+    }
+
+    @Test
+    void asManyPartsAsTheLimitAreRead() {
+        StringBuilder body = new StringBuilder();
+        for (int i = 0; i < 3; i++) {
+            body.append(DELIMITER).append(CRLF).append("Content-Disposition: form-data; name=\"p").append(i)
+                    .append('"').append(CRLF).append(CRLF).append(i).append(CRLF);
+        }
+        byte[] bytes = body.append(CLOSE_DELIMITER).toString().getBytes(StandardCharsets.UTF_8);
+
+        assertEquals(3, MultipartFormDataProvider.parse(bytes, BOUNDARY, 3, 100).size());
+        var tooMany = assertThrows(WebApplicationException.class,
+                () -> MultipartFormDataProvider.parse(bytes, BOUNDARY, 2, 100));
+        assertEquals(413, tooMany.getResponse().getStatus());
+    }
+
+    @Test
+    void aHeaderSectionLongerThanTheLimitIsContentTooLarge() {
+        String head = "Content-Disposition: form-data; name=\"a\"" + CRLF + CRLF;
+        byte[] body = (DELIMITER + CRLF + head + "v" + CRLF + CLOSE_DELIMITER).getBytes(StandardCharsets.UTF_8);
+        int size = head.length();
+
+        assertEquals(1, MultipartFormDataProvider.parse(body, BOUNDARY, 10, size).size());
+        var tooLong = assertThrows(WebApplicationException.class,
+                () -> MultipartFormDataProvider.parse(body, BOUNDARY, 10, size - 1));
+        assertEquals(413, tooLong.getResponse().getStatus());
+    }
+
+    /** RFC 2046 limits a boundary to 70 characters; a longer one made the delimiter search slower. */
+    @Test
+    void aBoundaryLongerThanSeventyCharactersIsABadRequest() throws IOException {
+        String longest = "b".repeat(70);
+        String body = "--" + longest + CRLF + "Content-Disposition: form-data; name=\"a\"" + CRLF + CRLF + "v" + CRLF
+                + "--" + longest + "--";
+        var ok = new MediaType("multipart", "form-data", Map.of(BOUNDARY_PARAM, longest));
+        assertEquals(1, readFrom(ok, new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8))).size());
+
+        var tooLong = new MediaType("multipart", "form-data", Map.of(BOUNDARY_PARAM, longest + "b"));
+        var in = new ByteArrayInputStream(new byte[0]);
+        var refused = assertThrows(WebApplicationException.class, () -> readFrom(tooLong, in));
+        assertEquals(400, refused.getResponse().getStatus());
+    }
+
+    /** BUG-20261204-14: the delimiter search is linear, whatever partial matches the body holds. */
+    @Test
+    void theDelimiterIsFoundAfterPartialMatches() {
+        assertEquals(3, find("aaaab", 0, "ab"));
+        assertEquals(9, find("ababcabababd", 0, "abd"));
+        assertEquals(-1, find("------", 0, "-------"));
+        assertEquals(4, find("-----x--x", 1, "-x"));
+        assertEquals(5, find("ababaab", 3, "ab"));
+        assertEquals(-1, find("ab", 1, "ab"));
+        String dashes = "-".repeat(72);
+        assertEquals(1_000_000, find("-".repeat(1_000_071) + "x", 0, dashes.substring(1) + "x"));
+    }
+
     // ---- writing ----
 
     @Test
@@ -225,6 +370,12 @@ class MultipartFormDataProviderTest {
         String boundary = MediaType.valueOf(contentType).getParameters().get(BOUNDARY_PARAM);
         assertTrue(boundary.startsWith("Boundary_"), contentType);
         assertEquals("x", MultipartFormDataProvider.parse(out.toByteArray(), boundary).get(0).getContent(String.class));
+    }
+
+    private static int find(String body, int from, String delimiter) {
+        byte[] haystack = body.getBytes(StandardCharsets.US_ASCII);
+        return new MultipartFormDataProvider.Delimiter(delimiter.getBytes(StandardCharsets.US_ASCII))
+                .find(haystack, from, haystack.length);
     }
 
     private List<EntityPart> read(String body) throws IOException {

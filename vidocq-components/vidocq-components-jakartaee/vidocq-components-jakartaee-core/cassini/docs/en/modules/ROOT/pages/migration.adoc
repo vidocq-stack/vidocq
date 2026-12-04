@@ -100,6 +100,7 @@ All standard annotations are preserved. No expected change on user code if it is
 * **JAX-RS Client**: a standard client now ships in `cassini-client` (`ClientBuilder.newClient()`, `java.net.http` + virtual threads). Client-side multipart entities remain limited — use an external client for those in the meantime.
 * **MicroProfile Config / Health / Metrics**: wire via xref:vidocq::index.adoc[Vidocq Runtime] (orchestrator) — Cassini alone does not configure MP.
 * **Long numbers**: a parameter or a `text/plain` entity longer than 1000 characters is not converted into a `BigDecimal` or a `BigInteger` — see xref:reference.adoc#number-limits[Limits on numbers].
+* **Multipart bodies**: a `multipart/form-data` request read as `List<EntityPart>` may hold 1000 parts, with header sections of 8 KiB each, and a boundary of 70 characters at most — see xref:reference.adoc#multipart-limits[Limits on multipart bodies].
 
 == See also
 

@@ -37,6 +37,7 @@ import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
@@ -45,6 +46,12 @@ import java.util.UUID;
  *
  * <p>Minimal RFC 7578 parser: for each part, reads the {@code Content-Disposition}
  * and {@code Content-Type} headers, then the content up to the next boundary.</p>
+ *
+ * <p>The reader parses in time linear in the body, and refuses a boundary longer than
+ * {@value #MAX_BOUNDARY_LENGTH} characters (400), a body with more than {@value #DEFAULT_MAX_PARTS}
+ * parts and a part whose header section is longer than {@value #DEFAULT_MAX_PART_HEADER_SIZE} bytes
+ * (413); the system properties {@value #MAX_PARTS} and {@value #MAX_PART_HEADER_SIZE} change the
+ * last two (BUG-20261204-14).</p>
  */
 @Consumes("multipart/form-data")
 @Produces("multipart/form-data")
@@ -54,6 +61,18 @@ public final class MultipartFormDataProvider
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String CONTENT_DISPOSITION = "Content-Disposition";
     private static final byte[] CRLF = {'\r', '\n'};
+    private static final int CONTENT_TOO_LARGE = 413;
+
+    /** RFC 2046: a boundary has 1 to 70 characters; a longer one is a 400. */
+    static final int MAX_BOUNDARY_LENGTH = 70;
+    /** System property: the parts a request body may hold (BUG-20261204-14). */
+    static final String MAX_PARTS = "io.vidocq.cassini.multipart.maxParts";
+    /** Default of {@link #MAX_PARTS}. */
+    static final int DEFAULT_MAX_PARTS = 1_000;
+    /** System property: the bytes of the header section of one part of a request body (BUG-20261204-14). */
+    static final String MAX_PART_HEADER_SIZE = "io.vidocq.cassini.multipart.maxPartHeaderSize";
+    /** Default of {@link #MAX_PART_HEADER_SIZE}. */
+    static final int DEFAULT_MAX_PART_HEADER_SIZE = 8_192;
 
     @Override
     public boolean isReadable(Class<?> type, Type genericType, Annotation[] annotations, MediaType mediaType) {
@@ -88,7 +107,17 @@ public final class MultipartFormDataProvider
         String boundary = mediaType.getParameters().get("boundary");
         if (boundary == null || boundary.isEmpty())
             throw new WebApplicationException("multipart/form-data missing boundary parameter", 400);
-        return parse(entityStream.readAllBytes(), boundary);
+        if (boundary.length() > MAX_BOUNDARY_LENGTH)
+            throw new WebApplicationException("multipart/form-data boundary longer than " + MAX_BOUNDARY_LENGTH
+                    + " characters", 400);
+        return parse(entityStream.readAllBytes(), boundary,
+                limit(MAX_PARTS, DEFAULT_MAX_PARTS), limit(MAX_PART_HEADER_SIZE, DEFAULT_MAX_PART_HEADER_SIZE));
+    }
+
+    /** The positive integer of a system property, read when a body is read, or its default. */
+    private static int limit(String property, int defaultValue) {
+        Integer configured = Integer.getInteger(property);
+        return configured == null || configured <= 0 ? defaultValue : configured;
     }
 
     @Override
@@ -147,43 +176,65 @@ public final class MultipartFormDataProvider
         }
     }
 
-    /** RFC 7578: parses a multipart/form-data body into parts. */
+    /** RFC 7578: parses a multipart/form-data body into parts, with the default limits. */
     static List<EntityPart> parse(byte[] body, String boundary) {
+        return parse(body, boundary, DEFAULT_MAX_PARTS, DEFAULT_MAX_PART_HEADER_SIZE);
+    }
+
+    /**
+     * RFC 7578: parses a multipart/form-data body into parts, in time linear in its length
+     * (BUG-20261204-14). The delimiter search reads each byte once, and the header lines of a
+     * part are looked for only before the delimiter that ends it.
+     *
+     * @param maxParts           the parts the body may hold, named or not; one more is a 413
+     * @param maxPartHeaderSize  the bytes of the header section of a part, empty line included;
+     *                           a part whose section does not end within them is a 413
+     */
+    static List<EntityPart> parse(byte[] body, String boundary, int maxParts, int maxPartHeaderSize) {
         List<EntityPart> out = new ArrayList<>();
-        byte[] delim = ("--" + boundary).getBytes(StandardCharsets.UTF_8);
-        int idx = indexOf(body, delim, 0);
+        Delimiter delimiter = new Delimiter(("--" + boundary).getBytes(StandardCharsets.UTF_8));
+        int idx = delimiter.find(body, 0);
         if (idx < 0) return out;
-        idx += delim.length;
+        idx += delimiter.length();
+        int parts = 0;
         // the close delimiter is followed by "--"
-        while (idx >= 0 && idx < body.length
-                && !(idx + 1 < body.length && body[idx] == '-' && body[idx + 1] == '-')) {
-            // Skip CRLF after boundary
-            while (idx < body.length && (body[idx] == '\r' || body[idx] == '\n')) idx++;
-            idx = parsePart(body, idx, delim, out);
+        while (idx < body.length && !(idx + 1 < body.length && body[idx] == '-' && body[idx + 1] == '-')) {
+            int start = afterLineEnd(body, idx);
+            int next = delimiter.find(body, start);
+            if (next < 0) break; // the body ends before the delimiter that would end this part
+            if (++parts > maxParts) {
+                throw new WebApplicationException("multipart/form-data body with more than " + maxParts
+                        + " parts (system property " + MAX_PARTS + ")", CONTENT_TOO_LARGE);
+            }
+            readPart(body, start, next, maxPartHeaderSize, out);
+            idx = next + delimiter.length();
         }
         return out;
     }
 
-    /** Parses the part whose headers start at {@code idx} into {@code out} (a part without a
-     *  name is dropped); returns the index after the delimiter that ends it, or -1 when the
-     *  body ends before that delimiter. */
-    private static int parsePart(byte[] body, int idx, byte[] delim, List<EntityPart> out) {
+    /** RFC 2046: skips the transport padding (spaces, tabs) and the line end after a delimiter;
+     *  returns {@code idx} unchanged when no line end follows. */
+    private static int afterLineEnd(byte[] body, int idx) {
+        int i = idx;
+        while (i < body.length && (body[i] == ' ' || body[i] == '\t')) i++;
+        if (i + 1 < body.length && body[i] == '\r' && body[i + 1] == '\n') return i + 2;
+        if (i < body.length && body[i] == '\n') return i + 1;
+        return idx;
+    }
+
+    /** Reads the part between {@code start} and its closing delimiter at {@code end} into {@code out};
+     *  a part without a name, or whose headers do not end before {@code end}, is dropped. */
+    private static void readPart(byte[] body, int start, int end, int maxHeaderSize, List<EntityPart> out) {
         PartHeaders head = new PartHeaders();
-        int contentStart = head.read(body, idx);
-        // Content up to the next boundary
-        int next = indexOf(body, delim, contentStart);
-        if (next < 0) return -1;
-        int contentEnd = next;
-        // Stripe trailing CRLF before boundary
-        if (contentEnd >= 2 && body[contentEnd - 2] == '\r' && body[contentEnd - 1] == '\n') {
+        int contentStart = head.read(body, start, end, maxHeaderSize);
+        if (contentStart < 0 || head.name == null) return;
+        int contentEnd = end;
+        // the CRLF before the delimiter belongs to it
+        if (contentEnd - 2 >= contentStart && body[contentEnd - 2] == '\r' && body[contentEnd - 1] == '\n') {
             contentEnd -= 2;
         }
-        byte[] partContent = new byte[contentEnd - contentStart];
-        System.arraycopy(body, contentStart, partContent, 0, partContent.length);
-        if (head.name != null) {
-            out.add(new CassiniEntityPart(head.name, head.fileName, head.contentType, head.headers, partContent));
-        }
-        return next + delim.length;
+        out.add(new CassiniEntityPart(head.name, head.fileName, head.contentType, head.headers,
+                Arrays.copyOfRange(body, contentStart, contentEnd)));
     }
 
     /** The headers of one part, with its name, file name and media type. */
@@ -193,15 +244,33 @@ public final class MultipartFormDataProvider
         private String fileName;
         private MediaType contentType;
 
-        /** Reads the header lines from {@code idx} up to the empty line; returns the index of the content. */
-        int read(byte[] body, int idx) {
-            for (int eol = indexOf(body, CRLF, idx); eol >= 0; eol = indexOf(body, CRLF, idx)) {
-                String line = new String(body, idx, eol - idx, StandardCharsets.UTF_8);
+        /**
+         * Reads the header lines from {@code start} up to the empty line, which must end before
+         * {@code end}; returns the index of the content, or -1 when no empty line comes before
+         * {@code end}. A section longer than {@code maxSize} bytes is a 413.
+         */
+        int read(byte[] body, int start, int end, int maxSize) {
+            int limit = (int) Math.min(end, (long) start + maxSize);
+            int idx = start;
+            for (int eol = crlf(body, idx, limit); eol >= 0; eol = crlf(body, idx, limit)) {
+                int lineStart = idx;
                 idx = eol + 2;
-                if (line.isEmpty()) break;
-                add(line);
+                if (eol == lineStart) return idx;
+                add(new String(body, lineStart, eol - lineStart, StandardCharsets.UTF_8));
             }
-            return idx;
+            if (limit < end) {
+                throw new WebApplicationException("multipart/form-data part with a header section longer than "
+                        + maxSize + " bytes (system property " + MAX_PART_HEADER_SIZE + ")", CONTENT_TOO_LARGE);
+            }
+            return -1;
+        }
+
+        /** Index of the first CRLF that ends before {@code to}, from {@code from}, or -1. */
+        private static int crlf(byte[] body, int from, int to) {
+            for (int i = from; i + 1 < to; i++) {
+                if (body[i] == '\r' && body[i + 1] == '\n') return i;
+            }
+            return -1;
         }
 
         private void add(String line) {
@@ -252,10 +321,44 @@ public final class MultipartFormDataProvider
         }
     }
 
-    private static int indexOf(byte[] haystack, byte[] needle, int from) {
-        for (int i = from; i <= haystack.length - needle.length; i++) {
-            if (java.util.Arrays.equals(haystack, i, i + needle.length, needle, 0, needle.length)) return i;
+    /**
+     * A delimiter with its Knuth-Morris-Pratt table: a search reads each byte of the body once,
+     * whatever the partial matches it holds (BUG-20261204-14).
+     */
+    static final class Delimiter {
+        private final byte[] bytes;
+        /** {@code fallback[i]}: the length of the longest proper prefix of {@code bytes[0..i]} that is also its suffix. */
+        private final int[] fallback;
+
+        Delimiter(byte[] bytes) {
+            this.bytes = bytes;
+            this.fallback = new int[bytes.length];
+            int k = 0;
+            for (int i = 1; i < bytes.length; i++) {
+                while (k > 0 && bytes[i] != bytes[k]) k = fallback[k - 1];
+                if (bytes[i] == bytes[k]) k++;
+                fallback[i] = k;
+            }
         }
-        return -1;
+
+        int length() {
+            return bytes.length;
+        }
+
+        /** Index of the first occurrence in {@code haystack} at or after {@code from}, or -1. */
+        int find(byte[] haystack, int from) {
+            return find(haystack, from, haystack.length);
+        }
+
+        /** Index of the first occurrence in {@code haystack[from, to)}, or -1. */
+        int find(byte[] haystack, int from, int to) {
+            int k = 0;
+            for (int i = from; i < to; i++) {
+                while (k > 0 && haystack[i] != bytes[k]) k = fallback[k - 1];
+                if (haystack[i] == bytes[k]) k++;
+                if (k == bytes.length) return i - k + 1;
+            }
+            return -1;
+        }
     }
 }

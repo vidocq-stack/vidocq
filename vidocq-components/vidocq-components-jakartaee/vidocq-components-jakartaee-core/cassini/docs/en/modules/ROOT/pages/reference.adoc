@@ -266,6 +266,30 @@ Where the message of an exception Cassini throws quotes a refused value, or the 
 
 Behaviour change:: Up to 0.5.0, these numbers had no length limit, and the exception messages repeated the whole value. Raise the limit with the system property if your application exchanges longer numbers. Adapters generated at build time must be regenerated with this version of `cassini-processor` or `cassini-maven-plugin`: the older ones convert `BigDecimal` and `BigInteger` fields without the limit.
 
+[#multipart-limits]
+== Limits on multipart bodies [.tag-new]#NEW#
+
+The `multipart/form-data` reader of `List<EntityPart>` reads a body in time linear in its length, and bounds what a client chooses:
+
+[cols="2,1,3"]
+|===
+| System property | Default | Bounds
+
+| `io.vidocq.cassini.multipart.maxParts`
+| `1000`
+| The parts of one body, named or not. One more is answered `413`.
+
+| `io.vidocq.cassini.multipart.maxPartHeaderSize`
+| `8192`
+| The bytes of the header section of one part, from its first header line to the empty line that ends the section, included. A part whose section does not end within them is answered `413`.
+|===
+
+The boundary of the `Content-Type` has 70 characters at most, as RFC 2046 says: a longer one is answered `400`, whatever the properties. The properties are read when a body is read; a value that is no positive integer is ignored. The size of the body itself is bounded by the transport (Chappe's `maxRequestSize`, 10 MiB by default).
+
+A part whose header section does not end before the next delimiter is dropped, as a part without a `name` is.
+
+Behaviour change:: Up to 0.5.0, the reader had none of these limits, and the time it took could grow with the square of the body length (BUG-20261204-14). Raise a limit with its system property if your clients send more parts or longer part headers.
+
 == Bugs and benchmarks
 
 * link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/cassini/BUG.md[`BUG.md`] — reproducible issues.
