@@ -21,6 +21,9 @@ package io.vidocq.champollion.jsonb.internal;
 
 import jakarta.json.bind.config.PropertyNamingStrategy;
 
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeMap;
 import java.util.function.UnaryOperator;
 
 /**
@@ -34,9 +37,15 @@ final class PropertyNames {
     static final PropertyNames UNCHANGED = new PropertyNames(UnaryOperator.identity());
 
     private final UnaryOperator<String> strategy;
+    private final boolean ignoringCase;
 
     private PropertyNames(UnaryOperator<String> strategy) {
+        this(strategy, false);
+    }
+
+    private PropertyNames(UnaryOperator<String> strategy, boolean ignoringCase) {
         this.strategy = strategy;
+        this.ignoringCase = ignoringCase;
     }
 
     /** The names under {@code configured}, the value of {@code JsonbConfig.PROPERTY_NAMING_STRATEGY}, or {@code null}. */
@@ -55,6 +64,7 @@ final class PropertyNames {
             case PropertyNamingStrategy.UPPER_CAMEL_CASE -> new PropertyNames(PropertyNames::upperCamelCase);
             case PropertyNamingStrategy.UPPER_CAMEL_CASE_WITH_SPACES ->
                     new PropertyNames(name -> withSpaces(upperCamelCase(name)));
+            case PropertyNamingStrategy.CASE_INSENSITIVE -> new PropertyNames(UnaryOperator.identity(), true);
             default -> UNCHANGED;
         };
     }
@@ -62,6 +72,24 @@ final class PropertyNames {
     /** The JSON name of the property {@code propertyName}, which no annotation names. */
     String jsonName(String propertyName) {
         return strategy.apply(propertyName);
+    }
+
+    /**
+     * The map a reader looks the members of a document up in, from the members of a type by JSON name:
+     * {@code byName} itself, but under {@link PropertyNamingStrategy#CASE_INSENSITIVE}, where a name that is not there
+     * finds the member whose name differs by its case only.
+     */
+    <V> Map<String, V> lookup(Map<String, V> byName) {
+        if (!ignoringCase) return byName;
+        Map<String, V> anyCase = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        byName.forEach(anyCase::putIfAbsent);
+        return new HashMap<>(byName) {
+            @Override
+            public V get(Object name) {
+                V exact = super.get(name);
+                return exact != null ? exact : anyCase.get(name);
+            }
+        };
     }
 
     private static String upperCamelCase(String name) {

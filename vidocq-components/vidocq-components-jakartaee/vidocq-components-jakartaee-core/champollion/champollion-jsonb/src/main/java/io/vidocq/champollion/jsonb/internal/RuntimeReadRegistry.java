@@ -510,7 +510,7 @@ final class RuntimeReadRegistry {
                     .orElseGet(() -> memberReader(comp.getGenericType()));
             if (!isJsonbTransient(comp)) indexByName.put(jsonbName(comp), i);
         }
-        return indexByName;
+        return propertyNames.lookup(indexByName);
     }
 
     /** Reads the members of an object whose {@code START_OBJECT} is consumed into constructor arguments. */
@@ -585,7 +585,8 @@ final class RuntimeReadRegistry {
         // Apply PropertyVisibilityStrategy (config / @JsonbVisibility / package).
         applyVisibility(type, hiddenProps, writersByName);
 
-        return parser -> readObjectAndApply(parser, ctor, ctorMh, type, writersByName);
+        Map<String, BeanWriter> writers = propertyNames.lookup(writersByName);
+        return parser -> readObjectAndApply(parser, ctor, ctorMh, type, writers);
     }
 
     /** The no-arg constructor of a bean, which JSON-B 3.0 §3.7.1 wants public or protected without {@code @JsonbCreator}. */
@@ -1401,8 +1402,9 @@ final class RuntimeReadRegistry {
         // Discover additional BeanWriters (public setters/fields not covered by the creator)
         // pour testCustomConstructorPlusFields.
         Class<?> declaring = creator.getDeclaringClass();
-        Map<String, BeanWriter> extras = discoverExtraWriters(declaring, indexByName.keySet());
-        return parser -> readObjectAndInvokeCreator(parser, creator, paramTypes, readers, indexByName, required, extras);
+        Map<String, BeanWriter> extras = propertyNames.lookup(discoverExtraWriters(declaring, indexByName.keySet()));
+        Map<String, Integer> parameters = propertyNames.lookup(indexByName);
+        return parser -> readObjectAndInvokeCreator(parser, creator, paramTypes, readers, parameters, required, extras);
     }
 
     /**
@@ -1482,11 +1484,11 @@ final class RuntimeReadRegistry {
         while ((e = p.next()) != JsonParser.Event.END_OBJECT) {
             String key = keyName(p, e);
             Integer idx = indexByName.get(key);
+            BeanWriter w = idx == null ? extras.get(key) : null;
             if (idx != null) {
                 args[idx] = readers[idx].read(p);
                 seen[idx] = true;
-            } else if (extras != null && extras.containsKey(key)) {
-                BeanWriter w = extras.get(key);
+            } else if (w != null) {
                 Object value = w.reader().read(p);
                 deferred.add(new Object[] { w, value });
             } else {
@@ -1989,7 +1991,7 @@ final class RuntimeReadRegistry {
                 });
             }
         }
-        return writers;
+        return propertyNames.lookup(writers);
     }
 
     /**

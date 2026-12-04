@@ -22,6 +22,19 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   application's object (JSON-B 3.0 §4.1.3), and every property gets its name there. A name is still computed once, when
   the writer or the reader of its class is built; a `Jsonb` with a strategy does not use the generated bindings, as before.
 
+## BUG-20261204-91 — JSON-B: `CASE_INSENSITIVE` reads the exact names only
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-jsonb-config` (Vidocq/vidocq#946)
+- **Module touché** : `champollion-jsonb` (`PropertyNames`, `RuntimeReadRegistry`)
+- **Symptôme** : under `PropertyNamingStrategy.CASE_INSENSITIVE`, `{"FIRSTSEENYEAR":"1822"}` leaves `firstSeenYear` null.
+- **Reproduction minimale** : `CaseInsensitiveNamesTest`; `RestBindingsConfigTest` with a generated binding.
+- **Cause** : the strategy was the identity on both sides; the readers look a member up in a `HashMap`.
+- **Correction** : under this strategy only, the members of a class, a record or a creator are kept in a map that
+  answers the exact name first, then the name whatever its case ("Deserialization will be case insensitive", Javadoc of
+  the constant). Names given by `@JsonbProperty` match whatever their case too, as in Yasson. The other configurations
+  keep their `HashMap`.
+
 ## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
 
 - **Date** : 2026-12-04
