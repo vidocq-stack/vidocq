@@ -154,10 +154,10 @@ public final class OtelSpiAutoConfiguration {
         autoCustomizer.invokeSamplerCustomizers(props);
         autoCustomizer.invokeSpanExporterCustomizers(props);
         autoCustomizer.invokeTracerProviderCustomizers(props);
-        envMap.putIfAbsent("OTEL_TRACES_SAMPLER", "always_on");
-        // A bridged exporter replaces Humboldt's own. An unset exporter stays unset, so Humboldt applies the
-        // OpenTelemetry default, otlp: these keys used to default to none, and an application that named a
-        // collector endpoint exported nothing (BUG-20261030-01).
+        // A bridged exporter replaces Humboldt's own. What is not set stays unset, so Humboldt applies the
+        // OpenTelemetry defaults, otlp and parentbased_always_on: the exporters used to default to none, and an
+        // application that named a collector endpoint exported nothing (BUG-20261030-01); the sampler used to default
+        // to always_on, and the decision of the caller not to sample was ignored (BUG-20261205-67).
         if (!extraMetricExporters.isEmpty()) {
             envMap.put("OTEL_METRICS_EXPORTER", "none");
         }

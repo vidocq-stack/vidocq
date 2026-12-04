@@ -197,6 +197,7 @@ class OtelSpiAutoConfigurationTest {
         assertNull(result.env().get("OTEL_TRACES_EXPORTER"));
         assertNull(result.env().get("OTEL_METRICS_EXPORTER"));
         assertNull(result.env().get("OTEL_LOGS_EXPORTER"));
-        assertEquals("always_on", result.env().get("OTEL_TRACES_SAMPLER"));
+        // Same for the sampler: the OpenTelemetry default is parentbased_always_on (BUG-20261205-67).
+        assertNull(result.env().get("OTEL_TRACES_SAMPLER"));
     }
 }
