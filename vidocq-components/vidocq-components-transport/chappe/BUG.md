@@ -5,6 +5,38 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261204-07 — HTTP/2: a request body reader on another thread waited forever once its response failed
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/chappe-h2-connection-window`
+- **Module**: `chappe-http` (`Http2Connection`)
+- **Origin**: noticed while reviewing the reset paths of BUG-20261203-19; read first, reproduced before this fix
+- **Symptom**: a response that failed once begun (a response body that throws mid-send, a field the HPACK encoder
+  refuses) reset its stream with `RST_STREAM(INTERNAL_ERROR)` without cancelling it, then dropped it from the
+  stream map. A thread reading the request body apart from the handler thread (a gRPC worker, the handler's own
+  executor) got no wake-up: with no read timeout, as on a gRPC stream, it waited forever, and the end of the
+  connection, which cancels the streams of the map, no longer reached it. An `Error` the dispatch does not catch
+  (anything but `LinkageError`, `AssertionError` and `StackOverflowError`, such as `OutOfMemoryError`) left the
+  stream with no `RST_STREAM` at all: the client waited for its `END_STREAM` too.
+- **Minimal repro**: `Http2FailedResponseReaderTest` (`chappe-http`): a handler starts a reader of the request
+  body on a virtual thread, then returns a response whose body throws on its first read, an
+  `IllegalStateException` in one case and an `Error` in the other; the request body never ends and has no read
+  timeout. Red before the fix in both cases: the reader still waited 5 s after the dispatch returned.
+- **Cause**: `resetAbortedStream` called `writeRstStream(stream, INTERNAL_ERROR, false)`: the cancel, which wakes
+  the body reader, was left out, and `finishStream` removed the stream from the map. The reset ran in a
+  `catch (IOException | RuntimeException)`, so an `Error` skipped it.
+- **Fix**: `resetAbortedStream` cancels the stream as it resets it, as every other reset of the server does: its
+  body reader fails with an `IOException`, the response body attached to it is released, and a sender waiting for
+  a window stops. `dispatchStream` and `rejectHeaderList` reset the stream in their `finally` block whenever the
+  response did not complete, whatever ended it; an `Error` still goes up the handler thread afterwards.
+- **Guards**: the chappe-http, chappe-core, chappe-tests, chappe-conformance and chappe-grpc-client suites pass,
+  `Http2ResetStreamGuardsTest` and `Http2StreamResetOnceTest` included (one `RST_STREAM` per stream).
+- **Left open**: none known. A gRPC handler that throws is not this path: `GrpcCallRunner` completes its call with
+  `INTERNAL`, and the end of the dispatch then stops an unread request body with `RST_STREAM(NO_ERROR)`, which
+  already cancelled the stream.
+
+---
+
 ## BUG-20261204-06 — HTTP/2 streams sending at once spent the connection send window past its end
 
 - **Date**: 2026-12-04

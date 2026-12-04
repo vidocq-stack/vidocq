@@ -1175,11 +1175,13 @@ public final class Http2Connection {
             completed = true;
         } catch (IOException | RuntimeException _) {
             // Connection lost, stream reset, or the response body failed mid-stream (a live body the
-            // application aborted), or an unexpected failure such as a field the HPACK encoder refused.
-            // Unless the stream is already gone, reset it: otherwise the client
-            // would wait forever for an END_STREAM that never comes (RFC 9113 §5.4.2).
-            resetAbortedStream(stream);
+            // application aborted), or an unexpected failure such as a field the HPACK encoder refused:
+            // the stream is reset below.
         } finally {
+            // Unless the response completed, whatever ended it (an Error included), reset the stream:
+            // otherwise the client would wait forever for an END_STREAM that never comes (RFC 9113
+            // §5.4.2), and a reader of its body on another thread for DATA (BUG-20261204-07).
+            if (!completed) resetAbortedStream(stream);
             finishStream(stream, hasBody, completed);
             if (handled != null) releaseBody(handled);
         }
@@ -1200,8 +1202,9 @@ public final class Http2Connection {
             sendResponse(stream, Response.of(REQUEST_HEADER_FIELDS_TOO_LARGE));
             completed = true;
         } catch (IOException | RuntimeException _) {
-            resetAbortedStream(stream);
+            // the stream is reset below, as for a failed dispatch
         } finally {
+            if (!completed) resetAbortedStream(stream);
             finishStream(stream, hasBody, completed);
         }
     }
@@ -1237,12 +1240,17 @@ public final class Http2Connection {
         return true;
     }
 
-    /** Sends RST_STREAM(INTERNAL_ERROR) for a stream whose response failed, unless it was cancelled. */
+    /**
+     * Sends RST_STREAM(INTERNAL_ERROR) for a stream whose response failed, unless it was cancelled, and
+     * cancels it: a reader of its request body on another thread (a gRPC worker, the handler's own
+     * executor) fails at once. The stream then leaves the stream map, so neither a later reset of the
+     * peer nor the end of the connection would reach that reader (BUG-20261204-07).
+     */
     private void resetAbortedStream(Http2Stream stream) {
         if (stream.isCancelled()) return; // reset by the peer or connection gone: no frame (§5.4.2)
         resetStreams.add(stream.streamId()); // the request DATA still in flight is ignored (§5.1)
         try {
-            writeRstStream(stream, Http2ErrorCode.INTERNAL_ERROR, false);
+            writeRstStream(stream, Http2ErrorCode.INTERNAL_ERROR, true);
         } catch (IOException _) {
             // connection lost: nothing more to tell the peer
         }
@@ -1455,7 +1463,7 @@ public final class Http2Connection {
                     if (stream.isCancelled()) {
                         throw new IOException("stream " + stream.streamId() + " reset before its header block");
                     }
-                    refuseIfReset(stream); // reset without a cancel: an aborted response (INTERNAL_ERROR)
+                    refuseIfReset(stream); // the peer's RST_STREAM, read before the cancel that follows it
                     return encoder.encode();
                 },
                 endStream);
