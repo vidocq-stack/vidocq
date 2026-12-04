@@ -136,9 +136,12 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
         HumboldtHolder.publish(humboldt);
 
         installedGlobally = installGlobal(humboldt, env.getOrDefault("OTEL_SERVICE_NAME", "vidocq-app"));
-        LOG.log(Level.INFO,
-                "Humboldt ready: traces/metrics/logs pipeline active (propagators={0})",
-                humboldt.getPropagators().getTextMapPropagator().fields());
+        // Disabled, the default of MicroProfile Telemetry, the SDK exports nothing: HumboldtAutoConfigure has said so.
+        if (!env.getBoolean("OTEL_SDK_DISABLED", true)) {
+            LOG.log(Level.INFO,
+                    "Humboldt ready: traces/metrics/logs pipeline active (propagators={0})",
+                    humboldt.getPropagators().getTextMapPropagator().fields());
+        }
     }
 
     @Override
@@ -235,11 +238,13 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
      * {@link VidocqConfiguration} (which consults system properties + env vars +
      * vidocq.properties) rather than via {@code System.getenv()} directly.
      *
-     * <p>Both forms are consulted for each bridged key: the property form
-     * ({@code otel.traces.exporter}) first, then the env form
-     * ({@code OTEL_TRACES_EXPORTER}) which takes priority — mirroring
-     * {@link EnvConfig}'s env-over-property precedence. The result is a single
-     * env-form map consumable by both
+     * <p>The property form ({@code otel.traces.exporter}) decides: the Vidocq
+     * configuration answers it with the system property, then the environment
+     * variable {@code OTEL_TRACES_EXPORTER}, then the files, the order of
+     * MicroProfile Config ("Default ConfigSources"), by which MicroProfile
+     * Telemetry configures OpenTelemetry. The env form is read when the property
+     * form has no value, for a file that uses it. The result is a single env-form
+     * map consumable by both
      * {@link OtelSpiAutoConfiguration#discover(Map, ClassLoader)} and
      * {@link EnvConfig#of(Map, Map)}.</p>
      */
@@ -263,8 +268,7 @@ public final class HumboldtExtension implements VidocqExtension, Suspendable {
         }
         for (String key : OTEL_KEYS_TO_BRIDGE) {
             String propKey = key.toLowerCase(Locale.ROOT).replace('_', '.');
-            cfg.property(propKey).ifPresent(v -> env.put(key, v));
-            cfg.property(key).ifPresent(v -> env.put(key, v));
+            cfg.property(propKey).or(() -> cfg.property(key)).ifPresent(v -> env.put(key, v));
         }
         return env;
     }

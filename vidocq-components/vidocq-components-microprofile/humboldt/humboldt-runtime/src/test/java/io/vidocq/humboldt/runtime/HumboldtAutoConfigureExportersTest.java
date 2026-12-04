@@ -40,6 +40,7 @@ import java.util.Locale;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 
@@ -198,6 +199,16 @@ class HumboldtAutoConfigureExportersTest {
         }
         assertTrue(requests.contains("/t x-team=null"), requests::toString);
         assertTrue(requests.contains("/m x-team=null"), requests::toString);
+    }
+
+    /** OpenTelemetry, "Endpoint URLs for OTLP/HTTP": the base URL ends with one slash, then {@code v1/traces}. */
+    @Test
+    void a_final_slash_of_the_base_endpoint_is_not_doubled() {
+        endpoint += "/otlp/";
+
+        exportOneOfEach(enabled(OTLP, OTLP, OTLP));
+
+        assertEquals(Set.of("/otlp/v1/traces", "/otlp/v1/metrics", "/otlp/v1/logs"), contentTypes.keySet());
     }
 
     /** Exports one span, one metric and one log record through OTLP with {@code env}, to the local collector. */

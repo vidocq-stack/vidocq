@@ -797,3 +797,19 @@
 - **Root cause**: `OtelSpiAutoConfiguration.discover` put `OTEL_TRACES_SAMPLER=always_on` when the key was absent.
 - **Fix**: the key stays unset, and `HumboldtAutoConfigure` applies its default. The CLI catalog, the dev service and the examples of the pages name no other default.
 - **Regression tests**: `DefaultSamplerTest` (Vidocq extension), `OtelSpiAutoConfigurationTest`.
+
+## BUG-20261205-68 — what the configuration says and what Humboldt does differ in four places
+- **Date**: 2026-12-04 — **Status**: FIXED (fix/humboldt-export-loop, Vidocq/vidocq#955)
+- **Component**: humboldt-runtime, and the Vidocq Telemetry extension
+- **Symptoms**:
+  - `-Dotel.service.name=b` is ignored when the environment holds `OTEL_SERVICE_NAME=a`;
+  - a Vidocq application whose SDK is disabled, the default, logs "Humboldt ready: traces/metrics/logs pipeline active";
+  - `otel.exporter.otlp.endpoint=http://collector:4318/` posts to `//v1/traces`, which a collector answers with 404;
+  - an unknown exporter or sampler name (`jaeger`, `always-off`) is replaced by the default without a word.
+- **Root cause**: `EnvConfig.get` and `HumboldtExtension.bridgeFromVidocqConfig` read the environment form first; `HumboldtExtension.onStart` logs whatever the SDK is; `otlpEndpoint` concatenates; the `default` branch of each `switch` is also the one of an unknown name.
+- **What decides**:
+  - precedence: MicroProfile Telemetry 2.1, "Configuration": "OpenTelemetry MUST be configured by MicroProfile Config"; MicroProfile Config 3.1, "Default ConfigSources": system properties 400, environment variables 300. The autoconfigure extension of OpenTelemetry has the same order (`DefaultConfigProperties`);
+  - endpoint: OpenTelemetry, `protocol/exporter.md`, "Endpoint URLs for OTLP/HTTP": the signal path is relative to the base URL;
+  - unknown name: OpenTelemetry, `sdk-environment-variables.md`, "Enum": the implementation "MUST generate a warning and gracefully ignore the setting".
+- **Fix**: the system property, then the environment variable (then the files, under Vidocq); no "pipeline active" for a disabled SDK, `HumboldtAutoConfigure` already logs that it is disabled; one slash before the signal path; a warning with the key, the value, the default that applies and the accepted values. An unknown OTLP protocol and an invalid timeout still fail the start, as before.
+- **Regression tests**: `EnvConfigTest`, `HumboldtAutoConfigureExportersTest`, `UnknownNamesTest` (humboldt-runtime), `HumboldtStartTest` (Vidocq extension).

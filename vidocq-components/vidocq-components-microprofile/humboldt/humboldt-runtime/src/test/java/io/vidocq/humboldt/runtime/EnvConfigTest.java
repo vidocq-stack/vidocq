@@ -29,12 +29,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EnvConfigTest {
 
+    /** MicroProfile Config 3.1, "Default ConfigSources": system properties 400, environment variables 300. */
     @Test
-    void env_var_wins_over_system_property() {
+    void system_property_wins_over_env_var() {
         EnvConfig cfg = EnvConfig.of(
                 Map.of("OTEL_SERVICE_NAME", "from-env"),
                 Map.of("otel.service.name", "from-prop"));
-        assertEquals("from-env", cfg.getOrDefault("OTEL_SERVICE_NAME", "default"));
+        assertEquals("from-prop", cfg.getOrDefault("OTEL_SERVICE_NAME", "default"));
+    }
+
+    @Test
+    void env_var_used_when_the_system_property_is_blank_or_absent() {
+        Map<String, String> env = Map.of("OTEL_SERVICE_NAME", "from-env");
+        assertEquals("from-env", EnvConfig.of(env, Map.of()).getOrDefault("OTEL_SERVICE_NAME", "default"));
+        assertEquals("from-env", EnvConfig.of(env, Map.of("otel.service.name", " "))
+                .getOrDefault("OTEL_SERVICE_NAME", "default"));
     }
 
     @Test

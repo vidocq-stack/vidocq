@@ -69,12 +69,13 @@ import static io.opentelemetry.api.common.AttributeKey.stringKey;
  *   <li>{@code OTEL_SERVICE_NAME} — default {@code "humboldt"}</li>
  *   <li>{@code OTEL_RESOURCE_ATTRIBUTES} — comma-separated {@code key=value} pairs</li>
  *   <li>{@code OTEL_EXPORTER_OTLP_ENDPOINT} — default {@code http://localhost:4318} ({@code http://localhost:4317}
- *       over {@code grpc}); over OTLP/HTTP the signal path ({@code /v1/traces}, ...) is appended to it, over gRPC
- *       it is used as it is</li>
+ *       over {@code grpc}); over OTLP/HTTP the signal path ({@code /v1/traces}, ...) is appended to it, without
+ *       its final slash if it has one; over gRPC it is used as it is</li>
  *   <li>{@code OTEL_EXPORTER_OTLP_TRACES_ENDPOINT} / {@code _METRICS_ENDPOINT} / {@code _LOGS_ENDPOINT} — per-signal
  *       overrides, used as they are</li>
- *   <li>{@code OTEL_TRACES_EXPORTER} / {@code OTEL_METRICS_EXPORTER} / {@code OTEL_LOGS_EXPORTER} — {@code otlp} | {@code none} | {@code in-memory} | {@code logging} (traces only)</li>
- *   <li>{@code OTEL_TRACES_SAMPLER} — {@code always_on} | {@code always_off} | {@code traceidratio} | {@code parentbased_always_on}</li>
+ *   <li>{@code OTEL_TRACES_EXPORTER} / {@code OTEL_METRICS_EXPORTER} / {@code OTEL_LOGS_EXPORTER} — {@code otlp} (default) | {@code none} | {@code in-memory} | {@code logging}</li>
+ *   <li>{@code OTEL_TRACES_SAMPLER} — {@code parentbased_always_on} (default) | {@code always_on} | {@code always_off}
+ *       | {@code traceidratio} | {@code parentbased_always_off} | {@code parentbased_traceidratio}</li>
  *   <li>{@code OTEL_TRACES_SAMPLER_ARG} — ratio (double) for {@code traceidratio}</li>
  *   <li>{@code OTEL_EXPORTER_OTLP_HEADERS} — comma-separated {@code key=value} pairs (gRPC metadata over
  *       {@code grpc})</li>
@@ -87,6 +88,10 @@ import static io.opentelemetry.api.common.AttributeKey.stringKey;
  *       request, the deadline of each gRPC call; {@code OTEL_EXPORTER_OTLP_TRACES_TIMEOUT} / {@code _METRICS_TIMEOUT}
  *       / {@code _LOGS_TIMEOUT} override it per signal. A value that is not a positive number is refused</li>
  * </ul>
+ *
+ * <p>An exporter or sampler name that is not in these lists is ignored, with a warning that names the key and the
+ * accepted values: the default applies, as OpenTelemetry asks for an enum value the implementation does not
+ * recognize.</p>
  *
  * <p>The protocol, the endpoint and the timeout of a signal are read only when its exporter is {@code otlp}. When no
  * protocol is set, Humboldt exports {@code http/protobuf}, the OpenTelemetry SDK default.</p>
@@ -103,12 +108,23 @@ public final class HumboldtAutoConfigure {
     private static final Duration DEFAULT_OTLP_TIMEOUT = Duration.ofSeconds(10);
     static final String OTLP_HEADERS = "OTEL_EXPORTER_OTLP_HEADERS";
     private static final String OTLP_ENDPOINT = "OTEL_EXPORTER_OTLP_ENDPOINT";
+    /** Exporter name ({@code OTEL_*_EXPORTER}) of the OTLP exporter, the OpenTelemetry default. */
+    private static final String OTLP = "otlp";
     /** Exporter name ({@code OTEL_*_EXPORTER}) that disables the signal's exporter. */
     private static final String NONE = "none";
     /** Exporter name ({@code OTEL_*_EXPORTER}) that keeps the signal's data in memory, for tests. */
     private static final String IN_MEMORY = "in-memory";
     /** Exporter name ({@code OTEL_*_EXPORTER}) that logs the signal's data (debugging exporter). */
     private static final String LOGGING = "logging";
+    private static final List<String> EXPORTERS = List.of(OTLP, NONE, IN_MEMORY, LOGGING);
+    private static final String ALWAYS_ON = "always_on";
+    private static final String ALWAYS_OFF = "always_off";
+    private static final String TRACE_ID_RATIO = "traceidratio";
+    private static final String PARENT_BASED_ALWAYS_ON = "parentbased_always_on";
+    private static final String PARENT_BASED_ALWAYS_OFF = "parentbased_always_off";
+    private static final String PARENT_BASED_TRACE_ID_RATIO = "parentbased_traceidratio";
+    private static final List<String> SAMPLERS = List.of(ALWAYS_ON, ALWAYS_OFF, TRACE_ID_RATIO,
+            PARENT_BASED_ALWAYS_ON, PARENT_BASED_ALWAYS_OFF, PARENT_BASED_TRACE_ID_RATIO);
 
     private HumboldtAutoConfigure() {}
 
@@ -190,7 +206,7 @@ public final class HumboldtAutoConfigure {
         List<Releasable> releasables = new ArrayList<>();
 
         // --- Tracer ---
-        String tracesExporter = env.getOrDefault("OTEL_TRACES_EXPORTER", "otlp");
+        String tracesExporter = knownName(env, "OTEL_TRACES_EXPORTER", OTLP, EXPORTERS);
         Sampler sampler = overrideSampler != null ? overrideSampler : parseSampler(env);
         InMemorySpanExporter inMemSpan = IN_MEMORY.equals(tracesExporter)
                 ? InMemorySpanExporter.create() : null;
@@ -198,7 +214,7 @@ public final class HumboldtAutoConfigure {
                 env, resource, sampler, tracesExporter, inMemSpan, extraSpanExporters, releasables);
 
         // --- Meter ---
-        String metricsExporter = env.getOrDefault("OTEL_METRICS_EXPORTER", "otlp");
+        String metricsExporter = knownName(env, "OTEL_METRICS_EXPORTER", OTLP, EXPORTERS);
         InMemoryMetricExporter inMemMetric = IN_MEMORY.equals(metricsExporter)
                 ? InMemoryMetricExporter.create() : null;
         SdkMeterProvider meterProvider =
@@ -206,7 +222,7 @@ public final class HumboldtAutoConfigure {
                         extraMetricExporters == null ? List.of() : extraMetricExporters);
 
         // --- Logger ---
-        String logsExporter = env.getOrDefault("OTEL_LOGS_EXPORTER", "otlp");
+        String logsExporter = knownName(env, "OTEL_LOGS_EXPORTER", OTLP, EXPORTERS);
         InMemoryLogRecordExporter inMemLog = IN_MEMORY.equals(logsExporter)
                 ? InMemoryLogRecordExporter.create() : null;
         SdkLoggerProvider loggerProvider =
@@ -380,16 +396,31 @@ public final class HumboldtAutoConfigure {
     }
 
     private static Sampler parseSampler(EnvConfig env) {
-        String name = env.getOrDefault("OTEL_TRACES_SAMPLER", "parentbased_always_on");
+        String name = knownName(env, "OTEL_TRACES_SAMPLER", PARENT_BASED_ALWAYS_ON, SAMPLERS);
         return switch (name) {
-            case "always_on" -> Sampler.alwaysOn();
-            case "always_off" -> Sampler.alwaysOff();
-            case "traceidratio" -> Sampler.traceIdRatioBased(env.getDouble("OTEL_TRACES_SAMPLER_ARG", 1.0));
-            case "parentbased_always_off" -> Sampler.parentBased(Sampler.alwaysOff());
-            case "parentbased_traceidratio" -> Sampler.parentBased(
+            case ALWAYS_ON -> Sampler.alwaysOn();
+            case ALWAYS_OFF -> Sampler.alwaysOff();
+            case TRACE_ID_RATIO -> Sampler.traceIdRatioBased(env.getDouble("OTEL_TRACES_SAMPLER_ARG", 1.0));
+            case PARENT_BASED_ALWAYS_OFF -> Sampler.parentBased(Sampler.alwaysOff());
+            case PARENT_BASED_TRACE_ID_RATIO -> Sampler.parentBased(
                     Sampler.traceIdRatioBased(env.getDouble("OTEL_TRACES_SAMPLER_ARG", 1.0)));
             default -> Sampler.parentBased(Sampler.alwaysOn());
         };
+    }
+
+    /**
+     * The name {@code key} gives when it is one of {@code accepted}, else {@code defaultName}, with a warning when the
+     * key names something else: OpenTelemetry, "SDK environment variables", an enum value that is not recognized
+     * "MUST generate a warning" and the setting is ignored.
+     */
+    private static String knownName(EnvConfig env, String key, String defaultName, List<String> accepted) {
+        String name = env.getOrDefault(key, defaultName);
+        if (accepted.contains(name)) {
+            return name;
+        }
+        LOG.log(Level.WARNING, named(key) + ": unknown value '" + name + "', ignored: " + defaultName
+                + " applies. Accepted values: " + String.join(", ", accepted));
+        return defaultName;
     }
 
     private static SpanExporter buildOtlpSpanExporter(EnvConfig env) {
@@ -458,8 +489,8 @@ public final class HumboldtAutoConfigure {
 
     /**
      * The endpoint of a signal, as the OpenTelemetry SDK resolves it: the signal-specific endpoint if set, as it is;
-     * otherwise, over OTLP/HTTP, {@code OTEL_EXPORTER_OTLP_ENDPOINT} (or {@code http://localhost:4318}) + the signal
-     * path, and over gRPC {@code OTEL_EXPORTER_OTLP_ENDPOINT} (or {@code http://localhost:4317}) as it is, since the
+     * otherwise, over OTLP/HTTP, the signal path relative to {@code OTEL_EXPORTER_OTLP_ENDPOINT} (or
+     * {@code http://localhost:4318}), with or without a final slash, and over gRPC {@code OTEL_EXPORTER_OTLP_ENDPOINT} (or {@code http://localhost:4317}) as it is, since the
      * path of a gRPC call is its service method.
      */
     static String otlpEndpoint(EnvConfig env, OtlpProtocol protocol, String signalEndpointKey, String signalPath) {
@@ -467,8 +498,9 @@ public final class HumboldtAutoConfigure {
             return env.getOrDefault(signalEndpointKey,
                     env.getOrDefault(OTLP_ENDPOINT, DEFAULT_GRPC_ENDPOINT));
         }
+        String base = env.getOrDefault(OTLP_ENDPOINT, DEFAULT_ENDPOINT);
         return env.getOrDefault(signalEndpointKey,
-                env.getOrDefault(OTLP_ENDPOINT, DEFAULT_ENDPOINT) + signalPath);
+                (base.endsWith("/") ? base.substring(0, base.length() - 1) : base) + signalPath);
     }
 
     /**

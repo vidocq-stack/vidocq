@@ -29,9 +29,11 @@ import java.util.function.UnaryOperator;
  *
  * <p>OTel convention: the env key is in {@code SCREAMING_SNAKE_CASE}, the
  * system property key is the {@code lower.dot.case} equivalent. Example:
- * {@code OTEL_SERVICE_NAME} ↔ {@code otel.service.name}. Env vars take
- * priority (aligned with the OTel reference implementation), falling back
- * to system properties.</p>
+ * {@code OTEL_SERVICE_NAME} ↔ {@code otel.service.name}. A system property
+ * wins over the env var: MicroProfile Telemetry configures OpenTelemetry by
+ * MicroProfile Config, whose system properties have the ordinal 400 and env
+ * vars 300 ("Default ConfigSources"); the OpenTelemetry autoconfigure
+ * extension has the same order. A blank value counts as absent.</p>
  *
  * <p>Backed by default on {@link System#getenv()} and
  * {@link System#getProperties()}, but can be instantiated with a custom map
@@ -57,17 +59,16 @@ public final class EnvConfig {
 
     /**
      * @param envKey key in SCREAMING_SNAKE_CASE (e.g. {@code OTEL_SERVICE_NAME})
-     * @return the resolved value (env &gt; prop), trimmed, or empty if absent
+     * @return the resolved value (prop &gt; env), trimmed, or empty if absent
      */
     public Optional<String> get(String envKey) {
+        String fromProp = propLookup.apply(envToProp(envKey));
+        if (fromProp != null && !fromProp.isBlank()) {
+            return Optional.of(fromProp.strip());
+        }
         String fromEnv = envLookup.apply(envKey);
         if (fromEnv != null && !fromEnv.isBlank()) {
             return Optional.of(fromEnv.strip());
-        }
-        String propKey = envToProp(envKey);
-        String fromProp = propLookup.apply(propKey);
-        if (fromProp != null && !fromProp.isBlank()) {
-            return Optional.of(fromProp.strip());
         }
         return Optional.empty();
     }
