@@ -27,6 +27,7 @@
     <modules>
         <module>knock-it-weld</module>
         <module>knock-it-openliberty</module>
+        <module>knock-it-quarkus</module>
     </modules>
 
     <build>

@@ -110,6 +110,28 @@
                     </compilerArgs>
                 </configuration>
             </plugin>
+
+            <!--
+                3) Write META-INF/jandex.idx. ArC, the CDI container of Quarkus, learns that an annotation is a qualifier
+                   from the index of its archive, and it indexes only the dependencies that carry a Jandex index or a
+                   beans.xml. Without it @Liveness, @Readiness and @Startup qualify nothing there, and each check is
+                   reported under the three probes (BUG-20261205-44). Not a beans.xml: the jar holds no bean, and that
+                   would have the Vidocq build and Vauban scan it in every application. Build tooling only: nothing of
+                   Jandex ships, and the other containers do not read the file.
+            -->
+            <plugin>
+                <groupId>io.smallrye</groupId>
+                <artifactId>jandex-maven-plugin</artifactId>
+                <version>3.5.3</version>
+                <executions>
+                    <execution>
+                        <id>index-the-qualifiers</id>
+                        <goals>
+                            <goal>jandex</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
         </plugins>
     </build>
 </project>

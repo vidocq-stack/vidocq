@@ -295,3 +295,38 @@ back with compiler plugin 3.13 either). Workaround removed; the shared execution
 - **Fix**: every Maven call of the script takes `-Dmaven.repo.local=<Knock folder>/.tck-repository
   -Dmaven.repo.local.tail=$HOME/.m2/repository` (`TCK_LOCAL_REPOSITORY` moves the first): it installs and resolves
   there first, and only reads `~/.m2`. `.tck-repository/` is git-ignored. Docs: `tck.adoc`, `AGENTS.md`, `CLAUDE.md`.
+
+## BUG-20261205-44 — In a Quarkus application, each check is reported under the three probes
+
+- **Opened**: 2026-12-04
+- **Status**: FIXED (Vidocq/vidocq#952)
+- **Symptom**: with `knock-cdi-vauban` and `knock-jaxrs` in a Quarkus 3.40 application, a `@Readiness` check is in
+  `/health/live`, `/health/ready` and `/health/started`, and three times in `/health`. A failing readiness check then
+  fails the liveness probe, and Kubernetes restarts the pod instead of taking it out of the load balancer. No warning.
+- **Minimal repro**: `QuarkusPortabilityTest` (`knock-it-quarkus`) with `-Djandex.skip=true` on `knock-mp-health-api`:
+  `expected: <[live]> but was: <[live, ready, started]>`.
+- **Root cause**: ArC takes an annotation for a qualifier only when its class is in the index of the application, and
+  Quarkus indexes the dependencies that carry a `META-INF/jandex.idx` or a `META-INF/beans.xml`.
+  `knock-mp-health-api`, which repackages the specification API, had neither: `@Liveness`, `@Readiness` and `@Startup`
+  qualified nothing on the `Instance<HealthCheck>` of `HealthCheckRegistrar`, and each got every check.
+- **Fix**: the build of `knock-mp-health-api` writes `META-INF/jandex.idx` (`jandex-maven-plugin`, build only: nothing of
+  Jandex ships). Not a `beans.xml`: with `bean-discovery-mode="none"` Quarkus ignores the archive (tried, the bug stays),
+  and with `annotated` the Vidocq build and Vauban would scan a jar without any bean in every application.
+- **Test**: `QuarkusPortabilityTest.eachCheckIsReportedUnderItsOwnProbe`, in the new module `knock-it-quarkus`.
+
+## BUG-20261205-43 — The `mp.health.*` keys have no effect in a Vidocq application
+
+- **Opened**: 2026-12-04
+- **Status**: NOT A BUG (Vidocq/vidocq#952): conforms to MicroProfile Health 4.0, nothing changed
+- **Symptom**: `mp.health.disable-default-procedures`, `mp.health.default.readiness.empty.response` and
+  `mp.health.default.startup.empty.response` change nothing in the answers of `/health*`.
+- **Analysis**, against the chapter "Protocol and Wireformat" of the specification:
+  - `mp.health.disable-default-procedures` disables the default procedures an implementation "is allowed to supply".
+    Knock supplies none, nor does its Vidocq extension, so there is nothing to disable.
+  - The two `*.empty.response` keys give the status while the procedures of the user "are not processed or deployed yet".
+    Once the container has started, a probe without any procedure "MUST return a positive `UP` overall status", whatever
+    the keys say. In a Vidocq application no probe can be answered in the first period: `HealthCheckRegistrar` registers
+    the checks at `@Initialized(ApplicationScoped.class)`, while the container is built, and the HTTP listeners open last.
+- **Checked** on an embedded Vidocq application: an observer of `@Initialized(ApplicationScoped.class)` that runs before
+  Knock's gets "Connection refused" on the HTTP port, and with `mp.health.default.startup.empty.response=DOWN` and no
+  startup check, `/health/started` answers 200 `{"status":"UP","checks":[]}` after the start, as the specification asks.
