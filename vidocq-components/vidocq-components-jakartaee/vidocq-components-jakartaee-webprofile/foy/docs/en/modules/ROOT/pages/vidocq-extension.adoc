@@ -1,0 +1,75 @@
+= With Vidocq: report and dev console
+:description: What the Servlet and WebSocket extensions of Vidocq do: discovery, scopes, start and stop, the sections of the startup report and the dev console panel.
+
+[.lead]
+What `vidocq-runtime-foy-servlet-extension` and `vidocq-runtime-foy-websocket-extension` do beyond their xref:configuration.adoc#with-vidocq[settings].
+
+[#what-is-served]
+== What is served
+
+The Servlet extension serves the servlets, filters, listeners, `web.xml`, web fragments and ``ServletContainerInitializer``s of the application and of its libraries, on the HTTP server the other extensions use. An application with none of them gets no mount: the extension stays inactive, and the startup report says so.
+
+When the application is compiled, the extension generates the code that creates the `@WebServlet`, `@WebFilter` and `@WebListener` classes, and makes them CDI beans, so they take `@Inject`. Nothing is scanned when the application starts. How it reaches the compiler: xref:integration.adoc#vidocq-maven[Integration].
+
+[#request-and-session-scopes]
+== Request and session scopes
+
+The request context is active around every request, and the session context follows the `HttpSession`: a `@SessionScoped` bean lives as long as its session. `HttpSession.invalidate()` or the timeout destroys it, and fires `@Destroyed(SessionScoped.class)`. The sessions are never written to a disk or a database.
+
+Under `vidocq dev`, the sessions move to the new version of the application when a save replaces it: xref:internals.adoc#sessions-across-redeploy[Sessions across a redeploy].
+
+A bean injects the `HttpServletRequest` being served, its `HttpSession` and the `ServletContext`, and the application declares nothing for it. Where they work, and their limits: xref:usage.adoc#servlet-built-in-beans[Injecting the request, the session and the context].
+
+[#next-to-rest]
+== Next to REST
+
+The REST and Servlet extensions are two mounts of one server. The longest prefix wins: with REST on `/api` and the servlets on `/`, `/api/items` reaches the REST resources and every other path reaches the servlets. They can also share a prefix: each request then goes to the first one that serves it, the REST resources before the servlets by default (xref:configuration.adoc#order-explained[`vidocq.servlet.order`]).
+
+By default, servlet filters and the `HttpSession` do not apply to REST resources. They do when the resources run inside Foy: xref:integration.adoc#next-to-rest[Integration, next to REST].
+
+[#stop]
+== When the application stops
+
+The web application is closed while the server still runs. The requests in progress get up to 2 seconds to finish, and a new one gets `503`. Every open WebSocket gets a Close frame with the code `1001` (going away), and its endpoint's `onClose` gets `1006`: the server started the closing, so the endpoint can tell it from a client that left with `1001`. `contextDestroyed` and `Servlet.destroy()` run next, then the server stops.
+
+[#servlet-report]
+== The `servlet` section of the startup report
+
+The summary line gives the number of servlets and filters, and the prefixes they are mounted on; or it says that the extension is inactive. The detailed report (`vidocq.startup.report=detailed`) adds the listener, the context path, the session timeout, the port of the xref:configuration.adoc#confidential-port-explained[HTTPS redirection] when there is one, then every servlet and filter with what it is mapped to, and the listeners in the order they are called.
+
+.An application with two servlets, a filter and a WebSocket, `-Dvidocq.startup.report=detailed`
+[source,text]
+----
+servlet       Servlet (Foy) | 1 ms
+  2 servlet(s), 2 filter(s) at /
+  Listener         default
+  Context path     /
+  Session timeout  30 min
+  Servlets         com.acme.ws.app.App → /api/*, com.acme.ws.app.HelloServlet → /hello
+  Filters          com.acme.ws.app.TagFilter → /*, io.vidocq.foy.websocket → /*
+  Listeners        io.vidocq.foy.cdi.vauban.ServletContextBinding,
+                   io.vidocq.foy.cdi.vauban.VaubanWebContextsListener,
+                   io.vidocq.foy.internal.listener.CdiRequestScopeListener,
+                   io.vidocq.foy.cdi.vauban.ServletRequestBinding, com.acme.ws.app.WebSockets
+----
+
+`com.acme.ws.app.App` is the REST application, served as a servlet. The filter `io.vidocq.foy.websocket` answers the WebSocket handshakes, and the listeners `io.vidocq.foy.*` drive the CDI scopes.
+
+[#servlet-live]
+=== The `servlet` panel in the dev console
+
+The dev console of `vidocq dev` shows the section as the `servlet` panel, and plots the active sessions of each web application below it, sampled about once a second. A session whose timeout passed is counted until it is removed, at most a minute later.
+
+Only `vidocq dev` adds the module that measures them, `vidocq-runtime-foy-servlet-extension-dev`: no packaged application contains it. How a panel reads: xref:{page-component-version}@vidocq::dev-console.adoc#panels[Dev console, Panels].
+
+[#websocket-report]
+== The `websocket` section of the startup report
+
+[source,text]
+----
+websocket     Jakarta WebSocket (Foy) | 0 ms
+  Jakarta WebSocket 2.2
+  allowed origins  https://admin.example.com, http://localhost:5173
+----
+
+The detailed report shows the `allowed origins` row: `same origin only`, `any`, or the list of xref:configuration.adoc#allowed-origins-explained[`vidocq.websocket.allowed-origins`].
