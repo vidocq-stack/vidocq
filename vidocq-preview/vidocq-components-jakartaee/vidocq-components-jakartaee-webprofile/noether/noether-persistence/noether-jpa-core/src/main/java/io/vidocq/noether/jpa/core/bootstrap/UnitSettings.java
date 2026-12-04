@@ -19,6 +19,8 @@
  */
 package io.vidocq.noether.jpa.core.bootstrap;
 
+import jakarta.persistence.CacheRetrieveMode;
+import jakarta.persistence.CacheStoreMode;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.PersistenceUnitTransactionType;
 import jakarta.persistence.SharedCacheMode;
@@ -45,6 +47,8 @@ public final class UnitSettings {
     public static final String DATA_SOURCE = "jakarta.persistence.dataSource";
     public static final String LOCK_TIMEOUT = "jakarta.persistence.lock.timeout";
     public static final String QUERY_TIMEOUT = "jakarta.persistence.query.timeout";
+    public static final String CACHE_RETRIEVE_MODE = "jakarta.persistence.cache.retrieveMode";
+    public static final String CACHE_STORE_MODE = "jakarta.persistence.cache.storeMode";
 
     private final PersistenceUnitDefinition definition;
     private final Map<String, Object> properties;
@@ -112,6 +116,16 @@ public final class UnitSettings {
 
     public SharedCacheMode sharedCacheMode() {
         return enumOf(SharedCacheMode.class, properties.get(SHARED_CACHE_MODE), definition.sharedCacheMode(), SHARED_CACHE_MODE);
+    }
+
+    /** The cache retrieve mode each entity manager of the unit starts with, {@code USE} by default (§3.10.2). */
+    public CacheRetrieveMode cacheRetrieveMode() {
+        return enumOf(CacheRetrieveMode.class, properties.get(CACHE_RETRIEVE_MODE), CacheRetrieveMode.USE, CACHE_RETRIEVE_MODE);
+    }
+
+    /** The cache store mode each entity manager of the unit starts with, {@code USE} by default (§3.10.2). */
+    public CacheStoreMode cacheStoreMode() {
+        return enumOf(CacheStoreMode.class, properties.get(CACHE_STORE_MODE), CacheStoreMode.USE, CACHE_STORE_MODE);
     }
 
     private static <E extends Enum<E>> E enumOf(Class<E> type, Object value, E fallback, String name) {

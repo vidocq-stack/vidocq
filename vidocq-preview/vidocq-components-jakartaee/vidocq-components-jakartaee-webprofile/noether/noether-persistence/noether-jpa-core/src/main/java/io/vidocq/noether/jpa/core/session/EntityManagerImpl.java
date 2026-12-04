@@ -89,9 +89,6 @@ import java.util.function.Function;
  */
 final class EntityManagerImpl implements EntityManager, io.vidocq.noether.jpa.core.spi.QueryCopies {
 
-    private static final String CACHE_RETRIEVE_MODE = "jakarta.persistence.cache.retrieveMode";
-    private static final String CACHE_STORE_MODE = "jakarta.persistence.cache.storeMode";
-
     private final EntityManagerFactoryImpl factory;
     private final Map<String, Object> properties = new LinkedHashMap<>();
     private final SessionTransaction transaction;
@@ -99,8 +96,8 @@ final class EntityManagerImpl implements EntityManager, io.vidocq.noether.jpa.co
     private final EntityOperations operations;
     private boolean closed;
     private FlushModeType flushMode = FlushModeType.AUTO;
-    private CacheRetrieveMode cacheRetrieveMode = CacheRetrieveMode.USE;
-    private CacheStoreMode cacheStoreMode = CacheStoreMode.USE;
+    private CacheRetrieveMode cacheRetrieveMode;
+    private CacheStoreMode cacheStoreMode;
     private Connection executionConnection;
     /**
      * Whether the shared cache of the factory can hold an entity of the unit. Without one, nothing is kept about what
@@ -120,6 +117,8 @@ final class EntityManagerImpl implements EntityManager, io.vidocq.noether.jpa.co
 
     EntityManagerImpl(EntityManagerFactoryImpl factory, Map<?, ?> map, jakarta.persistence.SynchronizationType synchronization) {
         this.factory = factory;
+        this.cacheRetrieveMode = factory.cacheRetrieveMode();
+        this.cacheStoreMode = factory.cacheStoreMode();
         this.cached = factory.cache().holdsEntities();
         this.transactionTouched = cached ? new HashSet<>() : Collections.emptySet();
         this.transactionCacheCandidates = cached ? new HashSet<>() : Collections.emptySet();
@@ -369,8 +368,8 @@ final class EntityManagerImpl implements EntityManager, io.vidocq.noether.jpa.co
     private void setPropertyUnchecked(String name, Object value) {
         switch (name) {
             case UnitSettings.LOCK_TIMEOUT, UnitSettings.QUERY_TIMEOUT -> requireInteger(name, value);
-            case CACHE_RETRIEVE_MODE -> cacheRetrieveMode = enumValue(CacheRetrieveMode.class, name, value);
-            case CACHE_STORE_MODE -> cacheStoreMode = enumValue(CacheStoreMode.class, name, value);
+            case UnitSettings.CACHE_RETRIEVE_MODE -> cacheRetrieveMode = enumValue(CacheRetrieveMode.class, name, value);
+            case UnitSettings.CACHE_STORE_MODE -> cacheStoreMode = enumValue(CacheStoreMode.class, name, value);
             default -> {
                 // any other property is kept as it is
             }
@@ -630,13 +629,13 @@ final class EntityManagerImpl implements EntityManager, io.vidocq.noether.jpa.co
     }
 
     private CacheRetrieveMode retrieveMode(Map<String, Object> operationProperties) {
-        Object value = operationProperties == null ? null : operationProperties.get(CACHE_RETRIEVE_MODE);
-        return value == null ? cacheRetrieveMode : enumValue(CacheRetrieveMode.class, CACHE_RETRIEVE_MODE, value);
+        Object value = operationProperties == null ? null : operationProperties.get(UnitSettings.CACHE_RETRIEVE_MODE);
+        return value == null ? cacheRetrieveMode : enumValue(CacheRetrieveMode.class, UnitSettings.CACHE_RETRIEVE_MODE, value);
     }
 
     private CacheStoreMode storeMode(Map<String, Object> operationProperties) {
-        Object value = operationProperties == null ? null : operationProperties.get(CACHE_STORE_MODE);
-        return value == null ? cacheStoreMode : enumValue(CacheStoreMode.class, CACHE_STORE_MODE, value);
+        Object value = operationProperties == null ? null : operationProperties.get(UnitSettings.CACHE_STORE_MODE);
+        return value == null ? cacheStoreMode : enumValue(CacheStoreMode.class, UnitSettings.CACHE_STORE_MODE, value);
     }
 
     /** §3.2.7: detaches every managed instance; changes not flushed are lost. */

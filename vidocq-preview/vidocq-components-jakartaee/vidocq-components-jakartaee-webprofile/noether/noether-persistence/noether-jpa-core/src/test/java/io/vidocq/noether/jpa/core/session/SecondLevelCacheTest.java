@@ -389,6 +389,42 @@ class SecondLevelCacheTest {
         em.close();
     }
 
+    /** BUG-20261204-62: the modes of the unit are what each entity manager starts with; its own override them (§3.10.2). */
+    @Test
+    void theCacheModesOfTheUnitAreTheDefaultsOfItsEntityManagers() throws Exception {
+        String url = "jdbc:h2:mem:l2-cache-" + DATABASES.incrementAndGet() + ";DB_CLOSE_DELAY=-1";
+        try (EntityManagerFactory unit = factory(url, SharedCacheMode.ENABLE_SELECTIVE, Map.of(
+                "jakarta.persistence.cache.retrieveMode", " bypass ",
+                "jakarta.persistence.cache.storeMode", CacheStoreMode.BYPASS));
+             EntityManager em = unit.createEntityManager();
+             EntityManager own = unit.createEntityManager(
+                 Map.of("jakarta.persistence.cache.storeMode", CacheStoreMode.USE))) {
+            assertThat(em.getCacheRetrieveMode()).isEqualTo(CacheRetrieveMode.BYPASS);
+            assertThat(em.getCacheStoreMode()).isEqualTo(CacheStoreMode.BYPASS);
+            assertThat(em.createQuery("select c from CacheEntry c").getCacheStoreMode()).isEqualTo(CacheStoreMode.BYPASS);
+            em.getTransaction().begin();
+            em.persist(new CacheEntry(30L, "not stored"));
+            em.getTransaction().commit();
+            assertThat(unit.getCache().contains(CacheEntry.class, 30L)).isFalse();
+
+            assertThat(own.getCacheRetrieveMode()).isEqualTo(CacheRetrieveMode.BYPASS);
+            own.getTransaction().begin();
+            own.persist(new CacheEntry(31L, "stored"));
+            own.getTransaction().commit();
+            assertThat(unit.getCache().contains(CacheEntry.class, 31L)).isTrue();
+        }
+    }
+
+    @Test
+    void aUnitWhoseCacheModeIsNoneIsRefused() { // BUG-20261204-62
+        String url = "jdbc:h2:mem:l2-cache-" + DATABASES.incrementAndGet() + ";DB_CLOSE_DELAY=-1";
+        Map<String, Object> sometimes = Map.of("jakarta.persistence.cache.storeMode", "SOMETIMES");
+
+        assertThatThrownBy(() -> factory(url, SharedCacheMode.ENABLE_SELECTIVE, sometimes))
+            .isInstanceOf(PersistenceException.class)
+            .hasMessageContaining("Invalid value 'SOMETIMES' for jakarta.persistence.cache.storeMode");
+    }
+
     @Test
     void refreshedFindReplacesCachedStateAndFlushedChangesAreVisibleWithinTheTransaction() {
         EntityManager em = emf.createEntityManager();

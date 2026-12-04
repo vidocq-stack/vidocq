@@ -46,6 +46,21 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
 - **A joined bulk statement** (several SQL statements) whose timeout expires after the first change stays a
   `PersistenceException`: the changes already made are not rolled back with the last statement.
 
+## BUG-20261204-62 — The cache modes of a unit or a factory are ignored without a word
+
+- **Date**: 2026-12-04 (found on 0.5.0, Vidocq/vidocq#942)
+- **Status**: FIXED on branch `fix/noether-settings`
+- **Symptom**: `jakarta.persistence.cache.retrieveMode` and `storeMode`, set in `persistence.xml` or passed to
+  `createEntityManagerFactory`, change nothing, while `EntityManager.getProperties()`, "the properties … in effect",
+  lists them. On the entity manager, `find`, `refresh` and a query they work.
+- **Repro**: `SecondLevelCacheTest.theCacheModesOfTheUnitAreTheDefaultsOfItsEntityManagers`.
+- **Cause**: an entity manager always started with `USE`.
+- **What the specification says**: §3.10.2 names `setProperty` of the entity manager, `setHint` of a query and the maps
+  of `find` and `refresh`. It neither defines nor forbids the two names for a unit, unlike the timeouts (§8.2.1.11): no
+  portable application relies on them there.
+- **Fix**: they are honoured, as the timeouts of the unit are (BUG-20261113-04): the modes every entity manager of the
+  unit starts with, `USE` by default. A value that is no cache mode refuses the factory, as `sharedCache.mode` does.
+
 ## BUG-20261123-58 — The TCK nightly runs no Noether TCK
 
 - **Date**: 2026-11-23 (same bug in Peano, Ibarra and Bodoni, fixed there)

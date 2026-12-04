@@ -73,6 +73,8 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
     private final int batchSize;
     private final int fetchBatchSize;
     private final SecondLevelCache cache;
+    private final jakarta.persistence.CacheRetrieveMode cacheRetrieveMode;
+    private final jakarta.persistence.CacheStoreMode cacheStoreMode;
     private final AtomicBoolean open = new AtomicBoolean(true);
     private final Set<ResourceLocalTransaction> activeTransactions = ConcurrentHashMap.newKeySet();
     private final NamedQueries namedQueries;
@@ -129,6 +131,8 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
         this.allocations = allocations;
         this.mapping = mapping;
         this.cache = new SecondLevelCache(mapping, settings.sharedCacheMode());
+        this.cacheRetrieveMode = settings.cacheRetrieveMode();
+        this.cacheStoreMode = settings.cacheStoreMode();
         this.namedQueries = new NamedQueries(mapping);
         this.metamodel = new io.vidocq.noether.jpa.core.model.build.RuntimeMetamodel(mapping.model(), mapping.source(),
             mapping.loader());
@@ -233,6 +237,15 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
 
     BeanValidation.Validator validator() {
         return validator;
+    }
+
+    /** The cache modes of the unit, which each entity manager starts with. */
+    jakarta.persistence.CacheRetrieveMode cacheRetrieveMode() {
+        return cacheRetrieveMode;
+    }
+
+    jakarta.persistence.CacheStoreMode cacheStoreMode() {
+        return cacheStoreMode;
     }
 
     SecondLevelCache cache() {
