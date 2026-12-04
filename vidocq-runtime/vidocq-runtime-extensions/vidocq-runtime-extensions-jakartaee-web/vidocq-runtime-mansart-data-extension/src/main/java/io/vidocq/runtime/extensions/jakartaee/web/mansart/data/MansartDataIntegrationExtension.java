@@ -31,7 +31,9 @@ import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.Verbosity;
+import jakarta.data.repository.Repository;
 import jakarta.enterprise.inject.Any;
+import jakarta.enterprise.inject.literal.NamedLiteral;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 
@@ -58,8 +60,8 @@ import java.util.function.Supplier;
  * Instead, it does three things at {@code onStart}:
  *
  * <ol>
- *   <li><b>Fail-fast connectivity check</b>: opens a connection from the {@code @Default}
- *       {@link DataSource} and immediately closes it. A misconfigured JDBC URL or unreachable
+ *   <li><b>Fail-fast connectivity check</b>: opens a connection from the {@link DataSource} the repositories use, the
+ *       {@code @Default} one or those their {@code dataStore} names, and immediately closes it. A misconfigured JDBC URL or unreachable
  *       database surfaces here at boot, not on the first user request.</li>
  *   <li><b>Repository inventory log</b>: walks the {@link BeanManager} and prints the
  *       {@code @Repository} interfaces that have been wired, so an operator can confirm at a
@@ -86,6 +88,7 @@ public final class MansartDataIntegrationExtension implements VidocqExtension, S
             System.getLogger(MansartDataIntegrationExtension.class.getName());
 
     private static final String P_CHECK_ON_START = "vidocq.data.checkOnStart";
+    private static final String P_POOL_URL = "vidocq.pool.url";
     private static final String METHOD = "method";
     private static final String METHODS = "methods";
 
@@ -135,7 +138,7 @@ public final class MansartDataIntegrationExtension implements VidocqExtension, S
         BeanManager bm = context.beanManager();
 
         if (Boolean.TRUE.equals(context.config().getValue(P_CHECK_ON_START, Boolean.class, Boolean.TRUE))) {
-            checkDataSourceReachable(bm);
+            checkDataSourcesReachable(bm, context.config().getValue(P_POOL_URL).isPresent());
         }
         start(() -> beanClasses(bm), EntityModels::of);
     }
@@ -266,7 +269,12 @@ public final class MansartDataIntegrationExtension implements VidocqExtension, S
         return n + " " + (n == 1 ? one : many);
     }
 
-    private static void checkDataSourceReachable(BeanManager bm) {
+    /**
+     * Opens a connection of the databases the repositories use: the default one when a repository uses it, otherwise
+     * each one they name. An application with named datasources only has a default {@code DataSource} bean all the
+     * same, the one of the pool extension, which fails when it is asked for a connection (BUG-20261204-52).
+     */
+    private static void checkDataSourcesReachable(BeanManager bm, boolean defaultPool) {
         Set<Bean<?>> dsBeans = bm.getBeans(DataSource.class, AnyLiteral.INSTANCE);
         if (dsBeans.isEmpty()) {
             throw new IllegalStateException(
@@ -274,26 +282,50 @@ public final class MansartDataIntegrationExtension implements VidocqExtension, S
                             + "Either deploy the mansart-pool extension with vidocq.pool.url, or "
                             + "publish your own @Produces DataSource.");
         }
-        // Resolve via lookup() so Default qualifier semantics apply; the @Any literal above is
-        // only there to enumerate candidates for the diagnostic message.
+        Set<String> stores = dataStores(bm);
+        if (stores.contains(Repository.DEFAULT_DATA_STORE)) {
+            checkReachable(bm, bm.getBeans(DataSource.class), "the configured DataSource");
+        } else if (!stores.isEmpty()) {
+            for (String store : stores) {
+                Set<Bean<?>> named = bm.getBeans(DataSource.class, NamedLiteral.of(store));
+                // A JNDI name, an XADataSource or a missing bean: Mansart resolves it at the first use, and names it.
+                if (!named.isEmpty()) {
+                    checkReachable(bm, named, "the DataSource of @Repository(dataStore = \"" + store + "\")");
+                }
+            }
+        } else if (defaultPool || dsBeans.size() == 1) {
+            // No repository yet: the default datasource is the one the first of them will use, unless the application
+            // has named ones only.
+            checkReachable(bm, bm.getBeans(DataSource.class), "the configured DataSource");
+        }
+    }
+
+    /** The data stores the repositories name, in name order; none when the repositories cannot be listed. */
+    private static Set<String> dataStores(BeanManager bm) {
+        try {
+            return CatalogueBuilder.dataStores(CatalogueBuilder.repositoryInterfaces(beanClasses(bm)));
+        } catch (RuntimeException | LinkageError failure) {
+            // start() lists them again, and reports it.
+            LOG.log(System.Logger.Level.DEBUG, "Mansart Data: the data stores could not be listed", failure);
+            return Set.of();
+        }
+    }
+
+    private static void checkReachable(BeanManager bm, Set<Bean<?>> beans, String what) {
         DataSource ds = (DataSource) bm.getReference(
-                bm.resolve(bm.getBeans(DataSource.class)),
-                DataSource.class,
-                bm.createCreationalContext(null));
+                bm.resolve(beans), DataSource.class, bm.createCreationalContext(null));
         try (Connection c = ds.getConnection()) {
             if (!c.isValid(2)) {
-                throw new IllegalStateException(
-                        "Mansart Data: DataSource handed out an invalid connection on boot");
+                throw new IllegalStateException("Mansart Data: " + what + " handed out an invalid connection on boot");
             }
             String missing = missingDialect(c.getMetaData(), ServiceLoader.load(DialectFactory.class));
             if (missing != null) {
                 throw new IllegalStateException(missing);
             }
         } catch (SQLException e) {
-            throw new IllegalStateException(
-                    "Mansart Data: cannot reach the configured DataSource on boot", e);
+            throw new IllegalStateException("Mansart Data: cannot reach " + what + " on boot", e);
         }
-        LOG.log(System.Logger.Level.INFO, "Mansart Data: DataSource reachable");
+        LOG.log(System.Logger.Level.INFO, "Mansart Data: " + what + " is reachable");
     }
 
     /**

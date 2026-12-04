@@ -113,7 +113,8 @@ final class ArchitectureRules {
             + " container metadata APIs; it reads no member";
 
     private static final String CONTAINER_TYPES = "reads the repository interfaces the container holds, by reflection,"
-            + " once per boot, for the startup report and the dev console; best effort, never thrown";
+            + " at start, for the check of their datasources, the startup report and the dev console; best effort,"
+            + " never thrown";
 
     private static final String OPTIONAL_CLASS = "loads by name a class of a library the extension does not require"
             + " (optional, or chosen by configuration)";

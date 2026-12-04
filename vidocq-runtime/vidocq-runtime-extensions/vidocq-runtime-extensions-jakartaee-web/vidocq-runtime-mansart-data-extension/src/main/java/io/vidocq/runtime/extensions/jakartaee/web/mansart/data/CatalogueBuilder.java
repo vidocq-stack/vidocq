@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Function;
 import java.util.Optional;
 
@@ -90,6 +91,15 @@ final class CatalogueBuilder {
             }
         }
         return found.stream().sorted(Comparator.comparing(Class::getName)).toList();
+    }
+
+    /** The data stores these repository interfaces name, each once, in name order; the default one is empty. */
+    static Set<String> dataStores(List<Class<?>> repositories) {
+        Set<String> stores = new TreeSet<>();
+        for (Class<?> repository : repositories) {
+            stores.add(repository.getAnnotation(jakarta.data.repository.Repository.class).dataStore());
+        }
+        return stores;
     }
 
     /** The catalogue of these repository interfaces, their entities' models read through {@code models}. */

@@ -131,6 +131,23 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   settings of a pool. The doctor's `Config values` warns of a `vidocq.` key that no file describes and that looks like a
   described one. A warning and not a failed start: the application may have run for months with that key.
 
+## BUG-20261204-52 — An application with named pools only does not start with the Data extension
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#941)
+- **Module**: `vidocq-runtime-mansart-data-extension` (`MansartDataIntegrationExtension`)
+- **Symptom**: `vidocq.pool.audit.url`, no `vidocq.pool.url`, and repositories with `@Repository(dataStore = "audit")`
+  only: the start fails with `MansartPoolExtension did not publish a DataSource: set vidocq.pool.url`, unless
+  `vidocq.data.checkOnStart` is `false`.
+- **Repro**: `DataStoreCheckTest.anApplicationWithNamedPoolsOnlyStarts`: `IllegalState set vidocq.pool.url`.
+- **Cause**: the check at start opened a connection of the `@Default` datasource, whatever the repositories use. The
+  pool extension always has that bean, with or without a URL.
+- **Fix**: the check reads the `dataStore` of the repositories. It opens a connection of the default datasource when one
+  of them uses it, as before, and otherwise of each datasource they name. A named database that does not answer now
+  fails the start of such an application, which is what `vidocq.data.checkOnStart` is for. A `java:` name is not
+  checked. Without any repository the default datasource is checked as before, unless the application has named
+  datasources and no `vidocq.pool.url`.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28
