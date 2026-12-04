@@ -24,9 +24,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
 import io.vidocq.chappe.api.Body;
@@ -37,6 +48,7 @@ import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.StatusCode;
 
 import org.junit.jupiter.api.Test;
@@ -160,6 +172,53 @@ class GzipFilterTest {
         assertEquals(StatusCode.CREATED, r.status());
         assertEquals("kept", r.headers().firstOrNull("X-Custom"));
         assertEquals("gzip", r.headers().firstOrNull("Content-Encoding"));
+    }
+
+    /**
+     * Server-sent events reach the client as they are written (BUG-20261205-16): the second event is written once the
+     * client has read the first.
+     */
+    @Test
+    void serverSentEventsAreNotHeldUntilTheStreamEnds() throws Exception {
+        var firstRead = new CountDownLatch(1);
+        Handler events = _ -> Response.builder()
+                .header("Content-Type", "text/event-stream;charset=UTF-8")
+                .body(Body.ofOutputStream(out -> writeTwoEvents(out, firstRead)))
+                .build();
+        Server server =
+                Server.builder().port(0).handler(Filter.gzip(0).apply(events)).build();
+        server.start();
+        try (var client =
+                HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+            var request = HttpRequest.newBuilder()
+                    .uri(URI.create("http://127.0.0.1:" + server.port() + "/"))
+                    .header("Accept-Encoding", "gzip")
+                    .build();
+            var response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
+            try (var lines = new BufferedReader(new InputStreamReader(response.body(), StandardCharsets.UTF_8))) {
+                assertEquals("data: 1", lines.readLine());
+                firstRead.countDown();
+                assertEquals("", lines.readLine());
+                assertEquals("data: 2", lines.readLine());
+            }
+            assertNull(response.headers().firstValue("Content-Encoding").orElse(null));
+        } finally {
+            server.stop();
+        }
+    }
+
+    /** Writes {@code data: 1}, then {@code data: 2} once the client has read it, or {@code data: held}. */
+    private static void writeTwoEvents(OutputStream out, CountDownLatch firstRead) {
+        try {
+            out.write("data: 1\n\n".getBytes(StandardCharsets.UTF_8));
+            out.flush();
+            String second = firstRead.await(20, TimeUnit.SECONDS) ? "2" : "held";
+            out.write(("data: " + second + "\n\n").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static Request reqAccepting(String acceptEncoding) {

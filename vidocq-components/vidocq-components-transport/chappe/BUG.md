@@ -443,6 +443,23 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261205-16 — `Filter.gzip()` held server-sent events until the stream ended
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#949)
+- **Module**: `chappe-api` (`Filter.gzip`)
+- **Symptom**: with `Filter.gzip()`, a client that accepts gzip receives nothing of a `text/event-stream`, its headers
+  included, before the stream ends; a stream that never ends is never received, and grows in memory.
+- **Minimal repro**: `GzipFilterTest.serverSentEventsAreNotHeldUntilTheStreamEnds` (`chappe-tests`): the second event is
+  written once the client has read the first. Before the fix the first bytes came 20 s later, compressed.
+- **Cause**: the filter compresses the whole body before it returns the response, and `text/event-stream` is a `text/`
+  type.
+- **Fix**: a `text/event-stream` is not compressed.
+- **Left open**: a streamed body of another compressible type (`text/plain`, `application/json`) is still read to its
+  end first. A handler that streams one sends `Cache-Control: no-transform`.
+
+---
+
 ## BUG-20261203-23 — an idle or silent HTTP/2 client held its connection and its thread forever
 
 - **Date**: 2026-12-03

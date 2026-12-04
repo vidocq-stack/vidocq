@@ -154,6 +154,9 @@ public interface Filter {
     /**
      * On-the-fly {@code Content-Encoding: gzip} compression filter, negotiated
      * via {@code Accept-Encoding}. Default threshold: {@value #GZIP_DEFAULT_THRESHOLD} bytes.
+     * <p>
+     * A response is compressed whole before it is sent, so a {@code text/event-stream} is never
+     * compressed: its events reach the client as they are written.
      */
     static Filter gzip() {
         return gzip(GZIP_DEFAULT_THRESHOLD);
@@ -367,6 +370,9 @@ public interface Filter {
     private static boolean isCompressible(String contentType) {
         if (contentType == null) return false;
         String ct = contentType.toLowerCase(Locale.ROOT);
+        // The compressed body is complete before it is sent: the events would wait for the end of the stream, which
+        // may never come (BUG-20261205-16).
+        if (ct.startsWith("text/event-stream")) return false;
         if (ct.startsWith("text/")) return true;
         if (ct.startsWith("image/svg+xml")) return true;
         // Heuristic for text-like subtypes: json, xml, javascript, wasm, manifest+json...
