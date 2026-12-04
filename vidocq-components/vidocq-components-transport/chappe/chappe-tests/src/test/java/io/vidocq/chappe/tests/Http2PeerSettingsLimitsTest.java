@@ -218,10 +218,11 @@ class Http2PeerSettingsLimitsTest {
     void anInitialWindowSizeAbove2To31Minus1IsAFlowControlError(int value) throws IOException {
         int port = start(_ -> Response.ok("hello"));
         try (var h2 = connect(port)) {
-            h2.preface();
-            h2.frame(TYPE_SETTINGS, 0, 0, setting(SETTINGS_INITIAL_WINDOW_SIZE, value));
-            h2.headers(1, true, requestHeaders("GET", "/"));
-            h2.flush();
+            h2.together(() -> {
+                h2.preface();
+                h2.frame(TYPE_SETTINGS, 0, 0, setting(SETTINGS_INITIAL_WINDOW_SIZE, value));
+                h2.headers(1, true, requestHeaders("GET", "/"));
+            });
 
             Frame goaway = awaitGoawayRefusingTheSettings(h2, 1);
             assertEquals(FLOW_CONTROL_ERROR, goaway.goawayErrorCode());
