@@ -35,8 +35,8 @@ import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
+import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
-import io.vidocq.vauban.core.context.RequestContext;
 
 import java.util.List;
 import java.util.Set;
@@ -151,10 +151,7 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
                 .beanProvider(beanProvider)
                 .build();
 
-        // @RequestScoped activation via Vauban around each dispatch.
-        RequestContext requestContext = new RequestContext();
-        ChappeHttpAdapter.Scoped scoped = requestContext::runInScope;
-        ChappeHttpAdapter bridge = new ChappeHttpAdapter(stack.adapter(), scoped);
+        ChappeHttpAdapter bridge = adapter(stack, context.container());
 
         // JAX-RS §2.3: an Application subclass's @ApplicationPath defines the
         // base URI of the resources. Honour it when the mount prefix was not
@@ -181,6 +178,17 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
                 "Cassini REST extension mounted on listener={0} prefix={1} ({2} resource class(es), {3} provider(s))",
                 listener, mountPrefix.isEmpty() ? "/" : mountPrefix, mount.resources().size(),
                 mount.providers().size());
+    }
+
+    /**
+     * The handler of a mount, which serves each request in the request context of the container: the only one that
+     * fires the {@code @Initialized}, {@code @BeforeDestroyed} and {@code @Destroyed(RequestScoped.class)} events
+     * (CDI 4.1 §6.7.1). A {@code RequestContext} of its own activated the scope without a word, so the transaction a
+     * resource left active was never rolled back (BUG-20261204-50). The context ends with the dispatch, streamed and
+     * asynchronous responses included, on the thread it began on.
+     */
+    static ChappeHttpAdapter adapter(CassiniStack stack, VaubanContainer container) {
+        return new ChappeHttpAdapter(stack.adapter(), container.requestContext()::runInScope);
     }
 
     @Override

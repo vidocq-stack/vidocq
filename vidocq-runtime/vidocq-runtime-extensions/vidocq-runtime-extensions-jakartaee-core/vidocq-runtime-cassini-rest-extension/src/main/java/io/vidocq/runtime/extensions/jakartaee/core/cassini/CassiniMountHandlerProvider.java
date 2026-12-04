@@ -31,7 +31,6 @@ import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMount;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMounts;
 import io.vidocq.vauban.core.container.VaubanContainer;
-import io.vidocq.vauban.core.context.RequestContext;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.ext.Provider;
 
@@ -101,8 +100,7 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
         boolean stripPrefix = cfg.property("strip-prefix", Boolean.class, true);
         RestMounts.register(RestMount.of(cfg.name(), cfg.listener(), cfg.prefix(), stripPrefix,
                 beanProvider.getResourceClasses(), stack.routes(), stack.statistics().orElse(null)));
-        RequestContext requestContext = new RequestContext();
-        ChappeHttpAdapter adapter = new ChappeHttpAdapter(stack.adapter(), requestContext::runInScope);
+        ChappeHttpAdapter adapter = CassiniExtension.adapter(stack, cfg.extensionContext().container());
         // Shares its prefix (vidocq#802): a path no resource matches goes to the next mount of the prefix.
         return ChainableHandler.of(adapter, adapter::serves);
     }

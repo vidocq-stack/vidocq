@@ -4,6 +4,8 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
+* xref:modules/vidocq-runtime-extensions.adoc#mansart-transactions-request-end[A transaction a request leaves active]: the transaction a REST resource on Chappe leaves active is now rolled back with a warning, as a servlet's already was, instead of keeping its connection until the pool is empty (BUG-20261204-50). The `@Initialized`, `@BeforeDestroyed` and `@Destroyed(RequestScoped.class)` events are fired for each REST request.
+
 == CLI
 
 * xref:modules/vidocq-runtime-cli.adoc#doctor-existing[An existing Maven project becomes an application with `vidocq doctor --fix`] [.tag-new]#NEW# — `vidocq doctor` and `vidocq:doctor` fail on what an application cannot start without: `vidocq-runtime-maven-plugin`, `vidocq.mainModule`, `vidocq-runtime-core` and `module-info.java` (Vidocq/vidocq#938). They used to pass on such a project, or only warn of the `module-info.java`. `--fix` writes the four, and `vidocq extension add` names what is missing. What a parent pom, a profile or another dependency gives is not reported.

@@ -80,6 +80,24 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Fix**: a MicroProfile `ConfigSource` of ordinal 250, with the search order and the name of the native source. It is
   asked for `vidocq.profile` after the environment and before the files of the application.
 
+## BUG-20261204-50 — A REST resource that leaves a transaction open keeps its connection
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#941)
+- **Module**: `vidocq-runtime-cassini-rest-extension` (`CassiniExtension`, `CassiniMountHandlerProvider`)
+- **Symptom**: a resource mounted on Chappe calls `UserTransaction.begin()` and returns. The transaction is neither
+  rolled back nor reported, where a servlet's is (BUG-20261118-80): each request keeps one connection of the pool,
+  until none is left. More generally, no observer of `@Initialized`, `@BeforeDestroyed` or
+  `@Destroyed(RequestScoped.class)` runs for a REST request. Seen on 0.4.0 and 0.5.0.
+- **Repro**: `RequestContextEventsTest`: the automatic mount and a `vidocq.http.mount.<name>.type=restful` one, a plain,
+  an asynchronous and a Server-Sent Events resource, and an observer of the three events, which never ran.
+- **Cause**: both mounts ran their dispatches in a `new RequestContext()` of their own. Its state is the one the
+  container reads, so `@RequestScoped` beans worked, but the container gives the way to fire the events of CDI 4.1
+  §6.7.1 to its own request context only; `RequestTransactions` observes them.
+- **Fix**: both mounts use the request context of the container, `VaubanContainer.requestContext()`. The context ends
+  with the dispatch, on the thread it began on, once an asynchronous response is known or an event stream closed.
+  Vauban finds out once whether an event has an observer: a request of an application without one pays a lookup.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28
