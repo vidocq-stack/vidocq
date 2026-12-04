@@ -646,6 +646,37 @@ class ProjectDoctorTest {
         }
     }
 
+    /** Another program on {@code 127.0.0.1} answers {@code localhost}, although the wildcard address can be bound. */
+    @Test
+    void aPortBoundOnTheLoopbackInterfaceIsNotFree() throws IOException {
+        try (var taken = new java.net.ServerSocket(0, 1, java.net.InetAddress.ofLiteral("127.0.0.1"))) {
+            assertFalse(DoctorFacts.portFree(taken.getLocalPort()));
+        }
+    }
+
+    /** A program that listens on the IPv4 addresses alone, as many do: macOS binds the IPv6 wildcard next to it. */
+    @Test
+    void aPortBoundOnEveryIpv4InterfaceIsNotFree() throws IOException {
+        try (var taken = java.nio.channels.ServerSocketChannel.open(java.net.StandardProtocolFamily.INET)) {
+            taken.bind(new java.net.InetSocketAddress(0));
+            assertFalse(DoctorFacts.portFree(taken.socket().getLocalPort()));
+        }
+    }
+
+    /** The connection an application closed when it stopped stays in TIME_WAIT: the port is free (BUG-20261205-22). */
+    @Test
+    void thePortOfAnApplicationThatJustStoppedIsFree() throws IOException {
+        int port;
+        try (var server = new java.net.ServerSocket(0, 1, java.net.InetAddress.ofLiteral("127.0.0.1"));
+                var client = new java.net.Socket(server.getInetAddress(), server.getLocalPort())) {
+            port = server.getLocalPort();
+            server.accept().close(); // the side that closes first keeps the connection in TIME_WAIT
+            assertEquals(-1, client.getInputStream().read());
+        }
+
+        assertTrue(DoctorFacts.portFree(port));
+    }
+
     @Test
     void theConfiguredPortIsTheOneChecked(@TempDir Path dir) throws IOException {
         Path project = create(dir, Set.of("rest-cassini"), false);

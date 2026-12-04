@@ -20,8 +20,12 @@
 package io.vidocq.runtime.tooling;
 
 import java.io.IOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -33,6 +37,9 @@ import java.util.function.Supplier;
  * so they diagnose the same facts (Vidocq/vidocq#314); only how each finds the extensions differs.
  */
 public final class DoctorFacts {
+
+    /** Enough for a program of this machine to accept; a closed port refuses at once. */
+    private static final int LOOPBACK_CONNECT_MILLIS = 500;
 
     /** The runtime, which starts an application: an application without it on its class path does not start. */
     public static final ExtensionCoordinate RUNTIME_CORE = ApplicationDoctor.CORE;
@@ -115,16 +122,45 @@ public final class DoctorFacts {
     }
 
     /**
-     * Whether {@code port} can be bound on every interface, as the HTTP listener binds it by default: what
-     * {@link ProjectDoctor#read} asks of {@code vidocq doctor} and {@code vidocq:doctor}.
+     * Whether nothing listens on {@code port}, neither on every interface, as the HTTP listener binds it by default, nor
+     * on a loopback address alone, where {@code localhost} would reach the other program: what {@link ProjectDoctor#read}
+     * asks of {@code vidocq doctor} and {@code vidocq:doctor}.
      */
     public static boolean portFree(int port) {
+        return bindable(new InetSocketAddress(port)) && loopbackAddresses().stream()
+                .map(address -> new InetSocketAddress(address, port))
+                .allMatch(address -> bindable(address) && !answers(address));
+    }
+
+    /**
+     * Binds as the HTTP listener does, with the platform's own {@code SO_REUSEADDR}: set on Unix, where the connections
+     * an application closed when it stopped (TIME_WAIT) do not hold its port (BUG-20261205-22).
+     */
+    private static boolean bindable(InetSocketAddress address) {
         try (ServerSocket socket = new ServerSocket()) {
-            socket.setReuseAddress(false);
-            socket.bind(new InetSocketAddress(port));
+            socket.bind(address);
             return true;
         } catch (IOException _) {
             return false;
+        }
+    }
+
+    /** A bind is not enough on macOS: it succeeds next to a program that listens on every IPv4 address. */
+    private static boolean answers(InetSocketAddress address) {
+        try (Socket socket = new Socket()) {
+            socket.connect(address, LOOPBACK_CONNECT_MILLIS);
+            return true;
+        } catch (IOException _) {
+            return false;
+        }
+    }
+
+    private static List<InetAddress> loopbackAddresses() {
+        try {
+            return NetworkInterface.networkInterfaces().flatMap(NetworkInterface::inetAddresses)
+                    .filter(InetAddress::isLoopbackAddress).toList();
+        } catch (SocketException _) {
+            return List.of();
         }
     }
 

@@ -5,6 +5,20 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261205-22 — `vidocq doctor` says the HTTP port is in use just after the application stopped
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-tooling` (`DoctorFacts.portFree`)
+- **Symptom**: stop an application that has answered a request, then `vidocq doctor` or `mvn vidocq:doctor`: `⚠ HTTP
+  port 8080 is in use` for up to a minute, when nothing listens on it and the application starts again at once.
+- **Repro**: `ProjectDoctorTest.thePortOfAnApplicationThatJustStoppedIsFree`: a connection the server closed first.
+- **Cause**: the check bound the port without `SO_REUSEADDR`, so a connection left in TIME_WAIT was enough. The HTTP
+  listener binds with it.
+- **Fix**: the check binds with the platform's own `SO_REUSEADDR`, as the listener does. With it, macOS binds the
+  wildcard address next to a program that listens on `127.0.0.1` or on the IPv4 addresses alone, so the check also binds
+  each loopback address and connects to it: such a program is still reported.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04
