@@ -123,6 +123,26 @@ class PersistenceDescriptorsTest {
         }
     }
 
+    /** §8.2.1.9: a container that has no data source for a unit leaves it the connection of its own properties. */
+    @Test
+    void aUnitHasAConnectionOfItsOwnWhenItsPropertiesNameAJdbcUrl() throws IOException {
+        String descriptor = """
+            <persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
+              <persistence-unit name="own"><properties>
+                <property name="jakarta.persistence.jdbc.url" value="jdbc:h2:mem:own"/></properties></persistence-unit>
+              <persistence-unit name="blank"><properties>
+                <property name="jakarta.persistence.jdbc.url" value=" "/></properties></persistence-unit>
+              <persistence-unit name="none"/>
+            </persistence>
+            """;
+        try (var loader = new URLClassLoader(new URL[] {root("connections", descriptor)}, null)) {
+            assertThat(PersistenceDescriptors.hasJdbcUrl("own", loader)).isTrue();
+            assertThat(PersistenceDescriptors.hasJdbcUrl("blank", loader)).isFalse();
+            assertThat(PersistenceDescriptors.hasJdbcUrl("none", loader)).isFalse();
+            assertThat(PersistenceDescriptors.hasJdbcUrl("missing", loader)).isFalse();
+        }
+    }
+
     /**
      * §8.2.1.5, §8.2.1.6 and Jakarta EE 11 Platform §13.12: a container makes every unit of the deployment injectable
      * with {@code @Inject}, under the qualifiers and the scope the descriptor names, so it asks for all of them.

@@ -51,7 +51,7 @@ class UnitDataSourcesTest {
 
     @Test
     void aJtaUnitTakesTheSourceItNamesEnlistedAndAllocatesOnItOutsideTheTransaction() {
-        Map<String, Object> properties = UnitDataSources.properties("shop", jta("orders", null), BOTH_POOLS, ENLIST);
+        Map<String, Object> properties = UnitDataSources.properties("shop", jta("orders", null), false, BOTH_POOLS, ENLIST);
 
         assertEquals(new Enlisted(ORDERS_POOL), properties.get(JTA_DATA_SOURCE));
         assertSame(ORDERS_POOL, properties.get(NON_JTA_DATA_SOURCE));
@@ -59,7 +59,7 @@ class UnitDataSourcesTest {
 
     @Test
     void aJtaUnitThatNamesNoSourceTakesTheDefaultPool() {
-        Map<String, Object> properties = UnitDataSources.properties("shop", jta(null, null), BOTH_POOLS, ENLIST);
+        Map<String, Object> properties = UnitDataSources.properties("shop", jta(null, null), false, BOTH_POOLS, ENLIST);
 
         assertEquals(new Enlisted(DEFAULT_POOL), properties.get(JTA_DATA_SOURCE));
         assertSame(DEFAULT_POOL, properties.get(NON_JTA_DATA_SOURCE));
@@ -67,7 +67,7 @@ class UnitDataSourcesTest {
 
     @Test
     void aJtaUnitKeepsTheNonJtaSourceItNames() {
-        Map<String, Object> properties = UnitDataSources.properties("shop", jta(null, "orders"), BOTH_POOLS, ENLIST);
+        Map<String, Object> properties = UnitDataSources.properties("shop", jta(null, "orders"), false, BOTH_POOLS, ENLIST);
 
         assertEquals(new Enlisted(DEFAULT_POOL), properties.get(JTA_DATA_SOURCE));
         assertSame(ORDERS_POOL, properties.get(NON_JTA_DATA_SOURCE));
@@ -77,7 +77,7 @@ class UnitDataSourcesTest {
     void aJtaUnitWhoseNamedSourceIsMissingIsRefusedWithTheKeyToSet() {
         UnitTransactions billing = jta("billing", null);
         PersistenceException refused = assertThrows(PersistenceException.class,
-                () -> UnitDataSources.properties("shop", billing, BOTH_POOLS, ENLIST));
+                () -> UnitDataSources.properties("shop", billing, false, BOTH_POOLS, ENLIST));
 
         assertTrue(refused.getMessage().contains("Persistence unit shop"), refused.getMessage());
         assertTrue(refused.getMessage().contains("'billing'"), refused.getMessage());
@@ -88,7 +88,7 @@ class UnitDataSourcesTest {
     void aJtaUnitWithoutADefaultPoolIsRefusedWithTheKeyToSet() {
         UnitTransactions unnamed = jta(null, null);
         PersistenceException refused = assertThrows(PersistenceException.class,
-                () -> UnitDataSources.properties("shop", unnamed, NAMED_POOL_ONLY, ENLIST));
+                () -> UnitDataSources.properties("shop", unnamed, false, NAMED_POOL_ONLY, ENLIST));
 
         assertTrue(refused.getMessage().contains("Persistence unit shop"), refused.getMessage());
         assertTrue(refused.getMessage().contains("vidocq.pool.url"), refused.getMessage());
@@ -96,7 +96,7 @@ class UnitDataSourcesTest {
 
     @Test
     void aResourceLocalUnitTakesTheSourceItNamesAsIs() {
-        Map<String, Object> properties = UnitDataSources.properties("shop", resourceLocal("orders"), BOTH_POOLS,
+        Map<String, Object> properties = UnitDataSources.properties("shop", resourceLocal("orders"), false, BOTH_POOLS,
                 ENLIST);
 
         assertSame(ORDERS_POOL, properties.get(NON_JTA_DATA_SOURCE));
@@ -105,7 +105,7 @@ class UnitDataSourcesTest {
 
     @Test
     void aResourceLocalUnitThatNamesNoSourceTakesTheDefaultPool() {
-        Map<String, Object> properties = UnitDataSources.properties("shop", resourceLocal(null), BOTH_POOLS, ENLIST);
+        Map<String, Object> properties = UnitDataSources.properties("shop", resourceLocal(null), false, BOTH_POOLS, ENLIST);
 
         assertSame(DEFAULT_POOL, properties.get(NON_JTA_DATA_SOURCE));
         assertFalse(properties.containsKey(JTA_DATA_SOURCE));
@@ -113,14 +113,14 @@ class UnitDataSourcesTest {
 
     @Test
     void aResourceLocalUnitWithoutAnyPoolKeepsTheConnectionSettingsOfItsDescriptor() {
-        assertEquals(Map.of(), UnitDataSources.properties("shop", resourceLocal(null), NAMED_POOL_ONLY, ENLIST));
+        assertEquals(Map.of(), UnitDataSources.properties("shop", resourceLocal(null), false, NAMED_POOL_ONLY, ENLIST));
     }
 
     @Test
     void aResourceLocalUnitWhoseNamedSourceIsMissingIsRefused() {
         UnitTransactions billing = resourceLocal("billing");
         PersistenceException refused = assertThrows(PersistenceException.class,
-                () -> UnitDataSources.properties("shop", billing, BOTH_POOLS, ENLIST));
+                () -> UnitDataSources.properties("shop", billing, false, BOTH_POOLS, ENLIST));
 
         assertTrue(refused.getMessage().contains("vidocq.pool.billing.url"), refused.getMessage());
     }

@@ -39,9 +39,9 @@ import org.junit.jupiter.api.Test;
 class PersistenceSectionTest {
 
     private static final UnitFacts ARCHIVE =
-            new UnitFacts("archive", true, "archive", "create", 3, 1, 2, 4);
+            new UnitFacts("archive", true, "archive", false, "create", 3, 1, 2, 4);
     private static final UnitFacts LEDGER =
-            new UnitFacts("ledger", false, null, "none", 1, 0, 1, 1);
+            new UnitFacts("ledger", false, null, false, "none", 1, 0, 1, 1);
 
     @Test
     void noUnitSaysSo() {
@@ -77,6 +77,17 @@ class PersistenceSectionTest {
     }
 
     @Test
+    void aUnitThatTakesNoPoolIsNotSaidToBeOnTheDefaultOne() {
+        RecordingSection section = new RecordingSection();
+
+        PersistenceSection.write(List.of(new UnitFacts("own", false, null, true, "none", 1, 0, 0, 0)), LaunchMode.DEV,
+                Verbosity.SUMMARY, section);
+
+        assertTrue(section.rows.get("own").startsWith("RESOURCE_LOCAL on the connection of its own properties, "),
+                section.rows::toString);
+    }
+
+    @Test
     void aDetailedProductionBootDescribesEachUnitToo() {
         RecordingSection section = new RecordingSection();
 
@@ -102,7 +113,7 @@ class PersistenceSectionTest {
                 new UnitTransactions(PersistenceUnitTransactionType.JTA, "archive", null),
                 Map.of("jakarta.persistence.schema-generation.database.action", "drop-and-create"));
 
-        assertEquals(new UnitFacts("archive", true, "archive", "drop-and-create", 1, 1, 1, 2), facts);
+        assertEquals(new UnitFacts("archive", true, "archive", false, "drop-and-create", 1, 1, 1, 2), facts);
     }
 
     @Test
@@ -113,6 +124,7 @@ class PersistenceSectionTest {
                 new UnitTransactions(PersistenceUnitTransactionType.RESOURCE_LOCAL, null, " "), Map.of());
 
         assertNull(facts.pool());
+        assertTrue(facts.ownConnection(), "its factory has no data source");
         assertEquals("none", facts.schemaAction());
     }
 

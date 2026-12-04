@@ -31,18 +31,28 @@ import io.vidocq.noether.jpa.core.spi.ConnectionPoolSettings;
 import jakarta.persistence.PersistenceConfiguration;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.PersistenceUnitTransactionType;
+import java.io.InputStream;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
+import java.sql.Driver;
 import java.sql.DriverManager;
+import java.sql.DriverPropertyInfo;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import java.util.logging.Logger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The connections of a unit configured by {@code jakarta.persistence.jdbc.*} (§8.2.1.9): pooled when a
@@ -156,6 +166,87 @@ class ConnectionSourcesTest {
         ConnectionSource source = ConnectionSources.of(unit(Map.of(ConnectionSources.POOL, " FALSE ")), loader(), NOT_LOOKED_UP);
         try (Connection connection = source.acquire()) {
             assertThat(connection.isValid(1)).isTrue();
+        }
+    }
+
+    /**
+     * BUG-20261204-63: {@code DriverManager} does not serve a driver that only the application's class loader provides,
+     * as under Vidocq, where Noether is in the layer of the runtime and the driver with the application.
+     */
+    @Test
+    void theDriverTheApplicationProvidesServesTheUrlWithoutBeingNamed(@TempDir Path application) throws Exception {
+        Path services = Files.createDirectories(application.resolve("META-INF/services"));
+        Files.writeString(services.resolve("java.sql.Driver"),
+            "io.vidocq.noether.jpa.core.jdbc.NoSuchDriver\n" + ApplicationDriver.class.getName() + "\n");
+        String driver = ApplicationDriver.class.getName().replace('.', '/') + ".class";
+        Files.createDirectories(application.resolve(driver).getParent());
+        try (InputStream bytes = ApplicationDriver.class.getResourceAsStream("/" + driver)) {
+            Files.copy(bytes, application.resolve(driver));
+        }
+        UnitSettings unit = unit(Map.of(PersistenceConfiguration.JDBC_URL, ApplicationDriver.URL,
+            PersistenceConfiguration.JDBC_USER, "sa"));
+        try (URLClassLoader provided = new URLClassLoader(new URL[] {application.toUri().toURL()}, new WithoutNoether())) {
+            ConnectionSource source = ConnectionSources.of(unit, provided);
+            try (Connection connection = source.acquire()) {
+                assertThat(connection.getMetaData().getUserName()).isEqualTo("SA");
+            }
+        }
+        ConnectionSource elsewhere = ConnectionSources.of(unit, loader());
+        assertThatThrownBy(elsewhere::acquire).isInstanceOf(SQLException.class).hasMessageContaining("No suitable driver");
+    }
+
+    /** What the application's own loader inherits: it defines {@link ApplicationDriver} itself, outside Noether's module. */
+    private static final class WithoutNoether extends ClassLoader {
+        WithoutNoether() {
+            super(null);
+        }
+
+        @Override
+        protected Class<?> findClass(String name) throws ClassNotFoundException {
+            if (name.startsWith("io.vidocq.")) {
+                throw new ClassNotFoundException(name);
+            }
+            return loader().loadClass(name);
+        }
+    }
+
+    /** A driver {@code DriverManager} does not know: it never registers itself, and serves a URL of its own. */
+    public static final class ApplicationDriver implements Driver {
+        static final String URL = "jdbc:application:orders";
+
+        @Override
+        public Connection connect(String url, Properties info) throws SQLException {
+            return acceptsURL(url) ? new org.h2.Driver().connect("jdbc:h2:mem:application-driver", info) : null;
+        }
+
+        @Override
+        public boolean acceptsURL(String url) {
+            return url.equals(URL);
+        }
+
+        @Override
+        public DriverPropertyInfo[] getPropertyInfo(String url, Properties info) {
+            return new DriverPropertyInfo[0];
+        }
+
+        @Override
+        public int getMajorVersion() {
+            return 1;
+        }
+
+        @Override
+        public int getMinorVersion() {
+            return 0;
+        }
+
+        @Override
+        public boolean jdbcCompliant() {
+            return false;
+        }
+
+        @Override
+        public Logger getParentLogger() {
+            return Logger.getLogger(ApplicationDriver.class.getName());
         }
     }
 

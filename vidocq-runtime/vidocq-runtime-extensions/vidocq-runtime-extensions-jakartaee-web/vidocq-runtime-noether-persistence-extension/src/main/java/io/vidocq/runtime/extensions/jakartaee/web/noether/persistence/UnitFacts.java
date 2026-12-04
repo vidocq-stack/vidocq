@@ -29,14 +29,15 @@ import java.util.Map;
  * @param name the unit's name
  * @param jta whether its transactions are JTA
  * @param pool the Mansart pool it names, or {@code null} for the application's default pool
+ * @param ownConnection whether it takes no pool, but the connection settings of its descriptor
  * @param schemaAction its {@code jakarta.persistence.schema-generation.database.action}, {@code none} by default
  * @param entities how many entities it maps
  * @param embeddables how many embeddable classes its entities use
  * @param namedQueries how many named queries it declares, JPQL and native
  * @param indexes how many indexes and unique constraints its tables declare
  */
-record UnitFacts(String name, boolean jta, String pool, String schemaAction, int entities, int embeddables,
-        int namedQueries, int indexes) {
+record UnitFacts(String name, boolean jta, String pool, boolean ownConnection, String schemaAction, int entities,
+        int embeddables, int namedQueries, int indexes) {
 
     static final String SCHEMA_ACTION = "jakarta.persistence.schema-generation.database.action";
 
@@ -50,6 +51,7 @@ record UnitFacts(String name, boolean jta, String pool, String schemaAction, int
         Object action = properties.get(SCHEMA_ACTION);
         String schemaAction = action == null ? null : blankToNull(action.toString());
         return new UnitFacts(description.unitName(), transactions.jta(), pool,
+                UnitDataSources.ownConnection(transactions, properties),
                 schemaAction == null ? "none" : schemaAction,
                 description.entities().size(), description.embeddables().size(), description.namedQueries().size(),
                 description.tables().stream().mapToInt(t -> t.indexes().size()).sum());

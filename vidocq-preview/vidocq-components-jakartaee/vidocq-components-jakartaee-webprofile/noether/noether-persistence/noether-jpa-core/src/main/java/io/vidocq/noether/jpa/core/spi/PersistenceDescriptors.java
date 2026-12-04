@@ -144,6 +144,18 @@ public final class PersistenceDescriptors {
     }
 
     /**
+     * Whether the unit {@code name} has a connection of its own, the {@code jakarta.persistence.jdbc.url} of its
+     * properties (§8.2.1.9): a container that has no data source for the unit leaves it that connection.
+     *
+     * @throws PersistenceException if a file cannot be read
+     */
+    public static boolean hasJdbcUrl(String name, ClassLoader loader) {
+        return PersistenceUnits.find(name, loader)
+            .map(unit -> UnitSettings.of(unit, Map.of(), Map.of()).string(UnitSettings.JDBC_URL))
+            .filter(url -> !url.isBlank()).isPresent();
+    }
+
+    /**
      * The name of the only persistence unit declared by the {@code META-INF/persistence.xml} files of {@code loader}:
      * the unit a container uses when an injection point names none.
      *

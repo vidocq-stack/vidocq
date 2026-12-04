@@ -12,4 +12,15 @@
             <property name="jakarta.persistence.schema-generation.database.action" value="create"/>
         </properties>
     </persistence-unit>
+    <!-- VidocqPersistenceUnitBootstrapTest: a RESOURCE_LOCAL unit with a connection of its own. -->
+    <persistence-unit name="notebook" transaction-type="RESOURCE_LOCAL">
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+        <properties>
+            <property name="jakarta.persistence.jdbc.url" value="jdbc:notebook:own"/>
+        </properties>
+    </persistence-unit>
+    <!-- VidocqPersistenceUnitBootstrapTest: a RESOURCE_LOCAL unit without any connection setting. -->
+    <persistence-unit name="scratch" transaction-type="RESOURCE_LOCAL">
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+    </persistence-unit>
 </persistence>

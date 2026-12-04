@@ -20,6 +20,8 @@
 package io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,6 +29,7 @@ import io.vidocq.noether.jpa.core.spi.PersistenceDescriptors.UnitTransactions;
 import io.vidocq.noether.jpa.core.spi.TransactionIntegration;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.util.TypeLiteral;
+import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.PersistenceUnitTransactionType;
 import jakarta.transaction.Transaction;
@@ -39,6 +42,7 @@ import java.sql.SQLFeatureNotSupportedException;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.logging.Logger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
@@ -93,13 +97,45 @@ class VidocqPersistenceUnitBootstrapTest {
     }
 
     @Test
+    void a_unit_with_its_own_url_does_not_take_a_default_pool_without_a_database() {
+        // BUG-20261204-63: the pool extension publishes its @Default DataSource without vidocq.pool.url too.
+        assertNull(poolOf("notebook", new MissingPool()), "the unit keeps its jakarta.persistence.jdbc.url");
+    }
+
+    @Test
+    void the_default_pool_comes_before_the_url_of_the_unit() {
+        Pool pool = new Pool();
+
+        assertSame(pool, poolOf("notebook", pool));
+        assertNull(poolOf("notebook", null), "no pool at all: the unit keeps its jakarta.persistence.jdbc.url");
+    }
+
+    @Test
+    void a_unit_without_a_url_keeps_the_missing_pool_whose_error_names_the_key_to_set() {
+        MissingPool missing = new MissingPool();
+
+        assertSame(missing, poolOf("scratch", missing));
+    }
+
+    /** The pool the RESOURCE_LOCAL unit {@code name} is handed when {@code pool} is the default one. */
+    private static Object poolOf(String name, DataSource pool) {
+        var bootstrap = new VidocqPersistenceUnitBootstrap(new Beans<>(pool), new Beans<>(null), new Beans<>(null));
+        try (EntityManagerFactory factory = bootstrap.create(name, null)) {
+            return factory.getProperties().get(UnitDataSources.NON_JTA_DATA_SOURCE);
+        }
+    }
+
+    @Test
     void a_unit_is_described_with_the_pool_of_its_transaction_type() {
+        Map<String, Object> pooled = Map.of(UnitDataSources.NON_JTA_DATA_SOURCE, new Pool());
         assertEquals("JTA, on the pool 'jdbc/DB1'", VidocqPersistenceUnitBootstrap.describe(
-                new UnitTransactions(PersistenceUnitTransactionType.JTA, " jdbc/DB1 ", "jdbc/DB_no_tx")));
+                new UnitTransactions(PersistenceUnitTransactionType.JTA, " jdbc/DB1 ", "jdbc/DB_no_tx"), pooled));
         assertEquals("RESOURCE_LOCAL, on the pool 'jdbc/DB_no_tx'", VidocqPersistenceUnitBootstrap.describe(
-                new UnitTransactions(PersistenceUnitTransactionType.RESOURCE_LOCAL, "jdbc/DB1", "jdbc/DB_no_tx")));
-        assertEquals("RESOURCE_LOCAL, on the default pool", VidocqPersistenceUnitBootstrap.describe(
-                new UnitTransactions(PersistenceUnitTransactionType.RESOURCE_LOCAL, null, " ")));
+                new UnitTransactions(PersistenceUnitTransactionType.RESOURCE_LOCAL, "jdbc/DB1", "jdbc/DB_no_tx"), pooled));
+        UnitTransactions unnamed = new UnitTransactions(PersistenceUnitTransactionType.RESOURCE_LOCAL, null, " ");
+        assertEquals("RESOURCE_LOCAL, on the default pool", VidocqPersistenceUnitBootstrap.describe(unnamed, pooled));
+        assertEquals("RESOURCE_LOCAL, on the connection of its own properties",
+                VidocqPersistenceUnitBootstrap.describe(unnamed, Map.of()));
     }
 
     /** One bean, or none: every selection answers the same. */
@@ -153,7 +189,7 @@ class VidocqPersistenceUnitBootstrapTest {
         @Override public int getLoginTimeout() { return 0; }
         @Override public Logger getParentLogger() throws SQLFeatureNotSupportedException { throw new SQLFeatureNotSupportedException(); }
         @Override public <T> T unwrap(Class<T> type) { throw new IllegalStateException(MESSAGE); }
-        @Override public boolean isWrapperFor(Class<?> type) { return false; }
+        @Override public boolean isWrapperFor(Class<?> type) { throw new IllegalStateException(MESSAGE); }
     }
 
     /** A synchronization registry outside any transaction: the unit starts without one. */

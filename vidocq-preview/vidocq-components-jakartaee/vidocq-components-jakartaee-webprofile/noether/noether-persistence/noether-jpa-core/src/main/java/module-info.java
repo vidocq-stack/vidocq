@@ -46,6 +46,7 @@ module io.vidocq.noether.jpa.core {
     uses io.vidocq.noether.jpa.core.spi.TransactionIntegrationProvider;
     uses io.vidocq.noether.jpa.dialect.DialectFactory;
     uses jakarta.validation.spi.ValidationProvider;
+    uses java.sql.Driver;
 
     // the processor plans the generated accesses with the same code as the bootstrap (AccessPlanner)
     exports io.vidocq.noether.jpa.core.model to io.vidocq.noether.jpa.processor;

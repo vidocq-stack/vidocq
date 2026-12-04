@@ -61,6 +61,27 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
 - **Fix**: they are honoured, as the timeouts of the unit are (BUG-20261113-04): the modes every entity manager of the
   unit starts with, `USE` by default. A value that is no cache mode refuses the factory, as `sharedCache.mode` does.
 
+## BUG-20261204-63 — A `RESOURCE_LOCAL` unit with its own JDBC URL does not start in a Vidocq application
+
+- **Date**: 2026-12-04 (found on 0.5.0, Vidocq/vidocq#942)
+- **Status**: FIXED on branch `fix/noether-settings`
+- **Symptom**: the unit has `jakarta.persistence.jdbc.url` and names no data source. With the pool extension and no
+  `vidocq.pool.url`, the start fails on the missing default pool. Without the pool extension, it fails with
+  `No suitable driver found for jdbc:h2:…` until the unit names `jakarta.persistence.jdbc.driver`, although the driver is
+  on the module path.
+- **Repro**: `VidocqPersistenceUnitBootstrapTest.a_unit_with_its_own_url_does_not_take_a_default_pool_without_a_database`
+  and `ConnectionSourcesTest.theDriverTheApplicationProvidesServesTheUrlWithoutBeingNamed`.
+- **Cause**: two. The pool extension publishes its `@Default` `DataSource` without a database too, and every call on it
+  fails: the Persistence extension took it for a pool. And `DriverManager` only serves a driver that the class loader of
+  its caller sees: in a packaged application Noether is in the layer of the runtime, the driver in the one of the
+  application.
+- **Fix**: `UnitDataSources` leaves a unit that has a JDBC URL its own connection when the default pool has no database.
+  A unit without a URL still gets that pool, whose error names the key to set. `ConnectionSources` looks for the driver
+  of the URL among the `java.sql.Driver` services of the unit's class loader when `DriverManager` has none, and uses it
+  directly, as it does a driver that the unit names. The startup report and the start error say that such a unit is on the
+  connection of its own properties.
+- **Unchanged**: a default pool with a database comes before the JDBC URL of the unit, as documented.
+
 ## BUG-20261123-58 — The TCK nightly runs no Noether TCK
 
 - **Date**: 2026-11-23 (same bug in Peano, Ibarra and Bodoni, fixed there)

@@ -21,6 +21,7 @@ package io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
 
 import io.vidocq.noether.jpa.core.spi.PersistenceDescriptors.UnitTransactions;
 import jakarta.persistence.PersistenceException;
+import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
@@ -36,7 +37,9 @@ import javax.sql.DataSource;
  *       element names, else the same pool unwrapped: Noether allocates TABLE identifiers there, in transactions of
  *       their own, which a rollback of the caller must not undo.</li>
  *   <li>A RESOURCE_LOCAL unit takes the pool its {@code non-jta-data-source} names, {@code @Default} when it names
- *       none, as is. Without a {@code @Default} pool it keeps the connection settings of its descriptor.</li>
+ *       none, as is. Without a {@code @Default} pool it keeps the connection settings of its descriptor; a
+ *       {@code @Default} pool without a database, which the pool extension publishes when {@code vidocq.pool.url} is
+ *       not set, counts as none for a unit that has a {@code jakarta.persistence.jdbc.url} (BUG-20261204-63).</li>
  * </ul>
  *
  * A named pool that does not exist refuses the unit, with the key that would create it.
@@ -59,11 +62,12 @@ final class UnitDataSources {
     /**
      * The data source properties of the unit {@code unit}, to pass to {@code Persistence.createEntityManagerFactory}.
      *
+     * @param hasJdbcUrl whether the unit has a {@code jakarta.persistence.jdbc.url}
      * @param enlisting wraps a pool for a JTA unit
      * @throws PersistenceException if the unit names a pool that does not exist, or is JTA without any pool
      */
-    static Map<String, Object> properties(String unit, UnitTransactions transactions, Lookup pools,
-            UnaryOperator<DataSource> enlisting) {
+    static Map<String, Object> properties(String unit, UnitTransactions transactions, boolean hasJdbcUrl,
+            Lookup pools, UnaryOperator<DataSource> enlisting) {
         Map<String, Object> properties = new HashMap<>();
         String nonJtaName = blankToNull(transactions.nonJtaDataSourceName());
         if (transactions.jta()) {
@@ -75,9 +79,27 @@ final class UnitDataSources {
         } else if (nonJtaName != null) {
             properties.put(NON_JTA_DATA_SOURCE, named(unit, nonJtaName, pools));
         } else {
-            pools.byDefault().ifPresent(pool -> properties.put(NON_JTA_DATA_SOURCE, pool));
+            pools.byDefault().filter(pool -> !hasJdbcUrl || hasDatabase(pool))
+                    .ifPresent(pool -> properties.put(NON_JTA_DATA_SOURCE, pool));
         }
         return properties;
+    }
+
+    /** Whether a unit works on the connection settings of its descriptor: no pool is among its {@code properties}. */
+    static boolean ownConnection(UnitTransactions transactions, Map<String, ?> properties) {
+        return !transactions.jta() && !(properties.get(NON_JTA_DATA_SOURCE) instanceof DataSource);
+    }
+
+    /** Whether {@code pool} is open: without {@code vidocq.pool.url}, every call on the pool extension's bean fails. */
+    private static boolean hasDatabase(DataSource pool) {
+        try {
+            pool.isWrapperFor(DataSource.class);
+            return true;
+        } catch (IllegalStateException _) {
+            return false;
+        } catch (SQLException _) {
+            return true; // a data source that answers, whatever it says
+        }
     }
 
     private static DataSource named(String unit, String name, Lookup pools) {

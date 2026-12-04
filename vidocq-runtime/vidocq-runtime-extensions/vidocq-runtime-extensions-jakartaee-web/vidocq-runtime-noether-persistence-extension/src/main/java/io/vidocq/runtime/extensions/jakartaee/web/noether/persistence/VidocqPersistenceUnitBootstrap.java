@@ -74,7 +74,8 @@ public class VidocqPersistenceUnitBootstrap implements PersistenceUnitBootstrap 
         UnitTransactions declared = PersistenceDescriptors.transactions(name, loader)
                 .orElseThrow(() -> new PersistenceException("No META-INF/persistence.xml and no vidocq.persistence."
                         + name + ".* key declares the persistence unit " + name));
-        Map<String, Object> properties = new HashMap<>(UnitDataSources.properties(name, declared, new Pools(),
+        Map<String, Object> properties = new HashMap<>(UnitDataSources.properties(name, declared,
+                PersistenceDescriptors.hasJdbcUrl(name, loader), new Pools(),
                 pool -> new JtaDataSource(pool, transactionBean(transactionManagers, TransactionManager.class, name),
                         transactionBean(registries, TransactionSynchronizationRegistry.class, name))));
         if (declared.jta()) {
@@ -85,13 +86,16 @@ public class VidocqPersistenceUnitBootstrap implements PersistenceUnitBootstrap 
         } catch (RuntimeException e) {
             // The pool's error names no unit: a unit a vidocq.persistence.<unit>.* key declared, on the default pool,
             // is otherwise hard to tell from the one the persistence.xml declares (BUG-20261118-61).
-            throw new PersistenceException("Persistence unit " + name + " (" + describe(declared)
+            throw new PersistenceException("Persistence unit " + name + " (" + describe(declared, properties)
                     + ") could not start: " + e.getMessage(), e);
         }
     }
 
-    /** How the unit meets transactions and which pool it takes, as {@link UnitDataSources} picks it. */
-    static String describe(UnitTransactions declared) {
+    /** How the unit meets transactions and which pool it takes, as {@link UnitDataSources} picked it. */
+    static String describe(UnitTransactions declared, Map<String, ?> properties) {
+        if (UnitDataSources.ownConnection(declared, properties)) {
+            return "RESOURCE_LOCAL, on the connection of its own properties";
+        }
         String pool = declared.jta() ? declared.jtaDataSourceName() : declared.nonJtaDataSourceName();
         return (declared.jta() ? "JTA" : "RESOURCE_LOCAL") + ", on "
                 + (pool == null || pool.isBlank() ? "the default pool" : "the pool '" + pool.strip() + "'");

@@ -45,13 +45,20 @@ final class PersistenceSection {
         }
         for (UnitFacts unit : units) {
             section.row(unit.name(), (unit.jta() ? "JTA" : "RESOURCE_LOCAL")
-                    + (unit.pool() == null ? " on the default pool" : " on pool " + unit.pool())
+                    + connections(unit)
                     + ", schema action " + unit.schemaAction()
                     + ", " + count(unit.entities(), "entity", "entities")
                     + ", " + count(unit.embeddables(), "embeddable", "embeddables")
                     + ", " + count(unit.namedQueries(), "named query", "named queries")
                     + ", " + count(unit.indexes(), "index", "indexes"));
         }
+    }
+
+    private static String connections(UnitFacts unit) {
+        if (unit.ownConnection()) {
+            return " on the connection of its own properties";
+        }
+        return unit.pool() == null ? " on the default pool" : " on pool " + unit.pool();
     }
 
     private static String count(int n, String one, String many) {

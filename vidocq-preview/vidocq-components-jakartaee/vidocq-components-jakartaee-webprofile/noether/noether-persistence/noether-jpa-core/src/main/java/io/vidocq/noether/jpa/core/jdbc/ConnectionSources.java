@@ -33,9 +33,12 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.time.format.DateTimeParseException;
+import java.util.Iterator;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Properties;
+import java.util.ServiceConfigurationError;
+import java.util.ServiceLoader;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 
@@ -68,6 +71,9 @@ public final class ConnectionSources {
     public static final String POOL_MIN_IDLE = "io.vidocq.noether.jpa.pool.min-idle";
     /** How long a transaction waits for a connection, as an ISO-8601 duration (default {@code PT5S}). */
     public static final String POOL_ACQUIRE_TIMEOUT = "io.vidocq.noether.jpa.pool.acquire-timeout";
+
+    /** The broken providers {@link #provided} skips: an iterator that always fails must not loop for ever. */
+    private static final int MAX_BROKEN_DRIVERS = 16;
 
     private static final System.Logger LOGGER = System.getLogger(ConnectionSources.class.getName());
 
@@ -186,19 +192,19 @@ public final class ConnectionSources {
 
     /**
      * Whether {@code DriverManager}, through which the pool opens connections, serves {@code url}. A driver named by
-     * {@code jakarta.persistence.jdbc.driver} that only the application's class loader sees is not: such a unit keeps
-     * one connection per transaction, opened by the named driver directly.
+     * {@code jakarta.persistence.jdbc.driver}, or {@link #provided}, that only the application's class loader sees is
+     * not: such a unit keeps one connection per transaction, opened by that driver directly.
      */
     private static boolean pooledDriverFound(String url, String driverClassName, ClassLoader loader) {
         try {
             DriverManager.getDriver(url);
             return true;
         } catch (SQLException _) {
-            if (driverClassName != null && !driverClassName.isBlank()) {
-                instantiate(driverClassName.strip(), loader); // fails now if the driver cannot even be loaded
-                LOGGER.log(System.Logger.Level.WARNING, "The JDBC driver {0} is not visible to DriverManager: the "
-                    + "connections of the unit are not pooled (pass a pooled javax.sql.DataSource instead)", driverClassName);
-            }
+            Optional<Driver> driver = driverClassName == null || driverClassName.isBlank() ? provided(url, loader)
+                : Optional.of(instantiate(driverClassName.strip(), loader)); // fails now if it cannot even be loaded
+            driver.ifPresent(direct -> LOGGER.log(System.Logger.Level.WARNING, "The JDBC driver {0} is not visible to "
+                + "DriverManager: the connections of the unit are not pooled (pass a pooled javax.sql.DataSource instead)",
+                direct.getClass().getName()));
             return false;
         }
     }
@@ -240,16 +246,51 @@ public final class ConnectionSources {
             credentials.setProperty("password", password);
         }
         if (driverClassName == null || driverClassName.isBlank()) {
-            return () -> DriverManager.getConnection(url, credentials);
+            return provided(url, loader).map(driver -> direct(driver, url, credentials))
+                .orElse(() -> DriverManager.getConnection(url, credentials));
         }
-        Driver driver = instantiate(driverClassName.strip(), loader);
+        return direct(instantiate(driverClassName.strip(), loader), url, credentials);
+    }
+
+    /** One connection of {@code driver} per acquisition, without {@code DriverManager}. */
+    private static ConnectionSource direct(Driver driver, String url, Properties credentials) {
         return () -> {
             Connection connection = driver.connect(url, credentials);
             if (connection == null) {
-                throw new SQLException("The driver " + driverClassName + " does not accept the URL " + url);
+                throw new SQLException("The driver " + driver.getClass().getName() + " does not accept the URL " + url);
             }
             return connection;
         };
+    }
+
+    /**
+     * The driver of {@code url} among the {@link ServiceLoader} providers the application sees, when
+     * {@code DriverManager} has none: it only serves a driver that the class loader of its caller, this module, sees, and
+     * an application may have its driver in a module layer or a class loader of its own (BUG-20261204-63). Empty when
+     * {@code DriverManager} serves the URL, or when nobody does.
+     */
+    private static Optional<Driver> provided(String url, ClassLoader loader) {
+        try {
+            DriverManager.getDriver(url);
+            return Optional.empty();
+        } catch (SQLException _) {
+            Iterator<Driver> drivers = ServiceLoader.load(Driver.class, loader).iterator();
+            int broken = 0;
+            while (broken < MAX_BROKEN_DRIVERS) {
+                try {
+                    if (!drivers.hasNext()) {
+                        return Optional.empty();
+                    }
+                    Driver driver = drivers.next();
+                    if (driver.acceptsURL(url)) {
+                        return Optional.of(driver);
+                    }
+                } catch (ServiceConfigurationError | SQLException _) {
+                    broken++; // a driver that does not load, or refuses the question, must not hide the next one
+                }
+            }
+            return Optional.empty();
+        }
     }
 
     /**
