@@ -30,6 +30,7 @@ import io.vidocq.runtime.extensions.essentials.chappe.spi.MountHandlerProvider;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMount;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMounts;
+import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.vauban.core.context.RequestContext;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.ext.Provider;
@@ -39,6 +40,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
  * Provider {@code MountHandlerProvider} of type {@code restful} (Jakarta
@@ -78,13 +80,15 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
 
     @Override
     public Handler create(MountConfig cfg) {
-        BeanProvider base = new VaubanBeanProvider(cfg.extensionContext().container());
+        VaubanContainer container = cfg.extensionContext().container();
+        BeanProvider base = new VaubanBeanProvider(container);
 
         List<String> include = cfg.properties("include-packages", String.class);
         List<String> exclude = cfg.properties("exclude-packages", String.class);
         BeanProvider beanProvider = base;
         if (!include.isEmpty() || !exclude.isEmpty()) {
-            var scoped = new PackageScopedBeanProvider(cfg.name(), base, include, exclude);
+            var scoped = new PackageScopedBeanProvider(cfg.name(), base, container::indexedAnnotationNames, include,
+                    exclude);
             outsideProvidersWarning(cfg.name(), scoped.providersOutside())
                     .ifPresent(warning -> LOG.log(System.Logger.Level.WARNING, warning));
             beanProvider = scoped;
@@ -137,12 +141,20 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
      * is delegated untouched, the release of a resource made for a request included: without it, Cassini ended no
      * {@code @Dependent} resource of a filtered mount (BUG-20261118-01).
      *
-     * @param mount the name of the mount, for the messages
+     * <p>It tells a resource from a provider by the annotations the deployment's index read in the class files
+     * ({@link VaubanContainer#indexedAnnotationNames}), without reflection, as the Vauban bean provider does.</p>
+     *
+     * @param mount       the name of the mount, for the messages
+     * @param annotations the names of the annotations declared on a class, empty when the index does not know it
      */
     record PackageScopedBeanProvider(String mount,
                                      BeanProvider delegate,
+                                     Function<Class<?>, Optional<Set<String>>> annotations,
                                      List<String> include,
                                      List<String> exclude) implements BeanProvider {
+
+        private static final String PATH = Path.class.getName();
+        private static final String PROVIDER = Provider.class.getName();
 
         @Override
         public <T> T getBean(Class<T> type) {
@@ -171,9 +183,9 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
             for (Class<?> c : delegate.getResourceClasses()) {
                 // A provider stays on the mount whatever its package: left out, it takes its checks with it, such as
                 // an authentication filter or the @RolesAllowed feature (BUG-20261204-15).
-                boolean provider = c.isAnnotationPresent(Provider.class);
+                boolean provider = provider(c);
                 boolean served = served(c.getPackageName());
-                if (provider && !served && c.isAnnotationPresent(Path.class)) {
+                if (provider && !served && resource(c)) {
                     throw new IllegalStateException("Mount '" + mount + "': " + c.getName()
                             + " is both a resource (@Path) and a provider (@Provider), in a package the mount does not"
                             + " serve (include-packages=" + include + ", exclude-packages=" + exclude + "). A provider"
@@ -191,11 +203,25 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
         List<Class<?>> providersOutside() {
             List<Class<?>> outside = new ArrayList<>();
             for (Class<?> c : delegate.getResourceClasses()) {
-                if (c.isAnnotationPresent(Provider.class) && !served(c.getPackageName())) {
+                if (provider(c) && !served(c.getPackageName())) {
                     outside.add(c);
                 }
             }
             return outside;
+        }
+
+        /**
+         * Whether {@code c} is a provider, from the annotations the deployment's index read in its class file. A class
+         * the index does not know counts as one, so that it stays on every mount: the bean provider adds such a class,
+         * its request scope filter, which is a provider.
+         */
+        private boolean provider(Class<?> c) {
+            return annotations.apply(c).map(names -> names.contains(PROVIDER)).orElse(true);
+        }
+
+        /** Whether {@code c} is a resource, from the index; a class the index does not know is not one. */
+        private boolean resource(Class<?> c) {
+            return annotations.apply(c).map(names -> names.contains(PATH)).orElse(false);
         }
 
         /** Whether the mount serves the resources of {@code pkg}. */

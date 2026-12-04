@@ -94,7 +94,7 @@ class PackageScopedRequestReleaseTest {
         container = VaubanContainer.builder().lookup(MethodHandles.lookup()).addBeanClass(ReleasedResource.class)
                 .build();
         var scoped = new PackageScopedBeanProvider("api", new VaubanBeanProvider(container),
-                List.of(ReleasedResource.class.getPackageName()), List.of());
+                container::indexedAnnotationNames, List.of(ReleasedResource.class.getPackageName()), List.of());
         var stack = CassiniStack.builder().beanProvider(scoped).application(new Application() {}).build();
         // Port 0: the server keeps the free port the system gives it
         server = Server.builder().host("127.0.0.1").port(0).handler(new ChappeHttpAdapter(stack.adapter())).build();

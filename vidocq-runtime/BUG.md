@@ -57,7 +57,11 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   packages it does not serve. Behaviour change, documented in the migration page: a provider of the application now
   applies to a mount whose packages exclude it, a restrictive one (an authentication filter) as well as a permissive
   one (a trust filter, CORS, a detailed exception mapper); `@NameBinding` keeps it off. A per-mount opt-out of
-  providers is left for a follow-up.
+  providers is left for a follow-up. The mount tells a resource from a provider without reflection, by the
+  annotations Vauban's index read in the class files at start (`VaubanContainer.indexedAnnotationNames`, as
+  `VaubanBeanProvider` does); a class the index does not know, such as `VaubanRequestScopeFilter`, counts as a
+  provider and stays on every mount (`aClassTheIndexDoesNotKnowStaysOnEveryMount`,
+  `aMountServesNoResourceOfAPackageItLeavesOut`).
 - **Repro of the review**: `aResourceThatIsAlsoAProviderOutsideTheMountStopsTheStart`,
   `theProvidersOfPackagesTheMountDoesNotServeAreListed`, `theWarningNamesTheProvidersOfTheApplicationOnly`.
 

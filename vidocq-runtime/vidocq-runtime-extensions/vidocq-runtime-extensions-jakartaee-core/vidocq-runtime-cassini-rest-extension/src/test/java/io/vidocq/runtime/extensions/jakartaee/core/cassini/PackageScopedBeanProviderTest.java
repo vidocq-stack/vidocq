@@ -29,11 +29,14 @@ import jakarta.ws.rs.ext.Provider;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -71,25 +74,37 @@ class PackageScopedBeanProviderTest {
         }
     }
 
+    /**
+     * The annotations of a class as a deployment's index reads them in its class file; read here by reflection, which
+     * gives the same names for the classes of this test.
+     */
+    private static final Function<Class<?>, Optional<Set<String>>> ANNOTATIONS = c -> Optional.of(
+            Arrays.stream(c.getDeclaredAnnotations()).map(a -> a.annotationType().getName())
+                    .collect(Collectors.toUnmodifiableSet()));
+
+    /** A mount of {@code classes} that serves {@code include} but {@code exclude}. */
+    private static PackageScopedBeanProvider scoped(Set<Class<?>> classes, List<String> include,
+                                                    List<String> exclude) {
+        return new PackageScopedBeanProvider(MOUNT, new Index(classes), ANNOTATIONS, include, exclude);
+    }
+
     @Test
     void aPackageIncludesItsSubPackagesUnlessTheyAreExcluded() {
-        BeanProvider scoped = new PackageScopedBeanProvider(MOUNT, new Index(ALL), List.of("java.util"),
-                List.of("java.util.concurrent"));
+        BeanProvider scoped = scoped(ALL, List.of("java.util"), List.of("java.util.concurrent"));
 
         assertEquals(Set.of(List.class, ArrayList.class), scoped.getResourceClasses());
     }
 
     @Test
     void withoutIncludesEveryPackageButTheExcludedOnesIsServed() {
-        BeanProvider scoped = new PackageScopedBeanProvider(MOUNT, new Index(ALL), List.of(), List.of("java.util"));
+        BeanProvider scoped = scoped(ALL, List.of(), List.of("java.util"));
 
         assertEquals(Set.of(String.class), scoped.getResourceClasses());
     }
 
     @Test
     void aPrefixMatchesWholePackageNamesOnly() {
-        BeanProvider scoped = new PackageScopedBeanProvider(MOUNT, new Index(ALL), List.of("java.util.conc", "java.lang"),
-                List.of());
+        BeanProvider scoped = scoped(ALL, List.of("java.util.conc", "java.lang"), List.of());
 
         assertEquals(Set.of(String.class), scoped.getResourceClasses());
     }
@@ -104,9 +119,8 @@ class PackageScopedBeanProviderTest {
         index.add(VaubanRequestScopeFilter.class);
         index.add(ApplicationFilter.class);
 
-        BeanProvider included = new PackageScopedBeanProvider(MOUNT, new Index(index), List.of("java.util"), List.of());
-        BeanProvider excluded = new PackageScopedBeanProvider(MOUNT, new Index(index), List.of(),
-                List.of("io.vidocq", "java.util"));
+        BeanProvider included = scoped(index, List.of("java.util"), List.of());
+        BeanProvider excluded = scoped(index, List.of(), List.of("io.vidocq", "java.util"));
 
         assertEquals(Set.of(List.class, ArrayList.class, Callable.class, VaubanRequestScopeFilter.class,
                 ApplicationFilter.class), included.getResourceClasses());
@@ -143,7 +157,7 @@ class PackageScopedBeanProviderTest {
     void aResourceThatIsAlsoAProviderOutsideTheMountStopsTheStart() {
         Set<Class<?>> index = new LinkedHashSet<>(ALL);
         index.add(ResourceAndFilter.class);
-        BeanProvider scoped = new PackageScopedBeanProvider(MOUNT, new Index(index), List.of("java.util"), List.of());
+        BeanProvider scoped = scoped(index, List.of("java.util"), List.of());
 
         var failure = assertThrows(IllegalStateException.class, scoped::getResourceClasses);
 
@@ -155,10 +169,26 @@ class PackageScopedBeanProviderTest {
     void aResourceThatIsAlsoAProviderStaysOnAMountThatServesItsPackage() {
         Set<Class<?>> index = new LinkedHashSet<>(ALL);
         index.add(ResourceAndFilter.class);
-        BeanProvider scoped = new PackageScopedBeanProvider(MOUNT, new Index(index),
-                List.of(ResourceAndFilter.class.getPackageName()), List.of());
+        BeanProvider scoped = scoped(index, List.of(ResourceAndFilter.class.getPackageName()), List.of());
 
         assertEquals(Set.of(ResourceAndFilter.class), scoped.getResourceClasses());
+    }
+
+    /**
+     * A class the deployment's index does not know counts as a provider: it stays on every mount, since leaving a
+     * provider out would drop its checks. The Vauban bean provider adds one, its request scope filter.
+     */
+    @Test
+    void aClassTheIndexDoesNotKnowStaysOnEveryMount() {
+        Set<Class<?>> index = new LinkedHashSet<>(ALL);
+        index.add(VaubanRequestScopeFilter.class);
+        Function<Class<?>, Optional<Set<String>>> unknownFilter = c -> c == VaubanRequestScopeFilter.class
+                ? Optional.empty() : ANNOTATIONS.apply(c);
+        var scoped = new PackageScopedBeanProvider(MOUNT, new Index(index), unknownFilter, List.of("java.lang"),
+                List.of());
+
+        assertEquals(Set.of(String.class, VaubanRequestScopeFilter.class), scoped.getResourceClasses());
+        assertEquals(List.of(VaubanRequestScopeFilter.class), scoped.providersOutside());
     }
 
     /** The providers of packages a mount does not serve, which apply to it all the same: what its start warns about. */
@@ -167,8 +197,8 @@ class PackageScopedBeanProviderTest {
         Set<Class<?>> index = new LinkedHashSet<>(ALL);
         index.add(VaubanRequestScopeFilter.class);
         index.add(ApplicationFilter.class);
-        var scoped = new PackageScopedBeanProvider(MOUNT, new Index(index), List.of("java.util"), List.of());
-        var all = new PackageScopedBeanProvider(MOUNT, new Index(index), List.of(), List.of());
+        var scoped = scoped(index, List.of("java.util"), List.of());
+        var all = scoped(index, List.of(), List.of());
 
         assertEquals(List.of(VaubanRequestScopeFilter.class, ApplicationFilter.class), scoped.providersOutside());
         assertEquals(List.of(), all.providersOutside());
@@ -191,7 +221,7 @@ class PackageScopedBeanProviderTest {
     @Test
     void beansAreLookedUpInTheWholeIndex() {
         Object bean = new Object();
-        BeanProvider scoped = new PackageScopedBeanProvider(MOUNT, new Index(ALL), List.of("java.lang"), List.of());
+        BeanProvider scoped = scoped(ALL, List.of("java.lang"), List.of());
 
         assertSame(bean, scoped.contextualInstance(Object.class, bean));
         assertNull(scoped.getBean(String.class));
@@ -202,8 +232,8 @@ class PackageScopedBeanProviderTest {
     void aResourceForARequestIsTheDelegatesWithItsRelease() {
         Runnable release = () -> { /* ends the instance */ };
         var instance = new BeanProvider.RequestInstance<Object>("resource", release);
-        BeanProvider scoped = new PackageScopedBeanProvider(MOUNT, new Releasing(ALL, instance), List.of("java.lang"),
-                List.of());
+        BeanProvider scoped = new PackageScopedBeanProvider(MOUNT, new Releasing(ALL, instance), ANNOTATIONS,
+                List.of("java.lang"), List.of());
 
         assertSame(instance, scoped.getRequestBean(Object.class));
     }

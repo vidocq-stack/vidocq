@@ -54,7 +54,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @RunAsClient
 class PackageScopedMountJwtIntegrationTest {
 
-    /** The two mounts, read by the runtime from the deployment's {@code vidocq.properties}. */
+    /**
+     * The mounts, read by the runtime from the deployment's {@code vidocq.properties}; {@code /elsewhere} serves a
+     * package with no resource.
+     */
     private static final String MOUNTS = """
             vidocq.http.mount.api.type=restful
             vidocq.http.mount.api.path=/api
@@ -62,6 +65,9 @@ class PackageScopedMountJwtIntegrationTest {
             vidocq.http.mount.split.type=restful
             vidocq.http.mount.split.path=/split
             vidocq.http.mount.split.exclude-packages=io.vidocq.cervantes
+            vidocq.http.mount.elsewhere.type=restful
+            vidocq.http.mount.elsewhere.path=/elsewhere
+            vidocq.http.mount.elsewhere.include-packages=io.vidocq.runtime.it.elsewhere
             """;
 
     @ArquillianResource
@@ -111,6 +117,17 @@ class PackageScopedMountJwtIntegrationTest {
 
         assertEquals(200, response.statusCode(), response.body());
         assertTrue(response.body().startsWith("public-ok"), response.body());
+    }
+
+    /**
+     * A mount does not serve the resources of the packages it leaves out: the runtime tells them from the providers by
+     * the annotations its index read in their class files.
+     */
+    @Test
+    void aMountServesNoResourceOfAPackageItLeavesOut() throws IOException {
+        SimpleResponse response = get("/elsewhere/secured/public", null);
+
+        assertEquals(404, response.statusCode(), response.body());
     }
 
     private SimpleResponse get(String path, String bearerOrNull) throws IOException {
