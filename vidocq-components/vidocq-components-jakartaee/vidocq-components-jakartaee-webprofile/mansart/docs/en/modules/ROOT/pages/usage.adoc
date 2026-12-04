@@ -113,6 +113,8 @@ public class AuthorService {
 }
 ----
 
+As the specification says, a `RuntimeException` rolls the transaction back and a checked exception commits it. To roll back on both, write `@Transactional(rollbackOn = Exception.class)`.
+
 === `UserTransaction` (programmatic)
 
 [source,java]
@@ -152,13 +154,15 @@ var ds = MansartDataSource.of(PoolConfig.builder()
     .build());
 ----
 
+Every setting: xref:configuration.adoc#pool-config[`PoolConfig`], or xref:configuration.adoc#with-vidocq[`vidocq.pool.*`] in a Vidocq application.
+
 === Sizing
 
-With virtual threads, the classic "threads = connections" sizing disappears: dimension on real DB concurrency, not application concurrency. Rule of thumb: `maxSize ≈ DB vCPUs × 2..4`. Beyond that, the DB becomes the bottleneck — see link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/mansart/mansart-pool/BENCH.md[mansart-pool BENCH.md].
+With virtual threads, the classic "threads = connections" sizing disappears: dimension on real DB concurrency, not application concurrency. Rule of thumb: `maxSize ≈ DB vCPUs × 2..4`. What a caller gets when all the connections are taken: xref:configuration.adoc#max-size-explained[`maxSize` and `acquireTimeout`]. Beyond that size, the DB becomes the bottleneck — see link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/mansart/mansart-pool/BENCH.md[mansart-pool BENCH.md].
 
 === Leak detection
 
-`leakDetectionThreshold(Duration)` logs a warning + acquisition stack trace when a connection stays borrowed longer than the threshold. Enable in staging, disable in production if the overhead is measured.
+`leakDetectionThreshold(Duration)` logs a warning + acquisition stack trace when a connection stays borrowed longer than the threshold. It is off by default. How to read the warning, and what to fix: xref:configuration.adoc#leak-explained[`leakDetectionThreshold`].
 
 == Named datasources (`dataStore`) in Vidocq
 
@@ -179,7 +183,7 @@ vidocq.pool.audit.username=audit
 vidocq.pool.audit.maxSize=4
 ----
 
-Every key of `PoolConfig` has its property twin (`minIdle`, `maxSize`, `acquireTimeout`, `idleTimeout`, `maxLifetime`, `validationTimeout`, `validation`, `validationQuery`, `leakDetectionThreshold`), plus `password`, `xa` (XA enlistment) and `xaDataSourceClass`, for the default and for each name. Names can also be declared with `@VidocqDataSources({"audit"})` on the application class; the two declaration paths are merged and deduplicated.
+Every key of `PoolConfig` has its property twin (`minIdle`, `maxSize`, `acquireTimeout`, `idleTimeout`, `maxLifetime`, `validationTimeout`, `validation`, `validationQuery`, `leakDetectionThreshold`), plus `password`, `xa` (XA enlistment) and `xaDataSourceClass`, for the default and for each name: xref:configuration.adoc#with-vidocq[Configuration] explains each of them. Names can also be declared with `@VidocqDataSources({"audit"})` on the application class; the two declaration paths are merged and deduplicated.
 
 Route a repository to a named datasource with the standard Jakarta Data attribute:
 
@@ -209,7 +213,7 @@ And inject the raw datasource anywhere with the generated `@Named` holder:
 DataSource auditDataSource;
 ----
 
-Named datasources need the `vidocq-runtime-mansart-pool-datasources-codegen` jar on the compiler's `annotationProcessorPaths` (it generates the `@Named` holder beans). The end-to-end walkthrough — including this wiring — is the xref:tutorials::rest-and-database.adoc[REST + database tutorial]; the runnable reference is `vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-mansart-h2-example` in the monorepo.
+Named datasources need the `vidocq-runtime-mansart-pool-datasources-codegen` jar on the compiler's `annotationProcessorPaths` (it generates the `@Named` holder beans): xref:configuration.adoc#named-explained[the lines to copy, and the errors without it]. The end-to-end walkthrough — including this wiring — is the xref:tutorials::rest-and-database.adoc[REST + database tutorial]; the runnable reference is `vidocq-runtime/vidocq-runtime-examples/vidocq-runtime-mansart-h2-example` in the monorepo.
 
 NOTE: Repositories routed via `dataStore` are built by the repository factory without interceptor enhancement; transactional semantics are handled, but custom CDI interceptors on such repositories are not applied today (tracked in the repo's `BUG.md`).
 

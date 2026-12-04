@@ -1,0 +1,788 @@
+= Integration
+:description: Put Mansart in your stack: Vidocq with the CLI or Maven, a main with or without CDI, Tomcat, Open Liberty, Quarkus.
+
+[.lead]
+How to add Mansart to the stack you have. Each recipe writes a row, makes a transaction fail, and shows what is left in the table.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the extensions>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| A `main`, without CDI
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Mansart 0.5.0, H2 2.4.240
+
+| A `main`, with Weld or Vauban
+| <<cdi-se>>
+| Tests of every build, with Weld 6.0; by hand with Mansart and Vauban 0.5.0
+
+| Tomcat, or another Servlet container without transactions
+| <<tomcat>>
+| By hand with Mansart 0.5.0, Tomcat 11.0.26 and Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>: the repositories only, on the data source and the transactions of the server
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>: the repositories only, on Agroal and the transactions of Quarkus
+| By hand with Mansart 0.5.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| The same approach as Open Liberty should apply
+| Not tried
+|===
+
+*Should you?* Mansart is three parts, and you can take one without the others.
+
+* *The pool* is a `javax.sql.DataSource`. It makes sense in a `main` or on Tomcat. Open Liberty and Quarkus have a pool tied to their transactions: keep it.
+* *The transactions* (`@Transactional`, `UserTransaction`) fill a gap where the stack has none: a `main`, Tomcat. Never put them next to the transactions of a server.
+* *The repositories* run everywhere, on any data source. Open Liberty and Quarkus have Jakarta Data implementations too, built on Jakarta Persistence. Take Mansart's there for repositories without a persistence provider, or to run the same library of repositories as on Vidocq.
+
+Two databases have a SQL dialect: H2 and PostgreSQL. With another one, only the pool and the transactions are of use.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with REST, repositories, transactions and the Flyway scripts that create the tables:
+
+[source,bash]
+----
+vidocq create --name shop --group-id com.acme --extension rest-cassini,data-mansart,transactions-mansart,migration-flyway
+cd shop
+vidocq dev
+----
+
+`vidocq dev` needs Docker or Podman here: it starts PostgreSQL in a container and gives it to the pool. Without containers, see xref:getting-started.adoc#with-vidocq[Getting started], with H2.
+
+Which extension for what:
+
+[cols="2,5"]
+|===
+| Id | What it brings
+
+| `pool-mansart`
+| The connection pool, and the `DataSource` beans. Enough for plain JDBC.
+
+| `data-mansart`
+| The repositories, with the two dialects. It adds `pool-mansart`.
+
+| `transactions-mansart`
+| `@Transactional` and `UserTransaction`. To add as soon as one method writes twice: without it, each repository call is committed on its own.
+
+| `jdbc-telemetry`
+| A span per statement. The CLI adds it by itself when the application has `pool-mansart` and `telemetry-humboldt`.
+|===
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add data-mansart
+vidocq extension add transactions-mansart
+vidocq dev
+----
+
+`extension add` writes in your files, and shows what it did:
+
+* in the `pom.xml`, the extensions (the pool comes with the repositories), the PostgreSQL driver, and the PostgreSQL dev service, for `vidocq dev` and for the tests;
+* in `module-info.java`, one `requires` per extension, which also gives the application the Jakarta Data and Jakarta Persistence APIs;
+* in `vidocq.properties`, the three keys of the database, commented out: the dev service sets them under `vidocq dev`, you set them for production.
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-mansart-data-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.postgresql</groupId>
+    <artifactId>postgresql</artifactId>
+    <version>42.7.10</version>
+    <scope>runtime</scope>
+</dependency>
+----
+
+[source,properties]
+----
+#vidocq.pool.url=jdbc:postgresql://localhost:5432/shop
+#vidocq.pool.username=shop
+#vidocq.pool.password=shop
+----
+
+Nothing creates the tables: add `migration-flyway` or `migration-liquibase` for that (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration]). For a second database, one more line in the `pom.xml` is needed: xref:configuration.adoc#several-data-sources[Several databases].
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[an existing Maven project], on the page of Cassini. Replace `rest-cassini` with `data-mansart,transactions-mansart`.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+In a project that has the BOM, the runtime and its plugin (xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[the complete files]), add the dependencies above, and:
+
+[source,java]
+----
+module com.acme.shop {
+    requires static java.compiler;
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.data;
+    requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
+    opens com.acme.shop;
+}
+----
+
+The plugin gives the compiler the annotation processors of the extensions.
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[the startup report and the dev console].
+
+[#sample]
+== The application used below
+
+The recipes for the other stacks share three classes. The entity:
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+
+@Entity
+public class Book {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    private String title;
+
+    public Book() {
+    }
+
+    public Book(String title) {
+        this.title = title;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+}
+----
+
+The repository, and the service that uses it. The service fails *after* it saved a book without a title, to show that the transaction takes it back:
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.data.repository.BasicRepository;
+import jakarta.data.repository.Repository;
+
+import java.util.List;
+
+@Repository
+public interface Books extends BasicRepository<Book, Long> {
+
+    List<Book> findByTitle(String title);
+}
+----
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.transaction.Transactional;
+
+@ApplicationScoped
+public class Library {
+
+    @Inject
+    Books books;
+
+    @Transactional
+    public void add(String title) {
+        books.save(new Book(title));
+        if (title.isBlank()) {
+            throw new IllegalArgumentException("a book needs a title");
+        }
+    }
+
+    public int count(String title) {
+        return books.findByTitle(title).size();
+    }
+}
+----
+
+They compile with `mansart-data-processor`, which writes the implementation of `Books`:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.mansart</groupId>
+                <artifactId>mansart-data-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+[#cdi-se]
+== A `main` with a CDI container
+
+With Weld:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-data-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-data-dialect-h2</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-transactions-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-transactions-jdbc</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-pool-core</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>jakarta.persistence</groupId>
+    <artifactId>jakarta.persistence-api</artifactId>
+    <version>3.2.0</version>
+</dependency>
+<dependency>
+    <groupId>org.jboss.weld.se</groupId>
+    <artifactId>weld-se-core</artifactId>
+    <version>6.0.3.Final</version>
+</dependency>
+<dependency>
+    <groupId>com.h2database</groupId>
+    <artifactId>h2</artifactId>
+    <version>2.4.240</version>
+    <scope>runtime</scope>
+</dependency>
+----
+
+WARNING: Do not leave out `mansart-transactions-jdbc`. Without it everything compiles and runs, `@Transactional` included, but the repositories do not join the transaction: after the failure below, the book without a title is still in the table, and nothing in the log says so.
+
+Mansart needs a `DataSource` bean. This one is its own pool, closed with the container:
+
+[source,java]
+----
+package com.acme.shop;
+
+import io.vidocq.mansart.pool.PoolConfig;
+import io.vidocq.mansart.pool.core.MansartDataSource;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Disposes;
+import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Singleton;
+
+import javax.sql.DataSource;
+
+@ApplicationScoped
+public class Database {
+
+    @Produces
+    @Singleton
+    DataSource pool() {
+        return MansartDataSource.of(PoolConfig.builder()
+                .jdbcUrl("jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1;INIT=CREATE TABLE IF NOT EXISTS books"
+                        + " (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY\\, title VARCHAR(200))")
+                .username("sa")
+                .build());
+    }
+
+    void close(@Disposes DataSource pool) {
+        ((MansartDataSource) pool).close();
+    }
+}
+----
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.inject.se.SeContainer;
+import jakarta.enterprise.inject.se.SeContainerInitializer;
+
+public class Main {
+
+    public static void main(String[] args) {
+        try (SeContainer container = SeContainerInitializer.newInstance().initialize()) {
+            Library library = container.select(Library.class).get();
+            library.add("Germinal");
+            try {
+                library.add(" ");
+            } catch (IllegalArgumentException rolledBack) {
+                System.out.println("rolled back: " + rolledBack.getMessage());
+            }
+            System.out.println("Germinal: " + library.count("Germinal") + ", blank: " + library.count(" "));
+        }
+    }
+}
+----
+
+Add an empty `src/main/resources/META-INF/beans.xml`:
+
+[source,xml]
+----
+<beans xmlns="https://jakarta.ee/xml/ns/jakartaee" version="4.0" bean-discovery-mode="annotated"/>
+----
+
+[source,console]
+----
+rolled back: a book needs a title
+Germinal: 1, blank: 0
+----
+
+Weld says at start `WELD-000101: Transactional services not available`. It is about the integration Weld offers to application servers, and changes nothing here.
+
+The settings: xref:configuration.adoc#standalone[Standalone], and the xref:configuration.adoc#system-properties[system properties] for the recovery journal.
+
+[#vauban-processor-path]
+=== Vauban: the annotation processor path
+
+The same application runs on Vauban, the CDI container of Vidocq. Replace `weld-se-core` with `io.vidocq.vauban:vauban-core`, and give the compiler three more processors:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.mansart</groupId>
+                <artifactId>mansart-data-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+            <path>
+                <groupId>io.vidocq.vauban</groupId>
+                <artifactId>vauban-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+            <path>
+                <groupId>io.vidocq.mansart</groupId>
+                <artifactId>mansart-data-cdi</artifactId>
+                <version>{project-version}</version>
+            </path>
+            <path>
+                <groupId>io.vidocq.mansart</groupId>
+                <artifactId>mansart-transactions-cdi</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+Vauban resolves the injections during the compilation. It runs the CDI extensions of Mansart there, and finds them on the processor path only: once a project declares `annotationProcessorPaths`, the compiler looks for processors nowhere else. Forget them and the build fails with `[Vauban] Unsatisfied dependency: ... of type ClassType[name=io.vidocq.mansart.data.core.RepositoryRuntime]`.
+
+Two notes:
+
+* if a bean of another library stops the build in the same way, `-Avauban.validation=false` leaves the check to the start of the container;
+* in a Java module, no `requires io.vidocq.mansart.data.cdi` is needed: the module is found as a service.
+
+[#tomcat]
+== Tomcat, or another Servlet container
+
+Tomcat has neither CDI nor transactions: the WAR brings Weld and the whole of Mansart. It is the recipe of the `main`, in a WAR, with the same `Database` class.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+----
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-data-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-data-dialect-h2</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-transactions-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-transactions-jdbc</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-pool-core</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>jakarta.persistence</groupId>
+    <artifactId>jakarta.persistence-api</artifactId>
+    <version>3.2.0</version>
+</dependency>
+<dependency>
+    <groupId>jakarta.servlet</groupId>
+    <artifactId>jakarta.servlet-api</artifactId>
+    <version>6.1.0</version>
+    <scope>provided</scope>
+</dependency>
+<dependency>
+    <groupId>jakarta.enterprise</groupId>
+    <artifactId>jakarta.enterprise.cdi-api</artifactId>
+    <version>4.1.0</version>
+</dependency>
+<dependency>
+    <groupId>org.jboss.weld.servlet</groupId>
+    <artifactId>weld-servlet-core</artifactId>
+    <version>6.0.3.Final</version>
+    <scope>runtime</scope>
+</dependency>
+<dependency>
+    <groupId>com.h2database</groupId>
+    <artifactId>h2</artifactId>
+    <version>2.4.240</version>
+    <scope>runtime</scope>
+</dependency>
+----
+
+As in the `main`, `mansart-transactions-jdbc` is what makes the repositories join the transaction. Put the empty `beans.xml` in `src/main/webapp/WEB-INF/`. A servlet that calls the service:
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.inject.Inject;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import java.io.IOException;
+
+@WebServlet("/books")
+public class BooksServlet extends HttpServlet {
+
+    @Inject
+    Library library;
+
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        library.add(request.getParameter("title"));
+        response.getWriter().println("added");
+    }
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.getWriter().println(library.count(request.getParameter("title")));
+    }
+}
+----
+
+With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl -X POST "http://localhost:8080/shop/books?title=Germinal"
+added
+$ curl -X POST "http://localhost:8080/shop/books?title=+"
+... 500, java.lang.IllegalArgumentException: a book needs a title
+$ curl "http://localhost:8080/shop/books?title=+"
+0
+----
+
+The pool is in the WAR, so it is configured in Java. A data source declared in Tomcat's `context.xml` can take its place: produce it from a JNDI lookup in `Database` instead of building the pool. That variant was not tried.
+
+[#open-liberty]
+== Open Liberty
+
+Liberty has CDI, a connection pool and transactions. Keep them, and bring the repositories only: no `mansart-pool-core`, no `mansart-transactions-*`, no Weld in the WAR.
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-data-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-data-dialect-h2</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>jakarta.persistence</groupId>
+    <artifactId>jakarta.persistence-api</artifactId>
+    <version>3.2.0</version>
+</dependency>
+<dependency>
+    <groupId>jakarta.enterprise</groupId>
+    <artifactId>jakarta.enterprise.cdi-api</artifactId>
+    <version>4.1.0</version>
+    <scope>provided</scope>
+</dependency>
+<dependency>
+    <groupId>jakarta.transaction</groupId>
+    <artifactId>jakarta.transaction-api</artifactId>
+    <version>2.0.1</version>
+    <scope>provided</scope>
+</dependency>
+<dependency>
+    <groupId>jakarta.annotation</groupId>
+    <artifactId>jakarta.annotation-api</artifactId>
+    <version>3.0.0</version>
+    <scope>provided</scope>
+</dependency>
+<dependency>
+    <groupId>jakarta.servlet</groupId>
+    <artifactId>jakarta.servlet-api</artifactId>
+    <version>6.1.0</version>
+    <scope>provided</scope>
+</dependency>
+----
+
+`Database` goes away. The repository names the data source of the server:
+
+[source,java]
+----
+@Repository(dataStore = "java:comp/DefaultDataSource")
+public interface Books extends BasicRepository<Book, Long> {
+    List<Book> findByTitle(String title);
+}
+----
+
+In `server.xml`, the features one by one, the driver as a library of the server, and the data source:
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>servlet-6.1</feature>
+        <feature>cdi-4.1</feature>
+        <feature>jdbc-4.3</feature>
+        <feature>jndi-1.0</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+
+    <library id="h2">
+        <fileset dir="${shared.resource.dir}/h2" includes="*.jar"/>
+    </library>
+    <dataSource id="DefaultDataSource">
+        <jdbcDriver libraryRef="h2" javax.sql.XADataSource="org.h2.jdbcx.JdbcDataSource"/>
+        <properties URL="jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1" user="sa" password=""/>
+    </dataSource>
+
+    <webApplication location="shop.war" contextRoot="/shop"/>
+</server>
+----
+
+WARNING: No `data-1.0` feature, so neither `webProfile-11.0` nor `jakartaee-11.0`, which contain it: the Jakarta Data of Liberty would implement the repository instead of Mansart.
+
+The table must exist. For a trial, a bean creates it at start:
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.annotation.Resource;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.Initialized;
+import jakarta.enterprise.event.Observes;
+
+import javax.sql.DataSource;
+import java.sql.SQLException;
+
+@ApplicationScoped
+public class Schema {
+
+    @Resource(lookup = "java:comp/DefaultDataSource")
+    DataSource database;
+
+    void create(@Observes @Initialized(ApplicationScoped.class) Object start) throws SQLException {
+        try (var connection = database.getConnection(); var statement = connection.createStatement()) {
+            statement.execute("CREATE TABLE IF NOT EXISTS books"
+                    + " (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, title VARCHAR(200))");
+        }
+    }
+}
+----
+
+With the servlet of the previous recipe:
+
+[source,console]
+----
+$ curl -X POST "http://localhost:9080/shop/books?title=Germinal"
+added
+$ curl -X POST "http://localhost:9080/shop/books?title=+"
+... 500
+$ curl "http://localhost:9080/shop/books?title=+"
+0
+----
+
+`@Transactional` is Liberty's here, and the repository writes in its transaction. Size, timeouts and validation of the pool are Liberty's too: `<connectionManager>` in `server.xml`. The jars the WAR needs, and the reasons of each rule: xref:reference.adoc#other-cdi-containers[Other CDI containers]. The module `mansart-it-openliberty` deploys such a WAR in every build.
+
+[#quarkus]
+== Quarkus
+
+Quarkus has Agroal for the pool and Narayana for the transactions, and they work together. Bring the repositories only.
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-rest</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-agroal</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-jdbc-h2</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-data-core</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.mansart</groupId>
+    <artifactId>mansart-data-dialect-h2</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>jakarta.persistence</groupId>
+    <artifactId>jakarta.persistence-api</artifactId>
+</dependency>
+----
+
+`mansart-data-processor` on the processor path writes `BooksImpl`, a bean that needs one other bean. Produce it from the data source of Quarkus:
+
+[source,java]
+----
+package com.acme.shop;
+
+import io.vidocq.mansart.data.core.MansartData;
+import io.vidocq.mansart.data.core.RepositoryRuntime;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Produces;
+import jakarta.inject.Singleton;
+
+import javax.sql.DataSource;
+
+@ApplicationScoped
+public class Repositories {
+
+    @Produces
+    @Singleton
+    RepositoryRuntime runtime(DataSource database) {
+        return MansartData.builder().dataSource(database).build().runtime();
+    }
+}
+----
+
+Without that class the build fails: `Unsatisfied dependency for type io.vidocq.mansart.data.core.RepositoryRuntime`. The data source is configured as usual, in `application.properties`:
+
+[source,properties]
+----
+quarkus.datasource.db-kind=h2
+quarkus.datasource.username=sa
+quarkus.datasource.jdbc.url=jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1;INIT=CREATE TABLE IF NOT EXISTS books (id BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY\\, title VARCHAR(200))
+----
+
+With a resource that calls `Library`, where `@Transactional` is the one of Quarkus:
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.inject.Inject;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.QueryParam;
+
+@Path("/books")
+public class BookResource {
+
+    @Inject
+    Library library;
+
+    @POST
+    public String add(@QueryParam("title") String title) {
+        library.add(title);
+        return "added";
+    }
+
+    @GET
+    public int count(@QueryParam("title") String title) {
+        return library.count(title);
+    }
+}
+----
+
+[source,console]
+----
+$ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
+$ curl -X POST "http://localhost:8080/books?title=Germinal"
+added
+$ curl -X POST "http://localhost:8080/books?title=+"
+... 500
+$ curl "http://localhost:8080/books?title=+"
+0
+----
+
+Only the packaged application on the JVM was tried, with one data source: not the dev mode of Quarkus, not a native image, not `mansart-data-cdi`.
