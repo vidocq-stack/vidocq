@@ -782,7 +782,7 @@
 - **Regression tests**: `ExporterLogRecordsTest`, `CollectorDownTest`, `ExportContextTest`, `FailureLogTest` (an hour of failures on a manual clock: 60 lines), `LostItemsLogTest`, `OtlpHttpSenderLogTest`, `OtlpGrpcSenderLogTest`, `PeriodicMetricReaderTest`, `SpanProcessorTest`.
 
 ## BUG-20261205-66 — one `@WithSpan` method gives a span to every method of the bean
-- **Date**: 2026-12-04 — **Status**: OPEN, the cause is in Vauban (Vidocq/vidocq#955)
+- **Date**: 2026-12-04 — **Status**: FIXED in Vauban, by its BUG-20261205-70 (Vidocq/vidocq#955)
 - **Component**: vauban-core (`EnhancementApplier`); seen through humboldt-cdi
 - **Symptom**: in a bean with one `@WithSpan` method, a call of any other business method makes a span too (`StockService.plain`, kind `INTERNAL`).
 - **Root cause**: `HumboldtBuildCompatibleExtension` adds `@SpanBinding` to the annotated method only. `EnhancementApplier.applyMethodEnhancement` adds an interceptor binding put on a method to the bindings of the bean class (`BeanDescriptor.interceptorBindings()`), and `InterceptorManager.resolveInterceptorDescriptorsForMethod` adds those to the bindings of each method. It does not depend on the freeze: the extension run at start gives the same result. A binding the source declares on a method is right. Jakarta Interceptors 2.2, 3.3 "Binding an Interceptor to a Component": the bindings of a method are those of the class and those applied to that method.
