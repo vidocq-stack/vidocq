@@ -16,3 +16,4 @@ New in the `{project-version}` development line — everything listed here lande
 * `ClassConfig.removeAnnotation` and `removeAllAnnotations` remove the interceptor bindings the class declares, or inherits: the bean was still intercepted.
 * A synthetic bean of a normal scope that an extension registers on `Object` for a type of the application, `addBean(Object.class).type(types.ofClass(...))`, has a client proxy of that type, written at build. Its first call failed.
 * A synthetic observer is notified once per event in a packaged application. It was notified once for the annotation processor and once for the extensions frozen by the build.
+* An extension that asks `ExtensionPhase.isBuildTime()` in `@Enhancement` runs again at each start on every type it saw at compile, an interface that is no bean included. Such types were never shown to it again, so its work for the start was lost.

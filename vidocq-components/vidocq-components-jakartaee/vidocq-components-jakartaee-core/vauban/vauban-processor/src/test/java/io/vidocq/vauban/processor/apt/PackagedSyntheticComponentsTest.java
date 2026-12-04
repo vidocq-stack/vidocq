@@ -21,9 +21,12 @@ package io.vidocq.vauban.processor.apt;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.vidocq.vauban.api.ExtensionPhase;
 import io.vidocq.vauban.core.container.VaubanContainer;
 import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 import io.vidocq.vauban.processor.VaubanProcessor;
@@ -73,6 +76,8 @@ import org.junit.jupiter.api.io.TempDir;
 @DisplayName("The synthetic components of a packaged application")
 class PackagedSyntheticComponentsTest {
 
+    private static final String SCOPE_KEY = "packaged.synthetic.scope";
+    private static final String NORMAL_SCOPE = "normal";
     private static final String FACADE = "app.Shop";
 
     private static final String REMOTE_CLIENT = """
@@ -162,6 +167,24 @@ class PackagedSyntheticComponentsTest {
         }
     }
 
+    /** The scope is a configuration value, read where the application starts. */
+    public static class ConfiguredScopeExtension extends RemoteExtension {
+        @Enhancement(types = Object.class, withAnnotations = Remote.class)
+        public void find(ClassConfig type) {
+            found(type.info());
+            if (!ExtensionPhase.isBuildTime() && NORMAL_SCOPE.equals(System.getProperty(SCOPE_KEY))) {
+                scope = ApplicationScoped.class;
+            }
+        }
+
+        @Synthesis
+        public void synthesize(SyntheticComponents components, Types types) {
+            register(components, types);
+            components.addObserver(Startup.class).withParam(StartRecorder.NAMES,
+                    found.keySet().toArray(String[]::new)).observeWith(StartRecorder.class);
+        }
+    }
+
     /** Implements the interface named by {@link #TYPE}, which the class loader of the deployment defines. */
     public static class RemoteCreator implements SyntheticBeanCreator<Object> {
         static final String TYPE = "type";
@@ -205,6 +228,7 @@ class PackagedSyntheticComponentsTest {
     @AfterEach
     void forget() {
         StartRecorder.NOTIFIED.clear();
+        System.clearProperty(SCOPE_KEY);
     }
 
     /** Compiles the application with {@code extension} on the processor path and gives its output directory. */
@@ -371,6 +395,60 @@ class PackagedSyntheticComponentsTest {
             assertEquals("lib.Gauge_ClientProxy", gauge.getClass().getName());
             assertEquals(7, gauge.getAsInt());
         });
+    }
+
+    // ---- BUG-20261205-72: an extension that leaves work for the start, on classes that are no beans ----
+
+    @Test
+    @DisplayName("an extension that asks in @Enhancement runs again at start on the interfaces it saw at build"
+            + " (BUG-20261205-72)")
+    void anExtensionThatAskedSeesItsInterfacesAgainAtStart() throws IOException {
+        var output = compiled(ConfiguredScopeExtension.class, Map.of("app/Client.java", REMOTE_CLIENT,
+                "app/Shop.java", SHOP));
+        freeze(output, ConfiguredScopeExtension.class);
+
+        start(output, container -> {
+            assertTrue(container.extensionsAtStart().frozen(), container.extensionsAtStart().note());
+            assertEquals(List.of(ConfiguredScopeExtension.class.getName()), container.extensionsAtStart().ranAtStart());
+            var shop = shop(container);
+            assertAnswers(shop);
+            assertNotSame(shop[0], shop[1], "@Dependent without a key");
+        }, ConfiguredScopeExtension.class);
+        assertEquals(List.of("[app.Client]"), StartRecorder.NOTIFIED, "the observer of the start, and it alone");
+
+        System.setProperty(SCOPE_KEY, NORMAL_SCOPE);
+        start(output, container -> {
+            var shop = shop(container);
+            assertAnswers(shop);
+            assertSame(shop[0], shop[1], "the key set at start gives the scope");
+        }, ConfiguredScopeExtension.class);
+    }
+
+    @Test
+    @DisplayName("without a freeze, the start runs the extension on them too (BUG-20261205-72)")
+    void withoutAFreezeTheStartHandsTheExtensionItsInterfaces() throws IOException {
+        var output = compiled(ConfiguredScopeExtension.class, Map.of("app/Client.java", REMOTE_CLIENT,
+                "app/Shop.java", SHOP));
+        System.setProperty(SCOPE_KEY, NORMAL_SCOPE);
+
+        start(output, container -> {
+            assertNull(container.extensionsAtStart().note());
+            var shop = shop(container);
+            assertAnswers(shop);
+            assertSame(shop[0], shop[1]);
+        }, ConfiguredScopeExtension.class);
+        assertEquals(List.of("[app.Client]"), StartRecorder.NOTIFIED);
+    }
+
+    @Test
+    @DisplayName("an application started without the extension keeps the beans the processor recorded"
+            + " (BUG-20261205-72)")
+    void withoutTheExtensionTheStartKeepsWhatTheProcessorRecorded() throws IOException {
+        var output = compiled(ConfiguredScopeExtension.class, Map.of("app/Client.java", REMOTE_CLIENT,
+                "app/Shop.java", SHOP));
+
+        start(output, container -> assertAnswers(shop(container)));
+        assertEquals(List.of("[app.Client]"), StartRecorder.NOTIFIED);
     }
 
     // ---- BUG-20261205-73: the same observer in the archive and in the record ----

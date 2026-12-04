@@ -48,6 +48,15 @@ import java.util.*;
  * or an observer are written with their member values, as {@link SyntheticParamCodec#encodeAnnotations}
  * writes them (BUG-20261111-01); the comma-separated names earlier versions wrote still read.</p>
  *
+ * <h2>Extensions that left work for the start</h2>
+ * <pre>
+ * startExtension.com.example.MyExtension=com.example.First,com.example.Second
+ * bean.0.startExtension=com.example.MyExtension
+ * </pre>
+ * The extension asked whether it runs at build time in {@code @Enhancement}: the start runs it again on the classes it
+ * saw, and what it registered here stands only where it does not run (BUG-20261205-72). An earlier version reads the
+ * components and ignores these keys.
+ *
  * <h2>Param encoding</h2>
  * See {@link SyntheticParamCodec}.
  */
@@ -56,6 +65,8 @@ public final class SyntheticMetadataSerializer {
     public static final String METADATA_PATH = "META-INF/vauban-synthetic-metadata.properties";
     public static final String BCE_PROCESSED_MARKER = "META-INF/vauban-bce-processed";
 
+    private static final String BEAN = "bean.";
+    private static final String OBSERVER = "observer.";
     private static final String QUALIFIERS = ".qualifiers";
     private static final String PRIORITY = ".priority";
     /**
@@ -67,6 +78,9 @@ public final class SyntheticMetadataSerializer {
     /** {@code bean.N.genericType.I}: a bean type that is no class, in the notation of {@link ObservedTypeNotation}. */
     private static final String GENERIC_TYPE = ".genericType.";
 
+    /** The prefix of the classes an extension saw, by its name; and the extension of a component, when it is one. */
+    private static final String START_EXTENSION = "startExtension";
+
     private SyntheticMetadataSerializer() {}
 
     // ---- Write ----
@@ -74,21 +88,42 @@ public final class SyntheticMetadataSerializer {
     public static void write(List<VaubanSyntheticBeanBuilder<?>> beans,
                              List<VaubanSyntheticObserverBuilder<?>> observers,
                              OutputStream os) throws IOException {
+        write(beans, observers, Map.of(), os);
+    }
+
+    /** @param startWork by name, the extensions that left work for the start, with the names of the classes they saw */
+    public static void write(List<VaubanSyntheticBeanBuilder<?>> beans,
+                             List<VaubanSyntheticObserverBuilder<?>> observers,
+                             Map<String, Set<String>> startWork,
+                             OutputStream os) throws IOException {
         var props = new Properties();
+        startWork.forEach((extension, classes) ->
+                props.setProperty(START_EXTENSION + "." + extension, String.join(",", classes)));
 
         props.setProperty("bean.count", String.valueOf(beans.size()));
         for (int i = 0; i < beans.size(); i++) {
-            writeBeanBuilder(props, "bean." + i, beans.get(i));
+            var bean = BEAN + i;
+            writeBeanBuilder(props, bean, beans.get(i));
+            writeStartExtension(props, bean, beans.get(i).getSourceExtension(), startWork);
         }
 
         props.setProperty("observer.count", String.valueOf(observers.size()));
         for (int i = 0; i < observers.size(); i++) {
-            writeObserverBuilder(props, "observer." + i, observers.get(i));
+            var observer = OBSERVER + i;
+            writeObserverBuilder(props, observer, observers.get(i));
+            writeStartExtension(props, observer, observers.get(i).getSourceExtension(), startWork);
         }
 
         // No date and sorted keys: two builds of the same sources write the same bytes (BUG-20261117-12).
         os.write(PropertiesText.sorted("Vauban synthetic metadata, generated at compile time by APT", props)
                 .getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static void writeStartExtension(Properties props, String prefix, Class<?> source,
+                                            Map<String, Set<String>> startWork) {
+        if (source != null && startWork.containsKey(source.getName())) {
+            props.setProperty(prefix + "." + START_EXTENSION, source.getName());
+        }
     }
 
     private static void writeBeanBuilder(Properties props, String prefix,
@@ -221,12 +256,37 @@ public final class SyntheticMetadataSerializer {
         }
     }
 
+    /** By name, the extensions that left work for the start, with the names of the classes they saw at compile. */
+    public static Map<String, List<String>> readStartWork(Properties props) {
+        var startWork = new TreeMap<String, List<String>>();
+        for (var key : props.stringPropertyNames()) {
+            if (key.startsWith(START_EXTENSION + ".")) {
+                startWork.put(key.substring(START_EXTENSION.length() + 1), parseList(props.getProperty(key)));
+            }
+        }
+        return startWork;
+    }
+
+    /** Whether one of the extensions {@code running} at this start registers the component {@code prefix} again. */
+    private static boolean registeredAgain(Properties props, String prefix, Set<String> running) {
+        var source = props.getProperty(prefix + "." + START_EXTENSION);
+        return source != null && running.contains(source);
+    }
+
     public static List<SyntheticBeanDescriptor> readBeans(Properties props) {
+        return readBeans(props, Set.of());
+    }
+
+    /** The beans but those of the extensions named {@code running}, which register them again at this start. */
+    public static List<SyntheticBeanDescriptor> readBeans(Properties props, Set<String> running) {
         int count = Integer.parseInt(props.getProperty("bean.count", "0"));
         var beans = new ArrayList<SyntheticBeanDescriptor>();
 
         for (int i = 0; i < count; i++) {
-            var prefix = "bean." + i;
+            var prefix = BEAN + i;
+            if (registeredAgain(props, prefix, running)) {
+                continue;
+            }
             var qualifiers = readQualifiers(props, prefix);
             int priority = Integer.parseInt(props.getProperty(prefix + PRIORITY, "0"));
             String declared = props.getProperty(prefix + PRIORITY_DECLARED);
@@ -251,11 +311,19 @@ public final class SyntheticMetadataSerializer {
     }
 
     public static List<SyntheticObserverDescriptor> readObservers(Properties props) {
+        return readObservers(props, Set.of());
+    }
+
+    /** The observers but those of the extensions named {@code running}, which register them again at this start. */
+    public static List<SyntheticObserverDescriptor> readObservers(Properties props, Set<String> running) {
         int count = Integer.parseInt(props.getProperty("observer.count", "0"));
         var observers = new ArrayList<SyntheticObserverDescriptor>();
 
         for (int i = 0; i < count; i++) {
-            var prefix = "observer." + i;
+            var prefix = OBSERVER + i;
+            if (registeredAgain(props, prefix, running)) {
+                continue;
+            }
             var qualifiers = readQualifiers(props, prefix);
             observers.add(new SyntheticObserverDescriptor(
                     props.getProperty(prefix + EVENT_TYPE),

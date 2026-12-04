@@ -85,6 +85,21 @@ public final class BceProcessor {
             VaubanIndex index,
             ClassLoader classLoader,
             Map<Class<?>, Object> instances) {
+        return processEnhancementOnly(bceClasses, archiveClasses, index, classLoader, instances, Map.of());
+    }
+
+    /**
+     * {@link #processEnhancementOnly(List, List, VaubanIndex, ClassLoader, Map)}, an extension called on the classes
+     * {@code startWork} holds for it too: those it saw at compile, where it left work for the start
+     * (BUG-20261205-72).
+     */
+    public static Map<DotName, List<VaubanClassConfig>> processEnhancementOnly(
+            List<Class<?>> bceClasses,
+            List<Class<?>> archiveClasses,
+            VaubanIndex index,
+            ClassLoader classLoader,
+            Map<Class<?>, Object> instances,
+            Map<Class<?>, List<Class<?>>> startWork) {
         var lookup = new IndexLookup(index);
         var modifications = new HashMap<DotName, List<VaubanClassConfig>>();
         var failures = new PhaseFailures();
@@ -96,7 +111,9 @@ public final class BceProcessor {
                 ExtensionAsks.<Exception>of(bceClass, () -> {
                     var known = instances.get(bceClass);
                     var bce = known != null ? known : instantiateBce(bceClass);
-                    processEnhancement(bce, bceClass, List.of(), archiveTypes, lookup, classLoader,
+                    var types = new LinkedHashSet<>(archiveTypes);
+                    types.addAll(startWork.getOrDefault(bceClass, List.of()));
+                    processEnhancement(bce, bceClass, List.of(), List.copyOf(types), lookup, classLoader,
                             new EnhancementSink(failures, modifications));
                 });
             } catch (Exception e) {
@@ -262,7 +279,12 @@ public final class BceProcessor {
              * The invokers whose argument lookups the caller checks, once it holds every bean of the deployment
              * (BUG-20261117-45); none when process checked them itself.
              */
-            InvokerLookups invokerLookups
+            InvokerLookups invokerLookups,
+            /*
+             * By name, the extensions that asked whether they run at build time in @Enhancement, with the names of the
+             * classes their @Enhancement methods were called on: the start runs them on those again (BUG-20261205-72).
+             */
+            Map<String, Set<String>> startWork
     ) {}
 
     /**
@@ -456,6 +478,7 @@ public final class BceProcessor {
         var allSyntheticBeans = new ArrayList<VaubanSyntheticBeanBuilder<?>>();
         var allSyntheticObservers = new ArrayList<VaubanSyntheticObserverBuilder<?>>();
         var allEnhancementMods = new HashMap<io.vidocq.vauban.indexer.model.DotName, List<VaubanClassConfig>>();
+        var startWork = new TreeMap<String, Set<String>>();
 
         for (var bceClass : bceClasses) {
             // Validate method signatures before processing
@@ -463,7 +486,7 @@ public final class BceProcessor {
         }
         if (!definitionErrors.isEmpty() || !deploymentErrors.isEmpty()) {
             return result(failures, allSyntheticBeans, allSyntheticObservers, allEnhancementMods,
-                    InvokerLookups.NONE);
+                    InvokerLookups.NONE, startWork);
         }
 
         // Reuse the instances of the Discovery phase to keep the state an extension builds across phases.
@@ -480,8 +503,11 @@ public final class BceProcessor {
         // Phase: @Enhancement — iterates over beans, fallback to archive classes if none match
         runPhase(extensions, failures::thrown, (bceClass, bce) -> {
             if (!enhanced.extensions().contains(bceClass)) {
-                processEnhancement(bce, bceClass, beans, archiveTypes, lookup, classLoader,
-                        new EnhancementSink(failures, allEnhancementMods));
+                var seen = new TreeSet<String>();
+                if (ExtensionAsks.askedIn(bceClass, () -> processEnhancement(bce, bceClass, beans, archiveTypes, lookup,
+                        classLoader, new EnhancementSink(failures, allEnhancementMods, seen)))) {
+                    startWork.put(bceClass.getName(), seen);
+                }
             }
         });
 
@@ -525,16 +551,16 @@ public final class BceProcessor {
                 processValidation(bce, bceClass, types, failures));
 
         return result(failures, allSyntheticBeans, allSyntheticObservers, allEnhancementMods,
-                deferLookups ? invokerLookups : InvokerLookups.NONE);
+                deferLookups ? invokerLookups : InvokerLookups.NONE, startWork);
     }
 
     private static Result result(PhaseFailures failures, List<VaubanSyntheticBeanBuilder<?>> syntheticBeans,
                                  List<VaubanSyntheticObserverBuilder<?>> syntheticObservers,
                                  Map<DotName, List<VaubanClassConfig>> enhancementModifications,
-                                 InvokerLookups invokerLookups) {
+                                 InvokerLookups invokerLookups, Map<String, Set<String>> startWork) {
         return new Result(syntheticBeans, syntheticObservers, failures.definitionErrors(),
                 failures.definitionErrorCauses(), failures.deploymentErrors(), enhancementModifications,
-                failures.deploymentErrorCauses(), invokerLookups);
+                failures.deploymentErrorCauses(), invokerLookups, startWork);
     }
 
     /**
@@ -926,17 +952,25 @@ public final class BceProcessor {
     }
 
     /**
-     * Where the {@code @Enhancement} invocations of one phase report: their failures, and the modifications keyed by
-     * the class they modify.
+     * Where the {@code @Enhancement} invocations of one phase report: their failures, the modifications keyed by the
+     * class they modify, and the names of the classes they were called on.
      */
-    private record EnhancementSink(PhaseFailures failures, Map<DotName, List<VaubanClassConfig>> modifications) {
+    private record EnhancementSink(PhaseFailures failures, Map<DotName, List<VaubanClassConfig>> modifications,
+                                   Set<String> seen) {
+
+        EnhancementSink(PhaseFailures failures, Map<DotName, List<VaubanClassConfig>> modifications) {
+            this(failures, modifications, new HashSet<>());
+        }
     }
 
     private static void invokeEnhancement(Method method, Object bce, EnhancementParamKind paramKind,
                                            DotName className, IndexLookup lookup, EnhancementSink sink) {
         var modifications = sink.modifications();
-        var indexClass = lookup.getClass(className).orElse(null);
+        // A class an extension left work for the start on may be no bean class, which the index does not hold: the
+        // language model reads its class file, and a freeze notes it (BUG-20261205-72)
+        var indexClass = lookup.find(className).orElse(null);
         if (indexClass == null) return;
+        sink.seen().add(className.value());
         var vaubanClassInfo = new VaubanClassInfo(indexClass, lookup);
         // The Messages and Types the Javadoc of @Enhancement lists: they were null (BUG-20261118-23).
         var services = new PhaseServices(new VaubanMessages(), new VaubanTypes(lookup));

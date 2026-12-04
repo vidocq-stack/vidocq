@@ -822,9 +822,10 @@ public class VaubanProcessor extends AbstractProcessor {
             writeBceRuntimeList(bceResult.enhancementModifications());
         }
 
-        // Serialize synthetic beans/observers for runtime
-        if (!bceResult.syntheticBeans().isEmpty() || !bceResult.syntheticObservers().isEmpty()) {
-            writeSyntheticMetadata(bceResult.syntheticBeans(), bceResult.syntheticObservers());
+        // Serialize synthetic beans/observers for runtime, and the classes of the extensions that run there again
+        if (!bceResult.syntheticBeans().isEmpty() || !bceResult.syntheticObservers().isEmpty()
+                || !bceResult.startWork().isEmpty()) {
+            writeSyntheticMetadata(bceResult.syntheticBeans(), bceResult.syntheticObservers(), bceResult.startWork());
         }
 
         // Make BCE-declared synthetic beans visible to the deployment validator below so user
@@ -2217,7 +2218,8 @@ public class VaubanProcessor extends AbstractProcessor {
 
     private void writeSyntheticMetadata(
             List<io.vidocq.vauban.core.extensions.VaubanSyntheticBeanBuilder<?>> syntheticBeans,
-            List<io.vidocq.vauban.core.extensions.VaubanSyntheticObserverBuilder<?>> syntheticObservers) {
+            List<io.vidocq.vauban.core.extensions.VaubanSyntheticObserverBuilder<?>> syntheticObservers,
+            Map<String, Set<String>> startWork) {
         try {
             // The invokers of the beans this compilation writes call their method through a class generated here,
             // in the bean's package, which the metadata names (BUG-20261118-37).
@@ -2229,7 +2231,7 @@ public class VaubanProcessor extends AbstractProcessor {
                     StandardLocation.CLASS_OUTPUT, "", SyntheticMetadataSerializer.METADATA_PATH);
             try (var os = resource.openOutputStream()) {
                 invokers.<Void, IOException>writing(() -> {
-                    SyntheticMetadataSerializer.write(syntheticBeans, syntheticObservers, os);
+                    SyntheticMetadataSerializer.write(syntheticBeans, syntheticObservers, startWork, os);
                     return null;
                 });
             }

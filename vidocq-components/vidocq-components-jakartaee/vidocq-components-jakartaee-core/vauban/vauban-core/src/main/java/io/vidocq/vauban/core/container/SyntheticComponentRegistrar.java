@@ -44,36 +44,28 @@ final class SyntheticComponentRegistrar {
     private SyntheticComponentRegistrar() {
     }
 
-    static void loadSyntheticMetadataFromApt(ClassLoader cl,
-                                             List<BeanDescriptor> descriptors,
-                                             Map<DotName, BeanFactory<?>> factories,
-                                             Map<DotName, java.util.function.BiConsumer<Object, CreationalContext<?>>> syntheticDisposers,
-                                             SyntheticObservers observers,
-                                             java.util.Set<String> seenSyntheticSignatures) {
+    /** The metadata the processor wrote in each archive of the deployment. */
+    static List<java.util.Properties> archiveMetadata(ClassLoader cl) {
+        var metadata = new java.util.ArrayList<java.util.Properties>();
         try {
             var urls = cl.getResources(io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.METADATA_PATH);
             while (urls.hasMoreElements()) {
-                loadMetadataResource(urls.nextElement(), cl, descriptors, factories, syntheticDisposers, observers,
-                        seenSyntheticSignatures);
+                readMetadataResource(urls.nextElement()).ifPresent(metadata::add);
             }
         } catch (java.io.IOException _) {
             // No metadata file or read error — skip
         }
+        return metadata;
     }
 
-    private static void loadMetadataResource(java.net.URL url, ClassLoader cl,
-                                             List<BeanDescriptor> descriptors,
-                                             Map<DotName, BeanFactory<?>> factories,
-                                             Map<DotName, java.util.function.BiConsumer<Object, CreationalContext<?>>> syntheticDisposers,
-                                             SyntheticObservers observers,
-                                             java.util.Set<String> seenSyntheticSignatures) {
+    private static java.util.Optional<java.util.Properties> readMetadataResource(java.net.URL url) {
         try (var is = url.openStream()) {
             var props = new java.util.Properties();
             props.load(new java.io.InputStreamReader(is, java.nio.charset.StandardCharsets.UTF_8));
-            registerSyntheticMetadata(props, cl, descriptors, factories, syntheticDisposers, observers,
-                    seenSyntheticSignatures);
+            return java.util.Optional.of(props);
         } catch (java.io.IOException _) {
             // unreadable resource — skip
+            return java.util.Optional.empty();
         }
     }
 
@@ -81,18 +73,22 @@ final class SyntheticComponentRegistrar {
      * Registers the synthetic beans and observers {@code props} describes, in the form
      * {@link io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer} writes: the metadata of an archive, or
      * the synthetic components of a deployment whose extensions the build froze.
+     *
+     * @param running the names of the extensions that run at this start: the processor recorded what some of them
+     *                registered too, which stands only where they do not run (BUG-20261205-72)
      */
     static void registerSyntheticMetadata(java.util.Properties props, ClassLoader cl,
                                           List<BeanDescriptor> descriptors,
                                           Map<DotName, BeanFactory<?>> factories,
                                           Map<DotName, java.util.function.BiConsumer<Object, CreationalContext<?>>> syntheticDisposers,
                                           SyntheticObservers observers,
-                                          java.util.Set<String> seenSyntheticSignatures) {
-        for (var synDesc : io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.readBeans(props)) {
+                                          java.util.Set<String> seenSyntheticSignatures,
+                                          java.util.Set<String> running) {
+        for (var synDesc : io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.readBeans(props, running)) {
             registerAptBean(synDesc, cl, descriptors, factories, syntheticDisposers, seenSyntheticSignatures);
         }
         var recorded = new java.util.ArrayList<io.vidocq.vauban.core.extensions.VaubanSyntheticObserverBuilder<?>>();
-        for (var synDesc : io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.readObservers(props)) {
+        for (var synDesc : io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.readObservers(props, running)) {
             readAptObserver(synDesc, cl).ifPresent(recorded::add);
         }
         observers.addAll(recorded);

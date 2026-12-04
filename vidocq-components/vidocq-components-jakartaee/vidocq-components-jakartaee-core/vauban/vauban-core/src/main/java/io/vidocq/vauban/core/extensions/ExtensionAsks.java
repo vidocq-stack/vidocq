@@ -22,6 +22,7 @@ package io.vidocq.vauban.core.extensions;
 import io.vidocq.vauban.api.ExtensionPhase;
 
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Which build compatible extensions asked {@link ExtensionPhase#isBuildTime()} while they ran.
@@ -62,6 +63,24 @@ public final class ExtensionAsks {
             step.run();
             return null;
         });
+    }
+
+    /**
+     * Runs {@code step}, a step of {@code extension}, and tells whether it asked meanwhile; a recording still records
+     * it, as {@link #of} does.
+     */
+    static <X extends Exception> boolean askedIn(Class<?> extension, Step<X> step) throws X {
+        var asked = new AtomicBoolean();
+        ExtensionPhase.<Void, X>tellWhenAsked(() -> {
+            asked.set(true);
+            if (RECORD.isBound()) {
+                RECORD.get().add(extension);
+            }
+        }, () -> {
+            step.run();
+            return null;
+        });
+        return asked.get();
     }
 
     /**

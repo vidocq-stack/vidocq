@@ -823,7 +823,10 @@ public final class VaubanContainerBuilder {
         /** The classes generated for the invokers of the frozen synthetic components (BUG-20261118-37). */
         private Map<String, byte[]> invokerClasses = Map.of();
 
-        /** The client proxies of the frozen synthetic beans of a normal scope (vauban#342). */
+        /**
+         * The client proxies of the synthetic beans of a normal scope (vauban#342), those an extension registers again
+         * at each start included.
+         */
         private io.vidocq.vauban.core.extensions.SyntheticClientProxies clientProxies =
                 io.vidocq.vauban.core.extensions.SyntheticClientProxies.none();
 
@@ -929,8 +932,8 @@ public final class VaubanContainerBuilder {
                         return null;
                     });
                     invokerClasses = invokers.classes();
-                    clientProxies = io.vidocq.vauban.core.extensions.SyntheticClientProxies.of(beans, output,
-                            loader);
+                    clientProxies = io.vidocq.vauban.core.extensions.SyntheticClientProxies.of(
+                            result.syntheticBeans(), output, loader);
                     var proxies = clientProxies;
                     var synthetic = new java.util.Properties();
                     synthetic.load(new java.io.InputStreamReader(
@@ -1057,8 +1060,9 @@ public final class VaubanContainerBuilder {
      * Which build compatible extensions a build of the container runs, and what stands for the others.
      *
      * @param lookup               the record of the frozen extensions, used or not
-     * @param toRun                the extensions that run: all of them, none when every archive is processed, or,
-     *                             with a record, those that left work for the start
+     * @param toRun                the extensions that run: all of them, those that left work for the start at
+     *                             compile when every archive is processed, or, with a record, those that left work
+     *                             for the start
      * @param toEnhance            the classes those extensions enhance
      * @param replayPairs          the (extension, class) pairs of {@code META-INF/vauban-bce-runtime.list} still to
      *                             consider
@@ -1066,10 +1070,14 @@ public final class VaubanContainerBuilder {
      * @param effectiveReplayPairs the pairs to replay: those whose class the frozen patch does not cover
      * @param ranAtCompile         whether the deployment has extensions and every archive is processed: the
      *                             annotation processor ran them at compile
+     * @param archives             the synthetic metadata of the processed archives
+     * @param startWork            for each extension that runs and left work for the start at compile, the classes it
+     *                             saw there: some are no bean class, which no list names (BUG-20261205-72)
      */
     private record ExtensionPlan(FrozenExtensions.Found lookup, List<Class<?>> toRun, List<Class<?>> toEnhance,
             List<Map.Entry<Class<?>, Class<?>>> replayPairs, Map<DotName, List<AnnotationInfo>> enhancementPatch,
-            List<Map.Entry<Class<?>, Class<?>>> effectiveReplayPairs, boolean ranAtCompile) {
+            List<Map.Entry<Class<?>, Class<?>>> effectiveReplayPairs, boolean ranAtCompile,
+            List<java.util.Properties> archives, Map<Class<?>, List<Class<?>>> startWork) {
 
         FrozenExtensions frozen() {
             return lookup.frozen();
@@ -1095,11 +1103,14 @@ public final class VaubanContainerBuilder {
         // If ALL sources are pre-processed AND we have a replay list, skip full BCE
         // lifecycle (cleaner: BCEs from pre-processed JARs are already digested).
         boolean allSourcesProcessed = unmarkedArchiveClasses.isEmpty() && !bceProcessedSources.isEmpty();
+        List<java.util.Properties> archives = bceProcessedSources.isEmpty() ? List.of()
+                : SyntheticComponentRegistrar.archiveMetadata(discoveryClassLoader);
+        var startWork = startWorkOf(archives, discoveryClassLoader, deploymentExtensions);
         List<Class<?>> toRun;
         if (frozen != null) {
             toRun = startExtensions(deploymentExtensions, frozen);
         } else {
-            toRun = allSourcesProcessed ? List.of() : deploymentExtensions;
+            toRun = allSourcesProcessed ? List.copyOf(startWork.keySet()) : deploymentExtensions;
         }
         // Nothing to enhance when no extension runs: the record holds what the frozen ones added.
         List<Class<?>> toEnhance = frozen != null && toRun.isEmpty() ? List.of() : unmarkedArchiveClasses;
@@ -1119,7 +1130,36 @@ public final class VaubanContainerBuilder {
         }
         var effectiveReplayPairs = notCoveredBy(enhancementPatch, replayPairs);
         return new ExtensionPlan(found, toRun, toEnhance, replayPairs, enhancementPatch, effectiveReplayPairs,
-                allSourcesProcessed && !deploymentExtensions.isEmpty());
+                allSourcesProcessed && !deploymentExtensions.isEmpty(), archives, startWork);
+    }
+
+    /**
+     * The classes the processor recorded for each of {@code extensions} that left work for the start, in the order of
+     * the deployment. A class this loader does not find is left out, as an archive of the deployment may be.
+     */
+    private static Map<Class<?>, List<Class<?>>> startWorkOf(List<java.util.Properties> archives, ClassLoader loader,
+            List<Class<?>> extensions) {
+        var recorded = new java.util.HashMap<String, Set<String>>();
+        for (var archive : archives) {
+            io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.readStartWork(archive).forEach(
+                    (extension, classes) -> recorded.computeIfAbsent(extension, _ -> new java.util.TreeSet<>())
+                            .addAll(classes));
+        }
+        var startWork = new LinkedHashMap<Class<?>, List<Class<?>>>();
+        for (var extension : extensions) {
+            if (recorded.containsKey(extension.getName())) {
+                var classes = new ArrayList<Class<?>>();
+                for (var name : recorded.get(extension.getName())) {
+                    try {
+                        classes.add(io.vidocq.vauban.core.loading.DeploymentClasses.load(name, loader));
+                    } catch (ClassNotFoundException _) {
+                        // Not in this deployment
+                    }
+                }
+                startWork.put(extension, classes);
+            }
+        }
+        return startWork;
     }
 
     /** The build compatible extensions among the bean classes. */
@@ -1348,7 +1388,7 @@ public final class VaubanContainerBuilder {
             // @Discovery added. Their @Enhancement methods run here once, on the instances @Discovery ran on, and not
             // again with the other phases (BUG-20261117-08).
             var enhancing = Enhancing.atStart(unprocessedArchiveClasses, extensionAddedClasses, fullBceClasses,
-                    discoveryResult);
+                    discoveryResult, plan.startWork());
             var combinedEnhMods = collectEnhancements(enhancing, effectiveReplayPairs, enhancementPatch, index,
                     bceClassLoader);
             // VAU-BCE-002: signatures of every synthetic bean registered during this boot,
@@ -1390,7 +1430,7 @@ public final class VaubanContainerBuilder {
                                 discovery.getCustomNonbindingMembers()),
                         // A start checks the invokers' lookups once it registered every synthetic bean, below
                         capture == null,
-                        new BceProcessor.Enhanced(enhancing.running(), combinedEnhMods));
+                        new BceProcessor.Enhanced(Set.copyOf(enhancing.running()), combinedEnhMods));
                 failOnExtensionErrors(bceResult);
                 registerExtensionResults(bceResult, descriptors, syntheticObservers, syntheticDisposers,
                         seenSyntheticSignatures, combinedEnhMods);
@@ -1405,7 +1445,8 @@ public final class VaubanContainerBuilder {
                 // The synthetic beans and observers of the frozen extensions, where those of the extensions that
                 // ran are registered: before the archives' own metadata, with which identical ones collapse.
                 SyntheticComponentRegistrar.registerSyntheticMetadata(frozen.synthetic(), discoveryClassLoader,
-                        descriptors, factories, syntheticDisposers, syntheticObservers, seenSyntheticSignatures);
+                        descriptors, factories, syntheticDisposers, syntheticObservers, seenSyntheticSignatures,
+                        Set.of());
             }
 
             // Apply ALL enhancement modifications (replay + full BCE) to descriptors
@@ -1427,9 +1468,10 @@ public final class VaubanContainerBuilder {
             }
 
             // Load synthetic beans/observers from APT-generated metadata (if BCE was processed at compile time)
-            if (!bceProcessedSources.isEmpty()) {
-                SyntheticComponentRegistrar.loadSyntheticMetadataFromApt(discoveryClassLoader, descriptors, factories,
-                        syntheticDisposers, syntheticObservers, seenSyntheticSignatures);
+            var running = Set.copyOf(namesOf(bceClasses));
+            for (var archive : plan.archives()) {
+                SyntheticComponentRegistrar.registerSyntheticMetadata(archive, discoveryClassLoader, descriptors,
+                        factories, syntheticDisposers, syntheticObservers, seenSyntheticSignatures, running);
             }
             if (bceResult != null) {
                 // Every bean is registered: those of the frozen extensions and of the processed archives included
@@ -1738,28 +1780,34 @@ public final class VaubanContainerBuilder {
     }
 
     /**
-     * The extensions whose {@code @Enhancement} methods run at start, the classes they enhance, and the instances
-     * their {@code @Discovery} ran on.
+     * The extensions whose {@code @Enhancement} methods run at start, the classes they enhance, the instances their
+     * {@code @Discovery} ran on, and the classes one of them saw at compile, where it left work for the start.
      */
-    private record Enhancing(List<Class<?>> classes, Set<Class<?>> extensions, Map<Class<?>, Object> instances) {
+    private record Enhancing(List<Class<?>> classes, Set<Class<?>> extensions, Map<Class<?>, Object> instances,
+            Map<Class<?>, List<Class<?>>> startWork) {
 
         /**
          * What the start enhances: the classes of the sources no processor saw and, when extensions run, those their
          * {@code @Discovery} added, with the instances it ran on; {@code discovery} is {@code null} when none runs.
          */
         static Enhancing atStart(List<Class<?>> unprocessed, List<Class<?>> added, Set<Class<?>> extensions,
-                                 BceProcessor.DiscoveryResult discovery) {
+                                 BceProcessor.DiscoveryResult discovery, Map<Class<?>, List<Class<?>>> startWork) {
             var classes = new ArrayList<>(unprocessed);
             if (discovery == null) {
-                return new Enhancing(classes, extensions, Map.of());
+                return new Enhancing(classes, extensions, Map.of(), Map.of());
             }
             added.stream().filter(type -> !classes.contains(type)).forEach(classes::add);
-            return new Enhancing(classes, extensions, discovery.bceInstances());
+            var own = new LinkedHashMap<>(startWork);
+            own.keySet().retainAll(discovery.bceInstances().keySet());
+            return new Enhancing(classes, extensions, discovery.bceInstances(), own);
         }
 
-        /** The extensions whose {@code @Enhancement} methods run here: none when there is no class to enhance. */
-        Set<Class<?>> running() {
-            return classes.isEmpty() ? Set.of() : Set.copyOf(extensions);
+        /**
+         * The extensions whose {@code @Enhancement} methods run here, in their order: without a class to enhance, those
+         * that left work for the start only.
+         */
+        List<Class<?>> running() {
+            return List.copyOf(classes.isEmpty() ? startWork.keySet() : extensions);
         }
     }
 
@@ -1773,9 +1821,9 @@ public final class VaubanContainerBuilder {
             Map<DotName, List<AnnotationInfo>> enhancementPatch,
             VaubanIndex index, DeploymentClassLoader bceClassLoader) {
         var combinedEnhMods = new java.util.HashMap<DotName, List<VaubanClassConfig>>();
-        if (!enhancing.classes().isEmpty() && !enhancing.extensions().isEmpty()) {
-            var enhMods = BceProcessor.processEnhancementOnly(List.copyOf(enhancing.extensions()),
-                    enhancing.classes(), index, bceClassLoader, enhancing.instances());
+        if (!enhancing.running().isEmpty()) {
+            var enhMods = BceProcessor.processEnhancementOnly(enhancing.running(), enhancing.classes(), index,
+                    bceClassLoader, enhancing.instances(), enhancing.startWork());
             addEnhancements(combinedEnhMods, enhMods);
         }
 
@@ -1830,7 +1878,8 @@ public final class VaubanContainerBuilder {
             }
         }
         if (patched != null) {
-            newAnnotations.addAll(patched);
+            // An extension that left work for the start adds again what the processor froze for it
+            patched.stream().filter(annotation -> !newAnnotations.contains(annotation)).forEach(newAnnotations::add);
         }
         // withAnnotations keeps the simple name: a nested class's default bean name
         // is not its binary simple name (Outer$Bean)

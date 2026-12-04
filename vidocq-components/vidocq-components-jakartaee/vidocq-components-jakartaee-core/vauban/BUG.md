@@ -87,6 +87,26 @@ suspected cause, status. Updated on every investigation.
   already named the method and kept the members, so an application built before the fix gets it with the new container.
 - **Behaviour change**: an application that relied on the whole bean being bound binds its class.
 
+## BUG-20261205-72 — An extension that asks `isBuildTime()` in `@Enhancement` does not run again at start on a type that is no bean
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-synthetic-components` (Vidocq/vidocq#954)
+- **Module**: `vauban-core` (`BceProcessor`, `SyntheticMetadataSerializer`, `VaubanContainerBuilder`), `vauban-processor`
+- **Symptom**: an extension whose `@Enhancement` method sees the interfaces carrying an annotation gives its beans a scope read
+  from the configuration, at start only. In a packaged application the value set at start changes nothing: the beans keep the
+  scope of the compilation. Found with Cyrano's `<client>/mp-rest/scope` (Cyrano BUG-20261205-60).
+- **Minimal repro**: `PackagedSyntheticComponentsTest#anExtensionThatAskedSeesItsInterfacesAgainAtStart`,
+  `ExtensionStartWorkTest`.
+- **Cause**: the processor shows the extension every type of the compilation. The freeze and the start show it the classes of
+  the deployment, those of `META-INF/vauban-beans.list` for an archive: no interface is there. So the extension did not ask at
+  the freeze and was frozen; run at start, it would have found nothing, next to the beans the processor recorded.
+- **Fix**: the processor records each extension that asked while its `@Enhancement` methods ran, with the classes they were
+  called on (`startExtension.<extension>` in `vauban-synthetic-metadata.properties`), and marks what it registered. The freeze
+  and the start call the extension on those classes too, so it asks and runs again at each start, even when every archive went
+  through the processor. What it registered at compile is then left out, and kept in a deployment where it does not run. An
+  archive built before this fix has no such key and behaves as before; an earlier Vauban ignores the keys. An extension that
+  asks in another phase only is not concerned: those read the beans, which the freeze shows it.
+
 ## BUG-20261205-73 — A synthetic observer the processor and the freeze both recorded is notified twice
 
 - **Date**: 2026-12-04
