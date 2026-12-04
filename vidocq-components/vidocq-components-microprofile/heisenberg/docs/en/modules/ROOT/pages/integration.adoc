@@ -1,0 +1,333 @@
+= Integration
+:description: Put Heisenberg in your stack: Vidocq with the CLI or Maven, a main with Vauban or Weld, Tomcat, Open Liberty, Quarkus.
+
+[.lead]
+How to add Heisenberg to the stack you have. Each recipe starts from an existing project and ends with a request that answers.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the Fault Tolerance extension>>, with the CLI or by hand in Maven
+| By hand with Vidocq 0.5.0; the Fault Tolerance TCK runs on the assembled runtime every night
+
+| A `main`, with Vauban
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Heisenberg and Vauban 0.5.0
+
+| A `main`, with Weld or another CDI container
+| <<cdi-se>>
+| Tests of every build, with Weld 6.0
+
+| Tomcat, or another Servlet container
+| <<servlet-container>>
+| By hand with Heisenberg 0.5.0, Tomcat 11.0.26 and Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| By hand with Heisenberg 0.5.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| Use the Fault Tolerance of the server when it has one
+| Not tried
+|===
+
+*Should you?* Open Liberty (`mpFaultTolerance`) and Quarkus (`quarkus-smallrye-fault-tolerance`) have their own implementation, and your annotations and keys are standard: they run there without Heisenberg. Take Heisenberg there for a library that must behave the same everywhere, for instance on Vidocq too. Never keep both: each applies its policies, and a method with three retries is called 16 times instead of 4.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with REST and Fault Tolerance:
+
+[source,bash]
+----
+vidocq create --name stock --group-id com.acme --extension rest-cassini,fault-tolerance-heisenberg
+cd stock
+vidocq dev
+----
+
+xref:getting-started.adoc#with-vidocq[Getting started] gives it a first guarded method.
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add fault-tolerance-heisenberg
+vidocq dev
+----
+
+`extension add` adds the Config extension too, which reads the keys, and writes in two files:
+
+.pom.xml
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-heisenberg-fault-tolerance-extension</artifactId>
+</dependency>
+----
+
+.module-info.java
+[source,java]
+----
+requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
+requires io.vidocq.runtime.extensions.microprofile.heisenberg; // vidocq:fault-tolerance-heisenberg
+----
+
+The annotations come with the extension: add neither the MicroProfile jar nor another `requires`. `vidocq extension remove fault-tolerance-heisenberg` does the reverse, and `./mvnw vidocq:add-extension -Dextensions=fault-tolerance-heisenberg` is the same command without the CLI.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+`extension add` adds the extension only. What makes a Maven project a Vidocq application is the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project], with `fault-tolerance-heisenberg` as the extension to add.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The CLI is not required. In a project that has the BOM, the runtime and its plugin (xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[the complete files]), write yourself the two dependencies and the two `requires` above. The plugin gives the annotation processor of the extension to the compiler.
+
+[source,bash]
+----
+./mvnw vidocq:dev
+----
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[what the extension adds].
+
+[#sample]
+== The application used below
+
+The recipes for the other stacks use the same class, which does not name Heisenberg:
+
+[source,java]
+----
+@ApplicationScoped
+public class StockClient {
+
+    @Retry(maxRetries = 3, delay = 200)
+    @Fallback(fallbackMethod = "unknown")
+    public String stock(String item) {
+        System.out.println("asking the warehouse for " + item);
+        throw new IllegalStateException("the warehouse does not answer");
+    }
+
+    private String unknown(String item) {
+        return item + ": unknown";
+    }
+}
+----
+
+and, for the servers, a servlet that calls it:
+
+[source,java]
+----
+@WebServlet("/stock")
+public class StockServlet extends HttpServlet {
+
+    @Inject
+    StockClient stock;
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.setContentType("text/plain");
+        response.getWriter().println(stock.stock(request.getParameter("item")));
+    }
+}
+----
+
+One key, in `META-INF/microprofile-config.properties`, shows that the configuration is read: the log says `asking the warehouse` twice, not four times.
+
+[source,properties]
+----
+com.acme.stock.StockClient/stock/Retry/maxRetries=1
+----
+
+They all compile with `heisenberg-processor`, which reads the annotations at build time and reports their mistakes. Without it everything works, the annotations are read by reflection, and the log says so, one warning per class:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.heisenberg</groupId>
+                <artifactId>heisenberg-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+[#cdi-se]
+== A `main` with a CDI container
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.heisenberg</groupId>
+    <artifactId>heisenberg-cdi-vauban</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<!-- MicroProfile Config: without it, the keys are ignored -->
+<dependency>
+    <groupId>io.vidocq.ravel</groupId>
+    <artifactId>ravel-core</artifactId>
+    <version>{project-version}</version>
+    <scope>runtime</scope>
+</dependency>
+<dependency>
+    <groupId>org.jboss.weld.se</groupId>
+    <artifactId>weld-se-core</artifactId>
+    <version>6.0.3.Final</version>
+</dependency>
+----
+
+`heisenberg-cdi-vauban` runs on any CDI 4.1 container, despite its name, and brings no container.
+
+[source,java]
+----
+public static void main(String[] args) {
+    try (var container = SeContainerInitializer.newInstance().initialize()) {
+        System.out.println(container.select(StockClient.class).get().stock("coffee"));
+    }
+}
+----
+
+The project needs a `META-INF/beans.xml`. The output, without the lines of Weld:
+
+[source,console]
+----
+asking the warehouse for coffee
+asking the warehouse for coffee
+coffee: unknown
+----
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+Tomcat has neither CDI nor MicroProfile Config: the WAR brings Weld and Ravel.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.heisenberg</groupId>
+        <artifactId>heisenberg-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.ravel</groupId>
+        <artifactId>ravel-core</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>org.jboss.weld.servlet</groupId>
+        <artifactId>weld-servlet-core</artifactId>
+        <version>6.0.3.Final</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.servlet</groupId>
+        <artifactId>jakarta.servlet-api</artifactId>
+        <version>6.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+Add an empty `WEB-INF/beans.xml`. With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl 'http://localhost:8080/shop/stock?item=coffee'
+coffee: unknown
+----
+
+[#open-liberty]
+== Open Liberty
+
+The same WAR, without Weld and Ravel: Liberty has CDI and MicroProfile Config. The CDI API becomes `provided`.
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>servlet-6.1</feature>
+        <feature>cdi-4.1</feature>
+        <feature>mpConfig-3.1</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="app.war" contextRoot="/shop"/>
+</server>
+----
+
+[source,console]
+----
+$ curl 'http://localhost:9080/shop/stock?item=coffee'
+coffee: unknown
+----
+
+The tests of every build (`heisenberg-it-openliberty`) deploy a WAR with the same dependencies on the MicroProfile 7 distribution, with `cdi-4.0`, `restfulWS-3.1` and `mpConfig-3.1`. The `server.xml` above, with the Web Profile 11 distribution, was tried by hand.
+
+[WARNING]
+.Deploying on an application server
+====
+* **Keep the server's own Fault Tolerance off**: `mpFaultTolerance` on Open Liberty, and `microProfile-7.0` and the other features that bring it. Otherwise both apply their policies. List the features one by one, as here.
+* **Enable the server's CDI and MicroProfile Config**: the keys are read through the MicroProfile Config API. Metrics and Telemetry are optional: without their API, Heisenberg publishes no metrics and starts anyway.
+* **Nothing to exclude**: the WAR carries the Heisenberg jars, the MicroProfile Fault Tolerance and Config APIs and `vauban-api`, which holds API types only.
+====
+
+[#quarkus]
+== Quarkus
+
+Quarkus finds the beans and the extension of Heisenberg by itself: one dependency, and no `quarkus-smallrye-fault-tolerance`.
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-undertow</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.heisenberg</groupId>
+    <artifactId>heisenberg-cdi-vauban</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+`quarkus-undertow` is here for the servlet of the sample only. The keys go in `application.properties`.
+
+[source,console]
+----
+$ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
+$ curl 'http://localhost:8080/stock?item=coffee'
+coffee: unknown
+----
+
+Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.

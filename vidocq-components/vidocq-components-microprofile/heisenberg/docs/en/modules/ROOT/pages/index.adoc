@@ -92,11 +92,13 @@ The chain wrapping order follows MP FT 4.1 spec §2.5 — `@Fallback` is the out
 
 == Quick links
 
-* xref:getting-started.adoc[Getting started] — first guarded method, first `@Retry + @CircuitBreaker + @Fallback` chain.
+* xref:getting-started.adoc[Getting started] — a first guarded method, with Vidocq or alone.
+* xref:integration.adoc[Integration] — Vidocq, Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration] — every parameter and its key, what wins, how to turn a policy off.
+* xref:usage.adoc[Usage] — robust REST clients, `@Asynchronous`, `FallbackHandler`, what the caller gets, the metrics.
 * xref:concepts.adoc[Concepts] — annotations, composition order, circuit breaker states.
-* xref:usage.adoc[Usage] — robust REST clients, `@Asynchronous`, `FallbackHandler`, MP Config overrides.
-* xref:reference.adoc[Reference] — artifacts, Java modules, annotations, MicroProfile Config keys.
 * xref:internals.adoc[Internals] — pure engines, shared state registries, virtual threads.
+* xref:reference.adoc[Reference] — artifacts, Java modules, annotations.
 * xref:tck.adoc[TCK] — execution, status, `no-observability` mode.
 * xref:migration.adoc[Migration] — from SmallRye Fault Tolerance or Resilience4j.
 

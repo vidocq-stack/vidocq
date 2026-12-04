@@ -1,8 +1,8 @@
 = Reference
-:description: Maven artifacts, exported Java modules, supported annotations, canonical composition order, MicroProfile Config keys.
+:description: Maven artifacts, exported Java modules, supported annotations, canonical composition order.
 
 [.lead]
-This page consolidates Heisenberg's public surface: Maven artifacts, Java modules, full table of MP FT 4.1 annotations with the canonical composition order, and the MicroProfile Config keys recognised through xref:ravel::index.adoc[Ravel].
+Heisenberg's public surface: Maven artifacts, Java modules and the MicroProfile Fault Tolerance 4.1 annotations, in the order they are applied. The settings are on xref:configuration.adoc[Configuration].
 
 == Maven artifacts
 
@@ -90,16 +90,10 @@ Heisenberg does not need Vauban. The jars run unchanged under another CDI contai
 Neither module is published. Three things make this work:
 
 * **`vauban-api` is a runtime dependency** of `heisenberg-cdi-vauban`, under any container. The Vauban build weaves a `protected` constructor taking `io.vidocq.vauban.api.ProxyLink` into each normal-scoped bean (the state registries, the metrics recorders); a container that cannot load that type cannot load the bean class, and Weld drops the bean with an INFO message (`WELD-000119`), then fails the deployment on the interceptor's unsatisfied injection points. `vauban-api` holds API types only (13 KB): no Vauban code runs outside Vauban. Its Jakarta CDI dependencies are excluded, so the container's own CDI API stays the only one.
-* **Names come from the class the application wrote** — metric names, configuration keys and fallback methods are keyed by the bean class, and the interceptor sees the subclass the container generated: `Foo$$Intercepted` under Vauban, `Foo$Proxy$_$$_WeldSubclass` under Weld and Open Liberty, `Foo$$OwbInterceptProxy0` under OpenWebBeans. Heisenberg walks up past every class whose name holds `$$`, which javac never produces.
+* **Names come from the class the application wrote** — metric names, configuration keys and fallback methods are keyed by the bean class, and the interceptor sees the subclass the container generated: `+Foo$$Intercepted+` under Vauban, `+Foo$Proxy$_$$_WeldSubclass+` under Weld and Open Liberty, `+Foo$$OwbInterceptProxy0+` under OpenWebBeans. Heisenberg walks up past every class whose name holds `+$$+`, which javac never produces.
 * **`HeisenbergAutoDiscovery` stays out of the way** — it forwards to the first other `ConfigProviderResolver` on the path (Ravel under Weld); Open Liberty's mpConfig feature installs its own resolver, which wins.
 
-[WARNING]
-.Deploying on an application server
-====
-* **Keep the server's own Fault Tolerance off** — `mpFaultTolerance` on Open Liberty. Otherwise its interceptor applies the policies too.
-* **Enable the server's CDI and MicroProfile Config** — `cdi-4.0` and `mpConfig-3.1` on Open Liberty; the `<class>/<method>/<annotation>/<parameter>` keys are read through the MicroProfile Config API. Metrics and Telemetry are optional: without their API, Heisenberg publishes no metrics and starts anyway.
-* **Nothing to exclude** — the WAR carries the Heisenberg jars, the MicroProfile Fault Tolerance and Config APIs and `vauban-api` (API types only); with the features above, the server's MicroProfile Config is loaded first. `heisenberg-it-openliberty` builds its WAR with exactly these dependencies.
-====
+[[deploying-on-an-application-server]]Deploying on an application server: the features to keep off, what the WAR carries and the `server.xml` are in xref:integration.adoc#open-liberty[Integration, Open Liberty].
 
 == MicroProfile Fault Tolerance 4.1 annotations
 
@@ -131,7 +125,7 @@ Summary table of the six annotations, in wrapping order from the outside in.
 
 | `@Timeout`
 | Method or class
-| Bounds an attempt's duration — virtual thread + `join(Duration)`.
+| Bounds an attempt's duration.
 | ✅
 
 | `@Bulkhead`
@@ -142,96 +136,28 @@ Summary table of the six annotations, in wrapping order from the outside in.
 
 == Detailed parameters
 
+The parameters of each annotation, their defaults and what they do are settings: xref:configuration.adoc#annotation-parameters[Configuration].
+
 === `@Retry`
 
-[cols="2,1,3"]
-|===
-| Parameter | Default | Effect
-
-| `maxRetries`
-| 3
-| Maximum number of retries after the first attempt. -1 = unbounded (use with `maxDuration`).
-
-| `delay`
-| 0
-| Base delay between attempts.
-
-| `delayUnit`
-| `MILLIS`
-| `delay` unit.
-
-| `maxDuration`
-| 180000
-| Total maximum duration (across all attempts).
-
-| `durationUnit`
-| `MILLIS`
-| `maxDuration` unit.
-
-| `jitter`
-| 200
-| Random variation added to `delay`.
-
-| `jitterDelayUnit`
-| `MILLIS`
-| `jitter` unit.
-
-| `retryOn`
-| `Throwable`
-| Exceptions that trigger a retry.
-
-| `abortOn`
-| None
-| Exceptions that abort immediately (take precedence over `retryOn`).
-|===
+xref:configuration.adoc#retry-parameters[The parameters of `@Retry`].
 
 === `@Timeout`
 
-[cols="2,1,3"]
-|===
-| Parameter | Default | Effect
-| `value` | 1000 | Maximum duration of an attempt.
-| `unit` | `MILLIS` | `value` unit.
-|===
-
-Beyond that, `TimeoutException` is raised. For `@Asynchronous`, the underlying virtual thread is interrupted (best-effort).
+xref:configuration.adoc#timeout-parameters[The parameters of `@Timeout`]. On which thread the method runs, and what is interrupted: xref:concepts.adoc#timeout-thread[Concepts].
 
 === `@CircuitBreaker`
 
-[cols="2,1,3"]
-|===
-| Parameter | Default | Effect
-| `requestVolumeThreshold` | 20 | Sliding window size.
-| `failureRatio` | 0.5 | Opening threshold (failure proportion).
-| `delay` | 5000 | OPEN state duration before transition to HALF_OPEN.
-| `delayUnit` | `MILLIS` | `delay` unit.
-| `successThreshold` | 1 | Number of consecutive OK probes to re-close.
-| `failOn` | `Throwable` | Exceptions counted as failure.
-| `skipOn` | None | Exceptions not counted (take precedence over `failOn`).
-|===
+xref:configuration.adoc#circuit-breaker-parameters[The parameters of `@CircuitBreaker`].
 
 === `@Bulkhead`
 
-[cols="2,1,3"]
-|===
-| Parameter | Default | Effect
-| `value` | 10 | Maximum concurrency (semaphore permits).
-| `waitingTaskQueue` | 10 | Waiting queue size (`@Asynchronous` mode only).
-|===
+xref:configuration.adoc#bulkhead-parameters[The parameters of `@Bulkhead`].
 
 [#fallback-parameters]
 === `@Fallback`
 
-[cols="2,1,3"]
-|===
-| Parameter | Default | Effect
-| `value` | `Fallback.DEFAULT` | `FallbackHandler<T>` class.
-| `fallbackMethod` | `""` | Name of a private/package-local method on the class.
-| `applyOn` | `Throwable` | Exceptions that trigger the fallback.
-| `skipOn` | None | Exceptions that skip the fallback.
-|===
-
-Note: `value` and `fallbackMethod` are mutually exclusive.
+xref:configuration.adoc#fallback-keys[The parameters of `@Fallback`]. `value` and `fallbackMethod` are mutually exclusive.
 
 On a strict module path, a `fallbackMethod` of any access modifier is reached with no `opens` when the bean's package has a generated `_VaubanComponents`; otherwise `opens <pkg> to io.vidocq.heisenberg.core` is enough. See xref:usage.adoc#fallback-method-module-path[Fallback methods on the module path].
 
@@ -244,49 +170,7 @@ The method runs on its own virtual thread with the CDI request context active, a
 == MicroProfile Config keys
 
 [#mp-config]
-All keys are read through `ConfigProvider.getConfig()`. Precedence: *method* > *class* > *global* > *annotation default* (spec §12).
-
-[cols="2,3"]
-|===
-| Key | Effect
-
-| `<Annotation>/<param>`
-| Global value.
-
-| `<FQCN>/<Annotation>/<param>`
-| Class override.
-
-| `<FQCN>/<method>/<Annotation>/<param>`
-| Method override — highest precedence.
-
-| `MP_Fault_Tolerance_NonFallback_Enabled`
-| Boolean. `false` disables `@Retry`, `@Timeout`, `@CircuitBreaker`, `@Bulkhead`, `@Asynchronous`; `@Fallback` stays active (spec §11). Dotted alias: `mp.fault.tolerance.nonFallback.enabled`.
-
-| `MP_Fault_Tolerance_Metrics_Enabled`
-| Boolean. `false` disables §9 and §10 recorders. Default `true`.
-
-| `mp.fault.tolerance.interceptor.priority`
-| Interceptor priority (`@Priority`). Default `4010` (`Platform.AFTER + 10`); `Integer.MAX_VALUE` disables the interceptor entirely. Read once, when the container starts, from the configuration the application starts with — never when the application builds. Under Vauban this needs the fix of its BUG-20261113-12 (BUG-019 here): see xref:internals.adoc#interceptor-priority[the interceptor's priority].
-|===
-
-Examples with their parameters:
-
-[source,properties]
-----
-# Global
-Retry/maxRetries=5
-Timeout/value=2000
-CircuitBreaker/failureRatio=0.6
-
-# Per class
-io.example.CatalogClient/Retry/maxRetries=2
-
-# Per method (highest precedence)
-io.example.CatalogClient/fetch/Retry/maxRetries=1
-io.example.CatalogClient/fetch/Retry/delay=500
-io.example.CatalogClient/fetch/CircuitBreaker/delay=30000
-io.example.CatalogClient/fetch/Bulkhead/value=20
-----
+All the keys are in xref:configuration.adoc#override-keys[Configuration], with what wins when two of them say different things.
 
 == Exceptions
 

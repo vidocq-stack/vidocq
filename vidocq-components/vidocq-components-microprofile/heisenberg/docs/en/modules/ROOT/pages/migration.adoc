@@ -23,7 +23,7 @@ SmallRye Fault Tolerance is the reference implementation in Quarkus and some Jak
 
 | MP Config keys `<FQCN>/<method>/<Annotation>/<param>`
 | Same keys
-| Method > class > global precedence is identical.
+| The method, then the class, then the global key. A class key counts only when the annotation is on the class: xref:configuration.adoc#class-key-explained[why].
 
 | Platform thread pool (`io.smallrye.faulttolerance.globalThreadPoolSize`)
 | Virtual threads — no platform pool
