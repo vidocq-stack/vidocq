@@ -1,75 +1,175 @@
 = Getting started
-:description: First CDI bean resolved at compile time by Vauban.
+:description: First CDI beans with Vauban: in a Vidocq application, or standalone.
 
 [.lead]
-This page shows how to write a first `@ApplicationScoped` bean, wire it via `@Inject`, and bootstrap the container. The build generates every byte of injection bytecode: no dynamic proxies, no runtime reflection.
+Two `@ApplicationScoped` beans, one injected into the other: in a Vidocq application, or with Vauban alone. The code that creates, injects and proxies them is generated when you compile.
 
-== Prerequisites
+[#with-vidocq]
+== With Vidocq
 
-* **Java 25** — Temurin recommended. Module path enabled.
-* **Maven 3.10.0** — pinned via `.sdkmanrc` at the root of the monorepo, which builds with its wrapper `./mvnw`.
-* Strict Java Modules: one `module-info.java` per Maven module.
+Vauban is the CDI container of the Vidocq runtime. Every Vidocq application has it, and there is nothing to add. Create a project:
 
-== Maven coordinates
+[source,bash]
+----
+vidocq create --name shop --group-id com.acme
+cd shop
+----
+
+This project has no extension yet, so its `src/main/java/module-info.java` is empty. Give it CDI; an application that has an extension, such as `rest-cassini`, has this already:
+
+[source,java]
+----
+module com.acme.shop {
+    requires io.vidocq.vauban.core;
+}
+----
+
+Then two beans in `src/main/java/com/acme/shop/`:
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import java.math.BigDecimal;
+
+@ApplicationScoped
+public class Prices {
+
+    public BigDecimal of(String article) {
+        return new BigDecimal("12.50");
+    }
+}
+----
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.Startup;
+import jakarta.inject.Inject;
+
+@ApplicationScoped
+public class Checkout {
+
+    @Inject
+    Prices prices;
+
+    void started(@Observes Startup event) {
+        System.out.println("coffee: " + prices.of("coffee"));
+    }
+}
+----
+
+[source,bash]
+----
+vidocq build
+vidocq run
+----
+
+The log has the line `coffee: 12.50`. The application runs until you stop it with Ctrl+C.
+
+The whole walkthrough, from installing the CLI to a first REST resource: xref:{page-component-version}@vidocq::getting-started.adoc[Getting started with Vidocq]. The settings: xref:configuration.adoc#with-vidocq[Configuration].
+
+[#standalone]
+== Standalone
+
+One Maven project, one Java module, and a `main` that starts the container. To start it with the standard `SeContainerInitializer` instead, or on the class path: xref:integration.adoc#cdi-se[Integration].
+
+=== Prerequisites
+
+* **Java 25** (Temurin recommended) — check with `java -version`
+* **Maven 3.9+** — check with `mvn -version`
+
+=== Maven coordinates
+
+The complete `pom.xml`:
 
 [source,xml,subs=attributes+]
 ----
-<dependencies>
-    <dependency>
-        <groupId>io.vidocq.vauban</groupId>
-        <artifactId>vauban-api</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-    <dependency>
-        <groupId>io.vidocq.vauban</groupId>
-        <artifactId>vauban-core</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-    <dependency>
-        <groupId>io.vidocq.vauban</groupId>
-        <artifactId>vauban-processor</artifactId>
-        <version>{project-version}</version>
-        <scope>provided</scope>
-    </dependency>
-</dependencies>
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
 
-<build>
-  <plugins>
-    <plugin>
-      <groupId>io.vidocq.vauban</groupId>
-      <artifactId>vauban-maven-plugin</artifactId>
-      <version>{project-version}</version>
-      <executions>
-        <execution>
-          <goals>
-            <goal>generate</goal>
-          </goals>
-        </execution>
-      </executions>
-    </plugin>
-    <!-- Copies the runtime dependencies to target/modules, the module path of the run below -->
-    <plugin>
-      <groupId>org.apache.maven.plugins</groupId>
-      <artifactId>maven-dependency-plugin</artifactId>
-      <executions>
-        <execution>
-          <id>copy-modules</id>
-          <phase>package</phase>
-          <goals>
-            <goal>copy-dependencies</goal>
-          </goals>
-          <configuration>
-            <outputDirectory>${project.build.directory}/modules</outputDirectory>
-            <includeScope>runtime</includeScope>
-          </configuration>
-        </execution>
-      </executions>
-    </plugin>
-  </plugins>
-</build>
+    <groupId>io.example</groupId>
+    <artifactId>hello-vauban</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <vauban.version>{project-version}</vauban.version>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- The container; brings vauban-api and the CDI API -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <version>${vauban.version}</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- Generates the code that creates, injects and proxies the beans -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>${vauban.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>io.vidocq.vauban</groupId>
+                <artifactId>vauban-maven-plugin</artifactId>
+                <version>${vauban.version}</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>generate</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <!-- Copies the runtime dependencies to target/modules, the module path of the run below -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <version>3.8.1</version>
+                <executions>
+                    <execution>
+                        <id>copy-modules</id>
+                        <phase>package</phase>
+                        <goals>
+                            <goal>copy-dependencies</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/modules</outputDirectory>
+                            <includeScope>runtime</includeScope>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
 ----
 
-== First `@ApplicationScoped` bean
+`vauban-processor` goes on the processor path, as above. As a `provided` dependency, the compilation stops with _Bad service configuration file, or exception thrown while constructing Processor object_. `vauban-core` stays at the default scope: the generated classes compile against it.
+
+=== First `@ApplicationScoped` bean
 
 [source,java]
 ----
@@ -85,7 +185,7 @@ public class GreetingService {
 }
 ----
 
-== First `@Inject`
+=== First `@Inject`
 
 [source,java]
 ----
@@ -110,7 +210,7 @@ public class HelloApp {
 Both field and constructor injection are supported. Constructor injection is recommended to ease unit testing outside the container.
 ====
 
-== Minimal `module-info.java`
+=== Minimal `module-info.java`
 
 [source,java]
 ----
@@ -118,33 +218,43 @@ module io.example {
     requires jakarta.cdi;
     requires io.vidocq.vauban.core;
     exports io.example;
-    provides io.vidocq.vauban.api.VaubanComponentProvider with io.example._VaubanComponents;
+    provides io.vidocq.vauban.api.VaubanComponentProvider with io.example._VaubanComponents;   // <1>
 }
 ----
+<1> `_VaubanComponents` is generated in each package that has beans. On the module path, the container finds it through this line only: name one class per package, separated by commas.
 
-== Container bootstrap
+=== Container bootstrap
 
 [source,java]
 ----
+package io.example;
+
 import io.vidocq.vauban.core.container.VaubanContainer;
 
-public static void main(String[] args) {
-    try (var container = VaubanContainer.builder().scanLocal().build()) {
-        var app = container.select(HelloApp.class);
-        app.run();
+public class Main {
+
+    public static void main(String[] args) {
+        try (var container = VaubanContainer.builder().scanLocal().build()) {
+            var app = container.select(HelloApp.class);
+            app.run();
+        }
     }
 }
 ----
 
 `try-with-resources` shuts the container down cleanly: `@PreDestroy` callbacks run, contexts are purged, and `@BeforeDestroyed(ApplicationScoped.class)` then `@Destroyed(ApplicationScoped.class)` events are fired.
 
-== Build and run
+=== Build and run
 
 [source,bash]
 ----
-sdk env
-./mvnw -ntp package -DskipTests
+mvn package
 java --module-path target/classes:target/modules --module io.example/io.example.Main
+----
+
+[source,text]
+----
+Hello, Vauban!
 ----
 
 [TIP]
@@ -162,9 +272,9 @@ Your `Main` is unchanged. `--add-modules ALL-MODULE-PATH` is needed because, wit
 
 The annotation processor has emitted a `_VaubanComponents` provider for each package, and the Maven plugin's `generate` goal has written the `META-INF/vauban-beans.list` bean index — both land in `${project.build.outputDirectory}` (`target/classes`). At startup Vauban loads those providers and calls the generated methods: nothing reflects into your classes to build or inject a bean.
 
-== Three bean discovery modes
+=== Three bean discovery modes
 
-Vauban ships three strategies, depending on context:
+The builder looks for beans where you tell it to. The usual choices, all described in xref:configuration.adoc#builder[Configuration]:
 
 [cols="1,3,2"]
 |===
@@ -189,9 +299,8 @@ Vauban ships three strategies, depending on context:
 
 == Runnable examples
 
-Everything above is a fragment. `vauban-examples/` in the repository holds the working versions,
-each module carrying one thing worth seeing. They are built by the reactor, so `./mvnw install` on
-the project runs them all.
+`vauban-examples/` in the repository holds larger working applications, each module carrying one
+thing worth seeing. They are built by the reactor, so `./mvnw install` on the project runs them all.
 
 [cols="1,2"]
 |===
@@ -240,6 +349,8 @@ the project runs them all.
 
 == Next step
 
+* xref:integration.adoc[Integration] — the class path, Weld SE, Tomcat, and the servers that have their own CDI.
+* xref:configuration.adoc[Configuration] — every setting.
 * xref:usage.adoc[Usage patterns] — qualifiers, producers, events, interceptors, and
   xref:usage.adoc#which-proxy[which proxy you get in each case].
 * xref:concepts.adoc[Concepts] — bean, scope, qualifier, BeanManager.
