@@ -23,8 +23,10 @@
   relative dispatch: while the parent path holds no `?`, the joined path goes through the same delegation as
   before; otherwise `VidocqServletContext.requestDispatcher(path, query)` takes the joined path whole and the query
   only from the application's own `?`. `/pages/admin%3F/x` now forwards to `/pages/admin?/view` (the front servlet,
-  path info `/admin?/view`). `AsyncDispatchRequest` now resolves a relative path against the dispatched path, in the
-  context dispatched to (it used the original request's path). The application-facing contract of
+  path info `/admin?/view`). `AsyncDispatchRequest` now resolves a relative path against the dispatched path (it used
+  the original request's path), and every path, absolute or relative, in the context dispatched to: after
+  `AsyncContext.dispatch(ServletContext, String)` an absolute one used to resolve in the original context
+  (`CrossContextAsyncDispatchEndToEndTest`). The application-facing contract of
   `getRequestDispatcher` (a decoded path, the first `?` starts the query) is unchanged.
 - Open: Ibarra's `PageContext.forward`/`include` (`IbarraPageContext.dispatcher`) joins a relative page path to the
   decoded request path and hands it to `ServletContext.getRequestDispatcher` the same way.

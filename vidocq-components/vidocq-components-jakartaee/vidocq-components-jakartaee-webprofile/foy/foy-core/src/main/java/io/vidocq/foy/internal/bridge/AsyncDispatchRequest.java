@@ -82,12 +82,14 @@ public final class AsyncDispatchRequest extends HttpServletRequestWrapper {
     }
     @Override public StringBuffer getRequestURL() { return new StringBuffer(RequestUrls.of(this)); }
     /**
-     * Section 9.1: a relative path is resolved against the dispatched path, in the context the request
-     * was dispatched to.
+     * Section 9.1: a path is resolved in the context the request was dispatched to (another one after
+     * {@code AsyncContext.dispatch(ServletContext, String)}), as Tomcat does; a relative path against the
+     * dispatched path.
      */
     @Override public RequestDispatcher getRequestDispatcher(String path) {
-        if (path == null || path.startsWith("/")) return super.getRequestDispatcher(path);
+        if (path == null) return null;
         ServletContext context = getServletContext();
+        if (path.startsWith("/")) return context.getRequestDispatcher(path);
         return DispatchParameters.relativeDispatcher(target.servletPath(), target.pathInfo(), path, context,
                 context::getRequestDispatcher);
     }

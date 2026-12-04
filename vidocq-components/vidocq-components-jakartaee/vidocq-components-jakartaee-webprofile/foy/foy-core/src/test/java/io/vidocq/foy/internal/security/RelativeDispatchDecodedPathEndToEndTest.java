@@ -21,6 +21,7 @@ package io.vidocq.foy.internal.security;
 
 import io.vidocq.foy.internal.boot.WebAppModel;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
+import io.vidocq.foy.internal.error.ErrorPageRegistry;
 import io.vidocq.foy.internal.webxml.SecurityDefs.LoginConfigDef;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
@@ -84,6 +85,19 @@ class RelativeDispatchDecodedPathEndToEndTest {
         }
     }
 
+    /** The error page {@code /errors/page}: forwards to the relative {@code view}, which writes the paths it sees. */
+    public static class Errors extends HttpServlet {
+        @Override protected void service(HttpServletRequest req, HttpServletResponse resp)
+                throws ServletException, IOException {
+            if (req.getDispatcherType() == DispatcherType.ERROR) {
+                req.getRequestDispatcher("view").forward(req, resp);
+                return;
+            }
+            resp.getWriter().write("ERRORS " + req.getDispatcherType() + " " + req.getServletPath() + "|"
+                    + req.getPathInfo());
+        }
+    }
+
     /** The protected resource: {@code /pages/admin}, for role {@code admin} only. */
     public static class Admin extends HttpServlet {
         @Override protected void service(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -97,6 +111,9 @@ class RelativeDispatchDecodedPathEndToEndTest {
                 .servlet(new ServletDecl("start", Start.class, Start::new, List.of("/start"), Map.of(), -1, true))
                 .servlet(new ServletDecl("admin", Admin.class, Admin::new, List.of("/pages/admin"), Map.of(), -1,
                         true))
+                .servlet(new ServletDecl("errors", Errors.class, Errors::new, List.of("/errors/*"), Map.of(), -1,
+                        true))
+                .errorPages(new ErrorPageRegistry().register(404, "/errors/page"))
                 .securityConstraints(List.of(constraint(List.of("/pages/admin"), List.of(), List.of(),
                         List.of("admin"), null)))
                 .loginConfig(new LoginConfigDef("BASIC", "Corp", null, null))
@@ -177,6 +194,16 @@ class RelativeDispatchDecodedPathEndToEndTest {
 
             assertEquals(200, response.statusCode(), response.body());
             assertEquals("FRONT FORWARD /pages|/sub/view|k=1", response.body());
+        }
+    }
+
+    @Test
+    void aRelativeForwardFromAnErrorPageResolvesAgainstTheErrorPageLocation() throws Exception {
+        try (var app = new SecureApp(model())) {
+            var response = app.get("/missing%3F/x");
+
+            assertEquals(404, response.statusCode(), response.body());
+            assertEquals("ERRORS FORWARD /errors|/view", response.body());
         }
     }
 
