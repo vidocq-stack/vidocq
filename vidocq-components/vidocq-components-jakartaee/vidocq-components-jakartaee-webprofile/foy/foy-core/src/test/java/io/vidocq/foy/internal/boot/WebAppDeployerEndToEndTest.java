@@ -393,8 +393,6 @@ class WebAppDeployerEndToEndTest {
                 .servlet(new ServletDecl("bad", RuntimeFailingInit.class, RuntimeFailingInit::new,
                         List.of("/bad"), Map.of(), 1, true))
                 .servlet(decl("good", 2, "/good"))
-                .filter(new FilterDecl("badFilter", RuntimeFailingFilter.class, RuntimeFailingFilter::new, Map.of(), true))
-                .filterMapping(new FilterMappingDecl("badFilter", "/good", null, Set.of(DispatcherType.REQUEST)))
                 .build());
         assertEquals(500, get("/bad").statusCode());
         var good = get("/good");
@@ -402,7 +400,125 @@ class WebAppDeployerEndToEndTest {
         assertEquals("good:v-good", good.body());
         assertEquals(List.of("good"), deployment.initializedServlets().stream()
                 .map(s -> ((Recording) s).id).toList());
-        assertTrue(deployment.initializedFilters().isEmpty());
+    }
+
+    /** A guard whose init() reaches an outside service that is down. */
+    public static class UnreachableGuard implements Filter {
+        @Override public void init(FilterConfig c) throws ServletException {
+            throw new ServletException("identity provider unreachable");
+        }
+        @Override public void doFilter(ServletRequest q, ServletResponse r, FilterChain chain) throws IOException {
+            ((HttpServletResponse) r).sendError(HttpServletResponse.SC_FORBIDDEN);
+        }
+    }
+
+    /** Records its init() and destroy(), and lets every request through. */
+    public static class RecordingFilter implements Filter {
+        @Override public void init(FilterConfig c) { EVENTS.add("init:" + c.getFilterName()); }
+        @Override public void destroy() { EVENTS.add("destroy:filter"); }
+        @Override public void doFilter(ServletRequest q, ServletResponse r, FilterChain chain)
+                throws IOException, ServletException {
+            chain.doFilter(q, r);
+        }
+    }
+
+    /**
+     * BUG-20261204-11: a filter whose init() throws fails the deployment, so the URLs it guards are never
+     * served without it; what was set up is torn down.
+     */
+    @Test
+    void filterWhoseInitThrowsFailsTheDeployment() {
+        var model = WebAppModel.builder("/failing-filter")
+                .servlet(decl("data", 1, "/data"))
+                .listener(new ListenerDecl(ServletContextListener.class, () -> recordingListener("app")))
+                .filter(new FilterDecl("audit", RecordingFilter.class, RecordingFilter::new, Map.of(), true))
+                .filter(new FilterDecl("guard", UnreachableGuard.class, UnreachableGuard::new, Map.of(), true))
+                .filterMapping(new FilterMappingDecl("audit", "/*", null, Set.of(DispatcherType.REQUEST)))
+                .filterMapping(new FilterMappingDecl("guard", "/*", null, Set.of(DispatcherType.REQUEST)))
+                .build();
+        var options = DeployOptions.defaults(getClass().getClassLoader());
+        var ex = assertThrows(IllegalStateException.class, () -> WebAppDeployer.deploy(model, options));
+        assertInstanceOf(ServletException.class, ex.getCause());
+        assertTrue(ex.getMessage().contains("guard"), ex::getMessage);
+        assertEquals(List.of("ctxInit:app", "init:data", "init:audit", "destroy:filter", "destroy:data",
+                "ctxDestroyed:app"), events());
+        assertNotRegistered("/failing-filter");
+    }
+
+    /** BUG-20261204-11: a runtime exception from a filter's init() fails the deployment too. */
+    @Test
+    void runtimeExceptionFromFilterInitFailsTheDeployment() {
+        var model = WebAppModel.builder("/failing-filter-runtime")
+                .servlet(decl("good", 1, "/good"))
+                .filter(new FilterDecl("badFilter", RuntimeFailingFilter.class, RuntimeFailingFilter::new, Map.of(), true))
+                .filterMapping(new FilterMappingDecl("badFilter", "/good", null, Set.of(DispatcherType.REQUEST)))
+                .build();
+        var options = DeployOptions.defaults(getClass().getClassLoader());
+        var ex = assertThrows(IllegalStateException.class, () -> WebAppDeployer.deploy(model, options));
+        assertEquals("boom", ex.getCause().getMessage());
+        assertEquals(List.of("init:good", "destroy:good"), events());
+        assertNotRegistered("/failing-filter-runtime");
+    }
+
+    /**
+     * BUG-20261204-11: a {@code ServletException} from an initializer fails the deployment, like a runtime
+     * exception: what it registered (a security filter, constraints) is never left out silently.
+     */
+    @Test
+    void initializerServletExceptionFailsTheDeployment() {
+        ServletContainerInitializer sci = (classes, ctx) -> {
+            ctx.addListener(recordingListener("app"));
+            throw new ServletException("key store unreachable");
+        };
+        var model = WebAppModel.builder("/failing-initializer")
+                .servlet(decl("data", 1, "/data")).initializer(sci).build();
+        var options = DeployOptions.defaults(getClass().getClassLoader());
+        var ex = assertThrows(IllegalStateException.class, () -> WebAppDeployer.deploy(model, options));
+        assertEquals("key store unreachable", ex.getCause().getMessage());
+        assertEquals(List.of(), events(), "no listener heard the context, no servlet was initialised");
+        assertNotRegistered("/failing-initializer");
+    }
+
+    /** BUG-20261204-11: a dynamic filter that cannot be instantiated fails the deployment. */
+    @Test
+    void dynamicFilterThatCannotBeInstantiatedFailsTheDeployment() {
+        var delegate = new RecordingFactory();
+        ComponentFactory throwing = new ComponentFactory() {
+            @Override public Class<?> load(String className) throws ClassNotFoundException, ServletException {
+                return delegate.load(className);
+            }
+            @Override public <T> T newInstance(Class<T> type) throws ServletException {
+                if (type == RecordingFilter.class) throw new ServletException("injection failed");
+                return delegate.newInstance(type);
+            }
+        };
+        ServletContainerInitializer sci = (classes, ctx) ->
+                ctx.addFilter("guard", RecordingFilter.class).addMappingForUrlPatterns(null, false, "/*");
+        var model = WebAppModel.builder("/failing-dynamic-filter")
+                .servlet(decl("data", 1, "/data")).initializer(sci).build();
+        var options = options(throwing);
+        var ex = assertThrows(IllegalStateException.class, () -> WebAppDeployer.deploy(model, options));
+        assertEquals("injection failed", ex.getCause().getMessage());
+        assertTrue(ex.getMessage().contains("guard"), ex::getMessage);
+        assertEquals(List.of(), events());
+        assertNotRegistered("/failing-dynamic-filter");
+    }
+
+    /** BUG-20261204-11: a dynamic filter whose class is missing, or is not a filter, fails the deployment. */
+    @Test
+    void dynamicFilterWithAMissingOrWrongClassFailsTheDeployment() {
+        for (String className : List.of("io.vidocq.foy.test.NoSuchFilter", "java.lang.Object")) {
+            ServletContainerInitializer sci = (classes, ctx) ->
+                    ctx.addFilter("guard", className).addMappingForUrlPatterns(null, false, "/*");
+            var model = WebAppModel.builder("/wrong-dynamic-filter")
+                    .servlet(decl("data", 1, "/data")).initializer(sci).build();
+            var options = options(new RecordingFactory());
+            var ex = assertThrows(IllegalStateException.class, () -> WebAppDeployer.deploy(model, options),
+                    className);
+            assertTrue(ex.getMessage().contains("guard") && ex.getMessage().contains(className), ex::getMessage);
+            assertNotRegistered("/wrong-dynamic-filter");
+        }
+        assertEquals(List.of(), events());
     }
 
     static ServletContextListener recordingListener(String id) {

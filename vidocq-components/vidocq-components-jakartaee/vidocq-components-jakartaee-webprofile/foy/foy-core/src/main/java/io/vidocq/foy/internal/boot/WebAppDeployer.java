@@ -89,7 +89,7 @@ public final class WebAppDeployer {
 
     /**
      * Deploys {@code model}. When anything escapes (a listener, an initializer, a component
-     * factory), what was already set up is torn down — destroy in reverse init order,
+     * factory, a filter's {@code init()}), what was already set up is torn down — destroy in reverse init order,
      * {@code contextDestroyed} if {@code contextInitialized} was fired, temp dir removed —
      * before the exception propagates.
      */
@@ -176,7 +176,7 @@ public final class WebAppDeployer {
             List<FilterMapping> filterMappings = buildFilterMappings(model, filters, dynamicMappings);
 
             ServletDispatcher liveServlets = initServlets(ctx, servlets, rollback.initializedServlets);
-            var liveFilters = initFilters(ctx, filters, filterMappings, rollback.initializedFilters);
+            initFilters(ctx, filters, rollback.initializedFilters);
 
             // End of the initialisation phase (Servlet 6.1 §4.4) — from now on the dynamic
             // configuration methods must throw IllegalStateException.
@@ -191,7 +191,7 @@ public final class WebAppDeployer {
             sessions.setListenerRegistry(registry);
             sessions.start();
             var bridge = new ChappeServletBridge(liveServlets,
-                    new FilterRegistry(liveFilters), ctx, sessions, model.contextPath());
+                    new FilterRegistry(filterMappings), ctx, sessions, model.contextPath());
             // Register the context for cross-context lookups (§4.8 / cross-context async dispatch).
             CrossContextRegistry.register(ctx);
             return rollback.deployed(new Deployment(bridge, ctx, registry, rollback.initializedServlets,
@@ -432,15 +432,17 @@ public final class WebAppDeployer {
     /**
      * Servlet 6.1 §4.4: SCI onStartup() runs before the listeners' contextInitialized. During
      * onStartup the dynamic APIs (addListener etc.) are allowed (the context is not yet
-     * "initialized" in the §4.4 sense).
+     * "initialized" in the §4.4 sense). An initializer that throws fails the deployment, a
+     * {@code ServletException} as a runtime exception: what it would have registered (a security
+     * filter, constraints) must not be left out silently (BUG-20261204-11).
      */
     private static void runInitializers(WebAppModel model, DeployOptions options, VidocqServletContext ctx) {
         for (var sci : model.initializers()) {
             try {
                 sci.onStartup(options.handlesTypes().resolve(sci), ctx);
             } catch (ServletException e) {
-                LOG.log(System.Logger.Level.WARNING,
-                        "SCI.onStartup failed (" + sci.getClass().getName() + ")", e);
+                throw new IllegalStateException(
+                        "ServletContainerInitializer " + sci.getClass().getName() + " failed", e);
             }
         }
     }
@@ -514,12 +516,14 @@ public final class WebAppDeployer {
 
     /**
      * The dynamic filter {@code name}, its mappings added to {@code dynamicMappings}; {@code null}
-     * when it must be skipped.
+     * when the deployment must ignore it ({@link ComponentFactory#isVisible}).
+     *
+     * @throws IllegalStateException when the filter cannot be instantiated: its URLs must not be
+     *         served without it (BUG-20261204-11)
      */
     private static FilterUnit dynamicFilter(ComponentFactory factory, String name, DynamicFilterRegistration reg,
                                             DynamicMappings dynamicMappings) {
-        Filter instance = instantiate("filter", name, reg.instance(), reg.klass(), reg.getClassName(),
-                Filter.class, factory);
+        Filter instance = instantiateFilter(factory, name, reg);
         if (instance == null) return null;
         boolean async = reg.isAsyncSupported();
         for (var mapping : reg.allMappings()) {
@@ -538,6 +542,47 @@ public final class WebAppDeployer {
         // container practice (Tomcat filterStart, Jetty FilterHolder start).
         return new FilterUnit(name, instance.getClass(), instance, Map.copyOf(reg.getInitParameters()),
                 async);
+    }
+
+    /**
+     * The registered filter, or a new instance of its class; {@code null} when the deployment must ignore that
+     * class ({@link ComponentFactory#isVisible}). Unlike a dynamic servlet, which is simply absent, a filter left
+     * out would let its URLs be served without it: a failure fails the deployment (BUG-20261204-11).
+     *
+     * @throws IllegalStateException when the filter has no class, its class is missing or is not a filter, or it
+     *         cannot be instantiated
+     */
+    private static Filter instantiateFilter(ComponentFactory factory, String name, DynamicFilterRegistration reg) {
+        Filter registered = reg.instance();
+        if (registered != null) return factory.isVisible(registered.getClass()) ? registered : null;
+        Class<? extends Filter> type = reg.klass() != null ? reg.klass() : filterClass(factory, name, reg.getClassName());
+        if (!factory.isVisible(type)) return null;
+        try {
+            return factory.newInstance(type);
+        } catch (ServletException | RuntimeException failure) {
+            // RuntimeException: a factory that does not wrap what the constructor throws.
+            throw new IllegalStateException("cannot instantiate dynamic filter '" + name + "' (" + type.getName() + ")",
+                    failure);
+        }
+    }
+
+    /** The class named {@code className} of the dynamic filter {@code name}. */
+    private static Class<? extends Filter> filterClass(ComponentFactory factory, String name, String className) {
+        if (className == null) {
+            throw new IllegalStateException("dynamic filter '" + name + "' has neither an instance nor a class");
+        }
+        Class<?> loaded;
+        try {
+            loaded = factory.load(className);
+        } catch (ClassNotFoundException | ServletException | RuntimeException failure) {
+            throw new IllegalStateException("cannot load the class " + className + " of dynamic filter '" + name + "'",
+                    failure);
+        }
+        if (!Filter.class.isAssignableFrom(loaded)) {
+            throw new IllegalStateException("dynamic filter '" + name + "': class " + className + " is not a "
+                    + Filter.class.getName());
+        }
+        return loaded.asSubclass(Filter.class);
     }
 
     /** Returns the registered instance, or a new one; {@code null} when the component must be skipped. */
@@ -704,21 +749,22 @@ public final class WebAppDeployer {
         live.add(new ServletDispatcher.Mapping(UrlPatternMatcher.of("/"), servlet, DefaultServlet.NAME, true));
     }
 
-    /** init() filters in declaration order; a failing filter is logged and left out of the chain. */
-    private static List<FilterMapping> initFilters(VidocqServletContext ctx, List<FilterUnit> filters,
-                                                   List<FilterMapping> mappings, List<Filter> initialized) {
-        var failed = new IdentityHashMap<Filter, Boolean>();
+    /**
+     * init() filters in declaration order. A filter whose init() throws (Servlet 6.1 section 6.2.1: it "cannot
+     * function properly") fails the deployment, as in Tomcat and Jetty: left out of the chain, it would let the
+     * URLs it guards (authentication, authorization, CSRF) be served without it (BUG-20261204-11). The filters
+     * already initialised are destroyed by the rollback; the failing one is not.
+     */
+    private static void initFilters(VidocqServletContext ctx, List<FilterUnit> filters, List<Filter> initialized) {
         var seen = java.util.Collections.newSetFromMap(new IdentityHashMap<Filter, Boolean>());
         for (FilterUnit f : filters) {
             if (!seen.add(f.instance())) continue;
             try {
                 f.instance().init(new FilterConfigImpl(f.name(), ctx, f.initParams()));
-                initialized.add(f.instance());
             } catch (ServletException | RuntimeException e) {
-                LOG.log(System.Logger.Level.WARNING, "init failed for filter " + f.name(), e);
-                failed.put(f.instance(), Boolean.TRUE);
+                throw new IllegalStateException("init failed for filter " + f.name(), e);
             }
+            initialized.add(f.instance());
         }
-        return mappings.stream().filter(m -> !failed.containsKey(m.filter())).toList();
     }
 }

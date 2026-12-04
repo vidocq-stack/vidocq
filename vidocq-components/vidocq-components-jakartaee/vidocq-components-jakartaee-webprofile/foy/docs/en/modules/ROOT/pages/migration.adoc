@@ -269,6 +269,13 @@ These changes of 0.5.0 may need attention:
 * [[servlet-connection-tls]]**`getServletConnection().isSecure()` and its `h2`/`h2c` protocol say whether the connection carries TLS** (`Request.tls()`), no longer whether the request is secure: behind a proxy that ended TLS, `request.isSecure()` is `true` and the connection of the last hop is not encrypted.
 * [[websocket-handshake-client]]**An open WebSocket reports the client of its handshake request** (BUG-20261129-30). The `jakarta.websocket.endpoint.remoteAddress` user property of a session, and `WebSocketPeer.remoteAddress()` and `isSecure()` of a `WebSocketUpgradeHandler`, named the connection Foy accepted: behind a reverse proxy whose forwarding headers the request already followed, they named the proxy and the plain connection while `getRemoteAddr()` and `isSecure()` of the handshake request named the client. They now report what the handshake request reports, as `Session.isSecure()` and `Session.getRequestURI()` already did.
 
+[#upgrading-from-0-5-0]
+== Upgrading from 0.5.0
+
+These changes of 0.6.0 may need attention:
+
+* [[filter-init-failure]]**A filter that cannot start fails the deployment** (BUG-20261204-11). A filter whose `init()` throws (a `ServletException` or a runtime exception), a `ServletContainerInitializer` whose `onStartup` throws a `ServletException`, and a filter added with `ServletContext.addFilter` whose class is missing, is not a `Filter` or cannot be instantiated, now stop the deployment: `WebAppDeployer.deploy` (and `FoyChappeBoot`) throws an `IllegalStateException` with the failure as its cause, after the usual tear-down. Foy used to log a `WARNING` and serve the application without that filter, or without what that initializer registered: the URLs an authentication, authorization or CSRF filter guards were then served unguarded. Tomcat and Jetty fail the context start the same way. A servlet whose `init()` throws still answers 500 (404 or 503 for an `UnavailableException`) while the rest of the application serves. An application that relied on a filter failing quietly must make that filter start, or remove it.
+
 == Common pitfalls
 
 * **`ServletContainerInitializer`s and fragments are discovered at boot.** `ApplicationSources` loads the initializers through `ServiceLoader` (`META-INF/services` or `provides`) and the `META-INF/web-fragment.xml` of every root, then orders them per §8.2.2 and §8.2.4. Component classes themselves are still never scanned.

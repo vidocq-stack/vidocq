@@ -31,6 +31,34 @@
 - Open: Ibarra's `PageContext.forward`/`include` (`IbarraPageContext.dispatcher`) joins a relative page path to the
   decoded request path and hands it to `ServletContext.getRequestDispatcher` the same way.
 
+## BUG-20261204-11 — A filter that cannot start is left out, and the URLs it guards are served without it
+
+- Date: 2026-12-04.
+- Symptom: a filter mapped to `/*` whose `init()` throws (a `ServletException` or a runtime exception) was logged
+  at WARNING and dropped with every mapping; the deployment completed and an anonymous `GET /data` answered `200`
+  with the servlet's body. An authentication, authorization or CSRF filter whose `init()` reaches a key store or an
+  identity provider that is down at start thus opened the application. Same family: a `ServletContainerInitializer`
+  whose `onStartup` threw a `ServletException` was logged and skipped (a runtime exception already failed the
+  deployment), so a security filter or `setServletSecurity` it would have registered was absent; and a filter added
+  with `addFilter` whose class was missing, was not a `Filter` or could not be instantiated (a CDI injection failure)
+  was skipped with a WARNING.
+- Repro: `WebAppDeployerEndToEndTest` (`foy-core`): `filterWhoseInitThrowsFailsTheDeployment`,
+  `runtimeExceptionFromFilterInitFailsTheDeployment`, `initializerServletExceptionFailsTheDeployment`,
+  `dynamicFilterThatCannotBeInstantiatedFailsTheDeployment`, `dynamicFilterWithAMissingOrWrongClassFailsTheDeployment`.
+  `runtimeExceptionFromInitIsAnInitFailure` asserted the `200` behind the failed filter.
+- Cause: `WebAppDeployer.initFilters` caught the failure and removed the filter's mappings; `runInitializers`
+  caught `ServletException`; `instantiate` returned `null` for a dynamic filter, which `dynamicFilter` then left out.
+  Documented as intended in `internals.adoc`.
+- Status: FIXED on `fix/foy-filter-init-failure`. Each of these fails the deployment with an
+  `IllegalStateException` whose cause is the failure, after the usual tear-down (servlets and filters already
+  initialised are destroyed, `contextDestroyed` fires if `contextInitialized` did, the context leaves the
+  cross-context registry). Servlet 6.1 section 6.2.1 lets the container treat a filter whose `init()` throws as
+  unable to function; Tomcat and Jetty fail the context start. The official Servlet TCK has no filter whose `init()`
+  throws and no initializer that throws. A servlet whose `init()` throws still answers 500 (404 or 503 for an
+  `UnavailableException`); a dynamic servlet that cannot be instantiated is still skipped (its URLs answer 404 or
+  fall to the default servlet); a dynamic filter whose class `ComponentFactory.isVisible` hides (TCK war isolation)
+  is still ignored. Migration note: `migration.adoc#filter-init-failure`.
+
 ## BUG-20261203-07 — A servlet whose superclass carries `@ServletSecurity` is deployed unprotected
 
 - Date: 2026-12-03 (found by a security review).

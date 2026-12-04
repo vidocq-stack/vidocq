@@ -44,7 +44,7 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
      *
      * @throws IllegalArgumentException when the init parameter
      *         {@code io.vidocq.foy.websocket.allowed-origins} is malformed: it escapes on purpose, so
-     *         the deployment stops (Foy only logs a {@code ServletException} from an initializer)
+     *         the deployment stops
      */
     @Override
     public void onStartup(Set<Class<?>> classes, ServletContext context) {
