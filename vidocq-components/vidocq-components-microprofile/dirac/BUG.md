@@ -6,6 +6,48 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261205-33 — A Quarkus build with `dirac-rest` and without `cassini-api` fails with a `NullPointerException`
+
+- **Opening date**: 2026-12-04
+- **Status**: FIXED (Vidocq/vidocq#951)
+
+### Symptom
+
+A Quarkus 3.40.2 application with `quarkus-rest`, `dirac-cdi-vauban` and `dirac-rest`, the Dirac jars indexed
+(`quarkus.index-dependency.*`), does not build:
+
+```
+java.lang.NullPointerException
+    at java.base/java.util.ArrayDeque.addLast(ArrayDeque.java:301)
+    at io.quarkus.arc.processor.bcextensions.ClassInfoImpl.allSupertypes(ClassInfoImpl.java:169)
+    at io.quarkus.arc.processor.bcextensions.ClassInfoImpl.methods(ClassInfoImpl.java:178)
+    at io.vidocq.dirac.cdi.internal.DiracExtension.namesAMetric(DiracExtension.java:136)
+```
+
+Adding and indexing `cassini-api` avoided it.
+
+### Minimal repro
+
+`BootScanPrefilterTest.aClassTheContainerCannotReadIsLeftToTheReflectiveScan`, with a `ClassInfo` that behaves as the
+one of Quarkus.
+
+### Cause
+
+`dirac-rest` ships the Cassini adapters of its resource and its filter. They implement types of `cassini-api`, which is
+`provided`: only Cassini loads them. `DiracExtension` visits every class of the index, and ArC's `ClassInfo.methods()`
+throws when a supertype is not in that index, instead of leaving it out. The same happened for any class of the
+application with such a supertype.
+
+### Fix
+
+A class the container cannot read is left to the reflective scan, as a superclass it does not describe already was.
+That scan does not load an adapter without Cassini, and leaves it out (`DEBUG`). Checked by hand: the application builds
+without `cassini-api`, and `GET /metrics` gives its counter and its timer. `dirac-mp-metrics-api` must be indexed too:
+without it, Quarkus does not know that the members of `@RegistryScope` are `@Nonbinding`, and reports ambiguous
+registries. That is a setting of the application, not this bug.
+
+---
+
 ## BUG-20261205-32 — `mp.metrics.*` keys in `vidocq.properties` are ignored
 
 - **Opening date**: 2026-12-04

@@ -21,14 +21,18 @@ package io.vidocq.dirac.cdi.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.se.SeContainer;
 import jakarta.enterprise.inject.se.SeContainerInitializer;
+import jakarta.enterprise.lang.model.declarations.ClassInfo;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.Proxy;
+import java.util.List;
 import org.eclipse.microprofile.metrics.MetricID;
 import org.eclipse.microprofile.metrics.annotation.Counted;
 import org.eclipse.microprofile.metrics.annotation.Gauge;
@@ -176,5 +180,23 @@ class BootScanPrefilterTest {
             assertNotNull(registry.getCounter(new MetricID("constructed")));
             assertNotNull(registry.getCounter(new MetricID("inherited.method")));
         }
+    }
+
+    /**
+     * Quarkus (ArC): {@code ClassInfo.methods()} throws a {@code NullPointerException} when a supertype of the class
+     * is not in its index, as {@code cassini-api} is not for the Cassini adapters {@code dirac-rest} ships
+     * (BUG-20261205-33). The class is not read from its declaration: the reflective scan decides.
+     */
+    @Test
+    void aClassTheContainerCannotReadIsLeftToTheReflectiveScan() {
+        var unreadable = (ClassInfo) Proxy.newProxyInstance(ClassInfo.class.getClassLoader(),
+                new Class<?>[] {ClassInfo.class}, (_, method, _) -> switch (method.getName()) {
+                    case "isInterface" -> false;
+                    case "annotations", "constructors" -> List.of();
+                    case "methods" -> throw new NullPointerException();
+                    default -> throw new UnsupportedOperationException(method.getName());
+                });
+
+        assertTrue(DiracExtension.namesAMetric(unreadable));
     }
 }

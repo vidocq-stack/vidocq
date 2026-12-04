@@ -122,14 +122,25 @@ public class DiracExtension implements BuildCompatibleExtension {
      * a method it declares or inherits from a superclass. The language model gives those (Vauban BUG-20261117-42):
      * the superclasses are not walked again (DRC-019). An abstract method an interface declares carries no metric of
      * the class; a default method the class inherits does (DRC-012). An interface is no bean, and has none.
-     * A superclass the container does not describe may carry one: the reflective scan decides. A class for which this
-     * is false has no metric: it is neither loaded nor scanned. Package-private for the test.
+     * A superclass the container does not describe may carry one: the reflective scan decides. It decides too for a
+     * class the container cannot read: Quarkus throws a {@code NullPointerException} for a class with a supertype
+     * outside its index (BUG-20261205-33). A class for which this is false has no metric: it is neither loaded nor
+     * scanned. Package-private for the test.
      */
     static boolean namesAMetric(jakarta.enterprise.lang.model.declarations.ClassInfo classInfo) {
         if (classInfo.isInterface()) {
             // Not a bean (CDI 4.1, §3.1.1): the beans that inherit its default methods carry their metrics (DRC-012).
             return false;
         }
+        try {
+            return declaresOrInheritsAMetric(classInfo) || hasUnreadableAncestor(classInfo);
+        } catch (RuntimeException _) {
+            return true; // the reflective scan decides
+        }
+    }
+
+    private static boolean declaresOrInheritsAMetric(
+            jakarta.enterprise.lang.model.declarations.ClassInfo classInfo) {
         if (carriesAMetric(classInfo.annotations()) || anyCarriesAMetric(classInfo.constructors())) {
             return true;
         }
@@ -138,7 +149,7 @@ public class DiracExtension implements BuildCompatibleExtension {
                 return true;
             }
         }
-        return hasUnreadableAncestor(classInfo);
+        return false;
     }
 
     /** A method of an interface that a class inherits: neither abstract, nor static, nor private. */
