@@ -3,7 +3,7 @@
 
 [.lead]
 Serve your first Jakarta REST endpoint with Vidocq {project-version}. You need a JDK 25 and a terminal.
-For an existing Maven build, see <<without-the-cli,the manual setup>>.
+For an existing Maven project, see xref:integration.adoc#vidocq-existing-maven[Integration]. To write the files yourself, see <<without-the-cli,the annex>>.
 
 == Prerequisites
 
@@ -81,7 +81,7 @@ The runtime boots in well under a second — the log line to look for:
 
 [source]
 ----
-INFOS: Vidocq - Started in 90.940 ms (process running for 135 ms)
+[INFO ][2026-12-04 10:12:31.402][main           ][i.v.r.c.VidocqBootstrap#doStart              ] : Vidocq - Started in 144.952 ms (process running for 228 ms)
 ----
 
 [#last-round-warnings]
@@ -106,7 +106,7 @@ included), one of `vidocq:run` suffixed ` (run)`, and a Remote JVM Debug one suf
 `vidocq:dev`'s own debug agent. `vidocq.mainModule` is all it needs: the files are named after the
 `artifactId`, `todo (dev)` and so on. See xref:modules/vidocq-runtime-maven-plugin.adoc#idea[the `vidocq:idea` goal].
 
-In VS Code, `./mvnw vidocq:vscode`(`vidocq vscode`) writes `.vscode/`: the Java extension's language
+In VS Code, `./mvnw vidocq:vscode` (`vidocq vscode`) writes `.vscode/`: the Java extension's language
 server on Java 25, which Vauban's annotation processors need; tasks for `vidocq dev`, `run` and `test`; and a debug
 configuration that attaches to `vidocq dev`. The extension compiles an application of one module into
 `target-ide/`, a folder of its own next to `target/`; an application of several modules puts a profile in its parent
@@ -114,7 +114,7 @@ pom for that, and one that another project of the workspace depends on, in its o
 (xref:modules/vidocq-runtime-maven-plugin.adoc#ide-output[what an IDE compiles, and where]). See
 xref:modules/vidocq-runtime-maven-plugin.adoc#vscode[the `vidocq:vscode` goal].
 
-In Eclipse, `./mvnw vidocq:eclipse`(`vidocq eclipse`) writes `.eclipse/`: Maven builds of `vidocq dev`,
+In Eclipse, `./mvnw vidocq:eclipse` (`vidocq eclipse`) writes `.eclipse/`: Maven builds of `vidocq dev`,
 `run` and `test` and a debug configuration that attaches to `vidocq dev`, under Run Configurations once the project is
 imported. The same folder is expected there, and was not run in Eclipse. See
 xref:modules/vidocq-runtime-maven-plugin.adoc#eclipse[the `vidocq:eclipse` goal].
@@ -130,7 +130,7 @@ vidocq extension add health-knock
 ./mvnw package
 ----
 
-`extension add` edits your `pom.xml` with the correct coordinates. See xref:usage.adoc[Usage] for the per-extension configuration keys, and xref:modules/vidocq-runtime-examples.adoc[the examples tour] for a full REST + persistence application (Mansart Data + H2).
+`extension add` edits your `pom.xml` with the correct coordinates. What it writes: xref:integration.adoc#vidocq-add[Integration, Add an extension]. The keys of each extension: xref:configuration.adoc#components[Configuration]. See also xref:modules/vidocq-runtime-examples.adoc[the examples tour] for a full REST + persistence application (Mansart Data + H2).
 
 == Step 7 — Package for production
 
@@ -279,6 +279,8 @@ Add the `HelloResource` from Step 3. Build with `mvn package` using Maven 3.10.0
 
 == Next steps
 
+* xref:configuration.adoc[Configuration] — where a setting goes, which source wins, every key
+* xref:integration.adoc[Integration] — one more extension, an existing Maven project, several modules, your IDE
 * xref:usage.adoc[Usage] — jlink/jpackage/Docker packaging, profiles, AOT
 * xref:concepts.adoc[Concepts] — extension, build step, recorder
 * xref:modules/vidocq-runtime-examples.adoc[Reactor examples tour] — REST + Mansart Data + H2 end to end

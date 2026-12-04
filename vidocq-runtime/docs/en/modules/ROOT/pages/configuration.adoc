@@ -1,0 +1,915 @@
+= Configuration
+:description: Where to write the configuration of a Vidocq application, which source wins, and every setting of the runtime: start, logs, dev mode, dev services, tests, packaging and launch.
+
+[.lead]
+Where a setting goes, who wins when it is written twice, and every setting of the runtime itself. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You want to | Read
+
+| know where to write a setting, or why yours is not applied
+| <<where>>
+
+| change the port, the datasource, the REST prefix: a setting of a component
+| <<components>>: one link per extension
+
+| change what the application prints when it starts, or its log levels
+| <<start>> and <<logging>>
+
+| set up dev mode, the dev console, the databases started for you
+| <<dev>>, <<dev-console>>, <<dev-services>>
+
+| configure the tests
+| <<testing>>
+
+| build an image, pass JVM options, start faster
+| <<packaging>> and <<launch>>
+|===
+
+[#where]
+== Where to write a setting
+
+In `src/main/resources/vidocq.properties`, one `key=value` per line. Your own keys go there too:
+
+[source,properties]
+----
+vidocq.http.port=8080
+vidocq.pool.url=jdbc:postgresql://localhost:5432/orders
+acme.greeting=Hello
+----
+
+This file is packaged with the application: it holds the values that are right by default. What changes from one environment to the next is given from outside, without a new build:
+
+[source,bash]
+----
+VIDOCQ_HTTP_PORT=8081 sh target/todo-1.0.0-SNAPSHOT/bin/todo.sh                # <1>
+JAVA_OPTS="-Dvidocq.http.port=8082" sh target/todo-1.0.0-SNAPSHOT/bin/todo.sh  # <2>
+----
+<1> An environment variable: the key in upper case, with a `_` in place of every other character. <<environment-explained,Exact rule>>
+<2> A system property of the JVM. `JAVA_OPTS` is read by the launcher of `./mvnw package`; a jlink image reads `JDK_JAVA_OPTIONS`. <<system-property-explained,Where the -D goes>>
+
+[#priority]
+=== Which one wins
+
+The first source of this list that has the key gives the value:
+
+[cols="1,3,4"]
+|===
+| Priority | Source | Example
+
+| 400
+| A system property
+| `-Dvidocq.http.port=8082`
+
+| 300
+| An environment variable
+| `VIDOCQ_HTTP_PORT=8081`
+
+| 250
+| A `vidocq.properties` outside the application. <<external-file-explained,Where it is looked for>>
+| `VIDOCQ_CONFIG_DIR=/etc/todo`, with `/etc/todo/vidocq.properties`
+
+| 100
+| The `vidocq.properties` packaged with the application, then its `application.properties`
+| `src/main/resources/vidocq.properties`
+|===
+
+To see it, put `vidocq.http.port=9001` in the packaged file and start the application with one more source each time:
+
+[source,bash]
+----
+APP=target/todo-1.0.0-SNAPSHOT/bin/todo.sh
+mkdir -p conf2 && echo "vidocq.http.port=9002" > conf2/vidocq.properties
+
+sh $APP                                                            # listens on 9001
+VIDOCQ_CONFIG_DIR=conf2 sh $APP                                    # listens on 9002
+VIDOCQ_CONFIG_DIR=conf2 VIDOCQ_HTTP_PORT=9003 sh $APP              # listens on 9003
+VIDOCQ_CONFIG_DIR=conf2 VIDOCQ_HTTP_PORT=9003 \
+    JAVA_OPTS="-Dvidocq.http.port=9004" sh $APP                    # listens on 9004
+----
+
+With the Config extension (`config-ravel`), which every MicroProfile extension brings, `META-INF/microprofile-config.properties` is read too, after `vidocq.properties`, as well as the sources you write: xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[Ravel, Configuration].
+
+[WARNING]
+====
+With the Config extension, the second line above still listens on 9001: the file outside the application is not read, and nothing says so. Any MicroProfile extension (health, metrics, OpenAPI, JWT, REST client, telemetry, fault tolerance) is enough to be in this case. Use environment variables or system properties there.
+====
+
+[#environment-explained%collapsible]
+.Environment variables: how do I write the name of a key?
+====
+*Why it exists.* A container platform configures an application with environment variables, whose names cannot hold dots.
+
+*What you observe.* For the key `vidocq.pool.maxSize`, three names are looked for, in this order:
+
+. the key itself, `vidocq.pool.maxSize`;
+. with every character that is not a letter or a digit replaced by `_`: `vidocq_pool_maxSize`;
+. the same in upper case: `VIDOCQ_POOL_MAXSIZE`. This is the one to use.
+
+[cols="1,1"]
+|===
+| Key | Environment variable
+
+| `vidocq.http.port` | `VIDOCQ_HTTP_PORT`
+| `vidocq.startup.require-frozen-extensions` | `VIDOCQ_STARTUP_REQUIRE_FROZEN_EXTENSIONS`
+| `vidocq.chappe.listener.default.port` | `VIDOCQ_CHAPPE_LISTENER_DEFAULT_PORT`
+| `acme.greeting` | `ACME_GREETING`
+|===
+
+*What it does not cover.* A mistyped variable has no effect and is never reported: the runtime cannot tell `VIDOCQ_HTTP_PROT` from a variable of another program. A `.env` file is not read either: load it in the shell, or let your container platform do it. And the keys that hold a name of yours need one more thing: <<free-names,keys with a free name>>.
+====
+
+[#system-property-explained%collapsible]
+.System properties: where does the -D go?
+====
+*Why it exists.* To change one start, without touching a file. It is the strongest source.
+
+*What you observe.* Each way of starting the application takes its `-D` in its own place:
+
+[cols="2,3"]
+|===
+| You start | Where the `-D` goes
+
+| `vidocq dev`, `vidocq run`
+| For the port, `--port 8081`; for the profile in dev mode, `--profile staging`. For any other key, use the Maven line below, or an environment variable.
+
+| `./mvnw vidocq:dev`, `./mvnw vidocq:run`
+| On the command line: `./mvnw vidocq:run -Dvidocq.http.port=8081`
+
+| the launcher of `./mvnw package`, `bin/todo.sh`
+| `JAVA_OPTS="-Dvidocq.http.port=8081"`
+
+| a jlink image
+| `JDK_JAVA_OPTIONS="-Dvidocq.http.port=8081"`
+
+| a jpackage application
+| `JAVA_TOOL_OPTIONS="-Dvidocq.http.port=8081"`
+|===
+
+*What it does not cover.* `bin/todo.sh -Dvidocq.http.port=8081`, with the `-D` after the script, has no effect: it is an argument of the application. The options every start needs go in the pom instead, as `vidocq.jvmArgs`: xref:usage.adoc#jvm-options[JVM options of each binary].
+====
+
+[#external-file-explained%collapsible]
+.A file outside the application: where is it looked for?
+====
+*Why it exists.* To give a deployed application a whole file of values: a mounted volume, or a file the operations team edits next to the image.
+
+*What you observe.* The file is always named `vidocq.properties`. The first of these places that is set or exists is used, and only that one:
+
+. the directory of the system property `vidocq.config.dir`;
+. the directory of the environment variable `VIDOCQ_CONFIG_DIR`;
+. `conf/` in the Java home of the process: in a jlink image, the `conf/` folder of the image, where `vidocq:jlink` puts a copy of your `vidocq.properties`;
+. `conf/` in the directory you start the application from.
+
+When a file is read, the log says so: `Loaded external config from /etc/todo/vidocq.properties (3 entries)`. No such line, no such file.
+
+*When to change it.* In a container:
+
+[source,bash]
+----
+docker run -e VIDOCQ_CONFIG_DIR=/etc/todo -v $(pwd)/conf:/etc/todo:ro example/todo:1.0.0
+----
+
+*What it does not cover.* A directory without a `vidocq.properties` is ignored without a message. And nothing of this applies to an application with the Config extension (the warning above).
+====
+
+[#profiles]
+=== One value per environment: profiles
+
+A key that starts with `%<profile>.` applies only when that profile is active:
+
+[source,properties]
+----
+vidocq.http.port=8080
+%dev.vidocq.http.port=8081
+%prod.vidocq.pool.url=jdbc:postgresql://db.internal:5432/orders
+----
+
+`vidocq dev` activates `dev`. Elsewhere you name the profile yourself: there is none by default, `prod` included.
+
+[source,bash]
+----
+VIDOCQ_PROFILE=prod sh target/todo-1.0.0-SNAPSHOT/bin/todo.sh
+----
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.profile`
+| none, or `mp.config.profile` when it is set; `dev` under `vidocq dev`
+| The active profile, from any source. One at a time. <<profile-explained,My profiled value is ignored>>
+
+| `mp.config.property.expressions.enabled`
+| `true`
+| `false` reads a value such as `+${DB_HOST}+` as written, instead of replacing it. <<expressions-explained,Expressions>>
+|===
+
+[#profile-explained%collapsible]
+.vidocq.profile: why is my %dev. value ignored?
+====
+*Why it exists.* To keep in one file what differs between your machine and production.
+
+*What you observe.* Two causes are common:
+
+* the profile is not active. The startup banner and report show it: `launch dev (auto: profile dev)`;
+* a stronger source has the *plain* key. `%dev.vidocq.http.port` wins over `vidocq.http.port` in the same file, but an environment variable `VIDOCQ_HTTP_PORT` still wins over both: the sources are ordered first, the profile comes second.
+
+*When to change it.* An environment variable can set the profiled key too: `_DEV_VIDOCQ_HTTP_PORT`.
+
+*What it does not cover.* `vidocq.profile=dev,test` is one profile, named `dev,test`. More on profiles: xref:usage.adoc#profiles[Usage, Profiles].
+====
+
+[#expressions-explained%collapsible]
+.Expressions: can a value use another one?
+====
+*What you observe.* `+${key}+` is replaced by the value of that key, from any source, and `+${key:default}+` has a default. An environment variable is a key like another, so a file can ask for a variable that does not start with `VIDOCQ_`:
+
+[source,properties]
+----
+vidocq.http.port=${PORT:8080}
+vidocq.pool.url=jdbc:postgresql://${DB_HOST:localhost}:5432/orders
+----
+
+*When to change it.* Write `+\${text}+` to keep one value as it is, or turn the expressions off with `mp.config.property.expressions.enabled=false` to keep them all.
+
+*What it does not cover.* An expression without a default, whose key does not exist, leaves the setting without a value, and the default of the setting applies. All the rules: xref:usage.adoc#property-expressions[Usage, Property expressions].
+====
+
+[#free-names]
+=== Keys with a free name
+
+Some keys contain a name you choose: `web` in `vidocq.http.mount.web.path`, `audit` in `vidocq.pool.audit.url`. The application finds those names by reading the list of the keys, and an environment variable cannot give it: `VIDOCQ_HTTP_MOUNT_WEB_PATH` could be `vidocq.http.mount.web.path`, or `vidocq.http.mount-web.path`.
+
+*So environment variables alone do not declare a mount, a named pool or a user. Nothing is started, and nothing is reported.* Declare the name in a file, and let the environment give the values:
+
+.src/main/resources/vidocq.properties
+[source,properties]
+----
+vidocq.http.mount.api.type=restful
+vidocq.http.mount.api.path=/api
+----
+
+[source,bash]
+----
+VIDOCQ_HTTP_MOUNT_API_PATH=/v2 sh target/todo-1.0.0-SNAPSHOT/bin/todo.sh   # /v2/hello answers
+----
+
+With an expression, the value itself can be required from the environment: `vidocq.pool.audit.url=+${AUDIT_DB_URL}+`. A system property declares a name too: `-Dvidocq.http.mount.api.path=/api`.
+
+[cols="3,4"]
+|===
+| Keys | What the name is
+
+| `vidocq.http.mount.<name>.*`
+| a mount: xref:{page-component-version}@chappe::configuration.adoc#with-vidocq[Chappe]
+
+| `vidocq.pool.<name>.*`, `vidocq.migration.<name>.locations`
+| a datasource: xref:{page-component-version}@mansart::configuration.adoc#with-vidocq[Mansart], xref:schema-migration.adoc#named-explained[Schema migration]
+
+| `vidocq.persistence.<unit>.*`
+| a persistence unit: xref:{page-component-version}@noether::configuration.adoc#with-vidocq[Noether]
+
+| `vidocq.servlet.users.<name>.*`
+| a user: xref:{page-component-version}@foy::configuration.adoc#with-vidocq[Foy]
+
+| `vidocq.naming.<name>`
+| a JNDI name: xref:modules/vidocq-runtime-extensions.adoc#naming[JNDI `java:` names]
+|===
+
+Named *listeners* are the exception. `vidocq.chappe.listeners` lists their names, so variables are enough: `VIDOCQ_CHAPPE_LISTENERS=default,internal` and `VIDOCQ_CHAPPE_LISTENER_INTERNAL_PORT=8090` start a second listener.
+
+[#check]
+=== Is my setting applied?
+
+* *A mistyped key is reported at the start*, when it begins with a prefix the runtime or an extension knows. The message lists the right ones:
++
+[source,text]
+----
+[VIDOCQ-CFG-003] Configuration key 'vidocq.startup.reprot' is read by nothing and has no effect. Known keys in this namespace: vidocq.startup.report, vidocq.startup.require-frozen-extensions
+----
++
+Read this line in the log of the start: the application starts anyway, with the default. Environment variables and the keys `vidocq.dev.*` are not checked.
+* *In dev mode, the dev console shows each key*, with its value and the source it comes from: xref:dev-console.adoc#config-panel[the `config` panel].
+* *`vidocq doctor`* checks `vidocq.properties` without starting anything: xref:modules/vidocq-runtime-cli.adoc#doctor-project[what it checks].
+
+[#start]
+== What the application prints when it starts
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.startup.report`
+| `auto`
+| How much the startup report says: `off`, `summary`, `detailed`, or `auto`. <<startup-report-explained,What auto gives>>
+
+| `vidocq.banner.mode`
+| `auto`
+| The banner: `console` (the drawing), `log` (one line), `off`, or `auto`: the drawing on a terminal and in dev mode, one line elsewhere.
+
+| `vidocq.banner.location`
+| `vidocq-banner.txt` in your resources, when there is one
+| Your own banner: `classpath:<resource>`, `file:<path>` or `<path>`. xref:modules/vidocq-runtime-core.adoc#startup-banner[What it may contain]
+
+| `vidocq.launch.mode`
+| `auto`
+| Force `dev`, `test` or `prod` instead of detecting it. <<launch-mode-explained,What depends on it>>
+
+| `vidocq.startup.require-frozen-extensions`
+| `false`
+| `true` stops a start that had to run again what the build should have done. <<frozen-explained,What is this about?>>
+|===
+
+[#startup-report-explained%collapsible]
+.vidocq.startup.report: what does auto give, and when do I want detailed?
+====
+*Why it exists.* The report answers "what did this application start, and with what?": extensions, addresses, routes, pools, migrations, and the problems met.
+
+*What you observe.* `auto` prints the `detailed` report on the first start of `vidocq dev`, and the `summary` everywhere else. The summary is a few lines:
+
+[source,text]
+----
+  extensions  chappe-engine, migration, mansart-pool, rest-cassini, chappe-mount-config, chappe-bootstrap
+  migration   flyway: default 1 applied, version 1
+----
+
+*When to change it.* `VIDOCQ_STARTUP_REPORT=detailed` for one start, when a deployed application does not do what you expect. `off` when the log must hold your lines only: the warnings with a `VIDOCQ-...` code are still logged.
+
+*What it does not cover.* Another value is reported as `VIDOCQ-CFG-001`, and means `auto`. The content of the report: xref:modules/vidocq-runtime-core.adoc#startup-report[Startup report].
+====
+
+[#launch-mode-explained%collapsible]
+.vidocq.launch.mode: what depends on it?
+====
+*Why it exists.* Some things are for your machine only: the dev console, the detailed report, the buttons that change data. The runtime decides from how the application was started: `vidocq dev` is `dev`, a packaged application is `prod`.
+
+*What you observe.* The banner and the report say the mode, and what decided it: `launch dev (auto: profile dev)`, or `prod (no dev or test signal)`.
+
+*When to change it.* Set `prod` when you use the profile `dev` on a shared server and want none of the development tools. Never set `dev` in production: it is what the dev console and its buttons wait for.
+
+*What it does not cover.* It is not the profile: forcing `prod` here does not activate the `%prod.` keys. And an application that a `@VidocqTest` test starts says `dev`, because it runs from `target/classes`. How it is detected: xref:modules/vidocq-runtime-core.adoc#launch-mode[Launch mode].
+====
+
+[#frozen-explained%collapsible]
+.vidocq.startup.require-frozen-extensions: what is this about?
+====
+*Why it exists.* The build runs the CDI extensions of the application once and keeps the result, so that the start has nothing to compute. If a jar was replaced after the build, the result no longer matches, and the extensions run at the start instead: the application works, but starts slower.
+
+*What you observe.* By default, a warning, xref:modules/vidocq-runtime-core.adoc#vidocq-gen-003[`VIDOCQ-GEN-003`]. With `true`, the start fails and names the classes that differ from the build.
+
+*When to change it.* In a pipeline that starts the packaged application once before it ships it: the mistake is then found there, not in production.
+====
+
+[#logging]
+== Logs
+
+Vidocq logs with the logging of the JDK, `java.util.logging`. An application that configures nothing gets one aligned line per record, from the level `INFO`.
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.log.console`
+| `auto`
+| `jdk` gives the two-line format of the JDK back. `auto` writes Vidocq's, and leaves everything alone when you configured `java.util.logging` yourself.
+
+| `vidocq.console.color`
+| `auto`
+| `always` or `never`. `auto`: colours on a terminal, none in a file. A non-empty `NO_COLOR` environment variable always turns them off.
+|===
+
+There is no key for the *log levels*. <<log-level-explained,How to change one>>
+
+[#log-level-explained%collapsible]
+.How do I change a log level?
+====
+*In dev mode*, in the dev console: xref:dev-console.adoc#logs-panel[the `logs` panel] changes a level while the application runs.
+
+*Anywhere else*, with the configuration file of `java.util.logging`:
+
+.logging.properties
+[source,properties]
+----
+handlers=java.util.logging.ConsoleHandler
+java.util.logging.ConsoleHandler.level=FINE
+java.util.logging.SimpleFormatter.format=%1$tT %4$s %3$s : %5$s%6$s%n
+.level=INFO
+io.vidocq.cassini.level=FINE
+----
+
+[source,bash]
+----
+JAVA_OPTS="-Djava.util.logging.config.file=logging.properties" sh target/todo-1.0.0-SNAPSHOT/bin/todo.sh
+----
+
+[source,text]
+----
+20:43:24 FINE io.vidocq.cassini.internal.RouteRegistry : RouteRegistry: 1 ServiceLoader-registered route provider(s)
+----
+
+*What to watch.* The level is set in two places: the logger's, and the one of the `ConsoleHandler`, which is `INFO` unless you lower it. With this file, the format is yours too: Vidocq steps back. `java.util.logging` has no `DEBUG`: the levels are `SEVERE`, `WARNING`, `INFO`, `CONFIG`, `FINE`, `FINER`, `FINEST`.
+
+*What it does not cover.* Sending the logs to a collector: xref:{page-component-version}@humboldt::configuration.adoc#with-vidocq[Telemetry]. How the console output is chosen: xref:modules/vidocq-runtime-core.adoc#console-logging[Console logging].
+====
+
+[#dev]
+== Dev mode
+
+`vidocq dev` (or `./mvnw vidocq:dev`) starts the application, and starts it again when you save a file. Its settings belong to the build: they are *Maven properties*. Write them in the `<properties>` of the `pom.xml`, or give them with `-D` to `./mvnw vidocq:dev`. They have no effect in `vidocq.properties`.
+
+[cols="3,2,5"]
+|===
+| Maven property | Default | Description
+
+| `vidocq.dev.debugPort`
+| `5005`
+| The port a debugger attaches to. xref:modules/vidocq-runtime-maven-plugin.adoc#debugger-port-busy[When it is taken]
+
+| `vidocq.dev.debug`
+| `true`
+| `false` starts without the debug agent.
+
+| `vidocq.dev.debugSuspend`
+| `false`
+| `true` waits for the debugger before the application starts: to put a breakpoint in the start itself.
+
+| `vidocq.dev.debugHost`
+| `127.0.0.1`
+| The address the debugger connects to. Another machine can run code in your application through this port: keep it local.
+
+| `vidocq.dev.watchDirs`
+| `src/main/java,src/main/resources`
+| The folders that restart the application. <<watch-explained,Several modules>>
+
+| `vidocq.dev.jvmArgs`
+| none
+| JVM options of the application: `-Xmx512m`.
+
+| `vidocq.dev.systemProperties`
+| none
+| System properties of the application, when a `-D` on the command line is not enough.
+
+| `vidocq.dev.httpsSelfSigned`
+| `false`
+| `true` also serves HTTPS, with a certificate made for this machine. xref:modules/vidocq-runtime-maven-plugin.adoc#dev-https-self-signed[HTTPS in dev mode]
+
+| `vidocq.dev.hotSwap`
+| `true`
+| `false` restarts the application at every change, even when replacing the changed methods would do. xref:modules/vidocq-runtime-maven-plugin.adoc#dev-hot-swap-agent[How a change is applied]
+
+| `vidocq.dev.keepSessions`
+| `true`
+| `false` starts each time with no HTTP session: you log in again after a restart.
+|===
+
+Every other parameter of the goal: xref:modules/vidocq-runtime-maven-plugin.adoc#run-properties[the Maven plugin page]. The options of the command: xref:modules/vidocq-runtime-cli.adoc#dev[`vidocq dev`].
+
+One setting of dev mode is read in `vidocq.properties`, because you change it while you work:
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.dev.continuousTesting`
+| `paused` with a `src/test/java`, else `false`
+| Run the tests at each change: `true`, `false`, or `paused`, which waits for you to start them. xref:continuous-testing.adoc#switch[Turning it on and off]
+|===
+
+[#watch-explained%collapsible]
+.vidocq.dev.watchDirs: why is a change in another module not seen?
+====
+*Why it exists.* Dev mode watches the folders of the module it was started in, and recompiles that module only.
+
+*What you observe.* In a project of several modules, a change in `shop-domain` does nothing while `vidocq dev` runs in `shop-app`: `shop-domain` is a jar of the local Maven repository for it. Installing the jar again is not enough either, while dev mode runs.
+
+*What to do.* Install the module, then start dev mode again: xref:integration.adoc#multi-module[Several modules].
+
+*What it does not cover.* Adding the folder of the other module here restarts the application at its changes, with the same old jar.
+====
+
+[#dev-console]
+== The dev console
+
+The page `http://127.0.0.1:8888/` that dev mode starts next to the application: xref:dev-console.adoc[Dev console].
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.devconsole.enabled`
+| `auto`
+| `auto`: in dev mode only. `false` turns it off there. <<devconsole-explained,And true?>>
+
+| `vidocq.devconsole.port`
+| `8888`
+| Its port. `0` takes a free one, kept for the whole dev session. When the port is taken, a free one is used and the log says which.
+
+| `vidocq.devconsole.host`
+| `127.0.0.1`
+| Its address. Any other than the local machine is reported as a problem: the page shows the configuration and can change data.
+|===
+
+[#devconsole-explained%collapsible]
+.vidocq.devconsole.enabled: can I have the console on a server?
+====
+*Why it exists.* The console shows how the application is made, so it starts in dev mode only.
+
+*What you observe.* `true` starts it in any mode, when the application has the extension `vidocq-runtime-devconsole-extension` (`vidocq dev` adds it by itself, `package` does not), and the start logs a warning, xref:dev-console.adoc#vidocq-devc-001[`VIDOCQ-DEVC-001`]. Outside dev mode the page does not show the values of the configuration, and has no button that acts.
+
+*When to change it.* Rarely. On a server, keep `127.0.0.1` and open an SSH tunnel: `ssh -L 8888:localhost:8888 server`. The page has no login. What protects it: xref:dev-console.adoc#security[Security].
+====
+
+[#dev-services]
+== Dev services: the database started for you
+
+An application on PostgreSQL gets its database in a container, in dev mode and in its tests, when Docker runs. It needs no `vidocq.pool.url` for that. The same goes for Keycloak and for an OpenTelemetry collector. How they are chosen: xref:dev-services.adoc[Dev services]. These keys go in `vidocq.properties`, or with `-D`.
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.dev.devServices`
+| on for `dev` and the tests, off for `run`
+| `false` starts none, `true` starts them under `vidocq run` too. xref:dev-services.adoc#switching-on-and-off[Switching them on and off]
+
+| `vidocq.dev.reuse`
+| `false`
+| `true` keeps the containers, and their data, from one session to the next. <<reuse-explained,It starts a new one anyway>>
+
+| `vidocq.dev.container-prefix`
+| `vidocq-dev-`
+| The start of the names of the containers. xref:dev-services.adoc#container-names[Container names]
+|===
+
+[#reuse-explained%collapsible]
+.vidocq.dev.reuse: why do I still get an empty database each time?
+====
+*Why it exists.* A new container each time gives a clean start, but costs a few seconds, and your test data.
+
+*What you observe.* With the key alone, nothing changes: Testcontainers, which starts the containers, asks for an agreement of its own, for your whole machine.
+
+*What to do.* Both of these:
+
+[source,properties]
+----
+# src/main/resources/vidocq.properties
+vidocq.dev.reuse=true
+----
+
+[source,properties]
+----
+# ~/.testcontainers.properties
+testcontainers.reuse.enable=true
+----
+
+*What it does not cover.* The tests always have containers of their own, whatever this key says. And a container that is kept keeps running when you stop: remove it yourself with `docker rm -f`.
+====
+
+[#dev-services-postgres]
+=== PostgreSQL
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.dev.postgres.image`
+| `postgres:16-alpine`
+| The image. Take the version of your production.
+
+| `vidocq.dev.postgres.port`
+| a free port
+| A fixed port of your machine, to connect with a database tool. A test run ignores it.
+
+| `vidocq.dev.postgres.db` +
+`vidocq.dev.postgres.username` +
+`vidocq.dev.postgres.password`
+| `vidocq` +
+`vidocq` +
+`vidocq`
+| The database and its user.
+
+| `vidocq.dev.postgres.datasources`
+| none
+| The named datasources that get a database as well: `audit,stock`. <<postgres-named-explained,One container each>>
+
+| `vidocq.dev.postgres.<name>.image` +
+`vidocq.dev.postgres.<name>.port` +
+`vidocq.dev.postgres.<name>.db` +
+`vidocq.dev.postgres.<name>.username` +
+`vidocq.dev.postgres.<name>.password`
+| the common image +
+a free port +
+the name of the datasource +
+`vidocq` +
+`vidocq`
+| The same, for one named datasource.
+|===
+
+[#postgres-named-explained%collapsible]
+.vidocq.dev.postgres.datasources: how do I get a database for my second datasource?
+====
+*Why it exists.* `vidocq.pool.audit.url` gives your application a second datasource, `audit`. Dev mode cannot guess that it exists when you left its address out.
+
+*What you observe.* Name it, and a database is started for it. Its address, user and password are given to the application as `vidocq.pool.audit.url`, `.username` and `.password`.
+
+[source,properties]
+----
+vidocq.dev.postgres.datasources=audit
+vidocq.dev.postgres.audit.port=55433
+----
+====
+
+[#dev-services-keycloak]
+=== Keycloak
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.dev.keycloak.realm-import`
+| none
+| A realm file, exported from Keycloak, loaded at the start: your users, roles and clients.
+
+| `vidocq.dev.keycloak.realm`
+| `vidocq` with a realm file, else `master`
+| The realm the tokens come from.
+
+| `vidocq.dev.keycloak.image`
+| `quay.io/keycloak/keycloak:26.0`
+| The image.
+
+| `vidocq.dev.keycloak.port`
+| a free port
+| A fixed port of your machine. The administration page is there, with `admin` / `admin`. A test run ignores it.
+
+| `vidocq.dev.keycloak.issuer-keys`
+| none
+| Keys of your own that must receive the address of the realm, comma-separated. <<keycloak-keys-explained,When?>>
+
+| `vidocq.dev.keycloak.public-url-key`
+| none
+| A key of your own that must receive the address of your application, for the redirect after the login.
+
+| `vidocq.dev.public-url`
+| `http://localhost:8080`
+| That address. Set it when your application listens elsewhere in dev mode: `vidocq.http.port` is not taken into account.
+|===
+
+[#keycloak-keys-explained%collapsible]
+.vidocq.dev.keycloak.issuer-keys: when do I need it?
+====
+*Why it exists.* The container listens on a free port, so its address changes. The JWT extension receives it by itself, as `mp.jwt.verify.issuer`. Code of yours that talks to Keycloak under another key does not.
+
+*When to change it.* With an OAuth login whose settings you wrote yourself:
+
+[source,properties]
+----
+acme.oidc.issuer=https://login.example.com/realms/acme
+vidocq.dev.keycloak.issuer-keys=acme.oidc.issuer
+----
+
+*What you observe.* In dev mode, `acme.oidc.issuer` is the address of the container's realm; in production, the one of the file.
+====
+
+[#dev-services-otel]
+=== OpenTelemetry
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.dev.otel.image`
+| `grafana/otel-lgtm:0.37.0`
+| The image that receives the traces, the metrics and the logs, and shows them in Grafana.
+|===
+
+[#dev-services-values%collapsible]
+.My key of a dev service is ignored: which values are read?
+====
+*Why it is different.* The containers start before the application, so these keys are read by the build, not by the running application.
+
+*What you observe.* The order is close to the one of <<priority>>: `-D`, then the environment, then the files of `src/main/resources`. But there:
+
+* a `%dev.` key is not read: write the plain key;
+* `+${...}+` is not replaced;
+* a PostgreSQL `vidocq.pool.url` in `vidocq.properties` does not prevent the container: it is the address of your production, and the container's replaces it in dev mode. The same key as an environment variable or a `-D` does prevent it;
+* the files are read as the last build left them, in `target/classes`.
+
+All the rules: xref:dev-services.adoc#configuration-sources[Configuration sources].
+====
+
+[#testing]
+== Tests
+
+A test annotated with `@VidocqTest` starts the application on a free port, with the profile and the files of the application. What a test changes goes in the annotation:
+
+[source,java]
+----
+@VidocqTest(properties = {"acme.greeting=Hi", "vidocq.startup.report=off"})
+class GreetingTest { }
+----
+
+[cols="3,2,5"]
+|===
+| Attribute | Default | Description
+
+| `properties`
+| none
+| Keys for this test, `key=value` each. They win over the files.
+
+| `startupTimeoutSeconds`
+| `60`
+| How long the application may take to start.
+
+| `module`
+| the module of the test
+| The application module, when the test is in another one.
+|===
+
+A `src/test/resources/vidocq.properties` is not read: use `properties`. The rest: xref:testing.adoc#settings[Testing an application]. The databases of the tests: xref:dev-services.adoc#in-tests[Dev services in tests].
+
+[#packaging]
+== Packaging
+
+These are Maven properties as well: `<properties>` of the `pom.xml`, or `-D`. Each form has its own page section, with every parameter. Which form to choose: xref:shipping.adoc[Choosing how to ship].
+
+[cols="3,2,5"]
+|===
+| Maven property | Default | Description
+
+| `vidocq.mainModule`
+| none, required
+| The name in your `module-info.java`.
+
+| `vidocq.jvmArgs`
+| none
+| JVM options written in every binary: `-Xmx512m -XX:+UseZGC`. <<launch,Options of one start>>
+
+| `vidocq.launcher`
+| the `artifactId`
+| The name of the command in a jlink image.
+
+| `vidocq.jlink.addModules`
+| none
+| Modules of the JDK to add, when the image says that a class of the JDK is missing. xref:modules/vidocq-runtime-maven-plugin.adoc#jlink-parameters[jlink]
+
+| `vidocq.jpackageType`
+| `app-image`
+| The installer to make: `dmg`, `pkg`, `msi`, `exe`, `deb`, `rpm`. xref:modules/vidocq-runtime-maven-plugin.adoc#jpackage-parameters[jpackage]
+
+| `vidocq.docker.kind`
+| `jlink`
+| What the container image holds: a jlink image, or `jdk`, the application on a JDK. xref:modules/vidocq-runtime-maven-plugin.adoc#docker-parameters[Docker]
+
+| `vidocq.docker.build`
+| `false`
+| `true` builds the image, instead of writing the `Dockerfile` only. `vidocq build docker` sets it.
+
+| `vidocq.docker.exposedPort`
+| `8080`
+| The port the image declares. It does not change the one the application listens on.
+
+| `vidocq.app.layer`
+| `all`
+| How the application is loaded, for a library that cannot live in a module layer. xref:modules/vidocq-runtime-maven-plugin.adoc#app-layer-property[The application layer]
+|===
+
+The checks the build makes on your `pom.xml` and your `module-info.java`, and how to silence one: xref:modules/vidocq-runtime-maven-plugin.adoc#report-goals[the report goals].
+
+[#launch]
+== Launching: JVM options, a faster start
+
+[cols="3,5"]
+|===
+| You want | What to do
+
+| an option for every start
+| `vidocq.jvmArgs` in the `pom.xml`, before the build
+
+| an option for one start
+| `JAVA_OPTS` (the launcher of `package`), `JDK_JAVA_OPTIONS` (jlink image), `JAVA_TOOL_OPTIONS` (jpackage application). xref:usage.adoc#jvm-options[Examples]
+
+| a start that reads its classes from a cache
+| The AOT cache of the JDK: one run that records it, then an option on the others. xref:usage.adoc#aot-cache[The two commands]
+
+| a start in a few milliseconds, from a checkpoint
+| CRaC, with a JDK that has it: xref:crac.adoc[Checkpoint and restore]
+|===
+
+[#components]
+== The settings of each component
+
+Each component has a page with all its keys. `vidocq extension list` shows the extensions of your project.
+
+[cols="3,4,3"]
+|===
+| Extension | What you set there | Page
+
+| `webserver-chappe`, with every HTTP application
+| ports and addresses, HTTPS, proxies, static files and other mounts
+| xref:{page-component-version}@chappe::configuration.adoc#with-vidocq[Chappe]
+
+| `rest-cassini`
+| the prefix of the REST resources, who serves them
+| xref:{page-component-version}@cassini::configuration.adoc#with-vidocq[Cassini]
+
+| JSON, with `rest-cassini`
+| how objects are written and read
+| xref:{page-component-version}@champollion::configuration.adoc#with-vidocq[Champollion]
+
+| CDI, always there; `naming`
+| the injection container; JNDI names
+| xref:{page-component-version}@vauban::configuration.adoc#with-vidocq[Vauban]
+
+| `servlet-foy`, `websocket-foy`
+| context path, sessions, users, allowed WebSocket origins
+| xref:{page-component-version}@foy::configuration.adoc#with-vidocq[Foy]
+
+| `pages-ibarra`
+| the JSP pages
+| xref:{page-component-version}@ibarra::configuration.adoc#with-vidocq[Ibarra]
+
+| `el-peano`
+| Expression Language
+| xref:{page-component-version}@peano::configuration.adoc#with-vidocq[Peano]
+
+| `jstl-bodoni`
+| the standard tags of the pages
+| xref:{page-component-version}@bodoni::configuration.adoc#with-vidocq[Bodoni]
+
+| `pool-mansart`, `data-mansart`, `transactions-mansart`, `jdbc-telemetry`
+| datasources, pool sizes, repositories, transactions
+| xref:{page-component-version}@mansart::configuration.adoc#with-vidocq[Mansart]
+
+| `persistence-noether`
+| persistence units
+| xref:{page-component-version}@noether::configuration.adoc#with-vidocq[Noether]
+
+| `migration-flyway`, `migration-liquibase`
+| the scripts that create the schema
+| xref:schema-migration.adoc#schema-migration-keys[Schema migration]
+
+| `security-kerckhoffs`
+| login and roles
+| xref:{page-component-version}@kerckhoffs::configuration.adoc#with-vidocq[Kerckhoffs]
+
+| `config-ravel`
+| the sources of MicroProfile Config
+| xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[Ravel]
+
+| `health-knock`
+| the health endpoints
+| xref:{page-component-version}@knock::configuration.adoc#with-vidocq[Knock]
+
+| `metrics-dirac`
+| the metrics endpoint
+| xref:{page-component-version}@dirac::configuration.adoc#with-vidocq[Dirac]
+
+| `openapi-grimm`, `openapi-ui-grimm`
+| the OpenAPI document and its page
+| xref:{page-component-version}@grimm::configuration.adoc#with-vidocq[Grimm]
+
+| `jwt-cervantes`
+| the issuer and the key of the tokens
+| xref:{page-component-version}@cervantes::configuration.adoc#with-vidocq[Cervantes]
+
+| `rest-client-cyrano`
+| the addresses of the services you call
+| xref:{page-component-version}@cyrano::configuration.adoc#with-vidocq[Cyrano]
+
+| `fault-tolerance-heisenberg`
+| retries, timeouts, circuit breakers
+| xref:{page-component-version}@heisenberg::configuration.adoc#with-vidocq[Heisenberg]
+
+| `telemetry-humboldt`
+| where the traces, metrics and logs go
+| xref:{page-component-version}@humboldt::configuration.adoc#with-vidocq[Humboldt]
+
+| `crac`
+| no key
+| xref:crac.adoc[Checkpoint and restore]
+|===
+
+[#system-properties]
+== System properties that are not configuration keys
+
+These are read before the configuration exists, or written by the launchers. In a file, they have no effect.
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `vidocq.config.dir`, or the variable `VIDOCQ_CONFIG_DIR`
+| none
+| The folder of the `vidocq.properties` outside the application. <<external-file-explained,Where it is looked for>>
+
+| `java.util.logging.config.file`
+| none
+| The logging configuration of the JDK. <<log-level-explained,Example>>
+
+| `vidocq.app.path`, `vidocq.app.module`, `vidocq.app.main`, `vidocq.app.layer.off`
+| set by the launchers
+| How the launchers hand the application to the runtime. You meet them when you write a launcher yourself: xref:modules/vidocq-runtime-core.adoc#app-module-property[Entry point].
+|===

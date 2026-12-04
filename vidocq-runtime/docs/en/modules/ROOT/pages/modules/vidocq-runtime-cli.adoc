@@ -492,7 +492,7 @@ still runs it, with the same options, after a one-line notice that it is depreca
 | Option | Description
 
 | `--port, -p <n>` | HTTP listening port, over the project's own setting.
-| `--config, -c <file>` | Path to an external `vidocq.properties` file.
+| `--config, -c <file>` | Path to an external `vidocq.properties` file. It has no effect today: the application does not read the property the option sets. Set `VIDOCQ_CONFIG_DIR` to the folder of the file instead (xref:configuration.adoc#external-file-explained[A file outside the application]).
 | `--https-port <n>` | HTTPS listening port, passed as `vidocq.https.port`; `0` picks a free port.
 | `--tls-cert <file>` | PEM certificate chain of the HTTPS listener, passed as `vidocq.tls.cert`.
 | `--tls-key <file>` | Its PKCS#8 private key, PEM, passed as `vidocq.tls.key`. The three options are those of <<dev>>, without `--https-self-signed`, which is of the dev mode alone.
@@ -825,6 +825,9 @@ belongs with Vidocq/vidocq#17.
 Reads and writes the project's `vidocq.properties` (project root, falling back to
 `src/main/resources`). `set` preserves comments, blank lines, key order and separator
 spacing, and creates the file when none exists.
+
+WARNING: The application reads the file of `src/main/resources` only. When the project has a `vidocq.properties` at its root too, this command
+reads and changes that one, and the application does not see it: delete it, or edit `src/main/resources/vidocq.properties` yourself.
 
 The Maven plugin has no `config` goal: in a build, `vidocq.properties` is a file of the sources, edited like the
 others, and xref:modules/vidocq-runtime-maven-plugin.adoc#report-goals[`vidocq:doctor`] reports the keys it does not

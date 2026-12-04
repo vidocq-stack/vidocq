@@ -195,7 +195,8 @@ vidocq.tls.key-store-password=${TLS_STORE_PASSWORD}
 `+${TLS_STORE_PASSWORD}+` is expanded when the key is read, here from the environment variable of that name, so the
 password is written in no file. Any key can come from the environment as well, under its name in upper case with `_`
 for every other character, `VIDOCQ_HTTPS_PORT` for instance; the order of the sources is in
-xref:reference.adoc#microprofile-config-keys[the reference]. The start fails, naming the key, on a file it cannot read
+xref:configuration.adoc#priority[Configuration]. With the Config extension, which every MicroProfile extension brings, this file outside
+the application is not read: give these keys as environment variables, `VIDOCQ_TLS_KEY_STORE` for instance. The start fails, naming the key, on a file it cannot read
 or a wrong password: a key store the mount does not bring stops the application, which does not fall back to plain
 HTTP.
 

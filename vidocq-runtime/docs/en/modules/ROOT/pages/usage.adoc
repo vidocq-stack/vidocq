@@ -658,23 +658,10 @@ Give each application its own HTTP port in its `vidocq.properties` if you run th
 
 == MicroProfile configuration
 
-Vidocq Runtime implements {spec-mp-config}. Source hierarchy, highest to lowest priority:
+Vidocq Runtime implements {spec-mp-config}. Where to write a setting, which source wins, and every key: xref:configuration.adoc[Configuration].
 
-[cols="1,2,3"]
-|===
-| Ordinal | Source | Description
-
-| 400 | `SystemPropertiesConfigSource` | `-Dkey=value`
-| 300 | `EnvConfigSource` | Environment variables (`KEY_NAME`)
-| 250 | `ExternalFileConfigSource` | `${java.home}/conf/vidocq.properties` (jlink image)
-| 100 | `PropertiesFileConfigSource` | classpath `vidocq.properties`, then `application.properties`
-|===
-
-A key set in both classpath files takes its `vidocq.properties` value, with or without the Config extension
-(xref:reference.adoc#properties-files-order[the order of the two files]). Every MicroProfile extension brings the
-Config extension (xref:modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[Ravel comes with each one]).
-
-`ExternalFileConfigSource` lets you override a deployed jlink/jpackage binary without rebuilding, simply by editing the `conf/vidocq.properties` file next to the launcher. A boot log line traces the effective load.
+`@Inject @ConfigProperty` needs the Config extension, `vidocq extension add config-ravel`. Every MicroProfile extension brings it
+(xref:modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[Ravel comes with each one]).
 
 == Health
 
@@ -763,6 +750,8 @@ docker run --rm -p 8080:8080 \
     -v $(pwd)/conf:/etc/myapp:ro \
     example/my-app:1.0.0
 ----
+
+`VIDOCQ_CONFIG_DIR` gives the application a `vidocq.properties` from outside the image. With the Config extension, use environment variables instead: xref:configuration.adoc#external-file-explained[A file outside the application].
 
 The `distroless/base-debian12:nonroot` base image has no shell, no package manager — minimal attack surface. The `nonroot` user (UID 65532) is enforced.
 

@@ -264,8 +264,8 @@ the plugin.
 
 There is no server configuration file. The application reads `src/main/resources/vidocq.properties`, through
 MicroProfile Config. System properties and environment variables override it, and a `vidocq.properties` file in
-`$VIDOCQ_CONFIG_DIR` overrides it for one deployment
-(xref:reference.adoc#microprofile-config-keys[MicroProfile Config keys]).
+`$VIDOCQ_CONFIG_DIR` overrides it for one deployment, in an application without the Config extension
+(xref:configuration.adoc#where[Where to write a setting]).
 
 [cols="2,3",options="header"]
 |===
