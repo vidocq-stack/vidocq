@@ -9,7 +9,7 @@ Everything that landed in this component since the 0.3.0 release, newest first: 
 [#final]
 == Added in 0.4.0 (since 0.4.0-RC2)
 
-* `<key>/mp-rest/scope` set when the application starts applies in a packaged application too: Cyrano's build compatible extension runs again at each start (xref:reference.adoc[Reference], BUG-20261123-47).
+* `<key>/mp-rest/scope` set when the application starts applies in a packaged application too: Cyrano's build compatible extension runs again at each start (xref:reference.adoc[Reference], BUG-20261123-47). In a Vidocq application the key still has no effect: xref:configuration.adoc#scope-explained[The scope of a client].
 
 [#rc2]
 == Added in 0.4.0-RC2 (since 0.4.0-RC1)

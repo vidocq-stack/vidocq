@@ -1,101 +1,68 @@
 = Getting started
-:description: First typed MicroProfile Rest Client interface wired with Cyrano in fewer than fifty lines.
+:description: A first typed REST client: an interface, its address, and a call, in a Vidocq application or in plain Java.
 
 [.lead]
-This page shows how to declare a typed client interface, inject it through CDI, and invoke a remote HTTP service. No dynamic proxy, no hot reflection: the invocation class is generated **at compile time** by the `cyrano-processor` annotation processor (`<Interface>$$CyranoClient`); the Class-File API only serves as a runtime fallback for interfaces compiled without the processor.
+You describe a remote service as a Java interface, and call it as a method. First in a Vidocq application, then in plain Java, with no CDI.
 
 == Prerequisites
 
-* **Java 25** — Temurin recommended. Module path enabled.
-* **Maven 3.10.0** — pinned via `.sdkmanrc` at the root of the monorepo (`sdk env` there), which builds with its wrapper `./mvnw`.
-* **strict Java Modules** — one `module-info.java` per Maven module.
-* A JSON-B implementation on the classpath/module-path at runtime — xref:champollion::index.adoc[Champollion] in the Vidocq ecosystem.
-* For CDI integration: xref:vauban::index.adoc[Vauban] as the container, xref:ravel::index.adoc[Ravel] for MP Config.
+* **Java 25** (Temurin recommended): check with `java -version`
+* for Vidocq, its CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[install it]; for the standalone project, **Maven 3.9+**
 
-== Maven coordinates
+[#with-vidocq]
+== With Vidocq
 
-[source,xml,subs=attributes+]
+Create an application with REST and its client:
+
+[source,bash]
 ----
-<dependencyManagement>
-  <dependencies>
-    <dependency>
-      <groupId>io.vidocq.cyrano</groupId>
-      <artifactId>cyrano-parent</artifactId>
-      <version>{project-version}</version>
-      <type>pom</type>
-      <scope>import</scope>
-    </dependency>
-  </dependencies>
-</dependencyManagement>
-
-<dependencies>
-  <!-- Public API: RestClientBuilder, MP Rest Client annotations, Cyrano SPI -->
-  <dependency>
-    <groupId>io.vidocq.cyrano</groupId>
-    <artifactId>cyrano-api</artifactId>
-  </dependency>
-
-  <!-- Runtime implementation: proxy resolution chain, HttpClient transport,
-       Class-File API generator as runtime fallback -->
-  <dependency>
-    <groupId>io.vidocq.cyrano</groupId>
-    <artifactId>cyrano-core</artifactId>
-    <scope>runtime</scope>
-  </dependency>
-
-  <!-- Optional CDI integration: BCE @RegisterRestClient + @RestClient synthetic bean -->
-  <dependency>
-    <groupId>io.vidocq.cyrano</groupId>
-    <artifactId>cyrano-cdi-vauban</artifactId>
-    <scope>runtime</scope>
-  </dependency>
-</dependencies>
-
-<!-- Compile-time client generation (APT-first): generates <Interface>$$CyranoClient
-     sources for every @RegisterRestClient interface -->
-<build>
-  <plugins>
-    <plugin>
-      <groupId>org.apache.maven.plugins</groupId>
-      <artifactId>maven-compiler-plugin</artifactId>
-      <configuration>
-        <annotationProcessorPaths>
-          <path>
-            <groupId>io.vidocq.cyrano</groupId>
-            <artifactId>cyrano-processor</artifactId>
-            <version>{project-version}</version>
-          </path>
-        </annotationProcessorPaths>
-      </configuration>
-    </plugin>
-  </plugins>
-</build>
+vidocq create --name shop --group-id com.acme --extension cassini-rest --extension cyrano-rest-client --extension ravel-config
+cd shop
 ----
 
-NOTE: `cyrano-processor` registers itself through `META-INF/services/javax.annotation.processing.Processor`, so declaring it as a `provided`-scope dependency also triggers it (javac ServiceLoader discovery). It is optional: without it, `cyrano-core` generates the proxy at runtime through the Class-File API — the compile-time path is simply faster to boot and AOT-safe (GraalVM `native-image`, Leyden CDS).
-
-NOTE: `cyrano-mp-rest-client-api` is pulled in transitively. This module **repackages** the MicroProfile Rest Client spec (which ships with no `module-info` and no `Automatic-Module-Name` upstream) to produce an explicit Java module `io.vidocq.cyrano.mp.rest.client.api`. Without it, jlink fails.
-
-== `module-info.java`
+The application plays both roles: it gives prices, and it calls itself to get them. Add these classes in `src/main/java/com/acme/shop/`. First the service:
 
 [source,java]
 ----
-module com.example.client {
-    requires io.vidocq.cyrano.api;
-    requires io.vidocq.cyrano.mp.rest.client.api;
-    requires jakarta.ws.rs;
-    requires jakarta.cdi;
+package com.acme.shop;
 
-    // So JSON-B can deserialise returned DTOs
-    opens com.example.client.dto to jakarta.json.bind;
+import java.math.BigDecimal;
+
+public record Price(String item, BigDecimal amount) {
 }
 ----
 
-== Step 1 — Describe the remote service as an interface
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+import java.math.BigDecimal;
+
+@ApplicationScoped
+@Path("/prices")
+public class PriceResource {
+
+    @GET
+    @Path("/{item}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Price price(@PathParam("item") String item) {
+        return new Price(item, new BigDecimal("12.50"));
+    }
+}
+----
+
+[#step-1-describe-the-remote-service-as-an-interface]
+=== Step 1 — Describe the remote service as an interface
 
 [source,java]
 ----
-package com.example.client;
+package com.acme.shop;
 
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
@@ -104,94 +71,234 @@ import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.core.MediaType;
 import org.eclipse.microprofile.rest.client.inject.RegisterRestClient;
 
-@RegisterRestClient(configKey = "users-api")
-@Path("/users")
-public interface UsersClient {
+@RegisterRestClient(configKey = "prices")
+@Path("/prices")
+public interface PriceClient {
 
     @GET
-    @Path("/{id}")
+    @Path("/{item}")
     @Produces(MediaType.APPLICATION_JSON)
-    UserDto findById(@PathParam("id") long id);
+    Price price(@PathParam("item") String item);
 }
 ----
 
-`@RegisterRestClient(configKey = "users-api")` registers the interface with the Cyrano BCE and provides the MP Config key that drives the base URL.
+The interface has the annotations of a resource, read the other way: they say what to ask for. `prices` is the name of this client in the configuration.
 
-== Step 2 — Configure the base URL
+[#step-2-configure-the-base-url]
+=== Step 2 — Configure the base URL
 
-In `META-INF/microprofile-config.properties` (resolved by xref:ravel::index.adoc[Ravel]):
+At the end of `src/main/resources/vidocq.properties`:
 
 [source,properties]
 ----
-users-api/mp-rest/url=https://api.example.com
-users-api/mp-rest/scope=jakarta.enterprise.context.ApplicationScoped
-users-api/mp-rest/connectTimeout=2000
-users-api/mp-rest/readTimeout=5000
+prices/mp-rest/url=http://localhost:8080
+prices/mp-rest/connectTimeout=2000
+prices/mp-rest/readTimeout=5000
 ----
 
-Resolution follows MP Rest Client priority: `<configKey>/mp-rest/uri` > `<configKey>/mp-rest/url` > `@RegisterRestClient(baseUri=...)`.
+The two timeouts are in milliseconds. Write them for every client: xref:configuration.adoc#timeouts[there are none by default].
 
-== Step 3 — Inject and call
+[#step-3-inject-and-call]
+=== Step 3 — Inject and call
 
 [source,java]
 ----
-package com.example.app;
+package com.acme.shop;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import org.eclipse.microprofile.rest.client.inject.RestClient;
-import com.example.client.UsersClient;
-import com.example.client.UserDto;
 
 @ApplicationScoped
-public class UserService {
+@Path("/orders")
+public class OrderResource {
 
     @Inject
     @RestClient
-    UsersClient users;
+    PriceClient prices;
 
-    public String greet(long id) {
-        UserDto user = users.findById(id);
-        return "Hello " + user.name();
+    @GET
+    @Path("/{item}")
+    public String order(@PathParam("item") String item) {
+        return "one " + item + " for " + prices.price(item).amount();
     }
 }
 ----
 
-At bootstrap, the `CyranoRestClientCdiExtension` BCE detects `UsersClient` via `@Enhancement(types = Object.class, withAnnotations = RegisterRestClient.class, withSubtypes = true)`, synthesises a `@RestClient`-qualified bean (`@Synthesis`), and delegates instantiation to `RestClientBuilder.newBuilder().baseUri(...).build(UsersClient.class)`. The builder resolves the proxy through `ClientProxyRegistry`: the APT-generated `UsersClient$$CyranoClient` (compiled with the client interface) is picked up first; only when no generated client exists does `CyranoProxyGenerator` emit a `Cyrano$UsersClient` class at runtime via the Class-File API.
+[#step-4-run]
+=== Step 4 — Run
 
-== Variant without CDI — `RestClientBuilder`
+[source,console]
+----
+$ vidocq dev
+$ curl http://localhost:8080/orders/coffee
+one coffee for 12.50
+----
 
-If the application runs in pure SE (no CDI), build the client by hand:
+In an application you already have: xref:integration.adoc#vidocq-add[Integration, Vidocq]. Every setting: xref:configuration.adoc#with-vidocq[Configuration].
+
+[#standalone]
+== Standalone
+
+[[variant-without-cdi-restclientbuilder]]Cyrano needs no CDI container: `RestClientBuilder`, of the specification, makes a client. With a container, Weld, Tomcat, Open Liberty and Quarkus are on xref:integration.adoc[Integration].
+
+[#maven-coordinates]
+=== The project
+
+A single, complete `pom.xml`:
+
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>shop</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- the client, and the MicroProfile REST Client annotations -->
+        <dependency>
+            <groupId>io.vidocq.cyrano</groupId>
+            <artifactId>cyrano-core</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- the Jakarta REST annotations, which Cyrano leaves to the application -->
+        <dependency>
+            <groupId>jakarta.ws.rs</groupId>
+            <artifactId>jakarta.ws.rs-api</artifactId>
+            <version>4.0.0</version>
+        </dependency>
+        <!-- JSON-B implementation -->
+        <dependency>
+            <groupId>io.vidocq.champollion</groupId>
+            <artifactId>champollion-jsonb</artifactId>
+            <version>{project-version}</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.cyrano</groupId>
+                            <artifactId>cyrano-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.shop.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+
+`cyrano-processor` writes the class of each client when the project compiles. Without it, the client works: its class is generated at the first use, with a warning in the log.
+
+NOTE: `cyrano-core` brings the annotations as a named Java module (`cyrano-mp-rest-client-api`). Do not add `org.eclipse.microprofile.rest.client:microprofile-rest-client-api`.
+
+=== The classes
+
+`Price` and `PriceClient`, as above, in `src/main/java/com/example/shop/` and the package `com.example.shop`, then:
 
 [source,java]
 ----
+package com.example.shop;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
 import java.net.URI;
+import java.util.concurrent.TimeUnit;
 import org.eclipse.microprofile.rest.client.RestClientBuilder;
 
-UsersClient users = RestClientBuilder.newBuilder()
-    .baseUri(URI.create("https://api.example.com"))
-    .build(UsersClient.class);
+public class Main {
 
-UserDto user = users.findById(42L);
+    public static void main(String[] args) throws Exception {
+        // stands for the other service
+        var server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        server.createContext("/prices/coffee", exchange -> {
+            var body = "{\"item\":\"coffee\",\"amount\":12.50}".getBytes();
+            exchange.getResponseHeaders().add("Content-Type", "application/json");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+
+        PriceClient prices = RestClientBuilder.newBuilder()
+                .baseUri(URI.create("http://localhost:" + server.getAddress().getPort()))
+                .connectTimeout(2, TimeUnit.SECONDS)
+                .readTimeout(5, TimeUnit.SECONDS)
+                .build(PriceClient.class);
+
+        System.out.println(prices.price("coffee"));
+
+        server.stop(0);
+    }
+}
 ----
 
-`cyrano-core` is sufficient for this mode — `cyrano-cdi-vauban` is not required.
+=== Run it
 
-== Step 4 — Run
-
-[source,bash]
+[source,console]
 ----
-# from the root of the monorepo
-sdk env
-./mvnw -ntp install -DskipTests      # the whole reactor, Cyrano included
-cd vidocq-components/vidocq-components-microprofile/cyrano
-./mvnw test                          # Cyrano's modules only
+$ mvn -q compile exec:exec
+Price[item=coffee, amount=12.50]
 ----
 
-To run the official MicroProfile Rest Client 4.0 TCK, see xref:tck.adoc[the TCK page] (`./run-official-tck-mp-rest-client-4.0.sh`).
+[#module-info-java]
+=== On the module path
+
+This project runs on the class path. On the module path, add a `module-info.java`:
+
+[source,java]
+----
+module com.example.shop {
+    requires io.vidocq.cyrano.core;
+    requires io.vidocq.cyrano.api;
+    requires io.vidocq.cyrano.mp.rest.client.api;
+    requires jakarta.ws.rs;
+    requires jakarta.json.bind;
+    requires jdk.httpserver;        // the stand-in for the other service
+
+    // so JSON-B can read and write the records of the calls
+    opens com.example.shop;
+}
+----
 
 == What next?
 
-* xref:concepts.adoc[Concepts] — MP Rest Client vocabulary.
-* xref:usage.adoc[Usage] — async, dynamic headers, exception mappers, providers.
-* xref:reference.adoc[Reference] — every supported MP Config key.
+* xref:integration.adoc[Integration]: Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration]: timeouts, HTTPS, proxy, and which key wins.
+* xref:usage.adoc[Usage]: headers, async, exception mappers, providers.
+* xref:concepts.adoc[Concepts]: the vocabulary of MicroProfile REST Client.

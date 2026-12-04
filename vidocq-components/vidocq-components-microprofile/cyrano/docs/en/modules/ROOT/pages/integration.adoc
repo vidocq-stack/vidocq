@@ -1,0 +1,376 @@
+= Integration
+:description: Put Cyrano in your stack: Vidocq with the CLI or Maven, plain Java, a main with Weld, Tomcat, Open Liberty, Quarkus.
+
+[.lead]
+How to add Cyrano to the stack you have. Each recipe starts from an existing project and ends with a call that answers.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the REST Client extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| Plain Java, without CDI
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Cyrano 0.4.0
+
+| A `main`, with Weld or another CDI container
+| <<cdi-se>>
+| Tests of every build, with Weld 6.0
+
+| Tomcat, or another Servlet container
+| <<servlet-container>>
+| By hand with Cyrano 0.4.0, Tomcat 11.0.26 and Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| By hand with Cyrano 0.4.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| Use the REST Client of the server when it has one
+| Not tried
+|===
+
+*Should you?* Open Liberty (`mpRestClient`) and Quarkus (`quarkus-rest-client`) have their own implementation, and your interfaces and keys are standard: they run there without Cyrano. Take Cyrano there for a library that must behave the same everywhere. Never keep both.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with REST on both sides, server and client:
+
+[source,bash]
+----
+vidocq create --name shop --group-id com.acme --extension cassini-rest --extension cyrano-rest-client --extension ravel-config
+cd shop
+----
+
+xref:getting-started.adoc#with-vidocq[Getting started] gives it a first client. An application that only calls others needs `cyrano-rest-client` and `ravel-config` only.
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add cyrano-rest-client ravel-config
+vidocq dev
+----
+
+Name `ravel-config` too: it is the Config extension, which reads the keys. Without it, *`vidocq.properties` and the environment are not read*, only `-D` is, and a client without another address fails with `no base URI resolved`. The command writes in two files:
+
+.pom.xml
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-cyrano-rest-client-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+</dependency>
+----
+
+.module-info.java
+[source,java]
+----
+requires io.vidocq.runtime.extensions.microprofile.cyrano; // vidocq:cyrano-rest-client
+requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:ravel-config
+----
+
+The annotations of the client come with the extension: add neither the MicroProfile jar nor another `requires`. Then give each client its address: xref:configuration.adoc#address[The address].
+
+`vidocq extension remove cyrano-rest-client` does the reverse, and `./mvnw vidocq:add-extension -Dextensions=cyrano-rest-client` is the same command without the CLI.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+`extension add` adds the extension only. What makes a Maven project a Vidocq application is the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project], with `cyrano-rest-client` and `ravel-config` as the extensions to add.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The CLI is not required. In a project that has the BOM, the runtime and its plugin (xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[the complete files]), write yourself the two dependencies and the two `requires` above. The plugin gives the annotation processor of the extension to the compiler.
+
+[source,bash]
+----
+./mvnw vidocq:dev
+----
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[what the extension adds].
+
+[#sample]
+== The application used below
+
+The recipes for the other stacks use the same client, which does not name Cyrano, and a record, `Price(String item, BigDecimal amount)`:
+
+[source,java]
+----
+@RegisterRestClient(configKey = "prices")
+@Path("/prices")
+public interface PriceClient {
+
+    @GET
+    @Path("/{item}")
+    @Produces(MediaType.APPLICATION_JSON)
+    Price price(@PathParam("item") String item);
+}
+----
+
+For the servers, a servlet calls it:
+
+[source,java]
+----
+@WebServlet("/order")
+public class OrderServlet extends HttpServlet {
+
+    @Inject
+    @RestClient
+    PriceClient prices;
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String item = request.getParameter("item");
+        response.setContentType("text/plain");
+        response.getWriter().println("one " + item + " for " + prices.price(item).amount());
+    }
+}
+----
+
+The address is in `META-INF/microprofile-config.properties`. Some service answers `{"item":"coffee","amount":12.50}` there.
+
+[source,properties]
+----
+prices/mp-rest/url=http://localhost:8081
+prices/mp-rest/connectTimeout=2000
+prices/mp-rest/readTimeout=5000
+----
+
+They all compile with `cyrano-processor`, which writes the class of each client. Without it, that class is generated at run time, and the log says _CYRANO — RUNTIME CODE GENERATION FALLBACK_:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.cyrano</groupId>
+                <artifactId>cyrano-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+[#cdi-se]
+== A `main` with a CDI container
+
+`cyrano-cdi-vauban` runs on any CDI container, despite its name, and brings none.
+
+[source,xml,subs=attributes+]
+----
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.cyrano</groupId>
+        <artifactId>cyrano-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.ws.rs</groupId>
+        <artifactId>jakarta.ws.rs-api</artifactId>
+        <version>4.0.0</version>
+    </dependency>
+    <!-- MicroProfile Config, which reads the keys -->
+    <dependency>
+        <groupId>io.vidocq.ravel</groupId>
+        <artifactId>ravel-core</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <!-- JSON-B, which reads and writes the bodies -->
+    <dependency>
+        <groupId>io.vidocq.champollion</groupId>
+        <artifactId>champollion-jsonb</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>org.jboss.weld.se</groupId>
+        <artifactId>weld-se-core</artifactId>
+        <version>6.0.3.Final</version>
+    </dependency>
+</dependencies>
+----
+
+[source,java]
+----
+public static void main(String[] args) {
+    try (var container = SeContainerInitializer.newInstance().initialize()) {
+        PriceClient prices = container.select(PriceClient.class, RestClient.LITERAL).get();
+        System.out.println(prices.price("coffee"));
+    }
+}
+----
+
+[source,console]
+----
+Price[item=coffee, amount=12.50]
+----
+
+The project needs a `META-INF/beans.xml`. Weld writes one `WELD-000119` line at start, about `CyranoLayerCleanup`: that bean serves Vauban only, and nothing else misses it.
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+Tomcat has neither CDI, nor MicroProfile Config, nor JSON-B: the WAR brings Weld, Ravel and Champollion.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.cyrano</groupId>
+        <artifactId>cyrano-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.ws.rs</groupId>
+        <artifactId>jakarta.ws.rs-api</artifactId>
+        <version>4.0.0</version>
+    </dependency>
+    <!-- MicroProfile Config, which reads the keys -->
+    <dependency>
+        <groupId>io.vidocq.ravel</groupId>
+        <artifactId>ravel-core</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <!-- JSON-B, which reads and writes the bodies -->
+    <dependency>
+        <groupId>io.vidocq.champollion</groupId>
+        <artifactId>champollion-jsonb</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>org.jboss.weld.servlet</groupId>
+        <artifactId>weld-servlet-core</artifactId>
+        <version>6.0.3.Final</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.servlet</groupId>
+        <artifactId>jakarta.servlet-api</artifactId>
+        <version>6.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+Add an empty `WEB-INF/beans.xml`. With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl 'http://localhost:8080/shop/order?item=coffee'
+one coffee for 12.50
+----
+
+[#open-liberty]
+== Open Liberty
+
+The same WAR, without Weld, Ravel and Champollion: Liberty has CDI, MicroProfile Config and JSON-B. The Jakarta REST and CDI APIs become `provided`.
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>servlet-6.1</feature>
+        <feature>cdi-4.1</feature>
+        <feature>restfulWS-4.0</feature>
+        <feature>jsonb-3.0</feature>
+        <feature>mpConfig-3.1</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="app.war" contextRoot="/shop"/>
+</server>
+----
+
+[source,console]
+----
+$ curl 'http://localhost:9080/shop/order?item=coffee'
+one coffee for 12.50
+----
+
+Those versions are Jakarta EE 11, tried by hand on the Web Profile 11 distribution. The tests of every build (`cyrano-it-openliberty`) use the MicroProfile 7 distribution, with `restfulWS-3.1`, `cdi-4.0`, `jsonb-3.0`, `mpConfig-3.1` and the Jakarta REST 3.1 API.
+
+[WARNING]
+.Deploying on an application server
+====
+* **Keep the server's own Rest Client off** — `mpRestClient` on Open Liberty, and `microProfile-7.0` and the other features that bring it. Cyrano ships its own `RestClientBuilderResolver`; with the server's MicroProfile Rest Client enabled, two implementations compete for `RestClientBuilder.newBuilder()`.
+* **Enable the server's Jakarta REST, JSON-B and MicroProfile Config** — as above. Cyrano leaves the Jakarta REST API `provided` and uses the server's JSON-B implementation and configuration.
+* **Nothing to exclude** — the WAR carries the MicroProfile Rest Client, JSON-P and JSON-B API jars that `cyrano-api` and `cyrano-core` pull in; with the features above, the server's copies are loaded first. `cyrano-it-openliberty` builds its WAR with exactly these dependencies.
+* **Run `cyrano-processor` on the application's build** — without it every client takes the run-time fallback, which works, but generates its proxy class at run time.
+====
+
+[#quarkus]
+== Quarkus
+
+Take Cyrano, the JSON-B of Quarkus, and none of the `quarkus-rest-client` extensions.
+
+[source,xml,subs=attributes+]
+----
+<dependencies>
+    <dependency>
+        <groupId>io.quarkus</groupId>
+        <artifactId>quarkus-jsonb</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.cyrano</groupId>
+        <artifactId>cyrano-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.ws.rs</groupId>
+        <artifactId>jakarta.ws.rs-api</artifactId>
+        <version>4.0.0</version>
+    </dependency>
+</dependencies>
+----
+
+The sample also needs `quarkus-undertow`, for its servlet. In `application.properties`, beside the keys of the client:
+
+[source,properties]
+----
+# Quarkus reads the annotations of the jars it indexes: without this, @Inject @RestClient does not build.
+quarkus.index-dependency.mp-rest-client-api.group-id=io.vidocq.cyrano
+quarkus.index-dependency.mp-rest-client-api.artifact-id=cyrano-mp-rest-client-api
+----
+
+[source,console]
+----
+$ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
+$ curl 'http://localhost:8080/order?item=coffee'
+one coffee for 12.50
+----
+
+Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image. The keys `quarkus.rest-client.*` are those of the client of Quarkus, and do nothing here.
