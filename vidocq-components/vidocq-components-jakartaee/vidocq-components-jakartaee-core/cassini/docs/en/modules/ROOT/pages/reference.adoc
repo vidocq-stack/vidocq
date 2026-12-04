@@ -286,7 +286,7 @@ The `multipart/form-data` reader of `List<EntityPart>` reads a body in time line
 
 The boundary of the `Content-Type` has 70 characters at most, as RFC 2046 says: a longer one is answered `400`, whatever the properties. The properties are read when a body is read; a value that is no positive integer is ignored. The size of the body itself is bounded by the transport (Chappe's `maxRequestSize`, 10 MiB by default).
 
-A part whose header section does not end before the next delimiter is dropped, as a part without a `name` is.
+A part whose header section does not end before the next delimiter is dropped, as a part without a `name` is. So is a part that starts with an empty line, which has no header at all.
 
 Behaviour change:: Up to 0.5.0, the reader had none of these limits, and the time it took could grow with the square of the body length (BUG-20261204-14). Raise a limit with its system property if your clients send more parts or longer part headers.
 
