@@ -85,6 +85,15 @@ class H2DialectFactoryTest {
     }
 
     @Test
+    void anExpiredQueryTimeoutIsNotALockTimeout() { // BUG-20261204-61: H2 reports both as an SQLTimeoutException
+        var dialect = new H2DialectFactory().create(2, 3);
+        assertThat(dialect.isQueryTimeout(new java.sql.SQLTimeoutException("canceled", "57014", 57014))).isTrue();
+        assertThat(dialect.isQueryTimeout(new java.sql.SQLTimeoutException("no lock", "HYT00", 50200))).isFalse();
+        assertThat(dialect.isQueryTimeout(new java.sql.SQLException("syntax error", "42000"))).isFalse();
+        assertThat(dialect.failureAbortsTransaction()).isFalse();
+    }
+
+    @Test
     void locksAreExclusiveAndATimeoutIsRecognised() {
         var dialect = new H2DialectFactory().create(2, 3);
         var select = new io.vidocq.noether.jpa.dialect.sql.Select(Table.of("BOOK"), List.of(Identifier.of("ID")),

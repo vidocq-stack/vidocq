@@ -105,6 +105,12 @@ public final class PostgreSQLDialect extends StandardDialect {
         return LockFailure.NONE;
     }
 
+    /** PostgreSQL refuses every statement after a failed one, until the rollback (25P02 in_failed_sql_transaction). */
+    @Override
+    public boolean failureAbortsTransaction() {
+        return true;
+    }
+
     /**
      * An untyped literal ({@code Types.OTHER}): PostgreSQL types it from where it is used, a {@code uuid} column or a
      * character one, which a {@code uuid} parameter would not compare with ({@code character varying = uuid}).

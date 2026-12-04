@@ -24,6 +24,28 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
   bound as bytes. On H2 its values were already lost when they were written: only a new column (`drop-and-create`, or
   an `ALTER TABLE` and new values) makes the attribute readable.
 
+## BUG-20261204-61 — An expired query timeout throws a `PersistenceException` and marks the transaction for rollback
+
+- **Date**: 2026-12-04 (found on 0.5.0, Vidocq/vidocq#942)
+- **Status**: FIXED on branch `fix/noether-settings`
+- **Symptom**: a query that exceeds `jakarta.persistence.query.timeout` throws `PersistenceException: The query failed: …`
+  (`The lock failed: …` with a pessimistic lock mode) and its transaction can only be rolled back. The Query API and
+  §3.12 ask for a `QueryTimeoutException`, which leaves the transaction as it is, when only the statement is rolled back.
+  `executeUpdate` of a native query did not set the timeout on its statement at all.
+- **Repro**: `ExpiredQueryTimeoutTest` (H2: JPQL, with a lock, native, bulk update, native update, stored procedure).
+- **Cause**: every `SQLException` of a query became a `PersistenceException`, and `EntityManagerImpl.failed` excepted
+  `LockTimeoutException` alone.
+- **Fix**: `QueryTimeouts` sets the timeout of the six kinds of statements and maps their failures. The dialect says
+  whether a failure is an expired timeout (`Dialect.isQueryTimeout`: an `SQLTimeoutException` or the SQLSTATE 57014, but
+  not a lock timeout, which H2 reports as an `SQLTimeoutException` too), and whether a failed statement aborts the
+  transaction (`Dialect.failureAbortsTransaction`, true on PostgreSQL).
+- **PostgreSQL**: within a transaction, the timeout stays a `PersistenceException` that marks the transaction for
+  rollback: "On database platforms on which a query timeout causes transaction rollback, the persistence provider must
+  throw the PersistenceException instead of the QueryTimeoutException" (§3.11.1). Its message now says so. Outside a
+  transaction it is a `QueryTimeoutException`. Checked on the dialect and the mapping, not on a PostgreSQL server.
+- **A joined bulk statement** (several SQL statements) whose timeout expires after the first change stays a
+  `PersistenceException`: the changes already made are not rolled back with the last statement.
+
 ## BUG-20261123-58 — The TCK nightly runs no Noether TCK
 
 - **Date**: 2026-11-23 (same bug in Peano, Ibarra and Bodoni, fixed there)

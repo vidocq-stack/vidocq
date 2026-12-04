@@ -58,7 +58,7 @@ public class NativeQuery extends AbstractQuery implements Query {
 
     /** Runs a native update for the entity manager: transaction, flush, connection, exceptions (§3.11.6, §3.12). */
     public interface Executor {
-        int executeUpdate(String sql, List<Object> parameters, FlushModeType flushMode);
+        int executeUpdate(String sql, List<Object> parameters, FlushModeType flushMode, Integer timeout);
     }
 
     /** A positional parameter of a native query. */
@@ -160,7 +160,7 @@ public class NativeQuery extends AbstractQuery implements Query {
             }
             parameters.add(values.get(position));
         }
-        return executor.executeUpdate(sql, parameters, getFlushMode());
+        return executor.executeUpdate(sql, parameters, getFlushMode(), getTimeout());
     }
 
     @Override
@@ -221,9 +221,7 @@ public class NativeQuery extends AbstractQuery implements Query {
                     statement.setObject(i + 1, value instanceof Enum<?> constant ? constant.name() : value);
                 }
             }
-            if (getTimeout() != null) {
-                statement.setQueryTimeout(Math.max(1, (getTimeout() + 999) / 1000));
-            }
+            QueryTimeouts.limit(statement, getTimeout());
             try (ResultSet results = statement.executeQuery()) {
                 int first = getFirstResult();
                 int max = getMaxResults();
@@ -236,7 +234,8 @@ public class NativeQuery extends AbstractQuery implements Query {
                 }
             }
         } catch (SQLException e) {
-            throw new PersistenceException("The native query failed: " + e.getMessage() + " — " + sqlString, e);
+            throw QueryTimeouts.failure("The native query failed: " + e.getMessage() + " — " + sqlString, e, getTimeout(),
+                () -> runtime.dialect(connection), runtime.inTransaction());
         }
         return rows;
     }

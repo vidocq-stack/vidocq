@@ -439,12 +439,11 @@ public final class JpqlQuery<X> extends AbstractQuery implements TypedQuery<X> {
                 for (int i = 0; i < rendered.parameters().size(); i++) {
                     bind(dialect, update, i + 1, (Compiled.Slot) rendered.parameters().get(i).slot());
                 }
-                if (getTimeout() != null) {
-                    update.setQueryTimeout(Math.max(1, (getTimeout() + 999) / 1000));
-                }
+                QueryTimeouts.limit(update, getTimeout());
                 return update.executeUpdate();
             } catch (SQLException e) {
-                throw new PersistenceException("The bulk statement failed: " + e.getMessage() + " — " + jpql, e);
+                throw QueryTimeouts.failure("The bulk statement failed: " + e.getMessage() + " — " + jpql, e, getTimeout(),
+                    () -> dialect, true);
             }
         });
     }
@@ -506,9 +505,7 @@ public final class JpqlQuery<X> extends AbstractQuery implements TypedQuery<X> {
         List<Object> captured = execute(compiled, null, List.of(), connection);
         for (Compiled.Mutation mutation : compiled.mutations()) {
             try (PreparedStatement update = connection.prepareStatement(dialect.render(mutation.sql()))) {
-                if (getTimeout() != null) {
-                    update.setQueryTimeout(Math.max(1, (getTimeout() + 999) / 1000));
-                }
+                QueryTimeouts.limit(update, getTimeout());
                 for (Object item : captured) {
                     Object[] row = compiled.items().size() == 1 ? new Object[] {item} : (Object[]) item;
                     if (mutation.required().stream().noneMatch(i -> row[i] == null)) {
@@ -517,6 +514,7 @@ public final class JpqlQuery<X> extends AbstractQuery implements TypedQuery<X> {
                     }
                 }
             } catch (SQLException e) {
+                // a timeout included: the changes of the previous statements stay, so the transaction must go (§3.11.1)
                 throw new PersistenceException("The joined bulk statement failed: " + e.getMessage() + " — " + jpql, e);
             }
         }
@@ -773,17 +771,16 @@ public final class JpqlQuery<X> extends AbstractQuery implements TypedQuery<X> {
             for (int i = 0; i < bound.size(); i++) {
                 bind(dialect, query, i + 1, (Compiled.Slot) bound.get(i).slot());
             }
-            if (getTimeout() != null) {
-                query.setQueryTimeout(Math.max(1, (getTimeout() + 999) / 1000));
-            }
+            QueryTimeouts.limit(query, getTimeout());
             try (ResultSet results = query.executeQuery()) {
                 readResults(compiled, results, rows, entities, collectionRows);
             }
         } catch (SQLException e) {
-            if (pessimistic) {
+            if (pessimistic && !QueryTimeouts.expired(dialect, e, getTimeout())) {
                 throw io.vidocq.noether.jpa.core.flush.Locks.failure(dialect, e, null);
             }
-            throw new PersistenceException("The query failed: " + e.getMessage() + " — " + jpql, e);
+            throw QueryTimeouts.failure("The query failed: " + e.getMessage() + " — " + jpql, e, getTimeout(),
+                () -> dialect, runtime.inTransaction());
         }
     }
 

@@ -226,9 +226,7 @@ public final class StoredProcedureQueryImpl extends NativeQuery implements Store
             .toList()));
         try (CallableStatement statement = connection.prepareCall(sql)) {
             bindParameters(statement, called);
-            if (getTimeout() != null) {
-                statement.setQueryTimeout(Math.max(1, (getTimeout() + 999) / 1000));
-            }
+            QueryTimeouts.limit(statement, getTimeout());
             boolean hasResults = statement.execute();
             List<ProcedureParameter> cursors = called.stream()
                 .filter(parameter -> parameter.mode == ParameterMode.REF_CURSOR).toList();
@@ -257,7 +255,8 @@ public final class StoredProcedureQueryImpl extends NativeQuery implements Store
                 }
             }
         } catch (SQLException e) {
-            throw new PersistenceException("The stored procedure " + procedureName + " failed: " + e.getMessage(), e);
+            throw QueryTimeouts.failure("The stored procedure " + procedureName + " failed: " + e.getMessage(), e, getTimeout(),
+                () -> dialect, runtime().inTransaction());
         }
         return new Execution(read, out);
     }

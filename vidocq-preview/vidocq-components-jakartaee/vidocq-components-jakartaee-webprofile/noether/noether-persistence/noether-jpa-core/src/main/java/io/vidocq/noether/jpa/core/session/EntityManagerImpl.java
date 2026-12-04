@@ -32,6 +32,7 @@ import io.vidocq.noether.jpa.core.query.FetchPlan;
 import io.vidocq.noether.jpa.core.query.JpqlQuery;
 import io.vidocq.noether.jpa.core.query.NativeQuery;
 import io.vidocq.noether.jpa.core.query.QueryRuntime;
+import io.vidocq.noether.jpa.core.query.QueryTimeouts;
 import io.vidocq.noether.jpa.core.query.StoredProcedureQueryImpl;
 import io.vidocq.noether.jpa.core.model.NamedStoredProcedureModel;
 import io.vidocq.noether.jpa.dialect.Dialect;
@@ -51,6 +52,7 @@ import jakarta.persistence.LockTimeoutException;
 import jakarta.persistence.LockOption;
 import jakarta.persistence.PersistenceException;
 import jakarta.persistence.Query;
+import jakarta.persistence.QueryTimeoutException;
 import jakarta.persistence.RefreshOption;
 import jakarta.persistence.StoredProcedureQuery;
 import jakarta.persistence.Timeout;
@@ -220,11 +222,13 @@ final class EntityManagerImpl implements EntityManager, io.vidocq.noether.jpa.co
     }
 
     /**
-     * §3.12: a runtime exception thrown by a method of the entity manager, other than a {@link LockTimeoutException},
-     * marks the transaction it is joined to for rollback. Every exception this class throws goes through here.
+     * §3.12: a runtime exception thrown by a method of the entity manager or of a query, other than a
+     * {@link LockTimeoutException} or a {@link QueryTimeoutException}, marks the transaction it is joined to for rollback.
+     * Every exception this class throws goes through here.
      */
     private RuntimeException failed(RuntimeException failure) {
-        if (!(failure instanceof LockTimeoutException) && transaction.joined()) {
+        boolean statementOnly = failure instanceof LockTimeoutException || failure instanceof QueryTimeoutException;
+        if (!statementOnly && transaction.joined()) {
             transaction.setRollbackOnly();
         }
         return failure;
@@ -724,7 +728,7 @@ final class EntityManagerImpl implements EntityManager, io.vidocq.noether.jpa.co
      * §3.11.6: a native update runs in the transaction, after a flush unless the query's flush mode is COMMIT; a
      * failure marks the transaction for rollback (§3.12).
      */
-    private int executeNativeUpdate(String sql, List<Object> parameters, FlushModeType queryFlushMode) {
+    private int executeNativeUpdate(String sql, List<Object> parameters, FlushModeType queryFlushMode, Integer timeout) {
         checkOpen();
         if (!transaction.isActive()) {
             throw failed(new TransactionRequiredException("executeUpdate() needs an active transaction"));
@@ -737,9 +741,11 @@ final class EntityManagerImpl implements EntityManager, io.vidocq.noether.jpa.co
                 cacheInvalidationPending = true;
                 try (PreparedStatement statement = connection.prepareStatement(sql)) {
                     bindNativeParameters(statement, parameters);
+                    QueryTimeouts.limit(statement, timeout);
                     return statement.executeUpdate();
                 } catch (SQLException e) {
-                    throw new PersistenceException("The native update failed: " + e.getMessage(), e);
+                    throw QueryTimeouts.failure("The native update failed: " + e.getMessage(), e, timeout,
+                        () -> queries.dialect(connection), true);
                 }
             });
         } catch (RuntimeException e) {

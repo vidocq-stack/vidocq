@@ -82,6 +82,14 @@ class PostgreSQLDialectFactoryTest {
     }
 
     @Test
+    void anExpiredQueryTimeoutAbortsTheTransaction() { // BUG-20261204-61
+        var dialect = new PostgreSQLDialectFactory().create(17, 0);
+        assertThat(dialect.isQueryTimeout(new java.sql.SQLException("canceling statement due to user request", "57014"))).isTrue();
+        assertThat(dialect.isQueryTimeout(new java.sql.SQLException("no lock", "55P03"))).isFalse();
+        assertThat(dialect.failureAbortsTransaction()).isTrue();
+    }
+
+    @Test
     void aBinaryColumnIsABytea() { // BUG-20261204-60: the column of a value stored serialized
         var payload = new SchemaStatement.Column(Identifier.of("PAYLOAD"), JDBCType.VARBINARY, 255, 0, 0, true, false, false, null);
         var create = SchemaStatement.table(SchemaStatement.Operation.CREATE_TABLE, Table.of("BOOK"), List.of(payload), List.of());

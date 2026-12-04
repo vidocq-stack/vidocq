@@ -28,6 +28,7 @@ import io.vidocq.noether.jpa.dialect.sql.Statement;
 import io.vidocq.noether.jpa.dialect.sql.ProcedureCall;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
+import java.sql.SQLTimeoutException;
 import java.util.List;
 import java.util.UUID;
 
@@ -126,6 +127,31 @@ public interface Dialect {
      */
     default String lockTimeout(int milliseconds) {
         return null;
+    }
+
+    /**
+     * Whether {@code failure} reports that the timeout of a statement ({@link java.sql.Statement#setQueryTimeout})
+     * expired: an {@link SQLTimeoutException} or the SQLSTATE of a canceled statement (57014), unless it is the timeout
+     * of a lock ({@link #lockFailure}).
+     */
+    default boolean isQueryTimeout(SQLException failure) {
+        if (lockFailure(failure) != LockFailure.NONE) {
+            return false;
+        }
+        for (SQLException current = failure; current != null; current = current.getNextException()) {
+            if (current instanceof SQLTimeoutException || "57014".equals(current.getSQLState())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Whether a statement that fails leaves the transaction unusable until its rollback; by default, the database rolls
+     * back the statement alone. It tells a {@code QueryTimeoutException} from a {@code PersistenceException} (§3.11.1).
+     */
+    default boolean failureAbortsTransaction() {
+        return false;
     }
 
     /**
