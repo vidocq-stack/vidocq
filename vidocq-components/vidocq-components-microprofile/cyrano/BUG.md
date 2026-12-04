@@ -748,7 +748,7 @@ time passes when the test says so), and seven in `CyranoRestClientSyntheticCreat
 ## BUG-20261205-59 — `@ApplicationScoped` on a client interface answers 500, `Failed to create client proxy`
 
 - **Opened**: 2026-12-04 (Vidocq/vidocq#954)
-- **Status**: OPEN — the cause is in Vauban, whose changes have their own pull request
+- **Status**: FIXED in Vauban, by its BUG-20261205-71
 
 ### Symptom
 
@@ -768,7 +768,7 @@ The client interface is being compiled when `vauban-processor` runs the extensio
 `java.lang.Object`, and not the interface among its types. The freeze, which writes client proxies
 (`SyntheticClientProxies`), never sees this bean (BUG-20261205-60).
 
-### Fix to make, in Vauban
+### Fix, in Vauban
 
 The client proxy of a synthetic bean whose class is `Object` implements its other bean types, as the one of a producer
 does, and is written at build for a bean the processor recorded.
@@ -776,7 +776,7 @@ does, and is written at build for a bean the processor recorded.
 ## BUG-20261205-60 — `<client>/mp-rest/scope` has no effect in a packaged application
 
 - **Opened**: 2026-12-04 (Vidocq/vidocq#954); reopens BUG-20261123-47
-- **Status**: OPEN — the cause is in Vauban, whose changes have their own pull request
+- **Status**: FIXED in Vauban, by its BUG-20261205-72
 
 ### Symptom
 
@@ -799,7 +799,7 @@ the extension needs no run at start. The question it did ask in the processor is
 
 `CyranoScopeConfigAtStartTest` is green because it gives the interface to the container with `addBeanClass`.
 
-### Fix to make, in Vauban
+### Fix, in Vauban
 
 The processor records the extensions that asked and the interfaces they saw. The start runs those extensions again
 with these interfaces, and what they register replaces the bean of the processor: both have the same types and
