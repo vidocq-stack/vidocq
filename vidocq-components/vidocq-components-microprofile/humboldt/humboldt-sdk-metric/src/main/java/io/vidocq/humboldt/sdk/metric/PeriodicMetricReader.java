@@ -20,12 +20,13 @@
 package io.vidocq.humboldt.sdk.metric;
 
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.ExportContext;
+import io.vidocq.humboldt.sdk.common.FailureLog;
 import io.vidocq.humboldt.sdk.metric.data.MetricData;
 import io.vidocq.humboldt.sdk.metric.export.MetricExporter;
 import io.vidocq.humboldt.sdk.metric.export.MetricReader;
 
 import java.lang.System.Logger;
-import java.lang.System.Logger.Level;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -50,6 +51,7 @@ public final class PeriodicMetricReader implements MetricReader {
     private final AtomicBoolean running = new AtomicBoolean(true);
     private final Object flushLock = new Object();
     private final Thread worker;
+    private final FailureLog failures = new FailureLog(LOG);
     private volatile CollectionRegistration registration;
     /** The flushes asked for and not served yet; guarded by {@link #flushLock} (BUG-20261029-04). */
     private final List<CompletableResultCode> flushRequests = new ArrayList<>();
@@ -83,7 +85,7 @@ public final class PeriodicMetricReader implements MetricReader {
             }
         }
         // Shut down: the final drain exported everything, only the exporter may hold something back.
-        return exporter.flush();
+        return ExportContext.call(exporter::flush);
     }
 
     @Override
@@ -97,7 +99,7 @@ public final class PeriodicMetricReader implements MetricReader {
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
-        return exporter.shutdown();
+        return ExportContext.call(exporter::shutdown);
     }
 
     private void workerLoop() {
@@ -149,7 +151,9 @@ public final class PeriodicMetricReader implements MetricReader {
                 requested.forEach(CompletableResultCode::succeed);
                 return;
             }
-            CompletableResultCode rc = exporter.export(metrics);
+            // The collection stays out of the export context: it calls the instruments of the application, whose log
+            // records are exported.
+            CompletableResultCode rc = ExportContext.call(() -> exporter.export(metrics));
             rc.whenComplete(() -> {
                 for (CompletableResultCode r : requested) {
                     if (rc.isSuccess()) r.succeed();
@@ -157,7 +161,7 @@ public final class PeriodicMetricReader implements MetricReader {
                 }
             });
         } catch (RuntimeException e) {
-            LOG.log(Level.WARNING, "Failed to collect/export metrics", e);
+            failures.failed(() -> "Failed to collect/export metrics", e);
             requested.forEach(CompletableResultCode::fail);
         }
     }

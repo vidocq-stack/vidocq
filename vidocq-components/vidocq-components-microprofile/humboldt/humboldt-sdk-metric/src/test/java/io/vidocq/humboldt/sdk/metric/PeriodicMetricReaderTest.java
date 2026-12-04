@@ -20,6 +20,7 @@
 package io.vidocq.humboldt.sdk.metric;
 
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.metric.data.InstrumentType;
 import io.vidocq.humboldt.sdk.metric.data.MetricData;
 import io.vidocq.humboldt.sdk.metric.export.MetricExporter;
@@ -99,6 +100,43 @@ class PeriodicMetricReaderTest {
         reader.register(() -> List.of(METRIC));
         assertTrue(await(reader.flush()).isSuccess());
         assertEquals(List.of(List.of(METRIC)), exporter.exports);
+    }
+
+    /** What the exporter logs is not exported; what an instrument of the application logs is (BUG-20261205-65). */
+    @Test
+    void the_export_is_under_the_export_context_and_the_collection_is_not() {
+        List<String> calls = new CopyOnWriteArrayList<>();
+        MetricExporter tracing = new MetricExporter() {
+            @Override
+            public CompletableResultCode export(Collection<MetricData> metrics) {
+                calls.add("export " + ExportContext.isExporting());
+                return CompletableResultCode.ofSuccess();
+            }
+
+            @Override
+            public CompletableResultCode flush() {
+                calls.add("flush " + ExportContext.isExporting());
+                return CompletableResultCode.ofSuccess();
+            }
+
+            @Override
+            public CompletableResultCode shutdown() {
+                calls.add("shutdown " + ExportContext.isExporting());
+                return CompletableResultCode.ofSuccess();
+            }
+        };
+        PeriodicMetricReader traced = PeriodicMetricReader.builder(tracing).setInterval(Duration.ofHours(1)).build();
+        traced.register(() -> {
+            calls.add("collect " + ExportContext.isExporting());
+            return List.of(METRIC);
+        });
+
+        await(traced.flush());
+        traced.shutdown();
+        traced.flush();
+
+        assertEquals(List.of("collect false", "export true", "collect false", "export true", "shutdown true",
+                "flush true"), calls);
     }
 
     @Test

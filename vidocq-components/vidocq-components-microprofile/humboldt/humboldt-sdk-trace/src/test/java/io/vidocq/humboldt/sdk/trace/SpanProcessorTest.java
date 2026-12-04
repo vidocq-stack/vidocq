@@ -21,6 +21,7 @@ package io.vidocq.humboldt.sdk.trace;
 
 import io.opentelemetry.api.trace.Tracer;
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.trace.data.SpanData;
 import io.vidocq.humboldt.sdk.trace.export.InMemorySpanExporter;
 import io.vidocq.humboldt.sdk.trace.export.SpanExporter;
@@ -28,7 +29,9 @@ import io.vidocq.humboldt.sdk.trace.samplers.Sampler;
 import org.junit.jupiter.api.Test;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -51,6 +54,41 @@ class SpanProcessorTest {
             assertEquals(0, exporter.getFinishedSpans().size(),
                     "AlwaysOff must prevent all export");
         }
+    }
+
+    /** An exporter that logs on the thread that ends the span: its records are not exported (BUG-20261205-65). */
+    @Test
+    void the_simple_processor_exports_under_the_export_context() {
+        List<String> calls = new ArrayList<>();
+        SpanExporter tracing = new SpanExporter() {
+            @Override
+            public CompletableResultCode export(Collection<SpanData> spans) {
+                calls.add("export " + ExportContext.isExporting());
+                return CompletableResultCode.ofSuccess();
+            }
+
+            @Override
+            public CompletableResultCode flush() {
+                calls.add("flush " + ExportContext.isExporting());
+                return CompletableResultCode.ofSuccess();
+            }
+
+            @Override
+            public CompletableResultCode shutdown() {
+                calls.add("shutdown " + ExportContext.isExporting());
+                return CompletableResultCode.ofSuccess();
+            }
+        };
+        try (SdkTracerProvider p = SdkTracerProvider.builder()
+                .setSampler(Sampler.alwaysOn())
+                .addSpanProcessor(SimpleSpanProcessor.create(tracing))
+                .build()) {
+            p.get("x").spanBuilder("order").startSpan().end();
+            p.flush();
+            calls.add("application " + ExportContext.isExporting());
+        }
+
+        assertEquals(List.of("export true", "flush true", "application false", "shutdown true"), calls);
     }
 
     @Test

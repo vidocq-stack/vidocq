@@ -25,6 +25,8 @@ import io.vidocq.chappe.grpc.client.GrpcRequest;
 import io.vidocq.chappe.grpc.client.GrpcResponse;
 import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpHttpSender;
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.ExportContext;
+import io.vidocq.humboldt.sdk.common.FailureLog;
 import io.vidocq.humboldt.sdk.common.Releasable;
 
 import java.lang.System.Logger;
@@ -50,6 +52,9 @@ import javax.net.ssl.SSLContext;
  * only when the server sends a {@code RetryInfo}, which this sender does not read: it is final, as every other
  * status.</p>
  *
+ * <p>A call runs under {@link ExportContext}: what it logs is not exported. Each attempt is logged at {@code DEBUG}; a
+ * batch lost for good is a warning, at a bounded rate ({@link FailureLog}).</p>
+ *
  * <p>{@link Releasable}: the client holds a connection, which a CRaC checkpoint refuses; {@link #release()} closes it
  * once what was sent is answered, {@link #reopen()} starts another client.</p>
  */
@@ -66,9 +71,16 @@ final class OtlpGrpcSender implements Releasable {
     private final AtomicReference<GrpcClient> client = new AtomicReference<>();
     /** The results of the calls made and not answered yet. */
     private final Set<CompletableResultCode> inFlight = ConcurrentHashMap.newKeySet();
+    private final FailureLog failures;
 
     OtlpGrpcSender(Settings settings) {
+        this(settings, new FailureLog(LOG));
+    }
+
+    /** @param failures what logs the batches lost for good */
+    OtlpGrpcSender(Settings settings, FailureLog failures) {
         this.settings = settings;
+        this.failures = failures;
         this.client.set(newClient());
     }
 
@@ -99,7 +111,7 @@ final class OtlpGrpcSender implements Releasable {
         CompletableResultCode result = new CompletableResultCode();
         inFlight.add(result);
         result.whenComplete(() -> inFlight.remove(result));
-        Thread.ofVirtual().start(() -> callWithRetry(call, result));
+        Thread.ofVirtual().start(ExportContext.wrap(() -> callWithRetry(call, result)));
         return result;
     }
 
@@ -114,17 +126,18 @@ final class OtlpGrpcSender implements Releasable {
                     return;
                 }
                 if (response.isOk()) {
+                    failures.recovered(() -> export() + " works again");
                     result.succeed();
                     return;
                 }
                 if (!retryable(response.status()) || attempt >= settings.maxRetries()) {
-                    LOG.log(Level.WARNING, "OTLP {0} gRPC export failed: status {1} {2}",
-                            settings.signalLabel(), response.status(), response.statusMessage());
+                    failures.failed(() -> export() + " failed, its data is dropped: gRPC status " + response.status()
+                            + " " + response.statusMessage());
                     result.fail();
                     return;
                 }
                 long backoffMillis = OtlpHttpSender.computeBackoffMillis(attempt);
-                LOG.log(Level.WARNING, "OTLP {0} gRPC status {1} (attempt {2}/{3}): {4} - retry in {5}ms",
+                LOG.log(Level.DEBUG, "OTLP {0} gRPC status {1} (attempt {2}/{3}): {4} - retry in {5}ms",
                         settings.signalLabel(), response.status(), attempt + 1, settings.maxRetries(),
                         response.statusMessage(), backoffMillis);
                 Thread.sleep(backoffMillis);
@@ -133,6 +146,10 @@ final class OtlpGrpcSender implements Releasable {
             Thread.currentThread().interrupt();
             result.fail();
         }
+    }
+
+    private String export() {
+        return OtlpHttpSender.exportTo(settings.signalLabel(), settings.endpoint());
     }
 
     /** One call on the current client; {@code null} when the exporter is released, before or during the call. */

@@ -22,6 +22,7 @@ package io.vidocq.humboldt.sdk.log.internal;
 import io.opentelemetry.api.logs.LogRecordBuilder;
 import io.opentelemetry.api.logs.Logger;
 import io.vidocq.humboldt.sdk.common.Clock;
+import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.common.InstrumentationScope;
 import io.vidocq.humboldt.sdk.common.Resource;
 import io.vidocq.humboldt.sdk.log.export.LogRecordProcessor;
@@ -30,8 +31,23 @@ import java.util.List;
 
 /**
  * Humboldt logger — {@link Logger} facade that produces {@link SdkLogRecordBuilder} instances.
+ *
+ * <p>Two kinds of records are dropped, because the export would produce the next ones, without end
+ * (BUG-20261205-65): those emitted while exporting ({@link ExportContext}), and those of {@link #EXPORT_LOGGERS}. They
+ * stay in the application's own log.</p>
  */
 public final class SdkLogger implements Logger {
+
+    /**
+     * Loggers, by prefix, of what exports on threads {@link ExportContext} does not reach: the exporters of
+     * OpenTelemetry's own SDK ({@code humboldt-otel-interop} bridges them) and their OkHttp client, and the traces of
+     * the JDK's HTTP client and TLS, off unless a system property turns them on ({@code jdk.httpclient.HttpClient.log},
+     * {@code jdk.internal.httpclient.debug}, {@code javax.net.debug}): its selector thread serves every request of a
+     * client.
+     */
+    private static final List<String> EXPORT_LOGGERS = List.of(
+            "io.opentelemetry.exporter.", "okhttp3.internal.",
+            "jdk.httpclient.", "jdk.internal.httpclient.", "javax.net.ssl");
 
     private final InstrumentationScope scope;
     private final Resource resource;
@@ -44,7 +60,7 @@ public final class SdkLogger implements Logger {
         this.scope = scope;
         this.resource = resource;
         this.clock = clock;
-        this.processors = processors;
+        this.processors = EXPORT_LOGGERS.stream().anyMatch(scope.name()::startsWith) ? List.of() : processors;
     }
 
     @Override

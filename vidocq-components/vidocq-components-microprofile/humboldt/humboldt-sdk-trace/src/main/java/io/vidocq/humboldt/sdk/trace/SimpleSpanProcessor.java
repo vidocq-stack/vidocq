@@ -21,6 +21,7 @@ package io.vidocq.humboldt.sdk.trace;
 
 import io.opentelemetry.context.Context;
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.trace.export.SpanExporter;
 import io.vidocq.humboldt.sdk.trace.export.SpanProcessor;
 
@@ -59,7 +60,7 @@ public final class SimpleSpanProcessor implements SpanProcessor {
     public void onEnd(ReadableSpan span) {
         if (stopped.get()) return;
         if (!span.getSpanContext().isSampled()) return;
-        exporter.export(List.of(span.toSpanData()));
+        ExportContext.run(() -> exporter.export(List.of(span.toSpanData())));
     }
 
     @Override
@@ -74,12 +75,12 @@ public final class SimpleSpanProcessor implements SpanProcessor {
 
     @Override
     public CompletableResultCode flush() {
-        return exporter.flush();
+        return ExportContext.call(exporter::flush);
     }
 
     @Override
     public CompletableResultCode shutdown() {
         if (!stopped.compareAndSet(false, true)) return CompletableResultCode.ofSuccess();
-        return exporter.shutdown();
+        return ExportContext.call(exporter::shutdown);
     }
 }

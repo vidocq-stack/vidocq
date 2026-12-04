@@ -20,6 +20,7 @@
 package io.vidocq.humboldt.sdk.log;
 
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.log.data.LogRecordData;
 import io.vidocq.humboldt.sdk.log.export.LogRecordExporter;
 import io.vidocq.humboldt.sdk.log.export.LogRecordProcessor;
@@ -51,17 +52,17 @@ public final class SimpleLogRecordProcessor implements LogRecordProcessor {
     @Override
     public void onEmit(LogRecordData logRecord) {
         if (stopped.get()) return;
-        exporter.export(List.of(logRecord));
+        ExportContext.run(() -> exporter.export(List.of(logRecord)));
     }
 
     @Override
     public CompletableResultCode flush() {
-        return exporter.flush();
+        return ExportContext.call(exporter::flush);
     }
 
     @Override
     public CompletableResultCode shutdown() {
         if (!stopped.compareAndSet(false, true)) return CompletableResultCode.ofSuccess();
-        return exporter.shutdown();
+        return ExportContext.call(exporter::shutdown);
     }
 }

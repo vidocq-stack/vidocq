@@ -29,6 +29,7 @@ import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.SpanContext;
 import io.opentelemetry.context.Context;
 import io.vidocq.humboldt.sdk.common.Clock;
+import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.common.InstrumentationScope;
 import io.vidocq.humboldt.sdk.common.Resource;
 import io.vidocq.humboldt.sdk.log.data.LogRecordData;
@@ -44,7 +45,8 @@ import java.util.concurrent.TimeUnit;
  * Internal implementation of {@link LogRecordBuilder}.
  *
  * <p>Collect-then-emit: accumulates severity/body/attrs/event name/context until {@link #emit()},
- * then creates an immutable {@link LogRecordData} and notifies all processors.</p>
+ * then creates an immutable {@link LogRecordData} and notifies all processors. A record emitted while exporting
+ * ({@link ExportContext}) is dropped.</p>
  */
 public final class SdkLogRecordBuilder implements LogRecordBuilder {
 
@@ -179,6 +181,9 @@ public final class SdkLogRecordBuilder implements LogRecordBuilder {
 
     @Override
     public void emit() {
+        if (processors.isEmpty() || ExportContext.isExporting()) {
+            return;
+        }
         long observed = observedEpochNanos > 0 ? observedEpochNanos : clock.now();
         long ts = timestampEpochNanos > 0 ? timestampEpochNanos : observed;
         Context ctx = context != null ? context : Context.current();

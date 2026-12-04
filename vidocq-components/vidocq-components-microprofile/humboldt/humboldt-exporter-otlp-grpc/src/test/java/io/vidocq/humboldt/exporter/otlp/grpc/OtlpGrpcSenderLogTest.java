@@ -1,0 +1,117 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.humboldt.exporter.otlp.grpc;
+
+import io.vidocq.chappe.api.GrpcStatus;
+import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpProtoSpanEncoder;
+import io.vidocq.humboldt.sdk.common.Clock;
+import io.vidocq.humboldt.sdk.common.FailureLog;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.URI;
+import java.time.Duration;
+import java.util.List;
+import java.util.ResourceBundle;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** What the OTLP/gRPC sender writes in the application's log while the collector is down (BUG-20261205-65). */
+class OtlpGrpcSenderLogTest {
+
+    private final AtomicLong nanos = new AtomicLong();
+    private final List<String> lines = new CopyOnWriteArrayList<>();
+    private final System.Logger logger = new System.Logger() {
+        @Override
+        public String getName() {
+            return "recording";
+        }
+
+        @Override
+        public boolean isLoggable(Level level) {
+            return true;
+        }
+
+        @Override
+        public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
+            lines.add(level + " " + msg);
+        }
+
+        @Override
+        public void log(Level level, ResourceBundle bundle, String format, Object... params) {
+            lines.add(level + " " + format);
+        }
+    };
+    private final Clock clock = new Clock() {
+        @Override
+        public long now() {
+            return 0L;
+        }
+
+        @Override
+        public long nanoTime() {
+            return nanos.get();
+        }
+    };
+    private OtlpGrpcReceiver receiver;
+    private OtlpGrpcSender sender;
+
+    @BeforeEach
+    void start() {
+        receiver = OtlpGrpcReceiver.cleartext();
+        sender = new OtlpGrpcSender(new OtlpGrpcSender.Settings(URI.create(receiver.endpoint()),
+                "opentelemetry.proto.collector.trace.v1.TraceService", "traces", List.of(), Duration.ofSeconds(30),
+                Duration.ofSeconds(30), 1, null), new FailureLog(logger, clock));
+    }
+
+    @AfterEach
+    void stop() {
+        sender.release();
+        receiver.close();
+    }
+
+    private boolean send() {
+        return sender.send(OtlpProtoSpanEncoder.encode(TestData.spans())).join(60, TimeUnit.SECONDS).isSuccess();
+    }
+
+    @Test
+    void a_collector_that_stays_down_is_logged_once_then_once_a_minute_then_when_it_is_back() {
+        int unavailable = GrpcStatus.UNAVAILABLE;
+        receiver.answer(unavailable, unavailable, unavailable, unavailable, unavailable, unavailable);
+        send();
+        send();
+        nanos.addAndGet(Duration.ofMinutes(1).toNanos());
+        send();
+        assertTrue(send());
+        assertTrue(send());
+
+        String export = "OTLP traces export to " + receiver.endpoint();
+        assertEquals(3, lines.size(), lines::toString);
+        assertTrue(lines.get(0).startsWith("WARNING " + export + " failed, its data is dropped: gRPC status 14"),
+                lines::toString);
+        assertTrue(lines.get(1).endsWith("(1 other failures since the previous message)"), lines::toString);
+        assertEquals("INFO " + export + " works again", lines.get(2));
+    }
+}

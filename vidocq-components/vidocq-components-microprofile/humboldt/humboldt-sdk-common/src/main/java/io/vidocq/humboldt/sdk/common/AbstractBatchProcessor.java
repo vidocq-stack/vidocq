@@ -20,7 +20,6 @@
 package io.vidocq.humboldt.sdk.common;
 
 import java.lang.System.Logger;
-import java.lang.System.Logger.Level;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -50,6 +49,9 @@ import java.util.function.Function;
  * before it has completed and the exporter has flushed: a successful flush means that everything offered before it
  * was exported (BUG-20261029-04).</p>
  *
+ * <p>The exporter is called under {@link ExportContext}: what it logs is not exported. The loss of items, by an export
+ * that throws or by a full queue, is logged at a bounded rate ({@link FailureLog}).</p>
+ *
  * <p>The worker runs on a virtual thread ({@link Thread#ofVirtual()}) —
  * no carrier-thread pinning on pure Java blocking operations
  * (see JEP 444).</p>
@@ -78,6 +80,8 @@ public abstract class AbstractBatchProcessor<T> {
     private final Set<CompletableResultCode> inFlight = ConcurrentHashMap.newKeySet();
     /** Whether an export failed since the last flush was served: that flush reports the failure. */
     private final AtomicBoolean exportFailed = new AtomicBoolean();
+    private final FailureLog exportFailures;
+    private final FailureLog droppedItems;
 
     /**
      * @param workerName        virtual thread name (for example {@code "humboldt-batch-span-processor"})
@@ -97,6 +101,23 @@ public abstract class AbstractBatchProcessor<T> {
             Function<List<T>, CompletableResultCode> exportBatch,
             java.util.function.Supplier<CompletableResultCode> flushExporter,
             java.util.function.Supplier<CompletableResultCode> shutdownExporter) {
+        this(workerName, maxQueueSize, maxExportBatchSize, scheduleDelay, exportBatch, flushExporter,
+                shutdownExporter, () -> new FailureLog(LOG));
+    }
+
+    /** @param failureLog builds what logs the failed exports, then what logs the dropped items */
+    @SuppressWarnings("java:S107") // the published constructor, and the logs of its tests
+    AbstractBatchProcessor(
+            String workerName,
+            int maxQueueSize,
+            int maxExportBatchSize,
+            Duration scheduleDelay,
+            Function<List<T>, CompletableResultCode> exportBatch,
+            java.util.function.Supplier<CompletableResultCode> flushExporter,
+            java.util.function.Supplier<CompletableResultCode> shutdownExporter,
+            java.util.function.Supplier<FailureLog> failureLog) {
+        this.exportFailures = failureLog.get();
+        this.droppedItems = failureLog.get();
         this.workerName = workerName;
         this.maxExportBatchSize = maxExportBatchSize;
         this.scheduleDelayNanos = scheduleDelay.toNanos();
@@ -106,14 +127,16 @@ public abstract class AbstractBatchProcessor<T> {
         this.shutdownExporter = shutdownExporter;
         this.worker = Thread.ofVirtual()
                 .name(workerName)
-                .start(this::workerLoop);
+                .start(ExportContext.wrap(this::workerLoop));
     }
 
     /** To be called from the subclass callback (onEnd/onEmit). */
     protected final void offer(T item) {
         if (!running.get()) return;
         if (!queue.offer(item)) {
-            LOG.log(Level.WARNING, "{0} queue full — item dropped", workerName);
+            // Once, then at a bounded rate, and never exported: the item may be a log record, and the message a record
+            // too many for the same queue.
+            droppedItems.failed(() -> workerName + " queue full: item dropped");
             return;
         }
         // Wake the worker once per full batch: a volatile read per item, a CAS and a monitor once per batch.
@@ -137,7 +160,7 @@ public abstract class AbstractBatchProcessor<T> {
                 return code;
             }
         }
-        return flushExporter.get();
+        return ExportContext.call(flushExporter);
     }
 
     protected final CompletableResultCode shutdownBase() {
@@ -150,7 +173,7 @@ public abstract class AbstractBatchProcessor<T> {
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
-        return shutdownExporter.get();
+        return ExportContext.call(shutdownExporter);
     }
 
     private void workerLoop() {
@@ -236,7 +259,7 @@ public abstract class AbstractBatchProcessor<T> {
             });
         } catch (RuntimeException e) {
             exportFailed.set(true);
-            LOG.log(Level.WARNING, "Batch export failure " + workerName + " (" + batch.size() + " items)", e);
+            exportFailures.failed(() -> "Batch export failure " + workerName + " (" + batch.size() + " items)", e);
         }
     }
 }

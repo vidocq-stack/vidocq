@@ -19,7 +19,10 @@
  */
 package io.vidocq.humboldt.exporter.otlp.http.internal;
 
+import io.vidocq.humboldt.sdk.common.Clock;
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.ExportContext;
+import io.vidocq.humboldt.sdk.common.FailureLog;
 import io.vidocq.humboldt.sdk.common.Releasable;
 
 import java.lang.System.Logger;
@@ -34,7 +37,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.Executors;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -48,6 +51,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>Async: each {@link #send(byte[])} launches a virtual thread that executes
  * the HTTP request + retry. Returns a {@link CompletableResultCode} that completes
  * at the end (success / definitive failure after {@code maxRetries}).</p>
+ *
+ * <p>The threads of an export run under {@link ExportContext}: what they and the client log is not exported. Each
+ * attempt is logged at {@code DEBUG}; a batch lost for good is a warning, at a bounded rate ({@link FailureLog}).</p>
  *
  * <p>{@link Releasable}: the client keeps its connections to the collector in a pool, which a CRaC checkpoint
  * refuses; {@link #release()} closes the client once what was sent is answered, {@link #reopen()} builds another.</p>
@@ -67,6 +73,7 @@ public final class OtlpHttpSender implements Releasable {
     private final String contentType;
     /** The results of the requests sent and not answered yet. */
     private final Set<CompletableResultCode> inFlight = ConcurrentHashMap.newKeySet();
+    private final FailureLog failures;
 
     private OtlpHttpSender(Builder b) {
         this.endpoint = b.endpoint;
@@ -76,15 +83,21 @@ public final class OtlpHttpSender implements Releasable {
         this.maxRetries = b.maxRetries;
         this.signalLabel = b.signalLabel;
         this.contentType = b.contentType;
+        this.failures = new FailureLog(LOG, b.logClock);
         this.client.set(newClient());
     }
 
     private HttpClient newClient() {
         return HttpClient.newBuilder()
                 .connectTimeout(connectTimeout)
-                .executor(Executors.newVirtualThreadPerTaskExecutor())
+                .executor(clientExecutor())
                 .version(HttpClient.Version.HTTP_1_1)
                 .build();
+    }
+
+    /** The threads the client works on: what it logs there belongs to the export. */
+    static Executor clientExecutor() {
+        return task -> Thread.startVirtualThread(ExportContext.wrap(task));
     }
 
     /**
@@ -137,7 +150,7 @@ public final class OtlpHttpSender implements Releasable {
         CompletableResultCode result = new CompletableResultCode();
         inFlight.add(result);
         result.whenComplete(() -> inFlight.remove(result));
-        Thread.ofVirtual().start(() -> sendWithRetry(req, result, 0));
+        Thread.ofVirtual().start(ExportContext.wrap(() -> sendWithRetry(req, result, 0)));
         return result;
     }
 
@@ -159,25 +172,29 @@ public final class OtlpHttpSender implements Releasable {
         try {
             HttpResponse<String> resp = current.send(req, HttpResponse.BodyHandlers.ofString());
             int sc = resp.statusCode();
-            if (sc >= 200 && sc < 300) { result.succeed(); return; }
+            if (sc >= 200 && sc < 300) {
+                failures.recovered(() -> exportTo(signalLabel, endpoint) + " works again");
+                result.succeed();
+                return;
+            }
             if (sc >= 500 && attempt < maxRetries) {
                 long backoffMs = computeBackoffMillis(attempt);
-                LOG.log(Level.WARNING,
+                LOG.log(Level.DEBUG,
                         "OTLP {0} HTTP {1} (attempt {2}/{3}) - retry in {4}ms",
                         signalLabel, sc, attempt + 1, maxRetries, backoffMs);
                 Thread.sleep(backoffMs);
                 sendWithRetry(req, result, attempt + 1);
                 return;
             }
-            LOG.log(Level.WARNING, "OTLP {0} HTTP permanent rejection: {1} — {2}",
-                    signalLabel, sc, resp.body());
+            failures.failed(() -> exportTo(signalLabel, endpoint) + " failed, its data is dropped: HTTP " + sc + " "
+                    + resp.body());
             result.fail();
         } catch (Exception e) {
             if (attempt < maxRetries) {
                 long backoffMs = computeBackoffMillis(attempt);
-                LOG.log(Level.WARNING,
+                LOG.log(Level.DEBUG,
                         "OTLP {0} send failed (attempt {1}/{2}): {3} — retrying in {4}ms",
-                        signalLabel, attempt + 1, maxRetries, e.getMessage(), backoffMs);
+                        signalLabel, attempt + 1, maxRetries, e.toString(), backoffMs);
                 try {
                     Thread.sleep(backoffMs);
                     sendWithRetry(req, result, attempt + 1);
@@ -187,9 +204,20 @@ public final class OtlpHttpSender implements Releasable {
                 }
                 return;
             }
-            LOG.log(Level.ERROR, "OTLP " + signalLabel + " send permanently failed", e);
+            LOG.log(Level.DEBUG, "OTLP " + signalLabel + " send permanently failed", e);
+            failures.failed(() -> exportTo(signalLabel, endpoint) + " failed, its data is dropped: " + e);
             result.fail();
         }
+    }
+
+    /**
+     * How a message names an export: {@code OTLP traces export to http://localhost:4318/v1/traces}, without the user
+     * information and the query an endpoint may carry.
+     */
+    public static String exportTo(String signalLabel, URI endpoint) {
+        String port = endpoint.getPort() < 0 ? "" : ":" + endpoint.getPort();
+        return "OTLP " + signalLabel + " export to " + endpoint.getScheme() + "://" + endpoint.getHost() + port
+                + endpoint.getRawPath();
     }
 
     /**
@@ -208,6 +236,7 @@ public final class OtlpHttpSender implements Releasable {
         private int maxRetries = 3;
         private String signalLabel = "?";
         private String contentType = "application/json";
+        private Clock logClock = Clock.system();
 
         public Builder setEndpoint(URI endpoint) {
             this.endpoint = endpoint;
@@ -252,6 +281,12 @@ public final class OtlpHttpSender implements Releasable {
         /** {@code Content-Type} of the requests, that of the payload's encoding; {@code application/json} by default. */
         public Builder setContentType(String contentType) {
             if (contentType != null) this.contentType = contentType;
+            return this;
+        }
+
+        /** What spaces the messages about failed exports, see {@link FailureLog}; for the tests. */
+        Builder setLogClock(Clock clock) {
+            this.logClock = clock;
             return this;
         }
 
