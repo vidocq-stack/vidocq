@@ -1,57 +1,19 @@
 = Getting started
-:description: First JAX-RS endpoint protected by JWT, minimal MP-Config setup, first expected 401/200/403, in under five minutes.
+:description: A first REST resource protected by a JSON Web Token: the key, the token, the 401, the 403 and the 200, in a Vidocq application or standalone.
 
 [.lead]
-This page assumes a Jakarta REST 4.0 application already running on xref:cassini::index.adoc[Cassini] (or any other compliant JAX-RS 4.0 runtime) with xref:vauban::index.adoc[Vauban] as the CDI container. It describes the addition of Cervantes: dependencies, minimal MP-Config setup, `@RolesAllowed` annotation on a resource, and first calls with and without a bearer token.
+A resource that answers only to a caller whose token says `manager`: first in a Vidocq application, then with Cassini and a CDI container alone. You play the identity provider: you make the key and sign the token.
 
 == Prerequisites
 
-* Java 25 (LTS) — Temurin recommended.
-* To build Cervantes itself from source: Maven 3.10.0, pinned with Java in the `.sdkmanrc` of the monorepo's root, with its Maven wrapper (`./mvnw`). Build from that root: the monorepo holds the shared parent POM `io.vidocq:vidocq-parent` and every brick Cervantes needs, so nothing has to be installed first.
-* A JAX-RS 4.0 application already deployed, with at least an `Application` class and a `@Path` resource.
-* xref:vauban::index.adoc[Vauban] active as the CDI 4.1 Lite container.
-* xref:ravel::index.adoc[Ravel] active as the MicroProfile Config implementation (Cervantes reads `mp.jwt.*` keys through the standard SPI).
+* **Java 25** (Temurin recommended): check with `java -version`
+* `openssl`, for the key and the token
+* for Vidocq, its CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[install it]; for the standalone project, **Maven 3.9+**
 
-[source,bash]
-----
-# from the root of the monorepo
-sdk env
-./mvnw -ntp -pl vidocq-components/vidocq-components-microprofile/cervantes/cervantes-cdi-vauban,vidocq-components/vidocq-components-microprofile/cervantes/cervantes-jaxrs -am install -DskipTests
-----
+[#prepare-the-verification-public-key]
+== Prepare a key and a token
 
-== Maven dependencies
-
-For a standard JAX-RS application, declaring the two integration modules (`cervantes-cdi-vauban` + `cervantes-jaxrs`) is enough: they transitively pull in `cervantes-core`, `cervantes-api` and `cervantes-mp-jwt-api`.
-
-[source,xml,subs=attributes+]
-----
-<dependencies>
-    <dependency>
-        <groupId>io.vidocq.cervantes</groupId>
-        <artifactId>cervantes-cdi-vauban</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-    <dependency>
-        <groupId>io.vidocq.cervantes</groupId>
-        <artifactId>cervantes-jaxrs</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-</dependencies>
-----
-
-[NOTE]
-====
-In an application packaged by xref:vidocq::index.adoc[Vidocq Runtime], simply include the `vidocq-runtime-cervantes-jwt-extension` wrapper instead of declaring the two artefacts directly — it sets up the transitive dependency and registers it as a Vidocq extension.
-====
-
-== Prepare the verification public key
-
-Cervantes verifies the token signature with the issuer's public key. Two typical modes:
-
-. **JWKS** — the issuer publishes its keys at `https://issuer.example.com/.well-known/jwks.json`; `kid`-based resolution allows transparent rotation.
-. **PEM** — X.509 public key inline in the configuration, or pointed to by file. Simpler for tests, less flexible in production.
-
-Example: generate an RSA pair for testing and extract the public key as PEM.
+In an empty folder, make a pair of keys. The private one signs the tokens and stays here; the application gets the public one.
 
 [source,bash]
 ----
@@ -59,103 +21,279 @@ openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out private.pem
 openssl rsa -in private.pem -pubout -out public.pem
 ----
 
-Place `public.pem` under `src/main/resources/META-INF/keys/` of the application — Cervantes reads a location that is neither a URL nor a `file:` path as a class-path resource (no `classpath:` prefix).
+In the same folder, the script `token.sh` signs a token valid for five minutes, with the role you give it:
 
-== MicroProfile Config
+[source,bash]
+----
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+now=$(date +%s)
+header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
+claims=$(printf '{"iss":"https://issuer.example.com","aud":"orders-api","upn":"ada@example.com","groups":["%s"],"iat":%s,"exp":%s}' "$1" "$now" "$((now + 300))" | b64url)
+signature=$(printf '%s.%s' "$header" "$claims" | openssl dgst -sha256 -sign private.pem -binary | b64url)
+echo "$header.$claims.$signature"
+----
 
-Put the keys in `META-INF/microprofile-config.properties`:
+With a real identity provider you write none of this: it signs the tokens, and publishes its public key at an address.
+
+[#with-vidocq]
+== With Vidocq
+
+Create an application with REST and JWT, and give it the public key:
+
+[source,bash]
+----
+vidocq create --name orders --group-id com.acme --extension rest-cassini,jwt-cervantes
+cd orders
+mkdir src/main/resources/keys
+cp ../public.pem src/main/resources/keys/
+----
+
+[#microprofile-config]
+At the end of `src/main/resources/vidocq.properties`, say which tokens to accept:
 
 [source,properties]
 ----
-# Verification public key — pick one:
-#   - JWKS URL (production), or
-#   - classpath/file path (tests).
-mp.jwt.verify.publickey.location=/META-INF/keys/public.pem
-
-# Expected issuer (the "iss" claim) — required for spec conformance
+mp.jwt.verify.publickey.location=/keys/public.pem
 mp.jwt.verify.issuer=https://issuer.example.com
-
-# Accepted audiences (the "aud" claim) — comma-separated
 mp.jwt.verify.audiences=orders-api
 
-# Optional: restrict to one algorithm family (unset: RS256 and ES256 are both accepted, MP JWT 2.2)
-mp.jwt.verify.publickey.algorithm=RS256
+# no Keycloak container under vidocq dev: the key and the issuer above are ours
+vidocq.dev.devServices=false
 ----
 
-All these keys are defined by MP JWT 2.2 §9. See xref:reference.adoc[Reference] for the exhaustive list.
-
-== Annotate the JAX-RS resource
-
-A minimal resource, protected by `@RolesAllowed` and injecting both the full `JsonWebToken` principal and a single claim.
+[#annotate-the-jax-rs-resource]
+Then the resource, `src/main/java/com/acme/orders/OrderResource.java`. One method answers everybody, the other only to a `manager`:
 
 [source,java]
 ----
-package io.example.orders;
+package com.acme.orders;
 
 import jakarta.annotation.security.RolesAllowed;
+import jakarta.enterprise.context.RequestScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
-import jakarta.ws.rs.Produces;
-import jakarta.ws.rs.core.MediaType;
-import org.eclipse.microprofile.jwt.Claim;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 
+@RequestScoped
 @Path("/orders")
 public class OrderResource {
 
     @Inject
-    JsonWebToken jwt;            // validated principal (anonymous if no token)
-
-    @Inject
-    @Claim("email")
-    String email;                // single claim, typed as String
+    JsonWebToken caller;
 
     @GET
+    public String all() {
+        return "hello " + caller.getName();
+    }
+
+    @GET
+    @Path("/late")
     @RolesAllowed("manager")
-    @Produces(MediaType.APPLICATION_JSON)
-    public String list() {
-        return """
-               { "caller": "%s", "email": "%s", "groups": %s }
-               """.formatted(jwt.getName(), email, jwt.getGroups());
+    public String late() {
+        return "late orders, for " + caller.getName();
     }
 }
 ----
 
-No filter to register manually: the Vauban BCE and the Cassini `@Provider` auto-discovery enable `JwtAuthenticationFilter` (priority `AUTHENTICATION`) and `RolesAllowedDynamicFeature` at startup.
+Start it with `vidocq dev`.
 
-== First calls: three cases
+[#first-calls-three-cases]
+=== First calls
+
+From the folder of the keys:
+
+[source,console]
+----
+$ curl http://localhost:8080/orders
+hello null
+
+$ curl -i http://localhost:8080/orders/late
+HTTP/1.1 401
+
+$ curl http://localhost:8080/orders/late -H "Authorization: Bearer $(sh token.sh manager)"
+late orders, for ada@example.com
+
+$ curl -i http://localhost:8080/orders/late -H "Authorization: Bearer $(sh token.sh seller)"
+HTTP/1.1 403
+----
+
+Without a token, the caller is anonymous: the first method answers, the second says `401`. With a good token and the wrong role, it says `403`. A token that is false, expired or made for somebody else gets a `401` everywhere, on the first method too.
+
+In an application you already have: xref:integration.adoc#vidocq-add[Integration, Vidocq]. Every setting, and how to find why a token is refused: xref:configuration.adoc#with-vidocq[Configuration].
+
+[#standalone]
+== Standalone
+
+Cervantes works in a Jakarta REST application whose resources are CDI beans. This project takes xref:{page-component-version}@cassini::index.adoc[Cassini] and xref:{page-component-version}@vauban::index.adoc[Vauban]; Weld, Tomcat, Open Liberty and Quarkus are on xref:integration.adoc[Integration].
+
+[#maven-dependencies]
+=== The project
+
+A single, complete `pom.xml`:
+
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>orders</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- checks the tokens of a Jakarta REST application, and brings the MicroProfile JWT API -->
+        <dependency>
+            <groupId>io.vidocq.cervantes</groupId>
+            <artifactId>cervantes-jaxrs</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- Jakarta REST, with its HTTP server, its resources as CDI beans, and JSON -->
+        <dependency>
+            <groupId>io.vidocq.cassini</groupId>
+            <artifactId>cassini-chappe</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.cassini</groupId>
+            <artifactId>cassini-cdi</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.champollion</groupId>
+            <artifactId>champollion-jsonb</artifactId>
+            <version>{project-version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- the CDI container -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <version>4.1.0</version>
+        </dependency>
+        <!-- MicroProfile Config: reads the mp.jwt.* keys -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-core</artifactId>
+            <version>{project-version}</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.cassini</groupId>
+                            <artifactId>cassini-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.orders.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+
+`cervantes-jaxrs` brings the annotations as a named Java module (`cervantes-mp-jwt-api`). Do not add `org.eclipse.microprofile.jwt:microprofile-jwt-auth-api`.
+
+=== The classes
+
+The resource <<annotate-the-jax-rs-resource,above>>, in `src/main/java/com/example/orders/` and the package `com.example.orders`, then:
+
+[source,java]
+----
+package com.example.orders;
+
+import jakarta.ws.rs.ApplicationPath;
+import jakarta.ws.rs.core.Application;
+
+@ApplicationPath("/")
+public class OrdersApplication extends Application {
+}
+----
+
+[source,java]
+----
+package com.example.orders;
+
+import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.ws.rs.SeBootstrap;
+
+public class Main {
+
+    public static void main(String[] args) throws Exception {
+        // the container first: Cassini looks for it when it starts
+        var container = VaubanContainer.builder().scanClasspath().build();
+
+        SeBootstrap.start(OrdersApplication.class,
+                        SeBootstrap.Configuration.builder().host("localhost").port(8080).build())
+                .toCompletableFuture().join();
+        System.out.println("http://localhost:8080/orders");
+
+        Thread.currentThread().join();
+    }
+}
+----
+
+The public key goes in `src/main/resources/keys/public.pem`, and the keys in `src/main/resources/META-INF/microprofile-config.properties`:
+
+[source,properties]
+----
+mp.jwt.verify.publickey.location=/keys/public.pem
+mp.jwt.verify.issuer=https://issuer.example.com
+mp.jwt.verify.audiences=orders-api
+----
+
+=== Run it
 
 [source,bash]
 ----
-# 1. No bearer token — the request is anonymous, @RolesAllowed refuses → 401
-curl -i http://localhost:8080/orders
-
-# 2. With a bearer token signed by the wrong key → 401
-curl -i -H "Authorization: Bearer eyJ.invalid.signature" http://localhost:8080/orders
-
-# 3. Mint a short-lived RS256 token with the private.pem generated earlier,
-#    groups including "manager" → 200
-b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
-now=$(date +%s)
-header=$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)
-claims=$(printf '{"iss":"https://issuer.example.com","aud":"orders-api","upn":"manager@example.com","groups":["manager"],"iat":%s,"exp":%s}' "$now" "$((now + 300))" | b64url)
-signature=$(printf '%s.%s' "$header" "$claims" | openssl dgst -sha256 -sign private.pem -binary | b64url)
-TOKEN="$header.$claims.$signature"
-
-curl -i -H "Authorization: Bearer $TOKEN" http://localhost:8080/orders
+mvn -q compile exec:exec
 ----
 
-A token forged for a user without the `manager` role returns `403 Forbidden`.
-
-[NOTE]
-====
-To forge tokens from Java tests, see the `TestJwts` helper in `cervantes-core/src/test` — its `sign(JsonObject header, JsonObject claims, PrivateKey key, SignatureAlgorithm alg)` method builds and signs a compact JWS through `java.security.Signature`, with no third-party library.
-====
+The four <<first-calls-three-cases,calls above>> give the same answers. Nothing registers Cervantes: Cassini finds its filters among the beans.
 
 == The server-side pipeline
 
-. xref:chappe::index.adoc[Chappe] receives the HTTP request and hands the `ContainerRequestContext` to xref:cassini::index.adoc[Cassini].
+. The HTTP server hands the request to the Jakarta REST implementation, xref:chappe::index.adoc[Chappe] to xref:cassini::index.adoc[Cassini] in a Vidocq application.
 . `JwtAuthenticationFilter` (`@PreMatching`, priority `AUTHENTICATION`) reads `Authorization: Bearer …` and extracts the raw token.
 . `DefaultJwtValidator` decodes the header (Base64url) → selects the key via `kid` → verifies the signature through `java.security.Signature` → validates the claims (`iss`, `aud`, `exp`, `nbf`, `iat`).
 . The validated `JsonWebToken` is set on `JsonWebTokenContext` (`@RequestScoped`) and on a new `JwtSecurityContext` injected into the JAX-RS request via `setSecurityContext`.
@@ -181,10 +319,11 @@ To forge tokens from Java tests, see the `TestJwts` helper in `cervantes-core/sr
 | Same `location` key pointing to a JWKS URL.
 |===
 
-See xref:concepts.adoc[Concepts] for the semantics of each source, and xref:reference.adoc[Reference] for the exhaustive list of `mp.jwt.*` keys.
+See xref:concepts.adoc[Concepts] for the semantics of each source, and xref:configuration.adoc#location-explained[Configuration] for what each one accepts.
 
 == Next step
 
-* xref:concepts.adoc[Concepts] — JWT, claims, signature, JWK Set, rotation.
-* xref:usage.adoc[Usage patterns] — advanced `@RolesAllowed`, typed `@Claim`, JWE, cookies.
-* xref:reference.adoc[Reference] — all `mp.jwt.*` keys, all algorithms.
+* xref:integration.adoc[Integration]: Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration]: every `mp.jwt.*` key, and why a token gets a `401`.
+* xref:usage.adoc[Usage patterns]: `@RolesAllowed`, typed `@Claim`, cookies, a JWKS, encrypted tokens.
+* xref:concepts.adoc[Concepts]: JWT, claims, signature, JWK Set, rotation.

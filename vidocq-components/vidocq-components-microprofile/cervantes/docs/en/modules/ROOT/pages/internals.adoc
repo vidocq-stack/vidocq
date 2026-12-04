@@ -243,4 +243,5 @@ No Mockito — only hand-written doubles and generated key pairs.
 
 * xref:concepts.adoc[Concepts] — JWT, claims, signature, JWK Set.
 * xref:tck.adoc[TCK] — what the official suite validates.
-* xref:reference.adoc[Reference] — annotations and `mp.jwt.*` keys.
+* xref:configuration.adoc[Configuration] — the `mp.jwt.*` keys.
+* xref:reference.adoc[Reference] — annotations.
