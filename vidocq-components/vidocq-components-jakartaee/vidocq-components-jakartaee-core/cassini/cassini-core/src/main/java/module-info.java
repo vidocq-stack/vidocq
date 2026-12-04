@@ -78,5 +78,7 @@ module io.vidocq.cassini.core {
     // jakarta.ws.rs.ext.RuntimeDelegate provided by cassini-chappe or
     // cassini-jdk-http (transport-specific for SeBootstrap). Cassini-core
     // does not expose its CassiniRuntimeDelegate via ServiceLoader to avoid
-    // a collision: that is the role of the active transport adapter.
+    // a collision: that is the role of the active transport adapter, which a delegate
+    // without a server (cassini-client, cassini-servlet) looks up for SeBootstrap.
+    uses jakarta.ws.rs.ext.RuntimeDelegate;
 }

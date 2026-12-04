@@ -30,8 +30,11 @@ import jakarta.ws.rs.core.UriBuilder;
 import jakarta.ws.rs.core.Variant;
 import jakarta.ws.rs.ext.RuntimeDelegate;
 
+import java.util.Optional;
+import java.util.ServiceLoader;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
+import java.util.stream.Stream;
 
 /**
  * Implémentation minimale de {@link RuntimeDelegate} pour débloquer
@@ -84,11 +87,26 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
         return new CassiniBootstrapConfigBuilder();
     }
 
+    /**
+     * Hands the start over to the transport: this delegate has no server. {@code RuntimeDelegate.getInstance()} gives
+     * the first delegate found, which may be the one of {@code cassini-client} or {@code cassini-servlet} although a
+     * transport is there too (BUG-20261204-41).
+     */
     @Override public CompletionStage<SeBootstrap.Instance> bootstrap(Application application, SeBootstrap.Configuration config) {
-        // SE-Bootstrap requires an HTTP transport — provided by cassini-chappe or
-        // cassini-jdk-http which override this method via a subclass.
-        return CompletableFuture.failedFuture(new UnsupportedOperationException(
-                "SeBootstrap requires a transport adapter (cassini-chappe or cassini-jdk-http) on the classpath"));
+        return transport()
+                .map(transport -> transport.bootstrap(application, config))
+                .orElseGet(() -> CompletableFuture.failedFuture(new UnsupportedOperationException("SeBootstrap requires"
+                        + " a transport adapter: cassini-chappe or cassini-jdk-http, on the module path or the class path")));
+    }
+
+    /** The first transport, looked up as {@code RuntimeDelegate.getInstance()} looks up its delegate. */
+    private static Optional<RuntimeDelegate> transport() {
+        return Stream.of(Thread.currentThread().getContextClassLoader(), CassiniRuntimeDelegate.class.getClassLoader())
+                .distinct()
+                .flatMap(loader -> ServiceLoader.load(RuntimeDelegate.class, loader).stream())
+                .filter(delegate -> TransportRuntimeDelegate.class.isAssignableFrom(delegate.type()))
+                .map(ServiceLoader.Provider::get)
+                .findFirst();
     }
 
     @Override public CompletionStage<SeBootstrap.Instance> bootstrap(Class<? extends Application> clazz, SeBootstrap.Configuration config) {

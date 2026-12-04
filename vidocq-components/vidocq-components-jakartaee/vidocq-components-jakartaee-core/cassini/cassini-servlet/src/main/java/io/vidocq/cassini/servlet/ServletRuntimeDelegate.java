@@ -25,8 +25,8 @@ import io.vidocq.cassini.internal.runtime.CassiniRuntimeDelegate;
  * The {@link jakarta.ws.rs.ext.RuntimeDelegate} of an application run as a Servlet: response builders, URI builders
  * and header delegates. There is no SE bootstrap here, a Servlet container starts the application.
  *
- * <p>When another Cassini transport is on the module path too, name the delegate with
- * {@code -Djakarta.ws.rs.ext.RuntimeDelegate=io.vidocq.cassini.servlet.ServletRuntimeDelegate}.
+ * <p>Another Cassini delegate may be found first when its module is there too: they only differ by the SE bootstrap, which
+ * this one leaves to the transport it finds.
  */
 public final class ServletRuntimeDelegate extends CassiniRuntimeDelegate {
 }

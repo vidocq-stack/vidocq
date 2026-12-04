@@ -1399,3 +1399,28 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   default value, as its Javadoc says (`sslContext(null)` failed `build()` with a `NullPointerException`).
 - **Regression tests**: `ChappeSeBootstrapHttpsTest` and `JdkHttpSeBootstrapHttpsTest` (7 tests each),
   `TransportRuntimeDelegateTest`.
+
+## BUG-20261204-41 — `SeBootstrap` does not find `cassini-jdk-http` on the class path
+
+- **Date**: 2026-12-04 (Vidocq/vidocq#936)
+- **Status**: FIXED (fix/cassini-standalone-transports)
+- **Symptom**: on the class path, `SeBootstrap.start` failed with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot
+  be found` when `cassini-jdk-http` was the only Cassini transport, and with `SeBootstrap requires a transport adapter`
+  when `cassini-client` or `cassini-servlet` was there too. The second failure also happened with `cassini-chappe`
+  behind one of these two.
+- **Minimal repro**: `SeBootstrapOnTheClassPathTest`, which starts an application from class paths of its own, and
+  `ClassPathServicesTest` (`cassini-architecture-tests`).
+- **Cause**: (1) the module declared its delegate in `module-info.java` only, which the class path ignores. (2)
+  `RuntimeDelegate.getInstance()` takes the first delegate found, and those of `cassini-client` and `cassini-servlet`
+  have no server: whether the application started depended on the order of the jars. (3) The start ran on a thread of the
+  common pool, whose context class loader is the one of the JVM: an application in a class loader of its own did not find
+  the Cassini stack.
+- **Fix**: `META-INF/services/jakarta.ws.rs.ext.RuntimeDelegate` in `cassini-jdk-http`; it was the only gap, and
+  `ClassPathServicesTest` now checks every `provides` of the shipped modules. A delegate without a server looks up the
+  transport and hands the start over to it. The start runs on a virtual thread, which keeps the caller's context class
+  loader.
+- **With both transports on the class path**: the first one starts. Before, `cassini-chappe` always did, the other one not
+  being found. `RuntimeDelegate.setInstance` chooses; the system property `jakarta.ws.rs.ext.RuntimeDelegate` does not:
+  the Jakarta REST API reads it only when it finds no service.
+- **Regression tests**: the two above, `TransportLookupTest` and
+  `TransportRuntimeDelegateTest.the_start_keeps_the_context_class_loader_of_its_caller` (`cassini-core`).

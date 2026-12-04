@@ -32,6 +32,11 @@ import java.util.concurrent.CompletionStage;
 /**
  * The {@link jakarta.ws.rs.ext.RuntimeDelegate} of a transport that starts an HTTP server ({@code cassini-chappe},
  * {@code cassini-jdk-http}): the SE bootstrap of Jakarta REST §5.2, where the transport only starts its server.
+ *
+ * <p>With two transports, {@link jakarta.ws.rs.SeBootstrap} starts the first one {@link java.util.ServiceLoader} finds:
+ * the first of the class path, an unspecified one of the module path. The system property
+ * {@code jakarta.ws.rs.ext.RuntimeDelegate} does not choose, since the API reads it only when it finds no service;
+ * {@code RuntimeDelegate.setInstance(new JdkHttpRuntimeDelegate())} does.
  */
 public abstract class TransportRuntimeDelegate extends CassiniRuntimeDelegate {
 
