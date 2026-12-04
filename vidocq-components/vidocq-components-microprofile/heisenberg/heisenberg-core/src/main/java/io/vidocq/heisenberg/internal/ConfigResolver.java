@@ -460,7 +460,7 @@ public final class ConfigResolver {
                 String trimmed = className.trim();
                 if (trimmed.isEmpty()) continue;
                 try {
-                    Class<?> clazz = Class.forName(trimmed);
+                    Class<?> clazz = applicationClass(trimmed, beanClass);
                     if (!Throwable.class.isAssignableFrom(clazz)) {
                         throw new IllegalArgumentException("Not a throwable type: " + trimmed);
                     }
@@ -471,6 +471,27 @@ public final class ConfigResolver {
             }
             return resolved.toArray(new Class[0]);
         });
+    }
+
+    /**
+     * Loads a class a property names. It is a class of the application as often as one of the JDK, and the class
+     * loader of Heisenberg does not see the application in a Vidocq application or on an application server
+     * (BUG-20261205-50): the loader of the bean is asked first, then the thread's context class loader, then
+     * Heisenberg's own.
+     */
+    private static Class<?> applicationClass(String name, Class<?> beanClass) throws ClassNotFoundException {
+        for (ClassLoader loader : java.util.Arrays.asList(
+                beanClass.getClassLoader(), Thread.currentThread().getContextClassLoader())) {
+            if (loader == null) {
+                continue;
+            }
+            try {
+                return loader.loadClass(name);
+            } catch (ClassNotFoundException _) {
+                // Not a class this loader sees: ask the next one.
+            }
+        }
+        return ConfigResolver.class.getClassLoader().loadClass(name);
     }
 
     private static <A extends Annotation, T> java.util.Optional<T> getValue(
@@ -569,7 +590,7 @@ public final class ConfigResolver {
     ) {
         return getValue(config, method, beanClass, Fallback.class, VALUE, String.class).map(className -> {
             try {
-                Class<?> clazz = Class.forName(className.trim());
+                Class<?> clazz = applicationClass(className.trim(), beanClass);
                 if (!FallbackHandler.class.isAssignableFrom(clazz)) {
                     throw new IllegalArgumentException("Configured fallback value is not a FallbackHandler: " + className);
                 }
