@@ -143,7 +143,7 @@ An empty variable is a value: see <<empty-value-explained,an empty value>>.
 | Prints the sources and the extensions at start. xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#startup-report[Startup report]
 
 | `vidocq.*`
-| xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[The keys of the runtime]; a misspelt one is reported at start
+| xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[The keys of the runtime]; most misspelt ones are reported at start, by a line that begins with `VIDOCQ-CFG-003`
 |===
 
 The two keys of <<mp-keys>> work in a Vidocq application too.

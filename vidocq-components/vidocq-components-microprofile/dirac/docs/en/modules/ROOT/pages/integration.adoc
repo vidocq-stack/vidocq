@@ -410,4 +410,4 @@ orders_read_total 1
 # EOF
 ----
 
-The keys of xref:configuration.adoc#distribution-keys[Percentiles and buckets] stay in `META-INF/microprofile-config.properties`: `application.properties` is not read for them. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.
+The build warns that _no JSON extension has been added_: Dirac writes its JSON itself, ignore it. The keys of xref:configuration.adoc#distribution-keys[Percentiles and buckets] stay in `META-INF/microprofile-config.properties`: `application.properties` is not read for them. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.
