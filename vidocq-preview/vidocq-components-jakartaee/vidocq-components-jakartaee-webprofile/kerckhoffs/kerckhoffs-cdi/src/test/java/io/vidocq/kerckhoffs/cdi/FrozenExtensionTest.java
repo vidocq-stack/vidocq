@@ -41,6 +41,7 @@ import java.util.Enumeration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -152,6 +153,22 @@ class FrozenExtensionTest {
         freeze();
 
         assertThrows(DeploymentException.class, this::startAndClose);
+    }
+
+    /** BUG-20261205-03: a definition Kerckhoffs does not support is never frozen away, and the start refuses it. */
+    @Test
+    void an_application_with_an_unsupported_definition_is_not_frozen_and_does_not_start() throws Exception {
+        application(MemoryApplication.class, UnsupportedDefinitionTest.LdapApplication.class);
+
+        try (var loader = new ApplicationLoader(classes)) {
+            var outcome = VaubanContainer.builder().classLoader(loader).scanClasspath()
+                    .freezeExtensions(classes, List.of());
+            assertFalse(outcome.frozen());
+            assertTrue(outcome.reason().contains("@LdapIdentityStoreDefinition on "), outcome.reason());
+        }
+
+        var refused = assertThrows(DeploymentException.class, this::startAndClose);
+        assertTrue(refused.getMessage().contains("@LdapIdentityStoreDefinition on "), refused.getMessage());
     }
 
     @Test

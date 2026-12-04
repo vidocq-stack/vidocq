@@ -35,21 +35,27 @@ import jakarta.security.enterprise.authentication.mechanism.http.BasicAuthentica
 import jakarta.security.enterprise.authentication.mechanism.http.CustomFormAuthenticationMechanismDefinition;
 import jakarta.security.enterprise.authentication.mechanism.http.FormAuthenticationMechanismDefinition;
 import jakarta.security.enterprise.authentication.mechanism.http.HttpAuthenticationMechanism;
+import jakarta.security.enterprise.authentication.mechanism.http.OpenIdAuthenticationMechanismDefinition;
+import jakarta.security.enterprise.identitystore.DatabaseIdentityStoreDefinition;
 import jakarta.security.enterprise.identitystore.IdentityStore;
 import jakarta.security.enterprise.identitystore.IdentityStoreHandler;
 import jakarta.security.enterprise.identitystore.InMemoryIdentityStoreDefinition;
+import jakarta.security.enterprise.identitystore.LdapIdentityStoreDefinition;
 import jakarta.security.enterprise.identitystore.Pbkdf2PasswordHash;
 
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.SortedSet;
+import java.util.TreeSet;
 
 /**
  * Makes the identity stores of an application reach the {@link IdentityStoreHandler} (Jakarta
  * Security 4.0, sections 3.2.4 and 3.4.3): one {@link IdentityStore} bean per
  * {@link InMemoryIdentityStoreDefinition}, and the default handler over every store bean. It registers the mechanisms
- * of the BASIC, FORM and custom FORM definitions, and the built-in {@link Pbkdf2PasswordHash}.
+ * of the BASIC, FORM and custom FORM definitions, and the built-in {@link Pbkdf2PasswordHash}. A definition of the
+ * specification it has no implementation for fails the deployment, and so the build that freezes it.
  *
  * <p>It works at build, from the classes of the deployment only; what it found travels in the
  * parameters of the synthetic beans.
@@ -67,6 +73,9 @@ public class KerckhoffsExtension implements BuildCompatibleExtension {
     private final List<Declared> basicDefinitions = new ArrayList<>();
     private final List<Declared> formDefinitions = new ArrayList<>();
     private final List<Declared> customFormDefinitions = new ArrayList<>();
+    /** The mechanism and identity store definitions without an implementation, {@code @Name on class}. */
+    private final SortedSet<String> unsupportedMechanisms = new TreeSet<>();
+    private final SortedSet<String> unsupportedStores = new TreeSet<>();
     private boolean applicationHandler;
 
     /** A handler the application provides replaces the default one (section 3.4.3): there is only ever one. */
@@ -109,8 +118,52 @@ public class KerckhoffsExtension implements BuildCompatibleExtension {
                 declaring.annotation(CustomFormAuthenticationMechanismDefinition.class)));
     }
 
+    /** OpenID Connect (section 2.4.4) is milestone K5 of PLAN.md; the definition is repeatable. */
+    @Enhancement(types = Object.class, withSubtypes = true, withAnnotations = {
+            OpenIdAuthenticationMechanismDefinition.class, OpenIdAuthenticationMechanismDefinition.List.class})
+    public void collectOpenIdDefinition(ClassInfo declaring) {
+        unsupportedMechanisms.add(on(OpenIdAuthenticationMechanismDefinition.class, declaring));
+    }
+
+    /** The database and LDAP identity stores (sections 3.4.1 and 3.4.2) are milestone K4 of PLAN.md. */
+    @Enhancement(types = Object.class, withSubtypes = true, withAnnotations = {
+            DatabaseIdentityStoreDefinition.class, LdapIdentityStoreDefinition.class})
+    public void collectExternalStoreDefinition(ClassInfo declaring) {
+        if (declaring.hasAnnotation(DatabaseIdentityStoreDefinition.class)) {
+            unsupportedStores.add(on(DatabaseIdentityStoreDefinition.class, declaring));
+        }
+        if (declaring.hasAnnotation(LdapIdentityStoreDefinition.class)) {
+            unsupportedStores.add(on(LdapIdentityStoreDefinition.class, declaring));
+        }
+    }
+
+    private static String on(Class<? extends Annotation> definition, ClassInfo declaring) {
+        return "@" + definition.getSimpleName() + " on " + declaring.name();
+    }
+
+    /**
+     * Fails the deployment of an application that asks for a mechanism or an identity store Kerckhoffs does not have:
+     * without it, every caller would be refused, and nothing would say why (BUG-20261205-03).
+     */
+    private void refuseUnsupportedDefinitions() {
+        List<String> problems = new ArrayList<>();
+        if (!unsupportedMechanisms.isEmpty()) {
+            problems.add(String.join(", ", unsupportedMechanisms) + ": use the BASIC, FORM or custom FORM definition, or"
+                    + " write a bean that implements HttpAuthenticationMechanism");
+        }
+        if (!unsupportedStores.isEmpty()) {
+            problems.add(String.join(", ", unsupportedStores) + ": write a bean that implements IdentityStore and looks"
+                    + " the caller up there");
+        }
+        if (!problems.isEmpty()) {
+            throw new DeploymentException("Kerckhoffs does not implement these definitions yet, remove them. "
+                    + String.join("; ", problems));
+        }
+    }
+
     @Synthesis
     public void synthesizeBeans(SyntheticComponents components) {
+        refuseUnsupportedDefinitions();
         // The built-in password hash, for every application: a new one per injection, which initialize(Map) configures.
         components.addBean(Pbkdf2PasswordHash.class)
                 .type(Pbkdf2PasswordHash.class)

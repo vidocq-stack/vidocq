@@ -3,6 +3,13 @@
 Reproducible bugs (internal issue, regression, incorrect behavior not yet fixed).
 Entry format: `short id · date · symptom · minimal repro · cause hypothesis · status`.
 
+## BUG-20261205-03 · 2026-12-04 · The OpenID Connect, database and LDAP definitions are ignored without a message
+
+- **Symptom:** an application with `@OpenIdAuthenticationMechanismDefinition`, `@DatabaseIdentityStoreDefinition` or `@LdapIdentityStoreDefinition` builds and starts. Nothing registers the mechanism or the store: every caller gets 401, and no log says why.
+- **Minimal repro:** `UnsupportedDefinitionTest` (5 tests) and `FrozenExtensionTest#an_application_with_an_unsupported_definition_is_not_frozen_and_does_not_start`: `Expected DeploymentException to be thrown, but nothing was thrown`.
+- **Cause:** `KerckhoffsExtension` collected only the definitions it implements. The other three are milestones K4 and K5 of PLAN.md.
+- **Status:** FIXED on `fix/pages-security-settings` (Vidocq/vidocq#947): the extension collects them too and throws a `DeploymentException` that names each annotation, the class that carries it and what to write instead. It throws in its synthesis phase, as for an expression it does not support: the annotations are all it reads, so a Vidocq application already fails to compile, and any other deployment fails to start. The TCK application `app-custom-identity-store-handler`, which carries `@LdapIdentityStoreDefinition`, is now refused.
+
 ## BUG-20261123-62 · 2026-11-23 · An in-memory identity store starts without a word
 
 - **Symptom:** an application with `@InMemoryIdentityStoreDefinition` starts silently, though PLAN.md §6 asks for a warning at start so that callers and passwords written in the code do not reach production unnoticed.
