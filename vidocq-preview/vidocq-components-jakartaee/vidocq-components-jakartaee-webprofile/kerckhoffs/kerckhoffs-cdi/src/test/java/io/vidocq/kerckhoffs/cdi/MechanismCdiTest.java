@@ -75,7 +75,8 @@ class MechanismCdiTest {
 
     @Test
     void eachRepeatedBasicDefinitionIsAMechanismOfItsOwnQualifiers() {
-        try (var container = start(MemoryApplication.class, QualifiedMechanismsApplication.class)) {
+        try (var container = start(MemoryApplication.class, QualifiedMechanismsApplication.class,
+                MechanismStartCheckTest.ChoosingHandler.class)) {
             var beans = container.getBeanManager();
 
             assertEquals(1, beans.getBeans(HttpAuthenticationMechanism.class, SecondRealm.Literal.INSTANCE).size());

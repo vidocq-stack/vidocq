@@ -3,6 +3,15 @@
 Reproducible bugs (internal issue, regression, incorrect behavior not yet fixed).
 Entry format: `short id · date · symptom · minimal repro · cause hypothesis · status`.
 
+## BUG-20261205-04 · 2026-12-04 · Several mechanisms, or `@RememberMe` without a store, start and then fail every request
+
+- **Symptom:** an application with two authentication mechanisms and no `HttpAuthenticationMechanismHandler`, or with `@RememberMe` on its mechanism and no `RememberMeIdentityStore`, starts without a message. It then answers 500 to every request, public ones included (`AmbiguousResolutionException`, `UnsatisfiedResolutionException`).
+- **Minimal repro:** `MechanismStartCheckTest` and the frozen cases of `FrozenExtensionTest`: `Expected DeploymentException to be thrown, but nothing was thrown`.
+- **Cause:** the mechanism and the store are resolved at each request, and nothing looked at them before the first one.
+- **Spec:** Jakarta Security 4.0, section 2.2.1: without a handler of the application, more than one enabled mechanism, "irrespective of any qualifiers", goes through the ambiguous resolution rules of CDI and fails with `AmbiguousResolutionException` when they do not choose. Section 2.4.6: the application provides the `RememberMeIdentityStore`.
+- **Status:** FIXED on `fix/pages-security-settings` (Vidocq/vidocq#947): `MechanismStartCheck`, a synthetic observer of `Startup` that `KerckhoffsExtension` registers with what it read in the classes, throws a `DeploymentException` that names the mechanisms, or the class with `@RememberMe`. A handler of the application, or an alternative that replaces the other mechanisms, still starts.
+- **Found on the way, not fixed here (Vauban):** a definition whose `qualifiers` names an annotation of the application itself has two beans in a Vidocq application, the second one without that qualifier, hence `@Default`. The annotation processor cannot load the annotation it is compiling, so `VaubanSyntheticBeanBuilder.qualifier(AnnotationInfo)` drops it. The check therefore counts definitions and classes, not beans (`oneDefinitionIsOneMechanismHoweverManyBeansItHas`).
+
 ## BUG-20261205-03 · 2026-12-04 · The OpenID Connect, database and LDAP definitions are ignored without a message
 
 - **Symptom:** an application with `@OpenIdAuthenticationMechanismDefinition`, `@DatabaseIdentityStoreDefinition` or `@LdapIdentityStoreDefinition` builds and starts. Nothing registers the mechanism or the store: every caller gets 401, and no log says why.

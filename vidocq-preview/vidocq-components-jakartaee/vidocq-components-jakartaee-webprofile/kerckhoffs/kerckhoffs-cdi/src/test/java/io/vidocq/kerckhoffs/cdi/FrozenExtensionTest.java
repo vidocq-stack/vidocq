@@ -21,6 +21,7 @@ package io.vidocq.kerckhoffs.cdi;
 
 import io.vidocq.kerckhoffs.core.internal.mechanism.BasicAuthenticationMechanism;
 import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.security.enterprise.authentication.mechanism.http.HttpAuthenticationMechanism;
 import jakarta.security.enterprise.credential.UsernamePasswordCredential;
@@ -94,7 +95,7 @@ class FrozenExtensionTest {
     private void application(Class<?>... definitions) throws Exception {
         copy(KerckhoffsExtension.class, KerckhoffsExtension.Declared.class, InMemoryIdentityStoreCreator.class,
                 IdentityStoreHandlerCreator.class, BasicMechanismCreator.class, Pbkdf2PasswordHashCreator.class,
-                IdentityStoreStartCheck.class);
+                IdentityStoreStartCheck.class, MechanismStartCheck.class);
         copy(definitions);
         Files.createDirectories(classes.resolve(SERVICE).getParent());
         Files.writeString(classes.resolve(SERVICE), KerckhoffsExtension.class.getName() + "\n");
@@ -169,6 +170,44 @@ class FrozenExtensionTest {
 
         var refused = assertThrows(DeploymentException.class, this::startAndClose);
         assertTrue(refused.getMessage().contains("@LdapIdentityStoreDefinition on "), refused.getMessage());
+    }
+
+    /** BUG-20261205-04: the check runs at start, from what the build recorded. */
+    @Test
+    void a_frozen_application_with_several_mechanisms_still_stops_the_start() throws Exception {
+        application(MemoryApplication.class, BasicApplication.class, MechanismStartCheckTest.OwnMechanism.class);
+        freeze();
+
+        var refused = assertThrows(DeploymentException.class, this::startAndClose);
+
+        assertTrue(refused.getMessage().contains("@BasicAuthenticationMechanismDefinition on "
+                + BasicApplication.class.getName()), refused.getMessage());
+    }
+
+    @Test
+    void a_frozen_application_with_remember_me_and_no_store_still_stops_the_start() throws Exception {
+        application(MechanismStartCheckTest.OwnMechanism.class, MechanismStartCheckTest.RememberingMechanism.class,
+                MechanismStartCheckTest.ChoosingHandler.class);
+        freeze();
+
+        var refused = assertThrows(DeploymentException.class, this::startAndClose);
+
+        assertTrue(refused.getMessage().contains("@RememberMe of "
+                + MechanismStartCheckTest.RememberingMechanism.class.getName()), refused.getMessage());
+    }
+
+    @Test
+    void a_frozen_application_whose_handler_chooses_among_several_mechanisms_starts() throws Exception {
+        application(MemoryApplication.class, BasicApplication.class, MechanismStartCheckTest.OwnMechanism.class,
+                MechanismStartCheckTest.ChoosingHandler.class);
+        freeze();
+
+        try (var loader = new ApplicationLoader(classes);
+             var container = VaubanContainer.builder().classLoader(loader).scanClasspath().build()) {
+            assertEquals(List.of(), container.extensionsAtStart().ranAtStart());
+            assertEquals(2, container.getBeanManager()
+                    .getBeans(HttpAuthenticationMechanism.class, Any.Literal.INSTANCE).size());
+        }
     }
 
     @Test

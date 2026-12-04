@@ -23,6 +23,7 @@ import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.Enhancement;
 import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
+import jakarta.enterprise.event.Startup;
 import jakarta.enterprise.inject.Default;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanBuilder;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
@@ -36,6 +37,7 @@ import jakarta.security.enterprise.authentication.mechanism.http.CustomFormAuthe
 import jakarta.security.enterprise.authentication.mechanism.http.FormAuthenticationMechanismDefinition;
 import jakarta.security.enterprise.authentication.mechanism.http.HttpAuthenticationMechanism;
 import jakarta.security.enterprise.authentication.mechanism.http.OpenIdAuthenticationMechanismDefinition;
+import jakarta.security.enterprise.authentication.mechanism.http.RememberMe;
 import jakarta.security.enterprise.identitystore.DatabaseIdentityStoreDefinition;
 import jakarta.security.enterprise.identitystore.IdentityStore;
 import jakarta.security.enterprise.identitystore.IdentityStoreHandler;
@@ -76,6 +78,8 @@ public class KerckhoffsExtension implements BuildCompatibleExtension {
     /** The mechanism and identity store definitions without an implementation, {@code @Name on class}. */
     private final SortedSet<String> unsupportedMechanisms = new TreeSet<>();
     private final SortedSet<String> unsupportedStores = new TreeSet<>();
+    /** The mechanism classes with {@code @RememberMe}, for {@link MechanismStartCheck}. */
+    private final SortedSet<String> rememberMeMechanisms = new TreeSet<>();
     private boolean applicationHandler;
 
     /** A handler the application provides replaces the default one (section 3.4.3): there is only ever one. */
@@ -137,8 +141,20 @@ public class KerckhoffsExtension implements BuildCompatibleExtension {
         }
     }
 
+    /** {@code @RememberMe} is inherited: a mechanism has the one of its superclass. */
+    @Enhancement(types = HttpAuthenticationMechanism.class, withSubtypes = true)
+    public void collectRememberMe(ClassInfo mechanism) {
+        for (ClassInfo type = mechanism; type != null; type = type.superClassDeclaration()) {
+            if (type.hasAnnotation(RememberMe.class)) rememberMeMechanisms.add(mechanism.name());
+        }
+    }
+
     private static String on(Class<? extends Annotation> definition, ClassInfo declaring) {
-        return "@" + definition.getSimpleName() + " on " + declaring.name();
+        return on(definition, declaring.name());
+    }
+
+    private static String on(Class<? extends Annotation> definition, String declaring) {
+        return "@" + definition.getSimpleName() + " on " + declaring;
     }
 
     /**
@@ -195,6 +211,27 @@ public class KerckhoffsExtension implements BuildCompatibleExtension {
                     .scope(Singleton.class)
                     .createWith(IdentityStoreHandlerCreator.class);
         }
+        // Which beans are enabled is known at start only, whether this extension ran then or at build.
+        components.addObserver(Startup.class)
+                .priority(MechanismStartCheck.PRIORITY)
+                .withParam(MechanismStartCheck.DEFINITIONS, mechanismDefinitions())
+                .withParam(MechanismStartCheck.REMEMBER_ME, rememberMeMechanisms.toArray(String[]::new))
+                .observeWith(MechanismStartCheck.class);
+    }
+
+    /** The definitions a mechanism is registered for, {@code @Name on class}. */
+    private String[] mechanismDefinitions() {
+        List<String> definitions = new ArrayList<>();
+        for (Declared basic : basicDefinitions) {
+            definitions.add(on(BasicAuthenticationMechanismDefinition.class, basic.origin()));
+        }
+        for (Declared form : formDefinitions) {
+            definitions.add(on(FormAuthenticationMechanismDefinition.class, form.origin()));
+        }
+        for (Declared customForm : customFormDefinitions) {
+            definitions.add(on(CustomFormAuthenticationMechanismDefinition.class, customForm.origin()));
+        }
+        return definitions.toArray(String[]::new);
     }
 
     /** The FORM mechanism of a definition, or the custom FORM one: both read their {@code @LoginToContinue}. */
