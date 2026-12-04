@@ -44,6 +44,7 @@ import org.junit.jupiter.api.Test;
  */
 class NestingDepthTest {
 
+    @SuppressWarnings("ArrayRecordComponent") // a bytes field is a byte[]; the record is never compared
     @ProtobufMessage
     public record Node(
             @ProtobufField(number = 1, type = FieldType.MESSAGE) Node child,
