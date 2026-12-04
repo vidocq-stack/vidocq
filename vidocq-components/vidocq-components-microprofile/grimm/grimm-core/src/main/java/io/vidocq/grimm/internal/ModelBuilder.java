@@ -99,6 +99,11 @@ public final class ModelBuilder {
         java.util.List<OpenAPI> fragments = new ArrayList<>();
         var fragmentReader = new io.vidocq.grimm.internal.serialization.JsonDeserializer();
         for (Class<?> annotatedType : annotatedTypes) {
+            // The mp.openapi.scan.* keys choose the classes, whether compile-time fragment or scan describes them:
+            // a fragment is written at build, the keys are read at start (spec §3.1.1, BUG-20261205-40).
+            if (!config.scan().shouldScan(annotatedType.getName())) {
+                continue;
+            }
             var contribution = ContributionRegistry.resolve(annotatedType);
             if (contribution != null) {
                 fragments.add(fragmentReader.deserialize(contribution.openApiJson()));

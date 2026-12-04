@@ -651,3 +651,22 @@ Track reproducible bugs with:
   upper-cased the method with `String.toUpperCase()`, in the default locale: in Turkish `i` becomes the dotted `İ`, so
   `options` became `OPTİONS`, which matches no HTTP method.
 - **Fix**: both upper-case with `Locale.ROOT`.
+
+## BUG-20261205-40 — the `mp.openapi.scan.*` keys do not hide a resource described at compilation
+- **Date**: 2026-12-05 — **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#952)
+- **Symptom**: with `mp.openapi.scan.disable=true`, the `HelloResource` of a scaffolded application stays in `/openapi`.
+  `mp.openapi.scan.packages`, `mp.openapi.scan.classes`, `mp.openapi.scan.exclude.packages` and
+  `mp.openapi.scan.exclude.classes` hide nothing either: a resource kept out of the public document is published, with
+  its schemas.
+- **Minimal repro**: `ModelBuilderTest.theScanKeysKeepAFragmentOutOfTheDocument`: `/admin` was in the document for each
+  of the six settings.
+- **Root cause**: `ModelBuilder` merged the `$$GrimmModel` fragment of every class and handed the classes without one to
+  `AnnotationScanner`, the only place that read the keys. Every resource `grimm-processor` describes escaped them.
+- **Fix**: `ModelBuilder` asks `ScanConfig.shouldScan` for each class first (MicroProfile OpenAPI 4.1 §3.1.1, rules 1 to
+  5). A fragment holds what its class contributes, schemas included, so leaving it out leaves nothing of the class. The
+  contribution already names its class: an application compiled before the fix follows the keys too.
+- **Unchanged**: a schema that a resource still in the document uses stays, even when its own class is excluded: the
+  keys choose the classes to scan, and the reference would point to nothing.
+- **Regression tests**: `ModelBuilderTest` (the one above and `theScanKeysKeepTheFragmentOfAClassTheyInclude`),
+  `OpenApiSettingsIntegrationTest.aResourceTheScanKeysHideIsServedAndNotDocumented` (`vidocq-runtime-it-grimm-openapi`,
+  over HTTP).

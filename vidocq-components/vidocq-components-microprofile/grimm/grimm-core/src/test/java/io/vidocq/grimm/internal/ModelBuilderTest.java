@@ -35,11 +35,14 @@ import org.eclipse.microprofile.openapi.models.info.Info;
 import org.eclipse.microprofile.openapi.models.tags.Tag;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -50,6 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 class ModelBuilderTest {
 
     private static final String DEFAULT_TITLE = "Generated API";
+    private static final String STATIC_FILE = "META-INF/openapi.yaml";
 
     /** Reader of the test: a starting model with a path and a blank info. */
     public static final class BlankInfoReader implements OASModelReader {
@@ -90,7 +94,7 @@ class ModelBuilderTest {
 
     @Test
     void nullInputsBuildADefaultDocument() {
-        StaticFileReader.setExplicitDocument("META-INF/openapi.yaml", "info: {}\n");
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "info: {}\n");
 
         OpenAPI model = new ModelBuilder().build(null, null);
 
@@ -101,7 +105,7 @@ class ModelBuilderTest {
 
     @Test
     void theReaderModelIsTheStartingPointAndItsBlankInfoIsCompleted() {
-        StaticFileReader.setExplicitDocument("META-INF/openapi.yaml", "info: {}\n");
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "info: {}\n");
         GrimmConfig config = GrimmConfig.fromMap(Map.of("mp.openapi.model.reader", BlankInfoReader.class.getName()));
 
         OpenAPI model = new ModelBuilder().build(config, List.of());
@@ -138,6 +142,59 @@ class ModelBuilderTest {
     }
 
     /**
+     * MP OpenAPI 4.1 §3.1.1, "Core configurations": the scan keys say which classes are read. A class described at
+     * compilation follows them as a scanned one does: what it contributes, its schemas included, stays out of the
+     * document (BUG-20261205-40).
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "mp.openapi.scan.disable          | true",
+        "mp.openapi.scan.packages         | com.other",
+        "mp.openapi.scan.classes          | com.other.Resource",
+        "mp.openapi.scan.exclude.packages | fixture.hidden",
+        "mp.openapi.scan.exclude.packages | fixture",
+        "mp.openapi.scan.exclude.classes  | fixture.hidden.Admin"
+    })
+    void theScanKeysKeepAFragmentOutOfTheDocument(String key, String value) {
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "info: {}\n");
+        ContributionRegistry.resetForTests();
+
+        OpenAPI model = new ModelBuilder().build(GrimmConfig.fromMap(Map.of(key, value)), List.of(hiddenAdmin()));
+
+        assertNull(model.getPaths().getPathItems());
+        String document = OpenApiSerializers.toJson(model);
+        assertFalse(document.contains("admin"), document);
+        assertFalse(document.contains("Secret"), document);
+        assertEquals(0, ContributionRegistry.scanFallbacks());
+    }
+
+    /** The scan keys that let the class in keep its fragment: the most precise one wins (rules 1 to 5 of §3.1.1). */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "mp.openapi.scan.packages | fixture        | mp.openapi.scan.exclude.packages | fixture.other",
+        "mp.openapi.scan.packages | fixture.hidden | mp.openapi.scan.exclude.packages | fixture",
+        "mp.openapi.scan.classes  | fixture.hidden.Admin | mp.openapi.scan.exclude.packages | fixture.hidden"
+    })
+    void theScanKeysKeepTheFragmentOfAClassTheyInclude(String include, String included, String exclude,
+            String excluded) {
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "info: {}\n");
+        GrimmConfig config = GrimmConfig.fromMap(Map.of(include, included, exclude, excluded));
+
+        OpenAPI model = new ModelBuilder().build(config, List.of(hiddenAdmin()));
+
+        assertNotNull(model.getPaths().getPathItem("/admin"));
+        assertNotNull(model.getComponents().getSchemas().get("Secret"));
+    }
+
+    /** A resource with a compile-time fragment that holds a path and the schema of its answer. */
+    private static Class<?> hiddenAdmin() {
+        return new ContributionFixtures().resourceWithCompanion("fixture.hidden.Admin", null, """
+                {"paths":{"/admin":{"get":{"operationId":"admin","responses":{"200":{"description":"OK","content":
+                {"application/json":{"schema":{"$ref":"#/components/schemas/Secret"}}}}}}}},
+                "components":{"schemas":{"Secret":{"type":"object"}}}}""");
+    }
+
+    /**
      * MP OpenAPI 4.1 §5.4, "Context root behavior": a global server and a path item must resolve to the absolute URL
      * of the path. The resources of an {@code @ApplicationPath("api/")} application are served under {@code /api},
      * so the paths the annotations describe, scanned or from a compile-time fragment, start with it; the paths of a
@@ -145,7 +202,7 @@ class ModelBuilderTest {
      */
     @Test
     void theApplicationPathPrefixesThePathsOfTheAnnotations() {
-        StaticFileReader.setExplicitDocument("META-INF/openapi.yaml", "info: {}\n");
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "info: {}\n");
         ContributionRegistry.resetForTests();
         Class<?> fragmented = new ContributionFixtures().resourceWithCompanion("fixture.PrefixedFragment", null,
                 "{\"paths\":{\"/generated\":{\"get\":{\"operationId\":\"fromFragment\"}}}}");
@@ -161,7 +218,7 @@ class ModelBuilderTest {
     /** {@code @ApplicationPath("/")}: the paths stay as the resources declare them, as in every TCK application. */
     @Test
     void aRootApplicationPathLeavesThePathsAsTheyAre() {
-        StaticFileReader.setExplicitDocument("META-INF/openapi.yaml", "info: {}\n");
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "info: {}\n");
 
         OpenAPI model = new ModelBuilder().build(GrimmConfig.defaults(), List.of(RootApplication.class, PetResource.class));
 
