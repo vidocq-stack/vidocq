@@ -25,8 +25,9 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * The gzip decompressor of one call, and the share of its connection's {@link GrpcInflateBudget} the call holds:
  * the inflated size of the last message it received. The share is given back when the handler asks for the next
- * message ({@link #releaseHeld}) and when it returns, however it ends ({@link #end}): a call reset by the peer,
- * cancelled by its deadline or refused a message ends its handler too.
+ * message ({@link #releaseHeld}), when it completes the call on a stream still open, and when it returns, however it
+ * ends ({@link #end}): a call reset by the peer, cancelled by its deadline or refused a message ends its handler
+ * too. A message the handler keeps past these points is no longer counted.
  */
 final class GrpcInflation implements GrpcFrameReader.Decompressor {
 

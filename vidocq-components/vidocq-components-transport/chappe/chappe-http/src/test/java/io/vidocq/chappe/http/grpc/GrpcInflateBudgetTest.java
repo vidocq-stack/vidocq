@@ -29,6 +29,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
+import java.nio.channels.WritableByteChannel;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.GZIPOutputStream;
@@ -47,23 +48,118 @@ import org.junit.jupiter.api.Timeout;
 
 /**
  * The inflated gzip messages the gRPC calls of one connection hold at once share a budget (BUG-20261204-04): a
- * call is charged the inflated size of its last message until its handler asks for the next one or ends, however
- * it ends; a message past what is left is refused, and charges nothing.
+ * call is charged the inflated size of its last message until its handler asks for the next one, completes the call
+ * or ends, however it ends; a message past what is left is refused, and charges nothing, unless it is small.
  */
 @Timeout(10)
 class GrpcInflateBudgetTest {
 
     private static final int MAX = GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE;
-    private static final int SIZE = 64 * 1024;
+    private static final int SMALL = GrpcInflateBudget.SMALL_MESSAGE;
+    /** A message larger than the ones always accepted. */
+    private static final int SIZE = 4 * SMALL;
 
     @Test
     void theDefaultBudgetHoldsEightMessagesOfTheMaximumSize() {
-        assertEquals(8L * MAX, new GrpcInflateBudget().limit());
+        assertEquals(8L * MAX, GrpcInflateBudget.DEFAULT_LIMIT);
+        assertEquals(GrpcInflateBudget.DEFAULT_LIMIT, GrpcInflateBudget.limitFrom(null));
     }
 
     @Test
     void aNegativeLimitIsRefused() {
         assertThrows(IllegalArgumentException.class, () -> new GrpcInflateBudget(-1));
+    }
+
+    @Test
+    void theSystemPropertySetsTheBudgetOfTheNextConnections() {
+        String before = System.getProperty(GrpcInflateBudget.LIMIT_PROPERTY);
+        System.setProperty(GrpcInflateBudget.LIMIT_PROPERTY, "1048576");
+        try {
+            assertEquals(1_048_576, new GrpcInflateBudget().limit());
+            assertEquals(1_048_576, connection().grpcInflateBudget().limit());
+        } finally {
+            if (before == null) System.clearProperty(GrpcInflateBudget.LIMIT_PROPERTY);
+            else System.setProperty(GrpcInflateBudget.LIMIT_PROPERTY, before);
+        }
+    }
+
+    @Test
+    void aBudgetPropertyThatIsNotACountOfBytesKeepsTheDefault() {
+        assertEquals(0, GrpcInflateBudget.limitFrom("0"));
+        assertEquals(268_435_456, GrpcInflateBudget.limitFrom(" 268435456 "));
+        for (String bad : new String[] {"", "-1", "32MiB", "1e9", "99999999999999999999"}) {
+            assertEquals(GrpcInflateBudget.DEFAULT_LIMIT, GrpcInflateBudget.limitFrom(bad), bad);
+        }
+    }
+
+    /** Eight calls hold the whole budget: a small message of another call still gets through. */
+    @Test
+    void aSmallMessageIsDeliveredWhateverIsLeft() throws IOException {
+        var budget = new GrpcInflateBudget(MAX);
+        new GrpcInflation(budget, MAX).decompress(gzip(new byte[MAX]));
+
+        assertEquals(10, new GrpcInflation(budget, MAX).decompress(gzip(new byte[10])).length);
+        assertEquals(SMALL, new GrpcInflation(budget, MAX).decompress(gzip(new byte[SMALL])).length);
+        assertEquals(MAX + 10L + SMALL, budget.held(), "small messages are charged too");
+        assertThrows(GrpcMessageTooLargeException.class, () -> new GrpcInflation(budget, MAX)
+                .decompress(gzip(new byte[SMALL + 1])));
+    }
+
+    /** The refusal names the budget, at the read that met it and at every later read of the call. */
+    @Test
+    void aRefusalForTheBudgetDoesNotClaimTheSizeLimit() throws IOException {
+        var budget = new GrpcInflateBudget(0);
+        var reader = new GrpcFrameReader(MAX, new GrpcInflation(budget, MAX));
+        var body = new ByteArrayInputStream(GrpcFrameWriter.encode(gzip(new byte[SIZE]), true));
+
+        var first = assertThrows(GrpcMessageTooLargeException.class, () -> reader.readMessage(body));
+        var later = assertThrows(GrpcMessageTooLargeException.class, () -> reader.readMessage(body));
+
+        assertEquals(
+                "gRPC message inflates past the 0 bytes left of its connection's budget of 0 bytes",
+                first.getMessage());
+        assertEquals(first.getMessage(), later.getMessage());
+    }
+
+    @Test
+    void theShareIsGivenBackWhenTheHandlerCompletesTheCall() throws Exception {
+        var connection = connection();
+        var stream = gzipStream(new byte[SIZE]);
+        var call = new GrpcCallImpl(stream, stream.request(), connection);
+
+        assertGivenBackOnComplete(connection, handler -> GrpcCallImpl.run(call, handler));
+    }
+
+    @Test
+    void theShareIsGivenBackWhenTheHandlerCompletesAGrpcWebCall() throws Exception {
+        var connection = connection();
+        var stream = gzipStream(new byte[SIZE]);
+        var call = new GrpcWebCallImpl(stream, stream.request(), connection, GrpcWebDispatch.Mode.BINARY);
+
+        assertGivenBackOnComplete(connection, handler -> GrpcWebCallImpl.run(call, handler));
+    }
+
+    /**
+     * The deadline completes the call while its handler still holds its message: the share stays charged until
+     * the handler ends.
+     */
+    @Test
+    void theDeadlineDoesNotGiveBackTheShareOfAHandlerStillHoldingItsMessage() throws IOException {
+        var statusWritten = new CountDownLatch(1);
+        var connection = connection(new SignallingChannel(statusWritten));
+        var stream = gzipStream(new byte[SIZE]);
+        stream.request().addHeader("grpc-timeout", "50m");
+        var call = new GrpcCallImpl(stream, stream.request(), connection);
+        var afterTheStatus = new AtomicLong(-1);
+
+        GrpcCallImpl.run(call, c -> {
+            c.receive();
+            statusWritten.await(); // the watchdog's DEADLINE_EXCEEDED is the call's first write
+            afterTheStatus.set(connection.grpcInflateBudget().held());
+        });
+
+        assertEquals(SIZE, afterTheStatus.get());
+        assertEquals(0, connection.grpcInflateBudget().held());
     }
 
     @Test
@@ -220,7 +316,7 @@ class GrpcInflateBudgetTest {
      * then goes on with {@code rest}. The call holds the message's share while it runs, and nothing once
      * {@code run} returned.
      */
-    private static void assertGivenBackOnceTheHandlerEnds(Http2Stream stream, GrpcHandler rest) throws Exception {
+    private static void assertGivenBackOnceTheHandlerEnds(Http2Stream stream, GrpcHandler rest) throws IOException {
         var connection = connection();
         var call = new GrpcCallImpl(stream, stream.request(), connection);
         var during = new AtomicLong(-1);
@@ -235,6 +331,53 @@ class GrpcInflateBudgetTest {
         assertEquals(0, connection.grpcInflateBudget().held(), "the share is given back once the handler ended");
     }
 
+    /**
+     * Runs {@code call} with a handler that reads its message, completes the call, then notes what the connection
+     * holds while it lingers: nothing.
+     */
+    private static void assertGivenBackOnComplete(Http2Connection connection, Runner runner) throws IOException {
+        var afterComplete = new AtomicLong(-1);
+        var whileReading = new AtomicLong(-1);
+
+        runner.run(c -> {
+            c.receive();
+            whileReading.set(connection.grpcInflateBudget().held());
+            c.complete(0, "");
+            afterComplete.set(connection.grpcInflateBudget().held());
+        });
+
+        assertEquals(SIZE, whileReading.get());
+        assertEquals(0, afterComplete.get(), "the client has its status: the call holds nothing any more");
+        assertEquals(0, connection.grpcInflateBudget().held());
+    }
+
+    @FunctionalInterface
+    private interface Runner {
+        void run(GrpcHandler handler) throws IOException;
+    }
+
+    /** Discards what the connection writes, and counts down {@code written} at its first write. */
+    private record SignallingChannel(CountDownLatch written) implements WritableByteChannel {
+
+        @Override
+        public int write(ByteBuffer src) {
+            int length = src.remaining();
+            src.position(src.limit());
+            written.countDown();
+            return length;
+        }
+
+        @Override
+        public boolean isOpen() {
+            return true;
+        }
+
+        @Override
+        public void close() {
+            // nothing to release
+        }
+    }
+
     /** An open stream announcing {@code grpc-encoding: gzip}, its body holding {@code messages}, still open. */
     private static Http2Stream gzipStream(byte[]... messages) throws IOException {
         var stream = new Http2Stream(1, 65_535, 65_535);
@@ -247,9 +390,13 @@ class GrpcInflateBudgetTest {
     }
 
     private static Http2Connection connection() {
+        return connection(Channels.newChannel(new ByteArrayOutputStream()));
+    }
+
+    private static Http2Connection connection(WritableByteChannel out) {
         return new Http2Connection(
                 Channels.newChannel(new ByteArrayInputStream(new byte[0])),
-                Channels.newChannel(new ByteArrayOutputStream()),
+                out,
                 new ConnectionInfo(0, null, null, null),
                 _ -> Response.ok("unused"),
                 ServerConfig.DEFAULT,

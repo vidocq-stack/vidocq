@@ -9,8 +9,9 @@ cause hypothesis, and status.
 
 - **Date**: 2026-12-04
 - **Status**: FIXED on `fix/chappe-grpc-memory-budget`
-- **Module**: `chappe-http` (`GrpcCallImpl`, `GrpcWebCallImpl`, `GrpcCallRunner`, new `GrpcInflateBudget` and
-  `GrpcInflation`; one field and its accessor in `Http2Connection`)
+- **Module**: `chappe-http` (`GrpcCallImpl`, `GrpcWebCallImpl`, `GrpcCallRunner`, `GrpcFrameReader`, new
+  `GrpcInflateBudget` and `GrpcInflation`; one field and its accessor in `Http2Connection`), `chappe-api` (Javadoc of
+  `GrpcCall.receive`)
 - **Origin**: noticed while fixing and reviewing BUG-20261203-21
 - **Symptom**: BUG-20261203-21 bounded each inflated message at 4 MiB, but nothing bounded them together. A gzip
   message of about 4 KiB inflates to the limit, so the handlers of one connection could hold about 1000 times what
@@ -22,33 +23,54 @@ cause hypothesis, and status.
   `RESOURCE_EXHAUSTED`, then two more rounds of 8 on the same connection all delivered.
 - **Cause**: the decompressor of a call knew only the per-message limit; no state was shared by the calls of a
   connection.
-- **Fix**: each `Http2Connection` owns a `GrpcInflateBudget` of 32 MiB (8 messages of the maximum size, not
-  configurable). A call is charged the inflated size of the last message it received (`GrpcInflation`). The charge is
-  given back when the handler asks for the next message, and in a `finally` once the handler is done, before the
-  runner sends its status, however it ended: it returned, threw, saw its stream reset or its deadline pass, or had
-  a message refused. A message inflated on a thread the handler left behind is charged only while it is inflated. A
-  message that does not fit in what is left is refused with `RESOURCE_EXHAUSTED`, as a message past the size limit
-  is, and charges nothing.
+- **Fix**: each `Http2Connection` owns a `GrpcInflateBudget`, 32 MiB by default (8 messages of the maximum size),
+  or the number of bytes in the system property `io.vidocq.chappe.grpc.inflateBudget`. The property is read when a
+  connection starts, never in a static initializer, so an ahead-of-time image does not freeze it; a bad value keeps
+  the default with one warning. A call is charged the inflated size of the last message it received
+  (`GrpcInflation`). The charge is given back when the handler asks for the next message, when it completes the call
+  on a stream still open (the client then has its status), and in a `finally` once the handler is done, before the
+  runner sends its status, however it ended: it returned, threw, saw its stream reset or its deadline pass, or had a
+  message refused. A call completed after its stream was cancelled (a reset of the peer, or the deadline watchdog,
+  which cancels before it completes) keeps its charge until its handler ends: that handler may still hold the
+  message. A message inflated on a thread the handler left behind is charged only while it is inflated. A message
+  that does not fit in what is left is refused with `RESOURCE_EXHAUSTED`, as a message past the size limit is, and
+  charges nothing; the refusal names the budget, and so does every later read of the call. A message of 64 KiB or
+  less once inflated always passes, and is charged too: what a connection is charged never exceeds the budget plus
+  64 KiB per call holding a charge (38.25 MiB with the default and 100 streams).
   - Nothing waits for room, so the calls of a connection never wait on one another, and flow control is untouched:
     the compressed bytes are read off the stream before inflation.
-  - The messages of one connection are inflated one at a time, each stopping at `min(4 MiB, room left)`, so the
-    inflation itself never allocates past the budget, whatever the number of streams, and no two inflations starve
-    each other with partial reservations. The lock is held only while bytes already in memory are inflated (at most
-    4 MiB of output), never across I/O.
-- **Tests**: `GrpcInflateBudgetTest` (`chappe-http`, 14 cases: exhaustion and release between calls, a budget filled
-  exactly, size limit, corrupt input, a read after the handler ended, the charge held until the next read, given back
-  when the handler returns, throws, is reset while reading or while holding its message, passes its deadline, and for
-  gRPC-Web). Taking out the release at the end of the handler turns 4 of them red, and the repro above.
+  - The messages of one connection are inflated one at a time, each stopping at `min(4 MiB, max(room left,
+    64 KiB))`, so the inflation itself never allocates past that bound, whatever the number of streams, and no two
+    inflations starve each other with partial reservations. The lock is held only while bytes already in memory are
+    inflated (at most 4 MiB of output), never across I/O.
+- **Found in review, fixed with it** (both reproduced before the change): eight calls holding their charge made a
+  10-byte gzip message of another call fail with `RESOURCE_EXHAUSTED`, hence the 64 KiB floor; a handler that called
+  `complete` itself and lingered kept its charge after the client had its status, hence the release in `complete`
+  (gRPC and gRPC-Web). A refusal for the budget also no longer says the message exceeds 4194304 bytes at the reads
+  after it.
+- **Tests**: `GrpcInflateBudgetTest` (`chappe-http`, 21 cases: exhaustion and release between calls, a budget filled
+  exactly, small messages whatever is left, the wording of a refusal and of the reads after it, size limit, corrupt
+  input, a read after the handler ended, the charge held until the next read, given back when the handler returns,
+  throws, completes the call (gRPC and gRPC-Web), is reset while reading or while holding its message, passes its
+  deadline, kept while the deadline's status leaves and the handler still holds its message, and the system property).
+  Taking out the release at the end of the handler turns red the two cases of a cancelled stream (reset while the
+  handler holds its message, deadline): on an open stream the runner's own `complete` gives the share back first.
+  Without the release in `complete`, the two cases of a handler completing its call are red.
   `aCallStreamingMoreThanTheBudgetIsServed` (`chappe-tests`) streams 12 messages of 4 MiB inflated on one call: it is
   served, since each read gives back the share of the message before.
 - **Design choice**: the budget counts the last message of each call, not everything a call received, so a
-  long-lived stream is never refused for its total. A handler that keeps every message it reads is holding them by
-  its own choice, as it would uncompressed messages. Uncompressed messages are not charged: their size is what the
+  long-lived stream is never refused for its total. Uncompressed messages are not charged: their size is what the
   client sends.
-- **Left open**: the budget is a constant; making it configurable needs a new `ServerConfig` component, a public API
-  change left for a release that changes `ServerConfig` anyway. A connection still holds up to 100 uncompressed
-  messages of 4 MiB if the client sends them. The HTTP/1.1 gRPC-Web fallback refuses compressed messages and is not
-  affected; `chappe-grpc-client` inflates nothing.
+- **Left open**: what the budget does not bound, by design.
+  - Only the last message each call received is counted, and only until the handler reads the next one, completes
+    the call or returns: a message the application keeps past these points (a handler that collects a stream's
+    messages, or lingers after `complete`) is not counted.
+  - There is no limit on connections: N connections hold N budgets.
+  - Uncompressed messages are not counted: a connection still holds up to 100 uncompressed messages of 4 MiB if the
+    client sends them.
+  - The budget is set by a system property, not by `ServerConfig`: a component there would be a public API change,
+    left for a release that changes `ServerConfig` anyway.
+  - Not affected: the HTTP/1.1 gRPC-Web fallback refuses compressed messages; `chappe-grpc-client` inflates nothing.
 
 ---
 

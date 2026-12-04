@@ -59,8 +59,11 @@ public final class GrpcFrameReader {
 
     private final int maxMessageSize;
     private final Decompressor decompressor;
-    /** Set once a message was refused for its size: the stream cannot be read past it. */
-    private boolean refused;
+    /**
+     * Why a message was refused for its size, or for the inflate budget of its connection; once set, the stream
+     * cannot be read past it, and every later read gives the same reason.
+     */
+    private String refusal;
 
     public GrpcFrameReader() {
         this(DEFAULT_MAX_MESSAGE_SIZE, null);
@@ -90,17 +93,18 @@ public final class GrpcFrameReader {
      *                            message exceeds {@code maxMessageSize}, or if a
      *                            compressed message arrives without a
      *                            configured decompressor. Once a message has been
-     *                            refused for its size, every later call throws too:
-     *                            the unread payload is not a sequence of frames
+     *                            refused for its size, every later call throws too,
+     *                            with the same message: the unread payload is not a
+     *                            sequence of frames
      */
     public byte[] readMessage(InputStream in) throws IOException {
-        if (refused) {
-            throw new GrpcMessageTooLargeException(maxMessageSize);
+        if (refusal != null) {
+            throw new GrpcMessageTooLargeException(refusal);
         }
         try {
             return readFrame(in);
         } catch (GrpcMessageTooLargeException e) {
-            refused = true;
+            refusal = e.getMessage();
             throw e;
         }
     }

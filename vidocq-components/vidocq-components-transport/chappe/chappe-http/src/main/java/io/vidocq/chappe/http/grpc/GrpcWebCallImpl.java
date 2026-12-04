@@ -157,6 +157,7 @@ public final class GrpcWebCallImpl implements GrpcCall {
     public void complete(int grpcStatus, String message) throws IOException {
         synchronized (writeLock) {
             if (!completed.compareAndSet(false, true)) return;
+            GrpcCallRunner.completing(inflation, stream);
 
             responseTrailersBuilder.add("grpc-status", Integer.toString(grpcStatus));
             if (message != null && !message.isEmpty()) {

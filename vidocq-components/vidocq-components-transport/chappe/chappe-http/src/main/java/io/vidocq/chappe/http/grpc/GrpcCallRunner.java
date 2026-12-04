@@ -121,6 +121,15 @@ final class GrpcCallRunner {
         }
     }
 
+    /**
+     * The call is being completed: its client gets its status, and the call no longer holds the share of its last
+     * message. Unless its stream was cancelled, by a reset of the peer or by the deadline watchdog before it
+     * completes the call: the handler may still run with that message, and its end gives the share back.
+     */
+    static void completing(GrpcInflation inflation, Http2Stream stream) {
+        if (!stream.isCancelled()) inflation.end();
+    }
+
     /** Runs the handler, then gives back what the call holds of the budget, whether it returned or threw. */
     private static void handle(GrpcHandler handler, GrpcCall call, GrpcInflation inflation) throws Exception {
         try {

@@ -58,11 +58,18 @@ public interface GrpcCall {
 
     /**
      * Reads the next message from the client.
+     * <p>
+     * Over HTTP/2, the {@code grpc-encoding: gzip} messages the calls of one connection have received share a
+     * budget once inflated, 32 MiB by default (system property {@code io.vidocq.chappe.grpc.inflateBudget}, in
+     * bytes). Each call counts only its last message, until it reads the next one, completes or its handler
+     * returns; a message of 64 KiB or less inflated always passes. The budget does not bound a message the
+     * handler keeps past those points, uncompressed messages, nor the number of connections, each with its own
+     * budget.
      *
      * @return the message bytes, or {@code null} if the client half-closed (END_STREAM)
      * @throws IOException if I/O or framing fails. Over HTTP/2, a message larger than 4 MiB, on the
-     *     wire or once decompressed, has then already ended the call with
-     *     {@link GrpcStatus#RESOURCE_EXHAUSTED}.
+     *     wire or once decompressed, or a gzip message larger than what the connection's inflate budget
+     *     has left, has then already ended the call with {@link GrpcStatus#RESOURCE_EXHAUSTED}.
      */
     byte[] receive() throws IOException;
 
