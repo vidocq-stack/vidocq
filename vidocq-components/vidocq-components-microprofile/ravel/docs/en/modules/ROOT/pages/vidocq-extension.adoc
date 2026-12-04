@@ -1,0 +1,34 @@
+= With Vidocq: build, reload and report
+:description: What the Config extension of Vidocq adds to Ravel: injection points checked by the build, a configuration released at each reload, and its lines of the startup report.
+
+[.lead]
+What `vidocq-runtime-ravel-config-extension` adds to Ravel. Where the values come from is on xref:configuration.adoc#with-vidocq[Configuration].
+
+[#ravel-config-codegen]
+== Injection points checked by the build
+
+Vauban checks the beans of the application when it compiles. The extension makes Ravel take part in it: an `@Inject @ConfigProperty` is a known injection point, not an unsatisfied one. There is nothing to configure: the Vidocq Maven plugin brings the processor, the artifact `vidocq-runtime-ravel-config-extension-codegen`.
+
+The build does not look at the *values*: those of the build machine are not those of production. They are checked when the application starts, and a missing one stops it: xref:configuration.adoc#required-values[Values that are required].
+
+[#ravel-config-release]
+== A configuration released with its application
+
+Ravel keeps one `Config` per class loader, for the life of the JVM. `vidocq dev` starts the application again in a new class loader at each save. When the application stops, the extension removes its configuration from Ravel: the new one reads the files again, and the old one can be collected.
+
+[#ravel-config-report]
+== In the startup report
+
+Ravel has no section of its own. The `configuration` section of the xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#startup-report[startup report], printed with `vidocq.startup.report=detailed`, names the sources with their ordinals, and says that the extension answers:
+
+[source,text]
+----
+configuration
+  sources     VidocqProfileConfigSource 1000, SystemPropertiesConfigSource 400,
+              EnvironmentVariablesConfigSource 300, VidocqPropertiesConfigSource 105,
+              ApplicationPropertiesConfigSource 100
+  provider    io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigSourceProvider (replaces the
+              native sources)
+----
+
+A source you add, or a `microprofile-config.properties`, appears in that list. No value is printed.

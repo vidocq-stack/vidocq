@@ -1,0 +1,364 @@
+= Integration
+:description: Put Knock in your stack: Vidocq with the CLI or Maven, a main with Vauban or Weld, Tomcat, Open Liberty, Quarkus.
+
+[.lead]
+How to add Knock to the stack you have. Each recipe starts from an existing project and ends with a probe that answers.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the Health extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| A `main`, without CDI nor HTTP
+| xref:getting-started.adoc#standalone-no-cdi[Getting started, without CDI]
+| By hand with Knock 0.5.0
+
+| A `main`, with CDI and HTTP
+| xref:getting-started.adoc#standalone[Getting started, Standalone] with Vauban, <<cdi-se,here>> with Weld
+| The checks with Weld 6.0: tests of every build. Over HTTP: by hand with Knock 0.5.0 and Weld 6.0.3
+
+| Tomcat, or another Servlet 6.1 container
+| <<servlet-container>>
+| By hand with Knock 0.5.0, Tomcat 11.0.26 and Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| By hand with Knock 0.5.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| Use the MicroProfile Health of the server, when it has one
+| Not tried
+|===
+
+*Should you?* Open Liberty and Quarkus have their own MicroProfile Health, which also knows the state of the server itself: its applications, its data sources. Your checks are standard and run there without Knock. Take Knock there only when you want the same answers as on Vidocq.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+[source,bash]
+----
+vidocq create --name my-health --group-id com.acme --extension rest-cassini,health-knock
+cd my-health
+vidocq dev
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/health
+{"status":"UP","checks":[]}
+----
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add health-knock
+vidocq dev
+----
+
+`extension add` writes the dependency in the `pom.xml`, with the Config extension it needs (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[why]):
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-knock-health-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+</dependency>
+----
+
+and the modules in `module-info.java`. The second also gives your code the MicroProfile Health API:
+
+[source,java]
+----
+requires io.vidocq.runtime.extensions.microprofile.ravel;
+requires io.vidocq.runtime.extensions.microprofile.knock;
+----
+
+Without the CLI, `./mvnw vidocq:add-extension -Dextensions=health-knock` does the same.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[an existing Maven project], with `health-knock` in place of `rest-cassini`.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+Add the first dependency above to a Vidocq `pom.xml`; it brings the Config extension. The complete file: xref:{page-component-version}@cassini::integration.adoc#vidocq-maven[With Maven alone].
+
+Then: xref:configuration.adoc#with-vidocq[the address of the probes], xref:configuration.adoc#kubernetes[Kubernetes], xref:vidocq-extension.adoc[the startup report and the dev console].
+
+[#sample]
+== The check used below
+
+The other recipes deploy this check. It names no class of Knock:
+
+[source,java]
+----
+@Readiness
+@ApplicationScoped
+public class DatabaseCheck implements HealthCheck {
+
+    @Override
+    public HealthCheckResponse call() {
+        return HealthCheckResponse.named("database").up().withData("pool", 8).build();
+    }
+}
+----
+
+Two artifacts do the work everywhere: `knock-cdi-vauban` finds the checks, on any CDI 4 container whatever its name says, and `knock-jaxrs` is the REST resource `/health`. They bring the MicroProfile Health API, and leave CDI, Jakarta REST and JSON-P to the stack.
+
+[#cdi-se]
+== A `main` with Weld
+
+Cassini serves the resource, Champollion writes the JSON, Weld finds the checks:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.knock</groupId>
+    <artifactId>knock-cdi-vauban</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.knock</groupId>
+    <artifactId>knock-jaxrs</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-chappe</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>org.jboss.weld.se</groupId>
+    <artifactId>weld-se-core</artifactId>
+    <version>6.0.3.Final</version>
+</dependency>
+----
+
+Add a `META-INF/beans.xml`, and start the container before Cassini:
+
+[source,java]
+----
+SeContainer container = SeContainerInitializer.newInstance().initialize();
+
+SeBootstrap.start(new Application() { },
+        SeBootstrap.Configuration.builder().host("localhost").port(8080).build())
+    .toCompletableFuture().join();
+
+Thread.currentThread().join();
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/health
+{"status":"UP","checks":[{"name":"database","status":"UP","data":{"pool":8}}]}
+----
+
+Without HTTP, leave Cassini and `knock-jaxrs` out, and ask `KnockHealthService` for the report.
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+Tomcat has neither CDI nor REST: the WAR brings Weld, and Cassini as a servlet.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.knock</groupId>
+        <artifactId>knock-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.knock</groupId>
+        <artifactId>knock-jaxrs</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.cassini</groupId>
+        <artifactId>cassini-servlet</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.cassini</groupId>
+        <artifactId>cassini-cdi</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.champollion</groupId>
+        <artifactId>champollion-jsonb</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>org.jboss.weld.servlet</groupId>
+        <artifactId>weld-servlet-core</artifactId>
+        <version>6.0.3.Final</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+    </dependency>
+</dependencies>
+----
+
+Add a `WEB-INF/beans.xml` and an empty application class, which gives the address:
+
+[source,java]
+----
+@ApplicationPath("/")
+public class OpsApplication extends Application {
+}
+----
+
+With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl http://localhost:8080/shop/health
+{"status":"UP","checks":[{"name":"database","status":"UP","data":{"pool":8}}]}
+----
+
+If your application already has a Jakarta REST implementation, Jersey for instance, keep it and leave Cassini out: not tried.
+
+[#open-liberty]
+== Open Liberty
+
+Liberty has CDI, REST and JSON-P: the WAR holds your check, the same `OpsApplication`, and two artifacts of Knock.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.knock</groupId>
+        <artifactId>knock-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.knock</groupId>
+        <artifactId>knock-jaxrs</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.ws.rs</groupId>
+        <artifactId>jakarta.ws.rs-api</artifactId>
+        <version>4.0.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+The point that matters is `server.xml`: the Jakarta features, *not* `mpHealth`.
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>cdi-4.0</feature>
+        <feature>restfulWS-3.1</feature>
+        <feature>jsonp-2.1</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="shop.war" contextRoot="/shop"/>
+</server>
+----
+
+[source,console]
+----
+$ curl http://localhost:9080/shop/health
+{"status":"UP","checks":[{"name":"database","status":"UP","data":{"pool":8}}]}
+----
+
+WARNING: Deploying on an application server: with `mpHealth-4.0` enabled, by itself or through `microProfile-7.0`, Liberty finds the same checks and answers at the root of the server, `/health`, next to Knock's `/shop/health`. Two addresses then run your checks, and only the first one knows the state of the server. Keep one of the two. Nothing is to be excluded from the WAR. More: xref:reference.adoc#other-containers[Other CDI containers].
+
+[#quarkus]
+== Quarkus
+
+Knock runs on the REST layer of Quarkus. Take `quarkus-rest` and `quarkus-jsonp`, and *not* `quarkus-smallrye-health`:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-rest</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-jsonp</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.knock</groupId>
+    <artifactId>knock-cdi-vauban</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.knock</groupId>
+    <artifactId>knock-jaxrs</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+Quarkus looks for beans and annotations in the jars it indexes. Name three of them in `application.properties`:
+
+[source,properties]
+----
+quarkus.index-dependency.knock-cdi.group-id=io.vidocq.knock
+quarkus.index-dependency.knock-cdi.artifact-id=knock-cdi-vauban
+quarkus.index-dependency.knock-jaxrs.group-id=io.vidocq.knock
+quarkus.index-dependency.knock-jaxrs.artifact-id=knock-jaxrs
+# The API: without it, each check is reported by the three probes.
+quarkus.index-dependency.knock-api.group-id=io.vidocq.knock
+quarkus.index-dependency.knock-api.artifact-id=knock-mp-health-api
+----
+
+[source,console]
+----
+$ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
+$ curl http://localhost:8080/health/ready
+{"status":"UP","checks":[{"name":"database","status":"UP","data":{"pool":8}}]}
+----
+
+WARNING: The third jar is not optional. Without it Quarkus does not know that `@Liveness` and `@Readiness` are qualifiers: the database check above is then in `/health/live` too, and a database that is down makes Kubernetes restart the application.
+
+The build warns that _no JSON extension has been added_: Knock writes its JSON itself, ignore it. With `quarkus-smallrye-health` among the dependencies, the build fails: `Multiple HealthCheckResponseProvider implementations found`. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.

@@ -100,7 +100,7 @@ The aggregate status of a probe group follows MicroProfile Health §3.2:
 
 == Execution model
 
-Checks within a probe group are executed on a `VirtualThreadPerTaskExecutor`: each `call()` runs on its own virtual thread, so a slow check never blocks the others. No platform-thread pool is allocated and no `ThreadLocal` is used.
+Checks within a probe group are executed on a `VirtualThreadPerTaskExecutor`: each `call()` runs on its own virtual thread, so a slow check does not delay the others. The answer waits for the slowest one, and there is no timeout: xref:configuration.adoc#slow-check-explained[how long does a probe wait?] No platform-thread pool is allocated and no `ThreadLocal` is used.
 
 == Standalone (Java SE)
 
@@ -126,7 +126,7 @@ Add `knock-cdi-vauban` and Knock discovers every `@Liveness/@Readiness/@Startup`
 
 == With Jakarta REST (Cassini)
 
-Add `knock-jaxrs` and the `/health*` endpoints are published by `KnockHealthResource`. The resource maps each path to the matching `ProbeType`, calls `KnockHealthService`, and returns the JSON payload with the correct HTTP status.
+Add `knock-jaxrs` and the `/health*` endpoints are published by `KnockHealthResource`. The resource maps each path to the matching `ProbeType`, calls `KnockHealthService`, and returns the JSON payload with the correct HTTP status. The complete dependencies, by stack: xref:integration.adoc[Integration]. The address: xref:configuration.adoc[Configuration].
 
 == See also
 

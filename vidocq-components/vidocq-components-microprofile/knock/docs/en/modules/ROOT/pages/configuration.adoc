@@ -1,0 +1,250 @@
+= Configuration
+:description: Knock has no key of its own: the addresses of the probes, the listener, the Kubernetes probes, the timeouts, and the keys of the specification it does not read.
+
+[.lead]
+Knock reads no configuration key. What you configure is around it: the address of the probes, who may reach them, and what calls them.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: the address and the port of `/health`
+
+| deploying on Kubernetes
+| <<kubernetes>>: the probes to write
+
+| wondering what `/health` answers without any check, or with a slow one
+| <<behaviour>>
+
+| running Knock without Vidocq
+| <<standalone>>
+
+| looking for an `mp.health.*` key
+| <<mp-health-keys>>: none is read
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-knock-health-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Without any setting, the four addresses answer on `http://localhost:8080/`:
+
+[cols="2,3"]
+|===
+| Address | The checks it runs
+
+| `/health` | all of them
+| `/health/live` | those with `@Liveness`
+| `/health/ready` | those with `@Readiness`
+| `/health/started` | those with `@Startup`
+|===
+
+[#vidocq-related-keys]
+=== The keys that move them
+
+The probes are a REST resource, served by Cassini with yours. These keys of the HTTP server and of the REST extension apply to them:
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.port`
+| `8080`
+| The port of the `default` listener.
+
+| `vidocq.rest.context-path`
+| `/`
+| The prefix of every REST resource, the probes included. <<context-path-explained,What happens to /health>>
+
+| `vidocq.rest.listener`
+| `default`
+| The listener of every REST resource, the probes included.
+
+| `vidocq.http.mount.<name>.*`
+| none
+| Where a part of the resources goes: what keeps the probes out of a prefix, or puts them on another port. <<probe-mount-explained,The lines to copy>>
+
+| `vidocq.startup.report`
+| `auto`
+| `detailed` lists the checks found at start. xref:vidocq-extension.adoc#knock-health-report[The `health` section]
+|===
+
+The other keys of these layers: xref:{page-component-version}@cassini::configuration.adoc#with-vidocq[the REST extension], xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[the runtime].
+
+[#context-path-explained%collapsible]
+.vidocq.rest.context-path: where are my probes now?
+====
+*Why it exists.* To put all the resources under a prefix.
+
+*What you observe.* With `vidocq.rest.context-path=/api`, the probes are at `/api/health`, `/api/health/live`..., and `/health` is a `404`. An `@ApplicationPath("/api")` in the application has the same effect. The startup report prints the address: `Health  http://localhost:8080/api/health`.
+
+*When to change it.* Give the new address to what calls the probes, or keep them at `/health` with <<probe-mount-explained,a mount of their own>>.
+====
+
+[#probe-mount-explained%collapsible]
+.Declarative mounts: how do I keep /health at the root, or on an internal port?
+====
+*Why it exists.* An orchestrator wants `/health`, and the outside should not read the state of your database. A mount serves a chosen set of packages under a path, on a listener.
+
+*What you observe.* With these lines the application answers on `/api`, port 8080, and the probes on `/health`, port 9000 only:
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,internal
+vidocq.chappe.listener.internal.port=9000
+
+vidocq.http.mount.api.type=restful
+vidocq.http.mount.api.path=/api
+vidocq.http.mount.api.exclude-packages=io.vidocq.knock
+
+vidocq.http.mount.health.type=restful
+vidocq.http.mount.health.path=/health
+vidocq.http.mount.health.strip-prefix=false
+vidocq.http.mount.health.include-packages=io.vidocq.knock
+vidocq.http.mount.health.listener=internal
+----
+
+Without the `listener` line, they stay on port 8080, at `/health`. `strip-prefix=false` is needed: Knock's resource is `@Path("/health")`, and without that line the mount removes `/health` before looking for it. xref:{page-component-version}@cassini::configuration.adoc#strip-prefix-explained[More on strip-prefix].
+
+*When to change it.* When the application is under a prefix, or when the port of the application is public.
+
+*What it does not cover.* As soon as one mount is declared, the automatic one goes away: every package needs a mount, yours included. To let only the machine itself call the probes, add `vidocq.chappe.listener.internal.host=127.0.0.1`; a Kubernetes probe comes from outside the container, and needs the address to stay open.
+====
+
+[#kubernetes]
+=== The probes of Kubernetes
+
+Each kind of check has its Kubernetes probe. The default addresses:
+
+[source,yaml]
+----
+containers:
+  - name: orders
+    image: acme/orders:1.0.0
+    ports:
+      - containerPort: 8080
+    startupProbe:
+      httpGet: { path: /health/started, port: 8080 }
+      periodSeconds: 2
+      failureThreshold: 30
+    livenessProbe:
+      httpGet: { path: /health/live, port: 8080 }
+      periodSeconds: 10
+      timeoutSeconds: 2
+    readinessProbe:
+      httpGet: { path: /health/ready, port: 8080 }
+      periodSeconds: 5
+      timeoutSeconds: 2
+----
+
+Knock answers `200` for `UP` and `503` for `DOWN`, which is what Kubernetes reads; it does not look at the JSON.
+
+[cols="1,2,2"]
+|===
+| Probe | `DOWN` means for Kubernetes | What to check
+
+| `livenessProbe`
+| The container is killed and started again
+| What a restart repairs: a thread that is stuck, not a database that is down
+
+| `readinessProbe`
+| No more traffic is sent, the container lives on
+| What the requests need: the database, a queue
+
+| `startupProbe`
+| The two others wait
+| What is loaded once: a cache, a migration
+|===
+
+Do not point a probe at `/health`: it mixes the three, and a database that is down then restarts every container.
+
+[#behaviour]
+== What Knock answers
+
+These points have no setting. They are the same with and without Vidocq.
+
+[#empty-probe-explained%collapsible]
+.No check: what does /health/ready answer before I write one?
+====
+*What you observe.* `200` and `{"status":"UP","checks":[]}`, for each probe that has no check. Knock brings no check of its own: neither the disk, nor the memory, nor the database.
+
+*What it means.* A probe without a check only says that the HTTP server answers. It is enough for `livenessProbe` in many applications.
+
+*What it does not cover.* A bean that implements `HealthCheck` without `@Liveness`, `@Readiness` or `@Startup` is not a check: no address shows it, and nothing warns. If a check is missing from `/health`, look at its annotation first. The xref:vidocq-extension.adoc#knock-health-report[startup report] counts those that were found.
+====
+
+[#slow-check-explained%collapsible]
+.A slow check: how long does a probe wait?
+====
+*What you observe.* As long as the check takes. The checks of one request run at the same time, each on its virtual thread, and the answer waits for the last one: with one check that sleeps 3 seconds, `/health/ready` answers after 3 seconds. Knock has no timeout.
+
+*Why it matters.* A check that never returns is a probe that never answers, and each new probe starts the check again. For Kubernetes, no answer within `timeoutSeconds` is a failure.
+
+*What to do.* Put the limit in the check, with the timeout of the driver or of the HTTP client it uses:
+
+[source,java]
+----
+try (Connection c = dataSource.getConnection()) {
+    return HealthCheckResponse.named("database").status(c.isValid(1)).build();   // 1 second
+} catch (SQLException e) {
+    return HealthCheckResponse.down("database");
+}
+----
+====
+
+[#failing-check-explained%collapsible]
+.A check that throws: what does the caller see?
+====
+*What you observe.* `503`, and the check is `DOWN` under the name of the exception, not under its own:
+
+[source,json]
+----
+{"status":"DOWN","checks":[{"name":"IllegalStateException","status":"DOWN"},{"name":"broker","status":"UP"}]}
+----
+
+*Why.* The name of a check is in the response it builds, and it built none. The message of the exception is not written: it may hold a password or an address.
+
+*What to do.* Catch the exception in the check and answer `HealthCheckResponse.down("database")`.
+====
+
+[#standalone]
+== Standalone
+
+The same: no key. `knock-jaxrs` publishes `@Path("/health")` in the REST application it is deployed with, so the address is the one of that application, then `/health`:
+
+[cols="3,3"]
+|===
+| Where | Address
+
+| A `main` with Cassini, `SeBootstrap` on port 8080
+| `http://localhost:8080/health`
+
+| A WAR deployed as `/shop`, `@ApplicationPath("/")`
+| `/shop/health`
+
+| A WAR deployed as `/shop`, `@ApplicationPath("/api")`
+| `/shop/api/health`
+|===
+
+Without REST, there is no address: `KnockHealthService` runs the checks and gives the status and the JSON. xref:getting-started.adoc#standalone-no-cdi[Standalone (no CDI)].
+
+[#mp-health-keys]
+== The keys of the specification
+
+MicroProfile Health names three keys. Knock reads none of them, whatever the source:
+
+[cols="3,3"]
+|===
+| Key | What happens instead
+
+| `mp.health.disable-default-procedures`
+| Nothing to disable: Knock has no default check.
+
+| `mp.health.default.readiness.empty.response`
+| Ignored. `/health/ready` without a check is always `UP`.
+
+| `mp.health.default.startup.empty.response`
+| Ignored. `/health/started` without a check is always `UP`.
+|===
+
+To be `DOWN` until the application is ready, write a `@Readiness` check that says so.

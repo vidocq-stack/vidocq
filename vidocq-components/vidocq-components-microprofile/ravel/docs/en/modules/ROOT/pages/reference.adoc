@@ -378,8 +378,11 @@ The first form that yields a value wins:
 
 == Special properties
 
+What they do, with examples: xref:configuration.adoc#mp-keys[The keys Ravel obeys].
+
 * `mp.config.profile` — active configuration profile; resolved like any other property, from whichever registered config source defines it (highest ordinal wins)
 * `mp.config.property.expressions.enabled` — `false` turns property expressions off; values are then returned as written (default: enabled)
+* `config_ordinal` — inside a `microprofile-config.properties`, as a system property or as an environment variable: the ordinal of that source
 
 == Exceptions
 

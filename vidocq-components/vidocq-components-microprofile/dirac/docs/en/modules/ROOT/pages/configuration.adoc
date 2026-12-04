@@ -1,0 +1,273 @@
+= Configuration
+:description: The settings of Dirac: percentiles and buckets, where they must be written, the address of /metrics, and who may read it.
+
+[.lead]
+Dirac has two kinds of settings: what a metric gives, its percentiles and its buckets, and where `/metrics` answers.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| choosing the percentiles of a timer or the buckets of a histogram
+| <<distribution-keys>>: `META-INF/microprofile-config.properties`, even with Vidocq
+
+| moving `/metrics`, or hiding it from the outside
+| <<with-vidocq>>: `vidocq.properties`
+
+| running Dirac without Vidocq
+| <<standalone>>
+
+| looking for a tag on every metric, or a key that has no effect
+| <<keys-not-read>>
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-dirac-metrics-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. No key is required. Without any, three addresses answer on `http://localhost:8080/`:
+
+[cols="2,3"]
+|===
+| Address | What it gives
+
+| `/metrics`
+| Everything, the figures of the JVM included. For Prometheus.
+
+| `/metrics/<scope>`
+| One registry: `application`, `base` (the JVM) or `vendor` (empty, unless you fill it).
+
+| `/metrics/<scope>/<name>`
+| One metric, by the name it was given in the code: `/metrics/base/thread.count`, not `thread_count`.
+|===
+
+[#vidocq-related-keys]
+=== The address of /metrics, and who may read it
+
+`/metrics` is a REST resource, served by Cassini with yours. These keys of the HTTP server and of the REST extension apply to it:
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.port`
+| `8080`
+| The port of the `default` listener.
+
+| `vidocq.rest.context-path`
+| `/`
+| The prefix of every REST resource: with `/api`, the metrics are at `/api/metrics`, and `/metrics` is a `404`. An `@ApplicationPath` has the same effect.
+
+| `vidocq.rest.listener`
+| `default`
+| The listener of every REST resource, `/metrics` included.
+
+| `vidocq.http.mount.<name>.*`
+| none
+| Puts `/metrics` on another port, or keeps it out of a prefix. <<protect-metrics-explained,The lines to copy>>
+
+| `vidocq.startup.report`
+| `auto`
+| `detailed` lists the metrics found at start. xref:vidocq-extension.adoc#dirac-metrics-report[The `metrics` section]
+|===
+
+The other keys of these layers: xref:{page-component-version}@cassini::configuration.adoc#with-vidocq[the REST extension], xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[the runtime].
+
+[#protect-metrics-explained%collapsible]
+./metrics: who can read it, and how do I keep it inside?
+====
+*Why it matters.* `/metrics` has no password. Whoever reaches the port of the application reads how many orders you take and how much memory you have.
+
+*What you observe.* With these lines, the application is on `/api`, port 8080, and the metrics on port 9000, for the machine itself only. On port 8080, `/metrics` is a `404`:
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,internal
+vidocq.chappe.listener.internal.host=127.0.0.1
+vidocq.chappe.listener.internal.port=9000
+
+vidocq.http.mount.api.type=restful
+vidocq.http.mount.api.path=/api
+vidocq.http.mount.api.exclude-packages=io.vidocq.dirac
+
+vidocq.http.mount.metrics.type=restful
+vidocq.http.mount.metrics.path=/metrics
+vidocq.http.mount.metrics.strip-prefix=false
+vidocq.http.mount.metrics.include-packages=io.vidocq.dirac
+vidocq.http.mount.metrics.listener=internal
+----
+
+*When to change it.* Leave the `host` line out when Prometheus runs on another machine, and open port 9000 to it alone in the firewall or in the Kubernetes network policy.
+
+*What it does not cover.* As soon as one mount is declared, the automatic one goes away: every package needs a mount, yours included. `strip-prefix=false` is needed because Dirac's resource is `@Path("/metrics")`: xref:{page-component-version}@cassini::configuration.adoc#strip-prefix-explained[more on strip-prefix].
+====
+
+[#distribution-keys]
+== Percentiles and buckets
+
+Three keys of the specification, the same with and without Vidocq:
+
+[cols="4,3,5"]
+|===
+| Key | Default | Description
+
+| `mp.metrics.distribution.percentiles`
+| `0.5`, `0.75`, `0.95`, `0.98`, `0.99`, `0.999`
+| The percentiles of the timers and the histograms. <<percentiles-explained,How to write them>>
+
+| `mp.metrics.distribution.histogram.buckets`
+| none
+| The buckets of the histograms. <<buckets-explained,Percentile or bucket?>>
+
+| `mp.metrics.distribution.timer.buckets`
+| none
+| The buckets of the timers. Read, and without effect on `/metrics`. <<timer-buckets-explained,What to do>>
+|===
+
+[IMPORTANT]
+====
+These three keys are read in two places only: the JVM system properties, then `META-INF/microprofile-config.properties`. `vidocq.properties`, `application.properties`, the environment variables and the profiles are *not* read for them, in a Vidocq application either. A key written elsewhere is ignored, and nothing says so.
+====
+
+[#percentiles-explained%collapsible]
+.mp.metrics.distribution.percentiles: which syntax, and what does it change?
+====
+*Why it exists.* A timer gives six percentiles. It may be too many, when each one is a time series that Prometheus keeps, or not the one you want.
+
+*What you observe.* The value is a list of `name=values` separated by semicolons. The name is the one of the metric, where `*` stands for any characters. When several names match a metric, the most precise one wins.
+
+[source,properties]
+----
+# src/main/resources/META-INF/microprofile-config.properties
+mp.metrics.distribution.percentiles=orders_read_time=0.5,0.95;*=0.5
+----
+
+[source,text]
+----
+orders_read_time_seconds{quantile="0.5"} 5.15E-5
+orders_read_time_seconds{quantile="0.95"} 4.13541E-4
+orders_read_time_seconds_count 2
+orders_read_time_seconds_sum 4.65041E-4
+----
+
+*When to change it.* A name without values, `orders_read_time=`, removes the percentiles: only `_count` and `_sum` are left. `*=` does it for every metric, and makes `/metrics` much shorter.
+
+*What it does not cover.* A list without a name, `0.5,0.95`, is ignored: write `*=0.5,0.95`. A percentile is between 0 and 1, both excluded; `95` is dropped without a word. The percentiles of a *histogram* are in the JSON only (`p50`, `p95`), not in the text Prometheus reads: use buckets there. The key is read when the metric is created: start the application again after a change.
+====
+
+[#buckets-explained%collapsible]
+.mp.metrics.distribution.histogram.buckets: percentile or bucket?
+====
+*Why it exists.* A percentile is computed in one instance of the application, and two percentiles cannot be added: with three instances, the p95 of the whole is unknown. A bucket counts the values up to a limit; buckets of several instances add up, and Prometheus computes the percentile with `histogram_quantile`.
+
+*What you observe.* Without this key, a histogram gives a single bucket, `+Inf`, which is its count. With limits:
+
+[source,properties]
+----
+mp.metrics.distribution.histogram.buckets=order_size=10,50
+----
+
+[source,text]
+----
+order_size_bucket{le="10"} 1
+order_size_bucket{le="50"} 2
+order_size_bucket{le="+Inf"} 2
+order_size_count 2
+order_size_sum 33
+----
+
+*When to change it.* For each histogram you want to see in Prometheus. Choose limits around the values you care about: a limit you must not pass should be one of them.
+
+*What it does not cover.* The syntax is the one of the percentiles, `name=values;name=values`. The limits are positive numbers in the unit of the metric; another value is dropped without a word.
+====
+
+[#timer-buckets-explained%collapsible]
+.mp.metrics.distribution.timer.buckets: why does nothing change?
+====
+*Why it exists.* The specification gives timers the same buckets as histograms, with units: `10ms,250ms,1s`.
+
+*What you observe.* Dirac reads the key and does not write the buckets: with or without it, a timer gives its percentiles, `_count` and `_sum`, in the text and in the JSON.
+
+*What to do.* When you need buckets for a duration, record it in a histogram:
+
+[source,java]
+----
+@Inject
+MetricRegistry registry;
+
+long start = System.nanoTime();
+// ...
+registry.histogram("order_duration_ms").update((System.nanoTime() - start) / 1_000_000);
+----
+
+[source,properties]
+----
+mp.metrics.distribution.histogram.buckets=order_duration_ms=10,50,250,1000
+----
+====
+
+[#standalone]
+== Standalone
+
+The same three keys, in the same two places. The address is the one of the REST application `dirac-rest` is deployed with, then `/metrics`:
+
+[cols="3,3"]
+|===
+| Where | Address
+
+| A `main` with Cassini, `SeBootstrap` on port 8080
+| `http://localhost:8080/metrics`
+
+| A WAR deployed as `/shop`, `@ApplicationPath("/")`
+| `/shop/metrics`
+
+| A WAR deployed as `/shop`, `@ApplicationPath("/api")`
+| `/shop/api/metrics`
+|===
+
+Without `dirac-rest`, the metrics are recorded and no address gives them.
+
+[#annotation-settings]
+== What the annotations decide
+
+These are not keys: they are written in the code, on `@Counted`, `@Timed` and `@Gauge`.
+
+[cols="2,2,5"]
+|===
+| Attribute | Default | What it changes
+
+| `name`
+| the name of the method or of the class
+| The name of the metric.
+
+| `absolute`
+| `false`
+| `false` puts the name of the class in front: `com.acme.OrderResource.create`, which Prometheus reads as `com_acme_OrderResource_create_total`. `true` keeps the name as written.
+
+| `tags`
+| none
+| Labels: `tags = {"region=eu"}`. `mp_scope` and `mp_app` are reserved and refused.
+
+| `unit`
+| none; `nanoseconds` for a timer; to be written on a `@Gauge`
+| Documentation only: nothing is converted, and a timer is always given in seconds.
+
+| `description`
+| none
+| The `# HELP` line. Without it, the name is repeated.
+|===
+
+[#keys-not-read]
+== The keys of the specification Dirac does not read
+
+[cols="3,4"]
+|===
+| Key | What to do instead
+
+| `mp.metrics.tags`
+| A tag on every metric: write it on each annotation, or let Prometheus add it when it reads the application (`labels` of `static_configs`).
+
+| `mp.metrics.appName`
+| The same: no `mp_app` label is written.
+|===
+
+The 13 figures of the JVM (memory, threads, garbage collector, classes, processors, uptime) are always there: no key removes them. To leave them out of Prometheus, read `/metrics/application` instead of `/metrics`.
