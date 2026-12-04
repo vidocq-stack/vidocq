@@ -120,14 +120,14 @@ sdk env
 * Java 25, Maven 3.10.0 (pinned at the root of the monorepo).
 * Strict Java Modules, named modules only.
 * MicroProfile Health 4.0.
-* Zero third-party libraries — Jakarta / MicroProfile specs only.
+* Zero third-party libraries — Jakarta / MicroProfile specs only. The build alone uses one: `io.smallrye:jandex-maven-plugin` writes `META-INF/jandex.idx` into `knock-mp-health-api`, the index from which Quarkus learns that `@Liveness`, `@Readiness` and `@Startup` are qualifiers. Nothing of Jandex ships, and the other containers do not read the file.
 * Compatible with GraalVM `native-image` and `jlink` minimal images.
 * Runs without Vauban, under Weld or Open Liberty — see <<other-containers>>.
 
 [#other-containers]
 == Other CDI containers
 
-Knock does not need Vauban. The jars run unchanged under another CDI container, on a class path, and two integration-test modules, grouped under `knock-it-other-containers`, prove it on every build (Vidocq/knock#34):
+Knock does not need Vauban. The jars run unchanged under another CDI container, on a class path, and three integration-test modules, grouped under `knock-it-other-containers`, prove it on every build (Vidocq/knock#34):
 
 [cols="1,2"]
 |===
@@ -138,9 +138,12 @@ Knock does not need Vauban. The jars run unchanged under another CDI container, 
 
 | `knock-it-openliberty`
 | A WAR on Open Liberty 26.0.0.10, MicroProfile 7 distribution (CDI 4.0, Jakarta REST 3.1, JSON-P 2.1), with Liberty's `mpHealth` feature off: `/health`, `/health/live`, `/health/ready` and `/health/started` answer over HTTP from Knock.
+
+| `knock-it-quarkus`
+| A Quarkus 3.40 application: ArC runs the CDI integration and Quarkus REST the resource, without the SmallRye Health extension. Each check answers under its own probe.
 |===
 
-Neither module is published. Three things make this work:
+None of these modules is published. Three things make this work:
 
 * **`vauban-api` is a runtime dependency** of `knock-cdi-vauban` and `knock-jaxrs`, under any container. The Vauban build weaves a `protected` constructor taking `io.vidocq.vauban.api.ProxyLink` into each normal-scoped bean (the client-proxy entry point, see the Vauban usage guide); a container that cannot load that type cannot load the bean class, and Weld then drops the bean with an INFO message (`WELD-000119`) instead of failing. `vauban-api` holds API types only (13 KB, no dependency): no Vauban code runs outside Vauban. Its Jakarta CDI dependencies are excluded, so the container's own CDI API stays the only one.
 * **Both jars are explicit bean archives** — `knock-cdi-vauban` and `knock-jaxrs` ship a `META-INF/beans.xml` (`bean-discovery-mode="annotated"`), so a container that does not scan implicit archives (Weld SE by default) still finds their beans.
