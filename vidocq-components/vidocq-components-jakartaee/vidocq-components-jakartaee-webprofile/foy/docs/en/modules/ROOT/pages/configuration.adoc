@@ -1,0 +1,642 @@
+= Configuration
+:description: Every setting of Foy: in a Vidocq application, in web.xml and the Servlet annotations, standalone from a main, and for WebSocket.
+
+[.lead]
+Every setting of Foy, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: `vidocq.properties`
+
+| looking for the session cookie, the upload limits or the error pages
+| <<servlet-settings>>: `web.xml` and the Servlet annotations, with Vidocq and without
+
+| running Foy alone, from a `main`
+| <<standalone>>: the Java API
+
+| opening WebSockets
+| <<websocket>>: the allowed origins and the limits of a session
+|===
+
+Foy reads no system property.
+
+[#with-vidocq]
+== With Vidocq
+
+The extensions are `vidocq-runtime-foy-servlet-extension` and, for WebSocket, `vidocq-runtime-foy-websocket-extension`; how to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. Their keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the servlets answer on `http://localhost:8080/`.
+
+[#who-wins]
+=== A key or web.xml: who wins
+
+Some settings also exist in `web.xml`. A value the key and the file both give does not always come from the same place:
+
+[cols="3,3,2"]
+|===
+| Setting | In `web.xml` | Who wins
+
+| `vidocq.servlet.context-path`
+| `<default-context-path>`
+| the key
+
+| `vidocq.servlet.session-timeout`, in seconds
+| `<session-timeout>`, in *minutes*
+| `web.xml`
+
+| `vidocq.servlet.response-character-encoding`
+| `<response-character-encoding>`
+| `web.xml`
+|===
+
+So the last two keys are defaults, for an application whose `web.xml` says nothing. A web fragment (`META-INF/web-fragment.xml`) counts as `web.xml` here.
+
+[#servlet-keys]
+=== The web application
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.servlet.context-path`
+| `<default-context-path>` of `web.xml`, else `/`
+| The prefix of the whole web application, `/shop` for instance. <<context-path-explained,What does it move?>>
+
+| `vidocq.servlet.session-timeout`
+| `1800`
+| How long an unused HTTP session lives, in *seconds*. <<session-timeout-explained,Why did my value change nothing?>>
+
+| `vidocq.servlet.response-character-encoding`
+| `UTF-8`
+| The encoding of the text your servlets write, when they name none. <<response-encoding-explained,Explanation>>
+
+| `vidocq.servlet.listener`
+| `default`
+| The listener (host and port) that serves the web application. <<listener-explained,When to change it>>
+|===
+
+<<shared-prefix-explained,Why does the start fail with "prefix '/' is mounted twice"?>>
+
+[#context-path-explained%collapsible]
+.vidocq.servlet.context-path: what does it move?
+====
+*Why it exists.* To put the whole application under a prefix without touching a single `@WebServlet`. It is what the name of the WAR, or the context root of the server, did.
+
+*What you observe.* With `/shop`, the servlet `@WebServlet("/cart")` answers on `/shop/cart`, and no longer on `/cart`. `request.getContextPath()` is `/shop`, the session cookie has `Path=/shop`, and `/shop` is redirected to `/shop/`.
+
+*When to change it.* To keep the addresses of an application that ran on a server, or to leave `/` to something else.
+
+[source,properties]
+----
+vidocq.servlet.context-path=/shop
+----
+
+The value starts with `/` and does not end with one. Anything else stops the start: `invalid context path "shop": must be empty or start with '/'`.
+
+*What it does not cover.* With a <<servlet-mount,`servlet` mount>>, this key is not read: the mount has its own `path`. The REST resources have their own prefix, xref:{page-component-version}@cassini::configuration.adoc#context-path-explained[`vidocq.rest.context-path`], unless they are xref:integration.adoc#next-to-rest[served as a servlet].
+====
+
+[#session-timeout-explained%collapsible]
+.vidocq.servlet.session-timeout: why did my value change nothing?
+====
+*Why it exists.* To free the sessions of the users who left.
+
+*What you observe.* The value is a number of seconds, rounded up to whole minutes: `90` gives two minutes. Zero or less: a session never expires. A value like `30m` stops the start: `vidocq.servlet.session-timeout must be a number of seconds, got '30m'`.
+
+*Why it can change nothing.* `<session-timeout>` in `web.xml` wins over the key, and it counts in minutes. `ServletContext.setSessionTimeout(...)`, called by a listener or an initializer, wins over both.
+
+*When to change it.*
+
+[source,properties]
+----
+# two hours
+vidocq.servlet.session-timeout=7200
+----
+
+*What it does not cover.* The sessions are in the memory of the application: a restart loses them, whatever the timeout, and two instances behind a load balancer do not share them.
+====
+
+[#response-encoding-explained%collapsible]
+.vidocq.servlet.response-character-encoding: why are my accents right, or wrong?
+====
+*Why it exists.* The Servlet specification writes text in ISO-8859-1 unless the application names another encoding, so a page with characters outside it reaches the browser garbled. With Vidocq, an application that configures nothing answers in UTF-8.
+
+*What you observe.* What a servlet writes through `getWriter()` carries `charset=UTF-8`.
+
+*What wins over it.* `<response-character-encoding>` in `web.xml` or a web fragment, `ServletContext.setResponseCharacterEncoding(...)`, and the encoding a servlet sets on its own response, with `setCharacterEncoding` or `setContentType("text/html;charset=...")`.
+
+*When to change it.* For old clients that expect the encoding of the specification:
+
+[source,properties]
+----
+vidocq.servlet.response-character-encoding=ISO-8859-1
+----
+
+A name the JDK does not know stops the start: `vidocq.servlet.response-character-encoding must name a character encoding the JDK supports, got 'utf8x'`.
+
+*What it does not cover.* The encoding of what the client *sends*: that is `<request-character-encoding>` in `web.xml`.
+====
+
+[#listener-explained%collapsible]
+.vidocq.servlet.listener: when do I need another listener?
+====
+*Why it exists.* A listener is a host and a port. A second one separates what the outside reaches from what only the internal network does.
+
+*What you observe.* The servlets answer on that listener only: on the port of the others, the same address is a `404`.
+
+*When to change it.* Declare the listener, then name it:
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,internal
+vidocq.chappe.listener.internal.host=127.0.0.1
+vidocq.chappe.listener.internal.port=9000
+vidocq.servlet.listener=internal
+----
+
+IMPORTANT: Check the name. A listener that `vidocq.chappe.listeners` does not declare does not stop the start: the application starts, and answers `404` everywhere.
+
+*What it does not cover.* All the servlets move together, the WebSocket endpoints included.
+====
+
+[#shared-prefix-explained%collapsible]
+.Why does the start fail with "prefix '/' is mounted twice"?
+====
+*Why it exists.* In 0.4.0, one prefix serves one thing. Servlets, REST resources and a `static` mount that all ask for `/` cannot share it.
+
+*What you observe.* The start stops, and names the two: `listener 'default': prefix '/' is mounted twice, by ...FoyExtension and by vidocq.http.mount.ui; move one of them`.
+
+*What to do.* Give each its prefix, for instance the files on `/` and the servlets on `/app`:
+
+[source,properties]
+----
+vidocq.servlet.context-path=/app
+----
+
+*What it does not cover.* Two different prefixes never conflict: the longest one wins. The files the web application serves itself, in `META-INF/resources`, are not a mount: they share its prefix. Since 0.5.0, several mounts can share a prefix.
+====
+
+[#security-keys]
+=== Users and security
+
+The constraints themselves are in `web.xml` or in `@ServletSecurity` (xref:usage.adoc#application-security[Application security]). These keys say who may log in, and where HTTPS is. Callers known by their client certificate (CLIENT-CERT) have no key in 0.4.0: an `IdentityStore` bean can know them, but Vidocq 0.4.0 serves no HTTPS.
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.servlet.users.<user>.password`
+| none
+| A user who logs in with this password (BASIC, FORM, `request.login`). <<users-explained,For development only?>>
+
+| `vidocq.servlet.users.<user>.roles`
+| none
+| The roles of that user, separated by commas.
+
+| `vidocq.servlet.confidential-port`
+| none
+| The HTTPS port a plain HTTP request is redirected to, when a constraint asks for a confidential transport. <<confidential-port-explained,Why is my page a 403?>>
+
+| `vidocq.servlet.rotate-session-id-on-login`
+| `true`
+| Whether a login gives the session a new id. Leave it `true`: with `false`, an attacker who gave a victim a session id before the login owns the session after it. Any other value stops the start.
+|===
+
+[#users-explained%collapsible]
+.vidocq.servlet.users: is it for development only?
+====
+*Why it exists.* A protected page needs somebody who may open it. These keys give you users in two lines, with no database.
+
+*What you observe.* With a constraint that asks for the role `admin`, and these lines:
+
+[source,properties]
+----
+vidocq.servlet.users.alice.password=secret
+vidocq.servlet.users.alice.roles=admin,user
+----
+
+the right password answers `200`, a wrong one `401`, and a user without the role `403`. With no user at all, every login fails. A user without a password, or an unknown sub-key, stops the start with the name of the user or of the key.
+
+*When to use something else.* The configuration holds the passwords in clear, and the users change only with a restart. For real users, write a CDI bean that implements `io.vidocq.foy.spi.security.IdentityStore`: the extension finds it, and the keys are then not needed.
+
+[source,java]
+----
+@ApplicationScoped
+public class Accounts implements IdentityStore {
+
+    @Override
+    public Optional<Identity> validate(String user, char[] password) {
+        return accounts.check(user, password)               // your own user base
+                .map(account -> Identity.of(user, account.roles()));   // a Set<String>
+    }
+}
+----
+
+Keep one of the two: with both, the start stops, `the application has an IdentityStore bean and configures vidocq.servlet.users.*: keep one user base`.
+
+*What it does not cover.* What an `IdentityStore` must do with a password: xref:reference.adoc#security[Reference, Security].
+====
+
+[#confidential-port-explained%collapsible]
+.vidocq.servlet.confidential-port: why is my page a 403?
+====
+*Why it exists.* A constraint with `<transport-guarantee>CONFIDENTIAL</transport-guarantee>` refuses plain HTTP. Rather than an error, the client can be sent to the same page over HTTPS.
+
+*What you observe.* Without the key, a plain HTTP request to such a page gets `403`. With `8443`, it gets `302` to `https://<host>:8443/...`.
+
+*When to change it.* Vidocq 0.4.0 does not serve HTTPS itself: a proxy in front of it does. Give the port of that proxy:
+
+[source,properties]
+----
+vidocq.servlet.confidential-port=443
+----
+
+*What it does not cover.* It opens no HTTPS port, and redirects nothing but the pages under such a constraint. A value that is no port stops the start.
+====
+
+[#servlet-mount]
+=== Mounts
+
+By default the web application is one mount, made for you with the keys above. A declarative mount of type `servlet` makes it yours, next to those of the static files and of the xref:{page-component-version}@cassini::configuration.adoc#restful-mounts[REST resources].
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.mount.<mount>.type`
+|
+| `servlet`
+
+| `vidocq.http.mount.<mount>.path`
+|
+| *Required.* The prefix, which is also the context path of the application.
+
+| `vidocq.http.mount.<mount>.session-timeout`
+| the key above
+| As <<session-timeout-explained,`vidocq.servlet.session-timeout`>>, for this mount.
+
+| `vidocq.http.mount.<mount>.listener`
+| `default`
+| The listener of the mount.
+|===
+
+[source,properties]
+----
+vidocq.http.mount.web.type=servlet
+vidocq.http.mount.web.path=/app
+----
+
+With such a mount:
+
+* `vidocq.servlet.context-path` and `vidocq.servlet.listener` are not read, and the log says `A declarative vidocq.http.mount.<n>.type=servlet is configured, skipping the auto-mount`. The other `vidocq.servlet.*` keys still apply.
+* One mount only: a second one would start the application twice, and stops the start.
+* `strip-prefix=true` stops the start: Foy needs the whole path of the request, context path included.
+* An application without any servlet, filter, listener or `web.xml` stops the start too. Without a mount, the extension stays silent instead.
+
+[#websocket-keys]
+=== WebSocket
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.websocket.allowed-origins`
+| the server's own origin only
+| The other sites whose pages may open a WebSocket here, separated by commas, or `*` for all of them. <<allowed-origins-explained,Why is my handshake a 403?>>
+|===
+
+[#allowed-origins-explained%collapsible]
+.vidocq.websocket.allowed-origins: why is my handshake a 403?
+====
+*Why it exists.* A browser lets any site open a WebSocket to your server, with the cookies of your user. Without a check, a hostile page talks to your application in that user's name.
+
+*What you observe.* A page of the same host and port connects, and so does a client that sends no `Origin` (it is not a browser). A page of another origin gets `403`, and the log names the origin and this key.
+
+*When to change it.* When the page comes from elsewhere: another domain, or the development server of a front end.
+
+[source,properties]
+----
+vidocq.websocket.allowed-origins=https://admin.example.com, http://localhost:5173
+----
+
+Write the scheme, and the port when it is not the default one. `localhost:5173` stops the start: `vidocq.websocket.allowed-origins is invalid: Invalid WebSocket origin '"localhost:5173"': expected http(s)://host[:port] or *`. `*` turns the protection off.
+
+*What it covers.* The Jakarta WebSocket endpoints, and every other WebSocket route of the server, the `type=websocket` mounts included. An endpoint whose `Configurator` overrides `checkOrigin` decides alone.
+====
+
+[#vidocq-elsewhere]
+=== Set elsewhere
+
+[cols="2,3"]
+|===
+| Setting | Where
+
+| Port, host, other listeners
+| The HTTP server: `vidocq.http.port`, `vidocq.chappe.*`, on xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[The keys of the runtime]
+
+| HTTPS
+| No key in 0.4.0. Put a proxy that ends TLS in front of the application.
+
+| Session cookie, upload limits, welcome files, error pages
+| `web.xml` and the annotations: <<servlet-settings>>
+
+| Size of a request body
+| No key. The limits of <<body-limits>> apply, with their defaults.
+
+| Static files outside the web application
+| A `vidocq.http.mount.<name>.type=static` mount, on a prefix of its own
+
+| REST resources behind the filters and the login of the web application
+| xref:{page-component-version}@cassini::configuration.adoc#rest-mode-explained[`vidocq.rest.mode`]
+
+| Level of the startup report
+| `vidocq.startup.report`, on xref:vidocq-extension.adoc[With Vidocq]
+|===
+
+[#servlet-settings]
+== In web.xml and the annotations
+
+These settings are the ones of the Servlet specification. They work the same with Vidocq and from a `main`, and have no key of their own. `web.xml` is in `src/main/resources/WEB-INF/`. What `web.xml` says about a servlet wins over its annotations.
+
+[cols="3,2,5"]
+|===
+| Setting | Default | Where
+
+| Session timeout
+| <<with-vidocq,the key>>, or <<standalone,the builder>>
+| `<session-config><session-timeout>`, in minutes. `0` or less: never.
+
+| Name and attributes of the session cookie
+| `JSESSIONID`, `HttpOnly`, `SameSite=Lax`, and `Secure` on HTTPS
+| `<session-config><cookie-config>`. <<cookie-explained,Lines to copy>>
+
+| Limits of an upload
+| none but <<body-limits,those of the container>>
+| `@MultipartConfig` on the servlet, or `<multipart-config>`. <<multipart-explained,What does the client get?>>
+
+| Welcome files
+| *none*
+| `<welcome-file-list>`. <<welcome-explained,Why is / a 404?>>
+
+| Context and servlet parameters
+|
+| `<context-param>`, `<init-param>`, `@WebInitParam`
+
+| Error pages
+| Foy's own short answer
+| `<error-page>`
+
+| Who may open what
+| everybody
+| `<security-constraint>`, `@ServletSecurity`: xref:usage.adoc#application-security[Application security]
+|===
+
+The elements of `web.xml` Foy reads: xref:reference.adoc#web-xml-and-web-fragment-xml-coverage[Reference].
+
+[#cookie-explained%collapsible]
+.The session cookie: how do I rename it, or share it with another site?
+====
+*What you observe.* By default: `Set-Cookie: JSESSIONID=...; Path=/; HttpOnly; SameSite=Lax`. Over HTTPS, `Secure` is added. The path is the context path.
+
+*When to change it.* When a page embeds your application in a frame of another site, `SameSite=Lax` keeps the cookie from coming back; `None` needs HTTPS.
+
+[source,xml]
+----
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+    <session-config>
+        <session-timeout>20</session-timeout>           <!-- minutes -->
+        <cookie-config>
+            <name>SHOP</name>
+            <secure>true</secure>
+            <attribute>
+                <attribute-name>SameSite</attribute-name>
+                <attribute-value>None</attribute-value>
+            </attribute>
+        </cookie-config>
+    </session-config>
+</web-app>
+----
+====
+
+[#multipart-explained%collapsible]
+.Uploads: what does the client get when the file is too big?
+====
+*Why it exists.* Without a limit of its own, a servlet accepts whatever <<body-limits,the container>> lets in.
+
+[source,java]
+----
+@WebServlet("/upload")
+@MultipartConfig(maxFileSize = 2_000_000, maxRequestSize = 5_000_000)
+public class UploadServlet extends HttpServlet { /* ... */ }
+----
+
+*What you observe.* `request.getParts()` throws an `IllegalStateException`; a servlet that does not catch it answers `413`.
+
+*What it does not cover.* A limit above 10 MiB is of no use alone: the HTTP server stops a bigger body first. With Vidocq this limit has no key; from a `main`, see <<body-limits>>.
+====
+
+[#welcome-explained%collapsible]
+.Welcome files: why is / a 404?
+====
+*What you observe.* With a file `src/main/resources/META-INF/resources/index.html`, `GET /index.html` answers, and `GET /` is a `404`. Tomcat and the other servers have a default list of welcome files; Foy has none.
+
+*What to copy.*
+
+[source,xml]
+----
+<welcome-file-list>
+    <welcome-file>index.html</welcome-file>
+</welcome-file-list>
+----
+====
+
+[#standalone]
+== Standalone
+
+Without Vidocq, the settings are methods of `FoyChappeBoot.builder()`; the port and HTTPS are those of the Chappe server you put the result on. A complete `main`: xref:getting-started.adoc#standalone[Getting started].
+
+[source,java]
+----
+var mounted = FoyChappeBoot.builder()
+        .beanManager(beanManager)
+        .contextPath("/app")
+        .sessionTimeoutSeconds(7200)
+        .defaultResponseCharacterEncoding("UTF-8")
+        .build()
+        .orElseThrow();
+----
+
+[#standalone-application]
+=== The web application
+
+[cols="3,2,5"]
+|===
+| Method | Default | Description
+
+| `beanManager(BeanManager)`
+| none
+| The CDI container that finds the `@WebServlet`, `@WebFilter` and `@WebListener` classes. Without it, only what `web.xml` and the initializers declare is deployed. <<bean-manager-explained,Explanation>>
+
+| `contextPath(String)`
+| `<default-context-path>` of `web.xml`, else `/`
+| The prefix of the application. Mount the handler on the same prefix, without stripping it.
+
+| `sessionTimeoutSeconds(int)`
+| `1800`
+| In seconds, rounded up to whole minutes. `<session-timeout>` of `web.xml` wins. Zero or less: never.
+
+| `defaultResponseCharacterEncoding(String)`
+| `ISO-8859-1`
+| The encoding of the text the servlets write, when they name none. The default is the one of the specification, and *not* the one of Vidocq.
+
+| `webXml(InputStream)`
+| `WEB-INF/web.xml`, then `META-INF/web.xml`, on the class path
+| Another descriptor than the one Foy finds.
+
+| `initParameter(String, String)`
+| none
+| A context parameter; wins over the `<context-param>` of the same name.
+
+| `virtualServerName(String)`
+| `vidocq`
+| What `ServletContext.getVirtualServerName()` answers.
+
+| `discoverPluggability(boolean)`
+| `true`
+| Whether the web fragments and the `ServletContainerInitializer` of the libraries are looked for.
+
+| `resourceProvider(ResourceProvider)`
+| `META-INF/resources/` of the application and its libraries
+| Where the static files come from.
+
+| `classLoader(ClassLoader)`, `applicationLayer(ModuleLayer)`, `applicationRoot(URL...)`, `componentSource(Function)`
+|
+| For a harness that loads applications itself: xref:reference.adoc#foychappeboot[Reference]
+|===
+
+[#bean-manager-explained%collapsible]
+.beanManager: my servlets are not found, why?
+====
+*Why it exists.* Foy does not scan the class path. It asks a CDI container which servlets, filters and listeners exist, and that container also injects into them.
+
+*What you observe.* Without it, `build()` returns an empty `Optional` when there is no `web.xml` either. That is the `orElseThrow` of the examples.
+
+*What to check.* The container is started *before* Foy. With Vauban, `foy-cdi-vauban` is on the class path, and also in the `annotationProcessorPaths` of the compiler. With Weld, the servlet has a scope: a class that carries `@WebServlet` alone is not a bean there, add `@Dependent`.
+
+*When to leave it out.* When everything is in `web.xml`: xref:integration.adoc#main-web-xml[no CDI at all].
+====
+
+[#standalone-security]
+=== Users and security
+
+[cols="3,2,5"]
+|===
+| Method | Default | Description
+
+| `user(String, char[], String...)`
+| none
+| A user in memory: name, password, roles. Only a salted digest is kept.
+
+| `certificateUser(String, String...)`
+| none
+| A user known by the subject of its client certificate. xref:usage.adoc#client-cert[How to write it]
+
+| `identityStore(IdentityStore)`
+| none
+| Your own user base. Not together with the two above.
+
+| `confidentialPort(int)`
+| `-1`
+| The HTTPS port of the <<confidential-port-explained,redirection>>. With `-1`, the answer is `403`.
+
+| `rotateSessionIdOnLogin(boolean)`
+| `true`
+| Whether a login gives the session a new id.
+
+| `requestAuthentication(...)`, `accessControl(...)`
+| none
+| Hands the authentication, or the access decision, to another component: xref:reference.adoc#request-authentication[Reference]
+|===
+
+[#body-limits]
+=== Request bodies
+
+They protect the memory of the server. With Vidocq the defaults apply, and cannot be changed.
+
+[cols="3,2,5"]
+|===
+| Method | Default | Description
+
+| `maxFormBodySize(long)`
+| 2 MiB
+| The largest form (`application/x-www-form-urlencoded`) read into parameters. Beyond: `getParameter` throws an `IllegalStateException`, a `500` when nobody catches it. `-1`: no limit.
+
+| `maxMultipartParts(int)`
+| `50`
+| The most parts an upload may have. `-1`: no limit.
+
+| `maxMultipartPartHeaderSize(int)`
+| 8 KiB
+| The largest header of one part.
+
+| `maxChunkedRequestBodySize(long)`
+| 10 MiB
+| The largest body sent without a `Content-Length`. `-1`: no limit. <<chunked-explained,Not enough alone>>
+|===
+
+[#chunked-explained%collapsible]
+.How do I accept a body of more than 10 MiB?
+====
+*Why one setting is not enough.* The Chappe server has its own limit on every body, `maxRequestSize`, 10 MiB too. It answers `413` to a larger `Content-Length` before Foy sees the request. It also stops a larger chunked body, and the read in the servlet then fails: a `500` when nobody catches it.
+
+*What to copy.* Raise both:
+
+[source,java]
+----
+var mounted = FoyChappeBoot.builder()
+        .maxChunkedRequestBodySize(50L * 1024 * 1024)
+        // ...
+        .build().orElseThrow();
+var server = Server.builder()
+        .maxRequestSize(50L * 1024 * 1024)
+        // ...
+        .build();
+----
+
+*What it does not cover.* `@MultipartConfig` still applies to the servlets that carry it.
+====
+
+What each limit counts exactly: xref:reference.adoc#request-body-limits[Reference, Request body limits].
+
+[#websocket]
+== WebSocket, without Vidocq
+
+`foy-websocket` takes its settings from the context and from the API of Jakarta WebSocket.
+
+[cols="4,2,4"]
+|===
+| Setting | Default | Description
+
+| Context parameter `io.vidocq.foy.websocket.allowed-origins`
+| the server's own origin only
+| As <<allowed-origins-explained,`vidocq.websocket.allowed-origins`>>. Give it with `initParameter(...)` of the builder, or with a `<context-param>`.
+
+| Context parameter `io.vidocq.foy.websocket.allowed-origins.setting-name`
+| the name above
+| For a runtime that fills the previous one from its own configuration: the name the messages give.
+
+| `Session.setMaxTextMessageBufferSize(int)`, `setMaxBinaryMessageBufferSize(int)`
+| 64 KiB
+| The largest message. A larger one closes the session with the code `1009`.
+
+| `Session.setMaxIdleTimeout(long)`
+| `0`: none
+| Closes a session that stays silent that long, in milliseconds.
+
+| `RemoteEndpoint.Async.setSendTimeout(long)`
+| `0`: none
+| The longest wait for an asynchronous send, in milliseconds.
+|===
+
+The last three are calls on the open session, with Vidocq too. The same values set on the `ServerContainer` (`setDefaultMaxSessionIdleTimeout`, `setAsyncSendTimeout` and the others) apply to the sessions opened afterwards. The close codes: xref:usage.adoc#websocket-close-codes[Usage].

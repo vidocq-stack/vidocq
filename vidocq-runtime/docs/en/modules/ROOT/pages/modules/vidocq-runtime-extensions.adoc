@@ -140,218 +140,47 @@ A `<path>` that still says `<type>pom</type>` keeps working with Maven, since ev
 [[peano-el]]
 == Expression Language (Peano)
 
-With the Vidocq runtime parent, declare the provider extension and append its processor
-bundle to the inherited compiler configuration:
-
-[source,xml,subs=attributes+]
-----
-<dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
-    <artifactId>vidocq-runtime-peano-el-extension</artifactId>
-</dependency>
-
-<!-- maven-compiler-plugin -->
-<annotationProcessorPaths combine.children="append">
-    <path>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
-        <artifactId>vidocq-runtime-peano-el-extension-codegen</artifactId>
-        <version>{project-version}</version>
-    </path>
-</annotationProcessorPaths>
-----
-
-`vidocq extension add peano-el` adds these coordinates. The application module requires
-`io.vidocq.runtime.extensions.jakartaee.core.peano`; generated accessor classes and
-`@ELAccessible` annotations also require `io.vidocq.peano.api`. No package opens are
-needed for generated tables. [[peano-auto-accessors]]No annotation is needed for the
-beans an expression reaches by name either: the processor also generates the tables of the classes and producer
-methods annotated `@Named` or `@Model`, and of the application types their properties hold (and those of the
-`@ELAccessible` types). A normal-scoped bean reaches EL as its Vauban client proxy (`<Bean>_ClientProxy`); the
-extension provides the `ProxyUnwrapper` that lets the bean's table serve it, so it is not read by reflection. At process-classes, vidocq:generate reads the APT's
-META-INF/peano/accessor-providers fragments and merges their provides directives into
-the compiled application module descriptor. It preserves existing access and service
-directives and does not rewrite module-info.java. Ensure the generate goal is bound
-in the application's build lifecycle, as in Vidocq's generated projects.
-The extension re-exports Jakarta EL, so applications use
-the standard ExpressionFactory/ELProcessor APIs. Provider selection stays with the
-Jakarta API and respects explicit application overrides; no global property is changed.
-
-The `el` startup section reports the selected provider module and `peano.reflection`
-policy. Selection happens during startup; rendering reads lifecycle facts only. The
-processor is confined to the codegen bundle and the expression compiler remains a
-separate build-time tool. Optional JavaBeans compatibility
-is not pulled into the runtime extension. Peano's own official TCK results describe
-the implementation; these wiring tests do not certify the assembled runtime.
+The Jakarta EL engine and its build-time accessors: `vidocq extension add peano-el`, then xref:{page-component-version}@peano::integration.adoc#vidocq[Peano, Integration]. [[peano-auto-accessors]]The beans an expression reaches by name need no annotation: xref:{page-component-version}@peano::vidocq-extension.adoc#auto-accessors[what the extension does], with its section of the startup report. Its settings: xref:{page-component-version}@peano::configuration.adoc#with-vidocq[Peano, Configuration].
 
 [[servlet]]
 == Servlet (Foy)
 
-`vidocq-runtime-foy-servlet-extension` serves the application's servlets, filters, listeners, `web.xml`, web fragments and `ServletContainerInitializer`s through xref:foy::index.adoc[Foy], mounted on the same Chappe server as the other extensions. An application with none of them gets no mount: the extension stays inactive.
-
-Declare the extension, and its codegen bundle on the processor path:
-
-[source,xml,subs=attributes+]
-----
-<dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
-    <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
-</dependency>
-
-<!-- maven-compiler-plugin -->
-<annotationProcessorPaths combine.children="append">
-    <path>
-        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
-        <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
-        <version>{project-version}</version>
-    </path>
-</annotationProcessorPaths>
-----
-
-The bundle generates the factories of the `@WebServlet`, `@WebFilter` and `@WebListener` classes, makes them beans (so they take `@Inject`), and registers the session context. `vidocq extension add foy-servlet` adds both, and `vidocq:checkpom` asks for the bundle when the extension is declared. In a named module, the application `requires io.vidocq.foy.api` for the generated code.
-
-[cols="2,1,3"]
-|===
-| Key | Default | Description
-
-| `vidocq.servlet.context-path`
-| the `web.xml` `<default-context-path>`, else `/`
-| Context path of the application, and prefix of its mount.
-
-| `vidocq.servlet.listener`
-| `default`
-| Chappe listener the application is mounted on.
-
-| `vidocq.servlet.session-timeout`
-| `1800`
-| Session timeout in seconds, used when no descriptor declares a `<session-timeout>`. Zero or less: sessions never expire.
-
-| `vidocq.servlet.response-character-encoding`
-| `UTF-8`
-| Default response encoding of the application, used when neither `web.xml` nor a web fragment declares a `<response-character-encoding>`. See <<servlet-response-encoding>>.
-|===
+The servlets, filters, listeners, `web.xml`, web fragments and `ServletContainerInitializer`s of the application: `vidocq extension add foy-servlet`, then xref:{page-component-version}@foy::integration.adoc#vidocq[Foy, Integration]. The `vidocq.servlet.*` keys: xref:{page-component-version}@foy::configuration.adoc#with-vidocq[Foy, Configuration]. What the extension does: xref:{page-component-version}@foy::vidocq-extension.adoc[With Vidocq].
 
 [#servlet-response-encoding]
 === Response encoding
 
-The Servlet specification encodes a text response in ISO-8859-1 unless the application names another encoding, so a page with accents, written through `getWriter()`, reaches the browser garbled. Under the runtime, an application that configures nothing answers in **UTF-8**: the extension makes UTF-8 the default response encoding of the `ServletContext`, and `getWriter()` responses carry `charset=UTF-8`.
-
-What the application configures still wins:
-
-* a `<response-character-encoding>` in `web.xml` or in a web fragment;
-* `ServletContext.setResponseCharacterEncoding(...)`, called by a `ServletContainerInitializer` or a listener;
-* the encoding a servlet sets on its response, with `setCharacterEncoding` or `setContentType("text/html;charset=...")`.
-
-`vidocq.servlet.response-character-encoding` changes the default; `ISO-8859-1` restores the Servlet one. The value must name a character encoding the JDK supports, or the application fails at startup with the key in the message. A declarative `type=servlet` mount takes the same value. The Servlet TCK run on the assembled runtime asserts the Servlet default, so it sets the key to `ISO-8859-1`.
-
-[source,properties]
-----
-vidocq.servlet.response-character-encoding=ISO-8859-1
-----
+UTF-8 by default, where the Servlet specification says ISO-8859-1: xref:{page-component-version}@foy::configuration.adoc#response-encoding-explained[`vidocq.servlet.response-character-encoding`].
 
 === Security
 
-Foy enforces the security constraints of `web.xml` and `@ServletSecurity`, with BASIC, FORM or `HttpServletRequest.login`. It checks credentials against a user base, which the extension supplies:
-
-* an application bean that implements `io.vidocq.foy.spi.security.IdentityStore`: `validate(user, password)` returns the caller's `Identity`, with its roles, or empty to refuse;
-* otherwise, users declared in the configuration, for development: `vidocq.servlet.users.<name>.password` and `vidocq.servlet.users.<name>.roles`, a comma-separated list. Foy keeps only a salted digest of each password, but the configuration holds it in clear.
-
-Without either, every login fails. A bean and configured users together fail at startup.
-
-[source,java]
-----
-@ApplicationScoped
-public class Accounts implements IdentityStore {
-    @Override
-    public Optional<Identity> validate(String user, char[] password) {
-        // compare in constant time, never log the password
-    }
-}
-----
-
-[cols="2,1,3"]
-|===
-| Key | Default | Description
-
-| `vidocq.servlet.users.<name>.password` +
-`vidocq.servlet.users.<name>.roles`
-| none
-| A user of the in-memory store and its comma-separated roles. Not allowed next to an `IdentityStore` bean.
-
-| `vidocq.servlet.confidential-port`
-| none
-| HTTPS port a `CONFIDENTIAL` or `INTEGRAL` constraint redirects plain HTTP to. Unset: such a request gets 403.
-
-| `vidocq.servlet.rotate-session-id-on-login`
-| `true`
-| Whether a successful login changes the session id, against session fixation.
-|===
+Who may log in is an `IdentityStore` bean or `vidocq.servlet.users.*`: xref:{page-component-version}@foy::configuration.adoc#security-keys[Users and security].
 
 === Request and session scopes
 
-Foy activates the request context around every request, and the session context with the `HttpSession`: a `@SessionScoped` bean lives as long as its session, `HttpSession.invalidate()` or the timeout destroys it and fires `@Destroyed(SessionScoped.class)`. Passivation of session beans is not supported.
+A `@SessionScoped` bean lives as long as its `HttpSession`: xref:{page-component-version}@foy::vidocq-extension.adoc#request-and-session-scopes[Request and session scopes].
 
 [[servlet-built-in-beans]]
 === Injecting the request, the session and the context [.tag-new]#NEW#
 
-A bean injects the `HttpServletRequest` being served (`@RequestScoped`), its `HttpSession` (`@SessionScoped`, created at first use) and the application's `ServletContext` (`@ApplicationScoped`, there from the start of the deployment, so a `ServletContextListener` can use it in `contextInitialized`). Foy's `foy-cdi-vauban`, which the extension brings, provides the three beans: the application declares nothing. Their client proxies are generated when Foy is built, so a packaged application generates no class for them when it starts. Where they work, and their limits: xref:foy::usage.adoc#servlet-built-in-beans[Injecting the request, the session and the context].
+A bean injects `HttpServletRequest`, `HttpSession` and `ServletContext`, with nothing to declare: xref:{page-component-version}@foy::usage.adoc#servlet-built-in-beans[Foy, Usage].
 
 === Next to REST
 
-The REST and Servlet extensions are two mounts of one server. The longest prefix wins: with REST on `/api` and the servlets on `/`, `/api/items` reaches Cassini and every other path reaches Foy. Two mounts on the same prefix of one listener fail at startup, with the extensions and the keys to change named in the message. By default, servlet filters and the `HttpSession` do not apply to REST resources. [[rest-as-servlet]]To run the application's REST resources inside Foy instead (https://codefloe.com/Vidocq/vidocq/issues/215[vidocq#215]), add `cassini-servlet` next to the two extensions: the resources are then served by a servlet that Foy registers at the `@ApplicationPath`, so the context path, the filters and the authentication (Jakarta Security included) apply to them like to any servlet, and `SecurityContext` and `jakarta.ws.rs.core.SecurityContext` answer with the caller Foy authenticated. `vidocq.rest.mode` chooses: `auto` (the default) serves the resources as a servlet when the Foy extension and `cassini-servlet` are both there, and on Chappe otherwise; `chappe` mounts them on Chappe whatever is there; `servlet` fails the start when Foy or `cassini-servlet` is missing. In servlet mode the automatic Chappe mount is not made; the declarative `vidocq.http.mount.<name>.type=restful` mounts stay on Chappe, which is where MicroProfile Health and the other operations endpoints are served, outside the application's security. `cassini-servlet` is not a dependency of the REST extension, so an application without Foy needs no Servlet API.
-
-The REST extension mounts its resources on the `@ApplicationPath` of the application's `Application` subclass, which needs no CDI scope: `cassini-processor`, in the REST codegen bundle, records the path at compile time. `vidocq.rest.context-path` wins over it.
+REST resources and servlets share the server, each on its own prefix: xref:{page-component-version}@foy::integration.adoc#next-to-rest[Foy, next to REST]. [[rest-as-servlet]]The resources can also run inside Foy: xref:{page-component-version}@cassini::vidocq-extension.adoc#rest-as-servlet[REST as a Servlet], chosen by xref:{page-component-version}@cassini::configuration.adoc#rest-mode-explained[`vidocq.rest.mode`].
 
 === Declarative mount
 
-`vidocq.http.mount.<name>.type=servlet` mounts the application on `vidocq.http.mount.<name>.path`, on `vidocq.http.mount.<name>.listener`; `vidocq.http.mount.<name>.session-timeout` overrides `vidocq.servlet.session-timeout`. With such a mount, the extension does not mount the application on its own. A `servlet` mount on an application without any web component fails at startup, and so do a second `servlet` mount, which would start the application twice, and `strip-prefix=true`: the prefix is the context path, and Foy dispatches on the full request path.
+`vidocq.http.mount.<name>.type=servlet` mounts the application on a path of your choice: xref:{page-component-version}@foy::configuration.adoc#servlet-mount[Foy, Mounts].
 
 === The `servlet` section of the startup report
 
-The `servlet` section gives the number of servlets and filters and the prefixes they are mounted on, the listener, the context path and the session timeout, then every servlet and filter with what it is mapped to, and the listeners in registration order; or it says that the extension is inactive.
-
-Under `vidocq:dev`, `vidocq-runtime-foy-servlet-extension-dev` makes the section live in the dev console: it plots the active sessions of each servlet deployment. Only `vidocq:dev` adds the module; no binary contains it.
+The servlets, the filters and what they are mapped to, with a live panel in the dev console: xref:{page-component-version}@foy::vidocq-extension.adoc#servlet-report[the `servlet` section].
 
 [[foy-websocket]]
 == Jakarta WebSocket (Foy) [.tag-new]#NEW#
 
-`vidocq-runtime-foy-websocket-extension` (Java module `io.vidocq.runtime.extensions.jakartaee.web.websocket`) brings Foy's `foy-websocket` module into the application: Jakarta WebSocket 2.2, programmatic server API. Foy puts the `ServerContainer` in the `jakarta.websocket.server.ServerContainer` servlet context attribute; an application adds its endpoints to it, from a `ServletContextListener` (`@WebListener`) for instance, with `ServerContainer.addEndpoint(ServerEndpointConfig)`. The Vaadin extension depends on this extension, so a Vaadin application needs no dependency of its own (<<vaadin>>). `vidocq extension add foy-websocket` adds it to any other application, or declare it:
-
-[source,xml]
-----
-<dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
-    <artifactId>vidocq-runtime-foy-websocket-extension</artifactId>
-</dependency>
-----
-
-It runs on the Servlet extension, so the application is mounted as described in <<servlet>>. The application module requires `jakarta.websocket` for the API.
-
-[WARNING]
-====
-On the module path, Foy creates a programmatic `Endpoint` subclass through its Class-File tier, a hidden class defined in the endpoint's package. The application module must open that package to `io.vidocq.foy.core`, or the handshake fails (reflection is only Foy's last resort):
-
-[source,java]
-----
-opens com.example.app.ws to io.vidocq.foy.core;
-----
-
-See `vidocq-runtime-it-foy-websocket` for a complete module.
-====
-
-An application stop closes every open WebSocket connection with a Close frame of code 1001 (going away), and calls the endpoint's `onClose` with 1006 (closed abnormally), before the Chappe servers stop. The stop is a close the container initiates, and Jakarta WebSocket 2.2 §2.1.5 gives `onClose` 1006 for those, so the endpoint can tell it from a peer that sent 1001 (Foy BUG-20261115-08). The Servlet extension closes Foy's deployments in a before-stop hook of the Chappe mount point (`ChappeMountPoint.addBeforeStopHook`). Without it the connections dropped with no Close frame and the peer saw 1006 (BUG-20261115-01). `Servlet.destroy()` and `ServletContextListener.contextDestroyed` run while the server still serves, too.
-
-[cols="2,1,3"]
-|===
-| Key | Default | Description
-
-| `vidocq.websocket.allowed-origins`
-| _none_
-| Origins allowed to open a WebSocket besides the server's own: comma-separated (`https://admin.example.com, http://localhost:5173`), or `*` for any. Applies to Jakarta WebSocket endpoints and to every WebSocket route of the server, native `type=websocket` mounts included. `*` turns the protection against cross-site WebSocket hijacking off. A malformed entry stops the start.
-|===
-
-With no value, or a blank one, only the same origin is allowed. The extension checks the syntax of the key at start and a malformed value stops the start with a message naming `vidocq.websocket.allowed-origins`; it then hands the value to Foy as a servlet context init parameter. Its `websocket` section of the startup report has the summary `Jakarta WebSocket 2.2`; the accepted origins are the `allowed origins` row, shown by the detailed report (`-Dvidocq.startup.report=detailed`): `same origin only`, `any`, or the list.
-
-Annotated `@ServerEndpoint` endpoints, the client API and the official Jakarta WebSocket TCK come later (Vidocq/vidocq#65).
+Jakarta WebSocket 2.2, the programmatic server API, on the Servlet extension: `vidocq extension add foy-servlet foy-websocket`, then xref:{page-component-version}@foy::integration.adoc#websocket[Foy, WebSocket in a Vidocq application]. The allowed origins: xref:{page-component-version}@foy::configuration.adoc#websocket-keys[`vidocq.websocket.allowed-origins`]. Annotated `@ServerEndpoint` endpoints and the client API come later (Vidocq/vidocq#65). The Vaadin extension depends on this extension, so a Vaadin application needs no dependency of its own (<<vaadin>>).
 
 [[ibarra-pages]]
 == Jakarta Pages (Ibarra)

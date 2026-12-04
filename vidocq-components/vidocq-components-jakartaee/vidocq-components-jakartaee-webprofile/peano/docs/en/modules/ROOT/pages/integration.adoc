@@ -1,0 +1,217 @@
+= Integration
+:description: Put Peano in your stack: Vidocq with the CLI or Maven, a plain main, Tomcat or Open Liberty.
+
+[.lead]
+How to add Peano to the stack you have. Each recipe starts from an existing project and ends with an expression that is evaluated.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the Expression Language extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| Vidocq, with JSP pages
+| Nothing: the Pages extension brings Peano. xref:{page-component-version}@ibarra::index.adoc[Ibarra]
+| Tests of every build
+
+| A `main`
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Peano 0.4.0
+
+| Tomcat
+| <<servers>>
+| By hand with Peano 0.4.0 and Tomcat 11.0.26
+
+| Open Liberty
+| <<servers>>
+| By hand with Peano 0.4.0 and Open Liberty 26.0.0.10
+
+| Quarkus, WildFly, GlassFish, Payara
+| Use the Expression Language of the server
+| Not tried
+|===
+
+*Should you?* Your code calls the API of Jakarta EL, not Peano, so it runs on any of these without it. Take Peano on a server for its generated accessors, or to evaluate the same expressions with the same engine as an application on Vidocq.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+The extension answers no request: an application needs another one to show a result. Here with REST:
+
+[source,bash]
+----
+vidocq create --name rules --group-id com.acme --extension cassini-rest --extension peano-el
+cd rules
+----
+
+`src/main/java/com/acme/rules/Order.java`, a class the expressions read:
+
+[source,java]
+----
+package com.acme.rules;
+
+import io.vidocq.peano.annotation.ELAccessible;
+
+@ELAccessible
+public record Order(String item, int quantity) {
+}
+----
+
+`src/main/java/com/acme/rules/RuleResource.java`:
+
+[source,java]
+----
+package com.acme.rules;
+
+import jakarta.el.ELProcessor;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+
+@Path("/discount")
+public class RuleResource {
+
+    @GET
+    public String discount() {
+        var el = new ELProcessor();
+        el.defineBean("order", new Order("coffee", 12));
+        return el.eval("order.quantity > 10 ? 'ten percent' : 'none'");
+    }
+}
+----
+
+[source,console]
+----
+$ vidocq dev
+$ curl http://localhost:8080/discount
+ten percent
+----
+
+WARNING: An expression calls methods of your classes. Evaluate texts of your own, from your code or your configuration, never a text a user sent.
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add peano-el
+vidocq dev
+----
+
+`extension add` writes in your files, and shows what it did:
+
+* in the `pom.xml`, the dependency;
+* in `module-info.java`, `requires io.vidocq.runtime.extensions.jakartaee.core.peano;`, which brings the API of Jakarta EL, and `requires io.vidocq.peano.api;`, for `@ELAccessible` and the generated accessors.
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <artifactId>vidocq-runtime-peano-el-extension</artifactId>
+</dependency>
+----
+
+`vidocq extension list --available` lists the names, `vidocq extension remove peano-el` does the reverse, and `./mvnw vidocq:add-extension -Dextensions=peano-el` is the same command without the CLI.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The three things to add first are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project]. Then `vidocq extension add peano-el`.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The CLI is not required. The complete `pom.xml` and `module-info.java` of a Vidocq application are in xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[Getting started, without the CLI]: add the dependency and the two `requires` above.
+
+The Vidocq plugin, declared with `<extensions>true</extensions>`, gives the compiler the annotation processor, and declares the generated accessors in your Java module. If your `pom.xml` writes its own `annotationProcessorPaths`, or binds the goals of the plugin one by one, add the bundle that holds the processor, and keep the `generate` goal:
+
+[source,xml,subs=attributes+]
+----
+<!-- maven-compiler-plugin -->
+<annotationProcessorPaths combine.children="append">
+    <path>
+        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+        <artifactId>vidocq-runtime-peano-el-extension-codegen</artifactId>
+        <version>{project-version}</version>
+    </path>
+</annotationProcessorPaths>
+----
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[what the extension does].
+
+[#servers]
+== Tomcat, Open Liberty
+
+Both have their own Expression Language engine, and both let the one of your application win. Add Peano to the WAR:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.peano</groupId>
+    <artifactId>peano-core</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+Nothing has to be turned off, and nothing else to be declared. A servlet of that WAR, deployed as `/shop`:
+
+[source,java]
+----
+@WebServlet("/rule")
+public class RuleServlet extends HttpServlet {
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        var el = new ELProcessor();
+        el.defineBean("quantity", 12);
+        Object result = el.eval("quantity > 10");
+        response.setContentType("text/plain");
+        response.getWriter().println(result + " " + ExpressionFactory.newInstance().getClass().getName());
+    }
+}
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/shop/rule
+true io.vidocq.peano.core.internal.PeanoExpressionFactory
+----
+
+What was seen:
+
+* On both servers, the expressions of the JSP pages of that WAR are evaluated by Peano too.
+* The API, `jakarta.el.*`, is the one of the server. The `jakarta.el-api` jar Peano brings into `WEB-INF/lib` does no harm. The server must have Jakarta EL 6.0, that is Jakarta EE 11: Tomcat 11, or the `pages-4.0` feature of Liberty.
+* On Tomcat, another application of the same server kept the engine of Tomcat. Not checked on Liberty.
+
+On Liberty, `server.xml` lists the features of the application:
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>servlet-6.1</feature>
+        <feature>pages-4.0</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="rules.war" contextRoot="/shop"/>
+</server>
+----
+
+For the xref:configuration.adoc#processor[generated accessors], add `peano-api` and the processor as in xref:getting-started.adoc#standalone[Getting started], and a `module-info.java`, which the processor asks for:
+
+[source,java]
+----
+module com.acme.rules {
+    requires jakarta.el;
+    requires jakarta.servlet;
+    requires io.vidocq.peano.api;
+}
+----
+
+The server ignores that file. It finds the accessors through the service file the processor writes, so no `provides` is needed. Checked on Tomcat, with `peano.reflection=deny`.

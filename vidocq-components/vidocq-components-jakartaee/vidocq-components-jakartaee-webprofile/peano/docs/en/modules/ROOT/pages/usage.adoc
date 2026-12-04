@@ -13,6 +13,8 @@ build-time generation. Container integration and expression compilation are impl
 Evaluation listeners and value/method expression serialization are implemented.
 Serializable captured values are retained; the evaluation context is supplied after restoration.
 
+To add Peano to your project: xref:integration.adoc[Integration]. Its settings: xref:configuration.adoc[Configuration].
+
 == Standalone evaluation
 
 `ELProcessor` and `ELManager` in a plain Java SE program: define beans, functions and variables, evaluate `${}` expressions, use lambdas and collection operations (`orders.stream().filter(o -> o.paid).map(o -> o.total).sum()`). Milestones P1–P5.

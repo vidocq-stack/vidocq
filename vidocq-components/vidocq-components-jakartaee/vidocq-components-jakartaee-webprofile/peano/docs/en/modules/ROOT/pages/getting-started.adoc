@@ -1,68 +1,213 @@
 = Getting started
-:description: Maven coordinates and a first constant expression through the Jakarta EL API.
+:description: A first expression evaluated by Peano through the Jakarta EL API: in a Vidocq application, or standalone.
 
 [.lead]
-Peano evaluates constants and resolver-backed value expressions
-through the Jakarta EL API, including functions, method expressions and assignments.
-Lambdas, list/set/map construction and lazy chapter 2 collection pipelines are implemented.
+A first expression on your own classes: in a Vidocq application, or with Peano alone. Your code calls the standard API, `jakarta.el`, in both cases.
 
-== Reflection policy
+[#with-vidocq]
+== With Vidocq
 
-To verify that generated tables cover member access, start the application with
-`-Dpeano.reflection=deny`. Peano then reports the target type whenever evaluation would
-enter its reflective member fallback. The default allow mode preserves Jakarta API
-fallback behavior. Custom resolvers, generated tables and direct collection access
-continue to work in deny mode.
+Create a project with REST, to see a result, and the Expression Language extension:
 
-== Custom text conversion and legacy editors
+[source,bash]
+----
+vidocq create --name rules --group-id com.acme --extension cassini-rest --extension peano-el
+cd rules
+----
 
-Register custom conversions with ELManager.addELResolver or StandardELContext.addELResolver.
-An application's resolver can use its own legacy PropertyEditor when the application
-explicitly requires java.desktop; Peano's core modules keep no such dependency.
-Inside that resolver, implement the conversion method with a fresh editor per call:
+A class the expressions read, `src/main/java/com/acme/rules/Order.java`. From `@ELAccessible`, the build generates the code that reads it without reflection:
 
 [source,java]
 ----
-public <T> T convertToType(ELContext context, Object value, Class<T> target) {
-    if (target != Value.class || !(value instanceof String text)) return null;
-    context.setPropertyResolved(true);
-    var editor = new ValueEditor();
-    try {
-        editor.setAsText(text);
-        return target.cast(editor.getValue());
-    } catch (RuntimeException failure) {
-        if (text.isEmpty()) return null;
-        throw new ELException("Cannot convert text to Value", failure);
+package com.acme.rules;
+
+import io.vidocq.peano.annotation.ELAccessible;
+
+@ELAccessible
+public record Order(String item, int quantity) {
+}
+----
+
+A resource that evaluates an expression, `src/main/java/com/acme/rules/RuleResource.java`:
+
+[source,java]
+----
+package com.acme.rules;
+
+import jakarta.el.ELProcessor;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+
+@Path("/discount")
+public class RuleResource {
+
+    @GET
+    public String discount() {
+        var el = new ELProcessor();
+        el.defineBean("order", new Order("coffee", 12));
+        return el.eval("order.quantity > 10 ? 'ten percent' : 'none'");
     }
 }
 ----
 
-Value and ValueEditor belong to the application. Other resolver operations remain
-unresolved. Factory coercion does not inherit a context-local converter.
-For automatic PropertyEditorManager discovery in both factory and context conversion,
-build with `-Pbeans-compat` and include `peano-beans-compat` on the runtime module path.
-Only this optional module requires java.desktop; see xref:reference.adoc[the compatibility rules].
+[source,console]
+----
+$ vidocq dev
+$ curl http://localhost:8080/discount
+ten percent
+----
 
-== Prerequisites
+Installing the CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[Getting started with Vidocq]. In an existing application, or with Maven alone: xref:integration.adoc#vidocq[Integration].
 
-* **Java 25** — Temurin recommended. Module path enabled.
-* **Maven 3.10.0** — pinned via `.sdkmanrc` at the root of the monorepo, which builds with its wrapper `./mvnw`.
-* Strict Java Modules: one `module-info.java` per Maven module.
+[#standalone]
+== Standalone
 
-== Maven coordinates
+=== Prerequisites
+
+* **Java 25** (Temurin recommended): check with `java -version`
+* **Maven 3.9+**: check with `mvn -version`
+
+=== Maven coordinates
+
+A single, complete `pom.xml`:
 
 [source,xml,subs=attributes+]
 ----
-<dependency>
-    <groupId>io.vidocq.peano</groupId>
-    <artifactId>peano-core</artifactId>
-    <version>{project-version}</version>
-</dependency>
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>hello-peano</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- The engine; brings the Jakarta Expression Language API -->
+        <dependency>
+            <groupId>io.vidocq.peano</groupId>
+            <artifactId>peano-core</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The @ELAccessible annotation, and the API of the code it generates -->
+        <dependency>
+            <groupId>io.vidocq.peano</groupId>
+            <artifactId>peano-api</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.peano</groupId>
+                            <artifactId>peano-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>--module-path</argument>
+                        <modulepath/>
+                        <argument>--module</argument>
+                        <argument>com.example.rules/com.example.rules.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
 ----
 
 `peano-core` brings the Jakarta Expression Language API (`jakarta.el-api` 6.0.1) transitively: the application does not declare it. To keep application code compiling against the specification alone, declare `peano-core` with `<scope>runtime</scope>` and add `jakarta.el:jakarta.el-api` yourself, since a runtime-scoped dependency hides its own dependencies from the compiler.
 
 Your code compiles against `jakarta.el` only; Peano is found at run time through `ServiceLoader`.
+
+The annotation, its processor and `peano-api` are optional: without them, the expressions read the public classes of the packages your module exports, by reflection.
+
+[#first-program]
+=== A first program
+
+`src/main/java/module-info.java`. `Order__PeanoAccessors` is the class the processor generates for `Order`; without the `provides`, it is not found:
+
+[source,java]
+----
+module com.example.rules {
+    requires jakarta.el;
+    requires io.vidocq.peano.api;
+    provides io.vidocq.peano.spi.AccessorProvider
+        with com.example.rules.Order__PeanoAccessors;
+}
+----
+
+`src/main/java/com/example/rules/Order.java`:
+
+[source,java]
+----
+package com.example.rules;
+
+import io.vidocq.peano.annotation.ELAccessible;
+
+@ELAccessible
+public record Order(String item, int quantity, double price) {
+}
+----
+
+`src/main/java/com/example/rules/Main.java`:
+
+[source,java]
+----
+package com.example.rules;
+
+import jakarta.el.ELProcessor;
+
+public class Main {
+
+    public static void main(String[] args) {
+        var el = new ELProcessor();
+        el.defineBean("order", new Order("coffee", 12, 3.5));
+
+        Object total = el.eval("order.quantity * order.price");
+        Object discount = el.eval("order.quantity > 10 ? 'ten percent' : 'none'");
+        Object cheap = el.eval("[8, 42, 15].stream().filter(p -> p < 20).toList()");
+
+        System.out.println(total);
+        System.out.println(discount);
+        System.out.println(cheap);
+    }
+}
+----
+
+[source,console]
+----
+$ mvn -q compile exec:exec
+42.0
+ten percent
+[8, 15]
+----
+
+To put Peano on Tomcat or Open Liberty: xref:integration.adoc#servers[Integration]. The settings: xref:configuration.adoc[Configuration].
+
+The rest of this page shows the language and the API, one subject at a time.
 
 == A first expression (implemented)
 
@@ -250,7 +395,7 @@ module com.example.app {
 }
 ----
 
-Set PEANO_PROCESSOR, PEANO_API and JAKARTA_EL_API to their jar files or compiled
+With Maven, the `pom.xml` of <<maven-coordinates>> runs the processor. With `javac` alone, set PEANO_PROCESSOR, PEANO_API and JAKARTA_EL_API to their jar files or compiled
 module directories. Compile one application module at a time:
 
 [source,bash]
@@ -302,6 +447,45 @@ Methods declared by Object and constructors retain the API fallback.
 Metadata types must be accessible from the generated provider's application package
 and module. Specialized inherited generic parameter types receive a diagnostic;
 their generated dispatch is a later slice.
+
+== Reflection policy
+
+To verify that generated tables cover member access, start the application with
+`-Dpeano.reflection=deny`. Peano then reports the target type whenever evaluation would
+enter its reflective member fallback. The default allow mode preserves Jakarta API
+fallback behavior. Custom resolvers, generated tables and direct collection access
+continue to work in deny mode.
+
+What `deny` answers, and when to use it: xref:configuration.adoc#reflection-explained[Configuration].
+
+== Custom text conversion and legacy editors
+
+Register custom conversions with ELManager.addELResolver or StandardELContext.addELResolver.
+An application's resolver can use its own legacy PropertyEditor when the application
+explicitly requires java.desktop; Peano's core modules keep no such dependency.
+Inside that resolver, implement the conversion method with a fresh editor per call:
+
+[source,java]
+----
+public <T> T convertToType(ELContext context, Object value, Class<T> target) {
+    if (target != Value.class || !(value instanceof String text)) return null;
+    context.setPropertyResolved(true);
+    var editor = new ValueEditor();
+    try {
+        editor.setAsText(text);
+        return target.cast(editor.getValue());
+    } catch (RuntimeException failure) {
+        if (text.isEmpty()) return null;
+        throw new ELException("Cannot convert text to Value", failure);
+    }
+}
+----
+
+Value and ValueEditor belong to the application. Other resolver operations remain
+unresolved. Factory coercion does not inherit a context-local converter.
+For automatic PropertyEditorManager discovery in both factory and context conversion,
+build with `-Pbeans-compat` and include `peano-beans-compat` on the runtime module path.
+Only this optional module requires java.desktop; see xref:reference.adoc[the compatibility rules].
 
 == Building Peano from source
 

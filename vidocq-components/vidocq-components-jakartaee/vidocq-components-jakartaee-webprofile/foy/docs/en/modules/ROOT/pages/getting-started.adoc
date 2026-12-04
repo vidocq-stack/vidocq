@@ -1,56 +1,172 @@
 = Getting started
-:description: First @WebServlet served by Foy on top of the Chappe transport.
+:description: A first servlet served by Foy: in a Vidocq application, or standalone on the Chappe HTTP server.
 
 [.lead]
-First servlet, Foy container, Chappe transport: under fifty lines of Java, no mandatory `web.xml`, no runtime classpath scan.
+A first servlet over HTTP: in a Vidocq application, or with Foy alone.
 
-== Prerequisites
+[#with-vidocq]
+== With Vidocq
 
-* **Java 25** (Temurin) and **Maven 3.10.0** — `.sdkmanrc` is checked in at the root of the monorepo, run `sdk env` there first; the monorepo builds with its wrapper `./mvnw`.
-* Familiarity with the Jakarta Servlet 6.1 API.
-* For annotated components (`@WebServlet`, `@WebFilter`, `@WebListener`), as in the example below: a CDI `BeanManager`, here Vauban's (see xref:{page-component-version}@vauban::getting-started.adoc[Vauban — getting started]). Without one, Foy deploys what `web.xml` declares.
+The Vidocq runtime wires CDI, configuration, the annotation processors and the packaging. Create a project with the Servlet extension:
 
-== Maven coordinates
-
-The Jakarta Servlet API comes transitively with Foy: the application does not declare it.
-
-[source,xml,subs=attributes+]
+[source,bash]
 ----
-<dependencies>
-    <dependency>
-        <groupId>io.vidocq.foy</groupId>
-        <artifactId>foy-core</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-    <dependency>
-        <groupId>io.vidocq.foy</groupId>
-        <artifactId>foy-chappe</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-    <!-- The Chappe server engine, found through ServiceLoader -->
-    <dependency>
-        <groupId>io.vidocq.chappe</groupId>
-        <artifactId>chappe-core</artifactId>
-        <version>{project-version}</version>
-        <scope>runtime</scope>
-    </dependency>
-    <!-- CDI through Vauban: finds the annotated components of the example below.
-         Leave it out for an application that declares its components in web.xml only. -->
-    <dependency>
-        <groupId>io.vidocq.foy</groupId>
-        <artifactId>foy-cdi-vauban</artifactId>
-        <version>{project-version}</version>
-        <scope>runtime</scope>
-    </dependency>
-</dependencies>
+vidocq create --name web-app --group-id com.acme --extension foy-servlet
+cd web-app
 ----
 
-== Hello world: an annotated Servlet
+Add `requires io.vidocq.foy.api;` to `src/main/java/module-info.java`: it brings the Servlet API, and the CLI does not write it.
 
 [source,java]
 ----
-package io.example;
+module com.acme.web.app {
+    requires io.vidocq.runtime.extensions.jakartaee.web.foy; // vidocq:foy-servlet
+    requires io.vidocq.foy.api;
+}
+----
 
+Then a servlet, `src/main/java/com/acme/web/app/HelloServlet.java`:
+
+[source,java]
+----
+package com.acme.web.app;
+
+import java.io.IOException;
+
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+@WebServlet("/hello")
+public class HelloServlet extends HttpServlet {
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.setContentType("text/plain");
+        response.getWriter().println("Hello from a servlet!");
+    }
+}
+----
+
+[source,console]
+----
+$ vidocq dev
+$ curl http://localhost:8080/hello
+Hello from a servlet!
+----
+
+Installing the CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[Getting started with Vidocq]. In an existing application, or with Maven alone: xref:integration.adoc#vidocq[Integration]. Its settings: xref:configuration.adoc#with-vidocq[Configuration].
+
+[#standalone]
+== Standalone
+
+Foy from a `main`, on the xref:{page-component-version}@chappe::index.adoc[Chappe] HTTP server: one complete Maven project, no `web.xml`.
+
+=== Prerequisites
+
+* **Java 25** (Temurin recommended): check with `java -version`
+* **Maven 3.9+**: check with `mvn -version`
+
+Annotated components (`@WebServlet`, `@WebFilter`, `@WebListener`) need a CDI container, which finds them and injects into them: here xref:{page-component-version}@vauban::getting-started.adoc[Vauban]. With Weld, or without CDI: xref:integration.adoc#main-weld[Integration].
+
+=== Maven coordinates
+
+A single, complete `pom.xml`. The three processors generate the code that finds and creates your servlets; leave one out, and the servlet is not found, or found by a slower path the log warns about.
+
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>hello-foy</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- Foy on the Chappe HTTP server; brings the Jakarta Servlet API -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-chappe</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The engine of Chappe, found through ServiceLoader -->
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-core</artifactId>
+            <version>{project-version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <!-- CDI, which finds the annotated servlets: Vauban and its bridge to Foy -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-cdi-vauban</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.foy</groupId>
+                            <artifactId>foy-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.foy</groupId>
+                            <artifactId>foy-cdi-vauban</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.hello.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+
+[#hello-world-an-annotated-servlet]
+=== First servlet
+
+`src/main/java/com/example/hello/HelloServlet.java`:
+
+[source,java]
+----
+package com.example.hello;
+
+import jakarta.inject.Inject;
 import jakarta.servlet.annotation.WebServlet;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
@@ -59,57 +175,101 @@ import java.io.IOException;
 
 @WebServlet("/hello/*")
 public class HelloServlet extends HttpServlet {
+
+    @Inject
+    Greeter greeter;
+
     @Override
     protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        var name = req.getPathInfo() == null ? "world" : req.getPathInfo().substring(1);
+        String name = req.getPathInfo() == null ? "world" : req.getPathInfo().substring(1);
         resp.setContentType("text/plain;charset=UTF-8");
-        resp.getWriter().write("Hello, " + name + "!");
+        resp.getWriter().write(greeter.greet(name));
     }
 }
 ----
 
-The `@WebServlet` annotation is resolved at compile time by an APT. Zero classpath scan at startup.
-
-== Boot the container
-
-The public Chappe-side API is `FoyChappeBoot`. It takes a `BeanManager` (CDI) and exposes a Chappe `Handler` (`Mounted.handler()`). Mounting is plain Chappe: hang the handler on a `Router.Builder.mount(prefix, handler, false)` — or pass it directly to `Server.builder().handler(...)` when the contextPath is `/`. Keep the prefix: the handler dispatches on the full request path, context path included, so a stripping mount (the two-argument `mount(prefix, handler)`) makes every servlet answer 404.
+`src/main/java/com/example/hello/Greeter.java`:
 
 [source,java]
 ----
-import io.vidocq.chappe.api.Router;
-import io.vidocq.chappe.api.Server;
-import io.vidocq.foy.chappe.FoyChappeBoot;
-import jakarta.enterprise.inject.spi.CDI;
+package com.example.hello;
 
-void main() throws Exception {
-    var mounted = FoyChappeBoot.builder()
-            .beanManager(CDI.current().getBeanManager())
-            .contextPath("/app")
-            .sessionTimeoutSeconds(1800)
-            .build()
-            .orElseThrow(() -> new IllegalStateException("No @WebServlet discovered"));
+import jakarta.enterprise.context.ApplicationScoped;
 
-    var router = Router.builder()
-            .mount(mounted.mountPrefix(), mounted.handler(), false) // route on the prefix, never strip it
-            .build();
-
-    var server = Server.builder().port(8080).handler(router).build();
-    try {
-        server.start(); // non-blocking
-        // ... await your application's shutdown signal ...
-    } finally {
-        try {
-            mounted.close(); // first, while the server still runs: WebSocket peers get their 1001 Close
-        } finally {
-            server.stop(); // even when close() throws
-        }
+@ApplicationScoped
+public class Greeter {
+    public String greet(String name) {
+        return "Hello, " + name + "!";
     }
 }
 ----
 
-`build()` deploys the web application: servlets marked `load-on-startup` are initialised and `contextInitialized` has already fired when it returns. `Mounted` is `AutoCloseable`: `close()` destroys servlets and filters and fires `contextDestroyed`. Close it before you stop the server, as above: in the other order the server's stop cuts the WebSocket connections without a Close frame (see xref:reference.adoc#foychappeboot[`Mounted.close()`]). `build()` returns an empty `Optional<Mounted>` when the application has nothing to deploy: no servlet, filter or listener (from a descriptor or an annotation), no descriptor content, no initializer and no JSP pages — the caller decides whether that's an error or a degraded mode.
+=== Boot the container
 
-== Annotations or `web.xml`?
+`src/main/java/com/example/hello/Main.java`:
+
+[source,java]
+----
+package com.example.hello;
+
+import io.vidocq.chappe.api.Router;
+import io.vidocq.chappe.api.Server;
+import io.vidocq.foy.cdi.vauban.FoyVaubanBootstrap;
+import io.vidocq.foy.chappe.FoyChappeBoot;
+import io.vidocq.vauban.core.container.VaubanContainer;
+
+public class Main {
+
+    public static void main(String[] args) throws Exception {
+        var container = VaubanContainer.builder().scanClasspath().build();
+
+        var mounted = FoyChappeBoot.builder()
+                .beanManager(FoyVaubanBootstrap.beanManager(container))
+                .contextPath("/app")
+                .build()
+                .orElseThrow(() -> new IllegalStateException("No servlet found"));
+
+        // Route on the prefix, and keep it: Foy reads the whole path.
+        var router = Router.builder()
+                .mount(mounted.mountPrefix(), mounted.handler(), false)
+                .build();
+        var server = Server.builder().port(8080).handler(router).build();
+        server.start();
+
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            mounted.close();     // first: the server still runs, open requests and WebSockets end cleanly
+            server.stop();
+            container.close();
+        }));
+        Thread.currentThread().join();
+    }
+}
+----
+
+[source,bash]
+----
+mvn -q compile exec:exec
+----
+
+In another terminal:
+
+[source,console]
+----
+$ curl http://localhost:8080/app/hello
+Hello, world!
+$ curl http://localhost:8080/app/hello/Foy
+Hello, Foy!
+----
+
+Three things this `main` gets right:
+
+* *The prefix is kept.* Foy reads the whole path, context path included. The two-argument `mount(prefix, handler)` strips the prefix, and every servlet then answers `404`. With the context path `/`, pass `mounted.handler()` directly to `Server.builder().handler(...)`.
+* *`mounted.close()` comes first.* It destroys the servlets and filters and calls `contextDestroyed`, while the server can still answer. In the other order, the WebSocket connections are cut without a Close frame (xref:reference.adoc#foychappeboot[`Mounted.close()`]).
+* *An empty result is your decision.* `build()` returns an empty `Optional` when there is nothing to deploy: no servlet, filter or listener, no descriptor, no initializer and no JSP page.
+
+When `build()` returns, the servlets marked `load-on-startup` are initialised and `contextInitialized` was called. The settings: xref:configuration.adoc#standalone[Configuration].
+
+=== Annotations or `web.xml`?
 
 Foy supports annotations and a `web.xml` subset:
 
@@ -118,7 +278,7 @@ Foy supports annotations and a `web.xml` subset:
 
 Web fragments (`META-INF/web-fragment.xml`) and `ServletContainerInitializer`s are discovered on the class path or module path and ordered per §8.2.2 — see xref:usage.adoc#native-layout-descriptors-fragments-and-resources[the native layout].
 
-== Wiring with Chappe
+=== Wiring with Chappe
 
 The bridge is `ChappeServletBridge` (in `foy-core`, package `io.vidocq.foy.internal.bridge`; `FoyChappeBoot` builds it), a Chappe `Handler` that:
 
@@ -141,6 +301,8 @@ Official Jakarta Servlet 6.1 TCK: `./run-official-tck-servlet6.1.sh --all` from 
 
 == Next steps
 
+* xref:integration.adoc[Integration] — Vidocq, a WAR project brought to Vidocq, next to REST, Weld.
+* xref:configuration.adoc[Configuration] — every setting, with and without Vidocq.
 * xref:usage.adoc[Usage recipes] — filters, listeners, async, multipart, sessions, dispatchers, virtual hosts, CDI integration.
 * xref:concepts.adoc[Concepts] — Servlet vocabulary, what changes in 6.1.
 * xref:internals.adoc[Internals] — request sequence, threading, container lifecycle.
