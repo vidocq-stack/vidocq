@@ -23,6 +23,7 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ClosedChannelException;
+import java.nio.channels.FileChannel;
 import java.nio.channels.WritableByteChannel;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicReference;
@@ -143,9 +144,41 @@ final class ConnectionWatchdog {
             if (!returned) write.compareAndSet(deadline, null);
         }
         if (!write.compareAndSet(deadline, null)) {
-            throw new IOException("Write timed out: the connection was closed by its watchdog");
+            throw writeTimedOut();
         }
         return n;
+    }
+
+    /**
+     * One {@link FileChannel#transferTo} to {@code target} bounded by {@code timeoutNanos}, none when it is
+     * {@code 0} or less: at the deadline the connection is closed, which ends a {@code sendfile} blocked on a
+     * client that does not read. Arms the write side, as {@link #write} does.
+     *
+     * @return the number of bytes transferred, {@code 0} when the socket took none right away
+     * @throws IOException on I/O failure, including the close at the deadline, which the caller
+     *         treats as a dead connection
+     */
+    long transferTo(FileChannel source, long position, long count, WritableByteChannel target, long timeoutNanos)
+            throws IOException {
+        if (timeoutNanos <= 0) return source.transferTo(position, count, target);
+        Deadline deadline = arm(write, timeoutNanos);
+        if (deadline == null) throw new ClosedChannelException();
+        long n;
+        boolean returned = false;
+        try {
+            n = source.transferTo(position, count, target);
+            returned = true;
+        } finally {
+            if (!returned) write.compareAndSet(deadline, null);
+        }
+        if (!write.compareAndSet(deadline, null)) {
+            throw writeTimedOut();
+        }
+        return n;
+    }
+
+    private static IOException writeTimedOut() {
+        return new IOException("Write timed out: the connection was closed by its watchdog");
     }
 
     private Deadline arm(AtomicReference<Deadline> side, long timeoutNanos) {

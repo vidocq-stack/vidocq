@@ -5,6 +5,39 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261204-08 — HTTP/1.1: a file body sent with `sendfile` ignored `writeTimeout` and spun while the client did not read
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/chappe-sendfile-timeout`
+- **Module**: `chappe-http` (`HttpResponseWriter`, `ConnectionWatchdog`)
+- **Origin**: security review of the cleartext HTTP/1.1 write path; reproduced on macOS and Linux before this fix
+- **Symptom**: on a cleartext connection, a `FileBody` (`Body.ofFile`, the filesystem source of `StaticFileHandler`,
+  `chappe serve`) was sent by `FileChannel.transferTo` with no deadline. When the client stopped reading, the
+  connection was never closed. On a virtual thread, as the server runs every connection, the JDK makes the socket
+  non-blocking, so `transferTo` returned 0 and the loop retried with `Thread.yield()` for good, burning a core:
+  21 to 23 s of CPU over a 10 s stall, on macOS and on Linux alike. On a platform thread the socket stays blocking
+  and `sendfile` blocked with no deadline. A file that shrank below its announced length made `transferTo` return
+  0 for good too: the server spun after sending what the file still held, and the client waited for the rest.
+- **Minimal repro**: `SendfileWriteBoundTest` (`chappe-tests`): a client with a 4 KiB receive buffer asks for a
+  64 MiB file and never reads, `writeTimeout` 500 ms, the connection run on a virtual thread and on a platform
+  thread; and a 4 MiB file cut to 1 MiB in the handler once its `FileBody` is built. Red before the fix, on macOS
+  and in `eclipse-temurin:25-jdk` (Linux): the connection still ran after 10 s in the four cases.
+- **Cause**: `transferFile` never armed the connection's watchdog, and took a 0 from `transferTo` for a busy socket
+  to retry at once, where it is `EAGAIN` on a non-blocking socket, or the end of a file that shrank.
+- **Fix**: each `transferTo` is bounded by the connection's watchdog with `writeTimeout`
+  (`ConnectionWatchdog.transferTo`), and hands the socket at most 256 KiB, so that a blocking `sendfile` is bounded
+  about a socket that refuses bytes, not about a large file reaching a slow client. When it returns 0, the next
+  bytes, a write buffer at most, are read from the file and written with the bounded write of every other body,
+  which parks until the socket takes them or the watchdog closes it; `sendfile` resumes after it. A read that finds
+  the end of the file before the announced length throws an `IOException`, and the connection closes on a
+  truncated response. A writer with no watchdog does not use `sendfile` and copies the file the same way.
+- **Guards**: `SendfileWriteBoundTest` also checks that the threads of the JVM spend less than half the stall in CPU,
+  and that a file range at an offset still arrives byte for byte; the chappe suites pass, `LargeStaticFileTest`,
+  `WriteTimeoutTest` and the `StaticFileHandler*` tests included, on macOS and on Linux.
+- **Left open**: none known. TLS sends a file body through the stream path, already bounded.
+
+---
+
 ## BUG-20261204-07 — HTTP/2: a request body reader on another thread waited forever once its response failed
 
 - **Date**: 2026-12-04

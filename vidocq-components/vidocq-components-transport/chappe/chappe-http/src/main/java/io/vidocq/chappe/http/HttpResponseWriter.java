@@ -23,8 +23,10 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -102,6 +104,11 @@ public final class HttpResponseWriter {
     private static final byte[] STATUS_500 = statusLine(500, "Internal Server Error");
     private static final byte[] STATUS_502 = statusLine(502, "Bad Gateway");
     private static final byte[] STATUS_503 = statusLine(503, "Service Unavailable");
+
+    // Largest count of one transferTo of a file body. On a blocking socket sendfile returns once it sent all of it,
+    // and writeTimeout bounds the call as a whole: the cap keeps that bound about how long the socket refuses
+    // bytes, not how long a large file takes to reach a slow client.
+    private static final long MAX_TRANSFER = 256L * 1024;
 
     // Reused buffer for body reads (avoids new byte[8192] per response)
     private final byte[] bodyChunk = new byte[8192];
@@ -537,7 +544,7 @@ public final class HttpResponseWriter {
                 flush(buffer, channel);
             }
             if (channel instanceof java.nio.channels.SocketChannel) {
-                transferFile(fb, channel);
+                transferFile(fb, buffer, channel);
                 return;
             }
             // For non-SocketChannel (TLS), fall through to InputStream path
@@ -560,26 +567,54 @@ public final class HttpResponseWriter {
         }
     }
 
-    /** Sends a file body with {@code sendfile(2)}: zero copy, raw {@code SocketChannel} only. */
-    @SuppressWarnings("ThreadPriorityCheck") // Thread.yield() = workaround JDK-8264762 (sendfile retry)
-    private static void transferFile(FileBody fb, WritableByteChannel channel) throws IOException {
-        try (var fc = java.nio.channels.FileChannel.open(fb.path(), java.nio.file.StandardOpenOption.READ)) {
-            long remaining = fb.contentLength();
+    /**
+     * Sends a file body with {@code sendfile(2)}: zero copy, raw {@code SocketChannel} only, each call bounded by
+     * the connection's watchdog with {@link #writeTimeout} (BUG-20261204-08).
+     *
+     * <p>{@code transferTo} returns 0 when the socket takes nothing right away: the JDK makes the socket of a
+     * virtual thread non-blocking, so a full send buffer gives {@code EAGAIN}, not a wait. The next bytes then go
+     * through the write buffer, with a write that parks until the socket takes them or the watchdog closes it at
+     * {@code writeTimeout}; {@code sendfile} resumes after it. It also returns 0 past the end of a file that shrank
+     * below its announced length: the read of the copy finds the end, and the response, already truncated, ends
+     * the connection.
+     */
+    private void transferFile(FileBody fb, ByteBuffer buffer, WritableByteChannel channel) throws IOException {
+        long timeoutNanos = ConnectionWatchdog.nanos(writeTimeout);
+        try (var fc = FileChannel.open(fb.path(), StandardOpenOption.READ)) {
             long position = fb.offset();
-            long transferred = 0;
-            while (remaining > 0 && transferred >= 0) {
-                transferred = fc.transferTo(position, remaining, channel);
-                if (transferred == 0) {
-                    // Kernel SO_SNDBUF saturated: sendfile(2) can return 0
-                    // on a blocking SocketChannel (cf. JDK-8264762). Yield
-                    // and retry — do NOT stop, or the response is truncated.
-                    Thread.yield();
-                } else if (transferred > 0) {
-                    position += transferred;
-                    remaining -= transferred;
+            long end = position + fb.contentLength();
+            while (position < end) {
+                long count = Math.min(end - position, MAX_TRANSFER);
+                // Without a watchdog, no sendfile: its copy below is bounded by BoundedWrites.
+                long sent = watchdog != null ? watchdog.transferTo(fc, position, count, channel, timeoutNanos) : 0;
+                if (sent == 0) {
+                    sent = copyFileOnce(fc, position, count, buffer, channel);
                 }
+                position += sent;
             }
         }
+    }
+
+    /**
+     * Copies the next bytes of a file body, at most a write buffer, to the channel through {@link #flush}: a
+     * blocking write bounded by {@link #writeTimeout}.
+     *
+     * @return the number of bytes sent, at least 1
+     * @throws IOException when the file ends before {@code position}: it shrank since its length was announced
+     */
+    private int copyFileOnce(FileChannel fc, long position, long count, ByteBuffer buffer, WritableByteChannel channel)
+            throws IOException {
+        buffer.clear();
+        if (count < buffer.capacity()) {
+            buffer.limit((int) count);
+        }
+        int read = fc.read(buffer, position);
+        if (read <= 0) {
+            buffer.clear();
+            throw new IOException("File body shorter than its announced length: the response is truncated");
+        }
+        flush(buffer, channel);
+        return read;
     }
 
     // --- Optimized write primitives ---
