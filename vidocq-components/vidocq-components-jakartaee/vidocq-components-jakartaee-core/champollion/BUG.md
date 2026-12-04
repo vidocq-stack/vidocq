@@ -71,6 +71,21 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Correction** : it takes the JSON name the parameter is read from (`@JsonbProperty`, else the Java name under the
   naming strategy).
 
+## BUG-20261204-94 — JSON-B: `JsonbConfig.withLocale` is not applied to `@JsonbNumberFormat`
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-jsonb-config` (Vidocq/vidocq#946)
+- **Module touché** : `champollion-jsonb` (`RuntimeBindingRegistry`, `RuntimeReadRegistry`)
+- **Symptôme** : under `withLocale(Locale.FRANCE)`, `@JsonbNumberFormat("#,##0.00")` writes `1,234.50`. The same holds for
+  `@JsonbDateFormat("d MMMM yyyy")`. The format of `withDateFormat(format, locale)` is written with its locale, and read
+  with the machine's one into a record component or a public field.
+- **Reproduction minimale** : `JsonbConfigLocaleTest`.
+- **Cause** : an annotation without `locale` took `Locale.ROOT` (`Locale.getDefault()` on a creator parameter) whatever the
+  configuration; the reader of the global date format was built without a locale.
+- **Correction** : the configured locale is the default one of both annotations (JSON-B 3.0 §4.8: "default locale can be
+  customized globally using `withDateFormat` and `withLocale`"), on write and on read, creator parameters included; the
+  locale of an annotation wins. Without a configured locale nothing changes: the formats do not depend on the machine.
+
 ## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
 
 - **Date** : 2026-12-04

@@ -871,7 +871,7 @@ final class RuntimeReadRegistry {
         // Durations and periods are always ISO 8601, as the writer leaves them: a date pattern does not apply.
         if (paramType == java.time.Duration.class || paramType == java.time.Period.class) return null;
         var member = dateFormatMember(setter, getter, declaringType);
-        var spec = RuntimeBindingRegistry.findDateFormatSpec(member, declaringType);
+        var spec = RuntimeBindingRegistry.findDateFormatSpec(member, declaringType, configLocale);
         if (spec == null && defaultDateFormat != null) {
             java.util.Locale loc = configLocale != null ? configLocale : java.util.Locale.getDefault();
             spec = new RuntimeBindingRegistry.DateFormatSpec(defaultDateFormat, loc);
@@ -895,7 +895,8 @@ final class RuntimeReadRegistry {
      * carrying it is read: for {@link io.vidocq.champollion.jsonb.spi.JsonbLeaf}.
      */
     static BindingReader formattedDateReader(Class<?> type, String pattern, String locale) {
-        return makeDateReader(type, RuntimeBindingRegistry.dateFormatSpec(pattern, locale));
+        return makeDateReader(type, new RuntimeBindingRegistry.DateFormatSpec(pattern,
+                RuntimeBindingRegistry.formatLocale(locale, null)));
     }
 
     private static BindingReader makeDateReader(Class<?> rawType, RuntimeBindingRegistry.DateFormatSpec spec) {
@@ -968,8 +969,9 @@ final class RuntimeReadRegistry {
     }
 
     /** The reader of a number formatted by {@code ann}; {@code null} when there is none or the type is no number. */
-    private static BindingReader numberReader(Class<?> paramType, jakarta.json.bind.annotation.JsonbNumberFormat ann) {
-        return ann == null ? null : numberReader(paramType, ann.value(), ann.locale());
+    private BindingReader numberReader(Class<?> paramType, jakarta.json.bind.annotation.JsonbNumberFormat ann) {
+        return ann == null ? null
+                : numberReader(paramType, ann.value(), RuntimeBindingRegistry.formatLocale(ann.locale(), configLocale));
     }
 
     /**
@@ -977,6 +979,10 @@ final class RuntimeReadRegistry {
      * {@code paramType} is no number; for {@link io.vidocq.champollion.jsonb.spi.JsonbLeaf} too.
      */
     static BindingReader numberReader(Class<?> paramType, String pattern, String locale) {
+        return numberReader(paramType, pattern, RuntimeBindingRegistry.formatLocale(locale, null));
+    }
+
+    private static BindingReader numberReader(Class<?> paramType, String pattern, java.util.Locale locale) {
         Class<?> boxed = paramType.isPrimitive() ? boxOfPrim(paramType) : paramType;
         if (!Number.class.isAssignableFrom(boxed)) return null;
         java.text.NumberFormat fmt = numberFormat(pattern, locale);
@@ -1022,9 +1028,7 @@ final class RuntimeReadRegistry {
     }
 
     /** The format of a {@code @JsonbNumberFormat}: its pattern, or the locale's default one, with its locale. */
-    private static java.text.NumberFormat numberFormat(String pattern, String localeTag) {
-        java.util.Locale locale = jakarta.json.bind.annotation.JsonbNumberFormat.DEFAULT_LOCALE.equals(localeTag)
-                ? java.util.Locale.ROOT : java.util.Locale.forLanguageTag(localeTag);
+    private static java.text.NumberFormat numberFormat(String pattern, java.util.Locale locale) {
         if ("##default".equals(pattern) || pattern.isEmpty()) {
             var sym = java.text.DecimalFormatSymbols.getInstance(locale);
             normalizeFrenchGroupSeparator(sym);
@@ -1318,9 +1322,9 @@ final class RuntimeReadRegistry {
         if (!RuntimeBindingRegistry.isDateLikeType(paramType)) return java.util.Optional.empty();
         var ann = p.getAnnotation(jakarta.json.bind.annotation.JsonbDateFormat.class);
         if (ann == null) return java.util.Optional.empty();
+        java.util.Locale byDefault = configLocale != null ? configLocale : java.util.Locale.getDefault();
         var spec = new RuntimeBindingRegistry.DateFormatSpec(ann.value(),
-                jakarta.json.bind.annotation.JsonbDateFormat.DEFAULT_LOCALE.equals(ann.locale()) ? java.util.Locale.getDefault()
-                        : java.util.Locale.forLanguageTag(ann.locale()));
+                RuntimeBindingRegistry.formatLocale(ann.locale(), byDefault));
         return java.util.Optional.of(makeDateReader(paramType, spec));
     }
 
@@ -2014,7 +2018,8 @@ final class RuntimeReadRegistry {
                 && raw != java.time.Instant.class) {
             return java.util.Optional.empty();
         }
-        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern(defaultDateFormat);
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter.ofPattern(defaultDateFormat,
+                configLocale != null ? configLocale : java.util.Locale.getDefault());
         return java.util.Optional.of(parser -> {
             JsonParser.Event ev = parser.next();
             if (ev == JsonParser.Event.VALUE_NULL) return null;
@@ -2093,12 +2098,12 @@ final class RuntimeReadRegistry {
      * the packages) or by {@code @JsonbNumberFormat} (on the first of {@code numberMembers} carrying it, else the
      * type chain or the packages); empty when no format applies.
      */
-    private static java.util.Optional<BindingReader> formatReader(Class<?> type, Class<?> raw,
-                                                                  java.lang.reflect.AnnotatedElement dateMember,
-                                                                  java.lang.reflect.AnnotatedElement... numberMembers) {
+    private java.util.Optional<BindingReader> formatReader(Class<?> type, Class<?> raw,
+                                                           java.lang.reflect.AnnotatedElement dateMember,
+                                                           java.lang.reflect.AnnotatedElement... numberMembers) {
         if (RuntimeBindingRegistry.isDateLikeType(raw) && raw != java.time.Duration.class
                 && raw != java.time.Period.class) {
-            var spec = RuntimeBindingRegistry.findDateFormatSpec(dateMember, type);
+            var spec = RuntimeBindingRegistry.findDateFormatSpec(dateMember, type, configLocale);
             if (spec != null) return java.util.Optional.of(makeDateReader(raw, spec));
         }
         return java.util.Optional.ofNullable(numberReader(raw, numberFormatOf(type, numberMembers)));

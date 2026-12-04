@@ -11,3 +11,4 @@ New in the `{project-version}` development line — everything listed here lande
 * xref:reference.adoc[`JsonbConfig`]: an unknown naming strategy name is refused with a `JsonbException` when the `Jsonb` is created; it left the names unchanged without a word.
 * xref:reference.adoc[`JsonbConfig`]: `jsonb.fail-on-unknown-properties` applies to records and to polymorphic values, not to plain classes only.
 * xref:reference.adoc[`JsonbConfig`]: the error of a missing required `@JsonbCreator` parameter names the JSON member, not the Java parameter.
+* xref:reference.adoc[`JsonbConfig`]: `withLocale` is the locale of the `@JsonbNumberFormat` and `@JsonbDateFormat` that name none; the format of `withDateFormat` is read with its locale wherever it is written with it.

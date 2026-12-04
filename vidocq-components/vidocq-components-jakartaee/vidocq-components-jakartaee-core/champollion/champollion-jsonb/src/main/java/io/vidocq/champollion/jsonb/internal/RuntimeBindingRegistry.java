@@ -620,7 +620,7 @@ final class RuntimeBindingRegistry {
      */
     private java.util.Optional<BindingWriter> dateWriter(Class<?> rawType, java.lang.reflect.AnnotatedElement member, Class<?> declaringType) {
         if (!isDateLikeType(rawType)) return java.util.Optional.empty();
-        DateFormatSpec spec = findDateFormatSpec(member, declaringType);
+        DateFormatSpec spec = findDateFormatSpec(member, declaringType, configLocale);
         if (spec == null) return java.util.Optional.empty();
         return java.util.Optional.of(makeDateWriter(rawType, spec));
     }
@@ -682,12 +682,12 @@ final class RuntimeBindingRegistry {
      * carrying it is written: for {@link io.vidocq.champollion.jsonb.spi.JsonbLeaf}.
      */
     static BindingWriter formattedDateWriter(Class<?> type, String pattern, String locale) {
-        return makeDateWriter(type, dateFormatSpec(pattern, locale));
+        return makeDateWriter(type, new DateFormatSpec(pattern, formatLocale(locale, null)));
     }
 
     /** The writer of a number under {@code @JsonbNumberFormat(value = pattern, locale = locale)}. */
     static BindingWriter formattedNumberWriter(String pattern, String locale) {
-        return numberWriter(new NumberFormatSpec(pattern, parseLocale(locale)));
+        return numberWriter(new NumberFormatSpec(pattern, formatLocale(locale, null)));
     }
 
     /**
@@ -714,7 +714,7 @@ final class RuntimeBindingRegistry {
 
     private NumberFormatSpec findNumberFormatSpec(java.lang.reflect.AnnotatedElement member, Class<?> declaringType) {
         var ann = formatAnnotation(member, declaringType, jakarta.json.bind.annotation.JsonbNumberFormat.class);
-        return ann == null ? null : new NumberFormatSpec(ann.value(), parseLocale(ann.locale()));
+        return ann == null ? null : new NumberFormatSpec(ann.value(), formatLocale(ann.locale(), configLocale));
     }
 
     /**
@@ -769,21 +769,20 @@ final class RuntimeBindingRegistry {
         boolean isDefault() { return DEFAULT_FORMAT.equals(pattern); }
     }
 
-    static DateFormatSpec findDateFormatSpec(java.lang.reflect.AnnotatedElement member, Class<?> declaringType) {
+    static DateFormatSpec findDateFormatSpec(java.lang.reflect.AnnotatedElement member, Class<?> declaringType,
+                                             java.util.Locale configLocale) {
         var ann = formatAnnotation(member, declaringType, jakarta.json.bind.annotation.JsonbDateFormat.class);
-        return ann == null ? null : dateFormatSpec(ann.value(), ann.locale());
+        return ann == null ? null : new DateFormatSpec(ann.value(), formatLocale(ann.locale(), configLocale));
     }
 
-    /** The format of {@code @JsonbDateFormat(value = pattern, locale = locale)}. */
-    static DateFormatSpec dateFormatSpec(String pattern, String locale) {
-        return new DateFormatSpec(pattern, parseLocale(locale));
-    }
-
-    private static java.util.Locale parseLocale(String tag) {
-        // §4.7.3: "##default" on @JsonbNumberFormat / @JsonbDateFormat means the
-        // canonical JSON-B format (group separator ',' decimal '.'), equivalent to Locale.ROOT.
-        if (tag == null || tag.isEmpty() || DEFAULT_FORMAT.equals(tag)) return java.util.Locale.ROOT;
-        return java.util.Locale.forLanguageTag(tag);
+    /**
+     * The locale of a {@code @JsonbNumberFormat} or {@code @JsonbDateFormat} whose {@code locale} is {@code tag}: the
+     * one it names, else {@code configLocale}, the locale of the configuration (JSON-B 3.0 §4.8), else
+     * {@link java.util.Locale#ROOT}, which does not depend on the machine.
+     */
+    static java.util.Locale formatLocale(String tag, java.util.Locale configLocale) {
+        if (tag != null && !tag.isEmpty() && !DEFAULT_FORMAT.equals(tag)) return java.util.Locale.forLanguageTag(tag);
+        return configLocale != null ? configLocale : java.util.Locale.ROOT;
     }
 
     /**
