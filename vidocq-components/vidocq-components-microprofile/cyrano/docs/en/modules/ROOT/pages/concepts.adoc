@@ -37,7 +37,7 @@ The builder is usable in pure SE. Under CDI, it acts as the low-level mechanism;
 `@RegisterRestClient` (spec §6.1) marks an interface as a REST client to register in CDI. Two attributes:
 
 * `baseUri` — default URL, low priority.
-* `configKey` — logical key under which MP Config exposes the URL and runtime options (`<configKey>/mp-rest/url`, etc.). High priority.
+* `configKey` — logical key under which MP Config exposes the URL and runtime options (`<configKey>/mp-rest/url`, etc.). It wins over `baseUri`; a key with the full name of the interface wins over it.
 
 Without `configKey`, the interface's FQN serves as the key (`<interface.fqn>/mp-rest/url`).
 
@@ -87,7 +87,7 @@ Declarative registration: `@RegisterProvider(MyMapper.class)` or `@RegisterProvi
 
 * `@HeaderParam("X-Foo")` — the value comes from a method parameter.
 * `@ClientHeaderParam(name = "X-Trace", value = "\{computeTrace}")` — the value comes from a **`default` method** of the interface (static if the string is literal, dynamic if it is wrapped in braces).
-* `@RegisterClientHeaders` — attaches a `ClientHeadersFactory` that can consult the inbound request (useful for server-to-client context propagation).
+* `@RegisterClientHeaders` — attaches a `ClientHeadersFactory`, called before each request to compute its headers. Its limits: xref:usage.adoc#client-headers-factory[Compute the headers in one place].
 
 == Async via `CompletionStage<T>`
 

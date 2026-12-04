@@ -1,8 +1,8 @@
 = Reference
-:description: Maven artefacts, Java modules, supported annotations, MP Config keys, public SPI.
+:description: Maven artefacts, Java modules, supported annotations, public SPI.
 
 [.lead]
-This page lists every artefact published by Cyrano, the Java modules they export, the MicroProfile Rest Client 4.0 annotations supported, and the full set of MicroProfile Config keys recognised.
+This page lists every artefact published by Cyrano, the Java modules they export, and the MicroProfile Rest Client 4.0 annotations supported. The settings are on xref:configuration.adoc[Configuration].
 
 == Maven artefacts
 
@@ -81,7 +81,7 @@ NOTE: `cyrano-tck` is **in-reactor, gated behind the `tck` Maven profile** (TCK 
 | MP Rest Client §4 — static or dynamic header (`default` method).
 
 | `@org.eclipse.microprofile.rest.client.annotation.RegisterClientHeaders`
-| MP Rest Client §4 — `ClientHeadersFactory` (propagation from inbound request).
+| MP Rest Client §4 — `ClientHeadersFactory`, with two limits: xref:usage.adoc#client-headers-factory[Compute the headers].
 
 | `@org.eclipse.microprofile.rest.client.annotation.ClientHeaderParams`
 | Repeating container of `@ClientHeaderParam`.
@@ -158,63 +158,9 @@ A connection that fails before any response runs no response filter; it hands it
 [[mp-config]]
 == MicroProfile Config keys
 
-All keys follow the `<key>/mp-rest/<attribute>` pattern, where `<key>` is either the declared `configKey` (`@RegisterRestClient(configKey = "x")`) or the interface's FQN (when no `configKey` is set).
+Every key, its default and what it does: xref:configuration.adoc#with-vidocq[Configuration]. They follow the pattern `<client>/mp-rest/<attribute>`, where `<client>` is the full name of the interface, which wins, or its `configKey`. The methods of the builder: xref:configuration.adoc#builder[The builder].
 
-[cols="2,3"]
-|===
-| Key | Effect
-
-| `<key>/mp-rest/url`
-| Base URL (host + base path). Medium priority.
-
-| `<key>/mp-rest/uri`
-| Full base URI. High priority (wins over `url`).
-
-| `<key>/mp-rest/scope`
-| CDI scope of the synthesised bean (`jakarta.enterprise.context.Dependent` by default, spec §6.3; a scope annotation on the interface or this key overrides it). The key belongs to the configuration the application starts with: a value set by an environment variable, a system property or a config source of the start applies, in a packaged application too. For that, Cyrano's build compatible extension runs again at each start of an application whose build froze the extensions (the startup report lists it among the extensions run at start); the build, which reads the build machine's configuration, keeps the scope of the interface. Before, the build's value was the one that counted (BUG-20261123-47).
-
-| `<key>/mp-rest/providers`
-| Comma-separated list of provider FQNs.
-
-| `<key>/mp-rest/connectTimeout`
-| Connect timeout in milliseconds.
-
-| `<key>/mp-rest/readTimeout`
-| Read timeout in milliseconds.
-
-| `<key>/mp-rest/followRedirects`
-| `true` to follow redirections (3xx).
-
-| `<key>/mp-rest/queryParamStyle`
-| `MULTI_PAIRS`, `COMMA_SEPARATED` or `ARRAY_PAIRS` (serialisation style for multivalued `@QueryParam`).
-
-| `<key>/mp-rest/trustStore`
-| Truststore location — `classpath:` or URL (e.g. `classpath:/truststore.jks`).
-
-| `<key>/mp-rest/trustStoreType`
-| Truststore type (default `JKS`).
-
-| `<key>/mp-rest/trustStorePassword`
-| Truststore password.
-
-| `<key>/mp-rest/keyStore`
-| Client keystore location — `classpath:` or URL.
-
-| `<key>/mp-rest/keyStoreType`
-| Keystore type (default `JKS`).
-
-| `<key>/mp-rest/keyStorePassword`
-| Keystore password.
-
-| `<key>/mp-rest/hostnameVerifier`
-| FQN of a `javax.net.ssl.HostnameVerifier` implementation.
-|===
-
-Each key resolves against the interface FQN first, then the `configKey`. The global (non-per-client) property `microprofile.rest.client.disable.default.mapper` (spec §8.1) is also read from MP Config; an explicit builder property wins.
-
-HTTP proxying is configured programmatically through `RestClientBuilder.proxyAddress(host, port)` — no `proxy*` MP Config key is read.
-
-Resolution priority for the base URL (strongest to weakest): `mp-rest/uri` > `mp-rest/url` > `@RegisterRestClient(baseUri=...)`. Other attributes have a single priority (MP Config wins over the builder's defaults).
+`mp-rest/proxyAddress` and `mp-rest/providers/<class>/priority`, which the specification has, are not read by {project-version}.
 
 == Public SPI
 
@@ -282,14 +228,7 @@ Cyrano does not need Vauban. The jars run unchanged under another CDI container,
 
 Neither module is published. Nothing in Cyrano is tied to Vauban: `cyrano-cdi-vauban` registers the `@RestClient` beans through a standard build compatible extension, and its only normal-scoped bean, `CyranoLayerCleanup`, is an observer of the end of the application context.
 
-[WARNING]
-.Deploying on an application server
-====
-* **Keep the server's own Rest Client off** — `mpRestClient` on Open Liberty. Cyrano ships its own `RestClientBuilderResolver`; with the server's MicroProfile Rest Client enabled, two implementations compete for `RestClientBuilder.newBuilder()`.
-* **Enable the server's Jakarta REST, JSON-B and MicroProfile Config** — `restfulWS-3.1`, `jsonb-3.0` and `mpConfig-3.1` on Open Liberty. Cyrano leaves the Jakarta REST API `provided` and uses the server's JSON-B implementation and configuration.
-* **Nothing to exclude** — the WAR carries the MicroProfile Rest Client, JSON-P and JSON-B API jars that `cyrano-api` and `cyrano-core` pull in; with the features above, the server's copies are loaded first. `cyrano-it-openliberty` builds its WAR with exactly these dependencies.
-* **Run `cyrano-processor` on the application's build** — without it every client takes the run-time fallback, which works, but generates its proxy class at run time.
-====
+[[deploying-on-an-application-server]]Deploying on an application server: the features to keep off, what the WAR carries and the `server.xml` are in xref:integration.adoc#open-liberty[Integration, Open Liberty].
 
 == Utility scripts
 
