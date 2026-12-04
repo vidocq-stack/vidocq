@@ -5,6 +5,32 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261205-70 — an interceptor binding an `@Enhancement` adds to one method binds every method of the bean
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-enhanced-method-binding` (Vidocq/vidocq#955)
+- **Module**: `vauban-core` (`EnhancementApplier`, `InterceptorManager`); seen with Humboldt, where one `@WithSpan`
+  method gave a span to every method of its bean (BUG-20261205-66)
+- **Symptom**: an extension adds a binding to the method `traced` of a bean that also has `plain`. Both are intercepted.
+  So are the construction and the `@PostConstruct` of the bean, and the members of the binding select nothing:
+  `@Level("high")` binds the interceptor of `@Level("low")` too.
+- **Minimal repro**: `EnhancedMethodBindingTest`, `expected: <[traced:traced]> but was: <[constructor, created,
+  traced:traced, traced:plain]>`.
+- **Cause**: `EnhancementApplier.applyMethodEnhancement` added the binding to `BeanDescriptor.interceptorBindings()`, the
+  bindings of the class. A binding the source declares on a method is in no descriptor: `InterceptorManager` reads it
+  from the declaration the call runs, with its members. What an extension removed from a method was ignored, as that
+  reading did not know it.
+- **Fix**: the descriptor records what the extensions made of the bindings of each method and constructor
+  (`BeanDescriptor.enhancedBindings()`, by declaring class, name and parameters), and the manager applies it where it
+  reads the annotations of the declaration (`InterceptorManager.annotationsOf`). Nothing else differs from a binding of
+  the source: overloads, inherited methods (for the configured bean only, BUG-20261118-48), binding and non-binding
+  members, a method-level binding in place of the class's of its type (Jakarta Interceptors 2.2, 3.3),
+  `InvocationContext.getInterceptorBindings()`, and a binding type an extension declares in `@Discovery`. A removal takes
+  away what the source declares, not what another extension added.
+- **Frozen extensions**: same behaviour, every case of the test runs both ways. The format of the record is unchanged: it
+  already named the method and kept the members, so an application built before the fix gets it with the new container.
+- **Behaviour change**: an application that relied on the whole bean being bound binds its class.
+
 ## BUG-20261204-84 — `vauban:encrypt` with `vauban:dist`: the launch script ends with `NoClassDefFoundError`
 
 - **Date**: 2026-12-04
@@ -776,8 +802,8 @@ suspected cause, status. Updated on every investigation.
   `EnhancementPatchSerializerTest#aRemovalOnAnInheritedFieldLeavesTheFieldOfTheSameNameAlone`, `expected:
   <[jakarta.inject.Inject]> but was: <[]>`. The removals take the key the additions take
   (`EnhancementPatchSerializer.declaring`).
-- **What stays**: a binding added on a method counts for the whole bean, as the applier did before, now for an
-  inherited method too. The edited index of the later phases holds a member on the class that declares it, for every
+- **What stays**: a binding added on a method counted for the whole bean, as the applier did before, now for an
+  inherited method too (until BUG-20261205-70). The edited index of the later phases holds a member on the class that declares it, for every
   subclass: a change made to an inherited member through a subclass reaches that subclass's beans, not what
   `@Registration` or `@Synthesis` read of the member. Within one `InjectionPointInfo` of such a bean, `qualifiers()`
   comes from the subclass's descriptor and shows the change, while `declaration()` reads the member from the edited

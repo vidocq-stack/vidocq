@@ -23,6 +23,7 @@ import io.vidocq.vauban.indexer.model.DotName;
 import io.vidocq.vauban.indexer.model.TypeInfo;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -43,7 +44,8 @@ public record BeanDescriptor(
         Set<DotName> interceptorBindings,   // interceptor bindings on this bean class
         Set<DotName> constructorBindings,  // interceptor bindings on the bean constructor
         List<java.lang.annotation.Annotation> interceptorBindingAnnotations, // full annotations for member-value comparison
-        Set<String> enhancedInjectionMethods
+        Set<String> enhancedInjectionMethods,
+        Map<String, EnhancedBindings> enhancedBindings // what @Enhancement made of the bindings of a method or constructor
 ) {
 
     public enum BeanKind {
@@ -58,6 +60,18 @@ public record BeanDescriptor(
         constructorBindings = constructorBindings != null ? Set.copyOf(constructorBindings) : Set.of();
         interceptorBindingAnnotations = interceptorBindingAnnotations != null ? List.copyOf(interceptorBindingAnnotations) : List.of();
         enhancedInjectionMethods = enhancedInjectionMethods != null ? Set.copyOf(enhancedInjectionMethods) : Set.of();
+        enhancedBindings = enhancedBindings != null ? Map.copyOf(enhancedBindings) : Map.of();
+    }
+
+    /** Backward-compatible constructor without the interceptor bindings an extension gave to a method or constructor. */
+    public BeanDescriptor(BeanId id, DotName beanClass, BeanKind kind,
+            Set<TypeInfo> types, Set<QualifierInstance> qualifiers, ScopeInfo scope,
+            boolean isAlternative, int priority, boolean priorityDeclared, List<InjectionPointInfo> injectionPoints,
+            String name, Set<DotName> interceptorBindings, Set<DotName> constructorBindings,
+            List<java.lang.annotation.Annotation> interceptorBindingAnnotations, Set<String> enhancedInjectionMethods) {
+        this(id, beanClass, kind, types, qualifiers, scope, isAlternative, priority, priorityDeclared,
+                injectionPoints, name, interceptorBindings, constructorBindings,
+                interceptorBindingAnnotations, enhancedInjectionMethods, Map.of());
     }
 
     /**

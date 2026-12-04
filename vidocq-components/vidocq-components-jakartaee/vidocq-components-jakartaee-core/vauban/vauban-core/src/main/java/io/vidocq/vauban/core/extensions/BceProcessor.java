@@ -657,7 +657,7 @@ public final class BceProcessor {
         return new BeanDescriptor(bean.id(), bean.beanClass(), bean.kind(), bean.types(), bean.qualifiers(),
                 bean.scope(), bean.isAlternative(), bean.priority(), bean.priorityDeclared(), points, bean.name(),
                 bean.interceptorBindings(), bean.constructorBindings(), bean.interceptorBindingAnnotations(),
-                bean.enhancedInjectionMethods());
+                bean.enhancedInjectionMethods(), bean.enhancedBindings());
     }
 
     /**
@@ -716,7 +716,7 @@ public final class BceProcessor {
                 bean.qualifiers(), enhancedScope, bean.isAlternative(),
                 bean.priority(), bean.priorityDeclared(), bean.injectionPoints(), bean.name(),
                 bean.interceptorBindings(), bean.constructorBindings(),
-                bean.interceptorBindingAnnotations(), bean.enhancedInjectionMethods()));
+                bean.interceptorBindingAnnotations(), bean.enhancedInjectionMethods(), bean.enhancedBindings()));
     }
 
     /** The scope an {@code @Enhancement} added to a class, or {@code null} when it added none. */

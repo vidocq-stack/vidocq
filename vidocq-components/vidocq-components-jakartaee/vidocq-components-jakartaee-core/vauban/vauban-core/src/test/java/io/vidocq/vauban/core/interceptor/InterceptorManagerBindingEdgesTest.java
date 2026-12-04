@@ -19,7 +19,10 @@
  */
 package io.vidocq.vauban.core.interceptor;
 
+import io.vidocq.vauban.core.bean.model.EnhancedBindings;
 import io.vidocq.vauban.core.bean.model.InterceptorDescriptor;
+import io.vidocq.vauban.indexer.model.AnnotationInfo;
+import io.vidocq.vauban.indexer.model.AnnotationValue;
 import io.vidocq.vauban.indexer.model.DotName;
 import jakarta.enterprise.inject.Stereotype;
 import jakarta.interceptor.InterceptorBinding;
@@ -28,7 +31,9 @@ import org.junit.jupiter.api.Test;
 import java.lang.annotation.Annotation;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -111,5 +116,36 @@ class InterceptorManagerBindingEdgesTest {
 
         assertEquals(Set.of(DotName.of(Role.class.getName())), manager.findBindingsOnClass(Child.class, name -> true));
         assertEquals(Set.of(LEVEL, DotName.of(Role.class.getName())), manager.findBindingsOnClass(Base.class, name -> true));
+    }
+
+    @Level("method")
+    static void annotated() {
+        // carries the binding an extension changes
+    }
+
+    /** Without deployment metadata, the types of the added bindings come from the class loader. */
+    @Test
+    void theAddedBindingsOfAMethodReplaceThoseOfItsDeclaration() throws NoSuchMethodException {
+        var manager = new InterceptorManager(List.of());
+        manager.setClassLoader(getClass().getClassLoader());
+        var method = InterceptorManagerBindingEdgesTest.class.getDeclaredMethod("annotated");
+        assertEquals(List.of("method"), levels(manager.annotationsOf(Child.class, method)));
+
+        var added = EnhancedBindings.Added.of(new AnnotationInfo(LEVEL,
+                Map.of("value", new AnnotationValue.StringVal("added"))));
+        var unknown = EnhancedBindings.Added.of(new AnnotationInfo(DotName.of("com.acme.Missing"), Map.of()));
+        manager.registerEnhancedMembers(Child.class, Map.of(InterceptorManager.memberKey(method),
+                new EnhancedBindings(Set.of(), List.of(added, unknown))));
+
+        assertTrue(manager.enhancesMembersOf(Child.class));
+        assertEquals(List.of("added"), levels(manager.annotationsOf(Child.class, method)));
+        assertEquals(List.of("method"), levels(manager.annotationsOf(Base.class, method)), "another bean class");
+
+        manager.registerEnhancedMembers(Base.class, Map.of());
+        assertFalse(manager.enhancesMembersOf(Base.class));
+    }
+
+    private static List<String> levels(Annotation[] annotations) {
+        return Arrays.stream(annotations).map(Level.class::cast).map(Level::value).toList();
     }
 }

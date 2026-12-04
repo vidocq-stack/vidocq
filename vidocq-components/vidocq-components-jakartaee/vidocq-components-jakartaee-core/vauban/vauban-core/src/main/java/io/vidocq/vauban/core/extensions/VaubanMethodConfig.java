@@ -35,6 +35,7 @@ public final class VaubanMethodConfig implements MethodConfig {
     private final List<Annotation> addedAnnotationInstances = new ArrayList<>();
     private final List<AnnotationInfo> addedAnnotationInfos = new ArrayList<>();
     private final List<Predicate<AnnotationInfo>> removePredicates = new ArrayList<>();
+    private final Set<String> removedAnnotations = new LinkedHashSet<>();
     private boolean allAnnotationsRemoved;
     private final List<VaubanParameterConfig> parameterConfigs;
 
@@ -77,12 +78,22 @@ public final class VaubanMethodConfig implements MethodConfig {
     @Override
     public MethodConfig removeAnnotation(Predicate<AnnotationInfo> predicate) {
         removePredicates.add(predicate);
+        // Asked now, while the extension runs: a predicate may read the declaration of an annotation type outside the
+        // index, which nothing describes once the phase is over.
+        for (var annotation : methodInfo.annotations()) {
+            if (predicate.test(annotation)) {
+                removedAnnotations.add(annotation.name());
+            }
+        }
         return this;
     }
 
     @Override
     public MethodConfig removeAllAnnotations() {
         allAnnotationsRemoved = true;
+        for (var annotation : methodInfo.annotations()) {
+            removedAnnotations.add(annotation.name());
+        }
         return this;
     }
 
@@ -115,6 +126,11 @@ public final class VaubanMethodConfig implements MethodConfig {
     boolean removesAnnotations() {
         return allAnnotationsRemoved || !removePredicates.isEmpty()
                 || getParameterConfigs().stream().anyMatch(VaubanParameterConfig::removesAnnotations);
+    }
+
+    /** The names of the annotations the method declares and this configuration took away. */
+    Set<String> getRemovedAnnotations() {
+        return Set.copyOf(removedAnnotations);
     }
 
     public List<Predicate<AnnotationInfo>> getRemovePredicates() {

@@ -269,19 +269,21 @@ public final class VaubanInvocationContext implements InvocationContext {
                 bindingsByType.put(ann.annotationType(), ann);
             }
         }
-        // Method-level bindings override class-level of the same type. They are read off the
-        // declaration getMethod() reports, the one InterceptorManager read them from to build
-        // the chain (BusinessMethods), inherited and interface default methods included.
-        if (key.method() != null) {
-            for (var ann : key.method().getAnnotations()) {
+        // Those an @Enhancement added to the class
+        if (key.manager() != null) {
+            for (var ann : key.manager().getEnhancedBindings(beanClass.getName())) {
                 if (isInterceptorBinding(ann)) {
                     bindingsByType.put(ann.annotationType(), ann);
                 }
             }
         }
-        // Include enhanced bindings added via BCE Enhancement
-        if (key.manager() != null) {
-            for (var ann : key.manager().getEnhancedBindings(beanClass.getName())) {
+        // Method-level bindings override class-level of the same type. They are read off the
+        // declaration getMethod() reports, the one InterceptorManager read them from to build
+        // the chain (BusinessMethods), inherited and interface default methods included.
+        if (key.method() != null) {
+            var annotations = key.manager() != null ? key.manager().annotationsOf(beanClass, key.method())
+                    : key.method().getAnnotations();
+            for (var ann : annotations) {
                 if (isInterceptorBinding(ann)) {
                     bindingsByType.put(ann.annotationType(), ann);
                 }

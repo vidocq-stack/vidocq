@@ -832,7 +832,7 @@ final class InterceptorBeanWrapper {
         }
         try {
             var beanClass = container.loadClass(mb.descriptor().beanClass().value());
-            for (var ann : ClassMetadataCache.methodAnnotationsOf(beanClass)) {
+            for (var ann : methodAnnotationsOf(beanClass)) {
                 if (isInterceptorBinding(ann)) {
                     return true;
                 }
@@ -868,9 +868,16 @@ final class InterceptorBeanWrapper {
         }
     }
 
+    /** The annotations of the methods {@code beanClass} declares, as an {@code @Enhancement} left their bindings. */
+    private List<Annotation> methodAnnotationsOf(Class<?> beanClass) {
+        return interceptorManager.enhancesMembersOf(beanClass)
+                ? interceptorManager.enhancedMethodAnnotations(beanClass)
+                : ClassMetadataCache.methodAnnotationsOf(beanClass);
+    }
+
     /** Adds the interceptor bindings the methods {@code beanClass} declares carry. */
-    private static void addMethodBindings(Class<?> beanClass, Set<DotName> bindings) {
-        for (var ann : ClassMetadataCache.methodAnnotationsOf(beanClass)) {
+    private void addMethodBindings(Class<?> beanClass, Set<DotName> bindings) {
+        for (var ann : methodAnnotationsOf(beanClass)) {
             if (isInterceptorBinding(ann)) {
                 bindings.add(DotName.of(ann.annotationType().getName()));
             }
@@ -1069,6 +1076,7 @@ final class InterceptorBeanWrapper {
         classBindings.addAll(bindings);
 
         registerEnhancedBindings(descriptor, beanClass);
+        interceptorManager.registerEnhancedMembers(beanClass, descriptor.enhancedBindings());
 
         // Why the bean is intercepted, kept for the proxyability errors below: a bean bound
         // only through a method it inherits carries no binding in its own source. The walk is
@@ -1415,7 +1423,7 @@ final class InterceptorBeanWrapper {
                     bindingAnnotationsByType.put(ann.annotationType(), ann);
                 }
             }
-            for (var ann : ClassMetadataCache.annotationsOf(targetCtor)) {
+            for (var ann : annotationsOfConstructor(targetCtor)) {
                 if (isInterceptorBinding(ann)) {
                     bindingAnnotationsByType.put(ann.annotationType(), ann);
                 }
@@ -1428,6 +1436,12 @@ final class InterceptorBeanWrapper {
             }
             BeanLifecycle.collectTransitiveBindings(bindingAnnotations, fullBindings);
             return bindingAnnotations;
+        }
+
+        /** The annotations of {@code ctor}, as an {@code @Enhancement} left its bindings; read once when none did. */
+        private List<Annotation> annotationsOfConstructor(Constructor<?> ctor) {
+            return interceptorManager.enhancesMembersOf(beanClass)
+                    ? List.of(interceptorManager.annotationsOf(beanClass, ctor)) : ClassMetadataCache.annotationsOf(ctor);
         }
 
         /** The arguments of {@code ctor}, each resolved with the qualifiers of its parameter. */

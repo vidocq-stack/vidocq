@@ -19,6 +19,8 @@
  */
 package io.vidocq.vauban.core.interceptor;
 
+import io.vidocq.vauban.core.annotation.AnnotationInstances;
+import io.vidocq.vauban.core.bean.model.EnhancedBindings;
 import io.vidocq.vauban.core.bean.model.InterceptorDescriptor;
 import io.vidocq.vauban.core.loading.DeploymentClasses;
 import io.vidocq.vauban.indexer.model.DotName;
@@ -98,6 +100,88 @@ public final class InterceptorManager {
 
     public List<java.lang.annotation.Annotation> getEnhancedBindings(String beanClassName) {
         return enhancedBindings.getOrDefault(beanClassName, List.of());
+    }
+
+    /**
+     * The bean classes whose methods or constructors an {@code @Enhancement} bound or unbound. Written while the
+     * container starts, before any invocation.
+     */
+    private final Map<Class<?>, EnhancedMembers> enhancedMembers = new java.util.HashMap<>();
+
+    /** What the {@code @Enhancement} configs of {@code beanClass} made of the bindings of its methods and constructors. */
+    public void registerEnhancedMembers(Class<?> beanClass, Map<String, EnhancedBindings> members) {
+        if (members.isEmpty()) {
+            return;
+        }
+        var enhanced = new EnhancedMembers();
+        for (var member : members.entrySet()) {
+            var added = new ArrayList<java.lang.annotation.Annotation>();
+            for (var binding : member.getValue().added()) {
+                var instance = instanceOf(binding);
+                if (instance != null) {
+                    added.add(instance);
+                }
+            }
+            enhanced.put(member.getKey(), member.getValue().removed(), List.copyOf(added));
+        }
+        var declared = new ArrayList<java.lang.annotation.Annotation>();
+        var declaredKeys = new java.util.HashSet<String>();
+        for (var method : beanClass.getDeclaredMethods()) {
+            var key = memberKey(method);
+            declaredKeys.add(key);
+            java.util.Collections.addAll(declared, enhanced.annotationsOf(key, method.getAnnotations()));
+        }
+        enhanced.keepMethodAnnotations(declared, declaredKeys);
+        enhancedMembers.put(beanClass, enhanced);
+        chainCache.clear();
+        constructChainCache.clear();
+    }
+
+    /** The instance an extension gave, or one of the type and members it described; {@code null} for an unknown type. */
+    private java.lang.annotation.Annotation instanceOf(EnhancedBindings.Added binding) {
+        if (binding.instance() != null) {
+            return binding.instance();
+        }
+        var annotation = binding.annotation();
+        if (annotationTypes != null) {
+            return annotationTypes.instanceOf(annotation.name(), annotation.members());
+        }
+        var type = AnnotationInstances.typeNamed(annotation.name().value(), classLoader);
+        return type.isPresent() ? AnnotationInstances.create(type.get(), annotation, classLoader) : null;
+    }
+
+    /** The key {@link EnhancedBindings} gives a method or constructor. */
+    static String memberKey(java.lang.reflect.Executable member) {
+        var descriptor = java.lang.invoke.MethodType.methodType(void.class, member.getParameterTypes())
+                .descriptorString();
+        var declaringClass = member.getDeclaringClass().getName();
+        return member instanceof Method ? EnhancedBindings.methodKey(declaringClass, member.getName(), descriptor)
+                : EnhancedBindings.constructorKey(declaringClass, descriptor);
+    }
+
+    /**
+     * The annotations the bindings of {@code member} are read from on a {@code beanClass} instance: those it declares,
+     * without the ones an {@code @Enhancement} of that class removed and with the bindings it added. Every reading of
+     * a method-level or constructor-level binding goes through here (BUG-20261205-70).
+     */
+    public java.lang.annotation.Annotation[] annotationsOf(Class<?> beanClass, java.lang.reflect.Executable member) {
+        var enhanced = enhancedMembers.get(beanClass);
+        return enhanced != null ? enhanced.annotationsOf(memberKey(member), member.getAnnotations())
+                : member.getAnnotations();
+    }
+
+    /** Whether an {@code @Enhancement} changed the bindings of a method or constructor of {@code beanClass}. */
+    public boolean enhancesMembersOf(Class<?> beanClass) {
+        return enhancedMembers.containsKey(beanClass);
+    }
+
+    /**
+     * The annotations of the methods of {@code beanClass} once an {@code @Enhancement} changed their bindings; none for
+     * a class {@link #enhancesMembersOf} says it changed nothing of.
+     */
+    public List<java.lang.annotation.Annotation> enhancedMethodAnnotations(Class<?> beanClass) {
+        var enhanced = enhancedMembers.get(beanClass);
+        return enhanced != null ? enhanced.methodAnnotations() : List.of();
     }
 
     // Singleton reference for VaubanInvocationContext to access enhanced bindings
@@ -287,7 +371,7 @@ public final class InterceptorManager {
         if (method == null) return List.of();
 
         var bindingsMap = collectAllBindings(beanClass);
-        collectDeclarationBindings(beanClass, method, bindingsMap);
+        collectMethodBindings(beanClass, method, bindingsMap);
 
         var allBindingNames = new java.util.LinkedHashSet<DotName>();
         for (var type : bindingsMap.keySet()) {
@@ -320,7 +404,8 @@ public final class InterceptorManager {
         
         var bindingsMap = collectAllBindings(beanClass);
         if (constructor != null) {
-            collectBindingsRecursively(constructor.getAnnotations(), bindingsMap, new java.util.HashSet<>());
+            collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
+                    new java.util.HashSet<>());
         }
         
         var allBindings = new java.util.LinkedHashSet<DotName>();
@@ -376,7 +461,8 @@ public final class InterceptorManager {
             Set<DotName> classBindings, java.lang.reflect.Constructor<?> constructor, Class<?> beanClass) {
         var bindingsMap = collectAllBindings(beanClass);
         if (constructor != null) {
-            collectBindingsRecursively(constructor.getAnnotations(), bindingsMap, new java.util.HashSet<>());
+            collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
+                    new java.util.HashSet<>());
         }
 
         var allBindings = new java.util.LinkedHashSet<DotName>(classBindings);
@@ -519,7 +605,7 @@ public final class InterceptorManager {
     private List<InterceptorDescriptor> matchingForMethod(Class<?> beanClass,
             java.lang.reflect.Method method, Set<DotName> classBindings) {
         var bindingsMap = collectAllBindings(beanClass);
-        collectDeclarationBindings(beanClass, method, bindingsMap);
+        collectMethodBindings(beanClass, method, bindingsMap);
 
         var allBindingNames = new java.util.LinkedHashSet<DotName>();
         for (var type : bindingsMap.keySet()) {
@@ -541,7 +627,7 @@ public final class InterceptorManager {
         var declaration = BusinessMethods.declarationOf(beanClass, method);
         if (declaration == null) return "method " + method.getName();
         var bindings = new LinkedHashMap<Class<? extends java.lang.annotation.Annotation>, java.lang.annotation.Annotation>();
-        collectBindingsRecursively(declaration.getAnnotations(), bindings, new java.util.HashSet<>());
+        collectBindingsRecursively(annotationsOf(beanClass, declaration), bindings, new java.util.HashSet<>());
         var names = bindings.keySet().stream().map(type -> "@" + type.getName())
                 .collect(java.util.stream.Collectors.joining(", "));
         var owner = declaration.getDeclaringClass();
@@ -565,12 +651,27 @@ public final class InterceptorManager {
      * package-private one of another package, is never intercepted, and the processor does not
      * count it either.
      */
+    private void collectMethodBindings(Class<?> beanClass, java.lang.reflect.Method method,
+            Map<Class<? extends java.lang.annotation.Annotation>, java.lang.annotation.Annotation> bindingsMap) {
+        var declaration = boundDeclaration(beanClass, method);
+        if (declaration != null) {
+            collectBindingsRecursively(annotationsOf(beanClass, declaration), bindingsMap, new java.util.HashSet<>());
+        }
+    }
+
+    /** {@link #collectMethodBindings}, of the source alone: what a build knows, without a deployment. */
     static void collectDeclarationBindings(Class<?> beanClass, java.lang.reflect.Method method,
             Map<Class<? extends java.lang.annotation.Annotation>, java.lang.annotation.Annotation> bindingsMap) {
-        var declaration = BusinessMethods.declarationOf(beanClass, method);
-        if (declaration != null && BusinessMethods.isBusinessMethodOf(beanClass, declaration)) {
+        var declaration = boundDeclaration(beanClass, method);
+        if (declaration != null) {
             collectBindingsRecursively(declaration.getAnnotations(), bindingsMap, new java.util.HashSet<>());
         }
+    }
+
+    /** The declaration a call of {@code method} runs, when it is a business method of the bean; else {@code null}. */
+    private static Method boundDeclaration(Class<?> beanClass, java.lang.reflect.Method method) {
+        var declaration = BusinessMethods.declarationOf(beanClass, method);
+        return declaration != null && BusinessMethods.isBusinessMethodOf(beanClass, declaration) ? declaration : null;
     }
 
     /**
@@ -585,7 +686,8 @@ public final class InterceptorManager {
         }
         
         var bindingsMap = collectAllBindings(beanClass);
-        collectBindingsRecursively(constructor.getAnnotations(), bindingsMap, new java.util.HashSet<>());
+        collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
+                    new java.util.HashSet<>());
         
         var allBindingNames = new java.util.LinkedHashSet<DotName>();
         for (var type : bindingsMap.keySet()) {
