@@ -13,6 +13,7 @@ The standard combination for calling a remote service through xref:cassini::inde
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import org.eclipse.microprofile.faulttolerance.*;
+import org.eclipse.microprofile.faulttolerance.exceptions.TimeoutException; // not the one of java.util.concurrent
 
 @ApplicationScoped
 public class CatalogClient {
@@ -22,7 +23,7 @@ public class CatalogClient {
 
     @Timeout(value = 2000) // 2 s per attempt
     @Retry(maxRetries = 3, delay = 200, jitter = 100,
-           retryOn = { java.io.IOException.class, java.util.concurrent.TimeoutException.class },
+           retryOn = { java.io.IOException.class, TimeoutException.class },
            abortOn = { IllegalArgumentException.class })
     @CircuitBreaker(requestVolumeThreshold = 20, failureRatio = 0.5,
                     delay = 5000, successThreshold = 3)
@@ -42,7 +43,7 @@ Semantics:
 * Each attempt is bounded to 2 s by `@Timeout`.
 * `@Retry` retries 3 times, with a base delay of 200 ms and ±100 ms jitter — avoids _thundering herd_.
 * `retryOn` restricts retry to `IOException` and `TimeoutException`. `abortOn` stops any retry on `IllegalArgumentException` (business error, will not come back).
-* `@CircuitBreaker` observes the last 20 results; above 50% failure, it opens for 5 s.
+* `@CircuitBreaker` observes the last 20 results; from 50% of failures, it opens for 5 s.
 * `@Fallback(fallbackMethod = "catalogFromCache")` provides the empty catalogue when all attempts failed or the circuit is open.
 
 == Typed and reusable `FallbackHandler<T>`
@@ -158,7 +159,7 @@ public class EmailService {
 }
 ----
 
-The `@Timeout` bounds the _attempt_, not the sequence. Three attempts × 5 s = up to 15 s total budget (excluding `delay`).
+The `@Timeout` bounds the _attempt_, not the sequence. Four attempts (the call and three retries) × 5 s = up to 20 s, plus the waits between them.
 
 == Parameterised `@CircuitBreaker`
 
@@ -189,18 +190,18 @@ public class LlmClient {
 
 == Combinations to avoid
 
-`@Asynchronous` on a method that returns `void` or a type other than `CompletionStage` / `Future` → `FaultToleranceDefinitionException` at startup.
+`@Asynchronous` on a method that returns `void` or a type other than `CompletionStage` / `Future` → a compile error with the Heisenberg processor, which the Vidocq extension brings, and a `FaultToleranceDefinitionException` at startup without it.
 
 [source,java]
 ----
-// REJECTED by the Vauban BCE
+// REJECTED
 @Asynchronous
 public void fireAndForget() { /* ... */ } // void is forbidden, see spec §6.1
 ----
 
 `@Bulkhead(value=0)` is rejected by the spec (§9.2).
 
-`@Retry(maxRetries = -1)` allows an unbounded number of attempts; **always** combine with `@Retry(maxDuration = ...)` or `@Timeout` above to bound the worst case.
+`@Retry(maxRetries = -1)` allows an unbounded number of attempts during `maxDuration`, three minutes by default: set `maxDuration` to what the caller can wait.
 
 == Maven coordinates
 
@@ -217,23 +218,113 @@ Matching Java modules: `io.vidocq.heisenberg.core` and `io.vidocq.heisenberg.cdi
 
 == Configuration overrides without recompiling
 
-Every parameter is overridable through xref:ravel::index.adoc[Ravel] (MicroProfile Config), following the standard MP FT 4.1 §12 precedence: **method** > **class** > **global default**.
+A key changes a parameter for one method, for a class or for the application, and an `enabled` key turns an annotation off: xref:configuration.adoc#override-keys[Change the value of an annotation].
 
-[source,properties]
+[#what-a-caller-sees]
+== What the caller gets when a policy gives up
+
+Without a `@Fallback`, the caller gets an exception of `org.eclipse.microprofile.faulttolerance.exceptions`, or the last one of the method:
+
+[cols="2,3,4"]
+|===
+| What happened | Exception | Message
+
+| The retries are used up
+| the exception of the last attempt, as it is
+| its own
+
+| A call took too long
+| `TimeoutException`
+| `Invocation timed out after 200 ms`
+
+| The circuit is open
+| `CircuitBreakerOpenException`
+| `Circuit breaker is OPEN for com.acme.stock.StockClient@... (will retry in 1999 ms)`
+
+| Too many calls at the same time
+| `BulkheadException`
+| `Bulkhead saturated for com.acme.stock.StockClient@... (max concurrent: 1)`
+
+| The same, for an `@Asynchronous` method
+| `BulkheadException`, in the stage the method returned
+| `Bulkhead async queue saturated for ... (waitingTaskQueue: 1)`
+|===
+
+Heisenberg writes nothing in the log for any of them: read the <<metrics>>, or let the exception go up. In a REST application an exception nobody handles is a `500`. The last three share a parent class, `FaultToleranceException`, so one mapper makes them a `503`, the status that says "try again later":
+
+[source,java]
 ----
-# Global — every @Retry in the application
-Retry/maxRetries=5
+@Provider
+public class Busy implements ExceptionMapper<FaultToleranceException> {
 
-# Per class — all methods of CatalogClient
-io.example.CatalogClient/Retry/maxRetries=2
-
-# Per method — highest precedence
-io.example.CatalogClient/fetch/Retry/maxRetries=1
-io.example.CatalogClient/fetch/CircuitBreaker/delay=60000
-
-# Turn off tolerance except @Fallback (useful in integration)
-MP_Fault_Tolerance_NonFallback_Enabled=false
+    @Override
+    public Response toResponse(FaultToleranceException failure) {
+        return Response.status(503).header("Retry-After", "5").build();
+    }
+}
 ----
+
+[#metrics]
+== Reading the metrics
+
+With MicroProfile Metrics (xref:{page-component-version}@dirac::index.adoc[Dirac]) or MicroProfile Telemetry (xref:{page-component-version}@humboldt::index.adoc[Humboldt]) in the application, Heisenberg publishes these metrics. Each has a tag `method`, the class and the method: `com.acme.stock.StockClient.stock`.
+
+[cols="4,4,3"]
+|===
+| Metric | What it counts | Other tags
+
+| `ft.invocations.total`
+| The calls, as the caller sees them.
+| `result`: `valueReturned`, `exceptionThrown`; `fallback`: `applied`, `notApplied`, `notDefined`
+
+| `ft.retry.calls.total`
+| The same calls, by what the retries did.
+| `retried`: `true`, `false`; `retryResult`: `valueReturned`, `exceptionNotRetryable`, `maxRetriesReached`, `maxDurationReached`
+
+| `ft.retry.retries.total`
+| The calls made again.
+|
+
+| `ft.timeout.calls.total`, `ft.timeout.executionDuration`
+| The attempts under a `@Timeout`, and how long they took.
+| `timedOut`: `true`, `false`, on the first one
+
+| `ft.circuitbreaker.calls.total`
+| The attempts, by what the circuit breaker made of them.
+| `circuitBreakerResult`: `success`, `failure`, `circuitBreakerOpen`
+
+| `ft.circuitbreaker.opened.total`
+| How many times the circuit opened.
+|
+
+| `ft.circuitbreaker.state.total`
+| The time spent in each state, in nanoseconds.
+| `state`: `closed`, `halfOpen`, `open`
+
+| `ft.bulkhead.calls.total`
+| The calls let in, and those refused.
+| `bulkheadResult`: `accepted`, `rejected`
+
+| `ft.bulkhead.executionsRunning`, `ft.bulkhead.runningDuration`
+| The calls that run now, and how long they take.
+|
+
+| `ft.bulkhead.executionsWaiting`, `ft.bulkhead.waitingDuration`
+| The same for the queue of an `@Asynchronous` method.
+|
+|===
+
+A metric appears at the first call of its method, not at the start. The durations are in nanoseconds with MicroProfile Metrics, in seconds with OpenTelemetry. On `/metrics`, they are in the scope `base`, and the dots are underscores:
+
+[source,console]
+----
+$ curl 'http://localhost:8080/metrics?scope=base'
+ft_circuitbreaker_calls_total{circuitBreakerResult="circuitBreakerOpen",method="com.acme.stock.StockClient.stock"} 1
+ft_circuitbreaker_calls_total{circuitBreakerResult="failure",method="com.acme.stock.StockClient.stock"} 4
+ft_circuitbreaker_opened_total{method="com.acme.stock.StockClient.stock"} 1
+----
+
+`MP_Fault_Tolerance_Metrics_Enabled=false` turns them off.
 
 == Test without a container
 
@@ -244,5 +335,5 @@ To exercise a policy without deploying the full application, run the annotated b
 == Going further
 
 * xref:concepts.adoc[Concepts] — composition order, CircuitBreaker states, async semantics.
-* xref:reference.adoc[Reference] — full parameter list per annotation, MP Config keys table.
+* xref:configuration.adoc[Configuration] — every parameter of each annotation, and its key.
 * xref:internals.adoc[Internals] — virtual threads, shared state registries, metrics.

@@ -1,0 +1,461 @@
+= Configuration
+:description: Every setting of Heisenberg: change a retry, a timeout, a circuit breaker or a bulkhead without recompiling, turn a policy off, and what wins when two keys say different things.
+
+[.lead]
+Every setting of Heisenberg, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: the keys go in `vidocq.properties`
+
+| running Heisenberg with a CDI container, from a `main` or in a WAR
+| <<standalone>>: the same keys, in another file
+
+| looking for the default of a parameter
+| <<annotation-parameters>>
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-heisenberg-fault-tolerance-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key of its own: the settings are the annotations of your methods and the keys of the MicroProfile Fault Tolerance specification, which go in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source. No key is required.
+
+[#override-keys]
+=== Change the value of an annotation
+
+Every parameter of every annotation has a key. You write it for one method, for a class, or for the whole application:
+
+[cols="4,4,3"]
+|===
+| Key | What it changes | Example
+
+| `<class>/<method>/<Annotation>/<parameter>`
+| That method.
+| `com.acme.stock.StockClient/stock/Retry/maxRetries=1`
+
+| `<class>/<Annotation>/<parameter>`
+| The annotation written *on the class*. <<class-key-explained,Why does my class key change nothing?>>
+| `com.acme.stock.StockClient/Retry/maxRetries=1`
+
+| `<Annotation>/<parameter>`
+| Every method of the application that has the annotation.
+| `Retry/maxRetries=1`
+|===
+
+The first key that exists wins, in the order of the table; without any, the value is the one of the annotation. `<class>` is the full name of the class, `<Annotation>` the simple name of the annotation, and the parameters are those of <<annotation-parameters>>. The keys change an annotation, they never add one: a method without `@Retry` is not retried, whatever the keys say.
+
+[source,properties]
+----
+Retry/maxRetries=5
+com.acme.stock.StockClient/stock/Retry/maxRetries=1
+com.acme.stock.StockClient/stock/Retry/delay=2
+com.acme.stock.StockClient/stock/Retry/delayUnit=SECONDS
+----
+
+A unit is the name of a `java.time.temporal.ChronoUnit`, in capitals: `MILLIS`, `SECONDS`, `MINUTES`.
+
+[#class-key-explained%collapsible]
+.<class>/<Annotation>/<parameter>: why does my class key change nothing?
+====
+*Why it exists.* To change an annotation written on a class, which applies to all its methods.
+
+*What you observe.* The key is read only for the methods that take the annotation from the class. With this class, `com.acme.Orders/Retry/maxRetries=1` changes `list()`, and `send()` still makes 2 retries:
+
+[source,java]
+----
+@ApplicationScoped
+@Retry
+public class Orders {
+
+    public List<Order> list() { ... }
+
+    @Retry(maxRetries = 2)
+    public void send(Order order) { ... }
+}
+----
+
+*When to use it.* Only when the annotation is on the class. For a method that has its own annotation, write the key of the method, or the one of the whole application.
+
+*What it does not cover.* `<class>/<Annotation>/enabled` (<<turn-off>>) is different: it applies to every method of the class, wherever the annotation is.
+====
+
+[#wrong-value-explained%collapsible]
+.A wrong key or a wrong value: what happens?
+====
+*A key nobody knows* (`Retry/maxRetrie`, or a method name with a typo) is ignored without a message: the annotation keeps its value. Check the result, with the <<metrics-key,metrics>> for instance.
+
+*A value that cannot be used* does not stop the start. It is read at the first call of the method, and then *every* call of that method fails, before the method runs:
+
+[source,text]
+----
+java.lang.IllegalArgumentException: Cannot convert 'many' to int
+java.lang.IllegalArgumentException: delay must be >= 0
+----
+
+*A value written in the annotation* is checked earlier: a definition error is a compile error, <<definition-errors,see below>>.
+====
+
+[#turn-off]
+=== Turn policies on and off
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `MP_Fault_Tolerance_NonFallback_Enabled`
+| `true`
+| `false` turns off every policy except `@Fallback`. <<non-fallback-explained,When to do it>>
+
+| `<class>/<method>/<Annotation>/enabled`
+| `true`
+| `false` turns off the annotation on that method.
+
+| `<class>/<Annotation>/enabled`
+| `true`
+| The same for every method of the class.
+
+| `<Annotation>/enabled`
+| `true`
+| The same for the application, `Timeout/enabled=false` for instance.
+
+| `mp.fault.tolerance.interceptor.priority`
+| `4010`
+| When Fault Tolerance runs among the other interceptors of a method. <<interceptor-priority-explained,When to change it>>
+|===
+
+The most precise `enabled` key wins, and any of them wins over `MP_Fault_Tolerance_NonFallback_Enabled`. A value other than `true`, `yes` for instance, means `false`.
+
+[#non-fallback-explained%collapsible]
+.MP_Fault_Tolerance_NonFallback_Enabled: when do I turn everything off?
+====
+*Why it exists.* A service mesh, or the proxy in front of the called service, may already retry and time out. Doing it twice multiplies the calls: 3 retries here and 3 there are 16 calls.
+
+*What you observe.* With `false`, a method is called once and its exception goes to the caller, or to its fallback: `@Fallback` still works. A method with `@Timeout` takes the time it takes. An `@Asynchronous` method runs on the thread of the caller, which waits for it.
+
+*When to change it.* With a mesh; or in a test that must not wait for the retries.
+
+[source,properties]
+----
+MP_Fault_Tolerance_NonFallback_Enabled=false
+# but keep the timeouts
+Timeout/enabled=true
+----
+
+*What it does not cover.* `@Fallback`, which has `Fallback/enabled=false`. `mp.fault.tolerance.nonFallback.enabled` is another name Heisenberg accepts for this key; it is not in the specification.
+====
+
+[#interceptor-priority-explained%collapsible]
+.mp.fault.tolerance.interceptor.priority: which interceptor runs first?
+====
+*Why it exists.* A method can have other interceptors: yours, `@Transactional`, the metrics. The lowest priority runs first, so it is the outermost. An interceptor with a priority below `4010` runs once, around all the retries; with a higher one, it runs again at each attempt.
+
+*What you observe.* With `@Transactional` (priority 200) and `@Retry` on the same method, all the attempts are in one transaction, and a retry does not get a new one.
+
+*When to change it.* To put Fault Tolerance outside an interceptor, give it a lower priority than that interceptor's. It is read once, when the application starts.
+
+[source,properties]
+----
+mp.fault.tolerance.interceptor.priority=150
+----
+
+*What it does not cover.* The order of the policies between themselves, which the specification fixes: xref:concepts.adoc#canonical-composition-order[Canonical composition order]. The value `2147483647` turns Fault Tolerance off completely, `@Fallback` included.
+====
+
+[#annotation-parameters]
+=== The parameters of each annotation
+
+Each line is at the same time a parameter of the annotation and the end of a key. The defaults are those of the specification.
+
+[#retry-parameters]
+==== `@Retry`
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `.../Retry/maxRetries`
+| `3`
+| The number of calls after the first one: `3` is four calls at most. `-1` is no limit of number; `maxDuration` still stops the retries.
+
+| `.../Retry/delay`, `.../Retry/delayUnit`
+| `0`, `MILLIS`
+| The wait between two calls. <<jitter-explained,Why does it wait although the delay is 0?>>
+
+| `.../Retry/jitter`, `.../Retry/jitterDelayUnit`
+| `200`, `MILLIS`
+| A random part, added to or removed from each wait.
+
+| `.../Retry/maxDuration`, `.../Retry/durationUnit`
+| `180000`, `MILLIS`
+| No new call is made once this time is reached: three minutes. <<max-duration-explained,What it counts>>
+
+| `.../Retry/retryOn`
+| `java.lang.Exception`
+| The exceptions that are worth another call. <<exception-classes-explained,How to write them in a key>>
+
+| `.../Retry/abortOn`
+| none
+| The exceptions that are not, even when `retryOn` holds them.
+|===
+
+[#jitter-explained%collapsible]
+.jitter: why do my retries wait although the delay is 0?
+====
+*Why it exists.* When a service comes back, a hundred clients that all wait 500 ms call it at the same instant. A random wait spreads them.
+
+*What you observe.* The wait is `delay` plus a random value between `-jitter` and `+jitter`, and never below 0. With the defaults, `delay=0` and `jitter=200`, a retry comes after 0 to 200 ms, so three retries can add half a second to the call.
+
+*When to change it.* Set `jitter` to `0` in a test, or when the caller waits. In production, with a `delay`, a good start is a jitter of a quarter of it:
+
+[source,properties]
+----
+Retry/delay=400
+Retry/jitter=100
+----
+
+*What it does not cover.* A wait that grows at each attempt (exponential backoff): the specification has none.
+====
+
+[#max-duration-explained%collapsible]
+.maxDuration: when do the retries stop?
+====
+*Why it exists.* To give up at some point, whatever the number of retries.
+
+*What you observe.* After a failure, Heisenberg adds the time already spent, the next wait and the duration of the last attempt. If the sum reaches `maxDuration`, it does not try again, and the caller gets the last exception. A call in progress is never interrupted.
+
+*When to change it.* When the caller has a limit of its own: with a client that gives up after 5 seconds, retrying for three minutes works for nobody.
+
+[source,properties]
+----
+com.acme.stock.StockClient/stock/Retry/maxDuration=4000
+----
+
+*What it does not cover.* The duration of one call, which is `@Timeout`. Do not write `0`: the specification reads it as "no limit", and Heisenberg {project-version} then makes no retry at all.
+====
+
+[#exception-classes-explained%collapsible]
+.retryOn, abortOn, failOn, skipOn, applyOn: how do I write exceptions in a key?
+====
+*How.* The full names of the classes, separated by commas. A class also stands for its subclasses.
+
+[source,properties]
+----
+com.acme.stock.StockClient/stock/Retry/retryOn=java.io.IOException,java.lang.IllegalStateException
+----
+
+*What you observe.* An exception that is not in the list goes straight to the caller, after one call.
+
+*What it does not cover.* In a Vidocq application, a class *of the application* cannot be named in a key: the calls fail with `IllegalArgumentException: Unknown throwable class: com.acme.stock.WarehouseException`. Name it in the annotation, `@Retry(abortOn = WarehouseException.class)`, where it works. The classes of the JDK can be in both.
+====
+
+[#timeout-parameters]
+==== `@Timeout`
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `.../Timeout/value`, `.../Timeout/unit`
+| `1000`, `MILLIS`
+| The longest time one call may take: one second. Beyond it, the caller gets a `TimeoutException`. <<timeout-explained,Why did my call last longer?>>
+|===
+
+[#timeout-explained%collapsible]
+.@Timeout: why did my call last longer than the timeout?
+====
+*Because it counts one attempt.* With `@Retry`, each attempt has its own time: `@Timeout(2000)` and `@Retry(maxRetries = 3)` is 8 seconds and the waits between the calls, at worst.
+
+*Because it can only ask.* At the deadline, Heisenberg interrupts the thread of the method. `Thread.sleep`, the HTTP client of the JDK and most waits end at once. A loop that computes, or a driver that ignores the interruption, goes on to its end, and only then does the caller get `TimeoutException: Invocation timed out after 200 ms`: a loop of one second under `@Timeout(200)` takes one second. An `@Asynchronous` method does not have this limit: its stage is completed at the deadline.
+
+*What to do.* Give the resource below its own limit too: the read timeout of the HTTP client, the query timeout of JDBC.
+
+*What it does not cover.* `0`: the specification reads it as "no timeout", and in Heisenberg {project-version} every call then fails with `IllegalArgumentException: timeout value must be > 0, got: 0`. To remove a timeout, write `.../Timeout/enabled=false`.
+====
+
+[#circuit-breaker-parameters]
+==== `@CircuitBreaker`
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `.../CircuitBreaker/requestVolumeThreshold`
+| `20`
+| How many of the last calls are looked at. <<circuit-explained,How a circuit opens>>
+
+| `.../CircuitBreaker/failureRatio`
+| `0.5`
+| The part of them that must have failed for the circuit to open.
+
+| `.../CircuitBreaker/delay`, `.../CircuitBreaker/delayUnit`
+| `5000`, `MILLIS`
+| How long the circuit stays open before the service is tried again.
+
+| `.../CircuitBreaker/successThreshold`
+| `1`
+| How many calls must then succeed for the circuit to close.
+
+| `.../CircuitBreaker/failOn`
+| `java.lang.Throwable`
+| The exceptions that count as failures.
+
+| `.../CircuitBreaker/skipOn`
+| none
+| The exceptions that do not, even when `failOn` holds them.
+|===
+
+[#circuit-explained%collapsible]
+.@CircuitBreaker: why does my circuit never open, or stay open?
+====
+*Why it exists.* When a service is down, calling it again costs a thread and a timeout at each call, for nothing. An open circuit answers at once, and leaves the service alone.
+
+*What you observe.* Nothing happens before `requestVolumeThreshold` calls: with the default, 19 failures in a row open nothing, and the 20th does. Then each call fails at once, without running the method:
+
+[source,text]
+----
+org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException:
+  Circuit breaker is OPEN for com.acme.stock.StockClient@627150481#public java.lang.String
+  com.acme.stock.StockClient.stock(java.lang.String) (will retry in 1999 ms)
+----
+
+After `delay`, the next call runs the method again: if it succeeds the circuit closes, if it fails the circuit opens for another `delay`.
+
+*When to change it.* Lower `requestVolumeThreshold` for a method called a few times a minute: 20 calls can be an hour old.
+
+[source,properties]
+----
+com.acme.stock.StockClient/stock/CircuitBreaker/requestVolumeThreshold=4
+com.acme.stock.StockClient/stock/CircuitBreaker/delay=30
+com.acme.stock.StockClient/stock/CircuitBreaker/delayUnit=SECONDS
+----
+
+*What it does not cover.* Each method has its own circuit: two methods that call the same service open separately. Each instance of the application has its own too. With `@Retry`, each attempt counts, and a retry also meets the open circuit: add `CircuitBreakerOpenException` to `abortOn`, or choose a delay longer than the circuit's. After the delay, all the calls that arrive together reach the service, not only one. `delay=0` and `failureRatio=0`, which the specification allows, make every call fail with an `IllegalArgumentException` in {project-version}.
+====
+
+[#bulkhead-parameters]
+==== `@Bulkhead`
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `.../Bulkhead/value`
+| `10`
+| How many calls of the method may run at the same time.
+
+| `.../Bulkhead/waitingTaskQueue`
+| `10`
+| With `@Asynchronous` only: how many more may wait for their turn. <<bulkhead-explained,What does a refused call get?>>
+|===
+
+[#bulkhead-explained%collapsible]
+.@Bulkhead: what happens to the call that is refused?
+====
+*Why it exists.* To keep one slow service from taking all the connections, or all the memory, of the application.
+
+*What you observe.* Without `@Asynchronous`, nobody waits: the call beyond `value` fails at once, before the method runs.
+
+[source,text]
+----
+org.eclipse.microprofile.faulttolerance.exceptions.BulkheadException:
+  Bulkhead saturated for com.acme.stock.StockClient@627150481#public java.lang.String
+  com.acme.stock.StockClient.stock(java.lang.String) (max concurrent: 1)
+----
+
+With `@Asynchronous`, `waitingTaskQueue` calls wait, in the order they came, and the next one fails: its `CompletionStage` ends with `BulkheadException: Bulkhead async queue saturated for ... (waitingTaskQueue: 1)`.
+
+*When to change it.* `value` is the number of connections the called service, or the pool, can give. To let synchronous calls wait a little, add `@Retry(retryOn = BulkheadException.class, delay = 100)`.
+
+*What it does not cover.* The whole application: each method has its own places, and each instance of the application its own too.
+====
+
+[#fallback-keys]
+==== `@Fallback`
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `.../Fallback/fallbackMethod`
+| none
+| The method of the same class that answers instead, with the same parameters and the same return type. It may be private.
+
+| `.../Fallback/value`
+| none
+| Or a class that implements `FallbackHandler`. One of the two, never both.
+
+| `.../Fallback/applyOn`
+| `java.lang.Throwable`
+| The exceptions the fallback answers for.
+
+| `.../Fallback/skipOn`
+| none
+| The exceptions that go to the caller, even when `applyOn` holds them.
+|===
+
+These are usually written in the annotation: a key that names a method that does not exist is seen at the first failure only, `FaultToleranceDefinitionException: Invalid fallbackMethod 'nope'`.
+
+`@Asynchronous` has no parameter but `enabled`.
+
+[#definition-errors]
+==== A mistake in an annotation
+
+With `heisenberg-processor`, which the Vidocq extension brings, the compiler refuses a definition the specification forbids: a negative delay, an `@Asynchronous` method that returns neither `CompletionStage` nor `Future`, a fallback method with other parameters.
+
+[source,text]
+----
+StockClient.java:[12,19] [Heisenberg] Fault Tolerance definition error, @Retry maxRetries must be >= -1:
+  com.acme.stock.StockClient#stock(java.lang.String)
+----
+
+Without the processor, the same mistakes stop the start with a `FaultToleranceDefinitionException`. The whole list: xref:internals.adoc#definition-errors[Definition errors at build time].
+
+[#metrics-key]
+=== Metrics
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `MP_Fault_Tolerance_Metrics_Enabled`
+| `true`
+| `false`: no `ft.*` metric is published, neither through MicroProfile Metrics nor through OpenTelemetry.
+|===
+
+Heisenberg publishes metrics as soon as the application has the xref:{page-component-version}@dirac::index.adoc[Metrics] or the xref:{page-component-version}@humboldt::index.adoc[Telemetry] extension, or both, and none otherwise. Their names and how to read them: xref:usage.adoc#metrics[Reading the metrics].
+
+[#standalone]
+== Standalone
+
+Everything above applies, except where the keys are written: Heisenberg reads them through MicroProfile Config, whatever runs it.
+
+[cols="3,4"]
+|===
+| Where Heisenberg runs | Where the keys go
+
+| A `main`, or Tomcat
+| `META-INF/microprofile-config.properties` on the class path, a system property or an environment variable. Add an implementation of MicroProfile Config, such as `io.vidocq.ravel:ravel-core`.
+
+| Open Liberty
+| The same file in the WAR, with the `mpConfig` feature of the server.
+
+| Quarkus
+| The same file, or `application.properties`.
+|===
+
+Without an implementation of MicroProfile Config, Heisenberg starts, ignores every key without a message, and uses the values of the annotations. The sources and their order, how an environment variable is named: xref:{page-component-version}@ravel::config-sources.adoc[Ravel, Config sources].
+
+The values are read once per method, at its first call: a source that changes later changes nothing.
+
+[#system-properties]
+== System properties
+
+Heisenberg has none of its own. Every key above can be one, since MicroProfile Config reads the system properties first:
+
+[source,bash]
+----
+java -DRetry/maxRetries=1 ...
+----
