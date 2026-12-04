@@ -305,4 +305,18 @@ class ChappeMountPointTest {
 
         assertEquals(List.of("/api", ""), mp.mountPrefixes(ChappeListener.DEFAULT));
     }
+
+    /** Where an owner serves its paths is still known once the routers are built, when the server runs. */
+    @Test
+    void thePathAnOwnerServesUnderIsKnownWhileTheServerRuns() {
+        mp.mount(ChappeListener.DEFAULT, "/v2/", _ -> Response.ok("a"), true, 3, "stripped");
+        mp.mount(ChappeListener.DEFAULT, "/health", _ -> Response.ok("b"), false, 7, "full path");
+        mp.mount("admin", "", _ -> Response.ok("c"), true, 0, "root");
+        mp.buildRouter(ChappeListener.DEFAULT);
+
+        assertEquals("/v2", mp.servedUnder("stripped").orElseThrow());
+        assertEquals("/", mp.servedUnder("full path").orElseThrow());
+        assertEquals("/", mp.servedUnder("root").orElseThrow());
+        assertTrue(mp.servedUnder("nobody").isEmpty());
+    }
 }

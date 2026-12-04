@@ -55,4 +55,23 @@ class OpenApiSettingsIntegrationTest {
             assertFalse(app.document().contains("\"servers\""), app.document());
         }
     }
+
+    /**
+     * MicroProfile OpenAPI 4.1 §5.4: a server and a path resolve to the URL the resource answers on
+     * (BUG-20261205-41). {@code vidocq.rest.context-path} replaces the {@code @ApplicationPath}.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "vidocq.rest.context-path=/v2",
+        "vidocq.http.mount.rest.type=restful\nvidocq.http.mount.rest.path=/v2"
+    })
+    void theDocumentFollowsTheRestMount(String configuration) throws Exception {
+        try (DeployedApp app = new DeployedApp(configuration)) {
+            assertEquals("hello-vidocq", app.get("/v2/greet").body());
+            String document = app.document();
+            assertFalse(document.contains("/api"), document);
+            assertTrue(document.contains("\"/greet\""), document);
+            assertTrue(document.contains("\"/v2\""), document);
+        }
+    }
 }

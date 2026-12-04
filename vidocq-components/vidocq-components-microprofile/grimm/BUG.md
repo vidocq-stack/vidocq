@@ -670,3 +670,26 @@ Track reproducible bugs with:
 - **Regression tests**: `ModelBuilderTest` (the one above and `theScanKeysKeepTheFragmentOfAClassTheyInclude`),
   `OpenApiSettingsIntegrationTest.aResourceTheScanKeysHideIsServedAndNotDocumented` (`vidocq-runtime-it-grimm-openapi`,
   over HTTP).
+
+## BUG-20261205-41 — the document says `/api/hello` for a resource `vidocq.rest.context-path` serves at `/v2/hello`
+- **Date**: 2026-12-05 — **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#952)
+- **Symptom**: with `@ApplicationPath("/api")` and `vidocq.rest.context-path=/v2`, the resource answers at `/v2/hello`
+  and the document says `/api/hello`, which is a 404. No value of `mp.openapi.servers` could correct it. Same with a
+  declared mount (`vidocq.http.mount.<n>.type=restful`).
+- **Minimal repro**: `OpenApiSettingsIntegrationTest.theDocumentFollowsTheRestMount` (`vidocq-runtime-it-grimm-openapi`),
+  both cases.
+- **Root cause**: Grimm puts the `@ApplicationPath` in front of the paths (BUG-20261123-49), and the runtime replaces the
+  `@ApplicationPath` by its own path when one is configured. Nothing told Grimm.
+- **Fix**: the runtime tells it. `GrimmModelCache.servedUnder` takes the path the resources are served under, which the
+  Vidocq extension reads from the REST mount (`ChappeMountPoint.servedUnder`), and the document is built by the first
+  read, after the mounts. MicroProfile OpenAPI 4.1 §5.4 wants the server and the path to resolve to the URL, and the
+  context root in the servers rather than in the paths: what comes before the `@ApplicationPath` is the server's path
+  (`/shop/api` gives the server `/shop` and `/api/hello`); a path that replaces it is all of the server's, and the paths
+  lose the `@ApplicationPath` (`/v2` and `/hello`).
+- **Decisions**: the server is added only when the application declares none (static file, reader, `@OpenAPIDefinition`,
+  `mp.openapi.servers`): those already had to name the context root. None is added to a document without any annotated
+  path. Resources on several paths keep the `@ApplicationPath`, as before: one document has one path for all. Resources
+  served as a Servlet (`vidocq.rest.mode=servlet`) too: their context root is `vidocq.servlet.context-path`, still to be
+  named in `mp.openapi.servers`.
+- **Regression tests**: the one above, `ModelBuilderTest` (three tests), `GrimmModelCacheTest`,
+  `GrimmOpenApiExtensionTest`, `ChappeMountPointTest.thePathAnOwnerServesUnderIsKnownWhileTheServerRuns`.

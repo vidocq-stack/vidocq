@@ -98,6 +98,9 @@ public final class ChappeMountPoint {
     /** The owners of the mounts of each shared prefix, in their order, by listener: for the startup report. */
     private final Map<String, Map<String, List<String>>> shared = new ConcurrentHashMap<>();
 
+    /** By owner, the path its first mount serves below: the mounts themselves go when the routers are built. */
+    private final Map<String, String> servedUnder = new ConcurrentHashMap<>();
+
     ChappeMountPoint() {}
 
     /**
@@ -426,6 +429,7 @@ public final class ChappeMountPoint {
             checkShared(listenerName, key, sharing);
         }
         listenerMounts.add(added);
+        servedUnder.putIfAbsent(owner, stripPrefix && !key.isEmpty() ? key : "/");
         routers.computeIfAbsent(listenerName, n -> Router.builder());
     }
 
@@ -477,6 +481,18 @@ public final class ChappeMountPoint {
     /** Prefixes of a listener's mounts, in routing order (longest first). */
     List<String> mountPrefixes(String listenerName) {
         return ordered(listenerName).stream().map(PendingMount::prefix).distinct().toList();
+    }
+
+    /**
+     * The path below which the mount of {@code owner} serves its own paths: its prefix, or the root when its handler
+     * sees the full path ({@code strip-prefix=false}). Known for every owner once the extensions have mounted, so from
+     * the startup report on, and for as long as the server runs.
+     *
+     * @param owner what made the mount, its configuration keys: {@code vidocq.rest}, {@code vidocq.http.mount.<n>}
+     * @return the path, {@code /} for the root; empty when {@code owner} mounted nothing
+     */
+    public Optional<String> servedUnder(String owner) {
+        return Optional.ofNullable(servedUnder.get(owner));
     }
 
     /**

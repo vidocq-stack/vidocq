@@ -74,6 +74,19 @@ public final class ModelBuilder {
      * @return the merged, filtered {@link OpenAPI} document
      */
     public OpenAPI build(GrimmConfig config, Collection<Class<?>> annotatedTypes) {
+        return build(config, annotatedTypes, null);
+    }
+
+    /**
+     * Runs the full pipeline for a runtime that knows where it serves the resources.
+     *
+     * @param config         immutable configuration snapshot (must not be {@code null})
+     * @param annotatedTypes JAX-RS resource / model classes to scan (may be empty)
+     * @param servedUnder    the path of the server the resources are served under ({@code /v2}, {@code /} for the
+     *                       root), or {@code null} when unknown: their {@code @ApplicationPath}, then
+     * @return the merged, filtered {@link OpenAPI} document
+     */
+    public OpenAPI build(GrimmConfig config, Collection<Class<?>> annotatedTypes, String servedUnder) {
         if (config == null) config = GrimmConfig.defaults();
         if (annotatedTypes == null) annotatedTypes = List.of();
 
@@ -125,20 +138,22 @@ public final class ModelBuilder {
 
         OpenAPI annotationModel = scanner.scanClasses(toScan);
         scanner.scanDefinitions(definedWithFragment, annotationModel);
-        for (OpenAPI fragment : fragments) {
-            io.vidocq.grimm.internal.merger.FragmentMerger.mergeInto(annotationModel, fragment);
-        }
+        fragments.forEach(fragment ->
+                io.vidocq.grimm.internal.merger.FragmentMerger.mergeInto(annotationModel, fragment));
         // The resources are served under the @ApplicationPath: so are the paths their annotations describe
         // (spec §5.4, BUG-20261123-49). The reader's and the static file's paths are the application's, as written.
-        ApplicationPathPrefix.applyTo(annotationModel, applicationPath(annotatedTypes));
+        ApplicationPathPrefix prefix = ApplicationPathPrefix.of(applicationPath(annotatedTypes), servedUnder);
+        prefix.applyTo(annotationModel);
+        boolean described = describesAPath(annotationModel);
         sources.add(new AnnotationSource(annotationModel));
 
         // Step 4 — merge with spec priority (§4.4)
         OpenAPI merged = merger.merge(sources);
-        if (merged.getOpenapi() == null) {
-            merged.setOpenapi("3.1.0");
+        ensureDefaults(merged);
+        if (described) {
+            // Not for a document the static file or the reader wrote alone: its paths are the application's, as written.
+            prefix.addServerTo(merged);
         }
-        ensureDefaultInfo(merged);
 
         // Step 5 — apply config overrides (mp.openapi.servers, mp.openapi.schema.<FQCN>)
         ConfigApplier.applyServers(merged, config);
@@ -151,7 +166,15 @@ public final class ModelBuilder {
         return filtered != null ? filtered : OASFactory.createObject(OpenAPI.class).openapi("3.1.0");
     }
 
-    private void ensureDefaultInfo(OpenAPI model) {
+    private static boolean describesAPath(OpenAPI model) {
+        return model.getPaths() != null && model.getPaths().getPathItems() != null
+                && !model.getPaths().getPathItems().isEmpty();
+    }
+
+    private void ensureDefaults(OpenAPI model) {
+        if (model.getOpenapi() == null) {
+            model.setOpenapi("3.1.0");
+        }
         Info info = model.getInfo();
         if (info == null) {
             info = OASFactory.createObject(Info.class);

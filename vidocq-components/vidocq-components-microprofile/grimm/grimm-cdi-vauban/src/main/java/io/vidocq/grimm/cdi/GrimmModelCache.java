@@ -21,25 +21,26 @@ package io.vidocq.grimm.cdi;
 
 import io.vidocq.grimm.internal.ModelBuilder;
 import io.vidocq.grimm.internal.config.GrimmConfig;
-import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.inject.Inject;
-import org.eclipse.microprofile.openapi.OASFactory;
 import org.eclipse.microprofile.openapi.models.OpenAPI;
 
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * Holds the assembled {@link OpenAPI} document for the lifetime of the application.
  *
  * <p>Spec §2.1: the {@code /openapi} endpoint must serve a document that is consistent
- * across requests. The cache is populated once at container startup via
- * {@link #initialize(GrimmConfig, Collection)} and then served read-only.</p>
+ * across requests. The cache is populated once, by the first {@link #getDocument()} or an explicit
+ * {@link #initialize(GrimmConfig, Collection)}, and then served read-only. Nothing is built before: a runtime that
+ * mounts the REST resources itself says where with {@link #servedUnder(Supplier)} first.</p>
  *
  * <p>Thread-safe via {@link ReentrantLock} (no {@code synchronized} — virtual-thread friendly).</p>
  */
@@ -51,6 +52,7 @@ public class GrimmModelCache {
     private final AtomicReference<OpenAPI> document = new AtomicReference<>();
     private final GrimmConfig config;
     private final ScannedTypes scannedTypes;
+    private final AtomicReference<Supplier<Optional<String>>> servedUnder = new AtomicReference<>(Optional::empty);
 
     /** CDI constructor. */
     @Inject
@@ -73,9 +75,15 @@ public class GrimmModelCache {
         this(GrimmConfig.defaults(), ScannedTypes.empty());
     }
 
-    @PostConstruct
-    void init() {
-        initialize(config, scannedTypes.classes());
+    /**
+     * Says where the runtime serves the JAX-RS resources, so that the document gives their URLs (MicroProfile OpenAPI
+     * 4.1 §5.4, BUG-20261205-41). Without it they are taken to be under their {@code @ApplicationPath}.
+     *
+     * @param path gives the path of the server they are under, {@code /} for the root, or nothing when the runtime does
+     *             not know; asked once, when the document is built. Too late once it is
+     */
+    public void servedUnder(Supplier<Optional<String>> path) {
+        servedUnder.set(Objects.requireNonNull(path, "path"));
     }
 
     /**
@@ -91,7 +99,8 @@ public class GrimmModelCache {
             if (document.get() != null) {
                 return;
             }
-            document.set(modelBuilder.build(config, annotatedTypes != null ? annotatedTypes : List.of()));
+            document.set(modelBuilder.build(config, annotatedTypes != null ? annotatedTypes : List.of(),
+                    servedUnder.get().get().orElse(null)));
         } finally {
             lock.unlock();
         }
@@ -107,21 +116,11 @@ public class GrimmModelCache {
         }
     }
 
-    /** Returns the cached document; lazily builds an empty skeleton if uninitialized. */
+    /** Returns the document, built by the first call from the classes and the configuration of the application. */
     public OpenAPI getDocument() {
-        OpenAPI snapshot = document.get();
-        if (snapshot != null) {
-            return snapshot;
+        if (document.get() == null) {
+            initialize(config, scannedTypes.classes());
         }
-        lock.lock();
-        try {
-            if (document.get() == null) {
-                document.set(OASFactory.createObject(OpenAPI.class).openapi("3.1.0"));
-            }
-            return document.get();
-        } finally {
-            lock.unlock();
-        }
+        return document.get();
     }
 }
-

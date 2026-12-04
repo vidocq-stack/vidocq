@@ -72,7 +72,7 @@ class ApplicationPathPrefixTest {
                 .addPathItem("/items/{id}", OASFactory.createObject(PathItem.class));
         OpenAPI model = OASFactory.createObject(OpenAPI.class).paths(paths);
 
-        ApplicationPathPrefix.applyTo(model, "/api");
+        new ApplicationPathPrefix("", "/api").applyTo(model);
 
         assertEquals(List.of("/api", "/api/items", "/api/items/{id}"),
                 List.copyOf(model.getPaths().getPathItems().keySet()));
@@ -81,12 +81,12 @@ class ApplicationPathPrefixTest {
     @Test
     void noPrefixOrNoPathsChangesNothing() {
         OpenAPI empty = OASFactory.createObject(OpenAPI.class);
-        ApplicationPathPrefix.applyTo(empty, "/api");
+        new ApplicationPathPrefix("", "/api").applyTo(empty);
         assertNull(empty.getPaths());
 
         Paths paths = OASFactory.createObject(Paths.class).addPathItem("/items", OASFactory.createObject(PathItem.class));
         OpenAPI model = OASFactory.createObject(OpenAPI.class).paths(paths);
-        ApplicationPathPrefix.applyTo(model, "");
+        new ApplicationPathPrefix("", "").applyTo(model);
         assertEquals(List.of("/items"), List.copyOf(model.getPaths().getPathItems().keySet()));
     }
 }

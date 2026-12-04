@@ -32,6 +32,7 @@ import org.eclipse.microprofile.openapi.models.OpenAPI;
 import org.eclipse.microprofile.openapi.models.PathItem;
 import org.eclipse.microprofile.openapi.models.Paths;
 import org.eclipse.microprofile.openapi.models.info.Info;
+import org.eclipse.microprofile.openapi.models.servers.Server;
 import org.eclipse.microprofile.openapi.models.tags.Tag;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -223,5 +224,58 @@ class ModelBuilderTest {
         OpenAPI model = new ModelBuilder().build(GrimmConfig.defaults(), List.of(RootApplication.class, PetResource.class));
 
         assertEquals(List.of("/pets/{id}"), List.copyOf(model.getPaths().getPathItems().keySet()));
+    }
+
+    /**
+     * MP OpenAPI 4.1 §5.4: the path of the server the resources are served under, when the runtime says it. What it
+     * adds in front of the {@code @ApplicationPath} is a context root, which the specification wants in the servers;
+     * a path that replaces the {@code @ApplicationPath} takes it out of the document (BUG-20261205-41).
+     */
+    @ParameterizedTest
+    @CsvSource(nullValues = "none", value = {
+        "/v2,       /pets/{id},     /v2",
+        "/shop/api, /api/pets/{id}, /shop",
+        "/shopapi,  /pets/{id},     /shopapi",
+        "/api,      /api/pets/{id}, none",
+        "/,         /pets/{id},     none",
+        "none,      /api/pets/{id}, none"
+    })
+    void thePathTheResourcesAreServedUnderIsInTheServerAndThePath(String servedUnder, String path, String server) {
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "info: {}\n");
+
+        OpenAPI model = new ModelBuilder().build(GrimmConfig.defaults(),
+                List.of(ApiApplication.class, PetResource.class), servedUnder);
+
+        assertEquals(List.of(path), List.copyOf(model.getPaths().getPathItems().keySet()));
+        assertEquals(server == null ? List.of() : List.of(server), serverUrls(model));
+    }
+
+    /** The servers the application declares are kept: their URLs hold the context root already. */
+    @Test
+    void theDeclaredServersWinOverTheContextRoot() {
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "servers:\n  - url: https://api.example.com/v2\n");
+        GrimmConfig configured = GrimmConfig.fromMap(Map.of("mp.openapi.servers", "https://example.org/v2"));
+        List<Class<?>> classes = List.of(PetResource.class);
+
+        assertEquals(List.of("https://api.example.com/v2"),
+                serverUrls(new ModelBuilder().build(GrimmConfig.defaults(), classes, "/v2")));
+        assertEquals(List.of("https://example.org/v2"),
+                serverUrls(new ModelBuilder().build(configured, classes, "/v2")));
+    }
+
+    /** A document the application wrote whole has the paths it wrote, and no server that would move them. */
+    @Test
+    void aDocumentWithoutAnnotatedPathsGetsNoServer() {
+        StaticFileReader.setExplicitDocument(STATIC_FILE, "paths:\n  /v2/pets:\n    get:\n      operationId: list\n");
+        GrimmConfig config = GrimmConfig.fromMap(Map.of("mp.openapi.scan.disable", "true"));
+
+        OpenAPI model = new ModelBuilder().build(config, List.of(PetResource.class), "/v2");
+
+        assertEquals(List.of("/v2/pets"), List.copyOf(model.getPaths().getPathItems().keySet()));
+        assertEquals(List.of(), serverUrls(model));
+    }
+
+    private static List<String> serverUrls(OpenAPI model) {
+        return model.getServers() == null ? List.of() : model.getServers().stream().map(Server::getUrl).toList();
     }
 }

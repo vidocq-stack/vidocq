@@ -29,6 +29,7 @@ import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
+import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportContributor;
 import io.vidocq.runtime.spi.report.StartupReportSection;
@@ -36,7 +37,13 @@ import org.eclipse.microprofile.openapi.models.OpenAPI;
 import org.eclipse.microprofile.openapi.models.PathItem;
 import io.vidocq.vauban.core.container.VaubanContainer;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 /**
  * Vidocq extension that serves the Grimm (MicroProfile OpenAPI 4.2) document at {@code /openapi}.
@@ -79,6 +86,13 @@ public final class GrimmOpenApiExtension implements VidocqExtension, StartupRepo
     /** HTTP path the OpenAPI document is served on. */
     static final String MOUNT_PREFIX = "/openapi";
 
+    /** The owner of the automatic REST mount, after the keys that configure it ({@code vidocq.rest.context-path}). */
+    private static final String REST_MOUNT = "vidocq.rest";
+
+    /** The keys of the declared mounts, and the end of the one that says what a mount serves. */
+    private static final String MOUNT_KEYS = "vidocq.http.mount.";
+    private static final String MOUNT_TYPE = ".type";
+
     /** After the Swagger UI (200, longer prefix), before the Cassini catch-all (500). */
     static final int PRIORITY = 300;
 
@@ -106,11 +120,39 @@ public final class GrimmOpenApiExtension implements VidocqExtension, StartupRepo
                     MOUNT_PREFIX);
             return;
         }
+        ChappeMountPoint mounts = ChappeMountPoint.instance();
+        List<String> restMounts = restMounts(context.config());
+        cache.servedUnder(() -> restPath(restMounts, mounts::servedUnder));
         OpenApiResource resource = new OpenApiResource(cache);
         ChappeMountPoint.instance().mount(MOUNT_PREFIX, request -> render(resource, request));
         ChappeMountPoint.instance().advertise(ChappeListener.DEFAULT, "OpenAPI document", MOUNT_PREFIX);
         served.set(cache);
         LOG.log(System.Logger.Level.INFO, "OpenAPI document served at {0}", MOUNT_PREFIX);
+    }
+
+    /** The mounts that may serve the REST resources, by owner: the automatic one, then the declared ones. */
+    static List<String> restMounts(VidocqConfig config) {
+        List<String> owners = new ArrayList<>(List.of(REST_MOUNT));
+        for (String key : config.getPropertyNames()) {
+            if (key.startsWith(MOUNT_KEYS) && key.endsWith(MOUNT_TYPE)
+                    && "restful".equals(config.getValue(key, String.class, ""))) {
+                owners.add(key.substring(0, key.length() - MOUNT_TYPE.length()));
+            }
+        }
+        return List.copyOf(owners);
+    }
+
+    /**
+     * The path the REST resources are served under, for the document to give their URLs (MicroProfile OpenAPI 4.1 §5.4,
+     * BUG-20261205-41). Nothing when none of {@code owners} mounted them, as when they are a Servlet of the Foy
+     * deployment, nor when they are on several paths, which the one path of the document cannot say.
+     */
+    static Optional<String> restPath(List<String> owners, Function<String, Optional<String>> servedUnder) {
+        Set<String> paths = new HashSet<>();
+        for (String owner : owners) {
+            servedUnder.apply(owner).ifPresent(paths::add);
+        }
+        return paths.size() == 1 ? Optional.of(paths.iterator().next()) : Optional.empty();
     }
 
     @Override

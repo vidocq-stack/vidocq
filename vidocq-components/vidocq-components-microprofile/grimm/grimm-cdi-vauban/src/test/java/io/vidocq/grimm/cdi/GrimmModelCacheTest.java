@@ -24,9 +24,11 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.Produces;
 import org.eclipse.microprofile.openapi.models.OpenAPI;
+import org.eclipse.microprofile.openapi.models.servers.Server;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -85,6 +87,19 @@ class GrimmModelCacheTest {
         assertEquals(List.of(PetsResource.class, String.class),
                 ScannedTypes.merge(List.of(atBuild, atBoot)).classes());
         assertEquals(List.of(), ScannedTypes.merge(List.of()).classes());
+    }
+
+    /** MP OpenAPI 4.1 §5.4: the runtime says where it serves the resources before the document is built. */
+    @Test
+    void theDocumentNamesThePathTheResourcesAreServedUnder() {
+        GrimmModelCache cache = new GrimmModelCache(GrimmConfig.defaults(), new ScannedTypes(List.of(PetsResource.class)));
+        cache.servedUnder(() -> Optional.of("/v2"));
+
+        OpenAPI document = cache.getDocument();
+
+        assertEquals(List.of("/v2"), document.getServers().stream().map(Server::getUrl).toList());
+        assertTrue(document.getPaths().hasPathItem("/pets"));
+        assertSame(document, cache.getDocument());
     }
 
     @Test
