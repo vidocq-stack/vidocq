@@ -19,6 +19,9 @@
  */
 package io.vidocq.heisenberg.processor;
 
+import java.math.BigInteger;
+import java.time.Duration;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -53,6 +56,8 @@ final class DefinitionValidator {
     private static final String FALLBACK_HANDLER = "org.eclipse.microprofile.faulttolerance.FallbackHandler";
 
     private static final String VALUE = "value";
+    private static final String DELAY = "delay";
+    private static final BigInteger NANOS_PER_SECOND = BigInteger.valueOf(1_000_000_000L);
 
     private final Elements elements;
     private final Types types;
@@ -116,6 +121,9 @@ final class DefinitionValidator {
         if (failureRatio < 0.0d || failureRatio > 1.0d) {
             errors.add("@CircuitBreaker failureRatio must be within [0,1]" + where);
         }
+        if (number(breaker, DELAY) < 0) {
+            errors.add("@CircuitBreaker delay must be >= 0" + where);
+        }
         if (number(breaker, "requestVolumeThreshold") < 1) {
             errors.add("@CircuitBreaker requestVolumeThreshold must be >= 1" + where);
         }
@@ -126,7 +134,7 @@ final class DefinitionValidator {
 
     private static void checkRetry(Map<String, Object> retry, String where, List<String> errors) {
         double maxRetries = number(retry, "maxRetries");
-        double delay = number(retry, "delay");
+        double delay = number(retry, DELAY);
         double maxDuration = number(retry, "maxDuration");
         if (maxRetries < -1) {
             errors.add("@Retry maxRetries must be >= -1" + where);
@@ -140,7 +148,7 @@ final class DefinitionValidator {
         if (maxDuration < 0) {
             errors.add("@Retry maxDuration must be >= 0" + where);
         }
-        if (maxDuration > 0 && maxDuration < delay) {
+        if (maxDuration > 0 && nanos(retry, "maxDuration", "durationUnit").compareTo(nanos(retry, DELAY, "delayUnit")) < 0) {
             errors.add("@Retry maxDuration must be >= delay when maxDuration > 0" + where);
         }
     }
@@ -325,5 +333,13 @@ final class DefinitionValidator {
 
     private static double number(Map<String, Object> values, String member) {
         return ((Number) values.get(member)).doubleValue();
+    }
+
+    /** The duration of two members, an amount and its {@code ChronoUnit}, in nanoseconds; exact for any amount. */
+    private static BigInteger nanos(Map<String, Object> values, String amount, String unit) {
+        Duration one = ChronoUnit.valueOf(((VariableElement) values.get(unit)).getSimpleName().toString()).getDuration();
+        return BigInteger.valueOf(one.toSeconds()).multiply(NANOS_PER_SECOND)
+                .add(BigInteger.valueOf(one.toNanosPart()))
+                .multiply(BigInteger.valueOf(((Number) values.get(amount)).longValue()));
     }
 }

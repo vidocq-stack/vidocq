@@ -68,10 +68,13 @@ public final class TimeoutEngine {
      *                       the {@link TimeoutException}.
      */
     public static Object execute(PolicyComposer.Invocation invocation, TimeoutConfig config, boolean asyncCall) throws Exception {
-        if (!asyncCall) {
-            return onCallerThread(invocation, config.duration());
-        }
         Duration timeout = config.duration();
+        if (timeout.isZero()) {
+            return invocation.proceed(); // "0 means no timeout configured" (MP FT 4.1, Timeout.value)
+        }
+        if (!asyncCall) {
+            return onCallerThread(invocation, timeout);
+        }
         AtomicReference<Object> resultRef = new AtomicReference<>();
         AtomicReference<Throwable> errorRef = new AtomicReference<>();
 

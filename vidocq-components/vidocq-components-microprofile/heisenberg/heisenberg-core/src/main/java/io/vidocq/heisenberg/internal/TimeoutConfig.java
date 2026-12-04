@@ -27,7 +27,7 @@ import java.time.temporal.ChronoUnit;
  *
  * <p>MP FT 4.1 §4: the timeout applies to each individual attempt.</p>
  *
- * @param value timeout duration (must be &gt; 0)
+ * @param value timeout duration (must be &gt;= 0; 0 means no timeout)
  * @param unit  ChronoUnit unit (spec default: MILLIS)
  */
 public record TimeoutConfig(long value, ChronoUnit unit) {
@@ -36,8 +36,8 @@ public record TimeoutConfig(long value, ChronoUnit unit) {
     public static final TimeoutConfig DEFAULT = new TimeoutConfig(1_000L, ChronoUnit.MILLIS);
 
     public TimeoutConfig {
-        if (value <= 0) {
-            throw new IllegalArgumentException("timeout value must be > 0, got: " + value);
+        if (value < 0) {
+            throw new IllegalArgumentException("@Timeout value must be >= 0, got " + value);
         }
     }
 

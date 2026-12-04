@@ -160,6 +160,14 @@ class FaultToleranceDefinitionValidationTest {
                 "@CircuitBreaker successThreshold must be >= 1");
     }
 
+    /** "The value must be greater than or equal to 0. 0 means no delay" (BUG-20261205-51). */
+    @Test
+    void circuitBreakerDelayMustNotBeNegative() throws Exception {
+        assertRejected("", "public class Bean { @CircuitBreaker(delay = -1) public void call() { } }",
+                "@CircuitBreaker delay must be >= 0");
+        assertAccepted("", "public class Bean { @CircuitBreaker(delay = 0, failureRatio = 0) public void call() { } }");
+    }
+
     // -- @Retry, spec section 3 ----------------------------------------------------------------------------------
 
     @Test
@@ -180,6 +188,21 @@ class FaultToleranceDefinitionValidationTest {
     void retryMaxDurationMustNotBeShorterThanTheDelay() throws Exception {
         assertRejected("", "public class Bean { @Retry(delay = 500, maxDuration = 100) public void call() { } }",
                 "@Retry maxDuration must be >= delay when maxDuration > 0");
+    }
+
+    /** "The max duration must be greater than the delay duration": with their units (BUG-20261205-51). */
+    @Test
+    void retryDurationsAreComparedWithTheirUnits() throws Exception {
+        assertAccepted("", """
+                public class Bean {
+                    @Retry(delay = 500, maxDuration = 10, durationUnit = java.time.temporal.ChronoUnit.SECONDS)
+                    public void call() { }
+                }""");
+        assertRejected("", """
+                public class Bean {
+                    @Retry(delay = 2, delayUnit = java.time.temporal.ChronoUnit.SECONDS, maxDuration = 1000)
+                    public void call() { }
+                }""", "@Retry maxDuration must be >= delay when maxDuration > 0");
     }
 
     // -- @Timeout, spec section 7 -------------------------------------------------------------------------------

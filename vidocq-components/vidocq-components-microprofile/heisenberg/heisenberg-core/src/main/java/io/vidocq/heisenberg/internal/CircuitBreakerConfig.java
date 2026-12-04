@@ -30,8 +30,8 @@ import java.util.Objects;
  * <p>MP FT 4.1 §5: circuit breaker with a count-based sliding window.</p>
  *
  * @param requestVolumeThreshold minimum number of requests required to trigger ratio calculation (default 20)
- * @param failureRatio           failure-ratio threshold: failure_count / request_count (default 0.5)
- * @param delay                  delay before the OPEN → HALF_OPEN transition (default 5s)
+ * @param failureRatio           failure-ratio threshold: failure_count / request_count, 0 and 1 included (default 0.5)
+ * @param delay                  delay before the OPEN → HALF_OPEN transition, 0 for none (default 5s)
  * @param delayUnit              delay unit (default SECONDS)
  * @param successThreshold       number of successes required in HALF_OPEN to close (default 1)
  * @param failOn                 exceptions that increment failures (default Throwable.class)
@@ -56,17 +56,20 @@ public record CircuitBreakerConfig(
     );
 
     public CircuitBreakerConfig {
-        if (requestVolumeThreshold <= 0) {
-            throw new IllegalArgumentException("requestVolumeThreshold must be > 0");
+        if (requestVolumeThreshold < 1) {
+            throw new IllegalArgumentException(
+                    "@CircuitBreaker requestVolumeThreshold must be >= 1, got " + requestVolumeThreshold);
         }
-        if (failureRatio <= 0.0 || failureRatio > 1.0) {
-            throw new IllegalArgumentException("failureRatio must be in (0, 1]");
+        if (Double.isNaN(failureRatio) || failureRatio < 0.0 || failureRatio > 1.0) {
+            throw new IllegalArgumentException(
+                    "@CircuitBreaker failureRatio must be within [0,1], got " + failureRatio);
         }
-        if (delay <= 0) {
-            throw new IllegalArgumentException("delay must be > 0");
+        if (delay < 0) {
+            throw new IllegalArgumentException("@CircuitBreaker delay must be >= 0, got " + delay);
         }
-        if (successThreshold <= 0) {
-            throw new IllegalArgumentException("successThreshold must be > 0");
+        if (successThreshold < 1) {
+            throw new IllegalArgumentException(
+                    "@CircuitBreaker successThreshold must be >= 1, got " + successThreshold);
         }
         failOn = failOn == null ? new Class[]{Throwable.class} : failOn.clone();
         skipOn = skipOn == null ? new Class[0] : skipOn.clone();

@@ -115,7 +115,7 @@ public final class RetryEngine {
             Duration estimatedAttemptDuration
     ) {
         if (maxDuration.isZero()) {
-            return true;
+            return false; // "0 means not set" (MP FT 4.1, Retry.maxDuration)
         }
         long elapsed = System.nanoTime() - startedAtNanos;
         return reachesOrExceedsMaxDuration(Duration.ofNanos(elapsed), maxDuration, nextDelay, estimatedAttemptDuration);

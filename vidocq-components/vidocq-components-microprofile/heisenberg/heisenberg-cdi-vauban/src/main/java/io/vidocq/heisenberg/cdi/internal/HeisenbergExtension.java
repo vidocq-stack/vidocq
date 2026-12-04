@@ -23,6 +23,8 @@ import io.vidocq.heisenberg.internal.Companions;
 import io.vidocq.heisenberg.internal.FallbackResolver;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.math.BigInteger;
+import java.time.temporal.ChronoUnit;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CompletionStage;
@@ -57,6 +59,8 @@ public class HeisenbergExtension implements BuildCompatibleExtension {
         // Fallback methods of application modules are resolved through Vauban's module lookups.
         VaubanLookupSource.install();
     }
+
+	private static final BigInteger NANOS_PER_SECOND = BigInteger.valueOf(1_000_000_000L);
 
 	private final FallbackResolver fallbackResolver = new FallbackResolver();
 	private final Set<String> bindingEnhancedClasses = ConcurrentHashMap.newKeySet();
@@ -193,6 +197,9 @@ public class HeisenbergExtension implements BuildCompatibleExtension {
 		if (failureRatio < 0.0d || failureRatio > 1.0d) {
 			throw new FaultToleranceDefinitionException("@CircuitBreaker failureRatio must be within [0,1]: " + method);
 		}
+		if (circuitBreaker.delay() < 0) {
+			throw new FaultToleranceDefinitionException("@CircuitBreaker delay must be >= 0: " + method);
+		}
 		if (circuitBreaker.requestVolumeThreshold() < 1) {
 			throw new FaultToleranceDefinitionException("@CircuitBreaker requestVolumeThreshold must be >= 1: " + method);
 		}
@@ -218,9 +225,17 @@ public class HeisenbergExtension implements BuildCompatibleExtension {
 		if (retry.maxDuration() < 0) {
 			throw new FaultToleranceDefinitionException("@Retry maxDuration must be >= 0: " + method);
 		}
-		if (retry.maxDuration() > 0 && retry.maxDuration() < retry.delay()) {
+		if (retry.maxDuration() > 0
+				&& nanos(retry.maxDuration(), retry.durationUnit()).compareTo(nanos(retry.delay(), retry.delayUnit())) < 0) {
 			throw new FaultToleranceDefinitionException("@Retry maxDuration must be >= delay when maxDuration > 0: " + method);
 		}
+	}
+
+	/** {@code amount} in nanoseconds, exact for any amount: a {@link java.time.Duration} overflows on the largest ones. */
+	private static BigInteger nanos(long amount, ChronoUnit unit) {
+		return BigInteger.valueOf(unit.getDuration().toSeconds()).multiply(NANOS_PER_SECOND)
+				.add(BigInteger.valueOf(unit.getDuration().toNanosPart()))
+				.multiply(BigInteger.valueOf(amount));
 	}
 
 	void validateTimeout(Method method) {

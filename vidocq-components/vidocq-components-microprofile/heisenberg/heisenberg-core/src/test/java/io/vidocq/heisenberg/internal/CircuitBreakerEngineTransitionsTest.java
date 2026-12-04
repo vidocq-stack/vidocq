@@ -141,6 +141,42 @@ class CircuitBreakerEngineTransitionsTest {
         assertEquals(CircuitBreakerState.CLOSED, registry.getState(BEAN, METHOD));
     }
 
+    /** MP FT 4.1, {@code CircuitBreaker.delay}: "0 means no delay" (BUG-20261205-51). */
+    @Test
+    void zeroDelayTriesTheMethodAgainAtTheNextCall() throws Exception {
+        @SuppressWarnings("unchecked")
+        Class<? extends Throwable>[] failOn = new Class[]{RuntimeException.class};
+        CircuitBreakerEngine engine = new CircuitBreakerEngine(
+                new CircuitBreakerConfig(1, 1.0, 0, ChronoUnit.MILLIS, 1, failOn, null), registry);
+        assertThrows(IllegalStateException.class,
+                () -> engine.execute(() -> fail(new IllegalStateException("boom")), BEAN, METHOD));
+        assertEquals(CircuitBreakerState.OPEN, registry.getState(BEAN, METHOD));
+
+        assertEquals(OK, engine.execute(() -> OK, BEAN, METHOD));
+
+        assertEquals(CircuitBreakerState.CLOSED, registry.getState(BEAN, METHOD));
+    }
+
+    /**
+     * MP FT 4.1, {@code CircuitBreaker.failureRatio}: "The value must be between 0 and 1 inclusive", and the circuit
+     * "will trip if the number of failures exceed the failureRatio within the rolling window": with 0, one failure
+     * opens it, and successes alone never do (BUG-20261205-51).
+     */
+    @Test
+    void zeroFailureRatioOpensAtTheFirstFailureOnly() throws Exception {
+        CircuitBreakerEngine engine = new CircuitBreakerEngine(
+                config(2, 0.0, 1, new Class[]{RuntimeException.class}, new Class[0]), registry);
+        for (int i = 0; i < 4; i++) {
+            assertEquals(OK, engine.execute(() -> OK, BEAN, METHOD));
+        }
+        assertEquals(CircuitBreakerState.CLOSED, registry.getState(BEAN, METHOD));
+
+        assertThrows(IllegalStateException.class,
+                () -> engine.execute(() -> fail(new IllegalStateException("boom")), BEAN, METHOD));
+
+        assertEquals(CircuitBreakerState.OPEN, registry.getState(BEAN, METHOD));
+    }
+
     @Test
     void slidingWindowForgetsTheOldestOutcomes() throws Exception {
         CircuitBreakerEngine engine = new CircuitBreakerEngine(

@@ -36,11 +36,11 @@ public record BulkheadConfig(
     public static final BulkheadConfig DEFAULT = new BulkheadConfig(10, 10);
 
     public BulkheadConfig {
-        if (value <= 0) {
-            throw new IllegalArgumentException("value (max concurrent) must be > 0");
+        if (value < 1) {
+            throw new IllegalArgumentException("@Bulkhead value must be >= 1, got " + value);
         }
         if (waitingTaskQueue < 0) {
-            throw new IllegalArgumentException("waitingTaskQueue must be >= 0");
+            throw new IllegalArgumentException("@Bulkhead waitingTaskQueue must be >= 0, got " + waitingTaskQueue);
         }
     }
 }

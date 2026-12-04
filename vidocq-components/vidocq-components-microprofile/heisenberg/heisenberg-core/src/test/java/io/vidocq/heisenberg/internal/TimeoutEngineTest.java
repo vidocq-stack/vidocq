@@ -20,12 +20,15 @@
 package io.vidocq.heisenberg.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
 import java.time.temporal.ChronoUnit;
 import org.eclipse.microprofile.faulttolerance.exceptions.TimeoutException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class TimeoutEngineTest {
 
@@ -86,9 +89,22 @@ class TimeoutEngineTest {
     }
 
     @Test
-    void timeoutConfigRejectsNonPositiveValue() {
-        assertThrows(IllegalArgumentException.class, () -> new TimeoutConfig(0, ChronoUnit.MILLIS));
+    void timeoutConfigRejectsANegativeValue() {
         assertThrows(IllegalArgumentException.class, () -> new TimeoutConfig(-1, ChronoUnit.MILLIS));
+    }
+
+    /**
+     * MP FT 4.1, {@code Timeout.value}: "The value must be greater than or equal to 0. 0 means no timeout configured"
+     * (BUG-20261205-51). The invocation runs on the calling thread, asynchronous or not: there is nothing to watch.
+     */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void zeroIsNoTimeout(boolean asyncCall) throws Exception {
+        TimeoutConfig none = new TimeoutConfig(0, ChronoUnit.MILLIS);
+
+        Object ranOn = TimeoutEngine.execute(Thread::currentThread, none, asyncCall);
+
+        assertSame(Thread.currentThread(), ranOn);
     }
 
     @Test

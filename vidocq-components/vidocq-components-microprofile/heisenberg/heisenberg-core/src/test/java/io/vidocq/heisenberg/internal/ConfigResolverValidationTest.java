@@ -20,6 +20,7 @@
 package io.vidocq.heisenberg.internal;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -27,11 +28,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
 import java.lang.reflect.Method;
+import org.eclipse.microprofile.faulttolerance.Bulkhead;
+import org.eclipse.microprofile.faulttolerance.CircuitBreaker;
 import org.eclipse.microprofile.faulttolerance.ExecutionContext;
 import org.eclipse.microprofile.faulttolerance.Fallback;
 import org.eclipse.microprofile.faulttolerance.FallbackHandler;
 import org.eclipse.microprofile.faulttolerance.Retry;
+import org.eclipse.microprofile.faulttolerance.Timeout;
+import org.eclipse.microprofile.faulttolerance.exceptions.FaultToleranceDefinitionException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * MP FT 4.1 §9 configuration edge cases: invalid class names, global switches and the
@@ -80,6 +87,57 @@ class ConfigResolverValidationTest {
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class, () -> retry(config));
 
         assertTrue(thrown.getMessage().contains("Unknown throwable class"), thrown::getMessage);
+    }
+
+    /**
+     * A value the specification refuses stays refused when a property sets it, and the failure says which
+     * annotation, which method and which range (BUG-20261205-51).
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            Retry/maxRetries                      | -2   | @Retry maxRetries must be >= -1, got -2
+            Retry/delay                           | -1   | @Retry delay must be >= 0, got -1
+            Retry/maxDuration                     | -1   | @Retry maxDuration must be >= 0, got -1
+            Retry/jitter                          | -1   | @Retry jitter must be >= 0, got -1
+            Timeout/value                         | -1   | @Timeout value must be >= 0, got -1
+            CircuitBreaker/delay                  | -1   | @CircuitBreaker delay must be >= 0, got -1
+            CircuitBreaker/failureRatio           | 1.5  | @CircuitBreaker failureRatio must be within [0,1], got 1.5
+            CircuitBreaker/failureRatio           | -0.1 | @CircuitBreaker failureRatio must be within [0,1], got -0.1
+            CircuitBreaker/failureRatio           | NaN  | @CircuitBreaker failureRatio must be within [0,1], got NaN
+            CircuitBreaker/requestVolumeThreshold | 0    | @CircuitBreaker requestVolumeThreshold must be >= 1, got 0
+            CircuitBreaker/successThreshold       | 0    | @CircuitBreaker successThreshold must be >= 1, got 0
+            Bulkhead/value                        | 0    | @Bulkhead value must be >= 1, got 0
+            Bulkhead/waitingTaskQueue             | -1   | @Bulkhead waitingTaskQueue must be >= 0, got -1
+            """)
+    void aRefusedConfiguredValueNamesTheAnnotationTheMethodAndTheRange(String key, String value, String message)
+            throws Exception {
+        TestConfig config = new TestConfig().set(key, value);
+        Method method = method("guarded");
+
+        FaultToleranceDefinitionException refused = assertThrows(FaultToleranceDefinitionException.class,
+                () -> resolveAll(method, config));
+
+        assertEquals(message + ": " + Service.class.getName() + "#guarded", refused.getMessage());
+    }
+
+    /** The bounds the specification includes: "0 means not set", "no timeout configured", "no delay". */
+    @Test
+    void zeroIsAcceptedWhereTheSpecificationGivesItAMeaning() throws Exception {
+        TestConfig config = new TestConfig()
+                .set("Retry/maxDuration", "0")
+                .set("Timeout/value", "0")
+                .set("CircuitBreaker/delay", "0")
+                .set("CircuitBreaker/failureRatio", "0");
+        Method method = method("guarded");
+
+        assertDoesNotThrow(() -> resolveAll(method, config));
+    }
+
+    private static void resolveAll(Method method, TestConfig config) {
+        ConfigResolver.retryConfig(method, method.getAnnotation(Retry.class), config);
+        ConfigResolver.timeoutConfig(method, method.getAnnotation(Timeout.class), config);
+        ConfigResolver.circuitBreakerConfig(method, method.getAnnotation(CircuitBreaker.class), config);
+        ConfigResolver.bulkheadConfig(method, method.getAnnotation(Bulkhead.class), config);
     }
 
     @Test
@@ -178,6 +236,14 @@ class ConfigResolverValidationTest {
     static class Service {
         @Retry
         void retried() {
+            // configuration target only
+        }
+
+        @Retry
+        @Timeout
+        @CircuitBreaker
+        @Bulkhead
+        void guarded() {
             // configuration target only
         }
 

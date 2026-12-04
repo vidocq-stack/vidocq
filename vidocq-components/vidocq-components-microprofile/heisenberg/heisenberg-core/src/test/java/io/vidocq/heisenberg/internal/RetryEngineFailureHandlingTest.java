@@ -100,8 +100,9 @@ class RetryEngineFailureHandlingTest {
         assertEquals(List.of(FtMetricsRecorder.RetryResult.EXCEPTION_NOT_RETRYABLE), recorder.results);
     }
 
+    /** MP FT 4.1, {@code Retry.maxDuration}: "0 means not set", so maxRetries is the only limit (BUG-20261205-51). */
     @Test
-    void zeroMaxDurationStopsAfterTheFirstAttempt() {
+    void zeroMaxDurationIsNoLimit() {
         RetryRecorder recorder = new RetryRecorder();
         AtomicInteger calls = new AtomicInteger();
 
@@ -110,8 +111,8 @@ class RetryEngineFailureHandlingTest {
             throw new IOException("slow");
         }, config(5, 0, 0, new Class[]{Exception.class}), recorder.recorder, null, null));
 
-        assertEquals(1, calls.get());
-        assertEquals(List.of(FtMetricsRecorder.RetryResult.MAX_DURATION_REACHED), recorder.results);
+        assertEquals(6, calls.get());
+        assertEquals(List.of(FtMetricsRecorder.RetryResult.MAX_RETRIES_REACHED), recorder.results);
     }
 
     @Test

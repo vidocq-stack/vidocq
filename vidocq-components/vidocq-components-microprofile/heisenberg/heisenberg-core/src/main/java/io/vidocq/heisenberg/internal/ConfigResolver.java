@@ -28,6 +28,7 @@ import java.util.Enumeration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.function.Supplier;
 import org.eclipse.microprofile.config.Config;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.eclipse.microprofile.faulttolerance.Asynchronous;
@@ -37,6 +38,7 @@ import org.eclipse.microprofile.faulttolerance.Fallback;
 import org.eclipse.microprofile.faulttolerance.FallbackHandler;
 import org.eclipse.microprofile.faulttolerance.Retry;
 import org.eclipse.microprofile.faulttolerance.Timeout;
+import org.eclipse.microprofile.faulttolerance.exceptions.FaultToleranceDefinitionException;
 
 public final class ConfigResolver {
 
@@ -74,7 +76,7 @@ public final class ConfigResolver {
         Class<? extends Throwable>[] retryOn = getThrowableArray(config, method, beanClass, Retry.class, "retryOn").orElse(retry.retryOn());
         Class<? extends Throwable>[] abortOn = getThrowableArray(config, method, beanClass, Retry.class, "abortOn").orElse(retry.abortOn());
 
-        return new RetryConfig(
+        return definition(method, beanClass, () -> new RetryConfig(
                 maxRetries,
                 delay,
                 delayUnit,
@@ -84,7 +86,7 @@ public final class ConfigResolver {
                 jitterDelayUnit,
                 retryOn,
                 abortOn
-        );
+        ));
     }
 
     public static TimeoutConfig timeoutConfig(Method method, Timeout timeout) {
@@ -102,7 +104,7 @@ public final class ConfigResolver {
     static TimeoutConfig timeoutConfig(Method method, Class<?> beanClass, Timeout timeout, Config config) {
         long value = getLong(config, method, beanClass, Timeout.class, VALUE).orElse(timeout.value());
         ChronoUnit unit = getChronoUnit(config, method, beanClass, Timeout.class, "unit").orElse(timeout.unit());
-        return new TimeoutConfig(value, unit);
+        return definition(method, beanClass, () -> new TimeoutConfig(value, unit));
     }
 
     public static CircuitBreakerConfig circuitBreakerConfig(Method method, CircuitBreaker cb) {
@@ -131,7 +133,7 @@ public final class ConfigResolver {
         Class<? extends Throwable>[] skipOn = getThrowableArray(config, method, beanClass, CircuitBreaker.class, "skipOn")
                 .orElse(cb.skipOn());
 
-        return new CircuitBreakerConfig(
+        return definition(method, beanClass, () -> new CircuitBreakerConfig(
                 requestVolumeThreshold,
                 failureRatio,
                 delay,
@@ -139,7 +141,7 @@ public final class ConfigResolver {
                 successThreshold,
                 failOn,
                 skipOn
-        );
+        ));
     }
 
     public static BulkheadConfig bulkheadConfig(Method method, Bulkhead bulkhead) {
@@ -159,7 +161,21 @@ public final class ConfigResolver {
         int waitingTaskQueue = getInt(config, method, beanClass, Bulkhead.class, "waitingTaskQueue")
                 .orElse(bulkhead.waitingTaskQueue());
 
-        return new BulkheadConfig(value, waitingTaskQueue);
+        return definition(method, beanClass, () -> new BulkheadConfig(value, waitingTaskQueue));
+    }
+
+    /**
+     * Builds the values of one policy of {@code method}. The annotation's own values were checked when the application
+     * was built or deployed; one the specification refuses and that a property sets is refused here, with the method it
+     * applies to: the message of the record names the annotation and the accepted range.
+     */
+    private static <C> C definition(Method method, Class<?> beanClass, Supplier<C> values) {
+        try {
+            return values.get();
+        } catch (IllegalArgumentException refused) {
+            throw new FaultToleranceDefinitionException(
+                    refused.getMessage() + ": " + beanClass.getName() + "#" + method.getName(), refused);
+        }
     }
 
     /**

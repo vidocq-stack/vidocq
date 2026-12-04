@@ -183,7 +183,9 @@ public final class CircuitBreakerEngine {
         if (requests < config.requestVolumeThreshold()) {
             return false;
         }
-        return (w.failures() / (double) requests) >= config.failureRatio();
+        int failures = w.failures();
+        // With a ratio of 0, the circuit opens at the first failure, not on a window of successes.
+        return failures > 0 && (failures / (double) requests) >= config.failureRatio();
     }
 
     private void resetWindow(String beanClass, String methodName) {

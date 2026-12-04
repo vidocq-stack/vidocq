@@ -21,8 +21,10 @@ package io.vidocq.heisenberg.cdi.internal;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.vidocq.heisenberg.spi.gen.FaultToleranceCompanion;
+import java.time.temporal.ChronoUnit;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 import org.eclipse.microprofile.faulttolerance.Asynchronous;
@@ -160,6 +162,32 @@ class HeisenbergExtensionTest {
         assertThrows(FaultToleranceDefinitionException.class, () -> extension.validateClass(InvalidRetryDelayDurationBean.class));
     }
 
+    /** MP FT 4.1, {@code CircuitBreaker.delay}: "The value must be greater than or equal to 0" (BUG-20261205-51). */
+    @Test
+    void rejectsANegativeCircuitBreakerDelay() {
+        FaultToleranceDefinitionException refused = assertThrows(FaultToleranceDefinitionException.class,
+                () -> extension.validateClass(InvalidCircuitBreakerDelayBean.class));
+
+        assertTrue(refused.getMessage().startsWith("@CircuitBreaker delay must be >= 0: "), refused::getMessage);
+    }
+
+    /**
+     * MP FT 4.1, {@code Retry.maxDuration}: "The max duration must be greater than the delay duration if set": the
+     * durations are compared, each with its unit, not the numbers (BUG-20261205-51).
+     */
+    @Test
+    void comparesTheRetryDurationsWithTheirUnits() {
+        assertDoesNotThrow(() -> extension.validateClass(RetryDurationsInTwoUnitsBean.class));
+        assertThrows(FaultToleranceDefinitionException.class,
+                () -> extension.validateClass(RetryDelayLongerInItsUnitBean.class));
+    }
+
+    /** The zeros the specification gives a meaning: "not set", "no timeout configured", "no delay", inclusive ratio. */
+    @Test
+    void acceptsTheZerosOfTheSpecification() {
+        assertDoesNotThrow(() -> extension.validateClass(ZerosBean.class));
+    }
+
     @Test
     void rejectsInvalidTimeoutValue() {
         assertThrows(FaultToleranceDefinitionException.class, () -> extension.validateClass(InvalidTimeoutBean.class));
@@ -247,6 +275,36 @@ class HeisenbergExtensionTest {
         @CircuitBreaker(successThreshold = 0)
         String call() {
             return "invalid";
+        }
+    }
+
+    static class InvalidCircuitBreakerDelayBean {
+        @CircuitBreaker(delay = -1)
+        String call() {
+            return "invalid";
+        }
+    }
+
+    static class RetryDurationsInTwoUnitsBean {
+        @Retry(delay = 500, maxDuration = 10, durationUnit = ChronoUnit.SECONDS)
+        String call() {
+            return "ok";
+        }
+    }
+
+    static class RetryDelayLongerInItsUnitBean {
+        @Retry(delay = 2, delayUnit = ChronoUnit.SECONDS, maxDuration = 1000)
+        String call() {
+            return "invalid";
+        }
+    }
+
+    static class ZerosBean {
+        @Retry(delay = 500, maxDuration = 0)
+        @Timeout(0)
+        @CircuitBreaker(delay = 0, failureRatio = 0)
+        String call() {
+            return "ok";
         }
     }
 

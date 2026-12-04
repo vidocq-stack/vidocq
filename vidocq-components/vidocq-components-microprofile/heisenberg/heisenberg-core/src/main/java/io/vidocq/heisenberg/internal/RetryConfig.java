@@ -41,16 +41,16 @@ public record RetryConfig(
         // MP FT 4.1 §3.4: maxRetries = -1 means "retry indefinitely"
         // (infinite interpretation by RetryEngine). Any value < -1 is invalid.
         if (maxRetries < -1) {
-            throw new IllegalArgumentException("maxRetries must be >= -1");
+            throw new IllegalArgumentException("@Retry maxRetries must be >= -1, got " + maxRetries);
         }
         if (delay < 0) {
-            throw new IllegalArgumentException("delay must be >= 0");
+            throw new IllegalArgumentException("@Retry delay must be >= 0, got " + delay);
         }
         if (maxDuration < 0) {
-            throw new IllegalArgumentException("maxDuration must be >= 0");
+            throw new IllegalArgumentException("@Retry maxDuration must be >= 0, got " + maxDuration);
         }
         if (jitter < 0) {
-            throw new IllegalArgumentException("jitter must be >= 0");
+            throw new IllegalArgumentException("@Retry jitter must be >= 0, got " + jitter);
         }
         retryOn = retryOn == null ? new Class[]{Exception.class} : retryOn.clone();
         abortOn = abortOn == null ? new Class[0] : abortOn.clone();
