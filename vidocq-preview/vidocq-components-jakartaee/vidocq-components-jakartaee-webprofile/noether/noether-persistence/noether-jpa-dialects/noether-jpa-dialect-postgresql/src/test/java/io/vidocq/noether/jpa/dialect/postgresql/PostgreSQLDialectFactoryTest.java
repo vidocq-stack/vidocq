@@ -25,10 +25,12 @@ import io.vidocq.noether.jpa.dialect.DialectFactory;
 import io.vidocq.noether.jpa.dialect.sql.Delete;
 import io.vidocq.noether.jpa.dialect.sql.Identifier;
 import io.vidocq.noether.jpa.dialect.sql.ProcedureCall;
+import io.vidocq.noether.jpa.dialect.sql.SchemaStatement;
 import io.vidocq.noether.jpa.dialect.sql.Table;
 import io.vidocq.noether.jpa.dialect.sql.Expression;
 import io.vidocq.noether.jpa.dialect.sql.Query;
 import io.vidocq.noether.jpa.dialect.sql.SetQuery;
+import java.sql.JDBCType;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -77,6 +79,14 @@ class PostgreSQLDialectFactoryTest {
         assertThat(rendered.sql()).isEqualTo("SELECT CASE WHEN POSITION(? IN SUBSTRING(e.NAME FROM ?)) = 0 THEN 0 "
             + "ELSE POSITION(? IN SUBSTRING(e.NAME FROM ?)) + ? - 1 END FROM EMP e");
         assertThat(rendered.parameters()).containsExactly(search, start, search, start, start);
+    }
+
+    @Test
+    void aBinaryColumnIsABytea() { // BUG-20261204-60: the column of a value stored serialized
+        var payload = new SchemaStatement.Column(Identifier.of("PAYLOAD"), JDBCType.VARBINARY, 255, 0, 0, true, false, false, null);
+        var create = SchemaStatement.table(SchemaStatement.Operation.CREATE_TABLE, Table.of("BOOK"), List.of(payload), List.of());
+
+        assertThat(new PostgreSQLDialectFactory().create(17, 0).render(create)).isEqualTo("CREATE TABLE BOOK (PAYLOAD BYTEA)");
     }
 
     @Test

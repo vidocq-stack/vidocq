@@ -6,6 +6,24 @@
 
 Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED → CLOSED.
 
+## BUG-20261204-60 — A `Serializable` attribute gets a character column from schema generation
+
+- **Date**: 2026-12-04 (found on 0.5.0, Vidocq/vidocq#942)
+- **Status**: FIXED on branch `fix/noether-settings`
+- **Symptom**: a basic attribute of a `Serializable` type without `@Lob` (`ArrayList<String> tags`, `Locale`) is
+  stored, then every read fails on H2: `Noether cannot deserialize a value read from the database`, caused by
+  `java.io.StreamCorruptedException: invalid stream header: EFBFBDEF`.
+- **Repro**: `SchemaGenerationTest.aSerializableAttributeHasABinaryColumnAndIsReadBack`.
+- **Cause**: `ValueBinders` binds the serialized bytes (`setBytes`), but `SchemaPlan.sqlType` gave any type it does not
+  list a `VARCHAR`. H2 decodes the bytes as UTF-8 into the character column and loses the ones that are not text.
+- **Fix**: `SchemaPlan` asks `ValueBinders.serializes(type)`, the condition the binder itself uses, and gives the
+  column `VARBINARY`, with the `length` of its `@Column`, 255 by default, as for a `byte[]` (§11.1.9 applies `length` to
+  a `varbinary` column). PostgreSQL renders it `BYTEA`, which has no length. A longer value on H2 needs
+  `@Column(length = …)` or `@Lob`.
+- **A column generated before the fix** stays `VARCHAR(255)`: nothing alters an existing table, and the column is still
+  bound as bytes. On H2 its values were already lost when they were written: only a new column (`drop-and-create`, or
+  an `ALTER TABLE` and new values) makes the attribute readable.
+
 ## BUG-20261123-58 — The TCK nightly runs no Noether TCK
 
 - **Date**: 2026-11-23 (same bug in Peano, Ibarra and Bodoni, fixed there)

@@ -73,6 +73,60 @@ class SchemaGenerationTest {
         }
     }
 
+    @Entity @Table(name = "p9_leaflet")
+    public static class Leaflet {
+        @Id public int id;
+        public java.util.ArrayList<String> tags;
+        @Column(length = 2000) public java.util.Locale language;
+        public java.util.UUID code;
+        public java.time.DayOfWeek printed;
+        public Leaflet() {
+            // Jakarta Persistence needs a no-arg constructor (§2.1)
+        }
+    }
+
+    @Test
+    void aSerializableAttributeHasABinaryColumnAndIsReadBack() throws Exception { // §2.6, BUG-20261204-60
+        var code = java.util.UUID.randomUUID();
+        try (var factory = new PersistenceConfiguration("schema-serializable").managedClass(Leaflet.class)
+                .property("jakarta.persistence.jdbc.url", "jdbc:h2:mem:p9-serializable;DB_CLOSE_DELAY=-1")
+                .property("jakarta.persistence.schema-generation.database.action", "drop-and-create")
+                .createEntityManagerFactory()) {
+            factory.runInTransaction(em -> {
+                Leaflet leaflet = new Leaflet();
+                leaflet.id = 1;
+                leaflet.tags = new java.util.ArrayList<>(java.util.List.of("algebra", "rings"));
+                leaflet.language = java.util.Locale.FRANCE;
+                leaflet.code = code;
+                leaflet.printed = java.time.DayOfWeek.FRIDAY;
+                em.persist(leaflet);
+            });
+            Leaflet read = factory.callInTransaction(em -> em.find(Leaflet.class, 1));
+            assertThat(read.tags).containsExactly("algebra", "rings");
+            assertThat(read.language).isEqualTo(java.util.Locale.FRANCE);
+            assertThat(read.code).isEqualTo(code);
+            assertThat(read.printed).isEqualTo(java.time.DayOfWeek.FRIDAY);
+            assertThat(columnTypes("p9-serializable", "P9_LEAFLET"))
+                .containsEntry("TAGS", "BINARY VARYING(255)")
+                .containsEntry("LANGUAGE", "BINARY VARYING(2000)")
+                .containsEntry("CODE", "CHARACTER VARYING(255)")
+                .containsEntry("PRINTED", "INTEGER(32)");
+        }
+    }
+
+    /** The type of each column of an H2 table, by its name. */
+    private static Map<String, String> columnTypes(String database, String table) throws java.sql.SQLException {
+        Map<String, String> types = new java.util.HashMap<>();
+        try (var connection = DriverManager.getConnection("jdbc:h2:mem:" + database);
+             var columns = connection.getMetaData().getColumns(null, null, table, null)) {
+            while (columns.next()) {
+                types.put(columns.getString("COLUMN_NAME"),
+                    columns.getString("TYPE_NAME") + "(" + columns.getInt("COLUMN_SIZE") + ")");
+            }
+        }
+        return types;
+    }
+
     @Test
     void theStateASubclassAddsToASingleTableIsNullable() { // §2.12.1, BUG-20261118-66
         try (var factory = new PersistenceConfiguration("p9-single-table").managedClass(Product.class).managedClass(Hardware.class)

@@ -240,11 +240,19 @@ public final class ValueBinders {
         if (type.isEnum()) {
             return ordinal(type);
         }
-        if (Serializable.class.isAssignableFrom(type)) {
+        if (serializes(type)) {
             return serialized(type);
         }
         throw new PersistenceException("Noether cannot store a value of type " + type.getName() + ": it is neither a basic type, "
             + "serializable, nor converted (§2.8)");
+    }
+
+    /**
+     * Whether the values of {@code type}, without a conversion, are stored in their serialized form, the bytes of a
+     * binary column: any {@link Serializable} type that is neither an enum nor one JDBC has a mapping for (§2.6).
+     */
+    public static boolean serializes(Class<?> type) {
+        return standard(type) == null && !type.isEnum() && Serializable.class.isAssignableFrom(type);
     }
 
     private static ValueBinder standard(Class<?> type) {

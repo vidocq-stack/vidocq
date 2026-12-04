@@ -1,5 +1,6 @@
 package io.vidocq.noether.jpa.core.bootstrap;
 
+import io.vidocq.noether.jpa.core.jdbc.type.ValueBinders;
 import io.vidocq.noether.jpa.core.mapping.*;
 import io.vidocq.noether.jpa.core.model.*;
 import io.vidocq.noether.jpa.core.model.source.*;
@@ -380,7 +381,10 @@ final class SchemaPlan {
         };
     }
 
-    /** The SQL type of the values of a Java type: a large object when {@code lob}, else by type, a string by default. */
+    /**
+     * The SQL type of the values of a Java type: a large object when {@code lob}, else by type, binary for a value stored
+     * serialized, a string by default.
+     */
     private static JDBCType sqlType(Class<?> type, boolean lob) {
         if (lob) {
             return type == String.class || type == char[].class || type == Character[].class ? JDBCType.CLOB : JDBCType.BLOB;
@@ -392,7 +396,7 @@ final class SchemaPlan {
         if (java.util.Date.class.isAssignableFrom(type) || Calendar.class.isAssignableFrom(type)) {
             return JDBCType.TIMESTAMP;
         }
-        return JDBCType.VARCHAR;
+        return ValueBinders.serializes(type) ? JDBCType.VARBINARY : JDBCType.VARCHAR;
     }
 
     private void generators(EntityModel model) {
