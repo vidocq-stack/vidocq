@@ -23,6 +23,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException;
 import org.junit.jupiter.api.Test;
 
@@ -41,20 +45,6 @@ class CircuitBreakerEngineTest {
 
         Object result = engine.execute(() -> "success", "TestClass", "testMethod");
         assertEquals("success", result);
-    }
-
-    @Test
-    void openStateThrowsCircuitBreakerOpenException() {
-        var config = new CircuitBreakerConfig(20, 0.5, 5, ChronoUnit.SECONDS, 1,
-                new Class[]{Exception.class}, new Class[0]);
-        var registry = new TestRegistry();
-        var engine = new CircuitBreakerEngine(config, registry);
-
-        // Use setOpen() to properly initialize the timestamp
-        registry.setOpen("TestClass", "testMethod");
-
-        assertThrows(CircuitBreakerOpenException.class,
-                () -> engine.execute(() -> "never", "TestClass", "testMethod"));
     }
 
     @Test
@@ -119,52 +109,18 @@ class CircuitBreakerEngineTest {
         secondEngine.execute(() -> "ok", "SharedClass", "sharedMethod");
     }
 
-    // Minimal test registry
-    static class TestRegistry implements CircuitBreakerStateRegistry {
-        private CircuitBreakerState state = CircuitBreakerState.CLOSED;
-        private long openedAtNanos = 0;
-        private int halfOpenSuccesses = 0;
+    /** Circuits whose clock the test moves: no sleeping. */
+    static final class TestRegistry implements CircuitBreakerStateRegistry {
+        private final Map<String, Circuit> circuits = new ConcurrentHashMap<>();
+        private final AtomicLong nanos = new AtomicLong();
 
         @Override
-        public CircuitBreakerState getState(String bc, String mn) { return state; }
-
-        @Override
-        public void recordSuccess(String bc, String mn) { halfOpenSuccesses++; }
-
-        @Override
-        public void recordFailure(String bc, String mn) {
-            //the engine decides from its own window: the count is not read
+        public Circuit circuit(String beanClass, String methodName) {
+            return circuits.computeIfAbsent(beanClass + "#" + methodName, name -> new Circuit(name, nanos::get));
         }
 
-        @Override
-        public void setOpen(String bc, String mn) {
-            state = CircuitBreakerState.OPEN;
-            openedAtNanos = System.nanoTime();
-        }
-
-        @Override
-        public void setClosed(String bc, String mn) {
-            state = CircuitBreakerState.CLOSED;
-            halfOpenSuccesses = 0;
-        }
-
-        @Override
-        public void setHalfOpen(String bc, String mn) {
-            state = CircuitBreakerState.HALF_OPEN;
-            halfOpenSuccesses = 0;
-        }
-
-        @Override
-        public long getMillisSinceOpen(String bc, String mn) {
-            return (System.nanoTime() - openedAtNanos) / 1_000_000;
-        }
-
-        @Override
-        public int getSuccessesInHalfOpen(String bc, String mn) {
-            return halfOpenSuccesses;
+        void advanceMillis(long millis) {
+            nanos.addAndGet(TimeUnit.MILLISECONDS.toNanos(millis));
         }
     }
 }
-
-
-

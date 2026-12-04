@@ -270,7 +270,9 @@ final class DiracFtMetrics implements FtMetricsRecorder {
         if (tracker != null) {
             tracker.transition(to);
         }
-        if (to == CBState.OPEN) {
+        // "Number of times the circuit breaker has moved from closed state to open state" (MP FT 4.1, Metrics):
+        // a trial call that fails opens the circuit again from the half-open state.
+        if (from == CBState.CLOSED && to == CBState.OPEN) {
             registry.counter(CIRCUIT_BREAKER_OPENED_TOTAL, methodTag(beanClass, method)).inc();
         }
     }

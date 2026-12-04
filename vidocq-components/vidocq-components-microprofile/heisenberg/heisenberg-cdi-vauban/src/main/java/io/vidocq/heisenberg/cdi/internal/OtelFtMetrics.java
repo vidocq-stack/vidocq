@@ -424,7 +424,9 @@ final class OtelFtMetrics implements FtMetricsRecorder {
             counter(CIRCUIT_BREAKER_STATE_TOTAL, NANOSECONDS).add(sample.deltaNanos(),
                     Attributes.of(METHOD_KEY, mtag, CB_STATE_KEY, from.tagValue()));
         }
-        if (to == CBState.OPEN) {
+        // "Number of times the circuit breaker has moved from closed state to open state" (MP FT 4.1, Metrics):
+        // a trial call that fails opens the circuit again from the half-open state.
+        if (from == CBState.CLOSED && to == CBState.OPEN) {
             counter(CIRCUIT_BREAKER_OPENED_TOTAL).add(1L, methodAttrs(beanClass, method));
         }
     }

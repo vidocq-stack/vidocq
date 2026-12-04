@@ -19,68 +19,27 @@
  */
 package io.vidocq.heisenberg.internal;
 
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedDeque;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException;
 
 /**
- * {@code @CircuitBreaker} engine — isolated from global state.
+ * {@code @CircuitBreaker} engine: runs an invocation the {@link Circuit} of its method admits, and records its outcome.
  *
- * <p>This class receives a {@link CircuitBreakerStateRegistry} to manage state
- * between invocations (state shared by all instances of a bean).
- * MP FT 4.1 §5.</p>
+ * <p>The circuit is shared by all the instances of a bean and comes from the {@link CircuitBreakerStateRegistry}.
+ * MP FT 4.1, Circuit Breaker.</p>
  */
 public final class CircuitBreakerEngine {
 
     private final CircuitBreakerConfig config;
     private final CircuitBreakerStateRegistry registry;
-    private static final ConcurrentHashMap<String, SlidingWindow> WINDOWS = new ConcurrentHashMap<>();
-
-    private static final class SlidingWindow {
-        private final ConcurrentLinkedDeque<Boolean> outcomes = new ConcurrentLinkedDeque<>();
-        private final AtomicInteger requests = new AtomicInteger();
-        private final AtomicInteger failures = new AtomicInteger();
-
-        void add(boolean failure, int maxSize) {
-            outcomes.addLast(failure);
-            requests.incrementAndGet();
-            if (failure) {
-                failures.incrementAndGet();
-            }
-
-            while (requests.get() > maxSize) {
-                var removed = outcomes.pollFirst();
-                if (removed == null) {
-                    requests.set(0);
-                    failures.set(0);
-                    return;
-                }
-                requests.decrementAndGet();
-                if (removed) {
-                    failures.decrementAndGet();
-                }
-            }
-        }
-
-        int requests() {
-            return requests.get();
-        }
-
-        int failures() {
-            return failures.get();
-        }
-
-        void clear() {
-            outcomes.clear();
-            requests.set(0);
-            failures.set(0);
-        }
-    }
 
     public CircuitBreakerEngine(CircuitBreakerConfig config, CircuitBreakerStateRegistry registry) {
         this.config = config;
         this.registry = registry;
+    }
+
+    /** As {@link #execute(PolicyComposer.Invocation, String, String, Circuit.Listener)}, with nobody to tell. */
+    public Object execute(PolicyComposer.Invocation invocation, String beanClass, String methodName) throws Exception {
+        return execute(invocation, beanClass, methodName, Circuit.Listener.NONE);
     }
 
     /**
@@ -89,134 +48,42 @@ public final class CircuitBreakerEngine {
      * @param invocation   the invocation to protect
      * @param beanClass    bean class
      * @param methodName   method name
+     * @param listener     told of the transitions this call makes
      * @return invocation result
-     * @throws CircuitBreakerOpenException if the circuit is OPEN
+     * @throws CircuitBreakerOpenException if the circuit refuses the call: it is open, or half-open with its trial
+     *                                     calls running
      * @throws Exception                   if the invocation fails
      */
-    public Object execute(PolicyComposer.Invocation invocation, String beanClass, String methodName) throws Exception {
-        CircuitBreakerState state = registry.getState(beanClass, methodName);
-
-        switch (state) {
-            case CLOSED:
-                return executeClosed(invocation, beanClass, methodName);
-            case OPEN:
-                return executeOpen(invocation, beanClass, methodName);
-            case HALF_OPEN:
-                return executeHalfOpen(invocation, beanClass, methodName);
-            default:
-                throw new AssertionError("Unknown state: " + state);
-        }
-    }
-
-    private Object executeClosed(PolicyComposer.Invocation invocation, String beanClass, String methodName) throws Exception {
+    public Object execute(PolicyComposer.Invocation invocation, String beanClass, String methodName,
+                          Circuit.Listener listener) throws Exception {
+        Circuit circuit = registry.circuit(beanClass, methodName);
+        Circuit.Stay admittedIn = circuit.admit(config, listener);
+        Object result;
         try {
-            Object result = invocation.proceed();
-            recordClosedOutcome(beanClass, methodName, false);
-            if (shouldOpen(beanClass, methodName)) {
-                registry.setOpen(beanClass, methodName);
-            }
-            return result;
-        } catch (Throwable failure) {
-            if (shouldCountFailure(failure)) {
-                registry.recordFailure(beanClass, methodName);
-                recordClosedOutcome(beanClass, methodName, true);
-                if (shouldOpen(beanClass, methodName)) {
-                    registry.setOpen(beanClass, methodName);
-                }
-            } else {
-                recordClosedOutcome(beanClass, methodName, false);
-            }
-            throw failure;
+            result = invocation.proceed();
+        } catch (Throwable thrown) { // NOSONAR java:S1181 - rethrown at once: failOn and skipOn may name an Error
+            circuit.recordOutcome(admittedIn, isFailure(thrown, config), config, listener);
+            throw thrown;
         }
+        circuit.recordOutcome(admittedIn, false, config, listener);
+        return result;
     }
 
-    private Object executeOpen(PolicyComposer.Invocation invocation, String beanClass, String methodName) throws Exception {
-        // OPEN state: check whether the delay has elapsed
-        long millisSinceOpen = registry.getMillisSinceOpen(beanClass, methodName);
-        long delayMillis = config.delayDuration().toMillis();
-
-        if (millisSinceOpen >= delayMillis) {
-            // Transition OPEN → HALF_OPEN
-            registry.setHalfOpen(beanClass, methodName);
-            return executeHalfOpen(invocation, beanClass, methodName);
-        }
-
-        // Circuit is open: fail fast
-        throw new CircuitBreakerOpenException(
-                "Circuit breaker is OPEN for " + beanClass + "#" + methodName +
-                        " (will retry in " + (delayMillis - millisSinceOpen) + " ms)"
-        );
+    /**
+     * Whether what the method threw is a failure. MP FT 4.1, "Configuring which exceptions are considered a failure":
+     * a success if it is assignable to a type of {@code skipOn}, a failure if it is to a type of {@code failOn},
+     * otherwise a success.
+     */
+    static boolean isFailure(Throwable thrown, CircuitBreakerConfig config) {
+        return !matchesAny(thrown, config.skipOn()) && matchesAny(thrown, config.failOn());
     }
 
-    private Object executeHalfOpen(PolicyComposer.Invocation invocation, String beanClass, String methodName) throws Exception {
-        try {
-            Object result = invocation.proceed();
-            // Success in HALF_OPEN
-            registry.recordSuccess(beanClass, methodName);
-
-            // Check whether successThreshold has been reached
-            int successes = registry.getSuccessesInHalfOpen(beanClass, methodName);
-            if (successes >= config.successThreshold()) {
-                // Transition HALF_OPEN → CLOSED
-                registry.setClosed(beanClass, methodName);
-                resetWindow(beanClass, methodName);
-            }
-
-            return result;
-        } catch (Throwable failure) {
-            if (shouldCountFailure(failure)) {
-                // Failure in HALF_OPEN → back to OPEN
-                registry.setOpen(beanClass, methodName);
-                resetWindow(beanClass, methodName);
-            }
-            throw failure;
-        }
-    }
-
-    private void recordClosedOutcome(String beanClass, String methodName, boolean failure) {
-        window(beanClass, methodName).add(failure, config.requestVolumeThreshold());
-    }
-
-    private boolean shouldOpen(String beanClass, String methodName) {
-        var w = window(beanClass, methodName);
-        int requests = w.requests();
-        if (requests < config.requestVolumeThreshold()) {
-            return false;
-        }
-        int failures = w.failures();
-        // With a ratio of 0, the circuit opens at the first failure, not on a window of successes.
-        return failures > 0 && (failures / (double) requests) >= config.failureRatio();
-    }
-
-    private void resetWindow(String beanClass, String methodName) {
-        window(beanClass, methodName).clear();
-    }
-
-    private SlidingWindow window(String beanClass, String methodName) {
-        return WINDOWS.computeIfAbsent(windowKey(beanClass, methodName), k -> new SlidingWindow());
-    }
-
-    private String windowKey(String beanClass, String methodName) {
-        return System.identityHashCode(registry) + ":" + beanClass + "#" + methodName;
-    }
-
-    private boolean shouldCountFailure(Throwable failure) {
-        // skipOn takes precedence
-        if (matchesAny(failure, config.skipOn())) {
-            return false;
-        }
-        // Otherwise, failOn
-        return matchesAny(failure, config.failOn());
-    }
-
-    private static boolean matchesAny(Throwable failure, Class<? extends Throwable>[] types) {
+    private static boolean matchesAny(Throwable thrown, Class<? extends Throwable>[] types) {
         for (Class<? extends Throwable> type : types) {
-            if (type.isAssignableFrom(failure.getClass())) {
+            if (type.isInstance(thrown)) {
                 return true;
             }
         }
         return false;
     }
 }
-
-

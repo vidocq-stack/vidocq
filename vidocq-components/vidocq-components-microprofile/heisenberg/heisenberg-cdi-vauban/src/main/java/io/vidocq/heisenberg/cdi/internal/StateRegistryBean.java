@@ -19,11 +19,10 @@
  */
 package io.vidocq.heisenberg.cdi.internal;
 
-import io.vidocq.heisenberg.internal.CircuitBreakerState;
+import io.vidocq.heisenberg.internal.Circuit;
 import io.vidocq.heisenberg.internal.CircuitBreakerStateRegistry;
 import io.vidocq.heisenberg.internal.ConfigResolver;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Initialized;
 import jakarta.enterprise.event.Observes;
@@ -31,20 +30,12 @@ import jakarta.enterprise.event.Observes;
 /**
  * Global Circuit Breaker state registry — CDI {@code @ApplicationScoped} bean.
  *
- * <p>Stores the CLOSED/OPEN/HALF_OPEN states + success counters for all circuit breakers
- * using a stable key: {@code ClassName#methodName}.</p>
+ * <p>Holds the {@link Circuit} of each guarded method, by a stable key: {@code ClassName#methodName}.</p>
  */
 @ApplicationScoped
 public class StateRegistryBean implements CircuitBreakerStateRegistry {
 
-    private static final class CircuitBreakerSnapshot {
-        volatile CircuitBreakerState state = CircuitBreakerState.CLOSED;
-        volatile long openedAtNanos = 0;
-        final AtomicInteger successesInHalfOpen = new AtomicInteger();
-        final AtomicInteger failureCount = new AtomicInteger();
-    }
-
-    private final ConcurrentHashMap<String, CircuitBreakerSnapshot> states = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Circuit> circuits = new ConcurrentHashMap<>();
 
     /**
      * A deployment starts: the policies resolved from the configuration of a previous one, in the same JVM and
@@ -54,67 +45,8 @@ public class StateRegistryBean implements CircuitBreakerStateRegistry {
         ConfigResolver.configurationChanged();
     }
 
-    /**
-     * Stable key for a circuit breaker.
-     */
-    private String key(String beanClass, String methodName) {
-        return beanClass + "#" + methodName;
-    }
-
-    private CircuitBreakerSnapshot getOrCreate(String key) {
-        return states.computeIfAbsent(key, k -> new CircuitBreakerSnapshot());
-    }
-
     @Override
-    public CircuitBreakerState getState(String beanClass, String methodName) {
-        return getOrCreate(key(beanClass, methodName)).state;
-    }
-
-    @Override
-    public void recordSuccess(String beanClass, String methodName) {
-        CircuitBreakerSnapshot snap = getOrCreate(key(beanClass, methodName));
-        snap.successesInHalfOpen.incrementAndGet();
-    }
-
-    @Override
-    public void recordFailure(String beanClass, String methodName) {
-        CircuitBreakerSnapshot snap = getOrCreate(key(beanClass, methodName));
-        snap.failureCount.incrementAndGet();
-    }
-
-    @Override
-    public void setOpen(String beanClass, String methodName) {
-        CircuitBreakerSnapshot snap = getOrCreate(key(beanClass, methodName));
-        snap.state = CircuitBreakerState.OPEN;
-        snap.openedAtNanos = System.nanoTime();
-    }
-
-    @Override
-    public void setClosed(String beanClass, String methodName) {
-        CircuitBreakerSnapshot snap = getOrCreate(key(beanClass, methodName));
-        snap.state = CircuitBreakerState.CLOSED;
-        snap.successesInHalfOpen.set(0);
-        snap.failureCount.set(0);
-    }
-
-    @Override
-    public void setHalfOpen(String beanClass, String methodName) {
-        CircuitBreakerSnapshot snap = getOrCreate(key(beanClass, methodName));
-        snap.state = CircuitBreakerState.HALF_OPEN;
-        snap.successesInHalfOpen.set(0);
-    }
-
-    @Override
-    public long getMillisSinceOpen(String beanClass, String methodName) {
-        CircuitBreakerSnapshot snap = states.get(key(beanClass, methodName));
-        if (snap == null) return 0;
-        return (System.nanoTime() - snap.openedAtNanos) / 1_000_000;
-    }
-
-    @Override
-    public int getSuccessesInHalfOpen(String beanClass, String methodName) {
-        CircuitBreakerSnapshot snap = states.get(key(beanClass, methodName));
-        return snap != null ? snap.successesInHalfOpen.get() : 0;
+    public Circuit circuit(String beanClass, String methodName) {
+        return circuits.computeIfAbsent(beanClass + "#" + methodName, Circuit::new);
     }
 }
-

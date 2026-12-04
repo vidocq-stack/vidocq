@@ -22,6 +22,8 @@ package io.vidocq.heisenberg.cdi.internal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.vidocq.heisenberg.internal.CircuitBreakerConfig;
+import io.vidocq.heisenberg.internal.CircuitBreakerEngine;
 import java.lang.reflect.Method;
 import java.time.temporal.ChronoUnit;
 import jakarta.interceptor.InvocationContext;
@@ -67,7 +69,7 @@ class CircuitBreakerIntegrationTest {
         Method method = CBFallbackService.class.getDeclaredMethod("guarded");
 
         // Manually open the circuit (use canonical PolicyComposer key)
-        stateRegistry.setOpen(StateKeys.bean(CBFallbackService.class), StateKeys.method(method));
+        open(CBFallbackService.class, method);
 
         InvocationContext context = new ReflectiveInvocationContext(target, method, new Object[0]);
 
@@ -82,11 +84,22 @@ class CircuitBreakerIntegrationTest {
         Method method = CBService.class.getDeclaredMethod("guarded");
 
         // Manually open circuit (use canonical PolicyComposer key)
-        stateRegistry.setOpen(StateKeys.bean(CBService.class), StateKeys.method(method));
+        open(CBService.class, method);
 
         InvocationContext context = new ReflectiveInvocationContext(target, method, new Object[0]);
 
         assertThrows(CircuitBreakerOpenException.class, () -> interceptor.around(context));
+    }
+
+    /** Opens the circuit of {@code method} with one failure, whatever its annotation asks for. */
+    private void open(Class<?> beanClass, Method method) {
+        CircuitBreakerConfig firstFailure = new CircuitBreakerConfig(1, 1.0, 5, ChronoUnit.SECONDS, 1, null, null);
+        CircuitBreakerEngine engine = new CircuitBreakerEngine(firstFailure, stateRegistry);
+        String bean = StateKeys.bean(beanClass);
+        String key = StateKeys.method(method);
+        assertThrows(IllegalStateException.class, () -> engine.execute(() -> {
+            throw new IllegalStateException("down");
+        }, bean, key));
     }
 
     // ---- Services under test ----

@@ -225,6 +225,18 @@ class OtelFtMetricsTest {
         assertEquals(0.0, methodSum(CB_STATE, STATE, "halfOpen"));
     }
 
+    /** MP FT 4.1, ft.circuitbreaker.opened.total: "moved from closed state to open state" (BUG-20261205-52). */
+    @Test
+    void aFailedTrialCallIsNotCountedAsAnOpening() {
+        OtelFtMetrics metrics = new OtelFtMetrics();
+
+        metrics.notifyCircuitBreakerStateChange(Service.class, call, CBState.CLOSED, CBState.OPEN);
+        metrics.notifyCircuitBreakerStateChange(Service.class, call, CBState.OPEN, CBState.HALF_OPEN);
+        metrics.notifyCircuitBreakerStateChange(Service.class, call, CBState.HALF_OPEN, CBState.OPEN);
+
+        assertEquals(1, methodPoints(CB_OPENED).size());
+    }
+
     @Test
     void circuitBreakerStateChangeWithoutRegistrationStillCountsTheOpening() {
         OtelFtMetrics metrics = new OtelFtMetrics();

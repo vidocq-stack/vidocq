@@ -209,6 +209,16 @@ class DiracFtMetricsTest {
         assertEquals(open, recording.gaugeValue(metric(CB_STATE, STATE, "open")).longValue());
     }
 
+    /** MP FT 4.1, ft.circuitbreaker.opened.total: "moved from closed state to open state" (BUG-20261205-52). */
+    @Test
+    void aFailedTrialCallIsNotCountedAsAnOpening() {
+        metrics.notifyCircuitBreakerStateChange(Service.class, call, CBState.CLOSED, CBState.OPEN);
+        metrics.notifyCircuitBreakerStateChange(Service.class, call, CBState.OPEN, CBState.HALF_OPEN);
+        metrics.notifyCircuitBreakerStateChange(Service.class, call, CBState.HALF_OPEN, CBState.OPEN);
+
+        assertEquals(1, recording.count(metric(CB_OPENED)));
+    }
+
     @Test
     void circuitBreakerOpeningWithoutRegistrationIsStillCounted() {
         metrics.notifyCircuitBreakerStateChange(Service.class, call, CBState.CLOSED, CBState.OPEN);

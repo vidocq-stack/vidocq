@@ -20,85 +20,34 @@
 package io.vidocq.heisenberg.cdi.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
+import io.vidocq.heisenberg.internal.Circuit;
 import io.vidocq.heisenberg.internal.CircuitBreakerState;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.concurrent.CountDownLatch;
 import org.junit.jupiter.api.Test;
 
+/** The circuits of the application: one per bean class and method, closed at first (MP FT 4.1, Lifecycle). */
 class StateRegistryBeanTest {
 
     private static final String BEAN = "io.example.Service";
     private static final String METHOD = "call";
 
-    @Test
-    void unknownCircuitStartsClosedWithNoSuccessAndNoOpenTime() {
-        StateRegistryBean registry = new StateRegistryBean();
-
-        assertEquals(0, registry.getSuccessesInHalfOpen(BEAN, METHOD));
-        assertEquals(0L, registry.getMillisSinceOpen(BEAN, METHOD));
-        assertEquals(CircuitBreakerState.CLOSED, registry.getState(BEAN, METHOD));
-    }
+    private final StateRegistryBean registry = new StateRegistryBean();
 
     @Test
-    void walksThroughOpenHalfOpenAndClosed() {
-        StateRegistryBean registry = new StateRegistryBean();
+    void aCircuitStartsClosedAndIsSharedByItsCallers() {
+        Circuit circuit = registry.circuit(BEAN, METHOD);
 
-        registry.setOpen(BEAN, METHOD);
-        assertEquals(CircuitBreakerState.OPEN, registry.getState(BEAN, METHOD));
-        assertTrue(registry.getMillisSinceOpen(BEAN, METHOD) >= 0);
-
-        registry.setHalfOpen(BEAN, METHOD);
-        registry.recordSuccess(BEAN, METHOD);
-        registry.recordSuccess(BEAN, METHOD);
-        registry.recordFailure(BEAN, METHOD);
-        assertEquals(CircuitBreakerState.HALF_OPEN, registry.getState(BEAN, METHOD));
-        assertEquals(2, registry.getSuccessesInHalfOpen(BEAN, METHOD));
-
-        registry.setClosed(BEAN, METHOD);
-        assertEquals(CircuitBreakerState.CLOSED, registry.getState(BEAN, METHOD));
-        assertEquals(0, registry.getSuccessesInHalfOpen(BEAN, METHOD));
+        assertEquals(CircuitBreakerState.CLOSED, circuit.state());
+        assertSame(circuit, registry.circuit(BEAN, METHOD));
     }
 
     @Test
     void circuitsAreKeyedByBeanClassAndMethod() {
-        StateRegistryBean registry = new StateRegistryBean();
+        Circuit circuit = registry.circuit(BEAN, METHOD);
 
-        registry.setOpen(BEAN, METHOD);
-
-        assertEquals(CircuitBreakerState.CLOSED, registry.getState(BEAN, "other"));
-        assertEquals(CircuitBreakerState.CLOSED, registry.getState("io.example.Other", METHOD));
-    }
-
-    @Test
-    void concurrentSuccessesAreAllCounted() throws InterruptedException {
-        StateRegistryBean registry = new StateRegistryBean();
-        registry.setHalfOpen(BEAN, METHOD);
-        int threads = 16;
-        int perThread = 5_000;
-        CountDownLatch start = new CountDownLatch(1);
-        List<Thread> workers = new ArrayList<>();
-        for (int i = 0; i < threads; i++) {
-            workers.add(Thread.ofPlatform().start(() -> {
-                try {
-                    start.await();
-                } catch (InterruptedException _) {
-                    Thread.currentThread().interrupt();
-                    return;
-                }
-                for (int n = 0; n < perThread; n++) {
-                    registry.recordSuccess(BEAN, METHOD);
-                    registry.recordFailure(BEAN, METHOD);
-                }
-            }));
-        }
-        start.countDown();
-        for (Thread worker : workers) {
-            worker.join();
-        }
-
-        assertEquals(threads * perThread, registry.getSuccessesInHalfOpen(BEAN, METHOD));
+        assertNotSame(circuit, registry.circuit(BEAN, "other"));
+        assertNotSame(circuit, registry.circuit("io.example.Other", METHOD));
     }
 }

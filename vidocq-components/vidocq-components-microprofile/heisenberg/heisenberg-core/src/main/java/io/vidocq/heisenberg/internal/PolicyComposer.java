@@ -253,12 +253,15 @@ public final class PolicyComposer {
         /** Layer 3: @CircuitBreaker — sees each attempt individually. */
         private Invocation withCircuitBreaker(Invocation timeoutBase, CircuitBreakerConfig cbConfig) {
             CircuitBreakerStateRegistry cbRegistry = services.cbRegistry();
+            // The circuit tells of each transition once, the call that makes it: comparing its state before and after
+            // a call missed the half-open state, and counted a transition once per concurrent call (BUG-20261205-52).
+            Circuit.Listener transitions = (from, to) ->
+                    recorder.notifyCircuitBreakerStateChange(beanClass, method, toCBState(from), toCBState(to));
             return () -> {
-                CircuitBreakerState stateBefore = cbRegistry.getState(beanClassName, methodKey);
                 FtMetricsRecorder.CBCallResult cbResult = FtMetricsRecorder.CBCallResult.FAILURE;
                 try {
                     Object r = new CircuitBreakerEngine(cbConfig, cbRegistry)
-                            .execute(timeoutBase, beanClassName, methodKey);
+                            .execute(timeoutBase, beanClassName, methodKey, transitions);
                     cbResult = FtMetricsRecorder.CBCallResult.SUCCESS;
                     return r;
                 } catch (CircuitBreakerOpenException e) {
@@ -268,17 +271,12 @@ public final class PolicyComposer {
                     // MP FT 4.1 §5.1.1: an exception not listed in failOn (or listed in
                     // skipOn) does NOT count as a CB failure — it must be reported as
                     // SUCCESS in the ft.circuitbreaker.calls.total metric.
-                    cbResult = isCircuitBreakerFailure(t, cbConfig)
+                    cbResult = CircuitBreakerEngine.isFailure(t, cbConfig)
                             ? FtMetricsRecorder.CBCallResult.FAILURE
                             : FtMetricsRecorder.CBCallResult.SUCCESS;
                     throw t;
                 } finally {
                     recorder.recordCircuitBreakerCall(beanClass, method, cbResult);
-                    CircuitBreakerState stateAfter = cbRegistry.getState(beanClassName, methodKey);
-                    if (stateAfter != stateBefore) {
-                        recorder.notifyCircuitBreakerStateChange(beanClass, method,
-                                toCBState(stateBefore), toCBState(stateAfter));
-                    }
                 }
             };
         }
@@ -343,28 +341,6 @@ public final class PolicyComposer {
                 case OPEN -> FtMetricsRecorder.CBState.OPEN;
                 case HALF_OPEN -> FtMetricsRecorder.CBState.HALF_OPEN;
             };
-        }
-
-        /**
-         * MP FT 4.1 §5.1.1: determines whether an exception thrown by the protected method
-         * must be counted as a circuit-breaker failure.
-         *
-         * <p>{@code skipOn} takes precedence over {@code failOn}; an exception not listed in
-         * {@code failOn} (or listed in {@code skipOn}) does NOT count as a failure and must
-         * be reported as success in the {@code ft.circuitbreaker.calls.total} metric
-         * (result {@code success}).</p>
-         */
-        private static boolean isCircuitBreakerFailure(Throwable failure, CircuitBreakerConfig config) {
-            if (matchesAny(failure, config.skipOn())) return false;
-            return matchesAny(failure, config.failOn());
-        }
-
-        private static boolean matchesAny(Throwable failure, Class<? extends Throwable>[] types) {
-            if (types == null) return false;
-            for (Class<? extends Throwable> type : types) {
-                if (type != null && type.isAssignableFrom(failure.getClass())) return true;
-            }
-            return false;
         }
 
         /**
