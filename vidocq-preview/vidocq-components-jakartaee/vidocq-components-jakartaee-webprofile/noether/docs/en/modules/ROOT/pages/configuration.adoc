@@ -1,0 +1,830 @@
+= Configuration
+:description: Every setting of Noether: a persistence unit in a Vidocq application or standalone, the schema, SQL logging, batches, caches, locks and validation.
+
+[.lead]
+Every setting of Noether, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: the unit and its pool in `vidocq.properties`, without a `persistence.xml`
+
+| running Noether alone: a `main`, a test, Tomcat
+| <<standalone>>: `persistence.xml`, `PersistenceConfiguration`, the connections and their pool
+
+| running Noether on Open Liberty or Quarkus
+| The data source is the server's: xref:integration.adoc[Integration]. The rest of the unit is in <<unit-properties>>
+
+| looking for one subject
+| <<schema,The schema>>, <<sql-logging,the SQL that runs>>, <<batches,batch and fetch sizes>>, <<caches,caches>>, <<timeouts,locks and timeouts>>, <<validation,validation>>: the same properties everywhere
+
+| moving a Hibernate or EclipseLink configuration
+| xref:migration.adoc[Migration]: what replaces each property. Noether <<ignored,ignores>> theirs
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-noether-persistence-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source.
+
+No key is required. An application that has an entity, no `persistence.xml` and no key below gets one unit, named `default`, on the default connection pool. What it does need is that pool, and tables:
+
+[source,properties]
+----
+vidocq.pool.url=jdbc:h2:mem:library;DB_CLOSE_DELAY=-1
+vidocq.pool.username=sa
+vidocq.persistence.default.properties.jakarta.persistence.schema-generation.database.action=drop-and-create
+----
+
+In every key, `<unit>` is the name of a persistence unit. <<unit-name-explained,Which name?>>
+
+[#unit-name-explained%collapsible]
+.<unit>: which name do I write?
+====
+*One unit, no `persistence.xml`.* Write `default`, or the name you like: `vidocq.persistence.library...` declares a unit named `library`, and the unit `default` no longer exists. With one unit, `@PersistenceContext` needs no name. An application without a `module-info.java` has no unit `default`: declare one in `persistence.xml`.
+
+*A unit declared in `persistence.xml`.* Write its name: the keys then change that unit, they do not add one. <<precedence-explained,Which one wins?>>
+
+*Several units.* Every injection point names its own: `@PersistenceContext(unitName = "archive")`.
+
+*A name with a dot* is quoted: `vidocq.persistence."com.acme.ledger".datasource`.
+
+*What you observe when the end of a key is wrong.* The start stops: _Unknown key vidocq.persistence.library.datasources: a key of a persistence unit is vidocq.persistence.<unit>.<attribute>, where <attribute> is..._, with the list.
+====
+
+[#vidocq-datasource]
+=== The database of a unit
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.persistence.<unit>.datasource`
+| the default pool
+| The connection pool of the unit: the name in `vidocq.pool.<name>.url`. <<datasource-explained,A second database>>
+
+| `vidocq.persistence.<unit>.transaction-type`
+| `JTA`
+| Who commits: `JTA`, `@Transactional` does; `RESOURCE_LOCAL`, your code does. <<transaction-type-explained,Which one?>>
+
+| `vidocq.persistence.<unit>.non-jta-datasource`
+| the pool of the unit
+| The pool where a JTA unit takes blocks of identifiers, for `@GeneratedValue` without a strategy. <<identifiers-explained,Why a second connection?>>
+|===
+
+[#datasource-explained%collapsible]
+.vidocq.persistence.<unit>.datasource: how do I use a second database?
+====
+*Why it exists.* A unit works on one database. The pool without a name, `vidocq.pool.url`, is the database of every unit that names none.
+
+*What to write.* One pool and one unit per database, each unit with its own entities:
+
+[source,properties]
+----
+vidocq.pool.url=jdbc:postgresql://db.local:5432/library
+vidocq.pool.username=library
+vidocq.persistence.library.packages=com.acme.library
+
+vidocq.pool.old.url=jdbc:postgresql://db.local:5432/old
+vidocq.pool.old.username=old
+vidocq.persistence.archive.packages=com.acme.archive
+vidocq.persistence.archive.datasource=old
+----
+
+A named pool needs one more thing, in the `pom.xml`: the processor that generates its bean.
+
+[source,xml]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
+                <version>${vidocq.version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+*What you observe without it.* The start stops: _Persistence unit archive names the data source 'old', and the application has no Mansart pool of that name_. The same message comes for a name written wrong, and for a pool whose `url` the build did not see in `vidocq.properties`: `@VidocqDataSources("old")` on a class of the application declares it then.
+
+*What it does not cover.* A transaction over both databases commits one, then the other: when the second commit fails, the first one stays. Do not give the pool and the unit the same name, `archive` and `archive`: the name is the one of a bean for each, and CDI refuses the second.
+====
+
+[#transaction-type-explained%collapsible]
+.vidocq.persistence.<unit>.transaction-type: JTA or RESOURCE_LOCAL?
+====
+*`JTA`, the default.* Inject an `EntityManager` and put `@Transactional` on the method that writes. A Jakarta Data repository called in that method works in the same transaction, on the same connection.
+
+*`RESOURCE_LOCAL`.* Inject the factory, and write the transaction yourself:
+
+[source,java]
+----
+@PersistenceUnit
+EntityManagerFactory factory;
+
+public void add(Book book) {
+    factory.runInTransaction(em -> em.persist(book));
+}
+----
+
+*When to change it.* Rarely: for code that already manages its transactions. The unit has no `EntityManager` to inject, because Jakarta Persistence makes an injected entity manager a JTA one.
+
+*What it does not cover.* A unit of a `persistence.xml` says its type there, with `transaction-type="JTA"`. Its default in that file is the other one, `RESOURCE_LOCAL`. The key on such a unit stops the start: _Persistence unit library is declared 2 times_.
+====
+
+[#identifiers-explained%collapsible]
+.vidocq.persistence.<unit>.non-jta-datasource: why do identifiers need a second connection?
+====
+*Why it exists.* `@GeneratedValue` without a strategy takes its numbers from a table, `SEQUENCE`, by blocks of 50. A block is taken on a connection of its own and committed at once, so that two transactions never wait for each other. While your transaction holds one connection, the block needs another one.
+
+*What you observe.* Nothing, as long as the pool has a free connection. With `vidocq.pool.maxSize=1`, the first `persist` waits five seconds, then fails: _no connection available within PT5S_. Under load, count one more connection than you have transactions at once.
+
+*When to change it.* To keep these short transactions away from a pool that is often full. The pool named here must reach the same database.
+
+*What it does not cover.* `GenerationType.IDENTITY` and `GenerationType.SEQUENCE` use no such table, and need no second connection.
+====
+
+The pool itself is another extension, Mansart Pool. The keys you need most:
+
+[cols="3,5"]
+|===
+| Key | Description
+
+| `vidocq.pool.url`, `vidocq.pool.username`, `vidocq.pool.password`
+| The database of the default pool. With the PostgreSQL dev service, `vidocq dev` and `vidocq test` set them for you; `vidocq start` and the packaged application need them.
+
+| `vidocq.pool.<name>.url`, `.username`, `.password`
+| The same for a named pool.
+
+| `vidocq.pool.maxSize`, `vidocq.pool.acquireTimeout`, ...
+| Its size and its waiting time: the named data sources of xref:{page-component-version}@mansart::usage.adoc[Mansart's usage page].
+|===
+
+A unit never uses its own `jakarta.persistence.jdbc.*` properties when the application has a pool: they are ignored without a message.
+
+[#vidocq-entities]
+=== The entities of a unit
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.persistence.<unit>.packages`
+| every package
+| Keeps the unit to these packages and their sub-packages, comma-separated. <<entities-explained,When do I need it?>>
+
+| `vidocq.persistence.<unit>.classes`
+| every class
+| The classes of the unit, comma-separated, and no other.
+
+| `vidocq.persistence.<unit>.module`
+| the module of the application
+| The Java module that holds the entities, when a library brings them.
+|===
+
+[#entities-explained%collapsible]
+.vidocq.persistence.<unit>.packages: when do I have to list my entities?
+====
+*With one unit, never.* It manages every entity, embeddable, mapped superclass and converter of the module of the application.
+
+*With two units in one module, always.* Without `packages` or `classes`, both manage every entity, and with schema generation each creates every table in its own database. Two packages, one per unit, is the simplest arrangement.
+
+*With the entities in a library*, name its Java module: `vidocq.persistence.ledger.module=com.acme.ledger`. The library is compiled with Noether's processor and declares what it generated, as in xref:getting-started.adoc#the-module-descriptor[the module descriptor]. A module the application does not have stops the start.
+====
+
+[#vidocq-injection]
+=== The injection of a unit
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.persistence.<unit>.qualifier`
+| `@Default`
+| The qualifier annotations of the beans of the unit, fully qualified, comma-separated. <<qualifier-explained,What for?>>
+
+| `vidocq.persistence.<unit>.scope`
+| `jakarta.transaction.TransactionScoped`
+| The scope annotation of the injected `EntityManager`, fully qualified: how long one persistence context lives.
+|===
+
+[#qualifier-explained%collapsible]
+.vidocq.persistence.<unit>.qualifier: how do I inject with @Inject?
+====
+*Why it exists.* `@PersistenceContext(unitName = "archive")` needs nothing. `@Inject EntityManager` has no name to give, so a qualifier says which unit. With two units and no qualifier, `@Inject EntityManager` is ambiguous and the start stops.
+
+*What to write.* An annotation of the application, marked `@Qualifier`, then its name in the key:
+
+[source,properties]
+----
+vidocq.persistence.archive.qualifier=com.acme.Archived
+----
+
+[source,java]
+----
+@Inject
+@Archived
+EntityManager notes;
+----
+
+*What you observe with the default scope.* Outside a transaction, a call on that entity manager throws `ContextNotActiveException`. `jakarta.enterprise.context.RequestScoped` in `scope` gives one per request instead.
+
+More: xref:usage.adoc#inject-units[Injecting a persistence unit with @Inject].
+====
+
+[#vidocq-properties]
+=== The properties of a unit
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.persistence.<unit>.properties.*`
+| none
+| Any property of <<unit-properties>>, its full name in place of the `*`.
+|===
+
+[source,properties]
+----
+vidocq.persistence.library.properties.jakarta.persistence.schema-generation.database.action=drop-and-create
+vidocq.persistence.library.properties.jakarta.persistence.sharedCache.mode=ENABLE_SELECTIVE
+vidocq.persistence.library.properties.io.vidocq.noether.jpa.jdbc.batch-size=100
+----
+
+[#vidocq-precedence]
+=== `persistence.xml`, `vidocq.properties`, or both
+
+Both are read. A new application needs no `persistence.xml`. Keep the file when the code also runs on a server, or when it has a mapping file to name. <<precedence-explained,Which one wins?>> <<rebuild-explained,What can change without a build?>>
+
+[#precedence-explained%collapsible]
+.Which one wins: persistence.xml, vidocq.properties, -D or the environment?
+====
+*The order*, the last one wins: the `persistence.xml`, then `vidocq.properties`, then an environment variable, then a `-D`. With `none` in the file and `drop-and-create` in the key, the tables are created; `-Dvidocq.persistence.library.properties.jakarta.persistence.schema-generation.database.action=none` then leaves them alone. With a key in both `vidocq.properties` and `application.properties`, `application.properties` wins.
+
+*What a key may change in a unit of the file*: `datasource`, `non-jta-datasource` and `properties.<name>`. The others, `module`, `packages`, `classes`, `transaction-type`, `qualifier` and `scope`, declare a unit. On a unit that the file already declares, they stop the start: _Persistence unit library is declared 2 times_.
+
+*An environment variable changes a key, it does not add one.* `VIDOCQ_PERSISTENCE_LIBRARY_DATASOURCE=old` works when `vidocq.properties` has `vidocq.persistence.library.datasource`, even with another value, and does nothing otherwise. A `-D` has no such limit.
+====
+
+[#rebuild-explained%collapsible]
+.What can I change without building the application again?
+====
+*Why there is a limit.* The build generates the beans of each unit, so that the start has nothing to discover.
+
+*What may differ at start*: the pools, and the properties of a unit. The same package runs on a test database, then on production.
+
+*What may not*: the list of the units, and the `transaction-type`, `qualifier` and `scope` of each. A unit that only a `-D` declares stops the start:
+
+----
+The persistence units differ from those the beans were built from: persistence unit other is declared at start, not when the beans were built
+----
+
+*When you see it.* Put the key in `vidocq.properties` and build again.
+====
+
+[#vidocq-related]
+=== Keys of other layers
+
+[cols="3,5"]
+|===
+| Key | Where it is explained
+
+| `vidocq.migration.*`
+| xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration] with Flyway or Liquibase. With it, leave the schema action of the unit to `none`: <<migration-explained>>
+
+| `vidocq.startup.report=detailed`
+| One line per unit in xref:vidocq-extension.adoc#noether-persistence-report[the startup report]: its pool, its schema action, its entities
+
+| `vidocq.naming.*`
+| xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#naming[JNDI names], for code that looks its units or its data sources up
+|===
+
+[#standalone]
+== Standalone
+
+Without Vidocq, a unit is described in `META-INF/persistence.xml`, or in code with `PersistenceConfiguration`. Both take the properties of <<unit-properties>>.
+
+[#standalone-precedence]
+=== Where a setting goes
+
+[source,java]
+----
+var factory = Persistence.createEntityManagerFactory("library", Map.of(
+    "jakarta.persistence.jdbc.url", System.getenv("LIBRARY_DB_URL")));
+----
+
+Three places, the last one wins:
+
+. `persistence.xml`, or `PersistenceConfiguration`: what does not change between two deployments;
+. the data sources a container gives, on a server;
+. the map passed to `createEntityManagerFactory`: the address and the password of the database.
+
+Noether reads no configuration file of its own, no environment variable, and no system property but the one <<system-properties,below>>: the application reads them and fills the map.
+
+[#standalone-connections]
+=== The connections
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `jakarta.persistence.jdbc.url`
+| none
+| The JDBC address of the database.
+
+| `jakarta.persistence.jdbc.user`, `jakarta.persistence.jdbc.password`
+| none
+| Its user and password.
+
+| `jakarta.persistence.jdbc.driver`
+| found from the URL
+| The class of the driver, `org.h2.Driver`. <<driver-explained,When it is needed>>
+
+| `jakarta.persistence.nonJtaDataSource`, or `jakarta.persistence.dataSource`
+| none
+| A `DataSource` _object_, in the map. <<datasource-object-explained,Why and how>>
+
+| `jakarta.persistence.jtaDataSource`
+| none
+| The same for a JTA unit. A container sets it: <<transaction-type-standalone-explained>>
+
+| `jakarta.persistence.transactionType`
+| `RESOURCE_LOCAL`
+| Replaces the `transaction-type` of the unit. <<transaction-type-standalone-explained,JTA in a main?>>
+
+| `jakarta.persistence.provider`
+| none
+| Replaces the `<provider>` of the unit. Noether takes a unit that names no provider, or `io.vidocq.noether.jpa.core.NoetherPersistenceProvider`. Name it: another provider on the path could take the unit otherwise.
+|===
+
+[#driver-explained%collapsible]
+.jakarta.persistence.jdbc.driver: do I need it?
+====
+*Why it exists.* `DriverManager` finds a driver by itself when it can see its jar: in a plain `main`, leave the property out.
+
+*When it is needed.* When the driver sits where `DriverManager` does not look. Inside a WAR on Tomcat, and in the module layer of a Vidocq application that has no pool, the factory fails with _No suitable driver found for jdbc:h2:mem:library_. Name the driver and it works:
+
+[source,xml]
+----
+<property name="jakarta.persistence.jdbc.driver" value="org.h2.Driver"/>
+----
+
+*What it does not cover.* The connections are not pooled then, even with `noether-jpa-pool-mansart`, and a warning says so: _The JDBC driver org.h2.Driver is not visible to DriverManager: the connections of the unit are not pooled_. On Tomcat, prefer xref:integration.adoc#tomcat[its own data source].
+====
+
+[#datasource-object-explained%collapsible]
+.jakarta.persistence.nonJtaDataSource: how do I give Noether my own pool?
+====
+*Why it exists.* An application that already has a pool shares it with Noether. Noether then uses the `DataSource` as it is: it does not pool it, does not size it, and does not close it.
+
+*What to write.* The object itself, which only the map can hold:
+
+[source,java]
+----
+DataSource pool = ...;
+var factory = Persistence.createEntityManagerFactory("library",
+    Map.of("jakarta.persistence.nonJtaDataSource", pool));
+----
+
+*A name instead of an object*, here or in `<non-jta-data-source>`, is a JNDI name. Noether looks it up as written, then under `java:comp/env`. Tomcat and the application servers answer. In a plain `main` nothing does, and the unit is refused.
+====
+
+[#transaction-type-standalone-explained%collapsible]
+.JTA in a main: can I?
+====
+*What you observe.* Not by itself. A JTA unit waits for someone else to commit, and a `main` has nobody. The factory says so: _is JTA and no transaction bridge was found_.
+
+*What to do.* Keep `RESOURCE_LOCAL`, the default in `persistence.xml`, with `factory.runInTransaction(...)`. For `@Transactional`, take a container that brings the transactions: Vidocq, Quarkus, an application server. xref:integration.adoc[Integration] has a recipe for each; xref:reference.adoc#cdi-jta[the Reference] says what a container must provide.
+====
+
+[#pool]
+=== The connection pool
+
+With `noether-jpa-pool-mansart` next to Noether, the connections of a unit that gives a `jakarta.persistence.jdbc.url` are pooled, and the pool closes with the factory. Without it, every transaction opens its own connection, and one `INFO` line says so.
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `io.vidocq.noether.jpa.pool.max-size`
+| `10`
+| Connections open at once, at most. <<pool-size-explained,How many?>>
+
+| `io.vidocq.noether.jpa.pool.min-idle`
+| `0`
+| Connections kept open when nobody uses them. Not above `max-size`.
+
+| `io.vidocq.noether.jpa.pool.acquire-timeout`
+| `PT5S`
+| How long a transaction waits for a free connection, as an ISO-8601 duration: `PT5S`, not `5s`, which is refused.
+
+| `io.vidocq.noether.jpa.pool`
+| on
+| `false` opens one connection per transaction, pool or not, and removes the `INFO` line.
+|===
+
+[#pool-size-explained%collapsible]
+.io.vidocq.noether.jpa.pool.max-size: how many connections?
+====
+*What you observe when it is too small.* The transactions wait, then fail after `acquire-timeout`: _Unable to begin a transaction: no connection available within PT5S_.
+
+*What to count.* One per transaction that runs at the same time, and one more for the identifiers: `@GeneratedValue` without a strategy takes blocks of numbers on a connection of its own. A unit with such an identifier and a `max-size` of `1` is refused when the factory is created, with _needs at least 2 connections_.
+
+*What it does not cover.* These four properties do nothing on a `DataSource` you pass, nor on a server's data source, nor on Vidocq, whose pool has its own keys (<<vidocq-datasource>>).
+====
+
+[#persistence-xml]
+=== `persistence.xml`
+
+Versions 1.0 to 3.2 are read, each in the namespace of its schema. The structure is checked, without schema validation. A DTD is refused.
+
+[cols="3,2,5"]
+|===
+| Element | Default | Description
+
+| `name`, `transaction-type` (attributes)
+| `RESOURCE_LOCAL`
+| The name is unique in the application: two units of one name fail, and the message lists the files.
+
+| `<provider>`
+| none
+| `io.vidocq.noether.jpa.core.NoetherPersistenceProvider`.
+
+| `<class>`, `<jar-file>`, `<mapping-file>`
+| none
+| Entities to add. `META-INF/orm.xml` is read when it exists; a `<mapping-file>` that does not exist stops the start.
+
+| `<exclude-unlisted-classes>`
+| `false`
+| `true`, or an empty element, keeps the unit to the classes it lists. Otherwise it also takes every entity next to the file. xref:usage.adoc#units[What a unit manages]
+
+| `<jta-data-source>`, `<non-jta-data-source>`
+| none
+| On a server or on Tomcat, a JNDI name. With `noether-jpa-cdi`, the name of a `@Named` `DataSource` bean. On Vidocq, the name of a pool.
+
+| `<shared-cache-mode>`, `<validation-mode>`
+| `UNSPECIFIED`, `AUTO`
+| See <<caches>> and <<validation>>.
+
+| `<qualifier>`, `<scope>`
+| none
+| For `@Inject`, with `noether-jpa-cdi` only: xref:usage.adoc#inject-units[Injecting a persistence unit with @Inject].
+
+| `<properties>`
+| none
+| The properties of this page.
+|===
+
+[#unit-properties]
+== The properties of a unit
+
+The same everywhere. On Vidocq, put `vidocq.persistence.<unit>.properties.` before the name. Elsewhere, write a `<property>` in `persistence.xml`, call `PersistenceConfiguration.property(...)`, or fill the map.
+
+[#schema]
+=== The schema
+
+Nothing is created by default: the tables must be there. All the names below start with `jakarta.persistence.`.
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `schema-generation.database.action`
+| `none`
+| What the start does to the tables: `none`, `create`, `drop`, `drop-and-create`. <<schema-action-explained,Which one?>> <<migration-explained,With Flyway or Liquibase>>
+
+| `sql-load-script-source`
+| none
+| SQL to run after the creation, for the first rows: `META-INF/data.sql`.
+
+| `schema-generation.create-source`, `schema-generation.drop-source`
+| `metadata`; `script` when only a script is given
+| Where the statements come from: `metadata` (the mapping), `script`, `metadata-then-script`, `script-then-metadata`.
+
+| `schema-generation.create-script-source`, `schema-generation.drop-script-source`
+| none
+| The scripts. Like `sql-load-script-source`: a class path resource, a path, a URL, or a `Reader` object. A script that does not exist stops the start.
+
+| `schema-generation.scripts.action`
+| `none`
+| Writes the statements in files: `create`, `drop`, `drop-and-create`. <<scripts-explained,How to get the SQL of my tables>>
+
+| `schema-generation.scripts.create-target`, `schema-generation.scripts.drop-target`
+| none
+| These files: a path, a file URL, or a `Writer` object. Required by `scripts.action`.
+
+| `schema-generation.create-database-schemas`
+| `false`
+| Also creates the database schemas the mapping names, `@Table(schema = "shop")`.
+
+| `schema-generation.connection`
+| the connections of the unit
+| A JDBC `Connection` _object_ for the schema work, with a user that may create tables for instance. In the map only.
+
+| `database-product-name`, `database-major-version`, `database-minor-version`
+| asked of the database
+| `PostgreSQL`, `17`...: writes scripts without a database to connect to.
+|===
+
+[#schema-action-explained%collapsible]
+.schema-generation.database.action: which value, and what happens without it?
+====
+*What you observe with `none`, the default.* The application starts, even with an empty database. The first query fails: _Table "BOOK" not found_. With `@GeneratedValue` alone, the first `persist` fails on the table of the identifiers: _Table "SEQUENCE" not found_.
+
+[cols="1,4"]
+|===
+| Value | What each start does
+
+| `drop-and-create` | Drops the tables, then creates them. For development and tests: every start loses the data.
+| `create` | Creates them. The second start on the same database stops: _Table "BOOK" already exists_.
+| `drop` | Drops them.
+| `none` | Nothing. For production.
+|===
+
+*What it does not cover.* There is no `update`, which Hibernate has: it is refused with _Invalid schema generation action_. A table that exists changes through a migration script. To check that the tables match the entities without touching them, call `factory.getSchemaManager().validate()`: it throws `SchemaValidationException`.
+====
+
+[#migration-explained%collapsible]
+.schema-generation and Flyway or Liquibase: who creates my tables?
+====
+*Choose one.* The migration scripts in production, and `none` here. Schema generation for tests and prototypes.
+
+*What you observe on Vidocq with both*, here with Flyway. The migration runs first, then Noether:
+
+* with `none`, Noether uses the tables the scripts made;
+* with `create`, the start stops: _Schema generation failed: Table "BOOK" already exists_;
+* with `drop-and-create`, Noether drops the tables the scripts just made, with the rows they inserted, and creates its own. The migration history still says that all is well.
+
+*What to write.* Nothing here, and the extension of xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[schema migration]. The first script creates every table of the mapping, the one of the identifiers included when an entity has `@GeneratedValue` alone. Do not write it by hand: <<scripts-explained,let Noether write it>>, then make it yours.
+====
+
+[#scripts-explained%collapsible]
+.schema-generation.scripts: how do I get the SQL of my tables?
+====
+*What to write.* The action, and a file:
+
+[source,properties]
+----
+jakarta.persistence.schema-generation.scripts.action=create
+jakarta.persistence.schema-generation.scripts.create-target=target/create.sql
+----
+
+*What you observe.* The start writes the `create table` statements in `target/create.sql`, and runs none of them. Without a target, it stops.
+
+*Without a database.* Add `jakarta.persistence.database-product-name=PostgreSQL`, with `noether-jpa-dialect-postgresql` on the path: the script is written for PostgreSQL and nothing connects.
+
+*On Vidocq*, in development, the xref:vidocq-extension.adoc#noether-persistence-dev[Persistence panel] shows the same statements, to copy or to download.
+====
+
+[#sql-logging]
+=== The SQL that runs
+
+Noether has no setting for it, and logs no SQL. <<sql-logging-explained,How to see the statements anyway>>
+
+[#sql-logging-explained%collapsible]
+.There is no show_sql: how do I see my SQL?
+====
+*With H2*, add its trace to the URL. It prints every statement with its parameters on the standard output:
+
+[source,properties]
+----
+vidocq.pool.url=jdbc:h2:mem:library;DB_CLOSE_DELAY=-1;TRACE_LEVEL_SYSTEM_OUT=2
+----
+
+*With PostgreSQL*, ask the server: its `log_statement` setting writes the statements in its own log.
+
+*On Vidocq*, the xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#jdbc-telemetry[database spans] make each statement a span of the request, with its duration, when the application has telemetry.
+
+*What it does not cover.* `hibernate.show_sql` and `eclipselink.logging.level.sql` do nothing here, without a message.
+====
+
+[#batches]
+=== Batch and fetch sizes
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `io.vidocq.noether.jpa.jdbc.batch-size`
+| `50`
+| Statements of the same form sent to the database together when the changes are written. At least `1`, which sends them one by one.
+
+| `io.vidocq.noether.jpa.fetch.batch-size`
+| `16`
+| Lazy collections or references loaded by one statement. From `1` to `256`. <<fetch-size-explained,Is it the N+1 problem?>>
+|===
+
+[#fetch-size-explained%collapsible]
+.io.vidocq.noether.jpa.fetch.batch-size: is it the N+1 problem?
+====
+*Why it exists.* A query returns 100 orders, and a loop reads the lines of each. Without batches, that is 1 query and then 100. With the default, the first access loads the lines of 16 orders at once: 1 query and then 7.
+
+*When to change it.* Raise it when pages are large and the SQL shows the same statement many times. `1` turns it off.
+
+*What it does not cover.* It repairs a loop, it does not replace a query written for the case: a `join fetch` or an xref:usage.adoc#entity-graphs[entity graph] reads everything in one or two statements. Some mappings are loaded one by one whatever the value: xref:reference.adoc#lazy-read-batching[the exact limits].
+====
+
+[#caches]
+=== Caches
+
+The persistence context, the first level, has no setting: it lives as long as its entity manager. The second level is shared by the whole factory.
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `jakarta.persistence.sharedCache.mode`
+| `UNSPECIFIED`
+| What the second level keeps. Replaces `<shared-cache-mode>`. <<shared-cache-explained,Is there a cache by default?>>
+
+| `jakarta.persistence.cache.retrieveMode`, `jakarta.persistence.cache.storeMode`
+| `USE`, `USE`
+| How one entity manager, one `find` or one query uses it. Not a property of the unit: it is ignored there. See <<hints>>.
+|===
+
+[#shared-cache-explained%collapsible]
+.jakarta.persistence.sharedCache.mode: is there a cache by default, and can it be stale?
+====
+*By default*, only the entities marked `@Cacheable` are kept.
+
+[cols="2,4"]
+|===
+| Value | What is kept
+
+| `UNSPECIFIED`, `ENABLE_SELECTIVE` | The entities marked `@Cacheable`
+| `DISABLE_SELECTIVE` | All of them, except `@Cacheable(false)`
+| `ALL` | All of them
+| `NONE` | Nothing
+|===
+
+*What you observe.* A `find` of an entity that another transaction already loaded runs no SQL.
+
+*When it is wrong.* The cache is in the memory of one process. A change made by another instance of the application, by a script or by `psql` is not seen: `find` keeps returning the old values until `factory.getCache().evictAll()`, or a restart. Keep it for what never changes, or changes through this application alone.
+
+*What it does not cover.* It has no size limit and no expiry: do not put a table of millions of rows in it. It connects to no external cache.
+====
+
+[#timeouts]
+=== Locks and timeouts
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `jakarta.persistence.lock.timeout`
+| the database's
+| How long to wait for a row another transaction locked, in milliseconds. <<lock-timeout-explained,What each database does>>
+
+| `jakarta.persistence.query.timeout`
+| none
+| How long a query may run, in milliseconds. A `find` has no such limit. JDBC counts in seconds: `1500` becomes 2 seconds.
+|===
+
+Both are set for the unit, for an entity manager (`em.setProperty`), or for one operation (<<hints>>); the narrowest wins. In the unit, a value that is not a number is ignored without a message.
+
+[#lock-timeout-explained%collapsible]
+.jakarta.persistence.lock.timeout: what happens on H2 and on PostgreSQL?
+====
+*When it counts.* When a `find` or a query asks for a pessimistic lock, such as `LockModeType.PESSIMISTIC_WRITE`, on a row that another transaction holds. The end of the wait is a `LockTimeoutException`, or a `PessimisticLockException`.
+
+*On PostgreSQL*, Noether sends the value before the lock, for the rest of the transaction. `0` does not wait.
+
+*On H2*, the property does nothing: H2 has no waiting time per statement. With `0` and with `500`, the wait was the same, two seconds. Change it in the URL, for every connection: `jdbc:h2:mem:library;LOCK_TIMEOUT=200`.
+====
+
+[#validation]
+=== Validation of the entities
+
+With a Jakarta Validation provider on the path, such as Hibernate Validator, the constraints of an entity (`@NotNull`, `@Size`) are checked before it is written, and a wrong one throws `ConstraintViolationException`.
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `jakarta.persistence.validation.mode`
+| `AUTO`
+| `AUTO` validates when a provider is there. `CALLBACK` requires one. `NONE` never validates. Replaces `<validation-mode>`. <<validation-mode-explained,Why my constraints do nothing>>
+
+| `jakarta.persistence.validation.group.pre-persist`, `.pre-update`
+| `jakarta.validation.groups.Default`
+| The groups checked before an insert, and before an update: interface names, comma-separated. An empty value checks nothing.
+
+| `jakarta.persistence.validation.group.pre-remove`
+| none
+| The same before a delete.
+
+| `jakarta.persistence.validation.factory`
+| the default one
+| A `ValidatorFactory` _object_ to use, in the map only.
+|===
+
+[#validation-mode-explained%collapsible]
+.jakarta.persistence.validation.mode: why do my constraints do nothing?
+====
+*What you observe.* With `AUTO` and no provider, the constraints are ignored without a message: the Validation API alone checks nothing.
+
+*How to be sure.* Set `CALLBACK`. Without a provider, the start stops: _asks for validation mode CALLBACK, but no Bean Validation provider is available_.
+
+*What to add.* `org.hibernate.validator:hibernate-validator`, with an Expression Language implementation, `org.glassfish.expressly:expressly`. Tried by hand in a `main`, with their versions 9.0.1.Final and 6.0.0; not tried in a Vidocq application. `noether-validation-core` is xref:modules/noether-validation.adoc[a stopgap] for Noether's own tests, not a provider to use.
+====
+
+[#dialect]
+=== The dialect
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `io.vidocq.noether.jpa.dialect`
+| asked of the database
+| `h2` or `postgresql`. Not needed, unless the driver announces another product name. The jar of the dialect must be there: otherwise the start stops with the list of those it found.
+|===
+
+`io.vidocq.noether.jpa.transaction-integration` also exists: an object that `noether-jpa-cdi` and `noether-jpa-jta` pass to Noether. Applications do not set it.
+
+[#hints]
+== Hints: settings of one operation
+
+A hint is a setting for one query (`setHint`), one `find`, `lock` or `refresh` (its map of properties).
+
+[cols="3,3,4"]
+|===
+| Hint | Where | Value
+
+| `jakarta.persistence.query.timeout`
+| queries
+| Milliseconds. `query.setTimeout(...)` is the same.
+
+| `jakarta.persistence.lock.timeout`
+| JPQL and Criteria queries, `find`, `lock`, `refresh`
+| Milliseconds.
+
+| `jakarta.persistence.cache.retrieveMode`, `jakarta.persistence.cache.storeMode`
+| the entity manager, queries, `find`, `refresh`
+| `USE` or `BYPASS`, and `USE`, `BYPASS` or `REFRESH`: the constant or its name. xref:usage.adoc#second-level-cache-and-bean-validation[What they do]
+
+| `jakarta.persistence.fetchgraph`, `jakarta.persistence.loadgraph`
+| queries, `find`
+| An `EntityGraph` object of the unit, not its name. xref:usage.adoc#entity-graphs[Entity graphs]
+|===
+
+[source,java]
+----
+var early = em.createQuery("select b from Book b where b.published < 1925", Book.class)
+    .setHint("jakarta.persistence.query.timeout", 2000)
+    .getResultList();
+----
+
+A timeout that is not a number throws `IllegalArgumentException` in a query, and is ignored in the others. A hint Noether does not know is ignored, as the specification asks. Noether has no hint of its own.
+
+[#ignored]
+== What Noether ignores
+
+Without a message, whatever the place:
+
+* every `hibernate.*` and `eclipselink.*` property: xref:migration.adoc[Migration] gives what replaces them;
+* `jakarta.persistence.lock.scope` and `jakarta.persistence.bean.manager`;
+* `jakarta.persistence.cache.retrieveMode` and `jakarta.persistence.cache.storeMode` as properties of the unit or of the factory;
+* a name written wrong. On Vidocq too: the key `vidocq.persistence.library.properties.` accepts any name after it.
+
+When a property seems to do nothing, compare its name with this page first.
+
+[#build]
+== At build time
+
+`noether-jpa-processor`, the annotation processor, has no option: it only has to be in `annotationProcessorPaths`, as in xref:getting-started.adoc#pom[Getting started]. On Vidocq, the extension puts it there.
+
+Noether has no Maven plugin, and no bytecode enhancement to configure. Remove the enhancer of your previous provider.
+
+[#system-properties]
+== System properties
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `io.vidocq.noether.serialization.allow`
+| none
+| Packages whose classes may be read from a column that holds a serialized object, comma-separated prefixes: `com.acme.other.`. <<serialization-explained,When you need it>>
+|===
+
+[#serialization-explained%collapsible]
+.io.vidocq.noether.serialization.allow: why is my serialized value rejected?
+====
+*Why it exists.* An attribute whose type is only `Serializable` is stored as a serialized Java object. Reading back any class the database holds is a known way to attack an application, so Noether accepts a short list.
+
+*What is always accepted*: the JDK classes of `java.*`, the declared type of the attribute, its subtypes, and the classes of its package and sub-packages.
+
+*What you observe for another class*, a `com.acme.other.Colour` inside a `com.acme.library.Cover`: _Noether cannot deserialize a value read from the database_, caused by _filter status: REJECTED_.
+
+*What to write.* On the `java` command: `-Dio.vidocq.noether.serialization.allow=com.acme.other.`
+
+*What it does not cover.* Give such an attribute `@Lob`. Without it, schema generation makes a text column, which cannot hold the object.
+====

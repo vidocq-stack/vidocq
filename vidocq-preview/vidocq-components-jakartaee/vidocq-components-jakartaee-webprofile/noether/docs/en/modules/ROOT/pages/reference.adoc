@@ -1,9 +1,10 @@
 = Reference
-:description: Noether artifacts, configuration properties, databases, deployment on containers and servers, and the exact boundaries of each mapping.
+:description: Noether artifacts, databases, deployment on containers and servers, and the exact boundaries of each mapping.
 
 [.lead]
-What to look up: the artifacts and their Java modules, every property Noether reads, the databases it supports, how
-to deploy it on a CDI container, Quarkus or a Jakarta EE server, and the exact limits of the mappings it supports.
+What to look up: the artifacts and their Java modules, the databases Noether supports, what it needs from a CDI
+container, Quarkus or a Jakarta EE server, and the exact limits of the mappings it supports. The settings are in
+xref:configuration.adoc[Configuration], the recipe of each stack in xref:integration.adoc[Integration].
 
 [#artifacts]
 == Artifacts
@@ -36,165 +37,30 @@ Validation artifacts, `noether-validation` and `noether-validation-core` are pub
 [#properties]
 == Configuration properties
 
-A unit's properties come from `persistence.xml` or `PersistenceConfiguration`, then the container's data sources,
-then the map passed to `createEntityManagerFactory`, each overriding the previous one.
+They are all in xref:configuration.adoc[Configuration], with their defaults and what they do: the
+xref:configuration.adoc#with-vidocq[keys of a Vidocq application], the
+xref:configuration.adoc#standalone[connections and the pool] of a Java SE unit, and
+xref:configuration.adoc#unit-properties[the properties of a unit], the same everywhere. A unit's properties come from
+`persistence.xml` or `PersistenceConfiguration`, then the container's data sources, then the map passed to
+`createEntityManagerFactory`, each overriding the previous one.
 
 === Noether properties
 
-[cols="3,2,4"]
-|===
-| Property | Default | Meaning
-
-| `io.vidocq.noether.jpa.dialect`
-| detected
-| The dialect by name, `h2` or `postgresql` (case-insensitive), instead of detecting it from the database.
-
-| `io.vidocq.noether.jpa.jdbc.batch-size`
-| `50`
-| Statements of the same shape sent in one JDBC batch at flush.
-
-| `io.vidocq.noether.jpa.fetch.batch-size`
-| `16`
-| Pending lazy collections or references loaded in one statement, `1` to `256`; `1` turns batching off.
-
-| `io.vidocq.noether.jpa.pool`
-| on
-| `false` turns the `noether-jpa-pool-mansart` pool off for this unit.
-
-| `io.vidocq.noether.jpa.pool.max-size`
-| `10`
-| Most connections the pool opens. At least `2` for a unit with a `TABLE` generator.
-
-| `io.vidocq.noether.jpa.pool.min-idle`
-| `0`
-| Connections kept open while idle.
-
-| `io.vidocq.noether.jpa.pool.acquire-timeout`
-| `PT5S`
-| How long a caller waits for a pooled connection, as an ISO-8601 duration.
-
-| `io.vidocq.noether.jpa.transaction-integration`
-| found through `ServiceLoader`
-| A `TransactionIntegration` object (in the map only), the JTA bridge to use. `noether-jpa-cdi` and `noether-jpa-jta`
-  supply it; applications do not set it.
-|===
-
-One system property, not a unit property: `io.vidocq.noether.serialization.allow`, a comma-separated list of package
-prefixes whose classes may be deserialized from a column mapped to a `Serializable` value (none by default).
+The `io.vidocq.noether.jpa.*` properties: xref:configuration.adoc#pool[the connection pool],
+xref:configuration.adoc#batches[batch and fetch sizes], xref:configuration.adoc#dialect[the dialect]. The system
+property `io.vidocq.noether.serialization.allow`: xref:configuration.adoc#system-properties[System properties].
 
 === Standard properties
 
-[cols="3,2,4"]
-|===
-| Property | Default | Notes
-
-| `jakarta.persistence.jdbc.url`, `.user`, `.password`, `.driver`
-|
-| The connections of a Java SE unit.
-
-| `jakarta.persistence.nonJtaDataSource`, `jakarta.persistence.jtaDataSource`, `jakarta.persistence.dataSource`
-|
-| A `DataSource` *object*. A name, given here or by the unit's `jta-data-source` or `non-jta-data-source`, is looked
-up through JNDI when the application creates the factory itself: as written, then under `java:comp/env` when it is
-not an absolute `java:` name. An application server binds its data sources there, and so does the Vidocq runtime for
-its Mansart pools. A JTA unit with a `TABLE` generator names a `non-jta-data-source` too, one that does not enlist
-in the transaction. Without a naming context, or without `java.naming` in the runtime image (`requires static`), the
-unit is refused.
-
-| `jakarta.persistence.transactionType`
-| `RESOURCE_LOCAL`
-| Overrides the unit's `transaction-type`.
-
-| `jakarta.persistence.provider`
-|
-| Must be empty or name `NoetherPersistenceProvider` for Noether to take the unit.
-
-| `jakarta.persistence.schema-generation.database.action`, `.scripts.action`
-| `none`
-| `none`, `create`, `drop`, `drop-and-create`.
-
-| `jakarta.persistence.schema-generation.create-source`, `.drop-source`
-| `metadata`
-| `metadata`, `script`, `metadata-then-script`, `script-then-metadata`; `script` when only a script is given.
-
-| `jakarta.persistence.schema-generation.create-script-source`, `.drop-script-source`, `jakarta.persistence.sql-load-script-source`
-|
-| A `Reader`, a URL, a class path resource or a path.
-
-| `jakarta.persistence.schema-generation.scripts.create-target`, `.drop-target`
-|
-| A `Writer`, or a file URL or path.
-
-| `jakarta.persistence.schema-generation.create-database-schemas`
-| `false`
-| Creates the schemas the mapping names.
-
-| `jakarta.persistence.database-product-name`, `-major-version`, `-minor-version`
-|
-| Generate scripts without connecting to the database.
-
-| `jakarta.persistence.sharedCache.mode`
-| `UNSPECIFIED`
-| Overrides `<shared-cache-mode>`. `UNSPECIFIED` behaves as `ENABLE_SELECTIVE`.
-
-| `jakarta.persistence.validation.mode`
-| `AUTO`
-| Overrides `<validation-mode>`: `AUTO`, `CALLBACK`, `NONE`.
-
-| `jakarta.persistence.validation.factory`
-|
-| A `ValidatorFactory` to use instead of the default one.
-
-| `jakarta.persistence.validation.group.pre-persist`, `.pre-update`, `.pre-remove`
-| `Default`, `Default`, none
-| Validation groups, as class names separated by commas, or `Class` objects.
-
-| `jakarta.persistence.lock.timeout`
-|
-| Milliseconds. From `persistence.xml`, the factory or the entity manager, to every `find`, `lock`, `refresh`, JPQL
-  and criteria query; a hint of one of them overrides it. `0` locks without waiting where the database can.
-
-| `jakarta.persistence.query.timeout`
-|
-| Milliseconds, rounded up to seconds for JDBC. From `persistence.xml`, the factory or the entity manager, to every
-  query; a query hint or `setTimeout` overrides it.
-
-| `jakarta.persistence.cache.retrieveMode`, `.storeMode`
-| `USE`
-| On the entity manager, on `find` / `refresh`, and on a query, which starts with its entity manager's modes.
-|===
-
-Query hints: `jakarta.persistence.query.timeout`, `jakarta.persistence.lock.timeout` (JPQL and criteria queries),
-`jakarta.persistence.cache.retrieveMode` and `storeMode` (a constant or its name), and
-`jakarta.persistence.fetchgraph` / `loadgraph` whose value is an `EntityGraph` of the unit (a graph name is
-refused). Noether defines no hint of its own.
+The `jakarta.persistence.*` properties: xref:configuration.adoc#standalone-connections[the connections],
+xref:configuration.adoc#schema[the schema], xref:configuration.adoc#caches[caches],
+xref:configuration.adoc#timeouts[locks and timeouts], xref:configuration.adoc#validation[validation], and the
+xref:configuration.adoc#hints[hints of a query or a find]. Those Noether does not read:
+xref:configuration.adoc#ignored[What Noether ignores].
 
 === `persistence.xml`
 
-Versions 1.0 to 3.2 are read, each in the namespace of its schema; the structure is checked while reading, without
-schema validation. A DTD is refused.
-
-[cols="2,4"]
-|===
-| Element | Support
-
-| `provider`, `class`, `jar-file`, `mapping-file`, `exclude-unlisted-classes`, `properties`
-| Honoured. `META-INF/orm.xml` is read when it exists; a `mapping-file` that does not exist fails the start. An empty
-  `<exclude-unlisted-classes/>` means `true`.
-
-| `transaction-type`
-| `RESOURCE_LOCAL` when absent.
-
-| `jta-data-source`, `non-jta-data-source`
-| Resolved by the container: a JNDI name on a server, a `@Named` `DataSource` bean with `noether-jpa-cdi`. When the
-  application creates the factory itself, the name is looked up through JNDI, and refused when no naming context binds it.
-
-| `shared-cache-mode`, `validation-mode`
-| Honoured, `UNSPECIFIED` and `AUTO` by default.
-
-| `qualifier`, `scope`
-| Used by `noether-jpa-cdi` for the CDI beans of the unit (see <<cdi-beans>>); ignored elsewhere.
-|===
+The versions and the elements Noether reads: xref:configuration.adoc#persistence-xml[Configuration, `persistence.xml`].
 
 [#databases]
 == Databases
@@ -218,6 +84,8 @@ after a reserved word of the database (`year` on H2 2.x) must be renamed or quot
 [#containers]
 == Containers and servers
 
+What Noether needs from each. The complete recipes, with the files to copy, are in xref:integration.adoc[Integration].
+
 [#server-deployment]
 [WARNING]
 .Deploying on an application server
@@ -227,8 +95,9 @@ Noether is the Jakarta Persistence provider of a WAR on a Jakarta EE server: the
 Tested on Open Liberty 26.0.0.10 by `noether-it-openliberty`.
 
 * **Enable the server's persistence container without its provider**: on Open Liberty `persistenceContainer-3.2`,
-  not `persistence-3.2` (which brings EclipseLink). Name Noether in `persistence.xml`:
-  `<provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>`.
+  not `persistence-3.2` (which brings EclipseLink, unused). Always name Noether in `persistence.xml`:
+  `<provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>`. Without it, the server's own provider
+  takes the unit, or the application does not start when the server has none.
 * **Add `noether-jpa-jta` for a JTA unit.** It reads the server's `java:comp/TransactionSynchronizationRegistry`;
   the server's JTA data source enlists the connections and the server commits them. Without it, a JTA unit is
   refused at deployment.

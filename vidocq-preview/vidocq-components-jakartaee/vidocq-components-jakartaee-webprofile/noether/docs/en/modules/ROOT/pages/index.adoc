@@ -24,7 +24,7 @@ database holds must stay the same thing across every flush, every transaction an
 | Status | Version `{project-version}`. A preview component, first released with 0.4.0: usable, not certified
 | Java | 25 (LTS), module path or class path
 | Databases | H2 and PostgreSQL (`noether-jpa-dialect-h2`, `noether-jpa-dialect-postgresql`)
-| Runs on | Java SE; CDI through `noether-jpa-cdi` (tested on Vauban and Quarkus ArC); the Vidocq runtime; Jakarta EE servers (tested on Open Liberty)
+| Runs on | Java SE; CDI through `noether-jpa-cdi` (tested on Vauban and Quarkus ArC); the Vidocq runtime; Jakarta EE servers (tested on Open Liberty). Recipes: xref:integration.adoc[Integration]
 | Runtime dependencies | The Jakarta Persistence API. Optional: Mansart Pool for Java SE connection pooling, the Jakarta CDI and Transactions APIs for container integration
 | Persistence TCK 3.2.1 | 2131 of 2135 tests pass, 0 failures, 4 official skips, on PostgreSQL 17, with one fixture backported from upstream. A local run, not a certification: see xref:tck.adoc[TCK]
 | Repository | {repo-vidocq}/src/branch/main/vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether
@@ -81,13 +81,17 @@ Transactions. The two serve different needs:
 
 == Quick links
 
-* xref:getting-started.adoc[Getting started] — a first entity, stored and queried, in ten minutes.
-* xref:usage.adoc[Usage] — configuring a unit, connections, queries, relationships, CDI, servers.
+* xref:getting-started.adoc[Getting started] — a first entity, stored and queried, with Vidocq or in a `main`.
+* xref:integration.adoc[Integration] — Noether in your stack: Vidocq, Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration] — every setting: the unit and its database, the schema, the SQL that runs, batches, caches, timeouts.
+* xref:usage.adoc[Usage] — units, connections, queries, relationships, CDI.
+* xref:vidocq-extension.adoc[With Vidocq] — the startup report and the Persistence panel of the dev console.
 * xref:concepts.adoc[Concepts] — entity access, persistence context, what `LAZY` means in Noether.
 * xref:internals.adoc[Internals] — how the provider is built.
+* xref:reference.adoc[Reference] — artifacts, server deployment, mapping boundaries.
 * xref:tck.adoc[TCK] — the Jakarta Persistence TCK results and how to reproduce them.
 * xref:performance.adoc[Performance] — measurements against Hibernate ORM and EclipseLink.
-* xref:reference.adoc[Reference] — artifacts, properties, server deployment, mapping boundaries.
+* xref:whats-new.adoc[What's new] — what changed in this version.
 * xref:migration.adoc[Migration] — from Hibernate ORM, EclipseLink, or Mansart's former Persistence modules.
 
 [NOTE]
