@@ -1,5 +1,6 @@
 * xref:index.adoc[Cassini]
 ** xref:getting-started.adoc[Getting started]
+** xref:integration.adoc[Integration]
 ** xref:configuration.adoc[Configuration]
 ** xref:usage.adoc[Usage]
 *** xref:vidocq-extension.adoc[With Vidocq: report and dev console]

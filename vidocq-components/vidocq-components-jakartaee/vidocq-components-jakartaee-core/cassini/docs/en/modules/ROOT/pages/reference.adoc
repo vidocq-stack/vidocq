@@ -181,7 +181,7 @@ Cassini does not need Vauban. `cassini-cdi` finds the running container through 
 
 * **Start the container first**, then build the `CassiniStack`: the provider is chosen when the stack is built.
 * **`annotated` discovery mode** — `CassiniScopeExtension` gives a `@Path` class without a scope `@RequestScoped`, but a container in `annotated` mode only visits classes that already have a bean-defining annotation. Give your resources a scope, or use `bean-discovery-mode="all"` for the archive that holds them.
-* **No Open Liberty module** — on an application server, use the server's own Jakarta REST: replacing it with Cassini brings nothing.
+* **No Open Liberty module** — on an application server, use the server's own Jakarta REST: replacing it with Cassini rarely brings anything. How to do it all the same: xref:integration.adoc#open-liberty[Integration, Open Liberty].
 
 == Implemented JAX-RS interfaces
 
