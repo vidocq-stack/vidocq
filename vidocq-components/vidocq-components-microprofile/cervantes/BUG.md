@@ -617,3 +617,40 @@ a header. RFC 6750, section 3: the resource server "MUST include the HTTP `WWW-A
   claim value, is cut at 200 characters and has no control character (a token's `kid` or `alg` is the client's text).
   The message of `mp.jwt.verify.token.age` no longer gives the age, which tells `iat`.
 - **No key**: one `WARNING` per start, at the first token ignored.
+
+---
+
+## BUG-20261205-61 — A malformed encrypted token answers 500
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (fix/jwt-claim-scope)
+
+### Symptom
+
+With a decryption key configured (`mp.jwt.decrypt.key.location`), a bearer token of five parts whose encrypted key,
+initialization vector, ciphertext or tag is no base64url answers 500 and logs a stack trace at `ERROR`, where a refused
+token is a 401. So does a well-formed one whose content key is empty. No secret is needed to write either: the
+encryption key is public.
+
+Two more shapes were decrypted although the header says `A256GCM`: a content key of 128 or 192 bits, an initialization
+vector or a tag of another length than its own. The signature of the nested token was still checked.
+
+### Minimal repro
+
+`curl -H 'Authorization: Bearer <header>.*.AAAA.AAAA.AAAA'` on a packaged application, `<header>` being the base64url of
+`{"alg":"RSA-OAEP-256","enc":"A256GCM","cty":"JWT"}`. `MalformedTokenTest`: 11 of its 29 tests failed.
+
+### Cause
+
+`JweDecryptor` caught `GeneralSecurityException` only. `Base64.Decoder.decode` and `new SecretKeySpec(new byte[0], …)`
+throw `IllegalArgumentException`, which the authentication filter rightly does not take for a refusal. No length was
+checked.
+
+### Fix
+
+Each part is decoded with its name in the refusal, and the lengths of RFC 7518, section 5.3, are required: content key
+32 bytes, initialization vector 12, tag 16. The caller gets the 401, its `WWW-Authenticate` header and the `DEBUG` line
+of BUG-20261205-56.
+
+Checked and already refused: a header that is no JSON object or names no supported `alg` or `enc`, deeply nested JSON,
+an unknown `kid`, and every malformed signed token.

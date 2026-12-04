@@ -52,7 +52,13 @@ import java.util.Objects;
 public final class JweDecryptor {
 
     private static final Base64.Decoder B64URL = Base64.getUrlDecoder();
+
+    /** The one supported content encryption, and the lengths RFC 7518, section 5.3, gives it, in bytes. */
+    private static final String A256GCM = "A256GCM";
+    private static final int CONTENT_KEY_LENGTH = 32;
+    private static final int IV_LENGTH = 12;
     private static final int GCM_TAG_BITS = 128;
+    private static final int TAG_LENGTH = GCM_TAG_BITS / Byte.SIZE;
 
     /** The JWE key-management algorithms this decryptor can unwrap (exact, case-sensitive JOSE names). */
     public static final List<String> SUPPORTED_ALGORITHMS = List.of("RSA-OAEP", "RSA-OAEP-256");
@@ -96,11 +102,34 @@ public final class JweDecryptor {
                     "JWE 'cty' header must be 'JWT' for nested JWT, got: " + cty);
         }
 
-        byte[] cek = unwrapContentKey(B64URL.decode(parts[1]), alg);
+        if (!A256GCM.equals(enc)) {
+            throw new JwtValidationException("unsupported JWE content-encryption enc: " + enc);
+        }
+
+        // Every part is the client's text: the JCA takes other lengths, or fails with an unchecked exception.
+        byte[] encryptedKey = decode(parts[1], "encrypted key");
+        byte[] iv = requireLength(decode(parts[2], "initialization vector"), IV_LENGTH, "initialization vector");
+        byte[] ciphertext = decode(parts[3], "ciphertext");
+        byte[] tag = requireLength(decode(parts[4], "authentication tag"), TAG_LENGTH, "authentication tag");
+        byte[] cek = requireLength(unwrapContentKey(encryptedKey, alg), CONTENT_KEY_LENGTH, "content key");
         byte[] aad = parts[0].getBytes(StandardCharsets.US_ASCII);
-        byte[] plaintext = decryptContent(enc, cek,
-                B64URL.decode(parts[2]), B64URL.decode(parts[3]), B64URL.decode(parts[4]), aad);
-        return new String(plaintext, StandardCharsets.UTF_8);
+        return new String(decryptContent(cek, iv, ciphertext, tag, aad), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] decode(String part, String what) throws JwtValidationException {
+        try {
+            return B64URL.decode(part);
+        } catch (IllegalArgumentException e) {
+            throw new JwtValidationException("invalid base64url in JWE " + what, e);
+        }
+    }
+
+    private static byte[] requireLength(byte[] value, int length, String what) throws JwtValidationException {
+        if (value.length != length) {
+            throw new JwtValidationException(
+                    "JWE " + what + " of " + value.length + " bytes, " + A256GCM + " takes " + length);
+        }
+        return value;
     }
 
     private byte[] unwrapContentKey(byte[] encryptedKey, String alg) throws JwtValidationException {
@@ -122,11 +151,8 @@ public final class JweDecryptor {
         }
     }
 
-    private byte[] decryptContent(String enc, byte[] cek, byte[] iv, byte[] ciphertext, byte[] tag, byte[] aad)
+    private static byte[] decryptContent(byte[] cek, byte[] iv, byte[] ciphertext, byte[] tag, byte[] aad)
             throws JwtValidationException {
-        if (!"A256GCM".equals(enc)) {
-            throw new JwtValidationException("unsupported JWE content-encryption enc: " + enc);
-        }
         try {
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
             cipher.init(Cipher.DECRYPT_MODE, new SecretKeySpec(cek, "AES"), new GCMParameterSpec(GCM_TAG_BITS, iv));

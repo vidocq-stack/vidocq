@@ -55,19 +55,19 @@ final class TestJwe {
      */
     static String encrypt(String nestedJws, PublicKey recipientPublic, String protectedHeader, boolean oaepSha256)
             throws Exception {
+        return encrypt(nestedJws, recipientPublic, protectedHeader, oaepSha256, 32, 12);
+    }
+
+    /** As above, with a content key and an initialization vector of the given lengths, in bytes. */
+    static String encrypt(String nestedJws, PublicKey recipientPublic, String protectedHeader, boolean oaepSha256,
+                          int contentKeyLength, int ivLength) throws Exception {
         String b64Header = B64URL.encodeToString(protectedHeader.getBytes(StandardCharsets.US_ASCII));
 
-        //CEK 256 bits, wrapped RSA-OAEP-256
-        byte[] cek = new byte[32];
+        byte[] cek = new byte[contentKeyLength];
         RANDOM.nextBytes(cek);
-        Cipher rsa = Cipher.getInstance("RSA/ECB/OAEPPadding");
-        rsa.init(Cipher.ENCRYPT_MODE, recipientPublic, oaepSha256
-                ? new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT)
-                : new OAEPParameterSpec("SHA-1", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT));
-        byte[] encryptedKey = rsa.doFinal(cek);
 
-        // Contenu AES-256-GCM, IV 96 bits, AAD = ASCII(base64url(header))
-        byte[] iv = new byte[12];
+        // AES-GCM content, AAD = ASCII(base64url(header))
+        byte[] iv = new byte[ivLength];
         RANDOM.nextBytes(iv);
         Cipher aes = Cipher.getInstance("AES/GCM/NoPadding");
         aes.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(cek, "AES"), new GCMParameterSpec(128, iv));
@@ -80,9 +80,18 @@ final class TestJwe {
 
         return String.join(".",
                 b64Header,
-                B64URL.encodeToString(encryptedKey),
+                wrap(cek, recipientPublic, oaepSha256),
                 B64URL.encodeToString(iv),
                 B64URL.encodeToString(ciphertext),
                 B64URL.encodeToString(tag));
+    }
+
+    /** The second part of a JWE: the content key, encrypted for the recipient. Anyone can write it. */
+    static String wrap(byte[] contentKey, PublicKey recipientPublic, boolean oaepSha256) throws Exception {
+        Cipher rsa = Cipher.getInstance("RSA/ECB/OAEPPadding");
+        rsa.init(Cipher.ENCRYPT_MODE, recipientPublic, oaepSha256
+                ? new OAEPParameterSpec("SHA-256", "MGF1", MGF1ParameterSpec.SHA256, PSource.PSpecified.DEFAULT)
+                : new OAEPParameterSpec("SHA-1", "MGF1", MGF1ParameterSpec.SHA1, PSource.PSpecified.DEFAULT));
+        return B64URL.encodeToString(rsa.doFinal(contentKey));
     }
 }
