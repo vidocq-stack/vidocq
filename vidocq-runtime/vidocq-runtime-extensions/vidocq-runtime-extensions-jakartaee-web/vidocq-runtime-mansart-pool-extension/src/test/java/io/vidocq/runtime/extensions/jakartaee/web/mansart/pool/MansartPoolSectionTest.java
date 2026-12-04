@@ -127,14 +127,14 @@ class MansartPoolSectionTest {
                 "audit url credentials"), section.keys());
         assertTrue(section.value("@Default").startsWith("jdbc:h2:mem:section-default-"), section.value("@Default"));
         assertEquals("sa", section.value("@Default user"));
-        assertEquals("min idle 0 (boot only), max 8", section.value("@Default size"));
+        assertEquals("min idle 0, max 8", section.value("@Default size"));
         assertEquals("acquire PT5S, idle PT10M, lifetime PT30M", section.value("@Default timeouts"));
         assertEquals("validation PERIODIC PT1S, leaks off", section.value("@Default checks"));
         assertEquals("org.h2.jdbcx.JdbcDataSource", section.value("@Default xa"));
         assertEquals("not configured", section.value("@Default password"));
         assertEquals("jdbc:postgresql://db.example:5432/audit?ssl=true", section.value("audit"));
         assertEquals("auditor", section.value("audit user"));
-        assertEquals("min idle 0 (boot only), max 4", section.value("audit size"));
+        assertEquals("min idle 0, max 4", section.value("audit size"));
         assertEquals("acquire PT2S, idle PT5M, lifetime PT30M", section.value("audit timeouts"));
         assertEquals("validation ON_BORROW PT1S, leaks after PT30S", section.value("audit checks"));
         assertEquals("configured", section.value("audit password"));
@@ -226,11 +226,11 @@ class MansartPoolSectionTest {
         assertEquals(List.of("MANSART-POOL-001", "MANSART-POOL-001"), anomalies.stream().map(Anomaly::code).toList(),
                 "the healthy pool opened its connection, the lazy one opens none at boot");
         assertEquals("Pool '@Default' opened none of the 2 connections its minIdle asks for at boot: the pool gave up"
-                + " at the first failure and opens connections on demand only", anomalies.get(0).message());
+                + " at the first failure and opens them later, on demand or at its next maintenance", anomalies.get(0).message());
         assertEquals("Check vidocq.pool.url, the credentials and the JDBC driver on the module path",
                 anomalies.get(0).hint());
         assertEquals("Pool 'audit' opened none of the 1 connection its minIdle asks for at boot: the pool gave up"
-                + " at the first failure and opens connections on demand only", anomalies.get(1).message());
+                + " at the first failure and opens them later, on demand or at its next maintenance", anomalies.get(1).message());
         assertEquals("Check vidocq.pool.audit.url, the credentials and the JDBC driver on the module path",
                 anomalies.get(1).hint());
     }

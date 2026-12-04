@@ -552,7 +552,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
                         "Pool '" + label + "' opened none of the " + minIdle
                                 + (minIdle == 1 ? " connection" : " connections")
                                 + " its minIdle asks for at boot: the pool gave up at the first failure and opens"
-                                + " connections on demand only",
+                                + " them later, on demand or at its next maintenance",
                         "Check " + (v.isDefault() ? PREFIX : PREFIX + label + ".") + "url, the credentials and the"
                                 + " JDBC driver on the module path");
             }
@@ -582,7 +582,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         String leaks = c.leakDetectionThreshold().isZero()
                 ? "leaks off"
                 : "leaks after " + c.leakDetectionThreshold();
-        section.row(label + " size", "min idle " + c.minIdle() + " (boot only), max " + c.maxSize())
+        section.row(label + " size", "min idle " + c.minIdle() + ", max " + c.maxSize())
                 .row(label + " timeouts", "acquire " + c.acquireTimeout() + ", idle " + c.idleTimeout()
                         + ", lifetime " + c.maxLifetime())
                 .row(label + " checks", validation + ", " + leaks);
