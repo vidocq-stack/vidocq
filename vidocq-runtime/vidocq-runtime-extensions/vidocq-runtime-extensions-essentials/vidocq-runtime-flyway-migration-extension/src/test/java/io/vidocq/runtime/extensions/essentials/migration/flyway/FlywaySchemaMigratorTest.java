@@ -134,6 +134,37 @@ class FlywaySchemaMigratorTest {
                 listed.getMessage());
     }
 
+    /** The README {@code vidocq extension add migration-flyway} writes is no script (BUG-20261205-23). */
+    @Test
+    void strictModeFailsOnALocationThatHoldsOnlyAReadme() throws Exception {
+        Path folder = Files.createDirectories(dir.resolve("only-readme"));
+        Files.writeString(folder.resolve("README.md"), "# db/migration");
+        MigrationTarget scannedByFlyway = new MigrationTarget("default", url(), "sa", "",
+                List.of("filesystem:" + folder), true);
+        FlywaySchemaMigrator migrator = new FlywaySchemaMigrator();
+        FlywayException scanned = assertThrows(FlywayException.class, () -> migrator.migrate(scannedByFlyway));
+        assertTrue(scanned.getMessage().contains("holds a migration"), scanned.getMessage());
+
+        MigrationTarget ofTheLayer = new MigrationTarget("default", url(), "sa", "",
+                List.of("classpath:db/testmigration", "classpath:db/audit"), true);
+        Function<String, List<String>> files = lister(Map.of(
+                "db/testmigration", List.of("db/testmigration/V1__create_widget.sql"),
+                "db/audit", List.of("db/audit/README.md")));
+        NameOnlyLoader loader = new NameOnlyLoader();
+        FlywayException listed = assertThrows(FlywayException.class, () -> migrator.migrate(ofTheLayer, files, loader));
+        assertTrue(listed.getMessage().contains("classpath:db/audit: it holds no migration"), listed.getMessage());
+    }
+
+    /** A folder with a README only is the normal state of a new project: it stops nothing by default. */
+    @Test
+    void aLocationThatHoldsOnlyAReadmeIsReportedAsEmptyByDefault() {
+        MigrationResult result = new FlywaySchemaMigrator().migrate(
+                new MigrationTarget("default", url(), "sa", "", List.of("classpath:db/audit")),
+                lister(Map.of("db/audit", List.of("db/audit/README.md"))), new NameOnlyLoader());
+
+        assertTrue(result.nothingFound());
+    }
+
     @Test
     void locationsThatAreNotAllClasspathAreLeftToFlywaysScanner() throws Exception {
         Path scripts = Files.createDirectories(dir.resolve("scripts"));

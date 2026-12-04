@@ -26,6 +26,7 @@ import io.vidocq.runtime.extensions.essentials.migration.SchemaMigrator;
 import io.vidocq.runtime.spi.ApplicationLayer;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.CoreLocationPrefix;
+import org.flywaydb.core.api.FlywayException;
 import org.flywaydb.core.api.Location;
 import org.flywaydb.core.api.configuration.FluentConfiguration;
 import org.flywaydb.core.api.output.MigrateResult;
@@ -77,6 +78,11 @@ public final class FlywaySchemaMigrator implements SchemaMigrator {
         // repeatable migrations only, which have no version. Only the second look tells them apart.
         boolean nothingFound = r.migrationsExecuted == 0 && r.initialSchemaVersion == null
                 && flyway.info().all().length == 0;
+        if (nothingFound && t.failOnMissingLocations()) {
+            // Flyway's own scanner resolves a folder whose only file is a README (BUG-20261205-23).
+            throw new FlywayException("Datasource " + t.dataSourceName() + ": none of the locations "
+                    + Arrays.toString(flyway.getConfiguration().getLocations()) + " holds a migration");
+        }
         return new MigrationResult(r.migrationsExecuted, version(r), nothingFound);
     }
 
@@ -173,7 +179,8 @@ public final class FlywaySchemaMigrator implements SchemaMigrator {
             return;
         }
         ApplicationLayerMigrations migrations = new ApplicationLayerMigrations(locations, lister,
-                configuration.getClassLoader(), configuration.getEncoding(), configuration.isFailOnMissingLocations());
+                configuration.getClassLoader(), configuration.getEncoding(),
+                configuration.getSqlMigrationSuffixes(), configuration.isFailOnMissingLocations());
         configuration.resourceProvider(migrations).javaMigrationClassProvider(migrations);
     }
 

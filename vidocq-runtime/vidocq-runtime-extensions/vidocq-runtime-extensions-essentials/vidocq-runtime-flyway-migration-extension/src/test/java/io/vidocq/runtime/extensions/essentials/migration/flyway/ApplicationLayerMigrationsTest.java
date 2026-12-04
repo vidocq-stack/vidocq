@@ -40,13 +40,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** The migrations of an application layer, as Flyway reads them (vidocq#96). */
 class ApplicationLayerMigrationsTest {
 
+    private static final String[] SQL = {".sql"};
     private static final Location[] TEST_MIGRATION = {LocationParser.parseLocation("classpath:db/testmigration")};
 
     @Test
     void aScriptKeepsTheNameFlywaysOwnScannerGivesIt() throws Exception {
         var migrations = new ApplicationLayerMigrations(TEST_MIGRATION,
                 directory -> List.of("db/testmigration/V1__create_widget.sql"), new NameOnlyLoader(),
-                StandardCharsets.UTF_8, false);
+                StandardCharsets.UTF_8, SQL, false);
 
         List<LoadableResource> scripts = List.copyOf(migrations.getResources("V", new String[]{".sql"}));
 
@@ -66,7 +67,7 @@ class ApplicationLayerMigrationsTest {
     void onlyConcreteJavaMigrationsAreClasses() {
         var migrations = new ApplicationLayerMigrations(new Location[]{LocationParser.parseLocation("classpath:db/testjava")},
                 directory -> List.of("db/testjava/NotAMigration.class", "db/testjava/V1__CreateGadget.class"),
-                new NameOnlyLoader(), StandardCharsets.UTF_8, false);
+                new NameOnlyLoader(), StandardCharsets.UTF_8, SQL, false);
 
         assertEquals(List.of(db.testjava.V1__CreateGadget.class), List.copyOf(migrations.getClasses()));
     }
@@ -74,12 +75,22 @@ class ApplicationLayerMigrationsTest {
     @Test
     void anEmptyLocationFailsOnlyWhenAskedTo() {
         assertTrue(new ApplicationLayerMigrations(TEST_MIGRATION, directory -> List.of(), new NameOnlyLoader(),
-                StandardCharsets.UTF_8, false).getResources("V", new String[]{".sql"}).isEmpty());
+                StandardCharsets.UTF_8, SQL, false).getResources("V", new String[]{".sql"}).isEmpty());
         Function<String, List<String>> nothing = directory -> List.of();
         NameOnlyLoader loader = new NameOnlyLoader();
         FlywayException e = assertThrows(FlywayException.class,
-                () -> new ApplicationLayerMigrations(TEST_MIGRATION, nothing, loader, StandardCharsets.UTF_8, true));
+                () -> new ApplicationLayerMigrations(TEST_MIGRATION, nothing, loader, StandardCharsets.UTF_8, SQL, true));
         assertEquals("Unable to resolve location classpath:db/testmigration.", e.getMessage());
+    }
+
+    /** A Java migration is enough, whatever else the folder holds. */
+    @Test
+    void aLocationOfJavaMigrationsIsNotEmpty() {
+        var migrations = new ApplicationLayerMigrations(new Location[]{LocationParser.parseLocation("classpath:db/testjava")},
+                directory -> List.of("db/testjava/README.md", "db/testjava/V1__CreateGadget.class"),
+                new NameOnlyLoader(), StandardCharsets.UTF_8, SQL, true);
+
+        assertEquals(1, migrations.getClasses().size());
     }
 
     @Test
@@ -87,7 +98,7 @@ class ApplicationLayerMigrationsTest {
         var migrations = new ApplicationLayerMigrations(
                 new Location[]{LocationParser.parseLocation("classpath:db/*/scripts")},
                 directory -> List.of("db/blue/scripts/V1__create_widget.sql", "db/blue/other/V2__drop_widget.sql"),
-                new NameOnlyLoader(), StandardCharsets.UTF_8, false);
+                new NameOnlyLoader(), StandardCharsets.UTF_8, SQL, false);
 
         assertEquals(List.of("db/blue/scripts/V1__create_widget.sql"),
                 migrations.getResources("V", new String[]{".sql"}).stream()

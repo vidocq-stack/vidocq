@@ -65,10 +65,12 @@ final class ApplicationLayerMigrations implements ResourceProvider, ClassProvide
      *                               {@code ApplicationLayer.list(layer, directory)}
      * @param loader                 the loader that serves the application's files and classes by name
      * @param encoding               the encoding of the scripts
-     * @param failOnMissingLocations whether a location with no file fails, as Flyway's own option does
+     * @param suffixes               the ends of the names of the scripts, {@code .sql} by default
+     * @param failOnMissingLocations whether a location with no file fails, as Flyway's own option does, and one whose
+     *                               files are no migration, such as a README (BUG-20261205-23)
      */
     ApplicationLayerMigrations(Location[] locations, Function<String, List<String>> lister, ClassLoader loader,
-                               Charset encoding, boolean failOnMissingLocations) {
+                               Charset encoding, String[] suffixes, boolean failOnMissingLocations) {
         for (Location location : locations) {
             List<String> names = lister.apply(location.getRootPath()).stream()
                     .filter(name -> inLocation(location, name))
@@ -76,6 +78,7 @@ final class ApplicationLayerMigrations implements ResourceProvider, ClassProvide
             if (names.isEmpty() && failOnMissingLocations) {
                 throw new FlywayException("Unable to resolve location " + location + ".");
             }
+            int migrationClasses = classes.size();
             for (String name : names) {
                 LayerResource resource = new LayerResource(name, location.getPathRelativeToThis(name), loader, encoding);
                 resources.add(resource);
@@ -83,6 +86,11 @@ final class ApplicationLayerMigrations implements ResourceProvider, ClassProvide
                 if (name.endsWith(".class")) {
                     javaMigration(name, loader);
                 }
+            }
+            if (failOnMissingLocations && classes.size() == migrationClasses
+                    && names.stream().noneMatch(name -> matches(name, "", suffixes))) {
+                throw new FlywayException("Unable to resolve location " + location + ": it holds no migration, only "
+                        + String.join(", ", names));
             }
         }
     }

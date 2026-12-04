@@ -89,6 +89,21 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   (`ExternalFileConfigSource.requireNamedFile`, once, for both sources). `vidocq:run` reads it too before it decides on a
   dev service.
 
+## BUG-20261205-23 — `vidocq.migration.failOnMissingLocations=true` accepts a folder that holds only a README
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-flyway-migration-extension` (`ApplicationLayerMigrations`, `FlywaySchemaMigrator`)
+- **Symptom**: after `vidocq extension add migration-flyway`, `db/migration` holds the README the command wrote. With
+  `vidocq.migration.failOnMissingLocations=true`, documented as "stops the start when a Flyway location holds no script",
+  the application starts on a schema that was not migrated, with the warning `VIDOCQ-MIG-001` only.
+- **Repro**: `FlywaySchemaMigratorTest.strictModeFailsOnALocationThatHoldsOnlyAReadme`.
+- **Cause**: a location was missing when it held no file at all, as in Flyway.
+- **Fix**: a location is missing when no file in it is a migration: a script (the suffixes of Flyway, `.sql`) or a Java
+  migration. A location of SQL callbacks alone is not missing. Where Flyway's own scanner reads the locations (class path,
+  `filesystem:`), each location cannot be told from the others: the start stops when none of them holds a migration.
+  Without the key, nothing changes.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04

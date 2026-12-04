@@ -38,3 +38,7 @@ New in the `{project-version}` development line — everything listed here lande
 * `vidocq create` without an extension, or with one that does not re-export CDI, writes the `requires io.vidocq.vauban.api` the first bean needs. `vidocq doctor` fails on a project that lacks it, and `--fix` adds it (BUG-20261204-74).
 * `vidocq dev` sees a saved page: a `.jsp`, `.jspx`, `.jspf`, `.tag`, `.tagx` or `.tld` file is compiled again and the application reloads, as for a Java source (BUG-20261205-02). See xref:usage.adoc#dev-save-seen[How soon a save is seen].
 * The warning of a startup anomaly ends its message with a full stop before the hint that fixes it. See xref:modules/vidocq-runtime-spi.adoc[the SPI].
+
+== Data
+
+* *`vidocq.migration.failOnMissingLocations=true` stops the start when `db/migration` holds no migration but the `README.md` of `vidocq extension add`*, as the key says. Any file was enough (Vidocq/vidocq#950).
