@@ -161,6 +161,21 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   capital `I` lowers to a dotless `ı`, so `.PROPERTIES` became `.propertıes`, not in the watched set.
 - **Fix**: `toLowerCase(Locale.ROOT)`.
 
+## BUG-20261205-12 — a TLS certificate with the key of another one starts, and every handshake fails
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#949)
+- **Module**: `vidocq-runtime-chappe-webserver-extension` (`TlsMaterial`)
+- **Symptom**: `vidocq.tls.cert` and the `vidocq.tls.key` of another certificate: the application starts and logs its
+  `https` listener, then no client can connect. The same with a key store whose entry holds the two, and under
+  `vidocq.chappe.listener.<name>.tls.`.
+- **Repro**: `TlsConfigurationTest.aKeyOfAnotherCertificateFailsNamingBothFiles` and the two tests after it. Before the
+  fix: `Expected java.lang.IllegalArgumentException to be thrown, but nothing was thrown`.
+- **Cause**: neither the JDK's key store nor its `SSLContext` compares a private key with its certificate.
+- **Fix**: the start compares them, and stops with both files, or the key store and its entry, in the message: the
+  modulus for RSA, a signature checked with the certificate for EC and EdDSA.
+- **Not concerned**: the listeners never read their key material again while they run, so there is no reload to check.
+
 ## BUG-20261127-09 — `vidocq dev` stops with a `FindException` after `vidocq extension add`
 
 - **Date**: 2026-11-27

@@ -23,6 +23,8 @@ import io.vidocq.chappe.api.ClientAuth;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -308,6 +310,42 @@ class TlsConfigurationTest {
         assertTrue(e.getMessage().contains("no key entry"), e.getMessage());
     }
 
+    /** Accepted at start, then no handshake succeeded (BUG-20261205-12). */
+    @ParameterizedTest
+    @ValueSource(strings = {"RSA", "EC", "EdDSA"})
+    void aKeyOfAnotherCertificateFailsNamingBothFiles(String algorithm) throws Exception {
+        Path foreign = files.foreignKey(algorithm);
+
+        assertNotAPair(files.serverCert, foreign);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"EC", "EdDSA"})
+    void aCertificateTakesItsOwnKeyAndNoOtherOfTheSameAlgorithm(String algorithm) throws Exception {
+        TlsFiles.Pair pair = files.pair(algorithm);
+
+        assertTrue(resolve(pem(pair.cert(), pair.key())).isPresent());
+        assertNotAPair(pair.cert(), files.foreignKey(algorithm));
+    }
+
+    @Test
+    void aKeyStoreEntryWhoseKeyIsOfAnotherCertificateFailsNamingIt() throws Exception {
+        Path store = files.mismatchedStore();
+
+        IllegalArgumentException e = refused(Map.of(
+                "vidocq.tls.key-store", store.toString(),
+                "vidocq.tls.key-store-password", TlsFiles.PASSWORD));
+
+        assertTrue(e.getMessage().startsWith("vidocq.tls.key-store: the private key 'server' of " + store
+                + " does not go with its certificate"), e.getMessage());
+    }
+
+    private static void assertNotAPair(Path cert, Path key) {
+        IllegalArgumentException e = refused(pem(cert, key));
+        assertTrue(e.getMessage().startsWith("vidocq.tls.key: the key of " + key
+                + " does not go with the certificate of " + cert), e.getMessage());
+    }
+
     @Test
     void theProtocolsDefaultToTls13And12() {
         assertEquals(List.of("TLSv1.3", "TLSv1.2"), List.of(engine(pem()).getEnabledProtocols()));
@@ -457,9 +495,11 @@ class TlsConfigurationTest {
     }
 
     private static Map<String, String> pem() {
-        return Map.of(
-                "vidocq.tls.cert", files.serverCert.toString(),
-                "vidocq.tls.key", files.serverKey.toString());
+        return pem(files.serverCert, files.serverKey);
+    }
+
+    private static Map<String, String> pem(Path cert, Path key) {
+        return Map.of("vidocq.tls.cert", cert.toString(), "vidocq.tls.key", key.toString());
     }
 
     /** A server engine of the HTTPS listener of {@code config}, as Chappe creates one for a connection. */

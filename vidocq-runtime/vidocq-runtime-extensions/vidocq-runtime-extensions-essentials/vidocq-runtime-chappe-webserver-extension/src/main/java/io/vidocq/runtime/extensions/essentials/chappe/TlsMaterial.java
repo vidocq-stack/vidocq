@@ -32,8 +32,12 @@ import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyStore;
 import java.security.PrivateKey;
+import java.security.PublicKey;
+import java.security.Signature;
+import java.security.SignatureException;
 import java.security.cert.Certificate;
 import java.security.cert.CertificateFactory;
+import java.security.interfaces.RSAKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -296,11 +300,16 @@ record TlsMaterial(VidocqConfig config, String prefix) {
         if (chain.isEmpty()) {
             throw new IllegalArgumentException(name(CERT) + ": " + cert + " holds no certificate");
         }
+        PrivateKey privateKey = privateKey(key);
+        String mismatch = name(KEY) + ": the key of " + key + " does not go with the certificate of " + cert;
         try {
-            return keyManagers(privateKey(key), chain.toArray(Certificate[]::new));
+            if (!goTogether(privateKey, chain.getFirst().getPublicKey())) {
+                throw new IllegalArgumentException(mismatch + ", " + name(CERT) + ", whose first certificate is the"
+                        + " server's: no handshake would succeed");
+            }
+            return keyManagers(privateKey, chain.toArray(Certificate[]::new));
         } catch (GeneralSecurityException e) {
-            throw new IllegalArgumentException(name(KEY) + ": the key of " + key + " does not go with the certificate"
-                    + " of " + cert + ": " + e.getMessage(), e);
+            throw new IllegalArgumentException(mismatch + ": " + e.getMessage(), e);
         }
     }
 
@@ -313,7 +322,12 @@ record TlsMaterial(VidocqConfig config, String prefix) {
         char[] password = value(KEY_STORE_PASSWORD).map(String::toCharArray).orElseThrow();
         try {
             PrivateKey key = (PrivateKey) store.keyStore().getKey(entry, password);
-            return keyManagers(key, store.keyStore().getCertificateChain(entry));
+            Certificate[] chain = store.keyStore().getCertificateChain(entry);
+            if (!goTogether(key, chain[0].getPublicKey())) {
+                throw new IllegalArgumentException(name(KEY_STORE) + ": the private key '" + entry + "' of "
+                        + store.file() + " does not go with its certificate: no handshake would succeed");
+            }
+            return keyManagers(key, chain);
         } catch (GeneralSecurityException e) {
             throw new IllegalArgumentException(name(KEY_STORE) + ": cannot read the private key '" + entry + "' of "
                     + store.file() + " with " + name(KEY_STORE_PASSWORD)
@@ -353,6 +367,43 @@ record TlsMaterial(VidocqConfig config, String prefix) {
                     + String.join(", ", entries) + ": set " + name(KEY_ALIAS) + " to the one the listener serves");
         }
         return entries.getFirst();
+    }
+
+    /**
+     * Whether {@code key} is the private half of {@code certified}. The JDK does not check it: a context built with two
+     * halves that differ starts, and fails each handshake (BUG-20261205-12). A key of an algorithm not known here is
+     * left to the JDK.
+     */
+    private static boolean goTogether(PrivateKey key, PublicKey certified) throws GeneralSecurityException {
+        if (key instanceof RSAKey secret && certified instanceof RSAKey open) {
+            return secret.getModulus().equals(open.getModulus());
+        }
+        if (!key.getAlgorithm().equals(certified.getAlgorithm())) {
+            return false;
+        }
+        return switch (key.getAlgorithm()) {
+            case "EC" -> signs(key, certified, "SHA256withECDSA");
+            case "EdDSA" -> signs(key, certified, "EdDSA");
+            default -> true;
+        };
+    }
+
+    /** Whether {@code certified} verifies what {@code key} signs. */
+    private static boolean signs(PrivateKey key, PublicKey certified, String algorithm)
+            throws GeneralSecurityException {
+        byte[] probe = "vidocq".getBytes(StandardCharsets.US_ASCII);
+        Signature signer = Signature.getInstance(algorithm);
+        signer.initSign(key);
+        signer.update(probe);
+        byte[] signature = signer.sign();
+        Signature verifier = Signature.getInstance(algorithm);
+        verifier.initVerify(certified);
+        verifier.update(probe);
+        try {
+            return verifier.verify(signature);
+        } catch (SignatureException _) {
+            return false; // a signature of another curve has another size
+        }
     }
 
     /** The key managers of one private key and its certificate chain, through an in-memory key store. */

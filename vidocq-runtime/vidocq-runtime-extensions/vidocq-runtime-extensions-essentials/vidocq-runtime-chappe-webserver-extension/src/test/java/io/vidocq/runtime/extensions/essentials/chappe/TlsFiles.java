@@ -21,13 +21,16 @@ package io.vidocq.runtime.extensions.essentials.chappe;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
+import java.security.KeyPairGenerator;
 import java.security.KeyStore;
 import java.security.PrivateKey;
 import java.security.SecureRandom;
+import java.security.cert.Certificate;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -259,6 +262,41 @@ final class TlsFiles {
     /** The certificate of the {@value #SECOND_ALIAS} entry of {@link #twoKeyStore()}. */
     X509Certificate secondCertificate() throws Exception {
         return (X509Certificate) load(twoKeyStore()).getCertificate(SECOND_ALIAS);
+    }
+
+    /** The PKCS#8 file of a new key pair of {@code algorithm}, which belongs to no certificate of this directory. */
+    Path foreignKey(String algorithm) throws Exception {
+        return write(dir.resolve("foreign-" + algorithm + ".key"), pem("PRIVATE KEY", newKey(algorithm).getEncoded()));
+    }
+
+    /** A key store whose {@code server} entry holds the server certificate and the key of another one. */
+    Path mismatchedStore() throws Exception {
+        KeyStore store = KeyStore.getInstance("PKCS12");
+        store.load(null, null);
+        store.setKeyEntry("server", newKey("RSA"), PASSWORD.toCharArray(), new Certificate[] {serverCertificate});
+        Path file = dir.resolve("mismatched.p12");
+        try (OutputStream out = Files.newOutputStream(file)) {
+            store.store(out, PASSWORD.toCharArray());
+        }
+        return file;
+    }
+
+    /** A PEM certificate of a new key pair of {@code algorithm}, and its key. */
+    Pair pair(String algorithm) throws Exception {
+        Path file = dir.resolve(algorithm + ".p12");
+        keytool("-genkeypair", "-alias", "pair", "-keyalg", algorithm, "-validity", "2", "-dname", "CN=" + algorithm,
+                "-storetype", "PKCS12", "-keystore", file.toString(), "-storepass", PASSWORD, "-keypass", PASSWORD);
+        KeyStore store = load(file);
+        return new Pair(
+                write(dir.resolve(algorithm + ".crt"), pem("CERTIFICATE", store.getCertificate("pair").getEncoded())),
+                write(dir.resolve(algorithm + ".key"),
+                        pem("PRIVATE KEY", store.getKey("pair", PASSWORD.toCharArray()).getEncoded())));
+    }
+
+    record Pair(Path cert, Path key) {}
+
+    private static PrivateKey newKey(String algorithm) throws GeneralSecurityException {
+        return KeyPairGenerator.getInstance(algorithm).generateKeyPair().getPrivate();
     }
 
     /** A key store that holds the server certificate and no key. */

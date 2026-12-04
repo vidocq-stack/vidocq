@@ -19,3 +19,7 @@ New in the `{project-version}` development line — everything listed here lande
 == Configuration
 
 * *The external `vidocq.properties` applies with MicroProfile Config too.* The file in `$VIDOCQ_CONFIG_DIR`, or in `conf/` of a jlink image, was ignored as soon as a MicroProfile extension was present. It now overrides the files of the application in every case. See xref:usage.adoc#_microprofile_configuration[MicroProfile configuration].
+
+== Fixes
+
+* The start stops when `vidocq.tls.key` is not the key of `vidocq.tls.cert`, or a key store entry holds the key of another certificate, and names both. The application started, and every TLS handshake failed (BUG-20261205-12).
