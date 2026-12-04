@@ -48,10 +48,10 @@ This is the "low-level" API demonstrating how to integrate Cassini into any thir
 
 `cassini-jdk-http` also provides a `JdkHttpRuntimeDelegate` via ServiceLoader, so `SeBootstrap.start()` would work too. However, this example demonstrates the direct API to showcase the decoupling.
 
-**Conflict warning**: if both `cassini-chappe` and `cassini-jdk-http` are on the module path, `RuntimeDelegate.getInstance()` returns the first one found (non-deterministic). Force the choice via:
+**Conflict warning**: if both `cassini-chappe` and `cassini-jdk-http` are on the module path, `RuntimeDelegate.getInstance()` returns the first one found (unspecified). Choose in Java, before the start; the system property `jakarta.ws.rs.ext.RuntimeDelegate` is read only when no provider is found:
 
-```bash
-java -Djakarta.ws.rs.ext.RuntimeDelegate=io.vidocq.cassini.jdkhttp.JdkHttpRuntimeDelegate ...
+```java
+RuntimeDelegate.setInstance(new JdkHttpRuntimeDelegate());
 ```
 
 In practice, an application includes only **one** transport in its `pom.xml`.

@@ -51,18 +51,12 @@ First provider found → used
 
 ### Conflict if multiple transports on the classpath
 
-If both `cassini-chappe` and `cassini-jdk-http` are in the module graph, the ServiceLoader returns the **first** one found — non-deterministic behavior.
+If both `cassini-chappe` and `cassini-jdk-http` are present, `ServiceLoader` returns the **first** one it finds: the first of the class path, an unspecified one of the module path.
 
-**Solution**: force the choice via the standard JAX-RS system property:
+**Solution**: choose in Java, before the start. The system property `jakarta.ws.rs.ext.RuntimeDelegate` does not choose: Jakarta REST reads it only when it finds no provider.
 
-```bash
-java -Djakarta.ws.rs.ext.RuntimeDelegate=io.vidocq.cassini.chappe.ChappeRuntimeDelegate ...
-```
-
-or the reverse for JDK:
-
-```bash
-java -Djakarta.ws.rs.ext.RuntimeDelegate=io.vidocq.cassini.jdkhttp.JdkHttpRuntimeDelegate ...
+```java
+RuntimeDelegate.setInstance(new ChappeRuntimeDelegate());   // or new JdkHttpRuntimeDelegate()
 ```
 
 In practice, an application uses only **one** transport: include only one of the two artifacts (`cassini-chappe` OR `cassini-jdk-http`) in the `pom.xml`.
