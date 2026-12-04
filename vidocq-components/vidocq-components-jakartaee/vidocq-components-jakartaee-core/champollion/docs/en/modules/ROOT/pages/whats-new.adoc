@@ -13,3 +13,4 @@ New in the `{project-version}` development line — everything listed here lande
 * xref:reference.adoc[`JsonbConfig`]: the error of a missing required `@JsonbCreator` parameter names the JSON member, not the Java parameter.
 * xref:reference.adoc[`JsonbConfig`]: `withLocale` is the locale of the `@JsonbNumberFormat` and `@JsonbDateFormat` that name none; the format of `withDateFormat` is read with its locale wherever it is written with it.
 * xref:reference.adoc[`JsonbConfig`]: `withEncoding` is the encoding streams are written in, and read in when neither a byte order mark nor the zero bytes of UTF-16 and UTF-32 tell another one.
+* xref:usage.adoc[`JsonbDeserializer`]: a deserializer that reads only a part of its value, or none of it, no longer breaks the reading of what follows: the rest is skipped. `parser.hasNext()` is false once the value is read.

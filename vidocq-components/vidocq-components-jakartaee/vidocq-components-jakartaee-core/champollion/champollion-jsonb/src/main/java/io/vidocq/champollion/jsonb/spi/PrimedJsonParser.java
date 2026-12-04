@@ -64,6 +64,11 @@ public final class PrimedJsonParser implements JsonParser {
         return target;
     }
 
+    /** Whether the event has been given back: this parser then behaves exactly as its {@link #delegate()}. */
+    boolean isSpent() { return primed == null; }
+
+    JsonParser delegate() { return delegate; }
+
     @Override public boolean hasNext() { return primed != null || delegate.hasNext(); }
 
     @Override public Event next() {

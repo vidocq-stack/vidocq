@@ -623,7 +623,7 @@ final class RestBindingEmitter {
 
     /**
      * A reader method of {@code t} that calls a {@code JsonbDeserializer}: like the runtime, it hands it the parser on
-     * the value's first event (a JSON {@code null} included) and the property's type.
+     * the value's first event (a JSON {@code null} included) and the property's type, and skips what it leaves unread.
      */
     private String deserializerReader(TypeMirror t, RestBindings.Instance deserializer) {
         String field = instance(deserializer) + GET;
@@ -633,9 +633,10 @@ final class RestBindingEmitter {
         String name = "__r" + readerNames.size();
         readerNames.put(key, name);
         readers.append(PRIVATE_STATIC).append(render(t)).append(' ').append(name).append(READER_PARAMETERS)
-                .append("        return ").append(field).append(".deserialize(p, ")
+                .append("        var value = io.vidocq.champollion.jsonb.spi.DeserializerParser.on(e, p);\n")
+                .append(I8).append(render(t)).append(" read = ").append(field).append(".deserialize(value, ")
                 .append("io.vidocq.champollion.jsonb.spi.JsonbContexts.deserialization(ctx), ").append(render(t))
-                .append(".class);\n    }\n\n");
+                .append(".class);\n        value.finish();\n        return read;\n    }\n\n");
         return name;
     }
 

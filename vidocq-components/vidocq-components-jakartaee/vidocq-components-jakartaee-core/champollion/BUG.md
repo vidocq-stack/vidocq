@@ -21,6 +21,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Correction** : `PropertyNames` holds the names of a configuration, from a predefined strategy or from the
   application's object (JSON-B 3.0 §4.1.3), and every property gets its name there. A name is still computed once, when
   the writer or the reader of its class is built; a `Jsonb` with a strategy does not use the generated bindings, as before.
+- **Vérification** : the tests above, red before the fix and green after; full runs in BUG-20261204-92.
 
 ## BUG-20261204-91 — JSON-B: `CASE_INSENSITIVE` reads the exact names only
 
@@ -34,6 +35,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   answers the exact name first, then the name whatever its case ("Deserialization will be case insensitive", Javadoc of
   the constant). Names given by `@JsonbProperty` match whatever their case too, as in Yasson. The other configurations
   keep their `HashMap`.
+- **Vérification** : the tests above, red before the fix and green after; full runs in BUG-20261204-92.
 
 ## BUG-20261204-95 — JSON-B: an unknown naming strategy name is ignored without a message
 
@@ -45,6 +47,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Cause** : the switch on the predefined names answered the Java name by default.
 - **Correction** : `JsonbBuilder.build()` throws a `JsonbException` that names the value and the known strategies, as
   Yasson does. A value that is neither a string nor a `PropertyNamingStrategy` is refused the same way.
+- **Vérification** : the tests above, red before the fix and green after; full runs in BUG-20261204-92.
 
 ## BUG-20261204-96 — JSON-B: `jsonb.fail-on-unknown-properties` has no effect on records
 
@@ -58,6 +61,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   configuration.
 - **Correction** : both call `skipUnknown`, as the loops of a class and of a creator do. The default stays the
   must-ignore policy of JSON-B 3.0 §3.18.
+- **Vérification** : the tests above, red before the fix and green after; full runs in BUG-20261204-92.
 
 ## BUG-20261204-97 — JSON-B: the error of a missing creator parameter names `arg1`, not the JSON name
 
@@ -70,6 +74,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Cause** : the message took the Java name of the parameter.
 - **Correction** : it takes the JSON name the parameter is read from (`@JsonbProperty`, else the Java name under the
   naming strategy).
+- **Vérification** : the tests above, red before the fix and green after; full runs in BUG-20261204-92.
 
 ## BUG-20261204-94 — JSON-B: `JsonbConfig.withLocale` is not applied to `@JsonbNumberFormat`
 
@@ -85,6 +90,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Correction** : the configured locale is the default one of both annotations (JSON-B 3.0 §4.8: "default locale can be
   customized globally using `withDateFormat` and `withLocale`"), on write and on read, creator parameters included; the
   locale of an annotation wins. Without a configured locale nothing changes: the formats do not depend on the machine.
+- **Vérification** : the tests above, red before the fix and green after; full runs in BUG-20261204-92.
 
 ## BUG-20261204-93 — JSON-B: `JsonbConfig.withEncoding` is ignored
 
@@ -101,6 +107,35 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   them is configured. Yasson decodes every stream with the configured encoding. A name Java does not know is a
   `JsonbException` when the `Jsonb` is created. Without the property, or with `UTF-8`, the code paths are the same as before.
 - **Reste ouvert** : a character the encoding does not have is written as `?`, as `java.io.OutputStreamWriter` and Yasson do.
+- **Vérification** : the tests above, red before the fix and green after; full runs in BUG-20261204-92.
+
+## BUG-20261204-92 — JSON-B: a `JsonbDeserializer` that does not read its whole value breaks the document
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-jsonb-config` (Vidocq/vidocq#946)
+- **Module touché** : `champollion-jsonb` (`DeserializerParser`, `RuntimeReadRegistry`),
+  `champollion-codegen-apt` (`RestBindingEmitter`)
+- **Symptôme** : a deserializer that never reads the parser fails with `Expected KEY_NAME, got VALUE_STRING` when it is
+  registered with `withDeserializers` or set on a creator parameter. On an annotated property whose value is an object,
+  read by the runtime or by a generated binding, it is worse: the members of the unread object are read as members of the
+  enclosing bean, and the ones that follow are lost. Registered with `withDeserializers`, the loop of the
+  `JsonbDeserializer` Javadoc (`while (parser.hasNext())`) reads the rest of the document and fails with
+  `NoSuchElementException`.
+- **Reproduction minimale** : `UnreadValueDeserializerTest` (runtime) and `RestBindingsConfigTest` (generated binding).
+- **Cause** : the deserializer was given the parser of the document, and whatever it left unread stayed there.
+- **Correction** : `DeserializerParser`, the parser given to every deserializer, stands for one value: its `hasNext()`
+  is false once the value is read, `next()` then throws `NoSuchElementException`, and what is left of the value when the
+  deserializer returns is skipped, the whole value when it read nothing. A registered deserializer still gets its parser
+  before the value, but a call that reads a value without `next()` (`getString()`, `getObject()`...) reads that value:
+  it gave the name of the member, which would now be taken for the value without an error. It replaces the
+  `DepthTrackingParser` of annotated properties. A deserializer called inside the value of another shares its count
+  instead of wrapping it: the parsers of nested deserializers no longer pile up (open point of BUG-20261204-09). Without
+  a user deserializer, nothing changes in what is executed.
+- **Reste ouvert** : a generated binding compiled before this fix calls the deserializer directly: it has to be compiled
+  again. A deserializer that takes `getArrayStream()` or `getObjectStream()` must read the stream to its end.
+- **Vérification** : the tests above, red before the fix and green after; Champollion modules (JSON-B 413, Codegen APT
+  93, architecture 47 tests), Cassini Core 783 and Client 216, Cyrano Core 290, 0 failures; JSON-B TCK 3.0 on the jars
+  of the branch: 295 tests, 0 failures, 5 skipped.
 
 ## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
 
@@ -130,7 +165,8 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   `dynamicValue` takes the event already read.
 - **Reste ouvert** : no limit on the nesting depth itself (the recursion of the readers grows with it); a user
   `JsonbDeserializer` that calls `DeserializationContext.deserialize` for a member holding its own type still adds
-  one `DepthTrackingParser` per level, which cannot be skipped since it counts the structures.
+  one `DepthTrackingParser` per level, which cannot be skipped since it counts the structures (fixed since:
+  BUG-20261204-92).
 - **Vérification** : the two test classes, red before the fix and green after; Champollion modules verify (JSON-P 742,
   JSON-B 338, Codegen APT 87 tests, 0 failures); JSON-B TCK 3.0: 295 tests, 0 failures, 5 skipped.
 

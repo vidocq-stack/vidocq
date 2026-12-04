@@ -19,6 +19,7 @@
  */
 package io.vidocq.champollion.jsonb.internal;
 
+import io.vidocq.champollion.jsonb.spi.DeserializerParser;
 import io.vidocq.champollion.jsonb.spi.PrimedJsonParser;
 import io.vidocq.champollion.jsonp.internal.NumberLimits;
 import jakarta.json.bind.JsonbException;
@@ -354,7 +355,15 @@ final class RuntimeReadRegistry {
         }
         if (direct == null) return null;
         final jakarta.json.bind.serializer.JsonbDeserializer deser = direct;
-        return parser -> deser.deserialize(parser, deserContext, fullType);
+        return parser -> deserialize(deser, DeserializerParser.before(parser), fullType);
+    }
+
+    /** What {@code deserializer} makes of a value; what it leaves unread of it is skipped. */
+    private Object deserialize(jakarta.json.bind.serializer.JsonbDeserializer<?> deserializer, DeserializerParser value,
+                               Type type) {
+        Object result = deserializer.deserialize(value, deserContext, type);
+        value.finish();
+        return result;
     }
 
     /**
@@ -403,12 +412,10 @@ final class RuntimeReadRegistry {
             throw new JsonbException("Cannot instantiate JsonbDeserializer " + dClass, e);
         }
         if (advanceParser) {
-            return java.util.Optional.of((BindingReader.UserDeserializer) parser -> {
-                parser.next();
-                return deser.get().deserialize(parser, deserContext, targetType);
-            });
+            return java.util.Optional.of(parser ->
+                    deserialize(deser.get(), DeserializerParser.on(parser.next(), parser), targetType));
         }
-        return java.util.Optional.of((BindingReader.UserDeserializer) parser -> deser.get().deserialize(parser, deserContext, targetType));
+        return java.util.Optional.of(parser -> deserialize(deser.get(), DeserializerParser.before(parser), targetType));
     }
 
     /** Variant of {@link #readerFor(Type)} without adapter but preserving {@link java.lang.reflect.ParameterizedType}s. */
@@ -1200,113 +1207,14 @@ final class RuntimeReadRegistry {
         } catch (Throwable ex) {
             throw AccessFailures.wrap(CTOR_FAILED + type, type, ex);
         }
-        boolean open = true;
-        while (open) {
-            open = readMember(p, inst, ctor.getDeclaringClass(), writers);
+        JsonParser.Event e;
+        while ((e = p.next()) != JsonParser.Event.END_OBJECT) {
+            String key = keyName(p, e);
+            BeanWriter w = writers.get(key);
+            if (w == null) skipUnknown(p, key, ctor.getDeclaringClass());
+            else w.apply(inst, p);
         }
         return inst;
-    }
-
-    /** Reads the next member of a bean into {@code inst}; false once the bean's object is closed. */
-    private boolean readMember(JsonParser p, Object inst, Class<?> declaring, Map<String, BeanWriter> writers) {
-        JsonParser.Event e = p.next();
-        if (e == JsonParser.Event.END_OBJECT) return false;
-        String key = keyName(p, e);
-        BeanWriter w = writers.get(key);
-        if (w == null) {
-            skipUnknown(p, key, declaring);
-            return true;
-        }
-        if (!(w.reader() instanceof BindingReader.UserDeserializer)) {
-            // Internal readers consume exactly their value.
-            w.apply(inst, p);
-            return true;
-        }
-        // Escape hatch for user JsonbDeserializers only (TCK pattern: the deserializer
-        // consumed up to the parent's END_OBJECT). Its own END_OBJECT must not end the
-        // bean (BUG-20260611-01 for internal readers, BUG-20261028-05 for deserializers):
-        // the parser counts the structures the deserializer opens and closes.
-        var tracked = new DepthTrackingParser(p);
-        w.apply(inst, tracked);
-        return !tracked.closedEnclosingObject();
-    }
-
-    /**
-     * Parser handed to the user deserializer of a bean member. It counts the structures that the deserializer
-     * opens and closes, so that the bean reader can tell the end of the member's own value from the end of the
-     * bean, which some deserializers consume too. Structures read through a stream are not counted: a
-     * deserializer that reads its value that way stays inside the bean.
-     */
-    private static final class DepthTrackingParser implements JsonParser {
-        private final JsonParser delegate;
-        private int depth;
-
-        DepthTrackingParser(JsonParser delegate) { this.delegate = delegate; }
-
-        /** Whether the deserializer consumed the {@code END_OBJECT} of the enclosing bean. */
-        boolean closedEnclosingObject() { return depth < 0; }
-
-        @Override
-        public Event next() {
-            Event e = delegate.next();
-            if (e == Event.START_OBJECT || e == Event.START_ARRAY) depth++;
-            else if (e == Event.END_OBJECT || e == Event.END_ARRAY) depth--;
-            return e;
-        }
-
-        @Override
-        public jakarta.json.JsonObject getObject() {
-            var value = delegate.getObject();
-            depth--;
-            return value;
-        }
-
-        @Override
-        public jakarta.json.JsonArray getArray() {
-            var value = delegate.getArray();
-            depth--;
-            return value;
-        }
-
-        @Override
-        public jakarta.json.JsonValue getValue() {
-            Event current = delegate.currentEvent();
-            var value = delegate.getValue();
-            if (current == Event.START_OBJECT || current == Event.START_ARRAY) depth--;
-            return value;
-        }
-
-        @Override
-        public void skipObject() {
-            skip(Event.END_OBJECT, delegate::skipObject);
-        }
-
-        @Override
-        public void skipArray() {
-            skip(Event.END_ARRAY, delegate::skipArray);
-        }
-
-        /** A skip closes the innermost structure when it moves the parser to its end. */
-        private void skip(Event end, Runnable skip) {
-            Event before = delegate.currentEvent();
-            skip.run();
-            if (before != end && delegate.currentEvent() == end) depth--;
-        }
-
-        @Override public boolean hasNext() { return delegate.hasNext(); }
-        @Override public Event currentEvent() { return delegate.currentEvent(); }
-        @Override public String getString() { return delegate.getString(); }
-        @Override public boolean isIntegralNumber() { return delegate.isIntegralNumber(); }
-        @Override public int getInt() { return delegate.getInt(); }
-        @Override public long getLong() { return delegate.getLong(); }
-        @Override public BigDecimal getBigDecimal() { return delegate.getBigDecimal(); }
-        @Override public jakarta.json.stream.JsonLocation getLocation() { return delegate.getLocation(); }
-        @Override public java.util.stream.Stream<jakarta.json.JsonValue> getArrayStream() { return delegate.getArrayStream(); }
-        @Override public java.util.stream.Stream<Map.Entry<String, jakarta.json.JsonValue>> getObjectStream() {
-            return delegate.getObjectStream();
-        }
-        @Override public java.util.stream.Stream<jakarta.json.JsonValue> getValueStream() { return delegate.getValueStream(); }
-        @Override public void close() { delegate.close(); }
     }
 
     /** Skips the value of an unknown member, unless the configuration rejects unknown properties. */
