@@ -46,11 +46,14 @@ Bodoni sits in the Jakarta EE web tier next to Peano (Expression Language 6.0) a
 == Quick links
 
 * xref:getting-started.adoc[Getting started]
+* xref:integration.adoc[Integration]: Vidocq, a `main` with Foy, Tomcat, Open Liberty
+* xref:configuration.adoc[Configuration]: language, time zone, texts, database
 * xref:usage.adoc[Usage patterns]
 * xref:concepts.adoc[Concepts]
 * xref:internals.adoc[Internals]
-* xref:tck.adoc[TCK status]
 * xref:reference.adoc[Reference]
+* xref:tck.adoc[TCK status]
+* xref:performance.adoc[Performance]
 * xref:migration.adoc[Migration]
 
 [NOTE]

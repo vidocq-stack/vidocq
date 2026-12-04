@@ -1,0 +1,158 @@
+= Integration
+:description: Put Ibarra in your stack: Vidocq with the CLI or Maven, Foy in a main, and why a server with its own Pages engine keeps it.
+
+[.lead]
+How to add Ibarra to the stack you have. Each recipe ends with a request that answers.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the Pages extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| A `main`, with the Servlet container Foy
+| <<main>>
+| By hand with Ibarra 0.4.0 on Java 25; a test of every build serves compiled pages with Foy
+
+| Tomcat, Open Liberty, WildFly, GlassFish, Payara
+| <<servers,Use the Pages engine of the server>>
+| By hand with Ibarra 0.4.0 and Tomcat 11.0.26: no integration
+
+| Quarkus
+| Nothing: Ibarra runs in Foy only
+| Not tried
+|===
+
+*Should you?* Your pages are standard Jakarta Pages: the same files run on Tomcat with its engine and on Vidocq with Ibarra. What Ibarra changes is _when_ they are compiled: during the build. A page with an error fails the build, not the visitor, and the running application holds no Java compiler.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with the pages, the Servlet container and the expressions:
+
+[source,bash]
+----
+vidocq create --name my-pages --group-id com.acme --extension ibarra-pages
+cd my-pages
+vidocq dev
+----
+
+Put a page in `src/main/resources/META-INF/resources/hello.jsp`:
+
+[source,jsp]
+----
+<%@ page contentType="text/html;charset=UTF-8" session="false" %>
+<p>Hello ${param.name}!</p>
+----
+
+[source,console]
+----
+$ curl "http://localhost:8080/hello.jsp?name=Ada"
+<p>Hello Ada!</p>
+----
+
+`vidocq dev` does not notice that you saved a page: xref:vidocq-extension.adoc#dev-mode[what to do].
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add ibarra-pages
+----
+
+It writes the dependency in the `pom.xml`:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-ibarra-pages-extension</artifactId>
+</dependency>
+----
+
+and these lines in `module-info.java`:
+
+[source,java]
+----
+requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
+requires io.vidocq.ibarra.api;   // the compiled pages use it: without it, no page is compiled
+requires io.vidocq.peano.api;    // the ${...} expressions of the pages
+----
+
+Two more things are yours to add, when the pages need them:
+
+[cols="3,4"]
+|===
+| Your pages | Add
+
+| read a CDI bean: `${cart.total}`
+| `vidocq extension add peano-el`, and `requires io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject`. Without `peano-el`, the request is a `500`: xref:vidocq-extension.adoc#cdi-beans[CDI beans in a page].
+
+| are behind a servlet of yours: `getRequestDispatcher("/WEB-INF/views/cart.jsp")`
+| `vidocq extension add foy-servlet`, and `requires io.vidocq.foy.api`, `io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject`. Without them, the compiler says `package io.vidocq.foy.spi.gen is not visible`.
+|===
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the ones of xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Cassini's page], with `ibarra-pages` in place of `cassini-rest`. Then move the pages: a project made for a server has them in `src/main/webapp`, and Vidocq reads `src/main/resources`.
+
+[cols="1,1"]
+|===
+| From | To
+
+| `src/main/webapp/*.jsp`, CSS, images
+| `src/main/resources/META-INF/resources/`
+
+| `src/main/webapp/WEB-INF/`
+| `src/main/resources/WEB-INF/`
+
+| `src/main/webapp/WEB-INF/tags/`
+| `src/main/resources/META-INF/resources/WEB-INF/tags/` (xref:configuration.adoc#tag-files-explained[why])
+|===
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The `pom.xml` is the one of any Vidocq application, with the BOM, the runtime and its plugin: xref:{page-component-version}@cassini::integration.adoc#vidocq-maven[the lines to copy]. In place of Cassini's extension, put the dependency and the `requires` lines of <<vidocq-add>>. Then:
+
+[source,bash]
+----
+./mvnw vidocq:dev
+----
+
+Do not declare `ibarra-maven-plugin` there: the Vidocq plugin compiles the pages.
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[the startup report and the dev mode].
+
+[#main]
+== A `main`, with Foy
+
+`ibarra-maven-plugin` compiles the pages of `src/main/webapp` into your module, and `ibarra-foy` serves them in Foy, the Servlet container of the project. The whole project, to copy: xref:getting-started.adoc#standalone[Getting started, Standalone].
+
+[source,console]
+----
+$ curl "http://localhost:8080/hello.jsp?name=Ada"
+<p>Hello Ada!</p>
+----
+
+WARNING: This works on the *module path* only (`java --module-path ... --module ...`). On the class path, Foy does not find the compiled pages, and the `main` of that page stops with `NoSuchElementException: No value present`.
+
+Adding the standard tags (`c:forEach`, `fmt:formatNumber`...): xref:{page-component-version}@bodoni::integration.adoc#main[Bodoni, A main with Foy].
+
+[#servers]
+== Tomcat, Open Liberty, WildFly, GlassFish, Payara
+
+These servers have a Pages engine: deploy your pages as they are, without Ibarra.
+
+A page Ibarra compiled does run on Tomcat, as a servlet you declare in `web.xml` by the name of its generated class. But `*.jsp` still belongs to the engine of Tomcat, which looks for the file and answers `404`, and the generated name is not one to rely on. Ibarra plugs into one container, Foy, through `ibarra-foy`: there is no module for the others.
+
+Coming from one of these servers and going to Vidocq is another subject: xref:migration.adoc[Migration].

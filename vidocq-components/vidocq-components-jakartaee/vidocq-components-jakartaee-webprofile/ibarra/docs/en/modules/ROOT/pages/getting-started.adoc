@@ -1,61 +1,277 @@
 = Getting started
-:description: Precompile an application module with Ibarra and deploy it in Foy.
+:description: A first JSP page compiled by Ibarra: in a Vidocq application, or with the Servlet container Foy in a main.
 
 [.lead]
-Ibarra compiles JSP/JSPX pages into application modules during the build. Its Foy
-binding serves those pages over HTTP without a compiler at run time: the EL, the TLD
-functions, the listeners and the tag-handler invocations of a page are generated at build time.
+A first JSP page, compiled during the build: in a Vidocq application, or in a `main` with the Servlet container Foy.
 
-== Prerequisites
+[#with-vidocq]
+== With Vidocq
 
-* **Java 25** — Temurin recommended. Module path enabled.
-* **Maven 3.10.0** — pinned via `.sdkmanrc` at the root of the monorepo, which builds with its wrapper `./mvnw`.
-* Strict Java Modules: one `module-info.java` per Maven module.
+Create a project with the Pages extension:
 
-== Maven setup
-
-[source,xml,subs=attributes+]
+[source,bash]
 ----
-<dependency>
-    <groupId>io.vidocq.ibarra</groupId>
-    <artifactId>ibarra-api</artifactId>
-    <version>{project-version}</version>
-</dependency>
-
-<plugin>
-    <groupId>io.vidocq.ibarra</groupId>
-    <artifactId>ibarra-maven-plugin</artifactId>
-    <version>{project-version}</version>
-    <executions>
-        <execution>
-            <goals><goal>precompile</goal></goals>
-        </execution>
-    </executions>
-</plugin>
+vidocq create --name my-pages --group-id com.acme --extension ibarra-pages
+cd my-pages
 ----
 
-The application module requires `io.vidocq.ibarra.api`; generated packages need
-no exports or opens. Put pages in `src/main/webapp` and run `mvn package`.
-See xref:modules/maven-plugin.adoc[the plugin reference] and
-link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/ibarra/examples/precompiled-pages[`examples/precompiled-pages`]
-in Ibarra's folder for a complete buildable example. On the Vidocq runtime,
-the Pages extension (`vidocq-runtime-ibarra-pages-extension`) replaces this plugin:
-`vidocq:generate` compiles the pages the application keeps under `META-INF/resources/`.
+Add a page:
 
-Deploy with `ibarra-foy` and the explicit application layer as described in
-xref:modules/foy-binding.adoc[the binding reference]. Default packaging compiles EL
-through Peano; applications using EL add `peano-api` and require its Java module.
-Packaging never enables startup preview.
-
-== A first page (initial I5)
-
+.src/main/resources/META-INF/resources/hello.jsp
 [source,jsp]
 ----
 <%@ page contentType="text/html;charset=UTF-8" session="false" %>
-<p>Hello!</p>
+<p>Hello ${param.name}!</p>
 ----
 
-Placed in `src/main/webapp/hello.jsp`, it is compiled during the build and served by Foy at `/hello.jsp`.
+Start the application:
+
+[source,bash]
+----
+vidocq dev
+----
+
+[source,console]
+----
+$ curl "http://localhost:8080/hello.jsp?name=Ada"
+<p>Hello Ada!</p>
+----
+
+=== A page that reads a bean
+
+The page shows a CDI bean. Reading one needs the Expression Language extension in your own `pom.xml`:
+
+[source,bash]
+----
+vidocq extension add peano-el
+----
+
+Add the three last lines to `module-info.java`:
+
+.src/main/java/module-info.java
+[source,java]
+----
+module com.acme.my.pages {
+    requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
+    requires io.vidocq.ibarra.api;
+    requires io.vidocq.peano.api;
+    requires io.vidocq.runtime.extensions.jakartaee.core.peano;
+
+    requires io.vidocq.vauban.api;
+    requires jakarta.cdi;
+    requires jakarta.inject;
+}
+----
+
+.src/main/java/com/acme/my/pages/Cart.java
+[source,java]
+----
+package com.acme.my.pages;
+
+import java.math.BigDecimal;
+
+import jakarta.enterprise.context.RequestScoped;
+import jakarta.inject.Named;
+
+@Named("cart")
+@RequestScoped
+public class Cart {
+
+    public BigDecimal getTotal() {
+        return new BigDecimal("12.50");
+    }
+}
+----
+
+.src/main/resources/META-INF/resources/cart.jsp
+[source,jsp]
+----
+<%@ page contentType="text/html;charset=UTF-8" session="false" %>
+<p>Total: ${cart.total}</p>
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/cart.jsp
+<p>Total: 12.50</p>
+----
+
+Next: xref:configuration.adoc#files[where the other files go], the xref:{page-component-version}@bodoni::getting-started.adoc[standard tags], and xref:vidocq-extension.adoc#dev-mode[what the dev mode does when you save a page]. Without the CLI: xref:integration.adoc#vidocq-maven[With Maven alone].
+
+[#standalone]
+== Standalone
+
+Pages served by Foy, the Servlet container of the project, in a `main`.
+
+=== Prerequisites
+
+* **Java 25** (Temurin recommended): check with `java -version`
+* **Maven 3.9+**: check with `mvn -version`
+
+=== Maven setup
+
+The complete `pom.xml`. `ibarra-maven-plugin` compiles the pages after the Java classes:
+
+.pom.xml
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>hello-ibarra</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <vidocq.version>{project-version}</vidocq.version>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- read by the compiled pages -->
+        <dependency>
+            <groupId>io.vidocq.ibarra</groupId>
+            <artifactId>ibarra-api</artifactId>
+            <version>${vidocq.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.peano</groupId>
+            <artifactId>peano-api</artifactId>
+            <version>${vidocq.version}</version>
+        </dependency>
+        <!-- the Servlet container, on the Chappe HTTP server -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-chappe</artifactId>
+            <version>${vidocq.version}</version>
+        </dependency>
+        <!-- found when the application starts: Foy and Chappe, Ibarra in Foy, the expressions -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-core</artifactId>
+            <version>${vidocq.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-core</artifactId>
+            <version>${vidocq.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.ibarra</groupId>
+            <artifactId>ibarra-foy</artifactId>
+            <version>${vidocq.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.peano</groupId>
+            <artifactId>peano-core</artifactId>
+            <version>${vidocq.version}</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>io.vidocq.ibarra</groupId>
+                <artifactId>ibarra-maven-plugin</artifactId>
+                <version>${vidocq.version}</version>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>precompile</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>--module-path</argument>
+                        <modulepath/>
+                        <argument>--module</argument>
+                        <argument>com.example.pages/com.example.pages.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+
+The pages are compiled into your module, so the project is a Java module:
+
+.src/main/java/module-info.java
+[source,java]
+----
+module com.example.pages {
+    requires io.vidocq.ibarra.api;      // read by the compiled pages
+    requires io.vidocq.peano.api;       // read by the expressions of the pages
+    requires io.vidocq.chappe.api;
+    requires io.vidocq.foy.chappe;
+}
+----
+
+.src/main/java/com/example/pages/Main.java
+[source,java]
+----
+package com.example.pages;
+
+import io.vidocq.chappe.api.Server;
+import io.vidocq.foy.chappe.FoyChappeBoot;
+
+public class Main {
+
+    public static void main(String[] args) throws Exception {
+        var application = FoyChappeBoot.builder().build().orElseThrow();
+        Server.builder().port(8080).handler(application.handler()).build().start();
+        Thread.currentThread().join();
+    }
+}
+----
+
+[#a-first-page-initial-i5]
+=== A first page
+
+.src/main/webapp/hello.jsp
+[source,jsp]
+----
+<%@ page contentType="text/html;charset=UTF-8" session="false" %>
+<p>Hello ${param.name}!</p>
+----
+
+[source,bash]
+----
+mvn -q process-classes exec:exec
+----
+
+In another terminal:
+
+[source,console]
+----
+$ curl "http://localhost:8080/hello.jsp?name=Ada"
+<p>Hello Ada!</p>
+----
+
+WARNING: Run it on the module path, as this `pom.xml` does. With `java -classpath`, Foy does not find the pages and the `main` stops with `NoSuchElementException: No value present`.
+
+* A change in a page needs a build: `process-classes` compiles the pages again, `compile` does not.
+* `src/main/webapp` holds the pages only. CSS and images go in `src/main/resources/META-INF/resources`.
+* A page under `WEB-INF` has no address: only a forward or an include reaches it.
+
+The plugin's parameters: xref:configuration.adoc#maven-plugin[Configuration, The Maven plugin]. How Foy takes the pages: xref:modules/foy-binding.adoc[Foy binding]. The module
+link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/ibarra/examples/precompiled-pages[`examples/precompiled-pages`]
+shows tags written in Java.
 
 == Parsing a source (implemented)
 

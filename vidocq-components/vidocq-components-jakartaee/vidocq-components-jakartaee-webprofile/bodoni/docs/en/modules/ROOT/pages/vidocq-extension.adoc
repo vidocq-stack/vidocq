@@ -1,0 +1,33 @@
+= With Vidocq: startup report
+:description: What the Standard Tag Library extension of Vidocq brings and reports.
+
+[.lead]
+What `vidocq-runtime-bodoni-jstl-extension` does. It has no setting of its own: the ones of the tags are on xref:configuration.adoc[Configuration].
+
+[#what-it-brings]
+== What it brings
+
+One dependency brings four things: Bodoni, the Pages extension (xref:{page-component-version}@ibarra::vidocq-extension.adoc[Ibarra]), which brings the Servlet extension and the Expression Language extension, and `bodoni-peano`. That last one lets an application that runs with `-Dpeano.reflection=deny` read the `varStatus` of `c:forEach`, the items of a `Map` and the `Result` of `sql:query` (xref:reference.adoc#bod-001[Peano deny mode]).
+
+The build compiles a page that uses the tags like any other: the tags are called directly, and no tag library is parsed while the application runs. One check waits for the first request all the same: a page that breaks a rule between tags, for instance a `c:when` outside a `c:choose`, compiles, then answers `500` (xref:reference.adoc#constraints[Constraints]).
+
+[#data-source]
+== The database of the `sql:` tags
+
+The tags look a data source up by its JNDI name, under `java:comp/env`. Vidocq has such names only with its Naming extension: xref:configuration.adoc#vidocq-data-source[the lines to copy].
+
+[#startup-report]
+== The `jstl` section of the startup report
+
+The summary has one line, `jstl        Jakarta Standard Tag Library 3.0`. The detailed report (`-Dvidocq.startup.report=detailed`, and the dev mode) counts the tag libraries it found and lists their usual prefixes:
+
+[source,text]
+----
+jstl          Jakarta Standard Tag Library (Bodoni) | 0 ms
+  taglibs     5
+  prefixes    c, fmt, fn, sql, x
+----
+
+When Bodoni is missing from the application's modules, the report has an anomaly, `bodoni-no-taglibs`, that names the line to add: `requires io.vidocq.bodoni.core`.
+
+There is no panel of its own in the dev console. A page changed in dev mode: xref:{page-component-version}@ibarra::vidocq-extension.adoc#dev-mode[the same as any page].

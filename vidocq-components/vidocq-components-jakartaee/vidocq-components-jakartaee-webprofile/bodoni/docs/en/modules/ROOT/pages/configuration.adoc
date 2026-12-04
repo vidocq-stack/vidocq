@@ -1,0 +1,318 @@
+= Configuration
+:description: Every setting of the JSTL tags: language, time zone, translated texts, data source, and the limits that have no setting.
+
+[.lead]
+The settings of the tags are the six of the specification. They decide the language, the time zone, the translated texts and the database of the pages, and they are the same on every server.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: where to write the settings, and the keys of the pool for `sql:`
+
+| deploying a WAR on Tomcat or Open Liberty, or running Foy in a `main`
+| <<standalone>>: where to write the settings
+
+| looking for a setting
+| <<fmt>>: language, time zone, texts; <<sql>>: database
+
+| wondering whether a limit can be changed
+| <<limits>>: timeouts and XML references, which have no setting
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-bodoni-jstl-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It reads no key of `vidocq.properties`. The settings are context parameters, in `src/main/resources/WEB-INF/web.xml`:
+
+[source,xml]
+----
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+    <context-param>
+        <param-name>jakarta.servlet.jsp.jstl.fmt.timeZone</param-name>
+        <param-value>Europe/Paris</param-value>
+    </context-param>
+</web-app>
+----
+
+Where the pages go and how they are read: xref:{page-component-version}@ibarra::configuration.adoc[Ibarra, Configuration].
+
+[#vidocq-data-source]
+=== The database of the `sql:` tags
+
+Under Vidocq, the database is a pool of the Pool extension, and the tags find it by a name, through the Naming extension:
+
+[source,bash]
+----
+vidocq extension add mansart-pool naming
+----
+
+.src/main/resources/vidocq.properties
+[source,properties]
+----
+vidocq.pool.url=jdbc:postgresql://localhost:5432/shop
+vidocq.pool.username=shop
+# the name the pages use = the bean of the default pool
+vidocq.naming.comp/env/jdbc/shop=javax.sql.DataSource
+----
+
+.src/main/resources/WEB-INF/web.xml
+[source,xml]
+----
+<context-param>
+    <param-name>jakarta.servlet.jsp.jstl.sql.dataSource</param-name>
+    <param-value>jdbc/shop</param-value>
+</context-param>
+----
+
+Write `jdbc/shop`, the part of the name after `java:comp/env/`. The whole name, `java:comp/env/jdbc/shop`, is not found: <<data-source-explained,why>>. The other keys: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#naming[JNDI names in the runtime's documentation].
+
+[#standalone]
+== Standalone
+
+In a WAR, the same `<context-param>` elements go in `src/main/webapp/WEB-INF/web.xml`. With Foy in a `main`, they go in `src/main/resources/WEB-INF/web.xml`: Foy reads that one when it starts. The one of `src/main/webapp` is for the build of the pages, and a `<context-param>` there is not read.
+
+Three places can hold a setting, on every server. The narrowest one that has it wins:
+
+[cols="2,3,3"]
+|===
+| Where | How | For
+
+| `web.xml`
+| `<context-param>`, with the name of the setting
+| The whole application
+
+| Java code: a listener, a filter, a servlet
+| `Config.set(request, Config.FMT_LOCALE, locale)`, of `jakarta.servlet.jsp.jstl.core`
+| The application, a session, or a request
+
+| A tag in the page
+| `<fmt:setLocale value="fr-FR"/>`, `<fmt:setTimeZone>`, `<fmt:setBundle>`, `<sql:setDataSource>`, with `scope="session"` for instance
+| The page, or the scope you name
+|===
+
+[#fmt]
+== Language, time zone and texts
+
+Read by the `fmt:` tags. Each name starts with `jakarta.servlet.jsp.jstl.fmt.`
+
+[cols="3,3,4"]
+|===
+| Setting | Default | Description
+
+| `locale`
+| the languages of the browser
+| One language for everybody, `fr-FR` or `fr_FR`, whatever the browser asks. <<locale-explained,Do I need it?>>
+
+| `fallbackLocale`
+| none
+| The language to use when the one above has no text, or no format. <<locale-explained,Example>>
+
+| `timeZone`
+| the time zone of the server
+| The time zone of the dates: `Europe/Paris`, `GMT+2`. <<time-zone-explained,My dates are some hours off>>
+
+| `localizationContext`
+| none
+| The file of translated texts `<fmt:message>` reads: `i18n-bundles.Messages` for `i18n-bundles/Messages_fr.properties`. <<bundle-explained,What does ???hello??? mean?>>
+|===
+
+[#locale-explained%collapsible]
+.locale and fallbackLocale: which language does a visitor get?
+====
+*Why it exists.* The browser sends the languages of its user, and the tags follow them. That is right for a site in several languages, and wrong for one that has a single language.
+
+*What you observe.* For `<fmt:formatNumber value="1234.5"/>`, a date, and `<fmt:message key="hello"/>` with the texts `Messages.properties` (English) and `Messages_fr.properties`:
+
+[cols="3,2,4"]
+|===
+| Settings | Browser | The page shows
+
+| none
+| French
+| `1 234,5`, `1 janv. 1970, 00:00:00`, `Bonjour`
+
+| none
+| German
+| `1.234,5`, `01.01.1970, 00:00:00`, and the English text: there is no German one
+
+| none
+| no language sent, as `curl` does
+| `1234.5` and `Thu Jan 01 00:00:00 UTC 1970`: no format at all
+
+| `locale` = `de`
+| French
+| `1.234,5`: the browser is not looked at
+
+| `fallbackLocale` = `en-US`
+| no language sent
+| `1,234.5`, `Jan 1, 1970, 12:00:00 AM`
+|===
+
+*When to change it.* Set `locale` on a site in one language. Set `fallbackLocale` on a site in several, so that robots and tools get something readable.
+
+[source,xml]
+----
+<context-param>
+    <param-name>jakarta.servlet.jsp.jstl.fmt.fallbackLocale</param-name>
+    <param-value>en-US</param-value>
+</context-param>
+----
+
+*What it does not cover.* The encoding. In a page that names none, a `fmt:` tag that formats in French also makes the answer ISO-8859-1, and `€` becomes `?`. Start each page with `<%@ page contentType="text/html;charset=UTF-8" %>`.
+
+A language that is written wrong, `french!`, makes the request fail: `fmt:formatNumber: Invalid locale: 'french!'`. One that is written well and does not exist, `xx`, is silent: nothing is formatted.
+====
+
+[#time-zone-explained%collapsible]
+.timeZone: why are my dates some hours off?
+====
+*Why it exists.* A `Date` is an instant, the same everywhere. Writing it as a day and an hour needs a time zone, and the one of the server, often UTC, is not the one of your visitors.
+
+*What you observe.* Midnight UTC, for an American browser: `Jan 1, 1970, 12:00:00 AM` without the setting on a server in UTC, `Jan 1, 1970, 1:00:00 AM` with `Europe/Paris`.
+
+*When to change it.* As soon as a page shows an hour:
+
+[source,xml]
+----
+<context-param>
+    <param-name>jakarta.servlet.jsp.jstl.fmt.timeZone</param-name>
+    <param-value>Europe/Paris</param-value>
+</context-param>
+----
+
+*What it does not cover.* A typing error: `Paris` is not a time zone, and is read as GMT without any message. And a time zone per visitor: put it in the session with `<fmt:setTimeZone value="${user.timeZone}" scope="session"/>`.
+====
+
+[#bundle-explained%collapsible]
+.localizationContext: what does ???hello??? mean?
+====
+*Why it exists.* `<fmt:message key="hello"/>` looks for `hello` in a file of texts. The setting says which one, so that the pages do not repeat it.
+
+*What you observe.* `???hello???` in the page: the file was not found, or no setting and no `<fmt:bundle>` names one, or the file has no such key. The log says nothing.
+
+*When to change it.* Put the files in a folder whose name is not a Java package, for instance with a dash, and name it with a dot:
+
+[source,text]
+----
+src/main/resources/i18n-bundles/Messages.properties       hello=Hello
+src/main/resources/i18n-bundles/Messages_fr.properties    hello=Bonjour
+----
+
+[source,xml]
+----
+<context-param>
+    <param-name>jakarta.servlet.jsp.jstl.fmt.localizationContext</param-name>
+    <param-value>i18n-bundles.Messages</param-value>
+</context-param>
+----
+
+*What it does not cover.* Files in a package of a Java module: `com/acme/shop/Messages.properties` is invisible to the tags until `module-info.java` opens the package. In a WAR, any folder works. All the cases: xref:reference.adoc#bundles[Resource bundles under Java Modules].
+====
+
+In a runtime image made with `jlink`, add the JDK module `jdk.localedata`: without it, only English is formatted.
+
+[#sql]
+== The database
+
+Read by the `sql:` tags. Each name starts with `jakarta.servlet.jsp.jstl.sql.`
+
+[cols="3,3,4"]
+|===
+| Setting | Default | Description
+
+| `dataSource`
+| none: the tag fails
+| The database of the tags that name none: a JNDI name, or a JDBC address. <<data-source-explained,Which one?>>
+
+| `maxRows`
+| `-1`: no limit
+| The most rows a `<sql:query>` reads. <<max-rows-explained,Why set it?>>
+|===
+
+[#data-source-explained%collapsible]
+.dataSource: a name or an address?
+====
+*Why it exists.* The same text is read in two ways: first as a JNDI name under `java:comp/env/`, then, when nothing has that name, as a JDBC address. So an error in the name is reported as an error in the address.
+
+*What you observe.*
+
+[cols="3,5"]
+|===
+| You wrote | The log says
+
+| nothing
+| `sql:query: no data source: neither the dataSource attribute nor jakarta.servlet.jsp.jstl.sql.dataSource is set`
+
+| `jdbc/shop`, and nothing has that name
+| `no JDBC driver accepts 'jdbc/shop' (a string data source is a JNDI name under java:comp/env or url[,[driver][,[user][,password]]])`
+
+| `java:comp/env/jdbc/shop`, the whole name
+| The same, with `java:comp/env/jdbc/shop`: the beginning is added for you, so it is there twice
+
+| an address with a driver class that is not there
+| `JDBC driver class 'com.Nope' not found`
+|===
+
+*When to change it.* In production, use the name of a pool of the server: `jdbc/shop`. For a trial, an address, with the driver, the user and the password between commas; an empty driver means "find it":
+
+[source,xml]
+----
+<context-param>
+    <param-name>jakarta.servlet.jsp.jstl.sql.dataSource</param-name>
+    <param-value>jdbc:h2:mem:shop;DB_CLOSE_DELAY=-1,,sa,</param-value>
+</context-param>
+----
+
+*What it does not cover.* With an address there is no pool: each tag opens a connection. And the password is in clear in `web.xml`, where any page can read it. Both, and the exact syntax: xref:reference.adoc#sql-data-sources[Data sources].
+====
+
+[#max-rows-explained%collapsible]
+.maxRows: why limit the rows?
+====
+*Why it exists.* `<sql:query>` reads its whole result in memory before the page shows the first row. A table that grew fills the memory.
+
+*What you observe.* With `maxRows` = `1` and two rows in the table, the page gets one row and `${r.limitedByMaxRows}` is `true`.
+
+*When to change it.* Set a limit for all the pages, and another one in the tag that needs it: `<sql:query var="r" maxRows="500">`.
+
+[source,xml]
+----
+<context-param>
+    <param-name>jakarta.servlet.jsp.jstl.sql.maxRows</param-name>
+    <param-value>1000</param-value>
+</context-param>
+----
+
+*What it does not cover.* `0` is a limit too: no row at all. "No limit" is `-1`, or no setting. Anything else fails the request: `sql:query: jakarta.servlet.jsp.jstl.sql.maxRows must be an integer of -1 or more, got 'abc'`.
+====
+
+The `c:`, `x:` and `fn:` tags read no setting.
+
+[#limits]
+== What has no setting
+
+These limits protect the server and cannot be changed:
+
+[cols="3,5"]
+|===
+| What | Limit
+
+| `<c:import url="https://...">`
+| 10 seconds to connect, 30 seconds for the answer. Use another client for a slow service.
+
+| The files an XML document or a stylesheet refers to, in `<x:parse>` and `<x:transform>`
+| The same origin only, and none at all when the tag has no `systemId`: xref:reference.adoc#xml-external-references[XML external references].
+
+| Entities of an XML document
+| The limits of the JDK. They are on for every document.
+
+| Extension functions in XSLT and XPath
+| Off.
+|===
+
+[#system-properties]
+== System properties
+
+Bodoni reads none. On Ibarra, `-Dpeano.reflection=deny`, a property of Peano, needs `bodoni-peano` next to `bodoni-core`: xref:reference.adoc#bod-001[Peano deny mode]. Vidocq's extension brings it.

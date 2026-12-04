@@ -185,94 +185,14 @@ Jakarta WebSocket 2.2, the programmatic server API, on the Servlet extension: `v
 [[ibarra-pages]]
 == Jakarta Pages (Ibarra)
 
-`vidocq-runtime-ibarra-pages-extension` serves the application's JSP pages through the Servlet extension. xref:ibarra::index.adoc[Ibarra] compiles them at build time, inside `vidocq:generate`: no page is translated or compiled while the application runs, and the runtime holds no Java compiler. The extension brings the Servlet extension and the Expression Language extension (<<peano-el>>) with it.
+`vidocq-runtime-ibarra-pages-extension` serves the JSP pages of the application, compiled by the build: xref:{page-component-version}@ibarra::integration.adoc#vidocq[how to add it], xref:{page-component-version}@ibarra::configuration.adoc#with-vidocq[where the pages go and their settings], xref:{page-component-version}@ibarra::vidocq-extension.adoc[what the extension does, its startup report and the dev mode].
 
-[source,xml]
-----
-<dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
-    <artifactId>vidocq-runtime-ibarra-pages-extension</artifactId>
-</dependency>
-----
-
-The application module reads the APIs its compiled pages use:
-
-[source,java]
-----
-module com.acme.shop {
-    requires io.vidocq.runtime.extensions.jakartaee.web.ibarra;
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.peano.api;   // pages with expressions
-}
-----
-
-`vidocq extension add ibarra-pages` adds the dependency and these directives.
-
-Where the pages go, as Foy serves the web resources of a runtime application:
-
-* pages the client requests under `src/main/resources/META-INF/resources/`: `META-INF/resources/hello.jsp` answers `/hello.jsp`;
-* pages only a forward or an include reaches under `src/main/resources/WEB-INF/`: `WEB-INF/views/greet.jsp` is `/WEB-INF/views/greet.jsp` for `getRequestDispatcher`, and a client request for it answers `404`;
-* tag library descriptors under `WEB-INF/` (for example `WEB-INF/tlds/strings.tld`), or in the `META-INF/` of a module the application reads; `jsp-config` in `WEB-INF/web.xml`, else `META-INF/web.xml`.
-
-At process-classes, `vidocq:generate` stages them as a web root under `target/ibarra-web` and compiles every page into the application module, whose descriptor gains `provides io.vidocq.ibarra.spi.PageIndex`. A page that does not translate or compile fails the build, with the page named. Pages in a module that does not require `io.vidocq.ibarra.api` are not compiled: the build warns and names the first one. The precompilation runs before the Peano accessor registration, which keeps the page index when it rewrites the descriptor. Bind the generate goal in the build, as Vidocq's generated projects do: `vidocq:run` and `vidocq:dev` then reach it through `process-classes`. Without it, no page is compiled, and the startup report says so.
-
-[[pages-cdi-beans]]A page reads a CDI bean by its name, as Jakarta EE requires: `${cart.total}` is the
-`total` of the `@Named` bean `cart`, in its scope (a `@RequestScoped` bean is the one of the current request). Once
-the application is deployed, before its first request, the extension adds a resolver of CDI bean names to the
-pages' EL context (`JspApplicationContext.addELResolver`); a name no bean has goes on to the request, session and
-application attributes as before. A `@Dependent` bean read by name is created for the page and destroyed when the
-request ends. A name with dots (`@Named("a.b")`) is not split into a bean name and properties. Vauban implements CDI Lite, which has no `BeanManager.getELResolver()`: the
-resolver is built on `BeanManager.getBeans(String)`. Peano reads the bean through the accessor table it generates
-for a `@Named` bean, served for its client proxy (xref:#peano-auto-accessors[no `@ELAccessible` needed]), so the
-page needs no reflection.
-
-At run time, Foy finds Ibarra's JSP engine and the compiled pages in the application layer. An application made of pages only, with no servlet, filter or listener of its own, is deployed.
-
-The `pages` section of the startup report counts the compiled pages and lists their paths; when none was compiled, it reports an anomaly with the steps above.
+[[pages-cdi-beans]]A page reads a CDI bean by its name, `${cart.total}`: xref:{page-component-version}@ibarra::vidocq-extension.adoc#cdi-beans[CDI beans in a page].
 
 [[bodoni-jstl]]
 == Jakarta Standard Tag Library (Bodoni)
 
-`vidocq-runtime-bodoni-jstl-extension` lets the pages of <<ibarra-pages>> use the standard tags: `c:` (core), `fmt:` (formatting and internationalisation), `fn:` (functions), `x:` (XML) and `sql:` (relational database access). xref:{page-component-version}@bodoni::index.adoc[Bodoni] implements Jakarta Standard Tag Library 3.0 and depends on its APIs only; this extension assembles the rest. It brings with it the Pages extension (<<ibarra-pages>>, which brings the Servlet extension and <<peano-el>>) and `bodoni-peano`, the accessor tables Peano needs under `-Dpeano.reflection=deny` to read the `varStatus` of `c:forEach`, the items of a `Map` and the `Result` of `sql:query`. An application declares the extension, nothing else of that chain.
-
-[source,xml]
-----
-<dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
-    <artifactId>vidocq-runtime-bodoni-jstl-extension</artifactId>
-</dependency>
-----
-
-The application module reads Bodoni's tag handlers, which its compiled pages construct, and the APIs of Ibarra and Peano:
-
-[source,java]
-----
-module com.acme.shop {
-    requires io.vidocq.runtime.extensions.jakartaee.web.bodoni;
-    requires io.vidocq.bodoni.core;
-    requires io.vidocq.ibarra.api;
-    requires io.vidocq.peano.api;
-}
-----
-
-`vidocq extension add bodoni-jstl` adds the dependency and these directives. A page then declares a library with the URI of the specification and uses it as on any Pages container:
-
-[source,jsp]
-----
-<%@ taglib prefix="c" uri="jakarta.tags.core" %>
-<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
-<c:forEach items="${names}" var="n" varStatus="s">${s.index}: ${fn:toUpperCase(n)}</c:forEach>
-----
-
-`vidocq:generate` compiles the page like any other, at build time: the tag handlers are called directly, no tag library is parsed while the application runs. `sql:` looks a data source up under `java:comp/env`, which <<naming>> provides.
-
-The `jstl` section of the startup report counts the tag libraries found in the module graph and lists their prefixes; when Bodoni is missing, it reports an anomaly that names the `requires` to add.
-
-[WARNING]
-====
-.Deploying on an application server
-The same `bodoni-core` jar is the JSTL implementation in a WAR on Open Liberty (tested by Bodoni's `bodoni-it-openliberty` module): keep the server's own Standard Tag Library feature off for that application, as the Deploying on an application server block of the Bodoni reference page says. The extension is for Vidocq only; on a server, the server assembles Pages, Servlet and Expression Language.
-====
+`vidocq-runtime-bodoni-jstl-extension` gives the pages the standard tags, `c:`, `fmt:`, `fn:`, `x:` and `sql:`: xref:{page-component-version}@bodoni::integration.adoc#vidocq[how to add it], xref:{page-component-version}@bodoni::configuration.adoc[its settings], xref:{page-component-version}@bodoni::vidocq-extension.adoc[what the extension brings and its startup report]. In a WAR, on Tomcat or Open Liberty: xref:{page-component-version}@bodoni::integration.adoc#open-liberty[Bodoni, Integration].
 
 [[naming]]
 == JNDI `java:` names
@@ -569,47 +489,7 @@ With `vidocq-runtime-mansart-transactions-extension`, a transaction a servlet le
 [#kerckhoffs-security]
 == Jakarta Security (Kerckhoffs) [.tag-new]#NEW#
 
-`vidocq-runtime-kerckhoffs-security-extension` puts the application's authentication under Jakarta Security 4.0, on xref:kerckhoffs::index.adoc[Kerckhoffs]. `vidocq extension add kerckhoffs-security` adds it with the Servlet extension it runs on; the Vidocq Maven plugin puts its `-codegen` bundle, which carries Kerckhoffs's build compatible extensions, on the compiler's processor path.
-
-[source,xml,subs=attributes+]
-----
-<dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
-    <artifactId>vidocq-runtime-kerckhoffs-security-extension</artifactId>
-    <version>{project-version}</version>
-</dependency>
-----
-
-The application declares a mechanism and an identity store, and protects its servlets as usual:
-
-[source,java]
-----
-@BasicAuthenticationMechanismDefinition(realmName = "shop")
-@Dependent
-public class ShopSecurity {
-}
-
-@ApplicationScoped
-public class UserStore implements IdentityStore {
-    @Override
-    public CredentialValidationResult validate(Credential credential) { /* ... */ }
-}
-
-@WebServlet("/orders")
-@ServletSecurity(@HttpConstraint(rolesAllowed = "admin"))
-public class OrdersServlet extends HttpServlet {
-    @Inject SecurityContext security;
-}
-----
-
-How it works: the extension finds the `HttpAuthenticationMechanism` bean of the application and hands it to Foy through the `ServletAuthentication` SPI of the Servlet extension. Foy then asks the mechanism for *every* request, protected or not, before it applies the constraint of the resource, so the mechanism replaces the `login-config` of the container. Without a mechanism, the container keeps its own. Two extensions that both take over the authentication fail the start.
-
-* The identity stores are created at start, so a store that cannot be created stops the start instead of the first login (a store bound to a request or session scope is left to its first use).
-* `SecurityContext` and `Principal` answer for the request Foy is serving; outside a request, nobody is the caller.
-* Also there: `@RememberMe` (the cookie, the application's `RememberMeIdentityStore`, and its `*Expression` attributes, which the extension evaluates with Peano, brought with it) and an application `HttpAuthenticationMechanismHandler`.
-* Also there: Jakarta Authorization for web resources. The access to each request is asked of the `Policy` of the `PolicyFactory` as a `WebResourcePermission`; the default policy answers with the security constraints, and a policy the application registers decides in its place (it may delegate to the default one). `PolicyContext.PRINCIPAL_MAPPER` gives it the caller and the roles of the subject.
-* Not there yet: an Expression Language expression that reads a bean in the definitions or in `@LoginToContinue` (a string literal is fine), `@RolesAllowed` through Jakarta Authorization, a CDI decorator on a mechanism (Vauban applies no `@Decorator`).
-* Out of scope for now: the part of the Jakarta Security 4.0 TCK that needs JSF, an EJB, an LDAP directory or an OpenID provider. Coverage per official TCK application, on this runtime and on the Kerckhoffs container: the `tck` page of xref:kerckhoffs::tck.adoc[Kerckhoffs]; the runtime's own figures are in `vidocq-runtime/vidocq-runtime-integration-tests/TCK.md`.
+`vidocq-runtime-kerckhoffs-security-extension`, a preview, puts the logins of the application under Jakarta Security: xref:{page-component-version}@kerckhoffs::integration.adoc#vidocq[how to add it], xref:{page-component-version}@kerckhoffs::configuration.adoc[its settings], xref:{page-component-version}@kerckhoffs::vidocq-extension.adoc[what the extension does], xref:{page-component-version}@kerckhoffs::usage.adoc#not-supported-yet[what is not there yet].
 
 [#noether-persistence]
 == Jakarta Persistence (Noether) [.tag-new]#NEW#

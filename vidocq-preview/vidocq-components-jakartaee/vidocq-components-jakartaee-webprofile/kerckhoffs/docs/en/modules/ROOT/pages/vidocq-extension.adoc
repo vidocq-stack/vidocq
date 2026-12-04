@@ -1,0 +1,38 @@
+= With Vidocq: the extension
+:description: How the Security extension of Vidocq places Kerckhoffs in front of the Servlet container, and what it checks at start.
+
+[.lead]
+What `vidocq-runtime-kerckhoffs-security-extension` does. It has no setting of its own: xref:configuration.adoc[Configuration] has the annotations.
+
+[#authentication]
+== The mechanism of the application replaces the login of the container
+
+The extension looks for the mechanism of the application: a bean that implements `HttpAuthenticationMechanism`, the one an annotation such as `@BasicAuthenticationMechanismDefinition` creates, or an `HttpAuthenticationMechanismHandler`.
+
+* *There is one.* Foy, the Servlet container, asks it for *every* request, protected or not, before it applies the constraint of the address. The `<login-config>` of `web.xml` is not used any more, nor are the users of `vidocq.servlet.users`.
+* *There is none.* Nothing changes: Foy keeps its own login.
+* *There are two*, and no handler. The application starts, and every request is a `500`: xref:configuration.adoc#two-mechanisms-explained[Can I have two?].
+
+Two extensions that both take over the authentication of Foy stop the start.
+
+[#authorization]
+== Who decides the access
+
+With a mechanism, the access to each request is asked of the `Policy` of Jakarta Authorization. The default one answers with the constraints of the application, `@ServletSecurity` and `<security-constraint>`. A policy the application registers decides in its place, and may delegate to the default one: xref:usage.adoc#authorization[Access to web resources].
+
+[#start]
+== What is done at build, and checked at start
+
+* The annotations are read once, by the build. The Vidocq Maven plugin adds the annotation processor of Kerckhoffs to the compiler: there is nothing to declare. An attribute that Kerckhoffs cannot read fails the compilation.
+* The identity stores are created when the application starts. One that cannot be created stops the start, with `An identity store cannot be created: ...`, and not the first login. A store bound to a request or a session is left to its first use.
+* Each `@InMemoryIdentityStoreDefinition` writes a warning at start: its passwords are in the code.
+
+[#injection]
+== What you can inject
+
+`SecurityContext` and `Principal` answer for the request being served. Outside a request, nobody is the caller. xref:usage.adoc#security-context[The security context] has the methods.
+
+[#startup-report]
+== Startup report and dev console
+
+There is no section for Kerckhoffs in the startup report, and no panel in the dev console. The `extensions` line of the summary names `kerckhoffs-security` when it is there.

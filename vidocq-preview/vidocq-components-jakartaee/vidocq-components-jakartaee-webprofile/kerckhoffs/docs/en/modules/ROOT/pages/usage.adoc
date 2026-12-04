@@ -4,7 +4,7 @@
 [.lead]
 What an application can declare with Kerckhoffs in this release, how each piece behaves, and what is not there
 yet. Every behaviour on this page is held by a test of the component or by an application of the official TCK
-(xref:tck.adoc[TCK]).
+(xref:tck.adoc[TCK]). Every attribute, its default and what a wrong value does: xref:configuration.adoc[Configuration].
 
 [#mechanisms]
 == Authentication mechanisms
@@ -169,8 +169,7 @@ public class MemoryApplication {
 It is meant for tests, demos and debugging: the passwords are in the annotation. Each definition is one identity
 store. An unknown caller, a wrong password and a cleared credential are `INVALID`; the password is compared in
 constant time. A caller declared twice, a caller without a name, `priorityExpression` and `useForExpression` refuse
-the store, so the start fails. `priority` and `useFor` are read. Each in-memory store logs one `WARNING` at start
-[.tag-new]#NEW#, see xref:reference.adoc#in-memory-store-warning[The in-memory identity store warns at start].
+the store, so the start fails. `priority` and `useFor` are read. Each in-memory store logs one `WARNING` at start [.tag-new]#NEW#, see xref:reference.adoc#in-memory-store-warning[The in-memory identity store warns at start].
 
 [#application-stores]
 === Stores of the application

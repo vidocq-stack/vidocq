@@ -1,0 +1,341 @@
+= Configuration
+:description: Every setting of Ibarra: where the pages go, jsp-config in web.xml, the Maven plugin, and the Vidocq keys that act on pages.
+
+[.lead]
+Ibarra compiles the pages while the application is built. So its settings are files and Maven parameters, read by the build: change one, and build again.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: where the pages go, and the keys of the Servlet extension
+
+| running the pages with Foy, from a `main`
+| <<standalone>>: the Java API of Foy
+
+| looking for a setting of the pages themselves: encoding, includes, EL off
+| <<jsp-config>>: `web.xml`, the same in both cases
+
+| compiling the pages without Vidocq
+| <<maven-plugin>>: the plugin's parameters
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-ibarra-pages-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It reads no key of `vidocq.properties`: you configure it by putting files in the right folder.
+
+[#files]
+=== Where the files go
+
+Everything is under `src/main/resources`, not `src/main/webapp`.
+
+[cols="3,2,4"]
+|===
+| File | Address | Use
+
+| `META-INF/resources/hello.jsp`
+| `/hello.jsp`
+| A page the browser asks for. <<welcome-explained,And the address `/`?>>
+
+| `META-INF/resources/shop.css`
+| `/shop.css`
+| A static file next to the pages.
+
+| `WEB-INF/views/cart.jsp`
+| none: a `404`
+| A page that only a forward, an include or a `jsp-file` of `web.xml` reaches, as `/WEB-INF/views/cart.jsp`.
+
+| `WEB-INF/tlds/shop.tld`
+| none
+| The description of your tags written in Java.
+
+| `META-INF/resources/WEB-INF/tags/price.tag`
+| none
+| Your tag files. <<tag-files-explained,Why not WEB-INF/tags?>>
+
+| `WEB-INF/web.xml`
+| none
+| The <<jsp-config,settings of the pages>>, the welcome files, the servlets declared in XML. `META-INF/web.xml` is read when this one does not exist.
+|===
+
+[#welcome-explained%collapsible]
+.The address /: why is it a 404 although I have an index.jsp?
+====
+*Why it exists.* Which file answers a folder is the application's choice, the _welcome file_. `index.jsp` is not one unless you say so.
+
+*What you observe.* `/index.jsp` answers `200` and `/` answers `404`.
+
+*When to change it.* Declare it in `src/main/resources/WEB-INF/web.xml`:
+
+[source,xml]
+----
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+    <welcome-file-list>
+        <welcome-file>index.jsp</welcome-file>
+    </welcome-file-list>
+</web-app>
+----
+
+*What it does not cover.* A page under `WEB-INF` as the answer to `/`. Give it an address with a servlet declaration: `<servlet><servlet-name>home</servlet-name><jsp-file>/WEB-INF/views/home.jsp</jsp-file></servlet>` and its `<servlet-mapping>`.
+====
+
+[#tag-files-explained%collapsible]
+.Tag files: why not in WEB-INF/tags, like the rest?
+====
+*Why it exists.* This is a defect of the build under Vidocq: it reads a tag file of `src/main/resources/WEB-INF` twice.
+
+*What you observe.* The build fails: `Cannot compile the JSP pages of module com.acme.my.pages: Resource supplied more than once: /WEB-INF/tags/price.tag`.
+
+*When to change it.* Put the file in `src/main/resources/META-INF/resources/WEB-INF/tags/`. The pages still name it by its usual path:
+
+[source,jsp]
+----
+<%@ taglib prefix="shop" tagdir="/WEB-INF/tags" %>
+<shop:price value="3"/>
+----
+
+*What it does not cover.* Security: a browser that asks for `/WEB-INF/tags/price.tag` gets a `404` there too. Without Vidocq, tag files are in `src/main/webapp/WEB-INF/tags`, with no such limit.
+====
+
+[#vidocq-other-keys]
+=== Keys of other extensions that act on the pages
+
+The pages are served by the Servlet extension and their `${...}` expressions are evaluated by the Expression Language extension. These keys are theirs; they go in `src/main/resources/vidocq.properties`.
+
+[cols="3,2,4"]
+|===
+| Key | Default | Effect on the pages
+
+| `vidocq.servlet.context-path`
+| `/`
+| The prefix of every page: with `/shop`, `/hello.jsp` becomes `/shop/hello.jsp`. Write links with `${pageContext.request.contextPath}`.
+
+| `vidocq.servlet.session-timeout`
+| `1800`
+| Seconds without a request after which a session ends. <<session-explained,My pages create sessions?>>
+
+| `vidocq.servlet.response-character-encoding`
+| `UTF-8`
+| The encoding of the answer of a page that names none. <<encoding-explained,How files are read>> is another setting.
+
+| `vidocq.http.port`
+| `8080`
+| The port.
+|===
+
+All the keys of the Servlet extension: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#servlet[Jakarta Servlet in the runtime's documentation].
+
+[#session-explained%collapsible]
+.Sessions: why does a page that stores nothing send a JSESSIONID cookie?
+====
+*Why it exists.* The Pages specification gives a session to every page, unless the page refuses it.
+
+*What you observe.* The first answer of any page carries `Set-Cookie: JSESSIONID=...`, and the server keeps a session for each visitor.
+
+*When to change it.* In a page that does not use the `session` object:
+
+[source,jsp]
+----
+<%@ page session="false" %>
+----
+
+*What it does not cover.* There is no setting for all the pages at once: the specification has none in `web.xml`.
+====
+
+[#standalone]
+== Standalone
+
+With Foy in a `main` (xref:getting-started.adoc#standalone[Getting started, Standalone]), the pages are in `src/main/webapp`, the folder the <<maven-plugin,Maven plugin>> reads.
+
+[cols="3,4"]
+|===
+| What | Where
+
+| The pages, the tag files, the descriptors (`.tld`), and `WEB-INF/web.xml` with the <<jsp-config,`jsp-config`>>
+| `src/main/webapp`. The build compiles them into the application's module.
+
+| What is read when the application starts: `<context-param>`, `<welcome-file-list>`, `<servlet>`
+| Another `web.xml`, `src/main/resources/WEB-INF/web.xml`. Foy does not see the one of `src/main/webapp`, which the build alone reads.
+
+| Static files: CSS, images
+| `src/main/resources/META-INF/resources`. A static file left in `src/main/webapp` is a `404`: the plugin compiles pages, it copies nothing.
+
+| Host, port, TLS
+| The Java API of Chappe, `Server.builder()`.
+
+| Context path, listeners, the application's layer
+| The Java API of Foy: xref:{page-component-version}@foy::usage.adoc[Foy, Usage].
+|===
+
+[#jsp-config]
+== The settings of the pages: `jsp-config`
+
+They are the ones of the Jakarta Pages specification, in `WEB-INF/web.xml`. A _property group_ applies settings to the pages its `url-pattern` matches:
+
+[source,xml]
+----
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+    <jsp-config>
+        <jsp-property-group>
+            <url-pattern>*.jsp</url-pattern>
+            <url-pattern>*.jspf</url-pattern>
+            <page-encoding>UTF-8</page-encoding>
+            <trim-directive-whitespaces>true</trim-directive-whitespaces>
+        </jsp-property-group>
+    </jsp-config>
+</web-app>
+----
+
+[cols="3,2,4"]
+|===
+| Element | Default | Description
+
+| `url-pattern`
+| required
+| The pages of the group: `*.jsp`, `/admin/*`, `/index.jsp`. When two groups match a page, the more precise pattern wins: `/admin/*` before `*.jsp`.
+
+| `page-encoding`
+| ISO-8859-1
+| How the files are read. <<encoding-explained,Why are my accents broken?>>
+
+| `default-content-type`
+| `text/html`
+| The content type of a page that has no `contentType` of its own.
+
+| `trim-directive-whitespaces`
+| `false`
+| `true` removes the blank lines that `<%@ ... %>` lines leave at the top of the answer.
+
+| `include-prelude`, `include-coda`
+| none
+| A file put before, or after, the content of each page: a common header, a common footer. Several are allowed.
+
+| `el-ignored`
+| `false`
+| `true` writes `${...}` as it is, without evaluating it. <<el-ignored-explained,When is it true without me?>>
+
+| `error-on-el-not-found`
+| `false`
+| `false` writes nothing for a name that does not exist. `true` makes the request fail, so that a typing error shows.
+
+| `scripting-invalid`
+| `false`
+| `true` refuses Java code in the pages: the build fails with `/a/s.jsp:2:1: Scripting is disabled by configuration`.
+
+| `deferred-syntax-allowed-as-literal`
+| `false`
+| `true` accepts the characters `#{` in the text of a page. Otherwise the build fails with `Deferred EL in template text is not supported`.
+
+| `error-on-undeclared-namespace`
+| `false`
+| `true` refuses a tag whose prefix no `taglib` directive declares, for instance `<c:if>` without its directive, instead of writing it as text.
+
+| `buffer`
+| `8kb`
+| How much of the answer is kept before it is sent: `none`, or a size such as `64kb`. Raise it when a page must still forward, or change the status, after it wrote a lot.
+
+| `is-xml`
+| `false`
+| `true` reads the pages as XML documents, as `.jspx` files always are.
+|===
+
+[#jsp-config-errors%collapsible]
+.A wrong value: what happens?
+====
+*What you observe.* The build fails and names the file. Nothing is ignored silently:
+
+[cols="3,4"]
+|===
+| You wrote | The build says
+
+| `<pageencoding>`, a name that does not exist
+| `/WEB-INF/web.xml:1:1: Unknown or duplicate JSP property: pageencoding`
+
+| `<el-ignored>yes</el-ignored>`
+| `/WEB-INF/web.xml:1:1: el-ignored must be true or false`
+
+| `<buffer>big</buffer>`
+| `/WEB-INF/web.xml:1:1: Invalid page buffer: big`
+
+| a group without `url-pattern`
+| `/WEB-INF/web.xml:1:1: JSP property group requires url-pattern`
+|===
+
+*What it does not cover.* The position is always `1:1`: search the file for the name in the message.
+====
+
+[#encoding-explained%collapsible]
+.page-encoding: why are my accents broken?
+====
+*Why it exists.* A file does not say how it was saved. Without any information, the specification reads a `.jsp` as ISO-8859-1, while your editor saves in UTF-8.
+
+*What you observe.* `é` comes out as `Ã©`.
+
+*When to change it.* Set it once for all the pages, *and for the files they include*: an included `header.jspf` does not take the encoding of the page that includes it.
+
+[source,xml]
+----
+<jsp-property-group>
+    <url-pattern>*.jsp</url-pattern>
+    <url-pattern>*.jspf</url-pattern>
+    <page-encoding>UTF-8</page-encoding>
+</jsp-property-group>
+----
+
+Or in each page, where the directive also gives the encoding of the answer:
+
+[source,jsp]
+----
+<%@ page contentType="text/html;charset=UTF-8" %>
+----
+
+*What it does not cover.* The encoding of a form the browser posts: that is the request, read by the Servlet container.
+====
+
+[#el-ignored-explained%collapsible]
+.el-ignored: my page prints ${cart.total} as text
+====
+*Why it exists.* Before Servlet 2.4, pages had no expressions, and `${` was ordinary text. An application of that time must keep its output.
+
+*What you observe.* The text `${cart.total}` in the browser.
+
+*When to change it.* Under Vidocq, a `web.xml` that starts with a `<!DOCTYPE web-app ...>`, the form of Servlet 2.2 and 2.3, turns the expressions off for every page. Replace its first lines by the current ones:
+
+[source,xml]
+----
+<web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
+----
+
+*What it does not cover.* One page only: `<%@ page isELIgnored="false" %>` in that page. With the <<maven-plugin,Maven plugin>> alone, a `web.xml` with a `DOCTYPE` is refused and the build fails.
+====
+
+[#maven-plugin]
+== The Maven plugin
+
+Without Vidocq, `ibarra-maven-plugin` compiles the pages, in its goal `precompile`, after the Java classes. A Vidocq application does not declare it: `vidocq:generate` does the same work.
+
+[cols="3,3,4"]
+|===
+| Parameter, and property | Default | Description
+
+| `webSourceDirectory`, `ibarra.webSourceDirectory`
+| `src/main/webapp`
+| The folder of the pages and of `WEB-INF/web.xml`.
+
+| `generatedPackage`, `ibarra.generatedPackage`
+| the module's name, then `.ibarra_generated`
+| The package of the compiled pages. Change it when the module already has a package of that name.
+
+| `skip`, `ibarra.skip`
+| `false`
+| `true` compiles no page. The pages compiled by an earlier build stay until `mvn clean`.
+|===
+
+The module needs a `module-info.java` with `requires io.vidocq.ibarra.api`: without it, the goal fails. More: xref:modules/maven-plugin.adoc[Maven precompiler].
+
+[#system-properties]
+== System properties
+
+Ibarra reads none. Pages depend on one of Peano, the expression engine: `-Dpeano.reflection=deny` forbids reading a property by reflection, so that a class that has no generated accessor fails the request instead of being read slowly (xref:{page-component-version}@peano::reference.adoc#reflection-policy[Peano, Reflection policy]).

@@ -1,8 +1,103 @@
 = Getting started
-:description: Adding Bodoni to a page application and writing a first page with the JSTL 3.0 libraries.
+:description: A first page with the JSTL 3.0 tags of Bodoni: in a Vidocq application, or in a WAR.
 
 [.lead]
-Bodoni provides the five libraries of Jakarta Standard Tag Library 3.0: `c:` (core), `fmt:` (I18N and formatting), `sql:` (relational database access), `x:` (XML processing) and `fn:` (functions). The official Tags tests pass 541 of 541 on Ibarra + Foy + Peano after the TCK fixes (452 of 541 in the first baseline, B5), a measurement, not a certification: see xref:tck.adoc[TCK status]. `sql:` statements take their values through `sql:param`, and a JDBC parameter string carries the database password in clear: see xref:reference.adoc#sql-security[SQL injection and database credentials]. Documents and stylesheets of `x:` may only reference resources of their own origin: see xref:reference.adoc#xml-external-references[XML external references]. Applications with `fmt:` resource bundles in a named module: see xref:reference.adoc#bundles[Resource bundles under Java Modules].
+A first page that uses the standard tags: in a Vidocq application, or in a WAR on a server that has a Pages engine.
+
+[#with-vidocq]
+== With Vidocq
+
+Create a project with the Standard Tag Library extension. It brings the pages, the Servlet container and the expressions with it:
+
+[source,bash]
+----
+vidocq create --name my-tags --group-id com.acme --extension bodoni-jstl
+cd my-tags
+----
+
+[#first-page]
+=== First page
+
+.src/main/resources/META-INF/resources/names.jsp
+[source,jsp]
+----
+<%@ page contentType="text/html;charset=UTF-8" session="false" %>
+<%@ taglib prefix="c" uri="jakarta.tags.core" %>
+<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
+<c:set var="names" value="${fn:split('ada,grace,edsger', ',')}"/>
+<ul>
+  <c:forEach items="${names}" var="name" varStatus="s">
+    <li>${s.count}. <c:out value="${fn:toUpperCase(name)}"/></li>
+  </c:forEach>
+</ul>
+----
+
+Start the application:
+
+[source,bash]
+----
+vidocq dev
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/names.jsp
+<ul>
+    <li>1. ADA</li>
+    <li>2. GRACE</li>
+    <li>3. EDSGER</li>
+</ul>
+----
+
+(`curl` shows more blank lines: the tags leave the ones they stand on.)
+
+The pages follow the rules of xref:{page-component-version}@ibarra::getting-started.adoc#with-vidocq[Ibarra], the Pages engine: where they go, and what a page that reads a CDI bean needs. Dates, languages and databases need settings: xref:configuration.adoc[Configuration].
+
+[#standalone]
+== In a WAR
+
+On a server with a Pages engine, Bodoni is one dependency of the WAR.
+
+[#dependency]
+=== Dependency
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.bodoni</groupId>
+    <artifactId>bodoni-core</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+The server brings Pages, Servlet and the expressions. The JSTL API comes with Bodoni: keep it on Tomcat, exclude it on Open Liberty (xref:integration.adoc#tomcat[Tomcat], xref:integration.adoc#open-liberty[Open Liberty]).
+
+Put the same page in `src/main/webapp/names.jsp`. There is nothing to declare in `web.xml`: the server finds the tags in the jar, by their URI. With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl http://localhost:8080/shop/names.jsp
+<ul>
+    <li>1. ADA</li>
+    <li>2. GRACE</li>
+    <li>3. EDSGER</li>
+</ul>
+----
+
+When the application is itself a Java module and its code names a type of the JSTL API, `LoopTagStatus` for instance, it reads it through Bodoni:
+
+[source,java]
+----
+module com.acme.shop {
+    requires io.vidocq.bodoni.core;   // brings jakarta.servlet.jsp.jstl transitively
+}
+----
+
+== Before you go further
+
+* `sql:` statements take their values through `sql:param`, never by writing them in the text: xref:reference.adoc#sql-security[SQL injection and database credentials].
+* Documents and stylesheets of `x:` may only read resources of their own origin: xref:reference.adoc#xml-external-references[XML external references].
+* Translated texts in a Java module go in a folder that is not a package: xref:reference.adoc#bundles[Resource bundles under Java Modules].
 
 == Build from source
 
@@ -13,48 +108,3 @@ cd vidocq
 sdk env                       # Java 25 + Maven 3.10.0 (.sdkmanrc)
 ./mvnw -ntp clean install -pl vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/bodoni -am
 ----
-
-== Dependency
-
-The application declares Bodoni only. The JSTL API comes with it transitively; the Pages, Servlet and EL APIs come from the container.
-
-[source,xml,subs=attributes+]
-----
-<dependency>
-  <groupId>io.vidocq.bodoni</groupId>
-  <artifactId>bodoni-core</artifactId>
-  <version>{project-version}</version>
-</dependency>
-----
-
-An application module that refers to JSTL API types (for example `LoopTagStatus`) reads them through Bodoni:
-
-[source,java]
-----
-module com.acme.shop {
-    requires io.vidocq.bodoni.core;   // brings jakarta.servlet.jsp.jstl transitively
-}
-----
-
-The TLDs are packaged in `META-INF` of `bodoni-core`: the Pages container finds them by URI, with no `taglib` mapping in `web.xml`.
-
-== First page
-
-[source,jsp]
-----
-<%@ taglib prefix="c" uri="jakarta.tags.core" %>
-<%@ taglib prefix="fn" uri="jakarta.tags.functions" %>
-<c:set var="names" value="${fn:split('ada,grace,edsger', ',')}"/>
-<ul>
-  <c:forEach items="${names}" var="name">
-    <li><c:out value="${fn:toUpperCase(name)}"/></li>
-  </c:forEach>
-</ul>
-----
-
-Under Vidocq, the runtime extension `vidocq-runtime-bodoni-jstl-extension` brings Bodoni, Ibarra and Peano together (and `bodoni-peano`, for `peano.reflection=deny`); the page is precompiled at build time. The application declares the extension only: `vidocq extension add bodoni-jstl`.
-
-[NOTE]
-====
-Under Peano with `peano.reflection=deny`, add `bodoni-peano` to read the properties of the `varStatus` variable and of the `Result` of `sql:query`: see xref:reference.adoc#bod-001[BOD-001].
-====
