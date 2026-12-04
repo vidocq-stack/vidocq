@@ -2,8 +2,7 @@
 :description: Precompiled page usage and the remaining tag and development-mode work.
 
 [.lead]
-Precompiled pages and the initial Foy binding are available. Sections marked
-planned describe work that remains.
+What a page can do once it is compiled, and how it finds its beans and tags. The settings are on xref:configuration.adoc[Configuration].
 
 == Precompiled pages (default)
 
@@ -48,13 +47,16 @@ tag reference lists.
 
 == `jsp-config`
 
+Every setting, with its default and what a wrong value does: xref:configuration.adoc#jsp-config[Configuration, `jsp-config`].
+
 The Maven plugin reads root `web.xml` property groups at translation time.
 Foy separately exposes root/fragment configuration through the standard
 Servlet API at deployment. Automatic fragment-aware translation is pending.
 
-== Development mode (planned, degraded)
+[#development-mode-planned-degraded]
+== Development mode
 
-A page without a precompiled class can be translated on first request through `javax.tools`. This needs the `java.compiler` module, logs a warning per page, and is off by default in production.
+There is no translation in the running server, in any mode: a page is always compiled by the build. With Vidocq, what happens when you save a page: xref:vidocq-extension.adoc#dev-mode[A page changed in dev mode].
 
 == Out of scope
 

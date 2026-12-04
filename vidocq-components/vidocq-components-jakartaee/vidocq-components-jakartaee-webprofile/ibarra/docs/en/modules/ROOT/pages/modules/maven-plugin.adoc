@@ -8,16 +8,9 @@ and before JAR packaging. The application must be a named Java module requiring
 
 == Goal and parameters
 
-[cols="1,2,3",options="header"]
-|===
-| Parameter | Property | Default
-| `webSourceDirectory` | `ibarra.webSourceDirectory` | `src/main/webapp` below the project directory
-| `outputDirectory` | Maven project output | `target/classes`
-| `generatedPackage` | `ibarra.generatedPackage` | Application module name plus `.ibarra_generated`
-| `skip` | `ibarra.skip` | `false`
-|===
+The parameters, their properties and defaults: xref:configuration.adoc#maven-plugin[Configuration, The Maven plugin]. The goal writes into the project's `target/classes`, which is not a parameter.
 
-Bind the goal as shown in xref:getting-started.adoc[]. It scans `.jsp` and `.jspx`
+Bind the goal as shown in xref:getting-started.adoc#maven-setup[Getting started]. It scans `.jsp` and `.jspx`
 entry pages, provides byte resources for static includes, and applies JSP property
 groups from `WEB-INF/web.xml`. Included fragments do not become entry pages unless
 they also have a page extension. Symlinked web resources are rejected.

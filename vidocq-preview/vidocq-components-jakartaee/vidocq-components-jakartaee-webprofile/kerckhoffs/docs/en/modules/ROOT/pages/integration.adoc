@@ -1,0 +1,112 @@
+= Integration
+:description: Put Kerckhoffs in your stack: Vidocq with the CLI or Maven, and why an application server keeps its own Jakarta Security.
+
+[.lead]
+How to add Kerckhoffs to the stack you have. Today that is Vidocq.
+
+NOTE: Kerckhoffs is a preview component: released, not complete and not certified. Check xref:usage.adoc#not-supported-yet[what is not supported yet] before you choose it.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the Security extension>>, with the CLI or by hand in Maven
+| Tests of every build, and by hand with Kerckhoffs 0.5.0
+
+| A `main`, with Foy
+| Nothing ready: <<main>>
+| Not tried
+
+| Open Liberty, WildFly, GlassFish, Payara
+| <<servers,Use the Jakarta Security of the server>>
+| Not tried
+
+| Tomcat, Quarkus
+| Nothing: Kerckhoffs plugs into Foy only
+| Not tried
+|===
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with Security, the Servlet container and CDI:
+
+[source,bash]
+----
+vidocq create --name my-shop --group-id com.acme --extension security-kerckhoffs
+cd my-shop
+vidocq dev
+----
+
+A first protected address, to copy: xref:getting-started.adoc#with-vidocq[Getting started].
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add security-kerckhoffs
+----
+
+It writes two dependencies in the `pom.xml`, the extension and the Servlet container it runs on:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-kerckhoffs-security-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
+</dependency>
+----
+
+and in `module-info.java` the first two lines below. *The other six are yours to add*, as soon as the application has a servlet and a bean:
+
+[source,java]
+----
+requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
+requires io.vidocq.runtime.extensions.jakartaee.web.foy;
+
+requires io.vidocq.foy.api;
+requires io.vidocq.vauban.api;
+requires jakarta.cdi;
+requires jakarta.inject;
+requires jakarta.security;
+requires jakarta.servlet;
+----
+
+Without `io.vidocq.foy.api`, the compiler says `package io.vidocq.foy.spi.gen is not visible`, about a class you did not write: it is the one that creates your servlet.
+
+Adding the extension changes nothing until the application declares a way to log in, a _mechanism_: xref:configuration.adoc#mechanism[Configuration, How callers log in]. To protect REST resources, they must be served as a servlet: xref:usage.adoc#rest-resources[REST resources].
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the ones of xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Cassini's page], with `security-kerckhoffs` in place of `rest-cassini`. The users and roles the server had in its own configuration move into the application: xref:migration.adoc#from-an-application-server[Migration].
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The `pom.xml` is the one of any Vidocq application, with the BOM, the runtime and its plugin: xref:{page-component-version}@cassini::integration.adoc#vidocq-maven[the lines to copy]. In place of Cassini's extension, put the dependencies and the `requires` lines of <<vidocq-add>>. Then `./mvnw vidocq:dev`. The Vidocq plugin adds the annotation processor of Kerckhoffs to the compiler itself.
+
+Then: xref:configuration.adoc[the settings], xref:vidocq-extension.adoc[what the extension does].
+
+[#main]
+== A `main`, with Foy
+
+Kerckhoffs has no ready-made start outside Vidocq. `kerckhoffs-foy` gives Foy the two objects it asks for, one for the authentication and one for the access; the work of finding the application's mechanism in the CDI container and handing it over is done by Vidocq's extension. Doing it by hand was not tried.
+
+[#servers]
+== Open Liberty, WildFly, GlassFish, Payara
+
+WARNING: Deploying on an application server: do not put Kerckhoffs in the WAR. These servers have their own Jakarta Security, tied to their Servlet container, and no module of Kerckhoffs places its mechanisms in service there. Keep the server's, and never ship both. No test runs Kerckhoffs on such a server.
+
+An application written with the annotations of Jakarta Security runs on these servers without Kerckhoffs, and on Vidocq with it. Moving from one to the other: xref:migration.adoc[Migration].
