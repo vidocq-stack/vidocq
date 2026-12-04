@@ -10,6 +10,7 @@ New in the `{project-version}` development line — everything listed here lande
 * xref:modules/vidocq-runtime-extensions.adoc[Data extension]: an application with named pools only starts without `vidocq.data.checkOnStart=false`; the check at start opens a connection of the datasources its repositories name (BUG-20261204-52).
 * xref:modules/vidocq-runtime-extensions.adoc#mansart-pool-001[Startup report of the pools]: `min idle` is no longer followed by `(boot only)`, and `MANSART-POOL-001` says that the pool opens its connections later, on demand or at its next maintenance (#941).
 * xref:modules/vidocq-runtime-extensions.adoc#noether-persistence[Noether Persistence extension]: a `RESOURCE_LOCAL` unit with its own `jakarta.persistence.jdbc.url` starts in an application that has the pool extension and no `vidocq.pool.url`. It failed on the missing default pool (Noether BUG-20261204-63).
+* xref:modules/vidocq-runtime-extensions.adoc#noether-persistence[Noether Persistence extension]: `vidocq.pool.maxSize=1`, or the one of a named pool, refuses at start a unit with a `TABLE` identifier generator (`@GeneratedValue` alone is one), which needs two connections. Its first `persist` waited five seconds and failed (Noether BUG-20261204-64).
 
 == CLI
 

@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
 
+import io.vidocq.noether.jpa.core.spi.ConnectionLimit;
 import io.vidocq.noether.jpa.core.spi.PersistenceDescriptors.UnitTransactions;
 import jakarta.persistence.PersistenceException;
 import java.sql.SQLException;
@@ -60,7 +61,8 @@ final class UnitDataSources {
     }
 
     /**
-     * The data source properties of the unit {@code unit}, to pass to {@code Persistence.createEntityManagerFactory}.
+     * The data source properties of the unit {@code unit}, to pass to {@code Persistence.createEntityManagerFactory},
+     * and the {@link ConnectionLimit} of their pool when the configuration sets it (BUG-20261204-64).
      *
      * @param hasJdbcUrl whether the unit has a {@code jakarta.persistence.jdbc.url}
      * @param enlisting wraps a pool for a JTA unit
@@ -70,8 +72,8 @@ final class UnitDataSources {
             Lookup pools, UnaryOperator<DataSource> enlisting) {
         Map<String, Object> properties = new HashMap<>();
         String nonJtaName = blankToNull(transactions.nonJtaDataSourceName());
+        String jtaName = blankToNull(transactions.jtaDataSourceName());
         if (transactions.jta()) {
-            String jtaName = blankToNull(transactions.jtaDataSourceName());
             DataSource pool = jtaName != null ? named(unit, jtaName, pools)
                     : pools.byDefault().orElseThrow(() -> noDefaultPool(unit));
             properties.put(JTA_DATA_SOURCE, enlisting.apply(pool));
@@ -81,6 +83,12 @@ final class UnitDataSources {
         } else {
             pools.byDefault().filter(pool -> !hasJdbcUrl || hasDatabase(pool))
                     .ifPresent(pool -> properties.put(NON_JTA_DATA_SOURCE, pool));
+        }
+        // the transactions and the TABLE identifiers of a unit share one pool, unless a JTA unit names two
+        boolean onePool = !transactions.jta() || nonJtaName == null || nonJtaName.equals(jtaName);
+        if (onePool && properties.containsKey(NON_JTA_DATA_SOURCE)) {
+            PoolLimits.of(transactions.jta() ? jtaName : nonJtaName)
+                    .ifPresent(limit -> properties.put(ConnectionLimit.PROPERTY, limit));
         }
         return properties;
     }

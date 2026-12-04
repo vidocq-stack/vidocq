@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.vidocq.noether.jpa.core.jdbc.ConnectionSource;
 import io.vidocq.noether.jpa.core.model.EntityModel;
 import io.vidocq.noether.jpa.core.model.build.EntityModelBuilder;
+import io.vidocq.noether.jpa.core.spi.ConnectionLimit;
 import io.vidocq.noether.jpa.core.model.build.fixtures.Account;
 import io.vidocq.noether.jpa.core.model.build.fixtures.Badge;
 import io.vidocq.noether.jpa.core.model.build.fixtures.Stamp;
@@ -38,7 +39,6 @@ import jakarta.persistence.SequenceGenerator;
 import java.sql.Connection;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -67,8 +67,8 @@ class IdGeneratorsTest {
             }
 
             @Override
-            public OptionalInt maxSize() {
-                return OptionalInt.of(maxSize);
+            public Optional<ConnectionLimit> limit() {
+                return Optional.of(new ConnectionLimit(maxSize, "io.vidocq.noether.jpa.pool.max-size"));
             }
         };
     }
@@ -81,7 +81,7 @@ class IdGeneratorsTest {
     void aTableGeneratorRefusesAPoolOfOneConnection() {
         ConnectionSource pool = pool(1);
         assertThatThrownBy(() -> check(pool, Badge.class, Account.class)).isInstanceOf(PersistenceException.class)
-            .hasMessage("Persistence unit ids sets io.vidocq.noether.jpa.pool.max-size=1, but a TABLE identifier generator "
+            .hasMessage("Persistence unit ids is on a pool with io.vidocq.noether.jpa.pool.max-size=1, but a TABLE identifier generator "
                 + "needs at least 2 connections: one for the transaction, one for the allocation of identifiers, which it "
                 + "commits on its own connection. TABLE generators of the unit: Badge (TABLE, generator badges). "
                 + "Set io.vidocq.noether.jpa.pool.max-size to 2 or more.");

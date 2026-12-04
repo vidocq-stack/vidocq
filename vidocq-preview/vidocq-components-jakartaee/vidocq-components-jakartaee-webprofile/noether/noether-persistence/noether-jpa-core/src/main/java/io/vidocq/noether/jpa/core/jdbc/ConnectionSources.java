@@ -21,6 +21,7 @@ package io.vidocq.noether.jpa.core.jdbc;
 
 import io.vidocq.noether.jpa.core.bootstrap.Definitions;
 import io.vidocq.noether.jpa.core.bootstrap.UnitSettings;
+import io.vidocq.noether.jpa.core.spi.ConnectionLimit;
 import io.vidocq.noether.jpa.core.spi.ConnectionPool;
 import io.vidocq.noether.jpa.core.spi.ConnectionPoolFactory;
 import io.vidocq.noether.jpa.core.spi.ConnectionPoolSettings;
@@ -35,7 +36,6 @@ import java.time.Duration;
 import java.time.format.DateTimeParseException;
 import java.util.Iterator;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.Properties;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
@@ -55,8 +55,9 @@ import javax.sql.DataSource;
  *
  * <p>A unit with a {@code TABLE} identifier generator needs at least two connections at once: the generator allocates
  * its identifiers on a connection of its own while the persisting transaction keeps its connection (BUG-20261018-04).
- * A Noether pool sized below two is refused when the factory is created. Noether does not know the size of a
- * {@code DataSource} that the application or the container supplies: it must allow two connections as well.
+ * A Noether pool sized below two is refused when the factory is created, and so is a {@code DataSource} whose supplier
+ * says it is ({@link ConnectionLimit}, BUG-20261204-64). Noether does not know the size of any other {@code DataSource}:
+ * it must allow two connections as well.
  */
 public final class ConnectionSources {
 
@@ -92,7 +93,8 @@ public final class ConnectionSources {
             dataSource = settings.property(UnitSettings.DATA_SOURCE);
         }
         if (dataSource instanceof DataSource source) {
-            return source::getConnection;
+            return new SuppliedSource(source, settings.property(ConnectionLimit.PROPERTY) instanceof ConnectionLimit known
+                ? Optional.of(known) : Optional.empty());
         }
         String url = settings.string(UnitSettings.JDBC_URL);
         if (url != null && !url.isBlank()) {
@@ -172,6 +174,14 @@ public final class ConnectionSources {
         }
     }
 
+    /** The connections of a {@code DataSource} of the application or the container, which closes it itself. */
+    private record SuppliedSource(DataSource dataSource, Optional<ConnectionLimit> limit) implements ConnectionSource {
+        @Override
+        public Connection acquire() throws SQLException {
+            return dataSource.getConnection();
+        }
+    }
+
     /** The connections of a pool that the source owns: closing the source closes the pool. */
     private record PooledSource(ConnectionPool pool, Integer poolMaxSize) implements ConnectionSource {
         @Override
@@ -180,8 +190,8 @@ public final class ConnectionSources {
         }
 
         @Override
-        public OptionalInt maxSize() {
-            return poolMaxSize == null ? OptionalInt.empty() : OptionalInt.of(poolMaxSize);
+        public Optional<ConnectionLimit> limit() {
+            return Optional.ofNullable(poolMaxSize).map(size -> new ConnectionLimit(size, POOL_MAX_SIZE));
         }
 
         @Override

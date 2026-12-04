@@ -25,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.vidocq.noether.jpa.core.bootstrap.Definitions;
 import io.vidocq.noether.jpa.core.bootstrap.UnitSettings;
 import io.vidocq.noether.jpa.core.session.CountingDataSource;
+import io.vidocq.noether.jpa.core.spi.ConnectionLimit;
 import io.vidocq.noether.jpa.core.spi.ConnectionPool;
 import io.vidocq.noether.jpa.core.spi.ConnectionPoolFactory;
 import io.vidocq.noether.jpa.core.spi.ConnectionPoolSettings;
@@ -129,23 +130,38 @@ class ConnectionSourcesTest {
     void aPoolReportsTheMaxSizeTheUnitSets() { // BUG-20261018-04: checked against the TABLE generators of the unit
         ConnectionSource source = ConnectionSources.of(unit(Map.of(ConnectionSources.POOL_MAX_SIZE, " 3 ")), loader(),
             new RecordingPools()::found);
-        assertThat(source.maxSize()).hasValue(3);
+        assertThat(source.limit()).contains(new ConnectionLimit(3, ConnectionSources.POOL_MAX_SIZE));
     }
 
     @Test
     void theMaxSizeIsUnknownWithoutAPoolOrWithThePoolDefault() {
         Map<String, String> oneConnection = Map.of(ConnectionSources.POOL_MAX_SIZE, "1");
-        assertThat(ConnectionSources.of(unit(Map.of()), loader(), new RecordingPools()::found).maxSize())
+        assertThat(ConnectionSources.of(unit(Map.of()), loader(), new RecordingPools()::found).limit())
             .as("the pool's own default").isEmpty();
-        assertThat(ConnectionSources.of(unit(oneConnection), loader()).maxSize())
+        assertThat(ConnectionSources.of(unit(oneConnection), loader()).limit())
             .as("no connection pool factory: one connection per transaction").isEmpty();
         assertThat(ConnectionSources.of(unit(Map.of(ConnectionSources.POOL_MAX_SIZE, "1", ConnectionSources.POOL, "false")),
-            loader(), NOT_LOOKED_UP).maxSize()).as("pooling turned off").isEmpty();
+            loader(), NOT_LOOKED_UP).limit()).as("pooling turned off").isEmpty();
         DataSource dataSource = new CountingDataSource("jdbc:h2:mem:connections-unsized;DB_CLOSE_DELAY=-1");
         UnitSettings application = UnitSettings.of(Definitions.from(new PersistenceConfiguration("unsized")
             .property(ConnectionSources.POOL_MAX_SIZE, "1"), loader()), Map.of(), Map.of(Definitions.NON_JTA_DATA_SOURCE, dataSource));
-        assertThat(ConnectionSources.of(application, loader(), NOT_LOOKED_UP).maxSize()).as("a DataSource of the application")
+        assertThat(ConnectionSources.of(application, loader(), NOT_LOOKED_UP).limit()).as("a DataSource of the application")
             .isEmpty();
+    }
+
+    @Test
+    void theSupplierOfADataSourceMaySayHowManyConnectionsItHas() throws SQLException { // BUG-20261204-64
+        ConnectionLimit limit = new ConnectionLimit(1, "vidocq.pool.maxSize");
+        UnitSettings container = UnitSettings.of(Definitions.from(new PersistenceConfiguration("sized"), loader()), Map.of(),
+            Map.of(Definitions.NON_JTA_DATA_SOURCE, new CountingDataSource("jdbc:h2:mem:connections-sized"),
+                ConnectionLimit.PROPERTY, limit));
+
+        ConnectionSource source = ConnectionSources.of(container, loader(), NOT_LOOKED_UP);
+
+        assertThat(source.limit()).contains(limit);
+        try (Connection connection = source.acquire()) {
+            assertThat(connection.isValid(1)).isTrue();
+        }
     }
 
     @Test

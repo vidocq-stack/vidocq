@@ -23,4 +23,26 @@
     <persistence-unit name="scratch" transaction-type="RESOURCE_LOCAL">
         <exclude-unlisted-classes>true</exclude-unlisted-classes>
     </persistence-unit>
+    <!-- PoolOfOneConnectionTest: a TABLE generator on the default pool. -->
+    <persistence-unit name="tickets" transaction-type="RESOURCE_LOCAL">
+        <class>io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.Ticket</class>
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+    </persistence-unit>
+    <!-- PoolOfOneConnectionTest: a TABLE generator on a named pool. -->
+    <persistence-unit name="tickets-named" transaction-type="RESOURCE_LOCAL">
+        <non-jta-data-source>desk</non-jta-data-source>
+        <class>io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.Ticket</class>
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+    </persistence-unit>
+    <!-- PoolOfOneConnectionTest: a TABLE generator of a JTA unit, which allocates on the pool of its transactions. -->
+    <persistence-unit name="tickets-jta" transaction-type="JTA">
+        <class>io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.Ticket</class>
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+    </persistence-unit>
+    <!-- PoolOfOneConnectionTest: a TABLE generator of a JTA unit, which allocates on a pool of its own. -->
+    <persistence-unit name="tickets-apart" transaction-type="JTA">
+        <non-jta-data-source>desk</non-jta-data-source>
+        <class>io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.Ticket</class>
+        <exclude-unlisted-classes>true</exclude-unlisted-classes>
+    </persistence-unit>
 </persistence>

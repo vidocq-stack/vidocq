@@ -19,9 +19,10 @@
  */
 package io.vidocq.noether.jpa.core.jdbc;
 
+import io.vidocq.noether.jpa.core.spi.ConnectionLimit;
 import java.sql.Connection;
 import java.sql.SQLException;
-import java.util.OptionalInt;
+import java.util.Optional;
 
 /** Where the JDBC connections of a persistence unit come from. Implementations are thread-safe. */
 public interface ConnectionSource {
@@ -30,12 +31,13 @@ public interface ConnectionSource {
     Connection acquire() throws SQLException;
 
     /**
-     * The most connections the source hands out at once, when the unit sets it: the
-     * {@value ConnectionSources#POOL_MAX_SIZE} of its Noether pool. Empty when Noether does not know it: one connection
-     * per transaction, a pool left at its default size, or a {@code DataSource} of the application or the container.
+     * The most connections the source hands out at once, when Noether knows it: the
+     * {@value ConnectionSources#POOL_MAX_SIZE} of its Noether pool, or the {@link ConnectionLimit#PROPERTY} that comes
+     * with a {@code DataSource}. Empty otherwise: one connection per transaction, a pool left at its default size, or
+     * another {@code DataSource} of the application or the container.
      */
-    default OptionalInt maxSize() {
-        return OptionalInt.empty();
+    default Optional<ConnectionLimit> limit() {
+        return Optional.empty();
     }
 
     /** Releases what the source holds (the connections of its pool) when the factory closes. */

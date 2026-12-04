@@ -82,6 +82,23 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
   connection of its own properties.
 - **Unchanged**: a default pool with a database comes before the JDBC URL of the unit, as documented.
 
+## BUG-20261204-64 — A `TABLE` generator on a Vidocq pool of one connection fails at the first `persist`
+
+- **Date**: 2026-12-04 (found on 0.5.0, Vidocq/vidocq#942)
+- **Status**: FIXED on branch `fix/noether-settings`
+- **Symptom**: with `vidocq.pool.maxSize=1` and an entity whose identifier is `@GeneratedValue` alone, the application
+  starts, then the first `persist` waits for the acquire timeout of the pool (5 s) and the request answers 500. A Noether
+  pool of that size is refused at start (BUG-20261018-04).
+- **Repro**: `PoolOfOneConnectionTest` (extension), `ConnectionSourcesTest.theSupplierOfADataSourceMaySayHowManyConnectionsItHas`.
+- **Cause**: `AUTO` is a table generator, which allocates on a second connection. `IdGenerators.checkConnections` only
+  knew the size of Noether's own pool, not the one of a `DataSource` it is handed.
+- **Fix**: a container that knows the size passes it as a `ConnectionLimit` (`io.vidocq.noether.jpa.core.spi`) with the
+  `DataSource`, and the same check refuses the unit at start, with the name of the setting. The Persistence extension
+  passes the `maxSize` of `vidocq.pool.*` or `vidocq.pool.<name>.*` when the transactions and the identifiers of the unit
+  share that pool: a JTA unit whose `non-jta-data-source` is another pool needs one connection of each.
+- **Not covered**: a `DataSource` of the application, and a unit whose factory the application creates itself with
+  `Persistence.createEntityManagerFactory` on a pool found by its JNDI name.
+
 ## BUG-20261123-58 — The TCK nightly runs no Noether TCK
 
 - **Date**: 2026-11-23 (same bug in Peano, Ibarra and Bodoni, fixed there)

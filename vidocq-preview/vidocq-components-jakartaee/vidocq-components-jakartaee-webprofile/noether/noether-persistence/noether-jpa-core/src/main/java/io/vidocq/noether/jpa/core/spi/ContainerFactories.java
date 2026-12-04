@@ -57,8 +57,9 @@ public final class ContainerFactories {
      *
      * @param properties what the container passes the provider: the data sources as {@code DataSource} objects under
      *        {@code jakarta.persistence.jtaDataSource} and {@code jakarta.persistence.nonJtaDataSource}, Noether's
-     *        transaction bridge under {@link TransactionIntegration#PROPERTY}; another provider gets the data sources
-     *        in its {@code PersistenceUnitInfo} and every property but the bridge
+     *        transaction bridge under {@link TransactionIntegration#PROPERTY}, the size of their pool under
+     *        {@link ConnectionLimit#PROPERTY}; another provider gets the data sources in its
+     *        {@code PersistenceUnitInfo} and every property but these last two
      * @throws PersistenceException if the unit names a provider the resolver does not list, or the provider fails
      */
     public static EntityManagerFactory create(String unitName, ClassLoader loader, Map<String, ?> properties) {
@@ -73,6 +74,7 @@ public final class ContainerFactories {
         }
         Map<String, Object> passed = new LinkedHashMap<>(properties);
         passed.remove(TransactionIntegration.PROPERTY);
+        passed.remove(ConnectionLimit.PROPERTY);
         var unit = new DeclaredUnit(declared.get(), settings.transactionType(), loader,
             dataSource(properties, Definitions.JTA_DATA_SOURCE), dataSource(properties, Definitions.NON_JTA_DATA_SOURCE));
         return listed(provider.strip(), unitName).createContainerEntityManagerFactory(unit, passed);

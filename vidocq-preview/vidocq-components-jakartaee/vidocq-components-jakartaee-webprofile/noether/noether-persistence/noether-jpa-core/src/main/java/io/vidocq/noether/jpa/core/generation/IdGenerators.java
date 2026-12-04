@@ -27,6 +27,7 @@ import io.vidocq.noether.jpa.core.model.GenerationModel;
 import io.vidocq.noether.jpa.core.model.IdModel;
 import io.vidocq.noether.jpa.core.model.SequenceGeneratorModel;
 import io.vidocq.noether.jpa.core.model.TableGeneratorModel;
+import io.vidocq.noether.jpa.core.spi.ConnectionLimit;
 import io.vidocq.noether.jpa.dialect.Dialect;
 import io.vidocq.noether.jpa.dialect.sql.Identifier;
 import io.vidocq.noether.jpa.dialect.sql.Increment;
@@ -46,7 +47,6 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -193,24 +193,24 @@ public final class IdGenerators {
 
     /**
      * Refuses, when the factory is created, a unit whose table generators could not allocate (BUG-20261018-04): a
-     * Noether pool of fewer than two connections, which the transaction would hold while the allocation waits for a
-     * second one until its acquisition times out. A source whose size Noether does not know
-     * ({@link ConnectionSource#maxSize()}) is not checked; it needs two connections as well.
+     * pool of fewer than two connections, which the transaction would hold while the allocation waits for a second one
+     * until its acquisition times out. A source whose size Noether does not know ({@link ConnectionSource#limit()}) is
+     * not checked; it needs two connections as well.
      *
-     * @throws PersistenceException naming the unit, its table generators and the pool property
+     * @throws PersistenceException naming the unit, its table generators and the setting of the pool
      */
     public static void checkConnections(String unitName, List<EntityModel> entities, ConnectionSource connections) {
-        OptionalInt maxSize = connections.maxSize();
-        if (maxSize.isEmpty() || maxSize.getAsInt() >= TABLE_CONNECTIONS) {
+        ConnectionLimit limit = connections.limit().orElse(null);
+        if (limit == null || limit.maxSize() >= TABLE_CONNECTIONS) {
             return;
         }
         List<String> tableGenerators = tableGenerators(entities);
         if (!tableGenerators.isEmpty()) {
-            throw new PersistenceException("Persistence unit " + unitName + " sets " + ConnectionSources.POOL_MAX_SIZE + "="
-                + maxSize.getAsInt() + ", but a TABLE identifier generator needs at least " + TABLE_CONNECTIONS
+            throw new PersistenceException("Persistence unit " + unitName + " is on a pool with " + limit.setting() + "="
+                + limit.maxSize() + ", but a TABLE identifier generator needs at least " + TABLE_CONNECTIONS
                 + " connections: one for the transaction, one for the allocation of identifiers, which it commits on its own "
                 + "connection. TABLE generators of the unit: " + String.join(", ", tableGenerators) + ". Set "
-                + ConnectionSources.POOL_MAX_SIZE + " to " + TABLE_CONNECTIONS + " or more.");
+                + limit.setting() + " to " + TABLE_CONNECTIONS + " or more.");
         }
     }
 

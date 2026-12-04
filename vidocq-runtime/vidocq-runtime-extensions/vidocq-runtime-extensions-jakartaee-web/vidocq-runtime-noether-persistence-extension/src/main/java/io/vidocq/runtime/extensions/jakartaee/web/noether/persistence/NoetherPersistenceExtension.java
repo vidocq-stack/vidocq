@@ -91,12 +91,14 @@ public final class NoetherPersistenceExtension implements VidocqExtension, Start
             }
         }
         VidocqPersistenceUnits.start(keys, new ApplicationModules());
+        PoolLimits.start(configuration);
     }
 
     @Override
     public void onStop() {
         NoetherPersistenceLive.clear();
         VidocqPersistenceUnits.stop();
+        PoolLimits.stop();
     }
 
     @Override

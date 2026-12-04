@@ -115,6 +115,7 @@ class ContainerFactoriesTest {
             EntityManagerFactory factory = ContainerFactories.create("billing", loader, Map.of(
                 "jakarta.persistence.jtaDataSource", pool,
                 TransactionIntegration.PROPERTY, "the bridge of Noether's own units",
+                ConnectionLimit.PROPERTY, new ConnectionLimit(1, "vidocq.pool.maxSize"),
                 "vendor.extra", "x"));
 
             assertThat(factory).isSameAs(recording.factory);
@@ -143,7 +144,7 @@ class ContainerFactoriesTest {
             info.addTransformer(transformer);
             assertThatThrownBy(() -> info.addTransformer(null)).isInstanceOf(NullPointerException.class);
             assertThat(recording.map).as("the bridge of Noether's own units is no property of another provider")
-                .containsEntry("vendor.extra", "x").doesNotContainKey(TransactionIntegration.PROPERTY);
+                .containsEntry("vendor.extra", "x").doesNotContainKeys(TransactionIntegration.PROPERTY, ConnectionLimit.PROPERTY);
         }
     }
 

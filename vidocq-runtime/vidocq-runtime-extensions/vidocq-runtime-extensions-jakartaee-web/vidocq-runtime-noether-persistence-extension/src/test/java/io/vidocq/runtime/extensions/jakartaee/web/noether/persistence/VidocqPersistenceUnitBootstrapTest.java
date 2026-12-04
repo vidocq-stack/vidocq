@@ -139,7 +139,7 @@ class VidocqPersistenceUnitBootstrapTest {
     }
 
     /** One bean, or none: every selection answers the same. */
-    private record Beans<T>(T bean) implements Instance<T> {
+    record Beans<T>(T bean) implements Instance<T> {
         @Override public Instance<T> select(Annotation... qualifiers) { return this; }
         @Override public <U extends T> Instance<U> select(Class<U> type, Annotation... qualifiers) { return cast(); }
         @Override public <U extends T> Instance<U> select(TypeLiteral<U> type, Annotation... qualifiers) { return cast(); }
@@ -165,7 +165,7 @@ class VidocqPersistenceUnitBootstrapTest {
     }
 
     /** The default pool: never asked for a connection, the unit is refused first. */
-    private static final class Pool implements DataSource {
+    static final class Pool implements DataSource {
         @Override public Connection getConnection() { throw new UnsupportedOperationException(); }
         @Override public Connection getConnection(String user, String password) { throw new UnsupportedOperationException(); }
         @Override public PrintWriter getLogWriter() { return null; }
@@ -193,7 +193,7 @@ class VidocqPersistenceUnitBootstrapTest {
     }
 
     /** A synchronization registry outside any transaction: the unit starts without one. */
-    private static final class Registry implements TransactionSynchronizationRegistry {
+    static final class Registry implements TransactionSynchronizationRegistry {
         @Override public Object getTransactionKey() { return null; }
         @Override public void putResource(Object key, Object value) { throw new UnsupportedOperationException(); }
         @Override public Object getResource(Object key) { throw new UnsupportedOperationException(); }
@@ -204,7 +204,7 @@ class VidocqPersistenceUnitBootstrapTest {
     }
 
     /** A transaction manager outside any transaction; the refused units never call it. */
-    private static final class Manager implements TransactionManager {
+    static final class Manager implements TransactionManager {
         @Override public void begin() { throw new UnsupportedOperationException(); }
         @Override public void commit() { throw new UnsupportedOperationException(); }
         @Override public int getStatus() { return jakarta.transaction.Status.STATUS_NO_TRANSACTION; }
