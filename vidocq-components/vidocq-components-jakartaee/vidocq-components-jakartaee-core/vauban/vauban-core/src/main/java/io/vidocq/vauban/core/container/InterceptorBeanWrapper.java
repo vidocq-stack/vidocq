@@ -20,6 +20,7 @@
 package io.vidocq.vauban.core.container;
 
 import io.vidocq.vauban.core.BeanFactory;
+import io.vidocq.vauban.core.annotation.AnnotationReflection;
 import io.vidocq.vauban.core.bean.model.BeanDescriptor;
 import io.vidocq.vauban.core.context.CreationalContextImpl;
 import io.vidocq.vauban.core.interceptor.InterceptorManager;
@@ -980,8 +981,8 @@ final class InterceptorBeanWrapper {
 
     /**
      * Replaces the bean of every intercepted managed bean by one whose factory creates its {@code $$Intercepted}
-     * subclass. A bean whose wrapping fails for another reason than a deployment or a definition problem runs
-     * without its interceptors, and the failure is logged.
+     * subclass. A bean whose wrapping fails for another reason than a deployment problem, a definition problem
+     * or forbidden annotation reflection runs without its interceptors, and the failure is logged.
      */
     void wrapInterceptedBeans(List<BeanDescriptor> descriptors) {
         for (var descriptor : descriptors) {
@@ -1000,7 +1001,7 @@ final class InterceptorBeanWrapper {
         try {
             wrapInterceptedBean(descriptor, beanClass, bindings);
         } catch (Exception e) {
-            rethrowDeploymentProblem(e);
+            rethrowIfItStopsTheStart(e);
             LOG.log(System.Logger.Level.ERROR, "Could not wrap the intercepted bean "
                     + descriptor.beanClass().value() + "; it runs without its interceptors", e);
         }
@@ -1050,9 +1051,14 @@ final class InterceptorBeanWrapper {
         return false;
     }
 
-    private static void rethrowDeploymentProblem(Exception e) {
+    /**
+     * A deployment or a definition problem, or the refusal of {@code -Dvauban.annotations.reflection=forbid}: a bean
+     * that runs without its interceptors is the fallback that mode exists to refuse (BUG-20261204-83).
+     */
+    private static void rethrowIfItStopsTheStart(Exception e) {
         if (e instanceof DeploymentException de) throw de;
         if (e instanceof DefinitionException de) throw de;
+        if (e instanceof AnnotationReflection.ForbiddenException fe) throw fe;
     }
 
     private void wrapInterceptedBean(BeanDescriptor descriptor, Class<?> beanClass, Set<DotName> bindings) {
@@ -1082,7 +1088,7 @@ final class InterceptorBeanWrapper {
         try {
             installInterceptedBean(descriptor, beanClass, classBindings);
         } catch (Exception e) {
-            rethrowDeploymentProblem(e);
+            rethrowIfItStopsTheStart(e);
             installFallbackInterceptedBean(descriptor, beanClass, bindings);
         } catch (LinkageError le2) {
             throw new DefinitionException(

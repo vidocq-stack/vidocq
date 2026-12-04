@@ -5,6 +5,22 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261204-83 — `-Dvauban.annotations.reflection=forbid` lets the application start without its interceptor
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-se-initializer` (Vidocq/vidocq#945)
+- **Module**: `vauban-core` (`InterceptorBeanWrapper`, `VaubanContainerBuilder`)
+- **Symptom**: a bean with an interceptor binding on a method, compiled without the processor. Under `forbid` the start
+  logs `Could not wrap the intercepted bean …; it runs without its interceptors` at `ERROR`, and the application runs
+  without its interceptor. A value that does not exist does the same, and does nothing when nothing would reflect.
+- **Minimal repro**: `AnnotationReflectionModeTest`.
+- **Cause**: `forbid` is meant to throw `ForbiddenException`, "a type of its own so that no `catch (Exception)` on the way
+  out can swallow it" (`AnnotationReflection`, `internals.adoc`). The wrapping of the intercepted beans let deployment
+  and definition problems through only.
+- **Fix**: it lets `ForbiddenException` through as well. `VaubanContainerBuilder.build` reads the property first, so that a
+  value that does not exist stops the start with its message, always. A binding on the class is read at the first call,
+  which throws the same exception, as before.
+
 ## BUG-20261204-82 — In a WAR the server does not expand, `SeContainerInitializer.initialize()` finds no bean
 
 - **Date**: 2026-12-04

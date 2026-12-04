@@ -1244,6 +1244,8 @@ public final class VaubanContainerBuilder {
      * or of the JDK, or one the deployment did not add (BUG-20261117-31). It never joins the index.
      */
     private VaubanContainer build(ExtensionCapture capture) {
+        // A value that does not exist stops the start here, whether a fallback comes to ask for it or not.
+        io.vidocq.vauban.core.annotation.AnnotationReflection.current();
         // A loader that can resolve classes and resources from ALL sources
         // (plain beans + encrypted SJAR beans may use different ClassLoaders)
         ClassLoader discoveryClassLoader = buildCompositeClassLoader();
