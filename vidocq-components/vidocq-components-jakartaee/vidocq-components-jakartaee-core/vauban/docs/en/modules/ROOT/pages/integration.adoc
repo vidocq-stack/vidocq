@@ -1,0 +1,310 @@
+= Integration
+:description: Put Vauban in your stack: Vidocq, where it is already there, a plain main, Tomcat, and what to do on Open Liberty, Quarkus and the other servers that have their own CDI.
+
+[.lead]
+How to use Vauban in the stack you have. Each recipe ends with a line of output.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Nothing>>: Vauban is the container of the runtime
+| Tests of every build
+
+| A `main`, on the module path
+| xref:getting-started.adoc#standalone[Getting started, Standalone], or <<cdi-se>>
+| Tests of every build
+
+| A `main`, on the class path
+| <<cdi-se>>
+| By hand with Vauban 0.5.0
+
+| A `main` with Weld SE
+| <<weld-se,Replace the dependency>>
+| By hand with Vauban 0.5.0 and Weld 6.0.3
+
+| JUnit
+| xref:reference.adoc#junit-extension[`@VaubanTest`]
+| Tests of every build
+
+| Tomcat, or another Servlet container without CDI
+| <<servlet-container>>: possible, without injection into the servlets
+| By hand with Vauban 0.5.0, Tomcat 11.0.26
+
+| Open Liberty
+| <<open-liberty,Use the CDI of the server>>
+| By hand with Vauban 0.5.0, Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus,Use ArC>>
+| Not tried
+
+| WildFly, GlassFish, Payara
+| Use the CDI of the server
+| Not tried
+|===
+
+*Should you?* Vauban is for an application that starts its own container: Vidocq, a command line tool, a service with a `main`. In a Jakarta EE server or in Quarkus, the container belongs to the server: it injects the servlets, the REST resources and the transactions, and a second container in the application does not. Your beans are standard, so they run there without Vauban. Coming from one of these servers to Vidocq: xref:{page-component-version}@vidocq::migrating-from/jakarta-ee-server.adoc[Migrating from a Jakarta EE server], xref:{page-component-version}@vidocq::migrating-from-quarkus.adoc[from Quarkus].
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+Every application the CLI creates has Vauban, its annotation processor and its build step:
+
+[source,bash]
+----
+vidocq create --name shop --group-id com.acme
+cd shop
+----
+
+Without any extension, `src/main/java/module-info.java` is empty. Add the line that gives CDI to your code, and the code that Vauban generates can compile; with an extension such as `rest-cassini`, the CLI has written what is needed:
+
+[source,java]
+----
+module com.acme.shop {
+    requires io.vidocq.vauban.core;
+}
+----
+
+Two beans to try it, and what they print: xref:getting-started.adoc#with-vidocq[Getting started].
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+There is nothing to add for CDI. One part of Vauban is optional, the JNDI `java:` names, and it has an extension:
+
+[source,bash]
+----
+vidocq extension add naming
+----
+
+It writes the dependency in the `pom.xml`, and `requires io.vidocq.runtime.extensions.jakartaee.web.naming;` in `module-info.java`:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-naming-extension</artifactId>
+</dependency>
+----
+
+Then declare a name in `vidocq.properties`:
+
+[source,properties]
+----
+vidocq.naming.comp/env/prices = com.acme.shop.Prices
+----
+
+and `new InitialContext().lookup("java:comp/env/prices")` answers with that bean. More: xref:vidocq-extension.adoc#naming[JNDI names with Vidocq].
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the same for every application: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project]. If the project runs on Weld or on Vauban today, remove `weld-se-core`, `vauban-core`, `vauban-processor` and `vauban-maven-plugin` from its `pom.xml`, and the `main` that starts the container: the runtime does all of it.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+`vidocq-runtime-core` brings Vauban, and `vidocq-runtime-maven-plugin` its annotation processor. The complete `pom.xml`: xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[Getting started, without the CLI].
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[JNDI names, startup report and dev console].
+
+[#cdi-se]
+== A `main`, with the standard CDI SE API
+
+`SeContainerInitializer` is the API of the specification: the code below names no class of Vauban.
+
+[source,xml,subs=attributes+]
+----
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.vauban</groupId>
+        <artifactId>vauban-core</artifactId>    <!--1-->
+        <version>{project-version}</version>
+    </dependency>
+</dependencies>
+
+<build>
+    <plugins>
+        <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <version>3.14.1</version>
+            <configuration>
+                <annotationProcessorPaths>      <!--2-->
+                    <path>
+                        <groupId>io.vidocq.vauban</groupId>
+                        <artifactId>vauban-processor</artifactId>
+                        <version>{project-version}</version>
+                    </path>
+                </annotationProcessorPaths>
+            </configuration>
+        </plugin>
+    </plugins>
+</build>
+----
+<1> At the default scope, not `runtime`: the generated classes compile against it. It brings the CDI API.
+<2> Without the processor, the application works on the class path, but its classes are generated at each start, and the log says _VAUBAN — RUNTIME CODE GENERATION FALLBACK_.
+
+An empty file `src/main/resources/META-INF/beans.xml`: without it, `initialize()` finds no bean and the first `select` ends with `No bean found for type: com.acme.shop.Checkout`. Then the classes:
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import java.math.BigDecimal;
+
+@ApplicationScoped
+public class Prices {
+
+    public BigDecimal of(String article) {
+        return new BigDecimal("12.50");
+    }
+}
+----
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+
+@ApplicationScoped
+public class Checkout {
+
+    @Inject
+    Prices prices;
+
+    public String order(String article) {
+        return article + ": " + prices.of(article);
+    }
+}
+----
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.inject.se.SeContainer;
+import jakarta.enterprise.inject.se.SeContainerInitializer;
+
+public class Main {
+
+    public static void main(String[] args) {
+        try (SeContainer container = SeContainerInitializer.newInstance().initialize()) {
+            System.out.println(container.select(Checkout.class).get().order("coffee"));
+        }
+    }
+}
+----
+
+It prints `coffee: 12.50`.
+
+[#cdi-se-module]
+*On the module path*, add a `module-info.java`. The `provides` line is required there: it names the class that Vauban generates in each package that has beans.
+
+[source,java]
+----
+module com.acme.shop {
+    requires io.vidocq.vauban.core;
+    provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.shop._VaubanComponents;
+}
+----
+
+Without it, the start ends with `Failed to create client proxy for normal-scoped bean com.acme.shop.Prices`. A producer of a class from a library may need the launcher of Vauban instead of `java -m`: xref:se.adoc[Vauban in Java SE].
+
+[#weld-se]
+== From Weld SE to Vauban
+
+In the `pom.xml` of an application that starts with `SeContainerInitializer`:
+
+. replace `org.jboss.weld.se:weld-se-core` with `io.vidocq.vauban:vauban-core`, and add the processor, as in <<cdi-se>>;
+. keep the code and the `beans.xml`.
+
+Do not leave both on the class path: the start ends with `Two or more CDI implementations found, only one is supported`.
+
+Some calls of `SeContainerInitializer` give another result than with Weld: xref:configuration.adoc#se-explained[the list]. A portable extension, a decorator or `@Specializes` needs CDI Full, which Vauban does not implement: xref:reference.adoc#lite-vs-full[CDI Lite and Full].
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+Tomcat has no CDI. Vauban can run in a WAR, started by a listener, but nothing links it to the servlets:
+
+* `@Inject` in a servlet, a filter or a listener stays `null`: look the beans up with `CDI.current()`;
+* `@RequestScoped` and `@SessionScoped` are not started by the requests.
+
+For injection into servlets on Tomcat, use Weld, which has an integration for it. Or run the application on Vidocq, whose Servlet container, xref:{page-component-version}@foy::index.adoc[Foy], works with Vauban.
+
+The `pom.xml` is the one of <<cdi-se>> with `<packaging>war</packaging>` and the Servlet API as a `provided` dependency; `Prices`, `Checkout` and the empty `META-INF/beans.xml` do not change. The container starts and stops with the application:
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.inject.se.SeContainer;
+import jakarta.enterprise.inject.se.SeContainerInitializer;
+import jakarta.servlet.ServletContextEvent;
+import jakarta.servlet.ServletContextListener;
+import jakarta.servlet.annotation.WebListener;
+
+@WebListener
+public class Cdi implements ServletContextListener {
+
+    private SeContainer container;
+
+    @Override
+    public void contextInitialized(ServletContextEvent event) {
+        container = SeContainerInitializer.newInstance().initialize();
+    }
+
+    @Override
+    public void contextDestroyed(ServletContextEvent event) {
+        container.close();
+    }
+}
+----
+
+[source,java]
+----
+package com.acme.shop;
+
+import jakarta.enterprise.inject.spi.CDI;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+
+@WebServlet("/order")
+public class OrderServlet extends HttpServlet {
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        Checkout checkout = CDI.current().select(Checkout.class).get();
+        response.getWriter().println(checkout.order("coffee"));
+    }
+}
+----
+
+With the WAR deployed as `shop`, `GET /shop/order` answers `coffee: 12.50`.
+
+[#open-liberty]
+== Open Liberty
+
+Use the CDI of the server, the feature `cdi-4.1`: it injects the servlets and the REST resources of the server. When the same beans also run on Vauban, leave two things out of the WAR:
+
+* *`vauban-core`*, and `vauban-naming`: the server has its own container and its own `java:` names;
+* *the classes `vauban-processor` generates*: compile the WAR without the processor. With them and `vauban-core`, the deployment fails on the first intercepted bean, because Weld, the CDI of the server, takes the generated subclass for another bean: `WELD-001409: Ambiguous dependencies for type Prices … Possible dependencies: Managed Bean [class com.acme.shop.Prices$$Intercepted], Managed Bean [class com.acme.shop.Prices]`.
+
+With no CDI feature in `server.xml`, Vauban does run in the WAR, with the limits of <<servlet-container>>. There, `SeContainerInitializer.initialize()` finds no bean: start the container with `VaubanContainer.builder().scanClasspath().build()` instead.
+
+[#quarkus]
+== Quarkus
+
+Quarkus has its own CDI container, ArC, which is part of its build and cannot be replaced. Your beans are standard and run on it, within the limits of ArC. Not tried: Vauban started by hand inside a Quarkus application. It would see none of the beans of Quarkus.
