@@ -395,6 +395,30 @@ settings of the application layer]. The other `vidocq.app.*` properties are what
   forwards `-Dvidocq.app.layer` and `-Dvidocq.app.layer.keep` of the Maven command line either: they configure its
   split. An application that read the property itself finds it unset there; `vidocq:dev` still passes it.
 
+[#restful-mount-providers]
+== The packages of a `restful` mount no longer leave providers out
+
+`vidocq.http.mount.<name>.include-packages` and `exclude-packages` filtered the `@Provider` classes as well as the
+resources. A mount that included the application's package alone, or excluded `io.vidocq`, lost the JWT filter and
+the `@RolesAllowed` checks of MicroProfile JWT, and its protected methods answered anonymous callers
+(BUG-20261204-15). From 0.6.0 the two keys choose the resources only, and every provider applies to every mount.
+
+A mount that relied on the keys to keep one of the application's providers away now runs it. Check each provider
+that one mount had and another did not, in both directions:
+
+* **Providers that restrict**: an authentication filter of the application now guards the `/health` mount too, and a
+  probe without credentials gets refused.
+* **Providers that grant**: a filter that sets a `SecurityContext` or trusts a header (a forwarded user, an API key
+  checked for one mount only) now does so on every mount; a CORS filter that opened one mount to other origins now
+  opens them all; an exception mapper that writes detailed errors (stack traces, SQL) for an internal mount now writes
+  them on every mount.
+
+The start logs a WARNING for each mount that sets one of the keys, naming the providers of the application from
+packages the mount does not serve. To keep such a provider off some resources, bind it with a `@NameBinding`
+annotation. A class that is both a resource and a provider, in a package a mount does not serve, now stops the start:
+split it into a resource class and a provider class. See
+xref:modules/vidocq-runtime-extensions.adoc#restful-mount-providers[the providers of a `restful` mount].
+
 == Next steps
 
 * xref:getting-started.adoc[Getting started]

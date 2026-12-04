@@ -162,6 +162,11 @@ class CervantesJwtIntegrationTest {
     //  HTTP helpers
     // ============================================================
     private SimpleResponse httpGet(String path, String bearerOrNull) throws IOException {
+        return httpGet(baseUrl, path, bearerOrNull);
+    }
+
+    /** A GET of {@code path} under {@code baseUrl}, with the token as a bearer when there is one. */
+    static SimpleResponse httpGet(URL baseUrl, String path, String bearerOrNull) throws IOException {
         URL url = URI.create(baseUrl.toString()).resolve(path.startsWith("/") ? path.substring(1) : path).toURL();
         HttpURLConnection conn = (HttpURLConnection) url.openConnection();
         conn.setRequestMethod("GET");
@@ -182,5 +187,5 @@ class CervantesJwtIntegrationTest {
         return new SimpleResponse(statusCode, body);
     }
 
-    private record SimpleResponse(int statusCode, String body) {}
+    record SimpleResponse(int statusCode, String body) {}
 }

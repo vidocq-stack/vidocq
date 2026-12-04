@@ -93,7 +93,7 @@ class PackageScopedRequestReleaseTest {
         // The lookup of this module: no processor generated a component provider for the test classes
         container = VaubanContainer.builder().lookup(MethodHandles.lookup()).addBeanClass(ReleasedResource.class)
                 .build();
-        var scoped = new PackageScopedBeanProvider(new VaubanBeanProvider(container),
+        var scoped = new PackageScopedBeanProvider("api", new VaubanBeanProvider(container),
                 List.of(ReleasedResource.class.getPackageName()), List.of());
         var stack = CassiniStack.builder().beanProvider(scoped).application(new Application() {}).build();
         // Port 0: the server keeps the free port the system gives it

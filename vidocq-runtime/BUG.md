@@ -27,6 +27,40 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   project and a library of a multi-module build are not checked as applications. `vidocq extension add` and
   `vidocq:add-extension` say what the project lacks and name the command that writes it.
 
+## BUG-20261204-15 — The packages of a `restful` mount leave out the JWT filter and the `@RolesAllowed` feature
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry
+- **Module**: `vidocq-runtime-cassini-rest-extension` (`CassiniMountHandlerProvider.PackageScopedBeanProvider`)
+- **Symptom**: on a `restful` mount with `include-packages` set to the application's package, or with
+  `exclude-packages` covering `io.vidocq.cervantes`, a `@RolesAllowed` method answers an anonymous caller with 200,
+  and a token without the role too; the injected token is empty. No error, no warning at start. A mount without the
+  keys answers 401 and 403.
+- **Repro**: `PackageScopedMountJwtIntegrationTest` (`vidocq-runtime-it-cervantes-jwt`): two declared mounts of the
+  assembled runtime, `/api` with `include-packages=io.vidocq.runtime.it.jwt` and `/split` with
+  `exclude-packages=io.vidocq.cervantes`; `GET /api/secured/admin` without a token answered
+  `admin-ok name=null groups=null`. `PackageScopedBeanProviderTest.everyProviderStaysWhateverThePackagesOfTheMount`.
+- **Cause**: the package filter applied to every class the bean provider hands Cassini, the `@Provider` classes as
+  well as the `@Path` resources, and a mount gives Cassini no other provider. Cervantes' `JwtAuthenticationFilter` and
+  `RolesAllowedDynamicFeature` live in `io.vidocq.cervantes.jaxrs`: filtered out, nothing checks `@RolesAllowed` or
+  `@DenyAll`. The same filter dropped Humboldt's tracing filters (`io.vidocq.humboldt.rest`, `@Dependent` beans) and
+  the application's own providers of other packages (exception mappers, filters, readers and writers). Dirac's
+  `ContentNegotiationFilter` was not among them: it carries no bean-defining annotation in a bean archive in
+  `annotated` mode, so it is in no bean table and never reaches a mount, filtered or not.
+- **Request scope**: the filter also dropped `VaubanRequestScopeFilter`; that one did no harm, since the runtime
+  mount runs each request in `RequestContext.runInScope`, which makes the filter inert: the `@RequestScoped`
+  resource and token answered on the filtered mount before the fix (`aRequestScopedResourceAnswersOnAFilteredMount`).
+- **Fix**: the keys scope the resources only. Every `@Provider` class stays on every mount whatever its package. A
+  class that is both a resource and a provider, in a package a mount does not serve, stops the start: Cassini cannot
+  keep the provider without routing the resource (served on such a mount, it answered 200 where it answered 404).
+  A mount that sets the keys logs a WARNING naming the providers of the application (outside `io.vidocq`) from
+  packages it does not serve. Behaviour change, documented in the migration page: a provider of the application now
+  applies to a mount whose packages exclude it, a restrictive one (an authentication filter) as well as a permissive
+  one (a trust filter, CORS, a detailed exception mapper); `@NameBinding` keeps it off. A per-mount opt-out of
+  providers is left for a follow-up.
+- **Repro of the review**: `aResourceThatIsAlsoAProviderOutsideTheMountStopsTheStart`,
+  `theProvidersOfPackagesTheMountDoesNotServeAreListed`, `theWarningNamesTheProvidersOfTheApplicationOnly`.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28

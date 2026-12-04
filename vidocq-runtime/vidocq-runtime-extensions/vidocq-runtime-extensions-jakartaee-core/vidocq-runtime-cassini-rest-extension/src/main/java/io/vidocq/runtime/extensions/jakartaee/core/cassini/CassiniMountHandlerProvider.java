@@ -31,9 +31,13 @@ import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMount;
 import io.vidocq.runtime.extensions.jakartaee.core.cassini.live.RestMounts;
 import io.vidocq.vauban.core.context.RequestContext;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.ext.Provider;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -53,13 +57,19 @@ import java.util.Set;
  * vidocq.http.mount.<name>.type = restful
  * vidocq.http.mount.<name>.path = /api          # default: / via the reader
  * # Optional per-mount resource scoping (CSV of package prefixes). When set, the
- * # discovered @Path/@Provider beans are filtered so a mount exposes only a subset:
+ * # discovered @Path beans are filtered so a mount exposes only a subset; every
+ * # @Provider applies to every mount, whatever its package:
  * vidocq.http.mount.<name>.include-packages = io.vidocq.runtime.extensions.microprofile.knock
  * vidocq.http.mount.<name>.exclude-packages = io.vidocq.runtime.extensions.microprofile.knock
  * # Lets e.g. MicroProfile Health mount at /health while the app REST stays at /api.
  * }</pre>
  */
 public final class CassiniMountHandlerProvider implements MountHandlerProvider {
+
+    private static final System.Logger LOG = System.getLogger(CassiniMountHandlerProvider.class.getName());
+
+    /** The prefix of the classes of Vidocq: the runtime, its extensions and the bricks. */
+    private static final String VIDOCQ_PACKAGES = "io.vidocq.";
 
     @Override
     public String type() {
@@ -72,9 +82,13 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
 
         List<String> include = cfg.properties("include-packages", String.class);
         List<String> exclude = cfg.properties("exclude-packages", String.class);
-        BeanProvider beanProvider = (include.isEmpty() && exclude.isEmpty())
-                ? base
-                : new PackageScopedBeanProvider(base, include, exclude);
+        BeanProvider beanProvider = base;
+        if (!include.isEmpty() || !exclude.isEmpty()) {
+            var scoped = new PackageScopedBeanProvider(cfg.name(), base, include, exclude);
+            outsideProvidersWarning(cfg.name(), scoped.providersOutside())
+                    .ifPresent(warning -> LOG.log(System.Logger.Level.WARNING, warning));
+            beanProvider = scoped;
+        }
 
         CassiniStack stack = CassiniStack.builder()
                 .beanProvider(beanProvider)
@@ -95,14 +109,38 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
     }
 
     /**
+     * The warning of a mount that scopes its resources by package about the providers of the application it does not
+     * serve, which apply to it all the same (BUG-20261204-15); empty when there are none. The providers of Vidocq, in
+     * {@code io.vidocq}, apply to every mount by design, and are left out.
+     */
+    static Optional<String> outsideProvidersWarning(String mount, List<Class<?>> providersOutside) {
+        List<String> names = providersOutside.stream()
+                .map(Class::getName)
+                .filter(name -> !name.startsWith(VIDOCQ_PACKAGES))
+                .toList();
+        if (names.isEmpty()) {
+            return Optional.empty();
+        }
+        return Optional.of("Mount '" + mount + "' serves the resources of its packages only, but every provider applies"
+                + " to it, these ones of other packages too: " + String.join(", ", names)
+                + ". Bind a provider with @NameBinding to keep it off resources.");
+    }
+
+    /**
      * {@link BeanProvider} decorator that restricts the discovered resource classes to a set of
      * package prefixes, so a single CDI bean index can feed several mounts at different prefixes
      * (e.g. {@code /api} for the application, {@code /health} for MicroProfile Health). Only
-     * {@link #getResourceClasses()} is filtered; bean lookup is delegated untouched, the release of a resource made
-     * for a request included: without it, Cassini ended no {@code @Dependent} resource of a filtered mount
-     * (BUG-20261118-01).
+     * {@link #getResourceClasses()} is filtered, and only its resources: every {@code @Provider} class stays
+     * on every mount, whatever its package, since a provider left out takes its checks with it (Cervantes' JWT
+     * filter and {@code @RolesAllowed} feature, BUG-20261204-15). A class that is both, in a package the mount does
+     * not serve, stops the start: Cassini cannot keep it as a provider without serving it as a resource. Bean lookup
+     * is delegated untouched, the release of a resource made for a request included: without it, Cassini ended no
+     * {@code @Dependent} resource of a filtered mount (BUG-20261118-01).
+     *
+     * @param mount the name of the mount, for the messages
      */
-    record PackageScopedBeanProvider(BeanProvider delegate,
+    record PackageScopedBeanProvider(String mount,
+                                     BeanProvider delegate,
                                      List<String> include,
                                      List<String> exclude) implements BeanProvider {
 
@@ -121,17 +159,48 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
             return delegate.contextualInstance(type, bean);
         }
 
+        /**
+         * The resources of the packages the mount serves, and every provider.
+         *
+         * @throws IllegalStateException when a class that is both a resource and a provider is in a package the mount
+         *                               does not serve: Cassini cannot keep the provider and leave the resource out
+         */
         @Override
         public Set<Class<?>> getResourceClasses() {
             Set<Class<?>> result = new LinkedHashSet<>();
             for (Class<?> c : delegate.getResourceClasses()) {
-                String pkg = c.getPackageName();
-                boolean excluded = (!include.isEmpty() && noneMatches(include, pkg)) || anyMatches(exclude, pkg);
-                if (!excluded) {
+                // A provider stays on the mount whatever its package: left out, it takes its checks with it, such as
+                // an authentication filter or the @RolesAllowed feature (BUG-20261204-15).
+                boolean provider = c.isAnnotationPresent(Provider.class);
+                boolean served = served(c.getPackageName());
+                if (provider && !served && c.isAnnotationPresent(Path.class)) {
+                    throw new IllegalStateException("Mount '" + mount + "': " + c.getName()
+                            + " is both a resource (@Path) and a provider (@Provider), in a package the mount does not"
+                            + " serve (include-packages=" + include + ", exclude-packages=" + exclude + "). A provider"
+                            + " applies to every mount, a resource only to the mounts of its package: split it into a"
+                            + " resource class and a provider class.");
+                }
+                if (provider || served) {
                     result.add(c);
                 }
             }
             return result;
+        }
+
+        /** The providers of packages the mount does not serve, which apply to it all the same. */
+        List<Class<?>> providersOutside() {
+            List<Class<?>> outside = new ArrayList<>();
+            for (Class<?> c : delegate.getResourceClasses()) {
+                if (c.isAnnotationPresent(Provider.class) && !served(c.getPackageName())) {
+                    outside.add(c);
+                }
+            }
+            return outside;
+        }
+
+        /** Whether the mount serves the resources of {@code pkg}. */
+        private boolean served(String pkg) {
+            return (include.isEmpty() || anyMatches(include, pkg)) && !anyMatches(exclude, pkg);
         }
 
         private static boolean anyMatches(List<String> prefixes, String pkg) {
@@ -141,10 +210,6 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
                 }
             }
             return false;
-        }
-
-        private static boolean noneMatches(List<String> prefixes, String pkg) {
-            return !anyMatches(prefixes, pkg);
         }
     }
 }
