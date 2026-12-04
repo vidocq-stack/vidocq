@@ -248,6 +248,22 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `https` has its own message: it serves the mounts of `default`. `default` itself, left out of
   `vidocq.chappe.listeners`, is a warning, as extensions mount on it when no key names a listener.
 
+## BUG-20261205-02 — `vidocq dev` ignores a saved page
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/pages-security-settings` (Vidocq/vidocq#947)
+- **Module**: `vidocq-runtime-maven-plugin` (`SourceWatcher.WATCHED_EXTENSIONS`)
+- **Symptom**: under `vidocq dev`, a saved `.jsp` is neither copied nor compiled, and the former page keeps answering
+  until a Java or configuration file is saved. The same for `.jspx`, `.jspf`, `.tag`, `.tagx` and `.tld`.
+- **Repro**: `SourceWatcherTest.the_files_of_a_jakarta_page_are_watched`: `isWatchedExtension("index.jsp")` returned
+  `false`.
+- **Cause**: the watcher's list of extensions predates the Pages extension. The rest of the chain works: the recompile
+  copies the resources and runs `vidocq:generate`, which compiles the pages with Ibarra, and the reload swaps the
+  application layer, since a file of the output that is not a class changed.
+- **Fix**: the six extensions are watched, by `vidocq:test` too. Checked on an application under `vidocq dev`, macOS: a
+  saved page, a tag file, an included fragment and a new page each answered with the new content; a page that does not
+  compile leaves the former one in service.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28

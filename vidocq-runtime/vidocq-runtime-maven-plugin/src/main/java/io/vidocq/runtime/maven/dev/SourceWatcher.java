@@ -49,8 +49,10 @@ import java.util.stream.Stream;
  * {@link #awaitChanges} says which of the two a burst touched.
  *
  * <p>Events are filtered on a fixed set of extensions ({@code .java},
- * {@code .properties}, {@code .xml}, {@code .yml}/{@code .yaml}) so that
- * IDE temp files or compile output never trigger a reload.</p>
+ * {@code .properties}, {@code .xml}, {@code .yml}/{@code .yaml}, and the files of
+ * Jakarta Pages: {@code .jsp}, {@code .jspx}, {@code .jspf}, {@code .tag},
+ * {@code .tagx}, {@code .tld}) so that IDE temp files or compile output never
+ * trigger a reload.</p>
  *
  * <p>{@link #awaitChange()} blocks until a relevant event arrives, then waits
  * {@code debounce} additional millis draining any follow-up events. That way,
@@ -68,8 +70,9 @@ import java.util.stream.Stream;
  */
 final class SourceWatcher implements AutoCloseable {
 
-    private static final Set<String> WATCHED_EXTENSIONS =
-            Set.of(".java", ".properties", ".xml", ".yml", ".yaml");
+    /** The sources, the configuration files, and what {@code vidocq:generate} compiles Jakarta Pages from. */
+    private static final Set<String> WATCHED_EXTENSIONS = Set.of(".java", ".properties", ".xml", ".yml", ".yaml",
+            ".jsp", ".jspx", ".jspf", ".tag", ".tagx", ".tld");
 
     /** The class of the JDK's watcher that polls, as on macOS. */
     private static final String POLLING_WATCH_SERVICE = "sun.nio.fs.PollingWatchService";

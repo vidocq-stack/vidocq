@@ -99,6 +99,14 @@ class SourceWatcherTest {
         }
     }
 
+    /** BUG-20261205-02: vidocq:generate compiles a page from these files. */
+    @Test
+    void the_files_of_a_jakarta_page_are_watched() {
+        for (String file : List.of("index.jsp", "feed.jspx", "menu.jspf", "price.tag", "price.tagx", "shop.tld")) {
+            assertTrue(SourceWatcher.isWatchedExtension(file), file);
+        }
+    }
+
     @Test
     @Timeout(value = 20, unit = TimeUnit.SECONDS)
     void awaitChange_ignores_files_with_unwatched_extensions(@TempDir Path tmp) throws Exception {

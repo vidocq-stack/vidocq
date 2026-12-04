@@ -31,3 +31,4 @@ New in the `{project-version}` development line — everything listed here lande
 * `vidocq create` and `vidocq extension add` write `servlet-foy` with `websocket-foy` (BUG-20261204-72).
 * `vidocq doctor` and `vidocq config set` know the keys of `vidocq.naming`, `vidocq.persistence`, `vidocq.migration`, `vidocq.servlet`, `vidocq.websocket`, `vidocq.devconsole` and `vidocq.tx`, which they took for typos (BUG-20261204-75).
 * `vidocq create` without an extension, or with one that does not re-export CDI, writes the `requires io.vidocq.vauban.api` the first bean needs. `vidocq doctor` fails on a project that lacks it, and `--fix` adds it (BUG-20261204-74).
+* `vidocq dev` sees a saved page: a `.jsp`, `.jspx`, `.jspf`, `.tag`, `.tagx` or `.tld` file is compiled again and the application reloads, as for a Java source (BUG-20261205-02). See xref:usage.adoc#dev-save-seen[How soon a save is seen].
