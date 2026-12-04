@@ -224,6 +224,8 @@ public interface Filter {
      * {@code accessLog(System.out::println)} explicitly, or configure JUL to bind
      * {@code io.vidocq.chappe.access} to a {@code ConsoleHandler} on {@link System#out}.
      * <ul>
+     *   <li>The path is the one the client asked for, the prefix of a
+     *       {@linkplain Router.Builder#mount(String, Handler) mount} included.</li>
      *   <li>The client IP is read from {@code X-Forwarded-For} (first hop) or
      *       {@code X-Real-IP}, but only when the direct peer is a trusted proxy: a loopback,
      *       private or link-local address, or a CIDR given to
@@ -292,9 +294,21 @@ public interface Filter {
         String user = clientUser(req, trustedCidrs);
         String sizeStr = size < 0 ? "-" : Long.toString(size);
         sink.accept(logSafe(ip) + " - " + logSafe(user) + " [" + ts + "] \""
-                + logSafe(req.method().toString()) + " " + logSafe(req.path()) + " "
+                + logSafe(req.method().toString()) + " " + logSafe(requestedPath(req)) + " "
                 + logSafe(req.version().wireFormat()) + "\" "
                 + status + " " + sizeStr + " " + durMs + "ms");
+    }
+
+    /**
+     * The path the client asked for: a filter of a {@linkplain Router.Builder#mount(String, Handler) mount} is given
+     * the request without the prefix of the mount (BUG-20261205-11).
+     */
+    private static String requestedPath(Request req) {
+        Request original = req;
+        while (original instanceof ForwardingRequest wrapper) {
+            original = wrapper.delegate();
+        }
+        return original.path();
     }
 
     /** Escapes a value interpolated into the log line: quotes, backslashes and control chars. */

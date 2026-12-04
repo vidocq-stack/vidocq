@@ -25,7 +25,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
+import io.vidocq.chappe.api.Filter;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Router;
@@ -36,7 +40,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** The prefix of a mount (BUG-20261205-15). */
+/** The prefix of a mount (BUG-20261205-15), and the path the access log writes below one (BUG-20261205-11). */
 class RouterMountTest {
 
     /** What a mounted handler sees of the request. */
@@ -90,6 +94,36 @@ class RouterMountTest {
         start(Router.builder().mount("/", SEEN, false).build());
 
         assertEquals("|/a/b|/a/b", get("/a/b").body());
+    }
+
+    @Test
+    void theAccessLogWritesThePathTheClientAskedForBelowAMount() throws Exception {
+        List<String> lines = Collections.synchronizedList(new ArrayList<>());
+        Filter log = Filter.accessLog(lines::add);
+        start(Router.builder()
+                .filter(log)
+                .get("/route/{id}", SEEN)
+                .mount("/api", SEEN)
+                .mount("/full", SEEN, false)
+                .mount(
+                        "/outer",
+                        Router.builder().filter(log).mount("/inner", SEEN).build())
+                .build());
+
+        for (String path : List.of("/api/hello", "/api", "/api/folder/", "/full/hello", "/route/1")) {
+            get(path);
+            assertEquals(path, loggedPath(lines.removeFirst()));
+        }
+        get("/outer/inner/hello");
+        assertEquals(
+                List.of("/outer/inner/hello", "/outer/inner/hello"),
+                lines.stream().map(RouterMountTest::loggedPath).toList());
+    }
+
+    /** The target of the request line in quotes: {@code "GET /api/hello HTTP/1.1"}. */
+    private static String loggedPath(String line) {
+        String requestLine = line.substring(line.indexOf('"') + 1, line.lastIndexOf('"'));
+        return requestLine.substring(requestLine.indexOf(' ') + 1, requestLine.lastIndexOf(' '));
     }
 
     private void start(Router router) {

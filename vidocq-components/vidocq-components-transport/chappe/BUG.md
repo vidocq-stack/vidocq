@@ -427,6 +427,22 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261205-11 — the access log dropped the prefix of a mount
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#949)
+- **Module**: `chappe-api` (`Filter.accessLog`)
+- **Symptom**: a request for `/api/hello` on a router with `filter(Filter.accessLog())` and a mount on `/api` is logged
+  as `GET /hello`: two mounts cannot be told apart.
+- **Minimal repro**: `RouterMountTest.theAccessLogWritesThePathTheClientAskedForBelowAMount` (`chappe-tests`). Before
+  the fix: `expected: </api/hello> but was: </hello>`.
+- **Cause**: the filters of a mount are given the request the mounted handler sees, its prefix stripped, and the line
+  was written from `request.path()`.
+- **Fix**: the line holds the path of the request under its `ForwardingRequest` wrappers, the one the client sent, its
+  trailing slash and the prefixes of nested mounts included. What a filter sees of the request does not change.
+
+---
+
 ## BUG-20261203-23 — an idle or silent HTTP/2 client held its connection and its thread forever
 
 - **Date**: 2026-12-03
