@@ -98,7 +98,7 @@ class CyranoRestClientBuilderMpConfigTest {
         assertNull(builder.getConfiguration().getProperty(KEY));
     }
 
-    private record MapSource(Map<String, String> values) implements ConfigSource {
+    record MapSource(Map<String, String> values) implements ConfigSource {
         @Override
         public Map<String, String> getProperties() {
             return values;

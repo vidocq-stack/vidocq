@@ -30,6 +30,10 @@ module io.vidocq.cyrano.mp.rest.client.api {
     requires static jakarta.cdi;
     requires static jakarta.inject;
     requires static jakarta.annotation;
+    // DefaultClientHeadersFactoryImpl, the factory of @RegisterClientHeaders without a class, reads propagateHeaders
+    // through ConfigProvider. Without this read it fails with IllegalAccessError in an application that has
+    // MicroProfile Config; without MicroProfile Config it propagates nothing.
+    requires static org.eclipse.microprofile.config;
 
     exports org.eclipse.microprofile.rest.client;
     exports org.eclipse.microprofile.rest.client.annotation;

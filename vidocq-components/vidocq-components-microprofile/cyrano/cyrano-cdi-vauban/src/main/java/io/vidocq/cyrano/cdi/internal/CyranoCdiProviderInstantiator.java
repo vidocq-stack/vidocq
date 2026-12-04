@@ -26,6 +26,7 @@ import jakarta.enterprise.inject.spi.CDI;
 import jakarta.enterprise.inject.spi.Interceptor;
 import jakarta.enterprise.inject.spi.InterceptionType;
 import jakarta.interceptor.InvocationContext;
+import jakarta.ws.rs.core.MultivaluedMap;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
@@ -68,6 +69,11 @@ public final class CyranoCdiProviderInstantiator implements ProviderInstantiator
         if (bean == null) return null;
         var ctx = bm.createCreationalContext(bean);
         return bm.getReference(bean, componentClass, ctx);
+    }
+
+    @Override
+    public MultivaluedMap<String, String> inboundHeaders() {
+        return InboundHeaders.current();
     }
 
     @Override

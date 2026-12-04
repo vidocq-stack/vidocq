@@ -40,6 +40,11 @@
             <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
             <artifactId>vidocq-runtime-cyrano-rest-client-extension</artifactId>
         </dependency>
+        <!-- The client called while a Jakarta REST request is served (BUG-20261205-57). -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+        </dependency>
 
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -56,6 +61,11 @@
                 <configuration>
                     <annotationProcessorPaths combine.children="append">
                         <path>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
                             <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
                             <artifactId>vidocq-runtime-cyrano-rest-client-extension-codegen</artifactId>
                             <version>${project.version}</version>
@@ -63,7 +73,7 @@
                     </annotationProcessorPaths>
                 </configuration>
                 <executions>
-                    <!-- The test serves /greeting with the JDK HTTP server. -->
+                    <!-- The tests serve /greeting and /trace with the JDK HTTP server, and call the runtime. -->
                     <execution>
                         <id>default-testCompile</id>
                         <configuration>
@@ -71,7 +81,7 @@
                                 <arg>--add-modules</arg>
                                 <arg>jdk.httpserver</arg>
                                 <arg>--add-reads</arg>
-                                <arg>io.vidocq.runtime.it.cyranojavamodule=jdk.httpserver</arg>
+                                <arg>io.vidocq.runtime.it.cyranojavamodule=jdk.httpserver,java.net.http</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -85,7 +95,7 @@
                     <argLine>
                         @{argLine}
                         --add-modules jdk.httpserver
-                        --add-reads io.vidocq.runtime.it.cyranojavamodule=jdk.httpserver
+                        --add-reads io.vidocq.runtime.it.cyranojavamodule=jdk.httpserver,java.net.http
                     </argLine>
                 </configuration>
             </plugin>

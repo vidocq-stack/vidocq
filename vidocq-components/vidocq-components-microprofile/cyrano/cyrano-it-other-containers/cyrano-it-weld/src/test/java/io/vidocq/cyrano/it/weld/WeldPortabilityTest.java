@@ -20,10 +20,17 @@
 package io.vidocq.cyrano.it.weld;
 
 import com.sun.net.httpserver.HttpServer;
+import java.lang.reflect.Proxy;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import io.vidocq.cyrano.cdi.internal.CyranoCdiProviderInstantiator;
+import io.vidocq.cyrano.cdi.internal.CyranoInboundHeadersFilter;
+import jakarta.enterprise.context.control.RequestContextController;
+import jakarta.ws.rs.container.ContainerRequestContext;
+import jakarta.ws.rs.core.MultivaluedHashMap;
+import jakarta.ws.rs.core.MultivaluedMap;
 import org.eclipse.microprofile.rest.client.RestClientBuilder;
 import org.jboss.weld.environment.se.Weld;
 import org.jboss.weld.environment.se.WeldContainer;
@@ -107,5 +114,24 @@ class WeldPortabilityTest {
 
         assertEquals("hello fallback", client.greet("fallback").message);
         assertFalse(client.getClass().getName().contains("$$CyranoClient"), client.getClass().getName());
+    }
+
+    /** The filter is a bean here too, and the request context of Weld holds the headers it keeps (BUG-20261205-57). */
+    @Test
+    void theHeadersOfTheRequestBeingServedReachTheClientHeadersFactory() {
+        MultivaluedMap<String, String> headers = new MultivaluedHashMap<>();
+        headers.putSingle("X-Trace", "t1");
+        ContainerRequestContext served = (ContainerRequestContext) Proxy.newProxyInstance(
+                getClass().getClassLoader(), new Class<?>[] {ContainerRequestContext.class}, (_, _, _) -> headers);
+        var instantiator = new CyranoCdiProviderInstantiator();
+        RequestContextController request = container.select(RequestContextController.class).get();
+        request.activate();
+        try {
+            container.select(CyranoInboundHeadersFilter.class).get().filter(served);
+            assertEquals(headers, instantiator.inboundHeaders());
+        } finally {
+            request.deactivate();
+        }
+        assertTrue(instantiator.inboundHeaders().isEmpty(), "after the request");
     }
 }

@@ -23,6 +23,7 @@ import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbTransient;
 import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.core.AbstractMultivaluedMap;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.MultivaluedHashMap;
 import jakarta.ws.rs.core.MultivaluedMap;
@@ -36,6 +37,7 @@ import org.eclipse.microprofile.rest.client.annotation.RegisterClientHeaders;
 import org.eclipse.microprofile.rest.client.ext.AsyncInvocationInterceptor;
 import org.eclipse.microprofile.rest.client.ext.AsyncInvocationInterceptorFactory;
 import org.eclipse.microprofile.rest.client.ext.ClientHeadersFactory;
+import org.eclipse.microprofile.rest.client.ext.DefaultClientHeadersFactoryImpl;
 import org.eclipse.microprofile.rest.client.ext.QueryParamStyle;
 import org.eclipse.microprofile.rest.client.ext.ResponseExceptionMapper;
 
@@ -65,6 +67,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.LinkedHashSet;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.Executor;
@@ -815,6 +818,13 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
         return instance instanceof ClientHeadersFactory factory ? Optional.of(factory) : Optional.empty();
     }
 
+    /**
+     * MP Rest Client 4.0, "Specifying Additional Client Headers": the factory receives the headers of the inbound
+     * Jakarta REST request and the headers to send, and answers the final headers. {@link DefaultClientHeadersFactoryImpl}
+     * answers only what it propagates ("any headers present on clientOutgoingHeaders will not be returned"), so its
+     * answer is added to the headers to send; it would drop {@code Accept} and the {@code @HeaderParam} headers
+     * otherwise.
+     */
     private void applyClientHeadersFactory(RequestSpec spec, MultivaluedMap<String, Object> headers) {
         ClientHeadersFactory factory = headersFactories
                 .computeIfAbsent(spec.clientInterface(), this::headersFactoryOf)
@@ -832,14 +842,26 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
             }
         }
 
-        MultivaluedMap<String, String> updated = factory.update(new MultivaluedHashMap<>(), outgoing);
+        MultivaluedMap<String, String> updated = factory.update(inboundHeaders(), outgoing);
         if (updated == null) return;
-        headers.clear();
+        if (factory instanceof DefaultClientHeadersFactoryImpl) {
+            headers.keySet().removeIf(sent -> updated.keySet().stream().anyMatch(sent::equalsIgnoreCase));
+        } else {
+            headers.clear();
+        }
         for (var e : updated.entrySet()) {
             for (String value : e.getValue()) {
                 headers.add(e.getKey(), value);
             }
         }
+    }
+
+    /** A copy of the inbound headers whose names ignore case (RFC 9110 §5.1): HTTP/2 sends them in lower case. */
+    private MultivaluedMap<String, String> inboundHeaders() {
+        MultivaluedMap<String, String> copy =
+                new AbstractMultivaluedMap<>(new TreeMap<>(String.CASE_INSENSITIVE_ORDER)) { };
+        instantiator.inboundHeaders().forEach(copy::addAll);
+        return copy;
     }
 
     /** Stores the business entity in the context (POJO for JSON-B; form-encoded String for @FormParam). */

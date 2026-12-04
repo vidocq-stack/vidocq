@@ -41,6 +41,14 @@
             <artifactId>jakarta.annotation-api</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- MicroProfile Config API (module org.eclipse.microprofile.config), read by DefaultClientHeadersFactoryImpl:
+             optional, as in the specification; the application brings it with its implementation. -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-mp-config-api</artifactId>
+            <version>${ravel.version}</version>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

@@ -666,3 +666,43 @@ a span its request filters opened never ends.
 is open; error status; a filter that changes the status; refused connection tells the listener; a filter that throws;
 aborted request; the two former factories); Humboldt's `SseClientSpanTest` (3 tests, one ended CLIENT span each: stream that opens, 404, refused
 connection; red on the unfixed Cyrano).
+
+## BUG-20261205-57 — `@RegisterClientHeaders` without a class fails with `IllegalAccessError`, and a `ClientHeadersFactory` receives no incoming header
+
+- **Opened**: 2026-12-04 (Vidocq/vidocq#954)
+- **Status**: FIXED (fix/jwt-claim-scope)
+
+### Symptom
+
+1. On the module path, every call of a client annotated `@RegisterClientHeaders`, without a class, throws
+   `IllegalAccessError: class …DefaultClientHeadersFactoryImpl (in module io.vidocq.cyrano.mp.rest.client.api) cannot
+   access class org.eclipse.microprofile.config.ConfigProvider`.
+2. The `incomingHeaders` of any `ClientHeadersFactory` is an empty map, also while a Jakarta REST request is served: no
+   header can be propagated, though the specification asks for "headers from the inbound Jakarta RESTful Web Services
+   request".
+3. Behind 1: with the default factory, the headers of the call itself (`Accept`, `@HeaderParam`,
+   `@ClientHeaderParam`) were replaced with what the factory answers, which is only what it propagates.
+
+### Root Cause
+
+1. The repackaged API module read no `org.eclipse.microprofile.config`, which `DefaultClientHeadersFactoryImpl` uses.
+2. `CyranoInvocationHandler` passed `new MultivaluedHashMap<>()`: nothing knew the request being served.
+3. The answer of a factory is the final set of headers, except that of the default one: its Javadoc says "Any headers
+   present on clientOutgoingHeaders will not be returned".
+
+### Fix
+
+1. `requires static org.eclipse.microprofile.config` in `cyrano-mp-rest-client-api` (dependency `provided`: without
+   MicroProfile Config the factory still propagates nothing).
+2. `ProviderInstantiator.inboundHeaders()`, a default method that answers no header. `cyrano-cdi-vauban` implements it:
+   `CyranoInboundHeadersFilter`, a standard `@Provider @PreMatching` filter, keeps the headers of each request in the
+   request context, and a client reads them there. They end with the request, and a call made outside a request, or on
+   a thread the request context does not follow, sees none. The map is the one of the request, so a header an
+   application filter removes is not propagated. The names ignore case, as HTTP/2 sends them in lower case.
+   Cassini registers every `@Provider` bean. On another Jakarta REST implementation, an `Application` that lists its
+   classes has to list `CyranoInboundHeadersFilter` too, or its factories see no header.
+3. The answer of the default factory is added to the headers of the call, and replaces those it names.
+
+**Regression tests**: `ClientHeadersFactoryTest` (4, red on `IllegalAccessError`), `InboundHeadersTest` (3), one more in
+`WeldPortabilityTest`, and `InboundHeadersPropagationTest` of `vidocq-runtime-it-cyrano-javamodule` (an HTTP request
+served by the runtime on the module path, its header received by the called service).

@@ -19,6 +19,9 @@
  */
 package io.vidocq.cyrano.runtime;
 
+import jakarta.ws.rs.core.MultivaluedHashMap;
+import jakarta.ws.rs.core.MultivaluedMap;
+
 import java.lang.reflect.Method;
 import java.util.ServiceLoader;
 import java.util.concurrent.Callable;
@@ -69,6 +72,17 @@ public interface ProviderInstantiator {
     default Object aroundInvoke(Class<?> clientInterface, Object target, Method method, Object[] args,
                                 Callable<Object> invocation) throws Exception {
         return aroundInvoke(target, method, args, invocation);
+    }
+
+    /**
+     * The headers of the Jakarta REST request the calling thread serves, which a {@code ClientHeadersFactory} receives
+     * as {@code incomingHeaders}. Empty, the default, when the client is not called while such a request is served.
+     *
+     * @return the headers, never {@code null}; the caller does not change them
+     * @since 0.6.0
+     */
+    default MultivaluedMap<String, String> inboundHeaders() {
+        return new MultivaluedHashMap<>();
     }
 
     /**

@@ -27,6 +27,8 @@ module io.vidocq.runtime.it.cyranojavamodule {
     requires jakarta.inject;
     requires io.vidocq.runtime.core;
     requires io.vidocq.runtime.extensions.microprofile.cyrano;
+    requires io.vidocq.runtime.extensions.jakartaee.core.cassini;
+    requires io.vidocq.cassini.api;
     requires io.vidocq.vauban.api;
 
     exports io.vidocq.runtime.it.cyranojavamodule;
@@ -38,5 +40,6 @@ module io.vidocq.runtime.it.cyranojavamodule {
     provides io.vidocq.vauban.api.VaubanComponentProvider
             with io.vidocq.runtime.it.cyranojavamodule._VaubanComponents;
     provides io.vidocq.cyrano.spi.gen.ClientProxyFactory
-            with io.vidocq.runtime.it.cyranojavamodule.GreetingClient$$CyranoClient.Factory;
+            with io.vidocq.runtime.it.cyranojavamodule.GreetingClient$$CyranoClient.Factory,
+                 io.vidocq.runtime.it.cyranojavamodule.TracedClient$$CyranoClient.Factory;
 }
