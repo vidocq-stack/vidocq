@@ -33,11 +33,14 @@ import java.util.Map;
 
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PushbackInputStream;
 import java.io.Reader;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.io.Writer;
 import java.lang.reflect.Type;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Main {@link Jsonb} implementation. M4.1:
@@ -59,6 +62,9 @@ public final class ChampollionJsonb implements Jsonb {
     private final boolean prettyPrinting;
     private final boolean writeNullValues;
     private final boolean strictIJson;
+
+    /** The encoding of streams the configuration sets; {@code null} for UTF-8, set or not. */
+    private final Charset encoding;
 
     /**
      * P9 — the Champollion parser kept between two reads. Avoids reallocating
@@ -97,6 +103,7 @@ public final class ChampollionJsonb implements Jsonb {
         this.prettyPrinting = booleanProp(config, JsonbConfig.FORMATTING);
         this.writeNullValues = booleanProp(config, JsonbConfig.NULL_VALUES);
         this.strictIJson = booleanProp(config, JsonbConfig.STRICT_IJSON);
+        this.encoding = encodingOf(stringProp(config, JsonbConfig.ENCODING));
         String defaultDateFormat = stringProp(config, JsonbConfig.DATE_FORMAT);
         // In strict IJSON mode, force BASE_64 (with padding) — §3.5.5.
         String binaryStrategy = this.strictIJson
@@ -169,6 +176,19 @@ public final class ChampollionJsonb implements Jsonb {
     private static boolean booleanProp(JsonbConfig config, String key) {
         if (config == null) return false;
         return config.getProperty(key).map(o -> Boolean.TRUE.equals(o) || "true".equals(o)).orElse(false);
+    }
+
+    /** The charset {@code name} if streams are not read and written in UTF-8, else {@code null}. */
+    private static Charset encodingOf(String name) {
+        if (name == null) return null;
+        Charset charset;
+        try {
+            charset = Charset.forName(name);
+        } catch (IllegalArgumentException e) {
+            throw new JsonbException("Unknown encoding '" + name + "' in the JsonbConfig", e);
+        }
+        if (!charset.canEncode()) throw new JsonbException("The encoding '" + name + "' of the JsonbConfig cannot be written");
+        return StandardCharsets.UTF_8.equals(charset) ? null : charset;
     }
 
     private static String stringProp(JsonbConfig config, String key) {
@@ -278,9 +298,10 @@ public final class ChampollionJsonb implements Jsonb {
     }
 
     private JsonGenerator createGenerator(OutputStream stream) {
-        if (prettyPrinting) {
+        if (prettyPrinting || encoding != null) {
             return jsonProvider.createGeneratorFactory(
-                    java.util.Map.of(JsonGenerator.PRETTY_PRINTING, true)).createGenerator(stream);
+                    prettyPrinting ? java.util.Map.of(JsonGenerator.PRETTY_PRINTING, true) : java.util.Map.of())
+                    .createGenerator(stream, encoding == null ? StandardCharsets.UTF_8 : encoding);
         }
         return jsonProvider.createGenerator(stream);
     }
@@ -328,7 +349,8 @@ public final class ChampollionJsonb implements Jsonb {
     }
 
     @Override public void toJson(Object object, Type runtimeType, OutputStream stream) {
-        if (prettyPrinting || !(jsonProvider instanceof io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider)) {
+        if (prettyPrinting || encoding != null
+                || !(jsonProvider instanceof io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider)) {
             try (JsonGenerator g = createGenerator(stream)) {
                 writeValue(g, object, runtimeType);
             }
@@ -423,12 +445,48 @@ public final class ChampollionJsonb implements Jsonb {
     // The signature is Jsonb's (JSON-B API).
     @SuppressWarnings({"unchecked", "TypeParameterUnusedInFormals"})
     @Override public <T> T fromJson(InputStream stream, Type runtimeType) {
+        if (encoding != null) return (T) readEncoded(stream, runtimeType);
         if (jsonProvider instanceof io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider) {
             return (T) readValueFromStream(stream, runtimeType);
         }
         try (JsonParser p = jsonProvider.createParser(stream)) {
             return (T) readValue(p, runtimeType);
         }
+    }
+
+    /**
+     * Reads under a configuration that sets an encoding: the one "used if the encoding cannot be detected
+     * automatically" ({@link JsonbConfig#withEncoding}). The stream is closed in every case.
+     */
+    private Object readEncoded(InputStream stream, Type runtimeType) {
+        try (var in = new PushbackInputStream(stream, 4)) {
+            byte[] head = in.readNBytes(4);
+            in.unread(head);
+            if (isDetectable(head) || !isSingleByteForAscii(encoding)) return readStreamed(in, runtimeType);
+            try (JsonParser p = jsonProvider.createParserFactory(java.util.Map.of()).createParser(in, encoding)) {
+                return readValue(p, runtimeType);
+            }
+        } catch (java.io.IOException e) {
+            throw new JsonbException("I/O error while reading JSON", e);
+        }
+    }
+
+    /** Whether the first bytes of a text tell its encoding: a byte order mark, or the zeros of UTF-16 and UTF-32. */
+    private static boolean isDetectable(byte[] head) {
+        for (byte b : head) {
+            if (b == 0) return true;
+        }
+        if (head.length < 2) return false;
+        int mark = ((head[0] & 0xFF) << 8) | (head[1] & 0xFF);
+        return mark == 0xFEFF || mark == 0xFFFE || (mark == 0xEFBB && head.length > 2 && (head[2] & 0xFF) == 0xBF);
+    }
+
+    /**
+     * Whether {@code charset} can be the one of a text without a zero byte. UTF-16 and UTF-32 cannot: a JSON text
+     * starts with an ASCII character, which has a zero byte there.
+     */
+    private static boolean isSingleByteForAscii(Charset charset) {
+        return "{".getBytes(charset).length == 1;
     }
 
     /**

@@ -86,6 +86,22 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   customized globally using `withDateFormat` and `withLocale`"), on write and on read, creator parameters included; the
   locale of an annotation wins. Without a configured locale nothing changes: the formats do not depend on the machine.
 
+## BUG-20261204-93 — JSON-B: `JsonbConfig.withEncoding` is ignored
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-jsonb-config` (Vidocq/vidocq#946)
+- **Module touché** : `champollion-jsonb` (`ChampollionJsonb`)
+- **Symptôme** : under `withEncoding("UTF-16")`, `toJson(object, stream)` writes UTF-8; under `withEncoding("ISO-8859-1")`,
+  an ISO-8859-1 stream is read as UTF-8 and `é` comes out as `U+FFFD`.
+- **Reproduction minimale** : `JsonbEncodingTest`; `RestBindingsConfigTest` with a generated binding.
+- **Cause** : the property was never read.
+- **Correction** : a stream is written in the configured encoding. A stream is read in it "if the encoding cannot be
+  detected automatically" (Javadoc of `withEncoding`): a byte order mark, or the zero bytes of UTF-16 and UTF-32 (JSON-B
+  3.0 §3.1, RFC 4627 §3), win over it, and a text with neither is not in UTF-16 nor UTF-32, so it is UTF-8 when one of
+  them is configured. Yasson decodes every stream with the configured encoding. A name Java does not know is a
+  `JsonbException` when the `Jsonb` is created. Without the property, or with `UTF-8`, the code paths are the same as before.
+- **Reste ouvert** : a character the encoding does not have is written as `?`, as `java.io.OutputStreamWriter` and Yasson do.
+
 ## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
 
 - **Date** : 2026-12-04
