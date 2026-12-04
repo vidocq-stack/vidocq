@@ -15,6 +15,14 @@
     <description>End-to-end tests: launches example-app as a Java process with real JARs and verifies stdout</description>
 
     <dependencies>
+        <!-- The test launches the jars of example-app and of everything it depends on, read in their target/ (below).
+             This dependency is the reactor edge: without it, a parallel build (-T) runs the test before they exist. -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>example-app</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>

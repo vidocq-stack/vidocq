@@ -5,6 +5,20 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261204-98 — A parallel build runs `example-test` before the jars it launches exist
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-example-test-reactor-order`
+- **Module**: `vauban-examples/example-test`
+- **Symptom**: `./mvnw clean install -T 1C` fails in `ExampleAppEndToEndTest`: `JAR not found:
+  …/example-app/target/example-app-0.6.0-SNAPSHOT.jar (from jar.example.app)`.
+- **Minimal repro**: without `-T`, from a clean checkout: `./mvnw verify -Dgib.disable=true -pl <example-test> -am`. The
+  reactor holds `example-test` and its parents, not `example-app`.
+- **Cause**: the test reads the jars of ten other modules in their `target/`, and the POM declared JUnit only. The order of
+  the `<module>` elements hid it in a sequential build; a parallel build follows the dependencies alone.
+- **Fix**: `example-test` depends on `example-app` at `test` scope, which brings the nine others transitively. As the other
+  examples a module depends on, `example-app` is now deployed as a SNAPSHOT, never released.
+
 ## BUG-20261205-76 — `ClassConfig.removeAnnotation` and `removeAllAnnotations` leave the bean intercepted
 
 - **Date**: 2026-12-04
