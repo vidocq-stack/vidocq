@@ -179,6 +179,34 @@ public final class BeanDiscovery {
         this.forcedBeanClasses = Set.copyOf(merged);
     }
 
+    private Set<DotName> selectedAlternatives = Set.of();
+    private Set<DotName> selectedAlternativeStereotypes = Set.of();
+
+    /**
+     * Selects alternatives that declare no {@code @Priority} (CDI 4.1 §16.1.1.2, the {@code <alternatives>} of a bean
+     * archive): the managed beans and the alternative producers of {@code classes}, and the alternatives that have one
+     * of {@code stereotypes}. Such an alternative counts as one of priority 0.
+     */
+    public void setSelectedAlternatives(Set<DotName> classes, Set<DotName> stereotypes) {
+        this.selectedAlternatives = classes;
+        this.selectedAlternativeStereotypes = stereotypes;
+    }
+
+    private boolean isSelectedAlternative(ClassInfo classInfo) {
+        return selectedAlternatives.contains(classInfo.name()) || (!selectedAlternativeStereotypes.isEmpty()
+                && stereotypes.hasOneOf(getAllAnnotationNames(classInfo), selectedAlternativeStereotypes));
+    }
+
+    private boolean isSelectedProducer(ClassInfo declaringClass, List<AnnotationInfo> annotations) {
+        if (isSelectedAlternative(declaringClass)) return true;
+        if (selectedAlternativeStereotypes.isEmpty()) return false;
+        var names = new LinkedHashSet<DotName>();
+        for (var annotation : annotations) {
+            names.add(annotation.name());
+        }
+        return stereotypes.hasOneOf(names, selectedAlternativeStereotypes);
+    }
+
     private boolean isAllowedByScannedClassesFilter(ClassInfo classInfo) {
         if (scannedClassesFilter.isEmpty() || scannedClassesFilter.contains(classInfo.name())) {
             return true;
@@ -359,6 +387,15 @@ public final class BeanDiscovery {
         return false;
     }
 
+    /**
+     * Whether the observer and disposer methods of the class count: it has a bean-defining annotation, or it belongs to
+     * an archive where a bean needs none.
+     */
+    boolean isDiscoveredBeanClass(ClassInfo classInfo) {
+        return hasBeanDefiningAnnotation(classInfo)
+                || (forcedBeanClasses.contains(classInfo.name()) && isBeanCandidate(classInfo));
+    }
+
     boolean hasBeanDefiningAnnotation(ClassInfo classInfo) {
         for (var annotation : classInfo.annotations()) {
             // Custom scope annotations (with @NormalScope or @Scope) count as well
@@ -419,8 +456,8 @@ public final class BeanDiscovery {
         }
 
         return new BeanDescriptor(id, classInfo.name(), BeanDescriptor.BeanKind.MANAGED,
-                types, qualifiers, scope, isAlternative, priority.orElse(0), priority.isPresent(), injectionPoints,
-                name, interceptorBindings, constructorBindings, interceptorBindingAnnotations, Set.of());
+                types, qualifiers, scope, isAlternative, priority.orElse(0),
+                priority.isPresent() || isSelectedAlternative(classInfo), injectionPoints, name, interceptorBindings, constructorBindings, interceptorBindingAnnotations, Set.of());
     }
 
     private List<java.lang.annotation.Annotation> extractInterceptorBindingAnnotations(ClassInfo classInfo) {
@@ -493,11 +530,12 @@ public final class BeanDiscovery {
     }
 
     /**
-     * CDI spec: disabled alternative = @Alternative without @Priority (directly or via stereotype).
+     * CDI spec: disabled alternative = @Alternative without @Priority (directly or via stereotype), not selected
+     * otherwise.
      */
     boolean isDisabledAlternative(ClassInfo classInfo) {
         boolean isAlt = isAlternativeWithStereotypes(classInfo);
-        if (!isAlt) return false;
+        if (!isAlt || isSelectedAlternative(classInfo)) return false;
         return declaredPriorityWithStereotypes(classInfo).isEmpty();
     }
 
@@ -588,7 +626,8 @@ public final class BeanDiscovery {
         }
 
         return new BeanDescriptor(id, declaringClass.name(), BeanDescriptor.BeanKind.PRODUCER_METHOD,
-                types, qualifiers, scope, isAlternative, priority.orElse(0), priority.isPresent(), injectionPoints,
+                types, qualifiers, scope, isAlternative, priority.orElse(0),
+                priority.isPresent() || isSelectedProducer(declaringClass, method.annotations()), injectionPoints,
                 name, Set.of(), Set.of(), List.of(), Set.of());
     }
 
@@ -709,7 +748,8 @@ public final class BeanDiscovery {
         var name = extractNameWithStereotypesFromAnnotations(field.annotations(), field.name());
 
         return new BeanDescriptor(id, declaringClass.name(), BeanDescriptor.BeanKind.PRODUCER_FIELD,
-                types, qualifiers, scope, isAlternative, priority.orElse(0), priority.isPresent(), List.of(),
+                types, qualifiers, scope, isAlternative, priority.orElse(0),
+                priority.isPresent() || isSelectedProducer(declaringClass, field.annotations()), List.of(),
                 name, Set.of(), Set.of(), List.of(), Set.of());
     }
 

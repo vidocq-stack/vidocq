@@ -65,6 +65,39 @@ final class StereotypeResolver {
         }
     }
 
+    /** Whether one of {@code annotations} is one of the {@code wanted} stereotypes, or has one, transitively. */
+    boolean hasOneOf(Set<DotName> annotations, Set<DotName> wanted) {
+        return hasOneOf(annotations, wanted, new java.util.HashSet<>());
+    }
+
+    private boolean hasOneOf(Set<DotName> annotations, Set<DotName> wanted, Set<DotName> visited) {
+        for (var name : annotations) {
+            if (visited.add(name) && isStereotype(name)
+                    && (wanted.contains(name) || hasOneOf(annotationsOf(name), wanted, visited))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The annotations {@code stereotype} declares, from the index or, for one it does not hold, by reflection. */
+    private Set<DotName> annotationsOf(DotName stereotype) {
+        var names = new java.util.LinkedHashSet<DotName>();
+        var indexed = host.index.getClassByName(stereotype);
+        if (indexed.isPresent()) {
+            for (var annotation : indexed.get().annotations()) {
+                names.add(annotation.name());
+            }
+            return names;
+        }
+        try {
+            for (var annotation : DeploymentClasses.load(stereotype.value()).getAnnotations()) {
+                names.add(DotName.of(annotation.annotationType().getName()));
+            }
+        } catch (ClassNotFoundException _) { /* a stereotype an extension registered, with no class here */ }
+        return names;
+    }
+
     boolean isAlternativeWithStereotypes(ClassInfo classInfo) {
         if (classInfo.hasAnnotation(BeanDiscovery.ALTERNATIVE)) return true;
         // Check inherited @Alternative

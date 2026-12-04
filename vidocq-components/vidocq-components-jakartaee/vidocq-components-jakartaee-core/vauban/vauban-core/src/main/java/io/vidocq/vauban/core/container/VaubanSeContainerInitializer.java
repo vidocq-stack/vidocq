@@ -32,10 +32,16 @@ import java.util.Map;
 public final class VaubanSeContainerInitializer extends SeContainerInitializer {
 
     private final List<Class<?>> beanClasses = new ArrayList<>();
-    private final List<String> packages = new ArrayList<>();
+    private final List<SyntheticPackage> packages = new ArrayList<>();
+    private final List<Class<?>> selectedAlternatives = new ArrayList<>();
+    private final List<Class<? extends Annotation>> selectedAlternativeStereotypes = new ArrayList<>();
     private ClassLoader classLoader;
     private boolean discoveryDisabled = false;
     private final Map<String, Object> properties = new HashMap<>();
+
+    /** A package of the synthetic bean archive, with its sub-packages or alone. */
+    private record SyntheticPackage(String name, boolean recursively) {
+    }
 
     @Override
     public SeContainerInitializer addBeanClasses(Class<?>... classes) {
@@ -45,29 +51,28 @@ public final class VaubanSeContainerInitializer extends SeContainerInitializer {
 
     @Override
     public SeContainerInitializer addPackages(Class<?>... packageClasses) {
-        for (var c : packageClasses) {
-            packages.add(c.getPackageName());
-        }
-        return this;
+        return addPackages(false, packageClasses);
     }
 
     @Override
     public SeContainerInitializer addPackages(boolean scanRecursively, Class<?>... packageClasses) {
-        // scanPackage already scans recursively
-        return addPackages(packageClasses);
-    }
-
-    @Override
-    public SeContainerInitializer addPackages(Package... pkgs) {
-        for (var p : pkgs) {
-            packages.add(p.getName());
+        for (var c : packageClasses) {
+            packages.add(new SyntheticPackage(c.getPackageName(), scanRecursively));
         }
         return this;
     }
 
     @Override
+    public SeContainerInitializer addPackages(Package... pkgs) {
+        return addPackages(false, pkgs);
+    }
+
+    @Override
     public SeContainerInitializer addPackages(boolean scanRecursively, Package... pkgs) {
-        return addPackages(pkgs);
+        for (var p : pkgs) {
+            packages.add(new SyntheticPackage(p.getName(), scanRecursively));
+        }
+        return this;
     }
 
     @Override
@@ -95,12 +100,14 @@ public final class VaubanSeContainerInitializer extends SeContainerInitializer {
 
     @Override
     public SeContainerInitializer selectAlternatives(Class<?>... alternativeClasses) {
+        selectedAlternatives.addAll(List.of(alternativeClasses));
         return this;
     }
 
     @Override
     @SuppressWarnings("unchecked")
     public SeContainerInitializer selectAlternativeStereotypes(Class<? extends Annotation>... alternativeStereotypeClasses) {
+        selectedAlternativeStereotypes.addAll(List.of(alternativeStereotypeClasses));
         return this;
     }
 
@@ -138,21 +145,22 @@ public final class VaubanSeContainerInitializer extends SeContainerInitializer {
 
         if (discoveryDisabled) {
             builder.beanArchive(false);
-        } else if (!packages.isEmpty()) {
-            for (var pkg : packages) {
-                builder.scanPackage(pkg);
-            }
-        } else if (beanClasses.isEmpty()) {
+        } else {
             // Default SE discovery: scan all bean archives (JARs/dirs with META-INF/beans.xml)
             builder.scanBeanArchivesFromClasspath();
         }
 
+        // CDI 4.1 §25.1: what the application adds forms a synthetic bean archive, next to the ones the discovery
+        // finds. It behaves like an explicit one (bean-discovery-mode=all), so that a class is a bean even without a
+        // bean-defining annotation. Force them (BCE classes are excluded inside the builder).
+        for (var pkg : packages) {
+            builder.scanSyntheticArchivePackage(pkg.name(), pkg.recursively());
+        }
         for (var cls : beanClasses) {
-            // CDI SE: classes passed to addBeanClasses form a synthetic bean archive with
-            // bean-discovery-mode=all, so they become beans even without a bean-defining
-            // annotation. Force them (BCE classes are excluded inside the builder).
             builder.addSyntheticArchiveClass(cls);
         }
+        selectedAlternatives.forEach(builder::selectAlternative);
+        selectedAlternativeStereotypes.forEach(builder::selectAlternativeStereotype);
 
         return new VaubanSeContainer(builder.build());
     }

@@ -398,6 +398,31 @@ public final class VaubanContainerBuilder {
         return this;
     }
 
+    /**
+     * Adds the classes of a package to the synthetic bean archive, as {@link #addSyntheticArchiveClass} adds one: each
+     * concrete class is a bean, with or without a bean-defining annotation. The sub-packages only if asked for.
+     */
+    VaubanContainerBuilder scanSyntheticArchivePackage(String packageName, boolean recursively) {
+        scanner.scanSyntheticArchivePackage(packageName, recursively);
+        return this;
+    }
+
+    /** Sorted: the fingerprint names them. */
+    private final Set<DotName> selectedAlternatives = new java.util.TreeSet<>();
+    private final Set<DotName> selectedAlternativeStereotypes = new java.util.TreeSet<>();
+
+    /** Selects the alternatives of a class, as a bean archive's {@code <alternatives>} does (CDI 4.1 §16.1.1.2). */
+    VaubanContainerBuilder selectAlternative(Class<?> alternative) {
+        selectedAlternatives.add(DotName.of(alternative.getName()));
+        return this;
+    }
+
+    /** Selects the alternatives that have a stereotype (CDI 4.1 §16.1.1.2). */
+    VaubanContainerBuilder selectAlternativeStereotype(Class<? extends Annotation> stereotype) {
+        selectedAlternativeStereotypes.add(DotName.of(stereotype.getName()));
+        return this;
+    }
+
     private static final DotName ACTIVATE_REQUEST_CONTEXT =
             DotName.of("jakarta.enterprise.context.control.ActivateRequestContext");
 
@@ -1236,6 +1261,12 @@ public final class VaubanContainerBuilder {
         return names;
     }
 
+    /** The alternatives selected without a priority, for the fingerprint: nothing when there is none. */
+    private String selectedAlternativesSetting() {
+        return selectedAlternatives.isEmpty() && selectedAlternativeStereotypes.isEmpty() ? ""
+                : ";alternatives=" + selectedAlternatives + ";alternativeStereotypes=" + selectedAlternativeStereotypes;
+    }
+
     private static void addManagedClasses(io.vidocq.vauban.core.access.ModuleLookups.Registration moduleLookups,
             List<Class<?>> classes) {
         for (var added : classes) {
@@ -1247,7 +1278,7 @@ public final class VaubanContainerBuilder {
     private VaubanContainer build(ExtensionCapture capture, ClassLoader discoveryClassLoader) {
         var indexBuilder = new IndexBuilder();
         var fingerprint = new DeploymentFingerprint("beanArchive=" + isBeanArchive + ";strictScannedDiscovery="
-                + strictScannedDiscovery + ";forced=" + forcedClassNames());
+                + strictScannedDiscovery + ";forced=" + forcedClassNames() + selectedAlternativesSetting());
         indexBeanClasses(indexBuilder, fingerprint);
 
         // Set TCCL to the loader that can resolve classes from ALL sources
@@ -1822,6 +1853,7 @@ public final class VaubanContainerBuilder {
 
     private void configureDiscovery(BeanDiscovery discovery, ExtensionDiscovery extensionDiscovery) {
         discovery.setStrictScannedDiscovery(strictScannedDiscovery);
+        discovery.setSelectedAlternatives(selectedAlternatives, selectedAlternativeStereotypes);
 
         // Apply @Discovery results to BeanDiscovery
         if (extensionDiscovery != null) {

@@ -73,7 +73,7 @@ final class ObserverDisposerDiscovery {
      */
     private boolean isObserverBeanClass(ClassInfo classInfo) {
         return !host.isVetoed(classInfo)
-                && host.hasBeanDefiningAnnotation(classInfo)
+                && host.isDiscoveredBeanClass(classInfo)
                 && !host.isDisabledAlternative(classInfo);
     }
 
@@ -357,7 +357,7 @@ final class ObserverDisposerDiscovery {
         var disposers = new ArrayList<DisposerDescriptor>();
 
         for (var classInfo : host.index.getKnownClasses()) {
-            if (!host.isVetoed(classInfo) && host.hasBeanDefiningAnnotation(classInfo)) {
+            if (!host.isVetoed(classInfo) && host.isDiscoveredBeanClass(classInfo)) {
                 addDisposers(classInfo, disposers);
             }
         }

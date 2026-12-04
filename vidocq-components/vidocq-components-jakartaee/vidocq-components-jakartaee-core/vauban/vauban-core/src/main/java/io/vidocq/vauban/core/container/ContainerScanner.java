@@ -53,15 +53,26 @@ final class ContainerScanner {
 
     void scanPackage(String packageName) {
         var cl = effectiveClassLoader();
+        scanPackage(packageName, true, cl, className -> tryAddBeanClass(className, cl));
+    }
+
+    /** The classes of a package, and of its sub-packages if asked, each a bean as in an {@code all} archive. */
+    void scanSyntheticArchivePackage(String packageName, boolean recursively) {
+        var cl = effectiveClassLoader();
+        scanPackage(packageName, recursively, cl, className -> tryAddArchiveClass(className, cl, true));
+    }
+
+    private static void scanPackage(String packageName, boolean recursively, ClassLoader cl,
+                                    java.util.function.Consumer<String> onClass) {
         var packagePath = packageName.replace('.', '/');
         try {
             var resources = cl.getResources(packagePath);
             while (resources.hasMoreElements()) {
                 var url = resources.nextElement();
                 if ("file".equals(url.getProtocol())) {
-                    scanDirectory(java.nio.file.Path.of(url.toURI()), packageName, cl);
+                    scanDirectory(java.nio.file.Path.of(url.toURI()), packageName, recursively, onClass);
                 } else if ("jar".equals(url.getProtocol())) {
-                    scanJarEntries(url, packagePath, cl);
+                    scanJarEntries(url, packagePath + "/", recursively, onClass);
                 }
             }
         } catch (Exception e) {
@@ -69,28 +80,31 @@ final class ContainerScanner {
         }
     }
 
-    private void scanDirectory(java.nio.file.Path dir, String packageName, ClassLoader cl) throws IOException {
+    private static void scanDirectory(java.nio.file.Path dir, String packageName, boolean recursively,
+                                      java.util.function.Consumer<String> onClass) throws IOException {
         if (!java.nio.file.Files.isDirectory(dir)) return;
-        try (var stream = java.nio.file.Files.walk(dir)) {
+        try (var stream = java.nio.file.Files.walk(dir, recursively ? Integer.MAX_VALUE : 1)) {
             stream.filter(p -> p.toString().endsWith(CLASS_SUFFIX))
                     .forEach(p -> {
                         var relative = dir.relativize(p).toString();
                         var className = packageName + "." + relative
                                 .replace(java.io.File.separatorChar, '.')
                                 .replace(CLASS_SUFFIX, "");
-                        tryAddBeanClass(className, cl);
+                        onClass.accept(className);
                     });
         }
     }
 
-    private void scanJarEntries(java.net.URL jarUrl, String packagePath, ClassLoader cl) throws IOException {
+    /** {@code packagePrefix} ends with a slash: {@code com/acme/shop/} is no prefix of {@code com/acme/shopping/}. */
+    private static void scanJarEntries(java.net.URL jarUrl, String packagePrefix, boolean recursively,
+                                       java.util.function.Consumer<String> onClass) throws IOException {
         var connection = (java.net.JarURLConnection) jarUrl.openConnection();
         try (var jarFile = connection.getJarFile()) {
             jarFile.entries().asIterator().forEachRemaining(entry -> {
                 var name = entry.getName();
-                if (name.startsWith(packagePath) && name.endsWith(CLASS_SUFFIX)) {
-                    var className = name.replace('/', '.').replace(CLASS_SUFFIX, "");
-                    tryAddBeanClass(className, cl);
+                if (name.startsWith(packagePrefix) && name.endsWith(CLASS_SUFFIX)
+                        && (recursively || name.indexOf('/', packagePrefix.length()) < 0)) {
+                    onClass.accept(name.replace('/', '.').replace(CLASS_SUFFIX, ""));
                 }
             });
         }

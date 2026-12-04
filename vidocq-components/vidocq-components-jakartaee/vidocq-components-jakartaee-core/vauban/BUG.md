@@ -5,6 +5,30 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261204-80 — `SeContainerInitializer` does not do what the CDI API says
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-se-initializer` (Vidocq/vidocq#945)
+- **Module**: `vauban-core` (`VaubanSeContainerInitializer`, `ContainerScanner`, `BeanDiscovery`)
+- **Symptom**: `addPackages(false, X.class)` and `addPackages(X.class)` also scan the sub-packages;
+  `disableDiscovery().addPackages(X.class)` finds no bean; `addBeanClasses(...)` or `addPackages(...)` turns the
+  discovery of the bean archives off; `selectAlternatives(...)` and `selectAlternativeStereotypes(...)` are ignored.
+  Weld SE 6.0.3 follows the specification on the same code.
+- **Minimal repro**: `SyntheticArchiveTest`; 9 of its 11 tests failed. A class of the synthetic archive without a
+  bean-defining annotation was a bean, but its observer and disposer methods were ignored.
+- **Cause**: `initialize()` chose between the three sources of beans (`disableDiscovery()`, else the packages, else the
+  bean archives, and the last only without any bean class) where CDI 4.1 §25.1 adds the synthetic archive to the
+  discovered ones. The depth of `addPackages` was dropped, and the two `selectAlternatives*` methods were empty.
+  `ObserverDisposerDiscovery` asked for a bean-defining annotation, also of the classes that need none.
+- **Fix**: the discovery runs unless `disableDiscovery()` turned it off, and the packages and classes always join it,
+  as an explicit bean archive: each concrete class is a bean, as `addBeanClasses` already made it. A package is
+  scanned alone unless `scanRecursively` is true. An alternative whose class or stereotype is selected is enabled
+  without `@Priority` (§16.1.1.2), its producers too, and counts as one of priority 0. `scanPackage` no longer takes
+  the classes of `com.acme.shopping` in a jar when asked for `com.acme.shop`.
+- **Left out**: a selected class that is no alternative is ignored, where §16.1.1.2 asks for a deployment problem; an
+  alternative selected without a priority loses to one with a higher `@Priority`, where the two are ambiguous for
+  §5.2.2; `enableInterceptors` still adds the interceptors to the bean classes.
+
 ## BUG-20261127-57 — The processor claims every annotation of the round where its pipeline runs
 
 - **Date**: 2026-11-27
