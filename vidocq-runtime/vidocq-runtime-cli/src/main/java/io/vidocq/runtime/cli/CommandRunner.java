@@ -100,9 +100,9 @@ public final class CommandRunner {
             case Command.Build b               -> runBuild(b);
             case Command.Clean cl              -> runClean(cl);
             case Command.Config cfg            -> switch (cfg) {
-                case Command.Config.Get g       -> runConfigGet(g);
+                case Command.Config.Get g       -> runConfigGet(g, Path.of("").toAbsolutePath());
                 case Command.Config.Set s       -> runConfigSet(s, Path.of("").toAbsolutePath());
-                case Command.Config.Listing _   -> runConfigList();
+                case Command.Config.Listing _   -> runConfigList(Path.of("").toAbsolutePath());
             };
             case Command.Completion comp       -> runCompletion(comp);
             case Command.CompletionSetup setup -> runCompletionSetup(setup);
@@ -522,10 +522,10 @@ public final class CommandRunner {
         return code;
     }
 
-    private static int runConfigGet(Command.Config.Get get) {
-        Path file = locateConfig();
+    /** {@code vidocq config get} in the project in {@code cwd}: the value alone on the standard output. */
+    static int runConfigGet(Command.Config.Get get, Path cwd) {
+        Path file = locateConfig(cwd);
         if (file == null) {
-            CliOutput.error("No vidocq.properties found in this project.");
             return 1;
         }
         String text = readConfig(file);
@@ -541,10 +541,17 @@ public final class CommandRunner {
         return 0;
     }
 
-    /** {@code vidocq config set} in the project in {@code cwd}; warns on a key no Vidocq module reads (#353). */
+    /**
+     * {@code vidocq config set} in the project in {@code cwd}: writes the file its application reads, created if
+     * needed; warns on a key no Vidocq module reads (#353).
+     */
     static int runConfigSet(Command.Config.Set set, Path cwd) {
-        Path file = ConfigFile.locate(cwd, Files::isRegularFile)
-                .orElseGet(() -> ConfigFile.resolveTarget(cwd, Files::isDirectory));
+        Path file = ConfigFile.target(cwd);
+        if (!Files.isRegularFile(cwd.resolve(POM_XML)) && !Files.isDirectory(file.getParent())) {
+            CliOutput.error("No " + POM_XML + " in " + cwd + ": run 'vidocq config set' in the folder of the application.");
+            return 1;
+        }
+        warnUnreadConfig(cwd);
         String text = Files.exists(file) ? readConfig(file) : "";
         if (text == null) {
             return 1;
@@ -566,10 +573,10 @@ public final class CommandRunner {
         return 0;
     }
 
-    private static int runConfigList() {
-        Path file = locateConfig();
+    /** {@code vidocq config list} in the project in {@code cwd}. */
+    static int runConfigList(Path cwd) {
+        Path file = locateConfig(cwd);
         if (file == null) {
-            CliOutput.error("No vidocq.properties found in this project.");
             return 1;
         }
         String text = readConfig(file);
@@ -585,9 +592,21 @@ public final class CommandRunner {
         return 0;
     }
 
-    private static Path locateConfig() {
-        Path cwd = Path.of("").toAbsolutePath();
-        return ConfigFile.locate(cwd, Files::isRegularFile).orElse(null);
+    /** The file the application in {@code cwd} reads, or {@code null} after saying that there is none. */
+    private static Path locateConfig(Path cwd) {
+        warnUnreadConfig(cwd);
+        Path file = ConfigFile.locate(cwd, Files::isRegularFile).orElse(null);
+        if (file == null) {
+            CliOutput.error("No " + cwd.relativize(ConfigFile.target(cwd)) + " in this project.");
+        }
+        return file;
+    }
+
+    /** On the error output: a script reads the other one. */
+    private static void warnUnreadConfig(Path cwd) {
+        ConfigFile.unread(cwd, Files::isRegularFile).ifPresent(file -> System.err.println(CliOutput.yellow("⚠ ")
+                + file.getFileName() + " at the root of the project is a file the application does not read: move its"
+                + " keys to " + cwd.relativize(ConfigFile.target(cwd)) + ", then delete it."));
     }
 
     private static String readConfig(Path file) {

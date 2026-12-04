@@ -246,6 +246,20 @@ class DiagnosticsTest {
         assertEquals(0, Diagnostics.exitCode(Diagnostics.run(ctx)));
     }
 
+    /** Until 0.5, {@code vidocq config set} wrote a file at the root, which nothing reads (BUG-20261205-21). */
+    @Test
+    void aConfigFileAtTheRootWarns() {
+        DoctorContext ctx = new DoctorContext(
+                Diagnostics.MINIMUM_JAVA_VERSION, "25", Diagnostics.MINIMUM_JAVA_VERSION,
+                "/opt/jdk", true, true, true, true, 3,
+                true, List.of("vidocq.http.port"), null, true);
+
+        Diagnostic config = byName(Diagnostics.run(ctx)).get("Config");
+        assertEquals(Diagnostic.Status.WARN, config.status());
+        assertTrue(config.detail().contains("does not read"), config.detail());
+        assertTrue(config.hint().contains("src/main/resources/vidocq.properties"), config.hint());
+    }
+
     @Test
     void nonVidocqKeysNeverWarn() {
         DoctorContext ctx = new DoctorContext(

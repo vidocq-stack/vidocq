@@ -42,6 +42,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Vidocq/vidocq#353: a CLI that says less and helps more. */
 class CommandRunnerSaysLessTest {
 
+    private String err = "";
+
     @Test
     void infoSummarisesTheProjectWithoutRunningMaven(@TempDir Path dir) throws IOException {
         CommandRunner.runCreate(new Command.Create(new ProjectSpec("demo", "com.acme", "com.acme.demo",
@@ -70,15 +72,64 @@ class CommandRunnerSaysLessTest {
 
     @Test
     void anUnknownKeyIsSetWithAWarningAndTheKeyMeant(@TempDir Path dir) throws IOException {
+        pom(dir);
         String out = captured(() -> assertEquals(0,
                 CommandRunner.runConfigSet(new Command.Config.Set("vidocq.htpp.port", "8081"), dir)));
 
         assertTrue(out.contains("No Vidocq module reads 'vidocq.htpp.port'. Did you mean 'vidocq.http.port'?"), out);
-        assertEquals("vidocq.htpp.port=8081", Files.readString(dir.resolve("vidocq.properties")).strip());
+        assertEquals("vidocq.htpp.port=8081", Files.readString(config(dir)).strip());
+    }
+
+    /**
+     * The application reads {@code src/main/resources} only: a project without that folder gets it, and a file an
+     * earlier {@code config set} wrote at the root is named and left alone (BUG-20261205-21).
+     */
+    @Test
+    void configSetWritesTheFileTheApplicationReads(@TempDir Path dir) throws IOException {
+        pom(dir);
+        Files.writeString(dir.resolve("vidocq.properties"), "vidocq.http.port=8081\n");
+
+        String out = captured(() -> assertEquals(0,
+                CommandRunner.runConfigSet(new Command.Config.Set("vidocq.http.port", "8082"), dir)));
+
+        assertEquals("vidocq.http.port=8082", Files.readString(config(dir)).strip());
+        assertEquals("vidocq.http.port=8081\n", Files.readString(dir.resolve("vidocq.properties")));
+        assertTrue(out.contains("src/main/resources/vidocq.properties"), out);
+        assertTrue(err.contains("the application does not read"), err);
+    }
+
+    /** {@code config get} and {@code list} answer what the application reads, the rest on the error output. */
+    @Test
+    void configGetAndListReadTheFileTheApplicationReads(@TempDir Path dir) throws IOException {
+        pom(dir);
+        Files.writeString(dir.resolve("vidocq.properties"), "vidocq.http.port=8081\n");
+
+        assertEquals("", captured(() -> assertEquals(1, CommandRunner.runConfigList(dir))));
+        assertTrue(err.contains("No src/main/resources/vidocq.properties"), err);
+
+        Files.createDirectories(config(dir).getParent());
+        Files.writeString(config(dir), "vidocq.http.port=8082\n");
+        assertEquals("8082", captured(() -> assertEquals(0,
+                CommandRunner.runConfigGet(new Command.Config.Get("vidocq.http.port"), dir))).strip());
+        assertTrue(err.contains("the application does not read"), err);
+        assertEquals("vidocq.http.port=8082",
+                captured(() -> assertEquals(0, CommandRunner.runConfigList(dir))).strip());
     }
 
     @Test
-    void aKnownOrAnApplicationKeyIsSetSilently(@TempDir Path dir) {
+    void configSetOutsideAProjectWritesNothing(@TempDir Path dir) throws IOException {
+        captured(() -> assertEquals(1,
+                CommandRunner.runConfigSet(new Command.Config.Set("vidocq.http.port", "8082"), dir)));
+
+        assertTrue(err.contains("No pom.xml"), err);
+        try (var files = Files.list(dir)) {
+            assertEquals(0, files.count());
+        }
+    }
+
+    @Test
+    void aKnownOrAnApplicationKeyIsSetSilently(@TempDir Path dir) throws IOException {
+        pom(dir);
         String out = captured(() -> {
             CommandRunner.runConfigSet(new Command.Config.Set("vidocq.http.port", "8081"), dir);
             CommandRunner.runConfigSet(new Command.Config.Set("greeting", "hi"), dir);
@@ -116,15 +167,29 @@ class CommandRunnerSaysLessTest {
         assertSame(UpdateNotice.NONE, CommandRunner.updateNotice(CliParser.parse(new String[] {"info"})));
     }
 
-    private static String captured(Runnable action) {
-        PrintStream original = System.out;
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        System.setOut(new PrintStream(buffer, true, StandardCharsets.UTF_8));
+    private static void pom(Path dir) throws IOException {
+        Files.writeString(dir.resolve("pom.xml"), "<project/>");
+    }
+
+    private static Path config(Path dir) {
+        return dir.resolve("src/main/resources/vidocq.properties");
+    }
+
+    /** What {@code action} writes to the standard output; {@link #err} has what it writes to the other one. */
+    private String captured(Runnable action) {
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream errors = new ByteArrayOutputStream();
+        System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+        System.setErr(new PrintStream(errors, true, StandardCharsets.UTF_8));
         try {
             action.run();
         } finally {
-            System.setOut(original);
+            System.setOut(originalOut);
+            System.setErr(originalErr);
         }
-        return buffer.toString(StandardCharsets.UTF_8);
+        err = errors.toString(StandardCharsets.UTF_8);
+        return out.toString(StandardCharsets.UTF_8);
     }
 }

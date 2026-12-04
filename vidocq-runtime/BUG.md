@@ -19,6 +19,22 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   wildcard address next to a program that listens on `127.0.0.1` or on the IPv4 addresses alone, so the check also binds
   each loopback address and connects to it: such a program is still reported.
 
+## BUG-20261205-21 — `vidocq config get|set` reads and writes a `vidocq.properties` the application never reads
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-tooling` (`ConfigFile`, `ExtensionConfig`, `Diagnostics`), `vidocq-runtime-cli`
+- **Symptom**: in a project without `src/main/resources`, `vidocq config set vidocq.http.port 9090` writes
+  `vidocq.properties` at the root and says it did; the application starts on 8080. From then on `config get`,
+  `config list`, `config set`, `vidocq doctor`, `vidocq info` and `extension add` take that file, even when
+  `src/main/resources/vidocq.properties` exists: `config set` changes nothing for the application.
+- **Repro**: `CommandRunnerSaysLessTest.configSetWritesTheFileTheApplicationReads`, `ConfigFileTest`.
+- **Cause**: the root of the project came first in the places to look, and was where a new file went without
+  `src/main/resources`. The application reads the files of its module, which Maven copies from `src/main/resources`.
+- **Fix**: `src/main/resources/vidocq.properties` is the only file, created with its folder when needed. A file at the
+  root is left alone: the `config` commands name it on the error output, and the **Config** line of the doctor warns.
+  `config set` in a folder that is not a project is an error; it wrote a file there.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04

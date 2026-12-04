@@ -20,49 +20,35 @@
 package io.vidocq.runtime.tooling;
 
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 /**
- * Locates the {@code vidocq.properties} file for a project. Pure path logic so
- * candidate resolution is unit-testable; the actual read/write lives in the
+ * Locates the {@code vidocq.properties} of a project: the one the application reads, which Maven copies from
+ * {@code src/main/resources} into its module. Pure path logic so it is unit-testable; the actual read/write lives in the
  * command runner.
  */
 public final class ConfigFile {
-    private static final String FILE_NAME = "vidocq.properties";
 
-    /** Candidate relative locations, in priority order. */
-    static final List<String> CANDIDATES = List.of(
-            FILE_NAME,
-            "src/main/resources/vidocq.properties");
+    private static final String FILE_NAME = "vidocq.properties";
 
     private ConfigFile() {}
 
-    /**
-     * The first existing candidate under {@code projectDir}, using the supplied
-     * existence predicate (so tests can drive it without real files).
-     */
-    public static Optional<Path> locate(Path projectDir, java.util.function.Predicate<Path> exists) {
-        for (String candidate : CANDIDATES) {
-            Path path = projectDir.resolve(candidate);
-            if (exists.test(path)) {
-                return Optional.of(path);
-            }
-        }
-        return Optional.empty();
+    /** Where the configuration file of {@code projectDir} is, or goes when there is none yet. */
+    public static Path target(Path projectDir) {
+        return projectDir.resolve("src/main/resources").resolve(FILE_NAME);
+    }
+
+    /** The configuration file of {@code projectDir}, when {@code exists} finds it. */
+    public static Optional<Path> locate(Path projectDir, Predicate<Path> exists) {
+        return Optional.of(target(projectDir)).filter(exists);
     }
 
     /**
-     * Where a value should be written when no file exists yet: the scaffold
-     * location when {@code src/main/resources} is present, otherwise the project
-     * root. The {@code dirExists} predicate decides whether the resources dir is
-     * present.
+     * The {@code vidocq.properties} at the root of {@code projectDir}, when {@code exists} finds one. Nothing reads it;
+     * {@code vidocq config set} wrote it there until 0.5 (BUG-20261205-21).
      */
-    public static Path resolveTarget(Path projectDir, java.util.function.Predicate<Path> dirExists) {
-        Path resources = projectDir.resolve("src/main/resources");
-        if (dirExists.test(resources)) {
-            return resources.resolve(FILE_NAME);
-        }
-        return projectDir.resolve(FILE_NAME);
+    public static Optional<Path> unread(Path projectDir, Predicate<Path> exists) {
+        return Optional.of(projectDir.resolve(FILE_NAME)).filter(exists);
     }
 }

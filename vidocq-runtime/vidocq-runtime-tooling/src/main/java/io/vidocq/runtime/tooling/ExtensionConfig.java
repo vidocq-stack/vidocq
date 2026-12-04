@@ -86,14 +86,14 @@ public final class ExtensionConfig {
      * @return whether the file changed
      */
     public static boolean update(Path projectDir, Collection<String> ids, String app, Reporter reporter) {
-        Path file = ConfigFile.locate(projectDir, Files::isRegularFile)
-                .orElseGet(() -> ConfigFile.resolveTarget(projectDir, Files::isDirectory));
+        Path file = ConfigFile.target(projectDir);
         try {
             String text = Files.isRegularFile(file) ? Files.readString(file) : "";
             String updated = append(text, ids, app);
             if (updated.equals(text)) {
                 return false;
             }
+            Files.createDirectories(file.getParent());
             Files.writeString(file, updated);
             reporter.success("vidocq.properties completed", "the settings of " + String.join(", ", ids)
                     + ", to review: " + projectDir.toAbsolutePath().relativize(file.toAbsolutePath()));

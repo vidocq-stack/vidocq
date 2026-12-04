@@ -149,6 +149,12 @@ public final class Diagnostics {
     }
 
     private static Diagnostic checkConfig(DoctorContext ctx) {
+        if (ctx.unreadConfig()) {
+            return Diagnostic.warn(
+                    CONFIG,
+                    "the application does not read the vidocq.properties at the root of the project",
+                    "Move its keys to src/main/resources/vidocq.properties, then delete it.");
+        }
         if (!ctx.configPresent()) {
             return Diagnostic.ok(CONFIG, "no vidocq.properties (built-in defaults apply)");
         }

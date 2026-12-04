@@ -336,7 +336,8 @@ class VidocqProjectReportMojoTest {
     private MavenProject describedProject(String config) throws IOException {
         MavenProject project = project();
         startable();
-        Files.writeString(dir.resolve("vidocq.properties"), config);
+        Path resources = Files.createDirectories(dir.resolve("src/main/resources"));
+        Files.writeString(resources.resolve("vidocq.properties"), config);
         Path jar = dir.resolve("sample.jar");
         try (OutputStream out = Files.newOutputStream(jar); var zip = new JarOutputStream(out)) {
             zip.putNextEntry(new JarEntry("META-INF/vidocq/config-user-keys.properties"));

@@ -102,7 +102,8 @@ public final class DoctorFacts {
                 found.count(),
                 config != null,
                 config == null ? List.of() : configKeys(config),
-                found.error());
+                found.error(),
+                ConfigFile.unread(projectDir, Files::isRegularFile).isPresent());
     }
 
     private static boolean referencesVidocq(Path pom) {
@@ -147,7 +148,8 @@ public final class DoctorFacts {
 
     /** A bind is not enough on macOS: it succeeds next to a program that listens on every IPv4 address. */
     private static boolean answers(InetSocketAddress address) {
-        try (Socket socket = new Socket()) {
+        // Asks whether somebody listens on this machine: no data goes through it.
+        try (Socket socket = new Socket()) { // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket
             socket.connect(address, LOOPBACK_CONNECT_MILLIS);
             return true;
         } catch (IOException _) {

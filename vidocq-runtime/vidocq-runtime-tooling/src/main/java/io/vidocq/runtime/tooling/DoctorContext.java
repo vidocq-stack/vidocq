@@ -40,6 +40,8 @@ import java.util.List;
  * @param configKeys          the keys declared in that file (empty when absent)
  * @param extensionsError     why the project's dependencies could not be resolved, or
  *                            {@code null} when they were (or there is no project)
+ * @param unreadConfig        whether a {@code vidocq.properties} lies at the root of the project, where the
+ *                            application does not read it
  */
 public record DoctorContext(
         int javaFeatureVersion,
@@ -53,10 +55,30 @@ public record DoctorContext(
         int extensionCount,
         boolean configPresent,
         List<String> configKeys,
-        String extensionsError
+        String extensionsError,
+        boolean unreadConfig
 ) {
     public DoctorContext {
         configKeys = configKeys == null ? List.of() : List.copyOf(configKeys);
+    }
+
+    /** Backward-compatible constructor for callers that do not look for an unread configuration file. */
+    public DoctorContext(
+            int javaFeatureVersion,
+            String javaVersionString,
+            int minimumJavaVersion,
+            String javaHome,
+            boolean javaHomeIsDirectory,
+            boolean mavenWrapperPresent,
+            boolean pomPresent,
+            boolean vidocqProject,
+            int extensionCount,
+            boolean configPresent,
+            List<String> configKeys,
+            String extensionsError) {
+        this(javaFeatureVersion, javaVersionString, minimumJavaVersion, javaHome,
+                javaHomeIsDirectory, mavenWrapperPresent, pomPresent, vidocqProject,
+                extensionCount, configPresent, configKeys, extensionsError, false);
     }
 
     /** Backward-compatible constructor for callers whose resolution cannot fail. */

@@ -22,46 +22,37 @@ package io.vidocq.runtime.tooling;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
+import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ConfigFileTest {
 
     private static final Path ROOT = Path.of("/project");
 
+    private static final Path READ = ROOT.resolve("src/main/resources/vidocq.properties");
+
+    /** Maven copies {@code src/main/resources} into the module; a file at the root reaches no application. */
     @Test
-    void locatePrefersProjectRoot() {
-        Set<Path> existing = Set.of(
-                ROOT.resolve("vidocq.properties"),
-                ROOT.resolve("src/main/resources/vidocq.properties"));
-        Path found = ConfigFile.locate(ROOT, existing::contains).orElseThrow();
-        assertEquals(ROOT.resolve("vidocq.properties"), found);
+    void theFileOfAProjectIsTheOneInItsResources() {
+        Set<Path> existing = Set.of(ROOT.resolve("vidocq.properties"), READ);
+
+        assertEquals(READ, ConfigFile.target(ROOT));
+        assertEquals(Optional.of(READ), ConfigFile.locate(ROOT, existing::contains));
+        assertEquals(Optional.of(ROOT.resolve("vidocq.properties")), ConfigFile.unread(ROOT, existing::contains));
     }
 
     @Test
-    void locateFallsBackToResources() {
-        Set<Path> existing = Set.of(ROOT.resolve("src/main/resources/vidocq.properties"));
-        Path found = ConfigFile.locate(ROOT, existing::contains).orElseThrow();
-        assertEquals(ROOT.resolve("src/main/resources/vidocq.properties"), found);
+    void aFileAtTheRootIsNotTheFileOfTheProject() {
+        Set<Path> existing = Set.of(ROOT.resolve("vidocq.properties"));
+
+        assertEquals(Optional.empty(), ConfigFile.locate(ROOT, existing::contains));
     }
 
     @Test
-    void locateEmptyWhenNothingExists() {
-        assertTrue(ConfigFile.locate(ROOT, p -> false).isEmpty());
-    }
-
-    @Test
-    void resolveTargetPrefersResourcesDir() {
-        Path target = ConfigFile.resolveTarget(
-                ROOT, p -> p.equals(ROOT.resolve("src/main/resources")));
-        assertEquals(ROOT.resolve("src/main/resources/vidocq.properties"), target);
-    }
-
-    @Test
-    void resolveTargetFallsBackToRoot() {
-        Path target = ConfigFile.resolveTarget(ROOT, p -> false);
-        assertEquals(ROOT.resolve("vidocq.properties"), target);
+    void nothingIsFoundWhenNothingExists() {
+        assertEquals(Optional.empty(), ConfigFile.locate(ROOT, _ -> false));
+        assertEquals(Optional.empty(), ConfigFile.unread(ROOT, _ -> false));
     }
 }
