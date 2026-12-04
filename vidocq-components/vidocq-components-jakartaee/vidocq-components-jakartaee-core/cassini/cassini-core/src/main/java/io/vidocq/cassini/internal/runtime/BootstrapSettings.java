@@ -34,9 +34,11 @@ import java.util.Map;
  *                   server then binds a free port itself, since a port picked beforehand could be taken before the bind
  *                   (CASSINI-049)
  * @param pathPrefix the path the application is served under, see {@link PathPrefix}
+ * @param tls        how to serve HTTPS, or null to serve HTTP
  * @param properties the requested standard properties, with the defaults of the specification
  */
-public record BootstrapSettings(String host, int port, String pathPrefix, Map<String, Object> properties) {
+public record BootstrapSettings(String host, int port, String pathPrefix, BootstrapTls tls,
+                                Map<String, Object> properties) {
 
     private static final String LOCALHOST = "localhost";
     private static final String LOOPBACK = "127.0.0.1";
@@ -49,7 +51,11 @@ public record BootstrapSettings(String host, int port, String pathPrefix, Map<St
             SeBootstrap.Configuration.SSL_CLIENT_AUTHENTICATION,
             SeBootstrap.Configuration.SSL_CONTEXT);
 
-    /** The settings {@code application} is started with when {@code requested} is asked for. */
+    /**
+     * The settings {@code application} is started with when {@code requested} is asked for.
+     *
+     * @throws IllegalArgumentException when the protocol or its TLS settings cannot be served
+     */
     static BootstrapSettings of(Application application, SeBootstrap.Configuration requested) {
         Map<String, Object> properties = new HashMap<>();
         for (String name : STANDARD_PROPERTIES) {
@@ -61,7 +67,13 @@ public record BootstrapSettings(String host, int port, String pathPrefix, Map<St
                 ? n.intValue() : SeBootstrap.Configuration.FREE_PORT;
         properties.putIfAbsent(SeBootstrap.Configuration.ROOT_PATH, "/");
         String rootPath = (String) properties.get(SeBootstrap.Configuration.ROOT_PATH);
-        return new BootstrapSettings(host, port, PathPrefix.of(rootPath, application), Map.copyOf(properties));
+        BootstrapTls tls = BootstrapTls.of(properties, host);
+        properties.putIfAbsent(SeBootstrap.Configuration.PROTOCOL, "HTTP");
+        if (tls != null) {
+            properties.put(SeBootstrap.Configuration.SSL_CONTEXT, tls.context());
+            properties.put(SeBootstrap.Configuration.SSL_CLIENT_AUTHENTICATION, tls.clientAuthentication());
+        }
+        return new BootstrapSettings(host, port, PathPrefix.of(rootPath, application), tls, Map.copyOf(properties));
     }
 
     /**

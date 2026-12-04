@@ -148,11 +148,16 @@ public final class JdkHttpAdapter {
      */
     public HttpServer serve(InetSocketAddress address) throws IOException {
         HttpServer server = HttpServer.create(address, 0);
+        start(server);
+        return server;
+    }
+
+    /** Starts {@code server}, which serves the application under {@code contextPath}. */
+    void start(HttpServer server) {
         // Not on contextPath: the server compares it with the decoded path, and not up to a path segment.
         server.createContext("/", asHandler());
         server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
         server.start();
-        return server;
     }
 
     /**

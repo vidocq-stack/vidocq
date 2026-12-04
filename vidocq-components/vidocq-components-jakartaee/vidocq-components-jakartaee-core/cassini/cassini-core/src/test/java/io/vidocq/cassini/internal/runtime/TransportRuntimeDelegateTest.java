@@ -22,9 +22,15 @@ package io.vidocq.cassini.internal.runtime;
 import io.vidocq.cassini.spi.http.CassiniHttpAdapter;
 import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.SeBootstrap;
+import jakarta.ws.rs.SeBootstrap.Configuration.SSLClientAuthentication;
 import jakarta.ws.rs.core.Application;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
+import javax.net.ssl.KeyManager;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URL;
@@ -96,8 +102,8 @@ class TransportRuntimeDelegateTest {
         assertEquals("127.0.0.1", transport.settings.bindAddress());
         assertEquals(SeBootstrap.Configuration.FREE_PORT, transport.settings.port());
         assertEquals("/api", transport.settings.pathPrefix());
-        assertEquals("localhost", instance.configuration().host());
-        assertEquals("/", instance.configuration().rootPath());
+        assertNull(transport.settings.tls());
+        assertEquals("http://localhost:" + BOUND_PORT + "/", instance.configuration().baseUri().toString());
         assertNull(instance.configuration().property("unknown"));
     }
 
@@ -128,6 +134,66 @@ class TransportRuntimeDelegateTest {
         } finally {
             thread.setContextClassLoader(before);
         }
+    }
+
+    /** The message of the failure of a start that must not reach the transport. */
+    private String refusal(SeBootstrap.Configuration.Builder config) {
+        ExecutionException failure = assertThrows(ExecutionException.class, () -> start(config.build()));
+        assertNull(transport.settings, "no server is started");
+        return assertInstanceOf(IllegalArgumentException.class, failure.getCause()).getMessage();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP", "http"})
+    void http_is_served_without_tls(String protocol) throws Exception {
+        start(transport.createConfigurationBuilder().protocol(protocol)
+                .sslClientAuthentication(SSLClientAuthentication.MANDATORY).build());
+        assertNull(transport.settings.tls());
+    }
+
+    /** HTTPS that cannot be served fails the start, it is never served as HTTP (BUG-20261204-40). */
+    @ParameterizedTest
+    @ValueSource(strings = {"FTP", "", "HTTP/2", "TLS"})
+    void an_unknown_protocol_is_refused(String protocol) {
+        String message = refusal(transport.createConfigurationBuilder().protocol(protocol));
+        assertTrue(message.contains("'" + protocol + "' is not supported"), message);
+    }
+
+    @Test
+    void a_context_that_is_not_initialized_is_refused() throws Exception {
+        String message = refusal(transport.createConfigurationBuilder().protocol("https")
+                .sslContext(SSLContext.getInstance("TLS")));
+        assertTrue(message.contains("the given SSLContext"), message);
+        assertTrue(message.contains("not initialized"), message);
+    }
+
+    @Test
+    void a_context_without_a_certificate_is_refused() throws Exception {
+        SSLContext context = SSLContext.getInstance("TLS");
+        context.init(new KeyManager[0], new TrustManager[0], null);
+        String message = refusal(transport.createConfigurationBuilder().protocol("HTTPS").sslContext(context));
+        assertTrue(message.contains("the given SSLContext"), message);
+        assertTrue(message.contains("a certificate"), message);
+    }
+
+    /** The default context of this JVM has no certificate. */
+    @Test
+    void the_default_context_is_used_when_none_is_given() {
+        String message = refusal(transport.createConfigurationBuilder().protocol("HTTPS"));
+        assertTrue(message.contains("SSLContext.getDefault()"), message);
+    }
+
+    @Test
+    void a_property_of_another_type_is_refused() {
+        String context = refusal(transport.createConfigurationBuilder().protocol("HTTPS")
+                .property(SeBootstrap.Configuration.SSL_CONTEXT, "keystore.p12"));
+        assertTrue(context.contains(SeBootstrap.Configuration.SSL_CONTEXT), context);
+        String authentication = refusal(transport.createConfigurationBuilder().protocol("HTTPS")
+                .property(SeBootstrap.Configuration.SSL_CLIENT_AUTHENTICATION, "MANDATORY"));
+        assertTrue(authentication.contains(SeBootstrap.Configuration.SSL_CLIENT_AUTHENTICATION), authentication);
+        String protocol = refusal(transport.createConfigurationBuilder()
+                .property(SeBootstrap.Configuration.PROTOCOL, 443));
+        assertTrue(protocol.contains("'443'"), protocol);
     }
 
     @Test

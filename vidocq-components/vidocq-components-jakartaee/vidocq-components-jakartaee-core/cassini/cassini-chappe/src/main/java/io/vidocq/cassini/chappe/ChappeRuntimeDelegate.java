@@ -20,10 +20,12 @@
 package io.vidocq.cassini.chappe;
 
 import io.vidocq.cassini.internal.runtime.BootstrapSettings;
+import io.vidocq.cassini.internal.runtime.BootstrapTls;
 import io.vidocq.cassini.internal.runtime.PathPrefix;
 import io.vidocq.cassini.internal.runtime.TransportRuntimeDelegate;
 import io.vidocq.cassini.spi.http.CassiniHttpAdapter;
 import io.vidocq.chappe.api.Body;
+import io.vidocq.chappe.api.ClientAuth;
 import io.vidocq.chappe.api.ForwardingRequest;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
@@ -39,13 +41,23 @@ public final class ChappeRuntimeDelegate extends TransportRuntimeDelegate {
 
     @Override
     protected StartedServer start(CassiniHttpAdapter engine, BootstrapSettings settings) {
-        Server server = Server.builder()
+        Server.Builder builder = Server.builder()
                 .host(settings.bindAddress())
                 .port(settings.port())
-                .handler(below(settings.pathPrefix(), new ChappeHttpAdapter(engine)))
-                .build();
+                .handler(below(settings.pathPrefix(), new ChappeHttpAdapter(engine)));
+        BootstrapTls tls = settings.tls();
+        if (tls != null) builder.tls(tls.context(), clientAuth(tls));
+        Server server = builder.build();
         server.start();
         return new StartedServer(server, server.port(), () -> stop(server));
+    }
+
+    private static ClientAuth clientAuth(BootstrapTls tls) {
+        return switch (tls.clientAuthentication()) {
+            case NONE -> ClientAuth.NONE;
+            case OPTIONAL -> ClientAuth.WANT;
+            case MANDATORY -> ClientAuth.NEED;
+        };
     }
 
     private static void stop(Server server) {

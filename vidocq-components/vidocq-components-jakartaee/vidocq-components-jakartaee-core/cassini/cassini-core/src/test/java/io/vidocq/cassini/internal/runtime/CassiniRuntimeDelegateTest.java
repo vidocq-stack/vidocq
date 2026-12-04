@@ -282,6 +282,11 @@ class CassiniRuntimeDelegateTest {
                 })
                 .build();
         assertEquals("v", c.property("custom"));
+        SeBootstrap.Configuration reset = delegate.createConfigurationBuilder()
+                .protocol("HTTPS").protocol(null).port(8080).port(null).sslContext(null).build();
+        assertEquals("HTTP", reset.protocol(), "null is the default value");
+        assertEquals(SeBootstrap.Configuration.DEFAULT_PORT, reset.port());
+        assertNull(reset.sslContext());
         assertEquals(EXAMPLE_ORG, c.host());
         assertEquals(8080, c.port());
         assertEquals("/", c.rootPath());

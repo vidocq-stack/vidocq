@@ -20,10 +20,15 @@
 package io.vidocq.cassini.jdkhttp;
 
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsParameters;
+import com.sun.net.httpserver.HttpsServer;
 import io.vidocq.cassini.internal.runtime.BootstrapSettings;
+import io.vidocq.cassini.internal.runtime.BootstrapTls;
 import io.vidocq.cassini.internal.runtime.TransportRuntimeDelegate;
 import io.vidocq.cassini.spi.http.CassiniHttpAdapter;
 
+import javax.net.ssl.SSLParameters;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 
@@ -37,8 +42,25 @@ public final class JdkHttpRuntimeDelegate extends TransportRuntimeDelegate {
     protected StartedServer start(CassiniHttpAdapter engine, BootstrapSettings settings) throws IOException {
         // "localhost" binds the loopback address only: on macOS a bind of every address, even on port 0, can land
         // beside a listener on 127.0.0.1, which then keeps the clients of 127.0.0.1.
-        HttpServer server = new JdkHttpAdapter(engine, settings.pathPrefix())
-                .serve(new InetSocketAddress(settings.bindAddress(), settings.port()));
+        InetSocketAddress address = new InetSocketAddress(settings.bindAddress(), settings.port());
+        HttpServer server = settings.tls() == null ? HttpServer.create(address, 0) : https(address, settings.tls());
+        new JdkHttpAdapter(engine, settings.pathPrefix()).start(server);
         return new StartedServer(server, server.getAddress().getPort(), () -> server.stop(0));
+    }
+
+    private static HttpsServer https(InetSocketAddress address, BootstrapTls tls) throws IOException {
+        HttpsServer server = HttpsServer.create(address, 0);
+        server.setHttpsConfigurator(new HttpsConfigurator(tls.context()) {
+            @Override public void configure(HttpsParameters connection) {
+                SSLParameters parameters = getSSLContext().getDefaultSSLParameters();
+                switch (tls.clientAuthentication()) {
+                    case NONE -> parameters.setNeedClientAuth(false); // clears "want" too
+                    case OPTIONAL -> parameters.setWantClientAuth(true);
+                    case MANDATORY -> parameters.setNeedClientAuth(true);
+                }
+                connection.setSSLParameters(parameters);
+            }
+        });
+        return server;
     }
 }

@@ -20,6 +20,7 @@
 package io.vidocq.cassini.jdkhttp;
 
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpsExchange;
 import io.vidocq.cassini.spi.http.CassiniHttpExchange;
 import io.vidocq.cassini.spi.http.CassiniStreamingSink;
 
@@ -89,9 +90,8 @@ public final class JdkHttpExchange implements CassiniHttpExchange {
 
     @Override public SocketAddress remoteAddress() { return exchange.getRemoteAddress(); }
 
-    @Override public boolean isSecure() {
-        return "https".equalsIgnoreCase(exchange.getRequestURI().getScheme());
-    }
+    /** Whether the connection is a TLS one: the URI of a request has no scheme in general. */
+    @Override public boolean isSecure() { return exchange instanceof HttpsExchange; }
 
     @Override public String authScheme() { return null; }
 

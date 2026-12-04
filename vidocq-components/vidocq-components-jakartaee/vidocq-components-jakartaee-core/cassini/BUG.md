@@ -1376,3 +1376,26 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   call it directly too. The request the Chappe transport passes on below a prefix is a `ForwardingRequest`: the disconnect
   watch, the TLS session and the trailers were lost behind a prefix.
 - **Regression tests**: the three tests above, `PathPrefixTest`, `TransportRuntimeDelegateTest`.
+
+## BUG-20261204-40 — `SeBootstrap` with `protocol("HTTPS")` serves plain HTTP
+
+- **Date**: 2026-12-04 (Vidocq/vidocq#935)
+- **Status**: FIXED (fix/cassini-standalone-transports)
+- **Symptom**: an application started with `protocol("HTTPS")` and an `sslContext` answered plain HTTP requests and
+  failed every TLS handshake, on both transports and without a log line, while `instance.configuration().baseUri()`
+  gave an `https` URI. Any other protocol (`FTP`) was served as HTTP too.
+- **Minimal repro**: `ChappeSeBootstrapHttpsTest` and `JdkHttpSeBootstrapHttpsTest`: the plain HTTP request was answered
+  200, the TLS client failed (`Unsupported or unrecognized SSL message` with Chappe, no answer with the JDK server).
+- **Cause**: neither transport read `PROTOCOL`, `SSL_CONTEXT` and `SSL_CLIENT_AUTHENTICATION`. `JdkHttpExchange.isSecure`
+  looked for the scheme of the request URI, which has none.
+- **Fix**: `BootstrapTls` reads the three properties for both transports. HTTPS is served with the given context, or
+  `SSLContext.getDefault()` as the Jakarta REST API says, by Chappe's `tls(SSLContext, ClientAuth)` or the JDK's
+  `HttpsServer`. `NONE`, `OPTIONAL` and `MANDATORY` are `ClientAuth.NONE`, `WANT` and `NEED`: with `OPTIONAL`, a client
+  without a certificate is accepted, one whose certificate the context does not trust is refused in the handshake.
+  An unknown protocol, a property of another type, and a context that is not initialized or has no certificate fail the
+  start with an `IllegalArgumentException`. A context tells nothing about its key managers, so the start answers the
+  first message of a TLS client in memory: a key manager that picks a certificate only for a server name the client
+  sends is refused too, unless that name is the configured `host`. `null` given to the configuration builder is the
+  default value, as its Javadoc says (`sslContext(null)` failed `build()` with a `NullPointerException`).
+- **Regression tests**: `ChappeSeBootstrapHttpsTest` and `JdkHttpSeBootstrapHttpsTest` (7 tests each),
+  `TransportRuntimeDelegateTest`.

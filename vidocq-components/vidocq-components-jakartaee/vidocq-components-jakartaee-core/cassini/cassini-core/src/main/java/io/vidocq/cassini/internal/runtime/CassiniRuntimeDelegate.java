@@ -100,15 +100,20 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
     }
 
     private static final class CassiniBootstrapConfigBuilder implements SeBootstrap.Configuration.Builder {
-        private final java.util.Map<String, Object> props = new java.util.HashMap<>();
-        CassiniBootstrapConfigBuilder() {
-            props.put(SeBootstrap.Configuration.PROTOCOL, "HTTP");
-            props.put(SeBootstrap.Configuration.HOST, "localhost");
-            props.put(SeBootstrap.Configuration.PORT, -1);
-            props.put(SeBootstrap.Configuration.ROOT_PATH, "/");
-        }
+        private static final java.util.Map<String, Object> DEFAULTS = java.util.Map.of(
+                SeBootstrap.Configuration.PROTOCOL, "HTTP",
+                SeBootstrap.Configuration.HOST, "localhost",
+                SeBootstrap.Configuration.PORT, SeBootstrap.Configuration.DEFAULT_PORT,
+                SeBootstrap.Configuration.ROOT_PATH, "/");
+
+        private final java.util.Map<String, Object> props = new java.util.HashMap<>(DEFAULTS);
+
+        /** A null value is the default one: {@code sslContext(null)} asks for the default context. */
         @Override public SeBootstrap.Configuration.Builder property(String name, Object value) {
-            props.put(name, value); return this;
+            Object effective = value != null ? value : DEFAULTS.get(name);
+            if (effective != null) props.put(name, effective);
+            else props.remove(name);
+            return this;
         }
         @Override public <T> SeBootstrap.Configuration.Builder from(java.util.function.BiFunction<String, Class<T>, java.util.Optional<T>> src) {
              // §3.10 : queries the external function for standard keys.
