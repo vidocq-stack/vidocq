@@ -561,6 +561,11 @@ public final class ChappeMountPoint {
         return List.copyOf(listeners.values());
     }
 
+    /** The listeners something is mounted or routed on, and the declared ones, in the order they were first named. */
+    List<String> routedListeners() {
+        return List.copyOf(routers.keySet());
+    }
+
     /**
      * The origins the native WebSocket routes accept, applied to every router {@link #buildRouter} builds;
      * same-origin only until set.

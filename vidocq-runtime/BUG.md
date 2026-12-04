@@ -148,6 +148,23 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   checked. Without any repository the default datasource is checked as before, unless the application has named
   datasources and no `vidocq.pool.url`.
 
+## BUG-20261204-71 — A mount on a listener nothing declares is never served, and nothing says so
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#943)
+- **Module**: `vidocq-runtime-chappe-webserver-extension` (`ChappeServerBootstrap`, new `UndeclaredListeners`)
+- **Symptom**: with `vidocq.servlet.listener=nope`, the application starts, every request answers 404 and the startup
+  report says `anomalies none`. The same with `vidocq.rest.listener`, `vidocq.http.mount.<mount>.listener`, a WebSocket
+  mount and the code of an extension.
+- **Repro**: `UndeclaredListenerTest`; before the fix, "Expected IllegalStateException to be thrown, but nothing was
+  thrown".
+- **Cause**: a listener is named by whoever mounts on it. `ChappeMountPoint` makes a router for any name, and only the
+  declared listeners start a server: the router of `nope` had none.
+- **Fix**: once everything is mounted and before a server starts, each listener that holds a mount or a route must be
+  declared. The start fails, with the keys that name the listener, the listeners there are and how to declare one.
+  `https` has its own message: it serves the mounts of `default`. `default` itself, left out of
+  `vidocq.chappe.listeners`, is a warning, as extensions mount on it when no key names a listener.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28

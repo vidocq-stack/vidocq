@@ -55,7 +55,8 @@ import java.util.Optional;
  * a port {@code 0}, at INFO or, for a {@link ListenerOptions#quiet() quiet} one, at DEBUG; the address is
  * read once, after the start, and handed to {@link ListenerOptions#onBound() onBound}. A taken port fails
  * the boot, unless the declaration {@link ListenerOptions#anyPortWhenTaken() allows any port}: the listener
- * then binds a free port, with a WARNING naming both.
+ * then binds a free port, with a WARNING naming both. A mount on a listener nothing declares fails the boot
+ * before any listener starts ({@link UndeclaredListeners}).
  * </p>
  *
  * <h3>Configuration</h3>
@@ -201,6 +202,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         // A listener of the configuration with key material of its own, vidocq.chappe.listener.<name>.tls.*
         Map<String, TlsConfiguration.Https> ownTls = TlsConfiguration.ofListeners(context.config(), configured);
         mountPoint.freeze();
+        UndeclaredListeners.check(mountPoint, context.config(), https != null);
         // Read before any server starts, as the TLS keys: a mistake fails the boot with nothing listening.
         this.proxies = proxies(context.config(), https != null);
 
