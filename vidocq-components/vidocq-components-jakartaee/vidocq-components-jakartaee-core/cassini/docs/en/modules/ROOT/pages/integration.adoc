@@ -54,7 +54,10 @@ cd my-api
 vidocq dev
 ----
 
-In an existing Vidocq application, from its folder:
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
 
 [source,bash]
 ----
@@ -62,10 +65,42 @@ vidocq extension add rest-cassini
 vidocq dev
 ----
 
-`extension add` writes the dependency in the `pom.xml`. `vidocq dev` starts the application, and starts it again when you save a file. Installing the CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[Getting started with Vidocq].
+`extension add` writes in your files, and shows what it did:
+
+* in the `pom.xml`, the dependency of the extension, with the extensions it needs; without `vidocq-runtime-bom`, with its version too, and its annotation processor in the `maven-compiler-plugin`;
+* in `module-info.java`, the `requires` and `opens` the extension needs.
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+</dependency>
+----
+
+`vidocq extension list --available` lists the names, `vidocq extension remove rest-cassini` does the reverse, and `./mvnw vidocq:add-extension -Dextensions=rest-cassini` is the same command without the CLI. `vidocq dev` starts the application, and starts it again when you save a file. Installing the CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[Getting started with Vidocq].
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+`extension add` works on any Maven project, but it adds the extension only. Give the project what makes it a Vidocq application first:
+
+. an empty module in `src/main/java/module-info.java`: `module com.acme.orders { }`;
+. its name in the `pom.xml`, as the property `vidocq.mainModule`;
+. the dependency `vidocq-runtime-core` and the plugin `vidocq-runtime-maven-plugin`, as in <<vidocq-maven>>.
+
+Then let the CLI do the rest:
+
+[source,bash]
+----
+vidocq extension add rest-cassini
+vidocq doctor --fix     # <1>
+vidocq dev
+----
+<1> Adds the Maven wrapper, the annotation processors and the module directives that are missing, then lists what is left.
 
 [#vidocq-maven]
-=== With Maven alone
+=== With Maven alone, without the CLI
 
 The CLI is not required. A Vidocq application is a Maven project with the BOM, the runtime, its plugin, and one dependency per extension:
 
