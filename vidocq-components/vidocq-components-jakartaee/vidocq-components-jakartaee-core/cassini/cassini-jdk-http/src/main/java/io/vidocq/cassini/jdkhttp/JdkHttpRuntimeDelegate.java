@@ -20,114 +20,25 @@
 package io.vidocq.cassini.jdkhttp;
 
 import com.sun.net.httpserver.HttpServer;
-import io.vidocq.cassini.internal.runtime.CassiniRuntimeDelegate;
-import io.vidocq.cassini.spi.http.CassiniStack;
-import jakarta.ws.rs.SeBootstrap;
-import jakarta.ws.rs.core.Application;
+import io.vidocq.cassini.internal.runtime.BootstrapSettings;
+import io.vidocq.cassini.internal.runtime.TransportRuntimeDelegate;
+import io.vidocq.cassini.spi.http.CassiniHttpAdapter;
 
+import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 
 /**
- * {@link jakarta.ws.rs.ext.RuntimeDelegate} for the JDK HttpServer transport.
- *
- * <p>Extends {@link CassiniRuntimeDelegate} (UriBuilder /
- * ResponseBuilder / HeaderDelegate boilerplate) and implements {@code bootstrap()}
- * to start a JDK {@link HttpServer}.</p>
- *
- * <p>Selected via ServiceLoader: {@code provides RuntimeDelegate with ...}
- * in {@code module-info.java}. <b>Possible conflict</b> if {@code cassini-chappe}
- * is also on the classpath — use
- * {@code -Djakarta.ws.rs.ext.RuntimeDelegate=io.vidocq.cassini.jdkhttp.JdkHttpRuntimeDelegate}
- * to force the choice.</p>
+ * {@link jakarta.ws.rs.ext.RuntimeDelegate} for the JDK HttpServer transport:
+ * {@link TransportRuntimeDelegate} does everything but starting the JDK {@link HttpServer}.
  */
-public final class JdkHttpRuntimeDelegate extends CassiniRuntimeDelegate {
+public final class JdkHttpRuntimeDelegate extends TransportRuntimeDelegate {
 
     @Override
-    public CompletionStage<SeBootstrap.Instance> bootstrap(Application application,
-                                                           SeBootstrap.Configuration config) {
-        return CompletableFuture.supplyAsync(() -> new JdkSeBootstrapInstance(application, config));
-    }
-
-    @Override
-    public CompletionStage<SeBootstrap.Instance> bootstrap(Class<? extends Application> clazz,
-                                                            SeBootstrap.Configuration config) {
-        try {
-            return bootstrap(clazz.getDeclaredConstructor().newInstance(), config);
-        } catch (ReflectiveOperationException e) {
-            return CompletableFuture.failedFuture(e);
-        }
-    }
-
-    private static final class JdkSeBootstrapInstance implements SeBootstrap.Instance {
-        private static final String LOOPBACK = "127.0.0.1";
-        private static final String LOCALHOST = "localhost";
-
-        private final SeBootstrap.Configuration config;
-        private final HttpServer server;
-        private final String host;
-
-        /** The requested host, or {@code localhost} (the default of Jakarta REST §5.2) when none is requested. */
-        private static String hostOf(SeBootstrap.Configuration requested) {
-            return requested.property(SeBootstrap.Configuration.HOST) instanceof String h && !h.isBlank()
-                    ? h : LOCALHOST;
-        }
-
-        /** The address the server binds for {@code host}: {@code localhost} is {@code 127.0.0.1}, any other as given. */
-        private static String bindAddressOf(String host) {
-            return LOCALHOST.equalsIgnoreCase(host) ? LOOPBACK : host;
-        }
-
-        JdkSeBootstrapInstance(Application application, SeBootstrap.Configuration requested) {
-            Object p = requested.property(SeBootstrap.Configuration.PORT);
-            int port = p instanceof Number n ? n.intValue() : SeBootstrap.Configuration.DEFAULT_PORT;
-            try {
-                var stack = CassiniStack.builder().application(application).build();
-                var adapter = new JdkHttpAdapter(stack.adapter());
-                // No port, or FREE_PORT: the server binds a free port itself (CASSINI-049). A port picked
-                // beforehand could be taken before the bind. The address is the configured host: "localhost", the
-                // default, is the loopback address of 127.0.0.1, since on macOS a bind of every address, even on
-                // port 0, can land beside a listener on 127.0.0.1, which then keeps the clients of 127.0.0.1; any
-                // other host is bound as given, 0.0.0.0 on every address (BUG-20261123-63).
-                this.host = hostOf(requested);
-                this.server = adapter.serve(new InetSocketAddress(bindAddressOf(host),
-                        port > 0 ? port : SeBootstrap.Configuration.FREE_PORT));
-            } catch (java.io.IOException e) {
-                throw new java.io.UncheckedIOException(e);
-            }
-            int actualPort = server.getAddress().getPort();
-            java.util.Map<String, Object> effective = new java.util.HashMap<>();
-            for (String k : new String[]{SeBootstrap.Configuration.PROTOCOL,
-                    SeBootstrap.Configuration.HOST, SeBootstrap.Configuration.PORT,
-                    SeBootstrap.Configuration.ROOT_PATH}) {
-                Object v = requested.property(k);
-                if (v != null) effective.put(k, v);
-            }
-            effective.put(SeBootstrap.Configuration.PORT, actualPort);
-            effective.put(SeBootstrap.Configuration.HOST, host);
-            this.config = new SeBootstrap.Configuration() {
-                final java.util.Map<String, Object> props = java.util.Map.copyOf(effective);
-                @Override public Object property(String name) { return props.get(name); }
-            };
-        }
-
-        @Override public SeBootstrap.Configuration configuration() { return config; }
-
-        @Override public CompletionStage<StopResult> stop() {
-            return CompletableFuture.supplyAsync(() -> {
-                server.stop(0);
-                return new StopResult() {
-                    @Override public <T> T unwrap(Class<T> nativeClass) {
-                        throw new IllegalArgumentException();
-                    }
-                };
-            });
-        }
-
-        @Override public <T> T unwrap(Class<T> nativeClass) {
-            if (nativeClass.isInstance(server)) return nativeClass.cast(server);
-            throw new IllegalArgumentException("Cannot unwrap to " + nativeClass);
-        }
+    protected StartedServer start(CassiniHttpAdapter engine, BootstrapSettings settings) throws IOException {
+        // "localhost" binds the loopback address only: on macOS a bind of every address, even on port 0, can land
+        // beside a listener on 127.0.0.1, which then keeps the clients of 127.0.0.1.
+        HttpServer server = new JdkHttpAdapter(engine, settings.pathPrefix())
+                .serve(new InetSocketAddress(settings.bindAddress(), settings.port()));
+        return new StartedServer(server, server.getAddress().getPort(), () -> server.stop(0));
     }
 }

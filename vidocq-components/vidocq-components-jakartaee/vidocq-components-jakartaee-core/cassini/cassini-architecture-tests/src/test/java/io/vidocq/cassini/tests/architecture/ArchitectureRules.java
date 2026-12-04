@@ -331,6 +331,7 @@ final class ArchitectureRules {
         for (String annotated : new String[] {
             internal + "context.CassiniUriInfo",
             internal + "runtime.CassiniUriBuilder",
+            internal + "runtime.PathPrefix",
             internal + "filter.FilterRegistry",
             internal + "filter.FilterEntry",
             internal + "ResponsePipeline",
@@ -350,8 +351,6 @@ final class ArchitectureRules {
             internal + "filter.CassiniDynamicFeatureContext",
             internal + "gen.InjectionSupportImpl",
             internal + "runtime.CassiniRuntimeDelegate",
-            "io.vidocq.cassini.chappe.ChappeRuntimeDelegate",
-            "io.vidocq.cassini.jdkhttp.JdkHttpRuntimeDelegate",
             "io.vidocq.cassini.servlet.CassiniServlet",
             "io.vidocq.cassini.client.internal.CassiniClientConfiguration"
         }) {

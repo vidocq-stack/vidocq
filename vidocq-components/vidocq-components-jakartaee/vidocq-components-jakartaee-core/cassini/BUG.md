@@ -1355,3 +1355,24 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   without the part limit, and 10 MiB of `-` against a 70-character boundary of `-` in 13 to 14 ms.
 - **Open**: the reader still reads the whole body into memory before parsing it (bounded by the transport's request
   size).
+
+## BUG-20261204-42 — `SeBootstrap` on the JDK transport ignores `rootPath` and `@ApplicationPath`
+
+- **Date**: 2026-12-04 (Vidocq/vidocq#937)
+- **Status**: FIXED (fix/cassini-standalone-transports)
+- **Symptom**: with `cassini-jdk-http`, `@ApplicationPath("/api")`, `@Path("/hello")` and `rootPath("/root")`, the
+  resource answered at `/hello` and `/root/api/hello` was a 404; `UriInfo.getBaseUri()` had no path. With
+  `cassini-chappe` the addresses were the right ones, with two errors of their own: the prefix was compared character
+  by character, so `/root/apihello` reached the resource too, and `rootPath("/root")` with `@ApplicationPath("/")` gave
+  the base URI `http://localhost/root//`.
+- **Minimal repro**: `JdkHttpSeBootstrapTest.the_root_path_and_the_application_path_prefix_every_route` (404), and on
+  both transports `a_path_that_only_starts_with_the_characters_of_the_prefix_is_not_served` and
+  `an_application_path_of_a_slash_adds_nothing_to_the_root_path`.
+- **Cause**: `JdkSeBootstrapInstance` never read `ROOT_PATH` nor the annotation. Each transport carried its own copy of
+  the bootstrap, and only the Chappe one had the prefix.
+- **Fix**: `TransportRuntimeDelegate` (`cassini-core`, internal) is the bootstrap of both transports, which only start
+  their server; `BootstrapSettings` reads the configuration once and `PathPrefix` computes the prefix and takes it off a
+  request path, up to a path segment. `JdkHttpAdapter` answers 404 outside its context path, for the applications that
+  call it directly too. The request the Chappe transport passes on below a prefix is a `ForwardingRequest`: the disconnect
+  watch, the TLS session and the trailers were lost behind a prefix.
+- **Regression tests**: the three tests above, `PathPrefixTest`, `TransportRuntimeDelegateTest`.

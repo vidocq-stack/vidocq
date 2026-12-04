@@ -19,205 +19,61 @@
  */
 package io.vidocq.cassini.chappe;
 
-import io.vidocq.cassini.internal.runtime.CassiniRuntimeDelegate;
+import io.vidocq.cassini.internal.runtime.BootstrapSettings;
+import io.vidocq.cassini.internal.runtime.PathPrefix;
+import io.vidocq.cassini.internal.runtime.TransportRuntimeDelegate;
+import io.vidocq.cassini.spi.http.CassiniHttpAdapter;
 import io.vidocq.chappe.api.Body;
+import io.vidocq.chappe.api.ForwardingRequest;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Server;
 import io.vidocq.chappe.api.StatusCode;
-import io.vidocq.cassini.spi.http.CassiniStack;
-import jakarta.ws.rs.SeBootstrap;
-import jakarta.ws.rs.core.Application;
-
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 
 /**
  * Cassini {@link jakarta.ws.rs.ext.RuntimeDelegate} providing SE bootstrap
- * through Chappe.
- *
- * <p>Selected through the system property:
- * {@code -Djakarta.ws.rs.ext.RuntimeDelegate=io.vidocq.cassini.chappe.ChappeRuntimeDelegate}
- *
- * <p>Extends {@link CassiniRuntimeDelegate} (UriBuilder / ResponseBuilder /
- * HeaderDelegate boilerplate, like {@code JdkHttpRuntimeDelegate}) and only
- * implements {@code bootstrap()} to start a Chappe {@link Server}. The former
- * standalone copy of every delegate (CASSINI-003) is gone: {@code cassini-chappe}
- * has had a hard {@code requires io.vidocq.cassini.core} for a while, so the
- * "no dependency on cassini-core" rationale for the duplication no longer held.
+ * through Chappe: {@link TransportRuntimeDelegate} does everything but starting the Chappe {@link Server}.
  */
-public final class ChappeRuntimeDelegate extends CassiniRuntimeDelegate {
+public final class ChappeRuntimeDelegate extends TransportRuntimeDelegate {
 
     @Override
-    public CompletionStage<SeBootstrap.Instance> bootstrap(Application application,
-                                                           SeBootstrap.Configuration config) {
-        return CompletableFuture.supplyAsync(() -> new ChappeSeBootstrapInstance(application, config));
+    protected StartedServer start(CassiniHttpAdapter engine, BootstrapSettings settings) {
+        Server server = Server.builder()
+                .host(settings.bindAddress())
+                .port(settings.port())
+                .handler(below(settings.pathPrefix(), new ChappeHttpAdapter(engine)))
+                .build();
+        server.start();
+        return new StartedServer(server, server.port(), () -> stop(server));
     }
 
-    @Override
-    public CompletionStage<SeBootstrap.Instance> bootstrap(Class<? extends Application> clazz,
-                                                            SeBootstrap.Configuration config) {
+    private static void stop(Server server) {
         try {
-            return bootstrap(clazz.getDeclaredConstructor().newInstance(), config);
-        } catch (ReflectiveOperationException e) {
-            return CompletableFuture.failedFuture(e);
+            server.stop();
+        } catch (RuntimeException _) {
+            // stopping is best effort: the instance is discarded anyway
         }
     }
 
-    private record EffectiveConfig(java.util.Map<String, Object> props)
-            implements SeBootstrap.Configuration {
-        @Override public Object property(String name) { return props.get(name); }
+    /** {@code handler} for the paths below {@code prefix}, 404 for the others. */
+    private static Handler below(String prefix, Handler handler) {
+        if (prefix.isEmpty()) return handler;
+        return request -> {
+            String path = PathPrefix.below(prefix, request.path());
+            return path == null
+                    ? Response.builder().status(StatusCode.NOT_FOUND).body(Body.empty()).build()
+                    : handler.handle(new PrefixedRequest(request, prefix, path));
+        };
     }
 
-    private static final class ChappeSeBootstrapInstance implements SeBootstrap.Instance {
-        private static final String LOCALHOST = "localhost";
-        private static final String LOOPBACK = "127.0.0.1";
+    /**
+     * A request below the prefix of the application. The rest is the request received, its attributes, its TLS session
+     * and its disconnect watch included (CASSINI-002).
+     */
+    private record PrefixedRequest(Request delegate, String contextPath, String pathInfo)
+            implements ForwardingRequest {
 
-        private final SeBootstrap.Configuration config;
-        private final java.util.concurrent.atomic.AtomicReference<Server> server =
-                new java.util.concurrent.atomic.AtomicReference<>();
-
-        ChappeSeBootstrapInstance(Application application,
-                                  SeBootstrap.Configuration requested) {
-            try {
-                // Bootstrap through the public SPI — no direct access to internals.
-                var stack = CassiniStack.builder().application(application).build();
-                var bridge = new ChappeHttpAdapter(stack.adapter());
-
-                final String prefix = rootPathOf(requested) + applicationPathOf(application);
-
-                Handler handler = bridge;
-                if (!prefix.isEmpty()) handler = req -> {
-                    String pth = req.path() == null ? "/" : req.path();
-                    if (!pth.startsWith(prefix)) {
-                        return Response.builder()
-                                .status(StatusCode.NOT_FOUND)
-                                .body(Body.empty()).build();
-                    }
-                    String stripped = pth.substring(prefix.length());
-                    if (stripped.isEmpty()) stripped = "/";
-                    final String newPath = stripped;
-                    Request remapped = new Request() {
-                        @Override public io.vidocq.chappe.api.HttpMethod method() { return req.method(); }
-                        @Override public java.net.URI uri() { return req.uri(); }
-                        @Override public String path() { return newPath; }
-                        @Override public String query() { return req.query(); }
-                        @Override public io.vidocq.chappe.api.HttpVersion version() { return req.version(); }
-                        @Override public io.vidocq.chappe.api.Headers headers() { return req.headers(); }
-                        @Override public Body body() { return req.body(); }
-                        @Override public java.util.Map<String, String> pathParams() { return req.pathParams(); }
-                        @Override public java.util.Map<String, String> queryParams() { return req.queryParams(); }
-                        @Override public String contextPath() { return prefix; }
-                        @Override public String pathInfo() { return newPath; }
-                        // Delegate per-request attributes to the wrapped request — the
-                        // interface defaults are no-ops and would silently drop state
-                        // set by upstream handlers (e.g. cassini.auth from BASIC auth).
-                        @Override public Object attribute(String key) { return req.attribute(key); }
-                        @Override public Request attribute(String key, Object value) { req.attribute(key, value); return this; }
-                    };
-                    return bridge.handle(remapped);
-                };
-
-                String host = hostOf(requested);
-                Server s = Server.builder()
-                        .host(bindAddressOf(host)).port(portOf(requested)).handler(handler).build();
-                s.start();
-                this.server.set(s);
-                this.config = effectiveConfig(requested, host, s.port());
-            } catch (RuntimeException e) {
-                this.server.set(null);
-                throw e;
-            }
-        }
-
-        /**
-         * The requested port, or {@link SeBootstrap.Configuration#FREE_PORT} when none (or 0) is requested: the
-         * server then binds a free port itself, and the effective configuration reports the one it got. A port
-         * picked beforehand and bound once the stack is built could be taken in between (CASSINI-049).
-         */
-        private static int portOf(SeBootstrap.Configuration requested) {
-            Object p = requested.property(SeBootstrap.Configuration.PORT);
-            int reqPort = p instanceof Number n ? n.intValue() : SeBootstrap.Configuration.DEFAULT_PORT;
-            return reqPort > 0 ? reqPort : SeBootstrap.Configuration.FREE_PORT;
-        }
-
-        /** The requested host, or {@code localhost} (the default of Jakarta REST §5.2) when none is requested. */
-        private static String hostOf(SeBootstrap.Configuration requested) {
-            return requested.property(SeBootstrap.Configuration.HOST) instanceof String h && !h.isBlank()
-                    ? h : LOCALHOST;
-        }
-
-        /**
-         * The address the server binds for {@code host}: {@code localhost} is the loopback address of
-         * {@code 127.0.0.1}, where the clients of {@code localhost} and {@code 127.0.0.1} reach it whatever the
-         * name resolves to first; any other host is bound as given, {@code 0.0.0.0} listening on every address
-         * (BUG-20261123-52: the server listened on {@code 127.0.0.1} whatever the host).
-         */
-        private static String bindAddressOf(String host) {
-            return LOCALHOST.equalsIgnoreCase(host) ? LOOPBACK : host;
-        }
-
-        /** The requested properties, with the port the server listens on and the host it was asked to bind. */
-        private static SeBootstrap.Configuration effectiveConfig(SeBootstrap.Configuration requested, String host,
-                                                                 int port) {
-            java.util.Map<String, Object> effective = new java.util.HashMap<>();
-            for (String k : new String[]{
-                    SeBootstrap.Configuration.PROTOCOL,
-                    SeBootstrap.Configuration.HOST,
-                    SeBootstrap.Configuration.PORT,
-                    SeBootstrap.Configuration.ROOT_PATH,
-                    SeBootstrap.Configuration.SSL_CLIENT_AUTHENTICATION,
-                    SeBootstrap.Configuration.SSL_CONTEXT}) {
-                Object v = requested.property(k);
-                if (v != null) effective.put(k, v);
-            }
-            effective.put(SeBootstrap.Configuration.PORT, port);
-            effective.put(SeBootstrap.Configuration.HOST, host);
-            return new EffectiveConfig(java.util.Map.copyOf(effective));
-        }
-
-        /** The {@code @ApplicationPath} as {@code /path} (no trailing slash, but {@code /} is kept),
-         *  or "" when absent. */
-        private static String applicationPathOf(Application application) {
-            jakarta.ws.rs.ApplicationPath ap =
-                    application.getClass().getAnnotation(jakarta.ws.rs.ApplicationPath.class);
-            return ap == null ? "" : asPrefix(ap.value());
-        }
-
-        /** The requested root path as {@code /path} (no trailing slash), or "" for none or {@code /}. */
-        private static String rootPathOf(SeBootstrap.Configuration requested) {
-            String rootPath = (String) requested.property(SeBootstrap.Configuration.ROOT_PATH);
-            return rootPath == null || "/".equals(rootPath) ? "" : asPrefix(rootPath);
-        }
-
-        /** {@code path} with a leading slash and without a trailing one; "" and "/" are kept. */
-        private static String asPrefix(String path) {
-            String prefix = path.isEmpty() || path.charAt(0) == '/' ? path : '/' + path;
-            return prefix.length() > 1 && prefix.endsWith("/") ? prefix.substring(0, prefix.length() - 1) : prefix;
-        }
-
-        @Override public SeBootstrap.Configuration configuration() { return config; }
-
-        @Override
-        public CompletionStage<SeBootstrap.Instance.StopResult> stop() {
-            return CompletableFuture.supplyAsync(() -> {
-                Server running = server.get();
-                if (running != null) {
-                    try { running.stop(); } catch (RuntimeException _) { /* stopping is best effort: the instance is discarded anyway */ }
-                }
-                return new SeBootstrap.Instance.StopResult() {
-                    @Override public <T> T unwrap(Class<T> nativeClass) {
-                        throw new IllegalArgumentException();
-                    }
-                };
-            });
-        }
-
-        @Override public <T> T unwrap(Class<T> nativeClass) {
-            Server running = server.get();
-            if (nativeClass.isInstance(running)) return nativeClass.cast(running);
-            throw new IllegalArgumentException("Cannot unwrap to " + nativeClass);
-        }
+        @Override public String path() { return pathInfo; }
     }
 }

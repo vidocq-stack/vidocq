@@ -138,7 +138,7 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
         }
     }
 
-    private record CassiniBootstrapConfig(java.util.Map<String, Object> props) implements SeBootstrap.Configuration {
+    record CassiniBootstrapConfig(java.util.Map<String, Object> props) implements SeBootstrap.Configuration {
         @Override public Object property(String name) { return props.get(name); }
     }
 

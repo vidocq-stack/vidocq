@@ -25,6 +25,8 @@ import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.SeBootstrap;
 import jakarta.ws.rs.core.Application;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.UriInfo;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -53,16 +55,21 @@ class ChappeSeBootstrapTest {
     public static class HelloResource {
         @GET
         public String hello() { return HELLO; }
-    }
 
-    @ApplicationPath("api/")
-    public static class PrefixedApplication extends Application {
-        @Override public Set<Class<?>> getClasses() { return Set.of(HelloResource.class); }
+        @GET
+        @Path("uri")
+        public String uri(@Context UriInfo uriInfo) { return uriInfo.getBaseUri() + " " + uriInfo.getPath(); }
     }
 
     public static class PlainApplication extends Application {
         @Override public Set<Class<?>> getClasses() { return Set.of(HelloResource.class); }
     }
+
+    @ApplicationPath("api/")
+    public static class PrefixedApplication extends PlainApplication { }
+
+    @ApplicationPath("/")
+    public static class RootApplication extends PlainApplication { }
 
     /**
      * An application whose build listens on a loopback port, as another process can while an instance starts:
@@ -125,6 +132,10 @@ class ChappeSeBootstrapTest {
                 .toCompletableFuture().get(30, TimeUnit.SECONDS);
     }
 
+    private static void stop(SeBootstrap.Instance instance) throws Exception {
+        instance.stop().toCompletableFuture().get(30, TimeUnit.SECONDS);
+    }
+
     /** Status code and body of a {@code GET path} on the instance, over a plain HTTP/1.1 socket. */
     private record Reply(int status, String body) {}
 
@@ -153,6 +164,7 @@ class ChappeSeBootstrapTest {
             Reply hello = get(instance, "/root/api/hello");
             assertEquals(200, hello.status());
             assertEquals(HELLO, hello.body());
+            assertEquals("http://localhost/root/api/ hello/uri", get(instance, "/root/api/hello/uri").body());
             assertEquals(404, get(instance, "/hello").status());
             assertEquals("root/", instance.configuration().property(SeBootstrap.Configuration.ROOT_PATH));
             assertEquals("localhost", instance.configuration().property(SeBootstrap.Configuration.HOST));
@@ -251,6 +263,32 @@ class ChappeSeBootstrapTest {
             assertThrows(IllegalArgumentException.class, () -> instance.unwrap(String.class));
         } finally {
             assertNotNull(instance.stop().toCompletableFuture().get(30, TimeUnit.SECONDS));
+        }
+    }
+
+    /** A prefix ends at a path segment: {@code /root/apihello} and {@code /rootapi} are not below {@code /root/api}. */
+    @Test
+    void a_path_that_only_starts_with_the_characters_of_the_prefix_is_not_served() throws Exception {
+        SeBootstrap.Configuration config = SeBootstrap.Configuration.builder().port(0).rootPath("/root").build();
+        SeBootstrap.Instance instance = start(new PrefixedApplication(), config);
+        try {
+            assertEquals(404, get(instance, "/root/apihello").status());
+            assertEquals(404, get(instance, "/rootapi/hello").status());
+            assertEquals(404, get(instance, "/root/api").status());
+        } finally {
+            stop(instance);
+        }
+    }
+
+    /** {@code @ApplicationPath("/")} adds nothing to the root path, neither to the routes nor to the base URI. */
+    @Test
+    void an_application_path_of_a_slash_adds_nothing_to_the_root_path() throws Exception {
+        SeBootstrap.Configuration config = SeBootstrap.Configuration.builder().port(0).rootPath("/root").build();
+        SeBootstrap.Instance instance = start(new RootApplication(), config);
+        try {
+            assertEquals("http://localhost/root/ hello/uri", get(instance, "/root/hello/uri").body());
+        } finally {
+            stop(instance);
         }
     }
 }

@@ -20,10 +20,13 @@
 package io.vidocq.cassini.jdkhttp;
 
 import com.sun.net.httpserver.HttpServer;
+import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
 import jakarta.ws.rs.SeBootstrap;
 import jakarta.ws.rs.core.Application;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.UriInfo;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -52,11 +55,21 @@ class JdkHttpSeBootstrapTest {
     public static class HelloResource {
         @GET
         public String hello() { return HELLO; }
+
+        @GET
+        @Path("uri")
+        public String uri(@Context UriInfo uriInfo) { return uriInfo.getBaseUri() + " " + uriInfo.getPath(); }
     }
 
     public static class PlainApplication extends Application {
         @Override public Set<Class<?>> getClasses() { return Set.of(HelloResource.class); }
     }
+
+    @ApplicationPath("api/")
+    public static class PrefixedApplication extends PlainApplication { }
+
+    @ApplicationPath("/")
+    public static class RootApplication extends PlainApplication { }
 
     /**
      * An application whose build listens on a loopback port, as another process can while an instance starts:
@@ -120,8 +133,19 @@ class JdkHttpSeBootstrapTest {
         instance.stop().toCompletableFuture().get(30, TimeUnit.SECONDS);
     }
 
-    /** The body of a {@code GET path} on the instance's loopback address, over a plain HTTP/1.1 socket. */
+    /** The body of a {@code GET path} answered 200 on the instance's loopback address. */
     private static String get(SeBootstrap.Instance instance, String path) throws IOException {
+        String raw = exchange(instance, path);
+        assertTrue(raw.startsWith("HTTP/1.1 200"), raw);
+        return raw.substring(raw.indexOf("\r\n\r\n") + 4);
+    }
+
+    private static int status(SeBootstrap.Instance instance, String path) throws IOException {
+        return Integer.parseInt(exchange(instance, path).substring(9, 12));
+    }
+
+    /** The whole response to a {@code GET path}, over a plain HTTP/1.1 socket. */
+    private static String exchange(SeBootstrap.Instance instance, String path) throws IOException {
         try (Socket socket = new Socket(LOOPBACK_ADDRESS, instance.configuration().port())) {
             // a listener that is not the instance accepts the connection and never answers
             socket.setSoTimeout(10_000);
@@ -130,9 +154,7 @@ class JdkHttpSeBootstrapTest {
                     .getBytes(StandardCharsets.US_ASCII));
             out.flush();
             InputStream in = socket.getInputStream();
-            String raw = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-            assertTrue(raw.startsWith("HTTP/1.1 200"), raw);
-            return raw.substring(raw.indexOf("\r\n\r\n") + 4);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 
@@ -205,6 +227,52 @@ class JdkHttpSeBootstrapTest {
             assertEquals(bound.getPort(), instance.configuration().port());
             assertEquals("localhost", instance.configuration().host());
             assertEquals(HELLO, get(instance, "/hello"));
+        } finally {
+            stop(instance);
+        }
+    }
+
+    /**
+     * The root path and the {@code @ApplicationPath} prefix every route (BUG-20261204-42), as on the Chappe
+     * transport: the routes were served without any prefix, and the base URI had none.
+     */
+    @Test
+    void the_root_path_and_the_application_path_prefix_every_route() throws Exception {
+        SeBootstrap.Configuration config = SeBootstrap.Configuration.builder().port(0).rootPath("root/").build();
+        SeBootstrap.Instance instance = start(new PrefixedApplication(), config);
+        try {
+            assertEquals(HELLO, get(instance, "/root/api/hello"));
+            assertEquals("http://localhost/root/api/ hello/uri", get(instance, "/root/api/hello/uri"));
+            assertEquals(404, status(instance, "/hello"));
+            assertEquals(404, status(instance, "/api/hello"));
+            assertEquals(404, status(instance, "/root/hello"));
+            assertEquals("root/", instance.configuration().rootPath());
+        } finally {
+            stop(instance);
+        }
+    }
+
+    /** A prefix ends at a path segment: {@code /root/apihello} and {@code /rootapi} are not below {@code /root/api}. */
+    @Test
+    void a_path_that_only_starts_with_the_characters_of_the_prefix_is_not_served() throws Exception {
+        SeBootstrap.Configuration config = SeBootstrap.Configuration.builder().port(0).rootPath("/root").build();
+        SeBootstrap.Instance instance = start(new PrefixedApplication(), config);
+        try {
+            assertEquals(404, status(instance, "/root/apihello"));
+            assertEquals(404, status(instance, "/rootapi/hello"));
+            assertEquals(404, status(instance, "/root/api"));
+        } finally {
+            stop(instance);
+        }
+    }
+
+    /** {@code @ApplicationPath("/")} adds nothing to the root path, neither to the routes nor to the base URI. */
+    @Test
+    void an_application_path_of_a_slash_adds_nothing_to_the_root_path() throws Exception {
+        SeBootstrap.Configuration config = SeBootstrap.Configuration.builder().port(0).rootPath("/root").build();
+        SeBootstrap.Instance instance = start(new RootApplication(), config);
+        try {
+            assertEquals("http://localhost/root/ hello/uri", get(instance, "/root/hello/uri"));
         } finally {
             stop(instance);
         }

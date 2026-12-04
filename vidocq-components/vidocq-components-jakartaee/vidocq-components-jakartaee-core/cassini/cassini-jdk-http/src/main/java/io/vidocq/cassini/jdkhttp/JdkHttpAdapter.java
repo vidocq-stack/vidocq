@@ -21,6 +21,7 @@ package io.vidocq.cassini.jdkhttp;
 
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import io.vidocq.cassini.internal.runtime.PathPrefix;
 import io.vidocq.cassini.spi.http.CassiniHttpAdapter;
 import io.vidocq.cassini.spi.http.CassiniStack;
 
@@ -51,14 +52,23 @@ public final class JdkHttpAdapter {
         this(engine, "");
     }
 
+    /** @param contextPath the path the application is served under, null, {@code ""} or {@code "/"} for none */
     public JdkHttpAdapter(CassiniHttpAdapter engine, String contextPath) {
         this.engine = engine;
-        this.contextPath = contextPath == null ? "" : contextPath;
+        this.contextPath = PathPrefix.normalized(contextPath);
     }
 
-    /** Creates a JDK {@link HttpHandler} that dispatches to Cassini. */
+    /**
+     * Creates a JDK {@link HttpHandler} that dispatches the requests below the context path to Cassini and answers
+     * 404 to the others.
+     */
     public HttpHandler asHandler() {
         return jdkExchange -> {
+            if (PathPrefix.below(contextPath, jdkExchange.getRequestURI().getRawPath()) == null) {
+                jdkExchange.sendResponseHeaders(404, -1);
+                jdkExchange.close();
+                return;
+            }
             JdkHttpExchange exchange = new JdkHttpExchange(jdkExchange, contextPath);
             try {
                 engine.dispatch(exchange).toCompletableFuture().get();
@@ -125,7 +135,7 @@ public final class JdkHttpAdapter {
     }
 
     /**
-     * Starts a JDK {@link HttpServer} on {@code port} of every address and binds the adapter to
+     * Starts a JDK {@link HttpServer} on {@code port} of every address that serves the application under
      * {@code contextPath}.
      */
     public HttpServer serve(int port) throws IOException {
@@ -133,12 +143,13 @@ public final class JdkHttpAdapter {
     }
 
     /**
-     * Starts a JDK {@link HttpServer} on {@code address} and binds the adapter to {@code contextPath}. With port
-     * 0 the server binds a free port itself: {@code getAddress()} of the server returned gives it.
+     * Starts a JDK {@link HttpServer} on {@code address} that serves the application under {@code contextPath}. With
+     * port 0 the server binds a free port itself: {@code getAddress()} of the server returned gives it.
      */
     public HttpServer serve(InetSocketAddress address) throws IOException {
         HttpServer server = HttpServer.create(address, 0);
-        server.createContext(contextPath.isEmpty() ? "/" : contextPath, asHandler());
+        // Not on contextPath: the server compares it with the decoded path, and not up to a path segment.
+        server.createContext("/", asHandler());
         server.setExecutor(java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor());
         server.start();
         return server;
