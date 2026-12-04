@@ -4,6 +4,8 @@
 [.lead]
 This page covers the CDI 4.1 Lite patterns Vauban supports and how they integrate with the rest of the ecosystem. Every example compiles; the entire injection bytecode is generated at `process-classes`.
 
+To put Vauban in your stack: xref:integration.adoc[Integration]. Its settings: xref:configuration.adoc[Configuration].
+
 == Scopes
 
 CDI 4.1 Lite ships four standard scopes. Vauban supports all of them, plus `@RequestScoped` whenever a contextual transport is wired in.

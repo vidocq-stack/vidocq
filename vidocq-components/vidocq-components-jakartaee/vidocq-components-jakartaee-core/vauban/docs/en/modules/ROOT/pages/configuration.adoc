@@ -1,0 +1,646 @@
+= Configuration
+:description: Every setting of Vauban: in a Vidocq application, standalone with the builder or SeContainerInitializer, the annotation processor, the Maven plugin and the system properties.
+
+[.lead]
+Every setting of Vauban, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: `vidocq.properties` and the `pom.xml`
+
+| starting the container yourself, from a `main`
+| <<standalone>>: the Java API
+
+| compiling beans, in both cases
+| <<processor-options>>: what the compilation checks
+
+| packaging an application without Vidocq, or adapting a library you did not compile
+| <<maven-plugin>>: the plugin's parameters
+
+| looking for a fault, or preparing a native image
+| <<system-properties>>
+|===
+
+Vauban has no configuration file of its own. What is a bean, its scope and its priority are in the code, with the annotations of CDI. A `beans.xml` only marks a jar as a bean archive, for <<bean-archives,the discovery of Java SE>>.
+
+[#with-vidocq]
+== With Vidocq
+
+Vauban has no Vidocq extension: the runtime starts it, so no setting is required. These settings of the runtime act on CDI. The keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source.
+
+[#vidocq-keys]
+=== The container
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.startup.require-frozen-extensions`
+| `false`
+| `true`: the start fails when the CDI extensions had to run again, because the record of the build was missing or out of date. <<frozen-explained,What is a frozen extension?>>
+
+| `vidocq.startup.report`
+| `auto`
+| `detailed` writes the whole startup report, with the number of CDI extensions frozen at build. The values: xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#startup-report[Startup report].
+|===
+
+[#frozen-explained%collapsible]
+.vidocq.startup.require-frozen-extensions: what is a frozen extension?
+====
+*Why it exists.* A library may bring a _build compatible extension_: code that adds or changes beans, such as the one that makes `@ConfigProperty` work. Vidocq runs these extensions when it builds the application, and writes down what they did. The start reads that record instead of running them again, which is faster. When the classes are not the ones of the build, the record is not used and the extensions run at start.
+
+*What you observe.* In the detailed startup report, the line `cdi extensions  N extensions frozen at build`. When the record was not used, the anomaly xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#vidocq-gen-003[VIDOCQ-GEN-003] names the classes that differ.
+
+*When to change it.* In production, or in the test of the packaged application, to be sure that what starts is what was built:
+
+[source,properties]
+----
+vidocq.startup.require-frozen-extensions=true
+----
+
+*What it does not cover.* An application without any build compatible extension has nothing to freeze: it starts.
+====
+
+[#vidocq-naming-keys]
+=== JNDI names
+
+With the naming extension, `vidocq-runtime-naming-extension`. How to add it: xref:integration.adoc#vidocq-add[Integration].
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.naming.*`
+| none
+| One key per name: `vidocq.naming.` then the JNDI name without `java:`. The value is a bean, or another name that starts with `java:`. <<naming-explained,How to write one>>
+|===
+
+[#naming-explained%collapsible]
+.vidocq.naming.*: how do I write a name?
+====
+*Why it exists.* Code written for an application server calls `new InitialContext().lookup("java:comp/env/jdbc/orders")`. The key says which bean answers.
+
+*What you observe.* With these lines, the lookup of `java:comp/env/jdbc/orders` returns the `DataSource` bean named `orders`, and `java:app/env/jdbc/orders` returns the same:
+
+[source,properties]
+----
+vidocq.naming.comp/env/jdbc/orders = javax.sql.DataSource @Named("orders")
+vidocq.naming.app/env/jdbc/orders  = java:comp/env/jdbc/orders
+----
+
+A name that starts with neither `comp/`, `module/`, `app/` nor `global/` stops the start: `Unknown naming key vidocq.naming.env/x: a name starts with comp/, module/, app/ or global/`. So does a bean that does not exist: `java:comp/env/x … is bound to java.lang.Runnable, which no bean matches`.
+
+*When to change it.* When the code, or a library, looks a name up. With `@Inject`, you need none.
+
+*What it does not cover.* A plain value, such as a timeout: the target is always a bean or a name. The whole syntax, and the names the connection pools answer without a key: xref:vidocq-extension.adoc#naming[JNDI names with Vidocq].
+====
+
+[#vidocq-maven-settings]
+=== In the `pom.xml`
+
+[cols="3,2,5"]
+|===
+| Parameter of `vidocq-runtime-maven-plugin` | Default | Description
+
+| `<freezeExtensions>` (`-Dvidocq.freezeExtensions`)
+| `true`
+| `false`: nothing is recorded, and the CDI extensions run at each start.
+
+| `<startExtensions>` (`-Dvidocq.startExtensions`)
+| none
+| Class names of extensions that must also run at start. For an extension that reads the environment of the machine it runs on.
+|===
+
+More on both: xref:{page-component-version}@vidocq::modules/vidocq-runtime-maven-plugin.adoc#frozen-extensions[Frozen extensions].
+
+The <<processor-options,options of the annotation processor>> work in a Vidocq application too. The Vidocq plugin brings the processor; you add only the option:
+
+[source,xml]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <configuration>
+        <compilerArgs>
+            <arg>-Avauban.producerProxy=error</arg>
+        </compilerArgs>
+    </configuration>
+</plugin>
+----
+
+The <<maven-plugin,Maven plugin of Vauban>> is not needed: `vidocq:generate` does the work of `vauban:generate`.
+
+[#standalone]
+== Standalone
+
+Two ways to start the container: the standard `SeContainerInitializer`, whose code runs on any CDI container, and the builder of Vauban, which has more settings.
+
+[#builder]
+=== `VaubanContainer.builder()`
+
+[source,java]
+----
+try (var container = VaubanContainer.builder().scanLocal().build()) {
+    container.select(HelloApp.class).run();
+}
+----
+
+Nothing is a bean until you say where to look. The methods add up:
+
+[cols="3,5"]
+|===
+| Method | Beans it adds
+
+| `scanLocal()`
+| Those of the caller's package and its sub-packages. The usual choice for an application of one module. <<discovery-explained,Which one?>>
+
+| `scanClasspath()`
+| Those of every jar or directory compiled with `vauban-processor`, which lists them in `META-INF/vauban-beans.list`. The usual choice with several modules, or with a library such as `vauban-naming`.
+
+| `scanPackage(name)`
+| Those of a package and its sub-packages.
+
+| `scanBeanArchivesFromClasspath()`
+| Those of every jar or directory with a `META-INF/beans.xml`, as <<bean-archives,Java SE discovery>> does.
+
+| `scanUnprocessedBeanArchives(onArchive)`
+| Next to `scanClasspath()`: those of the `beans.xml` archives compiled without Vauban, and only those. `onArchive` receives each archive found.
+
+| `addBeanClass(type)`
+| This class, when it has a scope or another annotation that defines a bean. Without one, it is ignored.
+
+| `addSyntheticArchiveClass(type)`
+| This class, whatever its annotations.
+|===
+
+[cols="3,5"]
+|===
+| Method | Other settings
+
+| `lookup(MethodHandles.lookup())`
+| On the module path, access to the private members of your beans, without `opens`. `scanLocal()` takes it from the caller by itself.
+
+| `classLoader(loader)`
+| The class loader that finds the classes and the archives.
+
+| `addComponentProvider(provider)`
+| A generated `_VaubanComponents`, given by hand instead of found with `provides`. For a test.
+
+| `addByteSourcePlugin(plugin)`, `pluginContext(context)`, `scanSjar(path)`
+| Beans of an <<encrypt-explained,encrypted jar>> read by the container itself.
+|===
+
+The builder has other public methods (`addHostBean`, `addFactory`, `beanArchive`, `strictScannedDiscovery`, `classDefiner`, `freezeExtensions`). They are for a runtime that embeds Vauban, such as Vidocq, and for the CDI TCK.
+
+[#discovery-explained%collapsible]
+.scanLocal() or scanClasspath(): why is my bean not found?
+====
+*Why there are several.* Looking for beans in every class of the class path is slow. Each method looks in one place.
+
+*What you observe.* A bean outside that place does not exist: `No bean found for type: com.acme.shop.Prices`. The usual case is `scanLocal()` called from `com.acme.app`, with a bean in `com.acme.shop`.
+
+*When to change it.* As soon as the beans are in two modules, or two packages without a common parent that holds the caller, use `scanClasspath()`. Compile each module with `vauban-processor`: the list it reads is written by the processor.
+
+*What it does not cover.* On the module path, a module must also declare its generated classes, `provides io.vidocq.vauban.api.VaubanComponentProvider with com.acme.shop._VaubanComponents;`. Without this line the start fails on the first bean with a normal scope: `Failed to create client proxy for normal-scoped bean`.
+====
+
+[#se-initializer]
+=== `SeContainerInitializer`
+
+[source,java]
+----
+try (SeContainer container = SeContainerInitializer.newInstance().initialize()) {
+    container.select(Checkout.class).get().order("coffee");
+}
+----
+
+[[bean-archives]]Without any other call, `initialize()` finds the beans of each jar or directory that has a `META-INF/beans.xml`. An empty file is enough; its `bean-discovery-mode` is read when it has one (xref:se.adoc#bean-archives[the modes]).
+
+[cols="3,5"]
+|===
+| Method | What Vauban does
+
+| `addBeanClasses(types)`
+| Each class is a bean, whatever its annotations. The archives are no longer searched: give every class. <<se-explained,Coming from Weld?>>
+
+| `addPackages(types)`, `addPackages(packages)`
+| The beans of the package and of its sub-packages, also with `scanRecursively` at `false`. The archives are no longer searched.
+
+| `disableDiscovery()`
+| The archives are not searched. Use it with `addBeanClasses`; with `addPackages`, the packages are not searched either and the container has no bean.
+
+| `enableInterceptors(types)`
+| Adds the interceptor classes. An interceptor still needs its `@Priority`.
+
+| `setClassLoader(loader)`
+| The class loader that finds the classes and the archives.
+
+| `selectAlternatives`, `selectAlternativeStereotypes`
+| Ignored, without a message. Put `@Priority` on the alternative.
+
+| `enableDecorators`, `addExtensions`
+| Ignored, without a message: decorators and portable extensions belong to CDI Full, and Vauban implements CDI Lite.
+
+| `addProperty`, `setProperties`
+| Accepted; no property has an effect.
+|===
+
+[#se-explained%collapsible]
+.SeContainerInitializer: what changes when I come from Weld SE?
+====
+*Why it matters.* The code compiles without a change, and most applications start without one. These four calls give another result.
+
+*What you observe.* Compared with Weld SE 6.0.3:
+
+[cols="3,2,2"]
+|===
+| Call | Weld | Vauban
+
+| `addBeanClasses(A.class)`, with a `beans.xml`
+| `A` and the beans of the archives
+| `A` only
+
+| `disableDiscovery().addPackages(A.class)`
+| the beans of the package
+| no bean
+
+| `addPackages(false, A.class)`
+| the package alone
+| the package and its sub-packages
+
+| `selectAlternatives(Alt.class)`
+| `Alt` is injected
+| the default bean is injected
+|===
+
+*When to change it.* Leave the call alone with `initialize()` and an empty `META-INF/beans.xml`, or name every class with `disableDiscovery().addBeanClasses(…)`. Both give the same beans with the two containers.
+
+*What it does not cover.* CDI Full: xref:reference.adoc#lite-vs-full[what Vauban implements of it].
+====
+
+[#processor-options]
+== Annotation processor
+
+`vauban-processor` checks the beans and generates their code when you compile. Its options are arguments of the compiler, `-Aname=value`:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.vauban</groupId>
+                <artifactId>vauban-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+        <compilerArgs>
+            <arg>-Avauban.producerProxy=error</arg>
+        </compilerArgs>
+    </configuration>
+</plugin>
+----
+
+[cols="3,2,5"]
+|===
+| Option | Default | Description
+
+| `vauban.validation`
+| `true`
+| `false`: the compilation no longer checks that each injection point has a bean. <<validation-explained,When is that right?>>
+
+| `vauban.validation.scope`
+| `main`
+| `all`: the test sources are checked too.
+
+| `vauban.producerProxy`
+| `note`
+| `error`, `warn` or `note`: what the compiler says of a `@Produces` whose type Vauban cannot wrap at build. <<producer-proxy-explained,What is the problem?>>
+
+| `vauban.mainOutput`
+| detected
+| For a test compilation: the directory of the compiled main classes. Maven and Gradle need nothing. <<main-output-explained,When to set it>>
+
+| `vauban.generationRound`
+| `early`
+| `last`: the classes are generated in the last round of the compiler. <<generation-round-explained,When to set it>>
+
+| `vauban.providesHint`
+| `true`
+| `false`: the compiler no longer reminds you to declare `provides … with _VaubanComponents` in `module-info.java`. Vidocq sets it, since it declares these classes itself.
+|===
+
+[#validation-explained%collapsible]
+.vauban.validation: the compiler says "Unsatisfied dependency", but the bean exists
+====
+*Why it exists.* The compiler reports an injection point without a bean as an error, so you see it before the start. It knows the beans of the compilation and of xref:reference.adoc#beans-of-other-modules[the modules it depends on], not those that an extension adds when the container starts.
+
+*What you observe.* `[Vauban] Unsatisfied dependency: field Bad.nothing of type …`, and the build fails.
+
+*When to change it.* First put the library that brings the bean, or its CDI extension, on the processor path too. When the bean really exists only at start:
+
+[source,xml]
+----
+<arg>-Avauban.validation=false</arg>
+----
+
+*What it does not cover.* The container checks everything again when it starts. A bean that is really missing then stops the start, with the same sentence: `CDI deployment validation failed: Unsatisfied dependency: …`.
+====
+
+[#producer-proxy-explained%collapsible]
+.vauban.producerProxy: what is wrong with my producer?
+====
+*Why it exists.* A bean with a normal scope (`@ApplicationScoped`, `@RequestScoped`) is injected as a _client proxy_: a subclass that finds the right instance at each call. Vauban writes it at build, in your package. It cannot when the produced type is a class of another module with a package-private or protected method, or without a constructor it can call.
+
+*What you observe.* A note of the compiler that names the producer. At run time, Vauban needs access to the package of the other module: `Vauban needs [it.liba] of it.liba opened to io.vidocq.vauban.core for a runtime producer proxy, and will not do it on its own`.
+
+*When to change it.* `error` on an application that must never depend on this. The ways out, the launcher first: xref:se.adoc[Vauban in Java SE]. An application started by Vidocq needs none of them: the runtime places these proxies itself.
+
+*What it does not cover.* A `final` class, which no container can proxy: that is always an error.
+====
+
+[#main-output-explained%collapsible]
+.vauban.mainOutput: in my tests, the beans of the application are missing
+====
+*Why it exists.* Tests are compiled apart from the main sources. To know the beans of both, the processor looks for the compiled main classes next to the tests: `target/test-classes` beside `target/classes`, `build/classes/java/test` beside `build/classes/java/main`.
+
+*What you observe.* With another layout and beans in the test sources, the list of the test beans hides the one of the main beans: `Unsatisfied dependency` on a bean that exists.
+
+*When to change it.* With a build that puts its classes elsewhere, on the compilation of the tests:
+
+[source,xml]
+----
+<arg>-Avauban.mainOutput=${project.basedir}/out/main</arg>
+----
+
+*What it does not cover.* Which beans a test starts with: xref:usage.adoc#test-sources-beans[Beans in the test sources].
+====
+
+[#generation-round-explained%collapsible]
+.vauban.generationRound: a bean generated by another processor is refused
+====
+*Why it exists.* `javac` works in rounds: the classes a processor writes are read in the next one. Vauban writes its classes as soon as a round brings no new bean. In the last round, the compiler would add a warning for each file, `created in the last round will not be subject to annotation processing`.
+
+*What you observe.* When another processor generates a bean after that moment, the build fails and names the bean. Vauban may also write an empty `_VaubanRound<n>.java` in the generated sources: it makes the compiler start one more round, and holds no code.
+
+*When to change it.* When the build fails for that reason:
+
+[source,xml]
+----
+<arg>-Avauban.generationRound=last</arg>
+----
+
+*What it does not cover.* The warnings of the last round, which then come back.
+====
+
+[#maven-plugin]
+== Maven plugin
+
+`vauban-maven-plugin` is for a build without Vidocq. No goal runs by itself: declare an execution for each one you want.
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>io.vidocq.vauban</groupId>
+    <artifactId>vauban-maven-plugin</artifactId>
+    <version>{project-version}</version>
+    <executions>
+        <execution>
+            <goals>
+                <goal>generate</goal>
+            </goals>
+        </execution>
+    </executions>
+</plugin>
+----
+
+What each goal does: xref:reference.adoc#maven-plugin-goals[Reference].
+
+[#generate-parameters]
+=== `vauban:generate`
+
+Runs in `process-classes`. It completes what the processor generated, for the beans of the dependencies above all.
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| `<outputDirectory>`
+| `target/classes`
+| The classes to complete.
+
+| `<freezeExtensions>` (`-Dvauban.freezeExtensions`)
+| `false`
+| `true`: the build runs the build compatible extensions once and records what they did; the start reads the record. See xref:concepts.adoc#frozen-extensions[Extensions frozen at build].
+
+| `<startExtensions>` (`-Dvauban.startExtensions`)
+| none
+| Class names, separated by commas, of extensions that must also run at start.
+|===
+
+[#dist-parameters]
+=== `vauban:dist`
+
+Runs in `package`. Writes `target/<artifactId>-<version>-dist.zip`: the application, its dependencies in `lib/`, and a start script for Unix and one for Windows in `bin/`.
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| `<mainClass>` (`-Dvauban.dist.mainClass`)
+| required
+| The class with the `main`.
+
+| `<scriptName>` (`-Dvauban.dist.scriptName`)
+| `run`
+| The name of the scripts: `bin/run.sh` and `bin/run.cmd`.
+
+| `<jvmArgs>` (`-Dvauban.dist.jvmArgs`)
+| none
+| Options written in the scripts. At run time, the environment variable `JAVA_OPTS` adds more.
+
+| `<distName>` (`-Dvauban.dist.name`)
+| `<artifactId>-<version>`
+| The name of the directory.
+
+| `<skip>` (`-Dvauban.dist.skip`)
+| `false`
+| Skips the goal.
+|===
+
+The scripts start the application on the *class path*: `java $JAVA_OPTS … -cp "lib/*" <mainClass>`. To run the same jars on the module path, start them yourself: `java -p lib -m com.acme.shop/com.acme.shop.Main`.
+
+[#encrypt-parameters]
+=== `vauban:encrypt`
+
+Runs in `package`. Encrypts the classes of the jar that are in no exported and no opened package.
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| `<sjarKey>` (`-Dvauban.sjar.key`)
+| the environment variable `VAUBAN_SJAR_KEY`
+| The key, 64 hexadecimal digits. Without one, the build fails. <<encrypt-explained,How does the application read it?>>
+
+| `<keyAlias>` (`-Dvauban.sjar.keyAlias`)
+| `default`
+| The name of the key, written in the jar. It is the alias looked for in a key store at run time.
+
+| `<skip>` (`-Dvauban.sjar.skip`)
+| `false`
+| Skips the goal.
+|===
+
+[#encrypt-explained%collapsible]
+.vauban:encrypt: how do I start an application with an encrypted jar?
+====
+*Why it exists.* To ship a jar whose internal classes cannot be read without a key.
+
+*What you observe.* In the jar, the encrypted classes are replaced by files with a random name under `META-INF/vauban/`. No Java class loader can read them: a `java -cp` or a `java -m` ends with `NoClassDefFoundError`.
+
+*How to start it.* The application needs `vauban-sjar` in its dependencies, the key, and the launcher of Vauban, which decrypts each class when it is loaded:
+
+[source,bash]
+----
+export VAUBAN_SJAR_KEY=<the 64 digits>
+java -p lib --add-modules ALL-MODULE-PATH \
+     -m io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch io.example/io.example.Main
+----
+
+Without the key, the start fails with `No SJAR key found. Set VAUBAN_SJAR_KEY env var or vauban.sjar.keystore system property`. The key can also come from <<system-properties,a key store>>.
+
+*What it does not cover.* The scripts of `vauban:dist`, which use the class path, and the classes of exported or opened packages, which stay in clear text.
+====
+
+[#modularize-parameters]
+=== `vauban:modularize`
+
+Runs in `prepare-package`. Gives a `module-info` to the dependencies that have none, so that `jlink` accepts them. Every case, with examples: xref:reference.adoc#modularize[`vauban:modularize` in detail].
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| `<mode>` (`-Dvauban.modularize.mode`)
+| `derived`
+| `derived`: the jars nobody gave a module name to. `all-automatic`: every jar without a `module-info`, what `jlink` needs.
+
+| `<includes>`, `<excludes>`
+| none
+| `artifactId` to keep, or to leave out. An explicit module named in `<includes>` stays as it is.
+
+| `<moduleNames>`
+| the automatic name
+| `artifactId` → the module name to give it.
+
+| `<openModules>` (`-Dvauban.modularize.open`)
+| `true`
+| `false`: a module that is not `open`, whose packages are each exported and opened.
+
+| `<forceExplicit>` (`-Dvauban.modularize.forceExplicit`)
+| `false`
+| `true`: also rewrites a jar whose service lookups cannot be declared. Such a jar is left alone otherwise.
+
+| `<allowedLicenses>`
+| none
+| The licences accepted for a jar to be rewritten. With another licence, the build fails.
+
+| `<skip>` (`-Dvauban.modularize.skip`)
+| `false`
+| Skips the goal.
+|===
+
+[#enhance-parameters]
+=== `vauban:enhance-dependencies`
+
+Runs in `package`. A last resort, for a GraalVM native image above all: it writes a copy of a library with the client proxy inside.
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| `<enhancedTypes>`
+| none
+| The produced types, by full class name. Without any, the goal does nothing.
+
+| `<outputDirectory>`
+| `target/vauban-enhanced-deps`
+| Where the copies go. Put it before the originals on the module path.
+|===
+
+[#system-properties]
+== System properties
+
+They act in a Vidocq application too. Give them on the `java` command line.
+
+[cols="3,2,5"]
+|===
+| Property | Default | Description
+
+| `vauban.annotations.reflection`
+| `allow`
+| `warn` logs each time the container reads an annotation by reflection; `forbid` refuses it. <<annotations-reflection-explained,What is it for?>>
+
+| `vauban.weaving.loadtime`
+| enabled
+| `disabled`: no Java agent completes the beans whose build did not. Such a bean then stops the start, which names it. See xref:internals.adoc#weaving-tiers[Weaving tiers].
+
+| `vauban.opens.auto`
+| `false`
+| `true`: the container opens a package of another module to itself when a producer needs it. <<opens-auto-explained,Should I?>>
+
+| `vauban.launch.keep`
+| none
+| Prefixes of module names, separated by commas, that the xref:se.adoc#the-launcher[launcher] leaves in the boot layer. For a test framework or a library attached to an agent.
+
+| `VaubanUsePlatformThreadsForAsyncEvents`
+| `false`
+| `true`: `@ObservesAsync` methods run on the common pool of the JVM instead of a virtual thread each. The environment variable `VAUBAN_USE_PLATFORM_THREADS_FOR_ASYNC_EVENTS` does the same.
+
+| `vauban.sjar.keystore`
+| none
+| The PKCS12 key store that holds the key of an <<encrypt-explained,encrypted jar>>. Read only when the environment variable `VAUBAN_SJAR_KEY` is not set.
+
+| `vauban.sjar.keypassword`
+| none
+| The password of that key store.
+
+| `vauban.classloader.dump`
+| none
+| A directory where the class loader of Vauban writes the classes it changed while loading them, to read them with `javap`. A class it did not have to change is not written.
+
+| `vauban.classloader.transformers.disabled`
+| none
+| Names, separated by commas, of the class changes to turn off: `cdi-proxifier`. To find out whether one of them causes a fault.
+|===
+
+[#annotations-reflection-explained%collapsible]
+.vauban.annotations.reflection: how do I know that nothing is left to reflection?
+====
+*Why it exists.* Vauban compares qualifiers and interceptor bindings from data written at build. It still reads an annotation by reflection when a module was compiled without `vauban-processor`, or when application code asks for an annotation object. A GraalVM native image needs a declaration for each of these reads.
+
+*What you observe.* With `warn`, one log line the first time each read happens. With `forbid`, the read is refused, with an error that names the annotation.
+
+*When to change it.* `warn` to list what a native image needs; `forbid` in a test, to prove that a deployment needs nothing.
+
+*What it does not cover.* An interceptor on a bean compiled without the processor: with `forbid`, the start does not fail. The log says, at the level SEVERE, `Could not wrap the intercepted bean com.acme.shop.Prices; it runs without its interceptors`. A value other than the three gives the same result. Read the log, not only the exit status.
+====
+
+[#opens-auto-explained%collapsible]
+.vauban.opens.auto: should I let the container open a module?
+====
+*Why it exists.* Some <<producer-proxy-explained,producers>> need a class written in the package of another module, which Java refuses unless that module opens the package.
+
+*What you observe.* By default, the container refuses and lists the solutions. With `true`, the container attaches an agent to its own JVM and opens the package.
+
+*When to change it.* Rarely. A JVM that forbids the attachment of agents makes the application fail, and future versions of Java will forbid it by default. Prefer the xref:se.adoc#the-launcher[launcher].
+
+*What it does not cover.* A type that cannot be proxied at all, such as a `final` class.
+====

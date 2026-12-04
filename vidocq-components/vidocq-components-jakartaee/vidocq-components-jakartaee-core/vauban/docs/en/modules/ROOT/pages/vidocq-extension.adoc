@@ -1,0 +1,107 @@
+= With Vidocq: JNDI names, report and dev console
+:description: What Vidocq adds to Vauban: JNDI java: names declared in vidocq.properties and answered by the connection pools, the CDI lines of the startup report and the CDI panel of the dev console.
+
+[.lead]
+Vauban runs in every Vidocq application, without an extension. This page describes the naming extension, `vidocq-runtime-naming-extension`, which answers the JNDI `java:` names, and what Vidocq shows of the container.
+
+[#naming]
+== JNDI `java:` names
+
+Code written for an application server looks its resources up by name: `new InitialContext().lookup("java:comp/env/jdbc/orders")`. Some bricks do it too: Mansart Data resolves `@Repository(dataStore = "java:comp/env/jdbc/audit")` this way, and the `sql:` tags of the Standard Tag Library look a data source up under `java:comp/env`. The extension answers these names from the running CDI container, through xref:jndi.adoc[`vauban-naming`].
+
+[#naming-add]
+=== Add it
+
+`vidocq extension add naming`, or by hand in the `pom.xml`:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-naming-extension</artifactId>
+</dependency>
+----
+
+An application that looks names up itself, or declares some in code, also needs `requires io.vidocq.runtime.extensions.jakartaee.web.naming;` in its `module-info.java`. The CLI writes it. When only a library does the lookups, the dependency is enough.
+
+[#naming-declare]
+=== Declare names
+
+One key of `vidocq.properties` per name: `vidocq.naming.` followed by the name without `java:`.
+
+[source,properties]
+----
+# a bean: its type, then its qualifiers; none means @Default
+vidocq.naming.comp/env/jdbc/orders   = javax.sql.DataSource @Named("orders")
+vidocq.naming.comp/env/jms/audit     = com.acme.AuditQueue
+vidocq.naming.comp/env/payment       = com.acme.Payment @com.acme.Primary
+vidocq.naming.comp/env/orders/eu     = com.acme.Orders @com.acme.Region("eu") @com.acme.Tier(level = 2)
+
+# a link: another name, such as an alias of a data source
+vidocq.naming.comp/env/jdbc/legacy   = java:comp/env/jdbc/orders
+vidocq.naming.app/env/jdbc/reporting = java:comp/env/jdbc/orders
+----
+
+* *The key* copies into a lookup as it is: `vidocq.naming.comp/env/com.acme.Orders/ds` is `java:comp/env/com.acme.Orders/ds`. A properties key takes `/`; only a `:` would need escaping, and the key has none. A key under `vidocq.naming.` that does not start with `comp/`, `module/`, `app/` or `global/` fails the start, so that `vidocq.naming.comp.env.orders`, with dots for slashes, is not silently ignored.
+* *A value starting with `java:`* links to that name, which must be declared: by another key, by a bean of the application, or by the transactions extension. A link to a name the pools answer, below, is refused at startup. *Any other value* is a bean written as text: `@Named`, `@Default` and `@Any` take their short name, every other qualifier its fully qualified name, and a member is a Java source literal (xref:jndi.adoc#text[the grammar]). A properties file reads `\\` as `\`, so double each backslash of a literal: `@Named("say \"hi\"")` is written `@Named("say \\"hi\\"")` in `vidocq.properties`.
+* *The four namespaces are distinct*, as in the Jakarta EE Platform: `java:comp`, `java:module`, `java:app` and `java:global`. A name exists only in the namespace it is declared in, so `java:comp/env/jdbc/orders` does not answer `java:app/env/jdbc/orders`: declare both, or link one to the other.
+* *Environment variables* override a key already in a file, as MicroProfile Config maps them (`VIDOCQ_NAMING_COMP_ENV_JDBC_ORDERS`), but cannot declare a new name: the `/` of the name cannot be read back from the variable.
+
+An application or a library can also declare names in code, with a `JndiBindings` bean, and answer names not known in advance with a `JndiNameProvider` bean: xref:jndi.adoc[The JNDI java: namespace].
+
+[#naming-pools]
+=== The names you do not declare
+
+[.tag-new]#NEW# *The pools answer by default*, as the data sources of an application server do (Vidocq/vidocq#676): `java:comp/DefaultDataSource` (Jakarta EE Platform, §5.19) is the default pool (`vidocq.pool.url`), and `java:comp/env/<name>` the pool `vidocq.pool.<name>.url`: the pool `orders` answers `java:comp/env/orders`. Any `DataSource` bean does: the `@Default` one and each `@Named` one.
+
+* *With the transactions extension*, the name answers the pool through Mansart's `JtaDataSource`: within a transaction, its connections are the one connection of that transaction and that pool, which the transaction manager alone commits or rolls back, and which a Jakarta Data repository or a JTA persistence unit on the same pool works on too. Outside a transaction, and without the transactions extension, they are the pool's own.
+* *A key of `vidocq.properties` that declares the name replaces it*, and binds the pool itself, which never takes part in a transaction: `vidocq.naming.comp/env/jdbc/orders-raw = javax.sql.DataSource @Named("orders")`. This is the `non-jta-data-source` of a JTA persistence unit whose factory the application creates itself.
+
+*The transaction names of the platform* come with the transactions extension (`vidocq-runtime-mansart-transactions-extension`): `java:comp/UserTransaction` is its `UserTransaction` bean and `java:comp/TransactionSynchronizationRegistry` its `TransactionSynchronizationRegistry` bean, as the Jakarta EE Platform defines them (§5.10, §5.11). Without that extension, neither name is bound. A key of `vidocq.properties` that declares one of them replaces it.
+
+[#naming-check]
+=== What is checked at startup
+
+Vauban checks every declared name when the container starts, as it checks an injection point. The start fails, naming the `java:` name, when no bean or several beans match a bean, when that bean is `@Dependent` (nobody would destroy the instance a lookup creates; the pools of the Mansart Pool extension are `@Singleton`), when a qualifier is not one, when a name is declared twice, when a link names an undeclared name, or when links loop:
+
+[source,text]
+----
+Wrong java: names: java:comp/env/x (declared by io.vidocq.runtime.extensions.jakartaee.web.naming.ConfiguredNames) is bound to java.lang.Runnable, which no bean matches
+----
+
+[#naming-factory]
+=== Which factory answers
+
+Before the container starts, the extension makes Vauban's factory the default of the JVM, through the `java.naming.factory.initial` system property. It sets the property only when the application chose no factory: neither in that property nor in a `jndi.properties` file, which the property would override. `ldap://`, `rmi://` and `dns://` names still reach the JDK's providers, and `new InitialContext(env)` with an explicit `Context.INITIAL_CONTEXT_FACTORY` still gets that factory. When Vidocq stops, the extension clears the property it set.
+
+A context holds no container. Each lookup asks the container running at that moment: a context the application kept answers from the new container after a `vidocq:dev` restart, and with no container running a lookup throws `NoInitialContextException`. A bean is resolved at each lookup, and the namespace is read-only: `bind` and the other writes throw `OperationNotSupportedException`. `java:comp/env`, `java:module/env`, `java:app/env` and the parents of a declared name are contexts, in which relative names resolve, as the Standard Tag Library resolves `jdbc/orders` under `java:comp/env`.
+
+[#naming-report]
+=== The `naming` section of the startup report
+
+It says which factory answers the `java:` names, the one of the extension or the one the application chose, then lists each name `vidocq.properties` declares with its target:
+
+.With `-Dvidocq.startup.report=detailed`
+[source,text]
+----
+naming        Naming (JNDI) | 0 ms
+  JNDI java: namespace
+  java: names                   the declared names, from the CDI container
+  java:app/env/orders           java:comp/env/orders/current
+  java:comp/env/orders/current  com.acme.my.app.Orders @Named("orders")
+----
+
+[#naming-limits]
+=== Not covered yet
+
+Literal values (`env-entry`), `@Resource` injection, `resource-ref` in `web.xml`, `@DataSourceDefinition`, and the `jms/` names of Tassis, which will come as a `JndiNameProvider` of its extension (vidocq#297).
+
+[#cdi-report]
+== CDI in the startup report
+
+The detailed report says how many CDI extensions the build ran in advance, on the line `cdi extensions  N extensions frozen at build`, when the application has some. The anomalies about the beans are described with the report: a xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#vauban-009[class without generated code], a xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#vidocq-gen-001[bean index out of date], a xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#vidocq-gen-003[record of extensions that could not be used].
+
+[#cdi-panel]
+== The CDI panel of the dev console
+
+The panel `cdi` lists the beans, the interceptors and the observers of the application, with their scope and their qualifiers, and says for each one whether its code was generated at build: xref:{page-component-version}@vidocq::dev-console.adoc#cdi-panel[CDI (Vauban)].

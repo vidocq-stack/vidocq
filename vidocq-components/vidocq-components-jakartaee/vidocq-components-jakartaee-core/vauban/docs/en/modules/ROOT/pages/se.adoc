@@ -2,8 +2,9 @@
 :description: Running a CDI SE application with Vauban — SeContainerInitializer, the launcher, and what running inside a Vauban layer changes.
 
 [.lead]
-Vauban is a CDI SE container: `SeContainerInitializer` works exactly as the specification
-describes, on the module path, with no configuration. This page covers what is specific to
+Vauban is a CDI SE container: `SeContainerInitializer` starts it, on the class path or on the
+module path. The project to copy is in xref:integration.adoc#cdi-se[Integration], and what each method of
+`SeContainerInitializer` does in xref:configuration.adoc#se-initializer[Configuration]. This page covers what is specific to
 Vauban — the **launcher**, and why it matters the moment your beans produce types from modules
 that know nothing about CDI.
 
@@ -22,6 +23,9 @@ try (SeContainer container = SeContainerInitializer.newInstance()
 ----
 java -p mods -m app/app.Main
 ----
+
+The module that holds the beans declares the classes Vauban generates,
+`provides io.vidocq.vauban.api.VaubanComponentProvider with app._VaubanComponents;`, one per package that has beans.
 
 Everything sits on the module path, in the *boot layer*, loaded by the platform's application
 class loader. For beans you compile, and for producers of fully-public third-party types, nothing
@@ -261,6 +265,7 @@ time — remains the AOT path. CDS and Leyden are unaffected: the bytes are prod
 
 * xref:internals.adoc#proxy-strategies[Internals — client-proxy strategies] — the full decision
   table, placement included.
-* xref:reference.adoc[Reference] — `Launch`, `vauban.launch.keep`, `vauban.opens.auto`.
+* xref:reference.adoc[Reference] — `Launch`.
+* xref:configuration.adoc#system-properties[System properties] — `vauban.launch.keep`, `vauban.opens.auto`.
 * link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/vauban/vauban-examples/example-cdi1015-app/README.adoc[The cdi#1015
   example] — the expert-group case, end to end.
