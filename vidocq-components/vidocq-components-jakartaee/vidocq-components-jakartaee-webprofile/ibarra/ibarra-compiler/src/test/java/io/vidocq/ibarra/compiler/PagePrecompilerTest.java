@@ -911,6 +911,34 @@ class PagePrecompilerTest {
         assertEquals("ready|5|5", render(jar));
     }
 
+    /** BUG-20261205-01: a web root staged from the classes holds the tag files that the classes hold. */
+    @Test
+    void aTagFileTheWebRootAndTheClassesBothHoldIsCompiledOnce() throws Exception {
+        prepare(false);
+        tagFile(web, "<%@ tag %>ten euros");
+        tagFile(classes, "<%@ tag %>ten euros");
+        Files.writeString(web.resolve("index.jsp"), "<%@ taglib prefix='t' tagdir='/WEB-INF/tags' %><t:price/>");
+
+        precompile();
+        Path jar = directory.resolve("tag-file-twice.jar"); jar(classes, jar);
+        assertEquals("ten euros", render(jar));
+    }
+
+    @Test
+    void aTagFileThatDiffersInTheWebRootAndInTheClassesIsRefused() throws Exception {
+        prepare(false);
+        tagFile(web, "<%@ tag %>ten euros");
+        tagFile(classes, "<%@ tag %>eleven euros");
+
+        var failure = assertThrows(IllegalArgumentException.class, this::precompile);
+
+        assertEquals("Resource supplied more than once: /WEB-INF/tags/price.tag", failure.getMessage());
+    }
+
+    private static void tagFile(Path root, String text) throws Exception {
+        Files.writeString(Files.createDirectories(root.resolve("WEB-INF/tags")).resolve("price.tag"), text);
+    }
+
     @Test
     void standardSyntaxTagFilesExposeServletImplicitObjects() throws Exception {
         prepare(false);

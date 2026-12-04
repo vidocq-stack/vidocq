@@ -121,6 +121,19 @@ class IbarraPagePrecompilationTest {
         assertFalse(providers(descriptor(), PAGE_INDEX).isEmpty());
     }
 
+    /** BUG-20261205-01: the classes hold the tag file, and so does the web root staged from them. */
+    @Test
+    void a_tag_file_under_web_inf_is_compiled() throws Exception {
+        module("io.vidocq.ibarra.api");
+        resource("WEB-INF/tags/price.tag", "<%@ tag %>ten euros");
+        resource("META-INF/resources/shop.jsp", "<%@ taglib prefix=\"t\" tagdir=\"/WEB-INF/tags\" %><t:price/>");
+
+        assertEquals(1, IbarraPagePrecompilation.apply(classes(), modulePath(), warnings::add));
+
+        assertEquals(List.of(), warnings);
+        assertFalse(providers(descriptor(), PAGE_INDEX).isEmpty());
+    }
+
     @Test
     void pages_without_the_ibarra_api_requirement_are_not_compiled_and_named_in_a_warning() throws Exception {
         module();

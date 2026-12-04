@@ -1,5 +1,19 @@
 # BUG.md — Ibarra
 
+## BUG-20261205-01 · 2026-12-04 · A tag file that the web root and the classes both hold fails the build
+
+- Symptom: a Vidocq application with `src/main/resources/WEB-INF/tags/price.tag` does not build:
+  `Cannot compile the JSP pages of module …: Resource supplied more than once: /WEB-INF/tags/price.tag`. The same file
+  under `META-INF/resources/WEB-INF/tags/` compiles.
+- Repro: `PagePrecompilerTest.aTagFileTheWebRootAndTheClassesBothHoldIsCompiledOnce` (`ibarra-compiler`) and
+  `IbarraPagePrecompilationTest.a_tag_file_under_web_inf_is_compiled` (`vidocq-runtime-maven-plugin`).
+- Cause: `PagePrecompiler` reads the tag files of the web root, then those of the classes output, and refused a path
+  found in both. `vidocq:generate` stages the web root from the classes, `WEB-INF` included, so each tag file there
+  is found twice.
+- Status: FIXED on `fix/pages-security-settings` (Vidocq/vidocq#947): a path found in both with the same bytes is one
+  file. Two contents for one path are still refused
+  (`aTagFileThatDiffersInTheWebRootAndInTheClassesIsRefused`).
+
 ## BUG-20261128-70 · 2026-11-28 · A tag library version without digits failed translation with an ArrayIndexOutOfBoundsException
 
 - Symptom: an `implicit.tld` whose version is `.` (or `..`) made `TagFileCompiler.compile` throw

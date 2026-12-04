@@ -160,7 +160,10 @@ public final class PagePrecompiler {
             }
         }
 
-        /** Supplied sources, web resources and the tag files already present in the output, each path once. */
+        /**
+         * Supplied sources, web resources and the tag files already present in the output, each path once. A web root
+         * staged from the output holds the same tag files as the output: only two contents for one path are refused.
+         */
         private Map<String, byte[]> sourceBytes(Map<String, byte[]> resources) throws IOException {
             var bytes = new LinkedHashMap<>(options.byteSources());
             for (var entry : resources.entrySet()) {
@@ -171,7 +174,9 @@ public final class PagePrecompiler {
                 for (Path file : files.filter(Files::isRegularFile)
                         .filter(file -> file.toString().endsWith(".tag") || file.toString().endsWith(".tagx")).sorted().toList()) {
                     String path = '/' + relative(output, file);
-                    if (bytes.putIfAbsent(path, Files.readAllBytes(file)) != null)
+                    byte[] content = Files.readAllBytes(file);
+                    byte[] supplied = bytes.putIfAbsent(path, content);
+                    if (supplied != null && !Arrays.equals(supplied, content))
                         throw new IllegalArgumentException(SUPPLIED_TWICE + path);
                 }
             }
