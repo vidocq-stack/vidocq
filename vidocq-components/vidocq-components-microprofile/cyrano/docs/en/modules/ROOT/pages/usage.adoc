@@ -112,7 +112,46 @@ public interface BlogClient {
 }
 ----
 
-`@RegisterClientHeaders` attaches a `ClientHeadersFactory` that can read the inbound request's headers — useful to propagate `Authorization`, `X-Forwarded-For`, etc.
+[#client-headers-factory]
+=== Compute the headers in one place
+
+`@RegisterClientHeaders(TraceHeaders.class)` on the interface calls a `ClientHeadersFactory` before each request. Return *all* the headers to send, the ones you receive included: in {project-version}, what the method returns replaces them, where the specification says it is added to them.
+
+[source,java]
+----
+public class TraceHeaders implements ClientHeadersFactory {
+
+    @Override
+    public MultivaluedMap<String, String> update(MultivaluedMap<String, String> incoming,
+                                                 MultivaluedMap<String, String> outgoing) {
+        var headers = new MultivaluedHashMap<>(outgoing);
+        headers.putSingle("X-Request-Id", UUID.randomUUID().toString());
+        return headers;
+    }
+}
+----
+
+`@RegisterClientHeaders` without a class, and the key `org.eclipse.microprofile.rest.client.propagateHeaders`, do not work in a Vidocq application of {project-version}: each call fails with an `IllegalAccessError`.
+
+[#propagate-a-header]
+=== Pass on a header of the caller
+
+`incoming` above is always empty in {project-version}: a factory does not see the request your application is answering. Take the header in the resource and give it to the client:
+
+[source,java]
+----
+// in the client
+@GET
+@Path("/{item}")
+Price price(@PathParam("item") String item, @HeaderParam("Authorization") String authorization);
+
+// in the resource
+@GET
+@Path("/{item}")
+public String order(@PathParam("item") String item, @HeaderParam("Authorization") String authorization) {
+    return "one " + item + " for " + prices.price(item, authorization).amount();
+}
+----
 
 == JSON serialisation
 
@@ -233,23 +272,10 @@ Before these `uses` were declared, `RestClientBuilder.newBuilder()` threw `Servi
 
 == Configuration through MP Config
 
-Everything (URL, timeouts, providers, CDI scope, follow redirects, query param style) can be overridden without touching the code:
-
-[source,properties]
-----
-blog-api/mp-rest/url=https://staging.example.com
-blog-api/mp-rest/connectTimeout=2000
-blog-api/mp-rest/readTimeout=5000
-blog-api/mp-rest/scope=jakarta.enterprise.context.ApplicationScoped
-blog-api/mp-rest/providers=com.example.LoggingRequestFilter,com.example.NotFoundMapper
-blog-api/mp-rest/followRedirects=true
-blog-api/mp-rest/queryParamStyle=COMMA_SEPARATED
-----
-
-See xref:reference.adoc#mp-config[the complete list] of supported keys.
+The address, the timeouts, the providers, HTTPS and the rest have a key, so nothing of it is in the code: xref:configuration.adoc#key-forms[Name the client], then the tables.
 
 == Vidocq Runtime integration
 
-In a complete Vidocq runtime, the `vidocq-runtime-cyrano-rest-client-extension` wrapper declares the Cyrano module as a **side-effect-free runtime extension**: `@RestClient` synthetic beans become available as soon as the application starts, and MP Config resolution is wired through xref:ravel::index.adoc[Ravel] once the application also declares `vidocq-runtime-ravel-config-extension`.
+The extension `vidocq-runtime-cyrano-rest-client-extension` brings Cyrano, its annotation processor, the configuration and JSON-B: xref:vidocq-extension.adoc[With Vidocq: what the extension adds].
 
 To publish on the server side the interface consumed by the client, see xref:cassini::index.adoc[Cassini] — the same `@Path("/users")` can act as a shared contract.

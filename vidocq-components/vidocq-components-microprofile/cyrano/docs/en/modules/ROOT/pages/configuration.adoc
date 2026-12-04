@@ -1,0 +1,379 @@
+= Configuration
+:description: Every setting of a Cyrano client: the address, the timeouts it does not have by default, redirections, TLS, proxy, providers and errors, by key and by builder, and which one wins.
+
+[.lead]
+Every setting of a client, by the way you use Cyrano. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You have | Read
+
+| a client injected with `@Inject @RestClient`, in a Vidocq application
+| <<with-vidocq>>: the keys go in `vidocq.properties`
+
+| the same on another stack
+| <<standalone>>: the same keys, in another file
+
+| a client you build with `RestClientBuilder`
+| <<builder>>: the keys do nothing there
+|===
+
+WARNING: *A client has no timeout until you set one.* A service that accepts the connection and never answers blocks the calling thread for ever. Give `connectTimeout` and `readTimeout` to each client: <<timeouts,Timeouts>>.
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-cyrano-rest-client-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key: the settings are the keys of the MicroProfile REST Client specification, one group per client, in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source.
+
+[#key-forms]
+=== Name the client
+
+With this interface in the package `com.acme.shop`:
+
+[source,java]
+----
+@RegisterRestClient(configKey = "prices", baseUri = "http://localhost:8081")
+public interface PriceClient { ... }
+----
+
+a setting can be written in two ways:
+
+[source,properties]
+----
+prices/mp-rest/readTimeout=5000
+com.acme.shop.PriceClient/mp-rest/readTimeout=5000
+----
+
+The full name of the interface wins over the `configKey`, and both win over the annotation. The `configKey` is shorter, and several interfaces can share one: they then have the same address and the same timeouts. Below, `<client>` is either of them. There is no key for all the clients at once.
+
+A key with a typo, or of a client that does not exist, is ignored without a message. The keys are read when the client is created, at its injection, not at each call.
+
+[#address]
+=== The address
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `<client>/mp-rest/url`
+| the `baseUri` of the annotation
+| The address of the service, with its path if it has one. The `@Path` of the interface and of the method are added to it.
+
+| `<client>/mp-rest/uri`
+| none
+| The same. When both are there, it wins.
+
+| `<client>/mp-rest/followRedirects`
+| `false`
+| `true` to follow a redirection. With `false`, a `302` is an answer like another: its body is read as the result. A redirection from `https` to `http` is never followed.
+|===
+
+Without any address, the application starts, and the first use of the client fails:
+
+[source,text]
+----
+java.lang.IllegalStateException: Cyrano CDI: no base URI resolved for 'com.acme.shop.PriceClient'
+----
+
+[#timeouts]
+=== Timeouts
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `<client>/mp-rest/connectTimeout`
+| no limit
+| How long to wait for the connection, in milliseconds. Without it, the operating system gives up, often after a minute or two.
+
+| `<client>/mp-rest/readTimeout`
+| no limit
+| How long to wait for the answer to start, in milliseconds. <<timeouts-explained,What does it not stop?>>
+|===
+
+[#timeouts-explained%collapsible]
+.connectTimeout, readTimeout: what do I put, and what happens?
+====
+*Why they exist.* Without them, a slow service makes your application slow, then full: each waiting request holds its caller, its memory and perhaps a database connection.
+
+*What you observe.* With `connectTimeout=1000`, and a machine that does not answer:
+
+[source,text]
+----
+jakarta.ws.rs.ProcessingException: java.net.http.HttpConnectTimeoutException: HTTP connect timed out
+----
+
+With `readTimeout=1000`, and a service that takes the request and thinks:
+
+[source,text]
+----
+jakarta.ws.rs.ProcessingException: java.net.http.HttpTimeoutException: request timed out
+----
+
+A service that is not there at all answers earlier: `ProcessingException: java.net.ConnectException`. A server of yours that does not handle these exceptions answers `500`.
+
+*When to change it.* Always. Two seconds for the connection, and for the answer a little more than the slowest normal one:
+
+[source,properties]
+----
+prices/mp-rest/connectTimeout=2000
+prices/mp-rest/readTimeout=5000
+----
+
+The value is a number of milliseconds, nothing else: `5s` fails with `invalid MP Config value for 'prices/mp-rest/readTimeout' = '5s'` when the client is created. `0` is no limit.
+
+*What it does not cover.* The body. `readTimeout` ends when the headers of the answer arrive: a service that sends them, then its body drop by drop, is waited for without a limit. To bound the whole call, and to try again, put xref:{page-component-version}@heisenberg::index.adoc[`@Timeout` and `@Retry`] on the method that calls the client.
+====
+
+[#sent]
+=== What is sent
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `<client>/mp-rest/providers`
+| none
+| The filters, exception mappers, readers and writers to add to those of `@RegisterProvider`: full names of classes, separated by commas. <<providers-explained,Why is mine not called?>>
+
+| `<client>/mp-rest/queryParamStyle`
+| `MULTI_PAIRS`
+| How a list is written in the address: `MULTI_PAIRS` is `?tag=a&tag=b`, `COMMA_SEPARATED` is `?tag=a,b`, `ARRAY_PAIRS` is `?tag[]=a&tag[]=b`. Any other value means `MULTI_PAIRS`.
+|===
+
+[#providers-explained%collapsible]
+.<client>/mp-rest/providers: why is my filter not called?
+====
+*Why it exists.* To add a filter without touching the interface: a log of the requests on the test machine, a header the production proxy wants.
+
+*What you observe.* The filter runs on each call. With a name that is not found, *nothing happens and nothing is said*: check the package and the case.
+
+[source,properties]
+----
+prices/mp-rest/providers=com.acme.shop.LogRequests,com.acme.shop.NotFoundMapper
+----
+
+*When not to use it.* When the client never works without it: put `@RegisterProvider(NotFoundMapper.class)` on the interface, which the compiler checks.
+
+*What it does not cover.* The priority of each provider: take it from a `@Priority` on its class. The key `<client>/mp-rest/providers/<class>/priority` is not read.
+====
+
+[#tls]
+=== HTTPS
+
+Nothing to set when the certificate of the service comes from a known authority: the client uses the certificates of the JDK.
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `<client>/mp-rest/trustStore`
+| that of the JDK
+| The certificates to trust *instead*: `classpath:/tls/trust.p12` or `file:/etc/shop/trust.p12`. <<tls-explained,How do I make one?>>
+
+| `<client>/mp-rest/trustStorePassword`
+| none
+| Its password.
+
+| `<client>/mp-rest/trustStoreType`
+| `JKS`
+| `JKS` also reads a PKCS12 file.
+
+| `<client>/mp-rest/keyStore`, `.../keyStorePassword`, `.../keyStoreType`
+| none, none, `JKS`
+| The certificate your application shows, when the service asks for one (mutual TLS).
+
+| `<client>/mp-rest/hostnameVerifier`
+| the check of the JDK
+| A class that implements `HostnameVerifier`. It replaces the check of the name, so it decides alone.
+|===
+
+[#tls-explained%collapsible]
+.trustStore: PKIX path building failed, what do I do?
+====
+*Why it exists.* Inside a company, services often have certificates of a private authority, which the JDK does not know:
+
+[source,text]
+----
+ProcessingException: SSLHandshakeException: (certificate_unknown) PKIX path building failed:
+  unable to find valid certification path to requested target
+----
+
+*What to do.* Put the certificate of that authority in a store, in the resources of the application, and name it:
+
+[source,bash]
+----
+keytool -importcert -noprompt -alias acme-ca -file acme-ca.crt \
+        -storetype PKCS12 -keystore src/main/resources/tls/trust.p12 -storepass changeit
+----
+
+[source,properties]
+----
+prices/mp-rest/trustStore=classpath:/tls/trust.p12
+prices/mp-rest/trustStorePassword=changeit
+----
+
+*When it fails.*
+
+* `URI is not absolute`: a path alone is not a location, write `file:` in front.
+* `the trustAnchors parameter must be non-empty`: the password is missing, or the store is empty.
+* `No subject alternative names matching IP address 127.0.0.1 found`: the certificate is trusted, and was made for another name. Call the service by the name in its certificate. A `hostnameVerifier` that always says `true` removes the protection, for everybody.
+
+*What it does not cover.* The other clients of the application: each has its own. For all of them, `-Djavax.net.ssl.trustStore=...` on the JVM.
+====
+
+[#proxy]
+=== Proxy
+
+There is no key. A client goes through the proxy of the JVM, set by its usual system properties: `-Dhttps.proxyHost=proxy.acme.com -Dhttps.proxyPort=3128`, `http.proxyHost` for `http` addresses, and `http.nonProxyHosts` for the machines to reach directly, `localhost` among them by default. For one client only, use the <<builder,builder>>. `<client>/mp-rest/proxyAddress`, which other implementations read, is ignored by {project-version}, without a message.
+
+[#errors-and-scope]
+=== Errors, and the life of the client
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `microprofile.rest.client.disable.default.mapper`
+| `false`
+| For all the clients. With `false`, an answer of 400 or more is a `WebApplicationException`. With `true`, a method that returns `Response` gets the answer, whatever its status; one that returns another type fails with a `ClassCastException`, so set it only when they all return `Response`.
+
+| `<client>/mp-rest/scope`
+| `jakarta.enterprise.context.Dependent`
+| The full name of the CDI scope of the client. *Not read in a Vidocq application*: put the scope on the interface. <<scope-explained,Which one, and why?>>
+|===
+
+[#scope-explained%collapsible]
+.The scope of a client: which one, and why?
+====
+*Why it exists.* Each client has its own pool of connections. With the default, `@Dependent`, each injection point has its own client: five beans that inject `PriceClient` open five pools, and a `@RequestScoped` bean opens a new one at each request.
+
+*What you observe.* Many connections to the same service, and a TLS handshake at each request.
+
+*What to write.* One client for the whole application, which is safe, since a client has no state:
+
+[source,java]
+----
+@jakarta.inject.Singleton
+@RegisterRestClient(configKey = "prices")
+public interface PriceClient { ... }
+----
+
+*What does not work.* In a Vidocq application, {project-version}:
+
+* `@ApplicationScoped` and `@RequestScoped` on the interface: the application starts, with a `RUNTIME CODE GENERATION FALLBACK` warning, then each use of the client fails with `Failed to create client proxy for normal-scoped bean java.lang.Object`. Take `@Singleton`.
+* the key `<client>/mp-rest/scope`: the build has already chosen the scope of the interface, and the key does nothing, without a message.
+
+With another CDI container, both work, and the key wins over the annotation. There, a short name such as `ApplicationScoped` means `Dependent`: write `jakarta.enterprise.context.ApplicationScoped`.
+====
+
+[#standalone]
+== Standalone
+
+Every key above applies to a client injected with `@Inject @RestClient`. Cyrano reads them through MicroProfile Config, whatever runs it:
+
+[cols="3,4"]
+|===
+| Where Cyrano runs | Where the keys go
+
+| A `main`, or Tomcat
+| `META-INF/microprofile-config.properties` on the class path, a system property or an environment variable. Add an implementation of MicroProfile Config, such as `io.vidocq.ravel:ravel-core`.
+
+| Open Liberty
+| The same file in the WAR, with the `mpConfig` feature of the server.
+
+| Quarkus
+| The same file, or `application.properties`.
+|===
+
+Without an implementation of MicroProfile Config, only the system properties are read.
+
+[#builder]
+== The builder
+
+A client made with `RestClientBuilder` is set by its methods only: *the keys are not read for it*, except `microprofile.rest.client.disable.default.mapper`.
+
+[source,java]
+----
+PriceClient prices = RestClientBuilder.newBuilder()
+        .baseUri(URI.create("https://prices.acme.com"))
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .build(PriceClient.class);
+----
+
+[cols="4,2,5"]
+|===
+| Method | Default | Same as
+
+| `baseUri(URI)`, `baseUrl(URL)`
+| required
+| `url`. The `baseUri` of the annotation is not read. Without one, `build()` fails with an `IllegalStateException`.
+
+| `connectTimeout(long, TimeUnit)`, `readTimeout(long, TimeUnit)`
+| no limit
+| <<timeouts,The keys of the same name>>
+
+| `followRedirects(boolean)`
+| `false`
+| `followRedirects`
+
+| `proxyAddress(String, int)`
+| the proxy of the JVM
+| No key
+
+| `register(...)`
+| none
+| `providers`, with an instance, a priority or a `Feature` too
+
+| `header(String, Object)`
+| none
+| No key. A header sent with each call.
+
+| `queryParamStyle(QueryParamStyle)`
+| `MULTI_PAIRS`
+| `queryParamStyle`
+
+| `trustStore(KeyStore)`, `keyStore(KeyStore, String)`, `hostnameVerifier(HostnameVerifier)`
+| the JDK's
+| <<tls,The keys of HTTPS>>
+
+| `sslContext(SSLContext)`
+| the JDK's
+| No key. It replaces the two stores, unless a `hostnameVerifier` is set: then it is not used.
+
+| `executorService(ExecutorService)`
+| a virtual thread per task
+| No key. Where asynchronous answers are handled.
+
+| `property(String, Object)`
+| none
+| `microprofile.rest.client.disable.default.mapper` is the only one Cyrano reads
+|===
+
+Build one client and keep it, rather than one for each call: each has its own pool of connections, which lives until the garbage collector finds the client.
+
+To set something on every client, injected or built, write a `RestClientListener`: xref:usage.adoc#listeners[Builder and client listeners].
+
+[#http-2]
+== HTTP/2
+
+A client asks for HTTP/2 and falls back to HTTP/1.1. On an `http://` address, it asks with the header `Upgrade: h2c`, which a few old servers refuse. This is not configurable.
+
+[#system-properties]
+== System properties
+
+[cols="4,2,5"]
+|===
+| Property | Default | Description
+
+| `jdk.httpclient.HttpClient.log`
+| none
+| Of the JDK. `requests,headers` writes each call and its answer in the log: the quickest way to see what leaves. Your tokens are in it too.
+
+| `http.proxyHost`, `https.proxyHost`, `javax.net.ssl.trustStore`, ...
+| none
+| Of the JDK: <<proxy>>, <<tls,HTTPS>>
+|===
+
+The keys `<client>/mp-rest/...` can all be system properties, as MicroProfile Config reads them first.

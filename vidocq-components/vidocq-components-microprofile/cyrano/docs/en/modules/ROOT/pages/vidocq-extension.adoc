@@ -1,0 +1,37 @@
+= With Vidocq: what the extension adds
+:description: What the REST Client extension of Vidocq does at build time and at start, and what it brings.
+
+[.lead]
+What `vidocq-runtime-cyrano-rest-client-extension` does beyond its xref:configuration.adoc#with-vidocq[settings].
+
+It assembles Cyrano with the Config extension, and gives your application the Java module of the annotations: an application that requires it needs no `requires` of its own for `@RegisterRestClient` and `@RestClient`. It opens no port, so it has no section in the startup report and no panel in the dev console. The log of the start names it:
+
+[source,text]
+----
+  - rest-client-cyrano (CDI only)
+----
+
+[#codegen]
+== At build time
+
+The extension has a companion, `vidocq-runtime-cyrano-rest-client-extension-codegen`, which the Maven plugin puts on the annotation processor path:
+
+* it makes the bean of each `@RegisterRestClient` interface when the application compiles, so a wrong `@Inject @RestClient` is a compile error;
+* it writes the class of each client, so nothing is generated at run time and the application opens none of its packages to Cyrano.
+
+Without it, `@Inject @RestClient` is unsatisfied: `vidocq:checkpom` asks for it when a project that lists its processors itself has forgotten it.
+
+[#apis]
+== What it brings
+
+Cyrano depends on APIs only. The extension brings the Jakarta REST API and a JSON-B implementation, Champollion: an application with a client and no REST server needs nothing else to read and write JSON.
+
+[#at-start]
+== At start
+
+The address, the timeouts and the other keys are read when the client is created, so they are those of the machine that runs the application. The scope is the exception: it is chosen at build time, from the interface (xref:configuration.adoc#scope-explained[which one, and why]).
+
+[#jlink]
+== With jlink
+
+An application with a client can be linked with `vidocq:jlink`, unless a method returns a `Publisher`: xref:reference.adoc#reactive-streams[Reactive Streams]. `vidocq-runtime-cyrano-rest-client-example`, in the sources of the runtime, calls one of its own resources through an injected client.
