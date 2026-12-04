@@ -150,8 +150,13 @@ final class DefaultRouterBuilder implements Router.Builder {
 
     @Override
     public Router.Builder mount(String mountPrefix, Handler handler, boolean stripPrefix) {
-        mounts.add(new Mount(prefix + mountPrefix, handler, List.copyOf(filters), stripPrefix));
+        mounts.add(new Mount(routedPrefix(prefix + mountPrefix), handler, List.copyOf(filters), stripPrefix));
         return this;
+    }
+
+    /** The prefix the paths are compared with: none for the root, {@code /api} for {@code /api/} (BUG-20261205-15). */
+    private static String routedPrefix(String mountPrefix) {
+        return mountPrefix.endsWith("/") ? mountPrefix.substring(0, mountPrefix.length() - 1) : mountPrefix;
     }
 
     @Override

@@ -409,6 +409,24 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261205-15 — a mount on `/`, or on a prefix that ends with `/`, matched nothing below it
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#949)
+- **Module**: `chappe-api` (`DefaultRouterBuilder`)
+- **Symptom**: with `Router.builder().mount("/", handler)`, `GET /` is answered and `GET /a` is a `404`. The same for
+  `mount("/api/", handler)` and `GET /api/items`, or `group("/v1", v1 -> v1.mount("/", handler))`. `mount("", handler)`
+  worked.
+- **Minimal repro**: `RouterMountTest` (`chappe-tests`). Before the fix: `expected: <200> but was: <404>`.
+- **Cause**: a path is below a mount when it starts with the prefix and a slash, `//` for the root.
+- **Fix**: the trailing slash of a prefix is dropped when it is mounted. A Vidocq application was not concerned:
+  `ChappeMountPoint` already did it.
+- **Behaviour changes**: `mount("/", handler)` now takes every path no route matches. Mounts are tried in registration
+  order, so one registered after it is not reached: `/` goes last. On `/`, `request.contextPath()` is `""`, no longer
+  `/`.
+
+---
+
 ## BUG-20261203-23 — an idle or silent HTTP/2 client held its connection and its thread forever
 
 - **Date**: 2026-12-03

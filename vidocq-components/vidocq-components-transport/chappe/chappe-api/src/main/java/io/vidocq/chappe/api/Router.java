@@ -84,7 +84,11 @@ public interface Router extends Handler {
         /** Adds a filter to all routes of this builder. */
         Builder filter(Filter filter);
 
-        /** Mounts a sub-handler at the given path prefix (all methods, path stripping). */
+        /**
+         * Mounts a sub-handler at the given path prefix (all methods, path stripping). A trailing slash changes
+         * nothing: {@code /api/} is {@code /api}, and {@code /} is every path the routes do not match. The first
+         * mount that matches answers, in registration order: mount {@code /} last.
+         */
         Builder mount(String prefix, Handler handler);
 
         /**
