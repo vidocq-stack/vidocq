@@ -116,6 +116,21 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   whose name nothing declared still opens nothing: no bean would serve that pool.
 - **To take it**: build the application again, so that its classes carry the list.
 
+## BUG-20261204-54 — A mistyped key of a pool is ignored without a message
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#941)
+- **Module**: `vidocq-runtime-mansart-pool-extension` (new `PoolKeys`), `vidocq-runtime-tooling` (`KeyDoctor`)
+- **Symptom**: `vidocq.pool.maxsize=3`: the pool opens with its default `maxSize`, 10, and the log says nothing.
+  `vidocq doctor` says `vidocq.properties — N keys, all recognized` and `every value fits`.
+- **Repro**: `MansartPoolExtensionTest.aMistypedKeyIsLoggedAndThePoolStillOpens`, no warning;
+  `KeyDoctorTest.aVidocqKeyNextToADescribedOneIsAWarningThatNamesIt`, `1 described key, every value fits`.
+- **Cause**: the extension asks for the keys it knows and never looks at the others. The doctor knows a key by its
+  namespace only (`vidocq.pool`), and checks the value of a described key, not whether the key is one.
+- **Fix**: the extension logs a warning for each `vidocq.pool.*` key no pool reads, with the key it looks like, or the
+  settings of a pool. The doctor's `Config values` warns of a `vidocq.` key that no file describes and that looks like a
+  described one. A warning and not a failed start: the application may have run for months with that key.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28

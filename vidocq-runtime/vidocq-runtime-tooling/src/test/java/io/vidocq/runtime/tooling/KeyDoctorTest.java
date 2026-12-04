@@ -313,6 +313,36 @@ class KeyDoctorTest {
         assertTrue(warnings.getFirst().hint().endsWith("a.jar!/keys:3"), warnings.getFirst().hint());
     }
 
+    private static final KeyDescriptions POOL = file("pool.jar!/keys", "vidocq.pool.[<datasource>].url|doc=URL.",
+            "vidocq.pool.[<datasource>].maxSize|type=int", "vidocq.pool.[<datasource>].xa|type=boolean",
+            "vidocq.pool.[<datasource>].extra.*|doc=Anything.");
+
+    /** BUG-20261204-54: the key was in a known namespace and no file described it, so no check said a word. */
+    @Test
+    void aVidocqKeyNextToADescribedOneIsAWarningThatNamesIt() {
+        Map<String, String> config = Map.of("vidocq.pool.url", "jdbc:h2:mem:a", "vidocq.pool.maxsize", "3",
+                "vidocq.pool.audit.urll", "jdbc:h2:mem:b");
+
+        List<Diagnostic> warnings = check(facts(config, POOL), VALUES);
+
+        assertEquals(List.of("vidocq.pool.audit.urll — is no described key. Did you mean vidocq.pool.audit.url?",
+                "vidocq.pool.maxsize — is no described key. Did you mean vidocq.pool.maxSize?"), details(warnings));
+        assertTrue(warnings.stream().allMatch(warning -> warning.status() == Diagnostic.Status.WARN));
+        assertEquals("vidocq.properties gives the value; a key is matched to the letter, capitals included: one that"
+                + " is mistyped is ignored.", warnings.getFirst().hint());
+    }
+
+    /** A key no file describes may be read all the same: only one that looks like a described key is a finding. */
+    @Test
+    void aKeyThatLooksLikeNoDescribedOneIsNotAFinding() {
+        KeyDescriptions shop = file("shop.jar!/keys", "shop.size|type=int");
+        Map<String, String> config = Map.of("vidocq.pool.url", "jdbc:h2:mem:a", "vidocq.pool.size", "3",
+                "vidocq.pool.db", "x", "vidocq.pool.extra.urll", "x", "shop.sizes", "3", "vidocq.", "x");
+
+        assertEquals(Diagnostic.ok(VALUES, "2 described keys, every value fits"),
+                only(check(facts(config, POOL, shop), VALUES)));
+    }
+
     @Test
     void aLongValueIsNotPrintedWhole() {
         String value = "x".repeat(40) + "y".repeat(20);

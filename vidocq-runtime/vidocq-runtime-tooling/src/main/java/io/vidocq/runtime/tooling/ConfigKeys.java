@@ -98,7 +98,7 @@ public final class ConfigKeys {
     }
 
     /** The edits from {@code a} to {@code b}: insertions, deletions, substitutions and swaps of two letters. */
-    private static int distance(String a, String b) {
+    static int distance(String a, String b) {
         int[][] d = new int[a.length() + 1][b.length() + 1];
         for (int i = 0; i <= a.length(); i++) {
             d[i][0] = i;

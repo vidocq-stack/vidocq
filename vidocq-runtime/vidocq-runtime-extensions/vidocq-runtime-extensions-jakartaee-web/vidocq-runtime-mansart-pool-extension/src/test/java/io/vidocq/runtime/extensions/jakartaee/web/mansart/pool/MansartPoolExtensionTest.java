@@ -30,10 +30,16 @@ import javax.sql.DataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -203,6 +209,31 @@ class MansartPoolExtensionTest {
         assertTrue(failure.getMessage().contains("'jdbc:mysql:…'"), failure.getMessage());
         assertFalse(failure.getMessage().contains("app:pa"), failure.getMessage());
         assertFalse(failure.getMessage().contains("ss@"), failure.getMessage());
+    }
+
+    /** BUG-20261204-54: the pool opened with its default maxSize, and nothing said why. */
+    @Test
+    void aMistypedKeyIsLoggedAndThePoolStillOpens() {
+        var warnings = new ArrayList<String>();
+        var handler = new Handler() {
+            @Override public void publish(LogRecord line) {
+                if (Level.WARNING.equals(line.getLevel())) warnings.add(line.getMessage());
+            }
+            @Override public void flush() { /* nothing is buffered */ }
+            @Override public void close() { /* nothing is open */ }
+        };
+        Logger logger = Logger.getLogger(MansartPoolExtension.class.getName());
+        logger.addHandler(handler);
+        try {
+            ext.configure(MapConfig.of(Map.of("vidocq.pool.url", "jdbc:h2:mem:mistyped",
+                    "vidocq.pool.maxsize", "3")));
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertEquals(10, ext.poolConfig().maxSize());
+        assertEquals(List.of("vidocq.pool.maxsize is ignored: no such setting of a pool. Did you mean "
+                + "vidocq.pool.maxSize?"), warnings);
     }
 
     @Test

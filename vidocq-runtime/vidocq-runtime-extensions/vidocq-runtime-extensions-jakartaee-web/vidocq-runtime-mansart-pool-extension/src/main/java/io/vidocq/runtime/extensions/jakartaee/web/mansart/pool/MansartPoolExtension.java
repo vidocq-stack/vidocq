@@ -220,6 +220,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
         this.poolConfig   = buildPoolConfig(vidocqConfig, PREFIX);   // @Default (null if no url)
         this.namedConfigs = discoverNamedConfigs(vidocqConfig, declared);   // vidocq.pool.<name>.*
         this.devServices  = devServices(vidocqConfig);               // vidocq.dev.provided.vidocq.pool[.<name>].url
+        PoolKeys.ignored(vidocqConfig.propertyNames()).forEach(key -> LOG.log(System.Logger.Level.WARNING, key));
         if (poolConfig == null && namedConfigs.isEmpty()) {
             LOG.log(System.Logger.Level.DEBUG,
                     "Mansart pool extension idle: no vidocq.pool[.<name>].url set");

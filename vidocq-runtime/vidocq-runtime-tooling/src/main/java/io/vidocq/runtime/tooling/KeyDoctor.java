@@ -36,6 +36,7 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
@@ -49,7 +50,8 @@ import java.util.stream.Stream;
  * against them. Built like {@link ProjectDoctor}: {@link #read} touches the disk, {@link #check} does not.
  *
  * <p>Every finding is a warning: a description that is wrong, or a value it refuses, never fails the doctor.
- * Nothing is said of a key no file describes.
+ * Nothing is said of a key no file describes, unless it is a {@code vidocq.} key that looks like a described one:
+ * it is mistyped, and the runtime ignores it without a word (BUG-20261204-54).
  */
 public final class KeyDoctor {
 
@@ -71,6 +73,9 @@ public final class KeyDoctor {
     private static final String UNREADABLE_HINT = "The file itself cannot be opened, so what it describes is not"
             + " known. A jar is damaged or was not downloaded whole: delete it from the local Maven repository and"
             + " build again, so that it is fetched again.";
+
+    private static final String MISTYPED_HINT = "vidocq.properties gives the value; a key is matched to the letter,"
+            + " capitals included: one that is mistyped is ignored.";
 
     private static final String JARS_UNREAD = "the jars of the project could not be read";
 
@@ -228,6 +233,9 @@ public final class KeyDoctor {
         for (Map.Entry<String, String> entry : new TreeMap<>(facts.config()).entrySet()) {
             if (facts.catalog().describe(entry.getKey()).isPresent()) {
                 described++;
+            } else {
+                meant(facts.catalog(), entry.getKey()).ifPresent(meant -> findings.add(Diagnostic.warn(VALUES_CHECK,
+                        entry.getKey() + " — is no described key. Did you mean " + meant + "?", MISTYPED_HINT)));
             }
             for (ValueProblem problem : facts.catalog().check(entry.getKey(), entry.getValue())) {
                 findings.add(Diagnostic.warn(VALUES_CHECK, said(problem), described(problem)));
@@ -247,6 +255,32 @@ public final class KeyDoctor {
                     + " project, which could not be read", UNRESOLVED_HINT));
         }
         return diagnostics;
+    }
+
+    /**
+     * The described key that {@code key}, which no file describes, most likely meant: the same but for its last
+     * segment, which has the same letters in another case or is one or two edits away, for at least three letters an
+     * edit. Of the {@code vidocq.} keys only: an application has keys of its own that no file describes.
+     */
+    private static Optional<String> meant(KeyCatalog catalog, String key) {
+        if (!key.startsWith(ConfigKeys.NAMESPACE_PREFIX)) {
+            return Optional.empty();
+        }
+        int last = key.lastIndexOf('.') + 1;
+        String typed = key.substring(last).toLowerCase(Locale.ROOT);
+        return catalog.keys().stream()
+                .map(description -> description.key().text())
+                .map(pattern -> pattern.substring(pattern.lastIndexOf('.') + 1))
+                .distinct()
+                .filter(segment -> edits(typed, segment) <= Math.min(2, segment.length() / 3))
+                .filter(segment -> catalog.describe(key.substring(0, last) + segment).isPresent())
+                .min(Comparator.<String>comparingInt(segment -> edits(typed, segment))
+                        .thenComparing(Comparator.naturalOrder()))
+                .map(segment -> key.substring(0, last) + segment);
+    }
+
+    private static int edits(String typed, String segment) {
+        return ConfigKeys.distance(typed, segment.toLowerCase(Locale.ROOT));
     }
 
     /** A finding on a value: the key and the start of its value, or the key alone when the key is the finding. */
