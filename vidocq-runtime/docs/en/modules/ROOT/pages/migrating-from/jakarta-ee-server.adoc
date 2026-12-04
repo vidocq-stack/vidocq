@@ -322,7 +322,7 @@ vidocq.rest.context-path=/shop/api
 ----
 
 With `cassini-servlet` next to the Servlet extension, the REST resources run inside Foy as a servlet, under the
-servlet context path, as on the server (xref:modules/vidocq-runtime-extensions.adoc#rest-as-servlet[REST inside
+servlet context path, as on the server (xref:{page-component-version}@cassini::vidocq-extension.adoc#rest-as-servlet[REST inside
 Foy]).
 
 [#data-sources]

@@ -1,0 +1,175 @@
+= Configuration
+:description: Every setting of Cassini: in a Vidocq application, standalone, and the system properties.
+
+[.lead]
+Every setting of the REST layer: first in a Vidocq application, then for Cassini used alone, then the system properties that apply to both.
+
+[#with-vidocq]
+== With Vidocq
+
+A Vidocq application gets Cassini from its REST extension. Under the `vidocq-runtime-bom`, it needs no version:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+</dependency>
+----
+
+Its keys go in `vidocq.properties`, or in any other MicroProfile Config source.
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.rest.context-path`
+| `/`
+| Prefix under which the JAX-RS application is mounted. It wins over the `@ApplicationPath` of the application's `Application` subclass.
+
+| `vidocq.rest.mode`
+| `auto`
+| How the REST resources are served: `auto`, `chappe` or `servlet`. <<rest-mode-explained,Which one?>>
+
+| `vidocq.rest.listener`
+| `default`
+| The listener of the automatic REST mount.
+
+| `vidocq.rest.order`
+| `200`
+| The rank of the automatic REST mount among the mounts of its prefix, the lowest asked first.
+|===
+
+[#rest-mode-explained%collapsible]
+.vidocq.rest.mode: which mode do I need?
+====
+*Why it exists.* REST resources can be served in two ways. Mounted on Chappe, a request does not go through the context path, the filters or the authentication of Foy. Served as a Servlet of the Foy deployment, it does, and `SecurityContext` answers with the caller Foy authenticated.
+
+*What you observe.* `auto` serves the resources as a Servlet when both the Foy Servlet extension and `cassini-servlet` are there, and on Chappe otherwise. In Servlet mode the log says `The REST resources are served as a Servlet of the Foy deployment (cassini-servlet)`. A mode that cannot run stops the start, for instance `vidocq.rest.mode=servlet, but cassini-servlet is not there: add it, or leave the mode to auto`, and so does any other value.
+
+*When to change it.* Set `servlet` when the resources must be protected like servlets and a missing piece must stop the start rather than fall back to Chappe. Set `chappe` to keep the resources off Servlet in an application that has both. The REST extension does not bring `cassini-servlet`: add `io.vidocq.cassini:cassini-servlet` yourself.
+
+[source,properties]
+----
+vidocq.rest.mode=servlet
+----
+
+*What it does not cover.* The declarative `vidocq.http.mount.<name>.type=restful` mounts stay on Chappe, outside the application's security. More: xref:vidocq-extension.adoc#rest-as-servlet[REST as a Servlet].
+====
+
+[#restful-mounts]
+=== Declarative mounts
+
+A `restful` mount puts the REST resources on a prefix of your choice. Each mount has a name, `<name>`, without a dot. The keys every mount has, listener and order among them: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#keys-of-every-mount[Keys of every mount].
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.mount.<name>.type`
+| —
+| `restful` routes the mount to Cassini.
+
+| `vidocq.http.mount.<name>.path`
+| —
+| *Required.* The prefix of the mount, `/api` for instance.
+|===
+
+[cols="2,1,3"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.mount.<name>.include-packages`
+| all
+| Comma-separated packages: the mount serves only the resources of these packages and of their sub-packages.
+
+| `vidocq.http.mount.<name>.exclude-packages`
+| none
+| Comma-separated packages whose resources the mount does not serve.
+|===
+
+One `restful` mount turns the automatic mount of the REST extension off: every REST mount is then declared. Two
+`restful` mounts split the resources by package, the application on `/api` and MicroProfile Health on `/health`
+for instance. The startup report lists each one in its xref:vidocq-extension.adoc#cassini-rest-report[`rest` section].
+
+.Two mounts: the application's resources on `/api`, MicroProfile Health on `/health`
+[source,properties]
+----
+vidocq.http.mount.api.type=restful
+vidocq.http.mount.api.path=/api
+vidocq.http.mount.api.include-packages=com.example.api
+
+vidocq.http.mount.ops.type=restful
+vidocq.http.mount.ops.path=/health
+vidocq.http.mount.ops.exclude-packages=com.example.api
+----
+
+[#standalone]
+== Standalone
+
+Cassini is configured via `SeBootstrap.Configuration` (standard) or via the `CassiniStack.builder()` builder (advanced):
+
+[cols="2,1,3"]
+|===
+| Property | Default | Description
+| `host` | `localhost` | The host the server listens on, and the one the started instance reports. The Chappe and JDK transports bind the host given, `0.0.0.0` for every address; `localhost` binds `127.0.0.1`. Before, the Chappe transport always listened on `127.0.0.1`, and the JDK transport on `127.0.0.1` for a free port and on every address for a port it was given.
+| `port` | `-1` (`DEFAULT_PORT`) | HTTP port. `0` (`FREE_PORT`) or no port: a free port, see <<free-port>>.
+| `rootPath` | `/` | Mount prefix for the `Application`.
+| `protocol` | `HTTP` | `HTTP` or `HTTPS` (depending on transport support).
+|===
+
+[#free-port]
+=== A free port
+
+With `port(SeBootstrap.Configuration.FREE_PORT)`, or no port, the transport's server binds a free port of `127.0.0.1` itself, and `instance.configuration().port()` gives the port it listens on (Jakarta REST §5.2):
+
+[source,java]
+----
+SeBootstrap.Instance instance = SeBootstrap.start(MyApplication.class,
+        SeBootstrap.Configuration.builder().port(SeBootstrap.Configuration.FREE_PORT).build())
+    .toCompletableFuture().get();
+int port = instance.configuration().port();
+----
+
+Behaviour change:: Up to 0.4.0-RC2, the transport picked a free port, built the application, then bound that port: another process could take it in between. The Chappe transport then failed to start; the JDK transport, which listened on every address, started, and on macOS the clients of `127.0.0.1` reached the other process (CASSINI-049).
+
+[#system-properties]
+== System properties
+
+They apply with Vidocq and standalone.
+
+[cols="3,2,5"]
+|===
+| System property | Default | Description
+
+| `io.vidocq.cassini.maxNumberLength` [.tag-new]#NEW#
+| `1000`
+| The longest number, in characters, that Cassini converts into a `BigDecimal` or a `BigInteger`: it protects the server from oversized input. <<max-number-length-explained,Explanation>>
+|===
+
+[#max-number-length-explained%collapsible]
+.maxNumberLength: what is it for?
+====
+*Why it exists.* Converting a long text into a `BigDecimal` or a `BigInteger` grows faster than its length: a few hundred thousand digits keep a core busy for seconds, and anyone can send them.
+
+*What it bounds.* The characters of the text read into a `BigDecimal` or a `BigInteger`: a `text/plain` entity of type `BigDecimal`, `BigInteger` or `Number`, and every value of a `@PathParam`, `@QueryParam`, `@MatrixParam`, `@FormParam`, `@HeaderParam` or `@CookieParam` of these types, alone or in a collection, as a method parameter, a field or a bean parameter.
+
+*What you observe.* A longer text is refused as one that is no number: `404` for a path, query or matrix parameter, `400` for a form, header or cookie parameter and for an entity. The limit is the one xref:{page-component-version}@champollion::reference.adoc#number-limits[Champollion] applies to the numbers of a JSON document, under its own system property. A value that is no positive integer is ignored.
+
+Where the message of an exception Cassini throws quotes a refused value, or the message of what refused it, it keeps the first 200 characters of it.
+
+*When to change it.* Only when your application really exchanges longer numbers.
+
+[source,bash]
+----
+java -Dio.vidocq.cassini.maxNumberLength=5000 ...
+----
+
+*What it does not cover.* These are not bounded:
+
+* what a `ParamConverter`, a `MessageBodyReader` or a `valueOf`, `fromString` or `String` constructor of your own types converts;
+* JSON and XML entities, which their JSON-B, JSON-P or JAXB implementation reads;
+* the scale of the `BigDecimal` received: `1e1000000000` is a short text. Check `scale()` before `toBigInteger()`, `toPlainString()`, `setScale()`, or an addition with a number of a distant scale.
+
+Behaviour change:: Up to 0.5.0, these numbers had no length limit, and the exception messages repeated the whole value. Raise the limit with the system property if your application exchanges longer numbers. Adapters generated at build time must be regenerated with this version of `cassini-processor` or `cassini-maven-plugin`: the older ones convert `BigDecimal` and `BigInteger` fields without the limit.
+====
