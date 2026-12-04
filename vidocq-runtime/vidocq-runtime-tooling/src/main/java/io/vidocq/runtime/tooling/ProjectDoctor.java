@@ -522,7 +522,7 @@ public final class ProjectDoctor {
         String pom = facts.pom();
         PomChain poms = facts.poms();
         String version = ApplicationDoctor.dependencyVersion(poms, defaultRuntimeVersion);
-        String fixed = DevServiceWiring.wire(pom, extensions.keySet(), version, reporter).pom();
+        String fixed = DevServiceWiring.wire(pom, extensions.keySet(), poms, defaultRuntimeVersion, reporter).pom();
         List<ExtensionCoordinate> paths = PomDependencies.processorPaths(pom);
         for (ExtensionCoordinate orphan : orphanCodegens(paths, extensions)) {
             fixed = PomEditor.removeAnnotationProcessorPath(fixed, orphan).pom();

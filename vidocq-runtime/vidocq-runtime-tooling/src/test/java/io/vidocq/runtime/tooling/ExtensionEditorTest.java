@@ -760,6 +760,91 @@ class ExtensionEditorTest {
         assertFalse(pom().contains("maven-compiler-plugin"), pom());
     }
 
+    private static final String BOM_IMPORT = """
+              <dependencyManagement>
+                <dependencies>
+                  <dependency>
+                    <groupId>io.vidocq.runtime</groupId>
+                    <artifactId>vidocq-runtime-bom</artifactId>
+                    <version>9.9.9</version>
+                    <type>pom</type>
+                    <scope>import</scope>
+                  </dependency>
+                </dependencies>
+              </dependencyManagement>
+              <build>
+            """;
+
+    /** Maven versions a dependency and a processor path from the BOM the parent imports (BUG-20261205-82). */
+    @Test
+    void theBomOfTheParentVersionsTheExtension() throws IOException {
+        writeChild(MANAGING_PARENT.replace("  <build>\n", BOM_IMPORT), "");
+
+        edit(List.of("rest-cassini"), true);
+
+        assertEquals(List.of("1", "3.15.0"), versions(pom()), "the parent's and the compiler plugin's: " + pom());
+    }
+
+    /** A BOM versions no dependency of a plugin: that one takes the version of the BOM, not the CLI's. */
+    @Test
+    void theDependencyOfThePluginHasTheVersionOfTheBomOfTheParent() throws IOException {
+        writeChild(MANAGING_PARENT.replace("  <build>\n", BOM_IMPORT), "");
+
+        edit(List.of("pool-mansart"), true);
+
+        String plugin = pom().substring(pom().indexOf("<artifactId>vidocq-runtime-maven-plugin"));
+        assertEquals(List.of("9.9.9"), versions(plugin), "the parent manages the plugin: " + pom());
+        assertFalse(pom().contains("1.2.3"), pom());
+    }
+
+    @Test
+    void thePluginIsDeclaredWithTheVersionOfTheBomWhenNoParentManagesIt() throws IOException {
+        writeChild(MANAGING_PARENT.replace("  <build>\n", BOM_IMPORT).replace("pluginManagement", "unrelated"), "");
+
+        edit(List.of("pool-mansart"), true);
+
+        String plugin = pom().substring(pom().indexOf("<artifactId>vidocq-runtime-maven-plugin"));
+        assertEquals(List.of("9.9.9", "9.9.9"), versions(plugin), pom());
+        assertTrue(plugin.contains("<extensions>true</extensions>"), pom());
+    }
+
+    /** Without a BOM, an extension goes with the Vidocq the project is on, not with the CLI. */
+    @Test
+    void theExtensionHasTheVersionTheProjectIsOn() throws IOException {
+        writeChild(MANAGING_PARENT, """
+                  <dependencies>
+                    <dependency>
+                      <groupId>io.vidocq.runtime</groupId>
+                      <artifactId>vidocq-runtime-core</artifactId>
+                      <version>9.9.8</version>
+                    </dependency>
+                  </dependencies>
+                """);
+
+        edit(List.of("health-knock"), true);
+
+        assertTrue(pom().contains("9.9.8"), pom());
+        assertFalse(pom().contains("1.2.3"), pom());
+    }
+
+    /** {@code vidocq doctor --fix} wires the dev service of an extension added by hand: the same versions. */
+    @Test
+    void theDoctorWritesTheVersionOfTheBomOfTheParentOnThePlugin() throws IOException {
+        writeChild(MANAGING_PARENT.replace("  <build>\n", BOM_IMPORT), """
+                  <dependencies>
+                    <dependency>
+                      <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                      <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
+                    </dependency>
+                  </dependencies>
+                """);
+
+        ProjectDoctor.fix(project, "1.2.3", reporter);
+
+        String plugin = pom().substring(pom().indexOf("<artifactId>vidocq-runtime-maven-plugin"));
+        assertEquals(List.of("9.9.9"), versions(plugin), pom());
+    }
+
     private static List<String> versions(String pom) {
         return Pattern.compile("<version>(.*?)</version>").matcher(pom).results().map(m -> m.group(1)).toList();
     }

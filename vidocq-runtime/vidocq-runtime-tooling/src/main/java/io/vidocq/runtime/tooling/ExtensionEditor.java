@@ -69,9 +69,9 @@ public final class ExtensionEditor {
     /**
      * Adds ({@code add}) or removes {@code ids} on the project in {@code projectDir}. The dependency and the codegen
      * path carry no version when {@code vidocq-runtime-bom} versions them (a parent from 0.4.0, or an import of the
-     * BOM). Otherwise they carry the runtime version the pom's parent gives, else {@code defaultRuntimeVersion}: a
-     * parent before 0.4.0 manages Vidocq artifacts at {@code ${project.version}}, which is the application's own
-     * version as soon as it declares one.
+     * BOM, in the pom or in a parent). Otherwise they carry the runtime version the poms give, else
+     * {@code defaultRuntimeVersion}: a parent before 0.4.0 manages Vidocq artifacts at {@code ${project.version}}, which
+     * is the application's own version as soon as it declares one.
      */
     public static Outcome edit(Path projectDir, List<String> ids, boolean add, String defaultRuntimeVersion,
                                Reporter reporter) {
@@ -86,9 +86,7 @@ public final class ExtensionEditor {
         try {
             pom = Files.readString(pomPath);
             poms = PomChain.read(projectDir, PomChain.localRepository());
-            runtimeVersion = PomDependencies.versionsManaged(pom)
-                    ? null
-                    : PomDependencies.runtimeVersion(pom).orElse(defaultRuntimeVersion);
+            runtimeVersion = ApplicationDoctor.dependencyVersion(poms, defaultRuntimeVersion);
         } catch (IOException e) {
             reporter.error("Could not read pom.xml: " + e.getMessage());
             return Outcome.FAILED;
@@ -117,7 +115,7 @@ public final class ExtensionEditor {
         if (add && droppedInheritedPaths) {
             reportProcessorPathsMode(pom, reporter);
         }
-        PomEditor.Result devServices = editDevServices(pom, ids, add, runtimeVersion, reporter);
+        PomEditor.Result devServices = editDevServices(pom, ids, add, poms, defaultRuntimeVersion, reporter);
         pom = devServices.pom();
         pomChanged |= devServices.changed();
 
@@ -227,10 +225,10 @@ public final class ExtensionEditor {
      * The dev services of {@code ids} (BUG-20261031-05): on add, their provider on the plugin and in test scope with the
      * JUnit host, and the pool's JDBC driver; on remove, the providers no extension left needs.
      */
-    private static PomEditor.Result editDevServices(String pom, List<String> ids, boolean add, String runtimeVersion,
-                                                    Reporter reporter) {
+    private static PomEditor.Result editDevServices(String pom, List<String> ids, boolean add, PomChain poms,
+                                                    String defaultRuntimeVersion, Reporter reporter) {
         if (add) {
-            return DevServiceWiring.wire(pom, ids, runtimeVersion, reporter);
+            return DevServiceWiring.wire(pom, ids, poms, defaultRuntimeVersion, reporter);
         }
         List<String> remaining = PomDependencies.parse(pom).stream().map(KnownExtensions::idOf).toList();
         String edited = pom;
@@ -349,24 +347,29 @@ public final class ExtensionEditor {
     private static void releaseResourcePackages(Path projectDir, String id, Reporter reporter) {
         for (String resourcePackage : KnownExtensions.resourcePackagesToOpen(id)) {
             String relative = RESOURCES + resourcePackage.replace('.', '/');
-            Path dir = projectDir.resolve(relative);
             try {
-                boolean opened = opens(projectDir, resourcePackage);
-                if (generatedReadme(dir.resolve(README), resourcePackage, id) && (!opened || holdsAnotherFile(dir))) {
-                    Files.delete(dir.resolve(README));
-                    removeEmptyFolders(dir, projectDir.resolve(RESOURCES));
-                    if (!Files.exists(dir)) {
-                        reporter.success("Removed " + relative, "it held nothing but the README of " + id);
-                    }
-                }
-                if (Files.exists(dir)) {
-                    reporter.note(relative + " stays, with the files of the application"
-                            + (opened || openModule(projectDir) ? "" : "; an extension that reads them needs `opens "
-                            + resourcePackage + ";` in module-info.java"));
-                }
+                releaseResourcePackage(projectDir, id, resourcePackage, relative, reporter);
             } catch (IOException e) {
                 reporter.warning("Could not clean " + relative + ": " + e.getMessage());
             }
+        }
+    }
+
+    private static void releaseResourcePackage(Path projectDir, String id, String resourcePackage, String relative,
+                                               Reporter reporter) throws IOException {
+        Path dir = projectDir.resolve(relative);
+        boolean opened = opens(projectDir, resourcePackage);
+        if (generatedReadme(dir.resolve(README), resourcePackage, id) && (!opened || holdsAnotherFile(dir))) {
+            Files.delete(dir.resolve(README));
+            removeEmptyFolders(dir, projectDir.resolve(RESOURCES));
+            if (!Files.exists(dir)) {
+                reporter.success("Removed " + relative, "it held nothing but the README of " + id);
+            }
+        }
+        if (Files.exists(dir)) {
+            reporter.note(relative + " stays, with the files of the application"
+                    + (opened || openModule(projectDir) ? "" : "; an extension that reads them needs `opens "
+                    + resourcePackage + ";` in module-info.java"));
         }
     }
 

@@ -147,6 +147,22 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   name, and whose name no configured, declared or requested key gives, is reported as `VIDOCQ-CFG-003` with the line to
   write in `vidocq.properties`, `vidocq.pool.orders.url=${VIDOCQ_POOL_ORDERS_URL}`. Never with its value.
 
+## BUG-20261205-82 — `vidocq extension add` writes versions when only a parent imports the BOM
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-tooling` (`ExtensionEditor`, `DevServiceWiring`)
+- **Symptom**: in a module whose parent imports `vidocq-runtime-bom`, the command writes the version of the CLI on the
+  extension, its codegen path and its dev service: an upgrade of the BOM leaves them behind. `vidocq doctor --fix` did the
+  opposite there, and wrote a dependency of `vidocq-runtime-maven-plugin` without a version, which Maven refuses.
+- **Repro**: `ExtensionEditorTest.theBomOfTheParentVersionsTheExtension`,
+  `theDoctorWritesTheVersionOfTheBomOfTheParentOnThePlugin`.
+- **Cause**: the editor looked for the BOM in the module's own pom; the dev service wiring looked there for the version a
+  plugin dependency needs, which no BOM gives.
+- **Fix**: both read the chain of parents, as the doctor does. A plugin dependency takes the version of the BOM, and the
+  plugin none when a parent manages it. Without a BOM, the version is the one the project's other Vidocq dependencies have,
+  no longer the CLI's.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04

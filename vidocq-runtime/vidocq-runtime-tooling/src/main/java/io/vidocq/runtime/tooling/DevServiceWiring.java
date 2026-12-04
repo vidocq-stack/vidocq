@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -147,29 +148,57 @@ public final class DevServiceWiring {
      * the parent is {@code vidocq-runtime-parent}, as Maven versions no plugin dependency from a BOM.
      */
     public static PomEditor.Result wire(String pom, Collection<String> ids, String runtimeVersion, Reporter reporter) {
+        return wire(pom, ids, new Versions(runtimeVersion, pluginDependencyVersion(pom, runtimeVersion),
+                pluginVersion(pom, runtimeVersion)), reporter);
+    }
+
+    /**
+     * {@link #wire(String, Collection, String, Reporter)} in a project whose parents are read: the BOM, or the
+     * management of the plugin, may be in one of them (BUG-20261205-82).
+     */
+    static PomEditor.Result wire(String pom, Collection<String> ids, PomChain poms, String defaultRuntimeVersion,
+                                 Reporter reporter) {
+        String dependency = ApplicationDoctor.dependencyVersion(poms, defaultRuntimeVersion);
+        String onPlugin = PomDependencies.runtimeVersion(pom).isPresent() ? PARENT_VERSION
+                : Objects.requireNonNullElseGet(dependency,
+                        () -> poms.runtimeVersion().or(poms::vidocqVersion).orElse(defaultRuntimeVersion));
+        boolean managed = poms.managesPluginVersion() && poms.managesPluginExtensions();
+        return wire(pom, ids, new Versions(dependency, onPlugin, managed ? null : onPlugin), reporter);
+    }
+
+    /**
+     * What the wiring writes, none when {@code null}.
+     *
+     * @param dependency       the version of a dependency of the project
+     * @param pluginDependency the version of a dependency of the plugin
+     * @param plugin           the version of the plugin, then a build extension
+     */
+    private record Versions(String dependency, String pluginDependency, String plugin) {}
+
+    private static PomEditor.Result wire(String pom, Collection<String> ids, Versions versions, Reporter reporter) {
         String edited = pom;
         for (String id : ids) {
             Optional<ExtensionCoordinate> provider = provider(id);
             if (provider.isPresent() && !onAnotherDatabase(id, Declared.of(edited))) {
-                edited = wireOne(edited, id, provider.get(), runtimeVersion, reporter);
+                edited = wireOne(edited, id, provider.get(), versions, reporter);
             }
         }
         return new PomEditor.Result(edited, !edited.equals(pom));
     }
 
     /** {@link #wire} for the extension {@code id}, whose dev service is {@code provider}. */
-    private static String wireOne(String pom, String id, ExtensionCoordinate provider, String runtimeVersion,
+    private static String wireOne(String pom, String id, ExtensionCoordinate provider, Versions versions,
                                   Reporter reporter) {
         List<String> wrote = new ArrayList<>();
         PomEditor.Result onPlugin = PomEditor.addPluginDependency(pom, PLUGIN, provider,
-                pluginDependencyVersion(pom, runtimeVersion), pluginVersion(pom, runtimeVersion));
+                versions.pluginDependency(), versions.plugin());
         if (onPlugin.changed()) {
             wrote.add("on " + PLUGIN.artifactId());
         }
         String edited = onPlugin.pom();
         if (KnownExtensions.devServiceInTests(id)) {
-            PomEditor.Result host = PomEditor.add(edited, JUNIT_HOST, runtimeVersion, TEST);
-            PomEditor.Result inTests = PomEditor.add(host.pom(), provider, runtimeVersion, TEST);
+            PomEditor.Result host = PomEditor.add(edited, JUNIT_HOST, versions.dependency(), TEST);
+            PomEditor.Result inTests = PomEditor.add(host.pom(), provider, versions.dependency(), TEST);
             if (host.changed() || inTests.changed()) {
                 wrote.add("in test scope with " + JUNIT_HOST.artifactId());
             }
