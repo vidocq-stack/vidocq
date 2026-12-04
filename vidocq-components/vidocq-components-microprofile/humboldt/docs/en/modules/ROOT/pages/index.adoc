@@ -94,12 +94,14 @@ Humboldt exports OTLP/HTTP over the JDK's `java.net.http.HttpClient`, and OTLP/g
 
 == Chapters
 
-* xref:getting-started.adoc[Getting started] — add Humboldt to a Vidocq project in a few minutes.
+* xref:getting-started.adoc[Getting started] — a first trace, with Vidocq or in plain Java.
+* xref:integration.adoc[Integration] — Vidocq, Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration] — turning it on, the collector, sampling, propagation, logs and metrics.
+* xref:usage.adoc[Usage] — `@WithSpan`, Tracer/Meter/Logger injection, spans by hand, baggage.
 * xref:concepts.adoc[Concepts] — OpenTelemetry model (Span, Metric, LogRecord, Context, Resource, Scope) and what MP Telemetry 2.2 adds.
-* xref:usage.adoc[Usage] — `@WithSpan`, Tracer/Meter/Logger injection, OTLP exporter, sampling, baggage.
 * xref:internals.adoc[Internals] — SDK pipeline, BatchSpanProcessor on virtual threads, JEP 506, bootstrap sequence.
+* xref:reference.adoc[Reference] — full Java module table, OTLP encodings, semantic conventions.
 * xref:tck.adoc[TCK] — MicroProfile Telemetry 2.2 status (85/85 PASS on TCK 2.2), commands, in-reactor runner behind the `tck` profile.
-* xref:reference.adoc[Reference] — full Java module table, `OTEL_*` / `otel.*` keys, semantic conventions.
 * xref:migration.adoc[Migration] — from SmallRye Telemetry / Quarkus OpenTelemetry.
 
 Consolidated bugs and benchmarks: link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-microprofile/humboldt/BUG.md[BUG.md], link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-microprofile/humboldt/BENCH.md[BENCH.md].
