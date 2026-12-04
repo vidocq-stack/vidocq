@@ -1,0 +1,1087 @@
+= Configuration
+:description: Every setting of the HTTP server: in a Vidocq application, in Java, the chappe serve command, the Maven plugin and the system properties.
+
+[.lead]
+Every setting of Chappe, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: `vidocq.properties`
+
+| adding HTTPS to it, or putting it behind a reverse proxy
+| xref:https.adoc[HTTPS and reverse proxies], a page of its own
+
+| starting Chappe from a `main`
+| <<standalone>>: the Java API
+
+| serving a folder with the `chappe serve` command
+| <<cli>>: flags, environment variables and the YAML file
+
+| compressing static files during the build
+| <<maven-plugin>>: the plugin's parameters
+
+| looking for a `-D` option
+| <<system-properties>>
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-chappe-webserver-extension`. The REST and Servlet extensions bring it; xref:integration.adoc#vidocq[Integration, Vidocq] says when to add it yourself. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the server answers on `http://localhost:8080/`.
+
+[#vidocq-port]
+=== Port and address
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.port`
+| `8080`
+| The port. `0` picks a free one, which the log gives: `Chappe listener 'default' started on http://localhost:43127/`.
+
+| `vidocq.http.host`
+| `0.0.0.0`
+| The address the server listens on. <<host-explained,Which address?>>
+
+| `vidocq.chappe.listener.default.port`
+| `8080`
+| The long form of `vidocq.http.port`. <<key-forms-explained,Which one wins?>>
+
+| `vidocq.chappe.listener.default.host`
+| `0.0.0.0`
+| The long form of `vidocq.http.host`.
+|===
+
+[#host-explained%collapsible]
+.vidocq.http.host: which address should I give?
+====
+*Why it exists.* A machine has several addresses. The server answers on the one you name, and only there.
+
+*What you observe.* `0.0.0.0` is every address: the server is reachable from the network, and from outside a container. `127.0.0.1` is the machine itself: another computer gets "connection refused".
+
+*When to change it.* `127.0.0.1` when a proxy on the same machine is the only client, or to keep an application under development to yourself:
+
+[source,properties]
+----
+vidocq.http.host=127.0.0.1
+----
+
+*What it does not cover.* In a container, `127.0.0.1` is the container itself: a published port then reaches nothing. Keep the default there. An address the machine does not have stops the start.
+====
+
+[#key-forms-explained%collapsible]
+.vidocq.http.port or vidocq.chappe.listener.default.port: which one wins?
+====
+*Why there are two.* A *listener* is a host and a port the server listens on. Each one has a name, and its keys are `vidocq.chappe.listener.<name>.host` and `.port`. An application has one listener most of the time, named `default`: `vidocq.http.host` and `vidocq.http.port` are short names for its two keys, and for nothing else.
+
+*What you observe when both are set.* The place they are written in decides first, as for every key: a system property wins over an environment variable, which wins over `vidocq.properties`, whichever the form. In the same place, the long form wins.
+
+[cols="4,4,2"]
+|===
+| In `vidocq.properties` | On the command line | Port
+
+| `vidocq.http.port=8080` | — | `8080`
+| `vidocq.http.port=8080` and `vidocq.chappe.listener.default.port=8081` | — | `8081`
+| `vidocq.chappe.listener.default.port=8081` | `-Dvidocq.http.port=9000` | `9000`
+| `vidocq.http.port=8080` | `-Dvidocq.chappe.listener.default.port=9000` | `9000`
+|===
+
+*What to use.* The short form. Write the long one for the other listeners, which have no short form.
+
+*What it does not cover.* The TLS, HSTS and proxy keys are *not* such pairs. `vidocq.tls.*` and `vidocq.https.*` belong to the listener named `https`, and `vidocq.chappe.listener.<name>.tls.*` to the listener `<name>`: neither replaces the other, and nothing is inherited. See xref:https.adoc#https-named-listener[TLS on another listener].
+====
+
+[#listeners]
+=== Several listeners
+
+A second listener separates, for instance, what the outside reaches from what only the internal network does.
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,admin
+vidocq.chappe.listener.admin.host=127.0.0.1
+vidocq.chappe.listener.admin.port=9000
+----
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.chappe.listeners`
+| `default`
+| The names of the listeners to start, comma-separated. <<listeners-explained,What is served on each?>>
+
+| `vidocq.chappe.listener.<name>.port`
+| —
+| The port of the listener `<name>`. *Required* for every listener but `default`.
+
+| `vidocq.chappe.listener.<name>.host`
+| `0.0.0.0`
+| The address of the listener `<name>`. `vidocq.http.host` does not apply to it.
+|===
+
+[#listeners-explained%collapsible]
+.vidocq.chappe.listeners: what is served on each listener?
+====
+*Why it exists.* Declaring the port of a listener does not start it: this list does.
+
+*What you observe.* A new listener is empty. Everything the application serves stays on `default` until you move it, so `http://127.0.0.1:9000/hello` is a `404` while `http://localhost:8080/hello` answers. The log has one line per listener, and the startup report lists them.
+
+*How to put something on it.* Give its name to what serves the requests:
+
+* static files, a WebSocket route or a REST mount: `vidocq.http.mount.<name>.listener=admin` (<<declarative-mounts>>);
+* all the REST resources: xref:{page-component-version}@cassini::configuration.adoc#listener-explained[`vidocq.rest.listener=admin`].
+
+*What goes wrong.*
+
+* A listener without a port stops the start: `Missing port configuration for listener 'admin' (vidocq.chappe.listener.admin.port)`.
+* A listener with keys that the list does not name is ignored, without a message.
+* A list without `default` turns `default` off: with `vidocq.chappe.listeners=admin`, nothing answers on port 8080.
+* A mount on a listener the list does not name is served nowhere, without an error: check the name.
+====
+
+[#declarative-mounts]
+=== Mounts: what is served, and where
+
+A *mount* puts a handler on a path prefix of a listener: static files, the REST resources, the servlets, a WebSocket route. The extensions mount what they serve on their own: REST on `vidocq.rest.context-path`, the servlets on `vidocq.servlet.context-path`. A declarative mount does it from `vidocq.properties`, with no code. Each mount has a name of your choice, `<name>`, without a dot.
+
+The usual layout, a web page at `/` and the REST resources at `/api`:
+
+[source,properties]
+----
+# src/main/resources/vidocq.properties
+vidocq.rest.context-path=/api
+
+vidocq.http.mount.ui.path=/
+vidocq.http.mount.ui.type=static
+vidocq.http.mount.ui.classpath=static
+----
+
+[source]
+----
+src/main/resources/
+├── vidocq.properties
+└── static/
+    ├── index.html          → GET /  and GET /index.html
+    └── css/app.css         → GET /css/app.css
+----
+
+`GET /api/...` reaches the REST resources, every other path the files of `static/`. The REST resources may also stay on `/`, next to the files: <<declarative-mounts-shared>>.
+
+[#keys-of-every-mount]
+==== Keys of every mount
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.mount.<name>.path`
+| —
+| *Required*: it declares the mount, so write it even for `/`. The prefix, `/api` for instance, starts with a `/`: without it, the mount is never reached. For a `websocket` mount, the pattern of the route: `/ws/rooms/\{id}`.
+
+| `vidocq.http.mount.<name>.type`
+| —
+| *Required.* What the mount serves: `static`, `websocket`, `restful` (with the REST extension) or `servlet` (with the Servlet extension). <<mount-type-explained,What stops the start>>
+
+| `vidocq.http.mount.<name>.listener`
+| `default`
+| The <<listeners,listener>> the mount goes on.
+
+| `vidocq.http.mount.<name>.strip-prefix`
+| `true`, `false` for `servlet`
+| Whether the handler sees the path without the prefix. <<strip-prefix-explained,When to set it to false>>
+
+| `vidocq.http.mount.<name>.order`
+| `100` static, `200` restful, `300` servlet
+| Who answers first when several mounts have the same prefix, the lowest first. <<declarative-mounts-shared,Several mounts on one prefix>>
+
+| `vidocq.http.mount.<name>.priority`
+| the length of the prefix
+| Who answers first when the prefixes differ, the highest first. <<priority-explained,When to change it>>
+|===
+
+[#mount-type-explained%collapsible]
+.A mount stops the start, or answers 404: what did I get wrong?
+====
+These stop the start, with a message that names the mount:
+
+* a mount with keys but no `.path`, or no `.type`;
+* a mount name that holds a dot;
+* a type nothing provides: `No MountHandlerProvider registered for type='restful' (mount 'api'). Available types: [static]` means that the REST extension is not in the application;
+* a `static` mount with neither `classpath` nor `filesystem`, or with both.
+
+These do not, and every request of the mount is a `404`:
+
+* a `path` without its first `/`;
+* a `listener` that `vidocq.chappe.listeners` does not name;
+* a folder that does not exist, or that the application module hides (<<declarative-mounts-modules>>).
+
+A key the mount does not know, `classpth` for instance, is ignored.
+====
+
+[#strip-prefix-explained%collapsible]
+.strip-prefix: when do I set it to false?
+====
+*Why it exists.* A mount on `/api` removes `/api` before the handler looks at the path, so that the same resources or files can be put under any prefix.
+
+*What you observe.* With `static` files on `/files`, `GET /files/app.css` looks for `app.css`. With `strip-prefix=false` it looks for `files/app.css` in the folder.
+
+*When to change it.* When what is mounted already holds the prefix: a REST resource annotated with the whole path, for instance (xref:{page-component-version}@cassini::configuration.adoc#strip-prefix-explained[why do my health checks answer at /health/health?]).
+
+*What it does not cover.* A `websocket` mount: its route is its path, and this key has no effect there.
+====
+
+[#priority-explained%collapsible]
+.priority: when is the longest prefix not the right one?
+====
+*Why it exists.* Two mounts can both match a request: `/api/items` matches `/api` and `/`. The longest prefix wins, which is almost always what you want, since the priority of a mount is the length of its prefix.
+
+*What you observe.* The mount that wins answers alone. `GET /api/nothing` is the `404` of the mount on `/api`, not a file of the mount on `/`.
+
+*When to change it.* Rarely, to let a short prefix hide a longer one. A `priority` below that of the other mounts makes a mount unreachable wherever they match.
+
+*What it does not cover.* Mounts of the same prefix: that is `order`. A `websocket` route: it is looked at before the mounts.
+====
+
+[#declarative-mounts-shared]
+==== Several mounts on one prefix
+
+Static files, REST resources and servlets can share a prefix, `/` for all three for instance. The mounts of one prefix are asked in their order, the lowest first; a mount that has nothing for a request passes it to the next one, and the last one answers what none before it served, with its own `404`.
+
+[source,properties]
+----
+vidocq.http.mount.ui.path=/
+vidocq.http.mount.ui.type=static
+vidocq.http.mount.ui.classpath=static
+# The REST resources (vidocq.rest.context-path) and the servlets (vidocq.servlet.context-path) stay on / too.
+----
+
+[cols="2,1,4"]
+|===
+| Mount | Order | It passes a request on when
+
+| static files (`static`)
+| `100`
+| no file matches the path, or the method is neither `GET` nor `HEAD`.
+
+| REST resources (`restful`, the REST extension)
+| `200`
+| no resource matches the path, whatever the method. A path with a resource is answered by it: a wrong method gets its `405` there.
+
+| the web application (`servlet`, the Servlet extension)
+| `300`
+| no servlet of the application maps the path, and the container's default servlet has no file, welcome file or directory for it. An application servlet mapped to `/` takes every path.
+
+| a handler mounted in code
+| `1000`
+| never: it must be the last of its prefix.
+|===
+
+With a file `static/hello` and a resource `@Path("/hello")`, `GET /hello` returns the file. `vidocq.rest.order=50` asks the resource first. The order of a declarative mount is its `order` key; those of the automatic mounts are `vidocq.rest.order` and `vidocq.servlet.order`.
+
+[#shared-prefix-explained%collapsible]
+.What to know before sharing a prefix
+====
+* *Two mounts of one prefix need two orders.* The start stops otherwise: `listener 'default': prefix '/' is mounted twice, by vidocq.rest and by vidocq.http.mount.ui, with the same order 100`, followed by the keys to change. It stops too when a mount that cannot pass a request on is not the last one.
+* *The order matters on one prefix only.* Between prefixes the longest one wins, and a request for `/api/...` never comes back to the mounts of `/`.
+* *A request the web application passes on runs none of its filters*, a filter mapped to `/*` included: the servlet security constraints and filters do not apply to the files and REST resources of the same prefix. To run the resources inside the web application, see xref:{page-component-version}@cassini::configuration.adoc#rest-mode-explained[`vidocq.rest.mode=servlet`].
+* *A REST resource whose `@Path` matches every path* (`@Path("/{any: .*}")`) never passes a request on: the mounts after it are never asked.
+* The detailed startup report shows each shared prefix, with its mounts in their order: `default /   vidocq.http.mount.ui, vidocq.rest`.
+====
+
+[#static-mounts]
+==== `static`: files
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.mount.<name>.classpath`
+| —
+| The folder of the files in the application: `static` serves `src/main/resources/static/`. <<declarative-mounts-modules,Which names work?>>
+
+| `vidocq.http.mount.<name>.filesystem`
+| —
+| A folder on disk instead, `/var/www/ui` for instance; a relative one starts from the folder the application is started in. Give exactly one of `classpath` and `filesystem`.
+
+| `vidocq.http.mount.<name>.index`
+| `index.html`
+| The file served for a folder. <<index-explained,Why is /docs/ empty?>>
+
+| `vidocq.http.mount.<name>.clean-urls`
+| `false`
+| With `true`, a path without an extension that matches no file is tried with `.html`: `/about` serves `about.html`.
+
+| `vidocq.http.mount.<name>.cache-control`
+| none
+| The `Cache-Control` header of the files served, `max-age=3600` for instance. <<cache-explained,Which files?>>
+
+| `vidocq.http.mount.<name>.cache-in-memory`
+| `false`
+| Keeps the files of up to 64 KB in memory after their first request. <<cache-explained,What you lose>>
+|===
+
+A path that matches no file answers `404`. Files are served uncompressed, unless you add <<http-filters,the compression filter>>.
+
+[#index-explained%collapsible]
+.index: why is /docs/ empty, or never answered?
+====
+*What you expect.* `GET /` serves `index.html`, and `GET /docs/` serves `docs/index.html`.
+
+*What you observe.* `GET /` always works. A sub-folder works from `filesystem`, and from `classpath` in a `jlink` image. In the two other cases, a packaged application and `vidocq dev`, `GET /docs/` finds the folder itself instead of its index: the answer is a `200` without a body when packaged, and does not come in `vidocq dev`. `GET /docs/index.html` works everywhere.
+
+*What to do.* Let the build write the list of the files. Add the plugin to the `pom.xml`; `GET /docs/` then serves `docs/index.html`, in `vidocq dev` too:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>io.vidocq.chappe</groupId>
+    <artifactId>chappe-static-index-maven-plugin</artifactId>
+    <version>{project-version}</version>
+    <executions>
+        <execution>
+            <goals><goal>index</goal></goals>
+        </execution>
+    </executions>
+</plugin>
+----
+
+*What it does not cover.* A folder other than `static`: give its name in the <<maven-plugin,`rootPrefix` parameter>>.
+====
+
+[#cache-explained%collapsible]
+.cache-control and cache-in-memory: who keeps what?
+====
+*Why they exist.* `cache-control` speaks to the browser and to the proxies: with `max-age=3600` they do not ask for the file again for an hour. `cache-in-memory` is about the server: it stops reading the file.
+
+*What you observe.* `Cache-Control` is on the files served, not on a `404` nor on a `304`. With `cache-in-memory=true`, the answer carries an `ETag` instead of `Last-Modified`.
+
+*When to change them.* `cache-control` with a long `max-age` for files whose name changes with their content (`app.3f9a1c.js`), a short one for the pages. `cache-in-memory` for many small files in the jar.
+
+*What you lose with `cache-in-memory`.* A file that changes keeps its old content until the application restarts, on disk too. Leave it off for a folder you update in place.
+====
+
+[#declarative-mounts-modules]
+==== The folder of the files and the application module
+
+The application is a Java module, and a module hides the resources of its packages from the other modules. A resource folder whose name could be a Java package, `web/` or `assets/` for instance, may be such a package. Use a name that cannot be one, and the files are found everywhere, with no directive to write:
+
+* `static`, a Java keyword, as above;
+* `META-INF/resources`, with a `-` in its name: the folder of the Servlet convention.
+
+[#module-folder-explained%collapsible]
+.My folder is named web: why does it work on my machine and not in the image?
+====
+*What you observe.* With `vidocq dev` and the packaged application, the files of `web/` are served. In a `jlink` image, where the application is a module of the runtime, every request for them is a `404`, without an error at the start.
+
+*What to do.* Rename the folder `static`, or open it and each of its sub-folders in `module-info.java`:
+
+[source,java]
+----
+opens web;
+opens web.css;
+----
+====
+
+[#single-page-app]
+==== A single-page application
+
+A JavaScript application whose router owns the addresses wants `index.html` for `/orders/42`, which is no file. There is no key for that: a `static` mount answers `404`. Mount the files in code, with a fallback. In the application's `module-info.java`:
+
+[source,java]
+----
+requires io.vidocq.chappe.api;
+requires io.vidocq.runtime.spi;
+requires io.vidocq.runtime.extensions.essentials.chappe;
+
+provides io.vidocq.runtime.spi.VidocqExtension with com.acme.shop.boot.SinglePageApp;
+----
+
+and in the package `com.acme.shop.boot`:
+
+[source,java]
+----
+package com.acme.shop.boot;
+
+import io.vidocq.chappe.api.StaticFileHandler;
+import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
+import io.vidocq.runtime.spi.ExtensionContext;
+import io.vidocq.runtime.spi.VidocqExtension;
+
+public class SinglePageApp implements VidocqExtension {
+
+    @Override
+    public String name() {
+        return "single-page-app";
+    }
+
+    @Override
+    public void onStart(ExtensionContext context) {
+        ChappeMountPoint.instance().mount("/", StaticFileHandler.builder()
+                .addClasspath("static")
+                .spaFallback("/index.html")
+                .build());
+    }
+}
+----
+
+The REST resources may stay on `/`: they are asked first, since a handler mounted in code comes last. `GET /hello` reaches the resource, `GET /css/app.css` the file, `GET /orders/42` the page.
+
+[#websocket-mounts]
+==== `websocket`: a native WebSocket route
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.mount.<name>.handler`
+| —
+| *Required.* The class of a CDI bean that implements `io.vidocq.chappe.api.WebSocketHandler`.
+
+| `vidocq.websocket.allowed-origins`
+| none
+| The other sites whose pages may open a WebSocket here, comma-separated. It covers every WebSocket of the application, the Jakarta ones included. <<websocket-origins-explained,Why am I getting 403?>>
+|===
+
+[source,properties]
+----
+vidocq.http.mount.chat.path=/ws/chat
+vidocq.http.mount.chat.type=websocket
+vidocq.http.mount.chat.handler=com.acme.shop.Chat
+----
+
+[source,java]
+----
+@ApplicationScoped
+public class Chat implements WebSocketHandler {
+
+    @Override
+    public void onText(WebSocket ws, String message) throws IOException {
+        ws.sendText("echo: " + message);
+    }
+}
+----
+
+The application module needs `requires io.vidocq.chappe.api;`. A class that is missing, or is not a `WebSocketHandler`, stops the start. Jakarta WebSocket endpoints (`@ServerEndpoint`) need no mount: see xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#foy-websocket[the Servlet extension].
+
+[#websocket-origins-explained%collapsible]
+.vidocq.websocket.allowed-origins: why does my WebSocket get a 403?
+====
+*Why it exists.* A browser lets a page of any site open a WebSocket to your server, with the cookies of your user. The server has to check where the page comes from: the `Origin` header.
+
+*What you observe.* A page served by the application itself connects. A page of another site, or of another port (`http://localhost:5173`, a front-end development server), gets `403`, and the log has a `WARNING` that names the origin and this key. A client that is no browser sends no `Origin`, and connects.
+
+*When to change it.* List the sites, scheme included, without a final `/`:
+
+[source,properties]
+----
+vidocq.websocket.allowed-origins=https://shop.example,http://localhost:5173
+----
+
+An entry without a scheme, `shop.example`, stops the start. `*` allows every site, which turns the protection off.
+
+*What it does not cover.* A reverse proxy that replaces the `Host` header: every page then looks like another site. Make the proxy keep `Host`, or name it in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`]. The exact rule: xref:reference.adoc#websocket-origins[Reference, origin policy].
+====
+
+[#vidocq-limits]
+=== Limits and timeouts: the values that have no key
+
+These values of the server are fixed in a Vidocq application:
+
+[cols="3,2,5"]
+|===
+| Limit | Value | Past it
+
+| size of a request body
+| 10 MiB
+| `413 Content Too Large`, before the application sees the request when the client announces the size.
+
+| size of the request line and headers
+| 8 KiB
+| `431 Request Header Fields Too Large`. A large cookie, token or query string is the usual reason.
+
+| wait for data of a request body
+| 30 s
+| The connection is closed. A slow upload that keeps sending is not cut.
+
+| wait for a client that does not read its response
+| 30 s
+| The connection is closed.
+
+| connection without a request
+| 60 s
+| The connection is closed. It is kept open between two requests until then.
+
+| stop of the application
+| 30 s
+| The requests in progress have that long to end.
+|===
+
+What each of them covers exactly: xref:reference.adoc#timeouts[Timeouts] and xref:reference.adoc#request-body-limits[Request body limits]. To accept larger uploads, send them in parts, or run <<standalone,Chappe from a `main`>>, where each value is a method.
+
+HTTP/2 has no key either: the server speaks it to a client that asks for it, over HTTPS (negotiated during the handshake) and over plain HTTP (when the client starts with it).
+
+[#http-filters]
+=== Compression and access log
+
+Neither has a key, and both are off. A short class of the application turns them on, with the filters of Chappe. In `module-info.java`:
+
+[source,java]
+----
+requires io.vidocq.chappe.api;
+requires io.vidocq.runtime.spi;
+requires io.vidocq.runtime.extensions.essentials.chappe;
+
+provides io.vidocq.runtime.spi.VidocqExtension with com.acme.shop.boot.HttpFilters;
+----
+
+[source,java]
+----
+package com.acme.shop.boot;
+
+import io.vidocq.chappe.api.Filter;
+import io.vidocq.runtime.extensions.essentials.chappe.ChappeMountPoint;
+import io.vidocq.runtime.spi.ExtensionContext;
+import io.vidocq.runtime.spi.VidocqExtension;
+
+public class HttpFilters implements VidocqExtension {
+
+    @Override
+    public String name() {
+        return "http-filters";
+    }
+
+    @Override
+    public void onStart(ExtensionContext context) {
+        ChappeMountPoint.instance().router("default")   // <1>
+                .filter(Filter.accessLog())             // <2>
+                .filter(Filter.gzip());                 // <3>
+    }
+}
+----
+<1> The listener. The filters see every request it receives: files, REST, servlets, WebSocket handshakes, and the `404` ones. The `https` listener serves what `default` does, and its filters too; any other listener has its own.
+<2> One line per request, at `INFO`, on the logger `io.vidocq.chappe.access`. <<access-log-explained,How to read it>>
+<3> Text answers of 1 KiB and more, to a client that accepts gzip. xref:usage.adoc#negotiated-compression[What is left out]
+
+WARNING: The compression filter holds a response until it is whole: Server-Sent Events sent through it reach the browser only when the stream ends. In an application that has some, leave the filter out, or set `Cache-Control: no-transform` on those responses.
+
+[#access-log-explained%collapsible]
+.The access log: what does a line say?
+====
+[source]
+----
+203.0.113.7 - alice@example.com [04/Dec/2026:18:50:54 +0000] "GET /orders/42 HTTP/1.1" 200 877 12ms
+----
+
+The client's address, the user, the date, the request, the status, the size of the body (`-` when it is not known in advance) and the duration.
+
+*The path* is the one inside the mount: with the REST resources on `/api`, `GET /api/orders/42` is logged as `GET /orders/42`.
+
+*The address behind a proxy.* It is read from `X-Forwarded-For` or `X-Real-IP`, when the request comes from a private address or from the machine itself. A client that calls the server directly from the internet cannot choose the address you read in the log. With xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], the log shows the address the runtime decided.
+
+*The user* is the one an authenticating proxy gives, in `X-Forwarded-User` or `Gap-Auth`, not the one your application authenticated: `-` without such a proxy.
+
+*To write it elsewhere,* give the filter what to call with each line: `Filter.accessLog(System.out::println)`. More: xref:reference.adoc#access-log[Reference, access log].
+====
+
+[#standalone]
+== Standalone
+
+Without Vidocq there is no configuration file: the settings are given in Java.
+
+[#server-builder]
+=== `Server.builder()`
+
+[source,java]
+----
+Server server = Server.builder()
+        .host("127.0.0.1").port(8080)
+        .maxRequestSize(50L * 1024 * 1024)
+        .handler(router)
+        .build();
+server.start();
+----
+
+[cols="3,2,5"]
+|===
+| Method | Default | Description
+
+| `handler(Handler)`
+| —
+| *Required*: what answers the requests, a `Router` most of the time. `build()` fails without it: `Handler is required`.
+
+| `port(int)`
+| `8080`
+| The port. `0` picks a free one: `server.port()` gives it once the server is started.
+
+| `host(String)`
+| `0.0.0.0`
+| The address to listen on; `127.0.0.1` for the machine itself only.
+
+| `backlog(int)`
+| `1024`
+| How many connections the operating system keeps waiting while the server accepts the others.
+
+| `maxRequestSize(long)`
+| 10 MiB
+| The largest request body, in bytes. <<body-limits-explained,What the client gets past it>>
+
+| `maxDrainSize(long)`
+| 1 MiB
+| How much of a body your handler did not read is read for it, to keep the connection. <<body-limits-explained,Why>>
+
+| `maxHeaderSize(int)`
+| 8 KiB
+| The request line and the headers, in bytes. Past it: `431`. xref:reference.adoc#server[What it sets over HTTP/2]
+
+| `readTimeout(Duration)`
+| 30 s
+| The longest wait for the next bytes of a request. <<timeouts-explained,Which timeout does what?>>
+
+| `writeTimeout(Duration)`
+| 30 s
+| The longest wait for a client that does not read its response.
+
+| `idleTimeout(Duration)`
+| 60 s
+| How long a connection may stay without a request.
+
+| `shutdownGracePeriod(Duration)`
+| 30 s
+| How long `stop()` waits for the requests in progress.
+
+| `tls(SSLContext)`, `tls(SSLContext, ClientAuth)`
+| plain HTTP
+| HTTPS, with or without client certificates. <<standalone-https,Complete example>>
+
+| `alpnProtocols(String...)`
+| `h2`, `http/1.1`
+| The protocols offered over HTTPS, the preferred one first. `alpnProtocols("http/1.1")` turns HTTP/2 off over HTTPS.
+
+| `exposeBuildInfo(boolean)`
+| `false`
+| Puts the version of Chappe in the `Server` header, which is `Chappe` alone otherwise. xref:reference.adoc#build-identification-headers[When to turn it on]
+|===
+
+There is no thread pool to size: each connection has its own virtual thread.
+
+[#body-limits-explained%collapsible]
+.maxRequestSize and maxDrainSize: what happens to a body that is too large?
+====
+*Why they exist.* Without a limit, one client could send data for as long as it likes.
+
+*What you observe.* With `maxRequestSize(100)` and a body of 101 bytes, the client gets `413` and `Content-Length 101 exceeds max 100`, and the handler is not called. When the size is not announced (a chunked upload), the read of the body fails in the handler with a `RequestBodyTooLargeException`, and the client gets the same `413` unless the handler answers something else.
+
+*Why a drain.* Over HTTP/1.1, the next request comes behind the body of this one. A handler that answers without reading the body leaves it there: the server reads the rest, up to `maxDrainSize`, so that the connection can be used again. With more left than that, it closes the connection after the response. `0` closes it each time; a negative value is refused.
+
+*When to change them.* Raise `maxRequestSize` for uploads. `maxDrainSize` rarely.
+
+*What they do not cover.* The memory your handler uses: a body is read as it arrives, from `request.body().asInputStream()`, and only `readAllBytes()` holds it whole. The rules of HTTP/2 and gRPC: xref:reference.adoc#request-body-limits[Request body limits].
+====
+
+[#timeouts-explained%collapsible]
+.readTimeout, writeTimeout, idleTimeout: which one does what?
+====
+*Why there are three.* Each one ends a different way of holding a connection for nothing.
+
+[cols="2,4"]
+|===
+| Timeout | It ends
+
+| `readTimeout`
+| a request that started and stopped coming: half a header, half an upload.
+
+| `writeTimeout`
+| a response the client does not read.
+
+| `idleTimeout`
+| a connection on which no request starts, and a TLS handshake that does not end.
+|===
+
+*What you observe.* The connection is closed. A handler that was reading the body gets a `java.net.SocketTimeoutException`.
+
+*When to change them.* Raise `idleTimeout` above the one of the proxy in front, so that the proxy closes first and never sends a request to a connection the server is closing.
+
+*What they do not cover.* The time your handler takes: none of them cuts a slow computation, a stream of events with long silences, or an open WebSocket that says nothing. Zero or a negative value turns `readTimeout` and `writeTimeout` off; give `idleTimeout` a positive value. Every case: xref:reference.adoc#timeouts[Timeouts].
+====
+
+[#standalone-https]
+=== HTTPS
+
+Chappe takes the `SSLContext` of the JDK. From a PKCS#12 key store:
+
+[source,java]
+----
+char[] password = "changeit".toCharArray();
+KeyStore keys = KeyStore.getInstance(new File("server.p12"), password);
+KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+kmf.init(keys, password);
+SSLContext tls = SSLContext.getInstance("TLS");
+tls.init(kmf.getKeyManagers(), null, null);
+
+Server server = Server.builder().port(8443).tls(tls).handler(router).build();
+----
+
+A client that speaks HTTP/2 gets it. Chappe does not read PEM files; `openssl pkcs12 -export -in server.crt -inkey server.key -out server.p12` makes a key store of them. Asking the client for a certificate: xref:usage.adoc#client-certificates[Usage, client certificates]. A server that listens on two ports is two `Server` objects with the same handler.
+
+[#static-file-handler]
+=== Static files: `StaticFileHandler.builder()`
+
+[source,java]
+----
+Handler files = StaticFileHandler.builder()
+        .addPath(Path.of("./public"))
+        .cacheControl("max-age=3600, public")
+        .build();
+
+Router router = Router.builder()
+        .get("/hello", _ -> Response.ok("Hello"))
+        .mount("/files", files)
+        .build();
+----
+
+[cols="3,2,5"]
+|===
+| Method | Default | Description
+
+| `addPath(Path)`
+| —
+| A folder on disk. `addPath` and `addClasspath` can be repeated and mixed: the first that has the file wins. At least one is required.
+
+| `addClasspath(String)`
+| —
+| A folder of the resources, in a jar or not.
+
+| `indexFile(String)`
+| `index.html`
+| The file served for a folder. In the resources, a sub-folder needs <<maven-plugin,the index of the Maven plugin>>: <<index-explained,why>>.
+
+| `notFoundFile(String)`
+| none
+| The page sent, with the status `404`, for a path that matches no file.
+
+| `spaFallback(String)`
+| none
+| The page sent, with the status `200`, for a path that matches no file: what a single-page application needs. It excludes `notFoundFile`.
+
+| `cleanUrls(boolean)`
+| `false`
+| `/about` serves `about.html`.
+
+| `cacheControl(String)`
+| none
+| The `Cache-Control` header of the files served.
+
+| `cacheInMemory(boolean)`
+| `false`
+| Keeps the files of up to 64 KB in memory: <<cache-explained,what you lose>>.
+
+| `preferPrecompressed(boolean)`
+| `false`
+| Serves `app.css.br` or `app.css.gz`, when it is there and the client accepts it, instead of `app.css`.
+|===
+
+[#mount-root-explained%collapsible]
+.Serving the files on the root, next to routes: why is everything but / a 404?
+====
+*What you observe.* With `.mount("/", files)`, `GET /` works and `GET /app.css` is a `404`: the router looks for paths that start with the prefix followed by a `/`, so with `//`.
+
+*What to do.* Mount on the empty prefix. The routes of the router are still looked at first:
+
+[source,java]
+----
+Router router = Router.builder()
+        .get("/hello", _ -> Response.ok("Hello"))
+        .mount("", files)
+        .build();
+----
+
+For the same reason, write `.mount("/files", files)`, without a final `/`.
+
+*What it does not cover.* The `vidocq.http.mount.<name>.path=/` of a Vidocq application, which is fine as it is.
+====
+
+[#router-settings]
+=== Compression, access log, headers and WebSocket: the `Router`
+
+[cols="3,2,5"]
+|===
+| Method of `Router.builder()` | Default | Description
+
+| `filter(Filter.gzip())`, `filter(Filter.gzip(int))`
+| off
+| Compresses the text answers of 1 KiB and more, or of the size given. xref:usage.adoc#negotiated-compression[What is left out]
+
+| `filter(Filter.accessLog())`, `filter(Filter.accessLog(Consumer<String>))`
+| off
+| One line per request, on the logger `io.vidocq.chappe.access` or where you say. <<access-log-explained,How to read it>>
+
+| `filter(Filter.addHeader(name, value))`
+| none
+| A header on every response. `addHeaderIf` and `addHeaderIfEnv` put a condition on it.
+
+| `webSocketOrigins(WebSocketOrigins)`
+| `sameOrigin()`
+| The sites whose pages may open a WebSocket: `WebSocketOrigins.parse("https://shop.example")`. <<websocket-origins-explained,Why am I getting 403?>>
+
+| `notFound(Handler)`
+| an empty `404`
+| What answers a request nothing else does.
+|===
+
+[source,java]
+----
+Router router = Router.builder()
+        .filter(Filter.accessLog(System.out::println))
+        .filter(Filter.gzip())
+        .get("/hello", _ -> Response.ok("Hello"))
+        .build();
+----
+
+The first filter sees the response last: with the access log first, the size in the log is the compressed one.
+
+[#cli]
+== The `chappe serve` command
+
+It serves a folder over HTTP, without a line of Java: xref:integration.adoc#chappe-serve[how to get it]. Only the folder is required:
+
+[source,bash]
+----
+java -jar chappe-cli.jar serve --root /var/www/site
+----
+
+A setting can come from a flag, from an environment variable or from a YAML file given with `--config`. A flag wins over the variable, which wins over the file.
+
+[cols="3,3,2,4"]
+|===
+| Flag | In the YAML file | Default | Description
+
+| `--config FILE`
+| —
+| none
+| The YAML file.
+
+| `--root DIR`
+| `static.root`
+| —
+| *Required*, in one place or the other: the folder to serve. One that does not exist does not stop the start: every request is a `404`.
+
+| `--port N`
+| `server.port`
+| `8080`
+| The port.
+
+| `--bind ADDR`
+| `server.bind`
+| `0.0.0.0`
+| The address to listen on.
+
+| —
+| `static.index-files`
+| `[index.html]`
+| The file served for a folder. Only the first name of the list is used.
+
+| `--fallback PATH`
+| `static.fallback`
+| none
+| The page sent with a `404`: `/404.html`.
+
+| `--spa-fallback PATH`
+| `static.spa-fallback`
+| none
+| The page sent with a `200` for a path that matches no file. <<cli-fallback-explained,Which of the two wins?>>
+
+| `--cache-control STR`
+| `static.cache-control`
+| none
+| The `Cache-Control` header of the files.
+
+| `--gzip`, `--no-gzip`
+| `static.gzip`
+| off
+| Serves the `.br` and `.gz` files next to the originals when they are there, and compresses the other text files of 1 KiB and more.
+
+| `--header KEY=VALUE`
+| `headers.always`
+| none
+| A header on every response. The flag can be repeated, and adds to those of the file.
+
+| —
+| `headers.staging`
+| none
+| Headers added only when the environment variable `STAGING` is `true`: `X-Robots-Tag: "noindex, nofollow"`, to keep a test site out of the search engines.
+
+| `--access-log`, `--no-access-log`
+| `logging.access-log`
+| off
+| One line per request on the standard output. The environment variable `CHAPPE_ACCESS_LOG=true` does the same. <<access-log-explained,How to read it>>
+
+| `--expose-build-info`, `--no-expose-build-info`
+| `server.expose-build-info`
+| off
+| Puts the version of Chappe in the responses.
+
+| `-h`, `--help`
+| —
+| —
+| The list of the flags.
+|===
+
+[#cli-yaml]
+=== The YAML file
+
+[source,yaml]
+----
+server:
+  port: 8080
+  bind: 0.0.0.0
+
+static:
+  root: /var/www/site
+  fallback: /404.html
+  cache-control: "max-age=3600, public"
+  gzip: true
+
+headers:
+  always:
+    X-Content-Type-Options: "nosniff"
+    Referrer-Policy: "strict-origin-when-cross-origin"
+  staging:
+    X-Robots-Tag: "noindex, nofollow"
+
+logging:
+  access-log: true
+----
+
+A key the command does not know is ignored, without a message: check the spelling. What YAML it reads: xref:reference.adoc#yaml-schema[Reference, YAML schema].
+
+[#cli-fallback-explained%collapsible]
+.fallback and spa-fallback: which one wins?
+====
+*Why there are two.* A site of pages wants its "not found" page, with the status `404`. A single-page application wants its `index.html`, with the status `200`, for the addresses its own router handles.
+
+*What you observe when both are set.* `spa-fallback` wins, wherever they are written: `--fallback /404.html` on the command line does nothing when the YAML file has `static.spa-fallback`.
+
+*What to do.* Set one of them. To go from one to the other, remove it from the file.
+====
+
+[#cli-no-tls]
+=== What it does not do
+
+The command speaks plain HTTP only, and has no key for the timeouts and limits: they are the <<server-builder,defaults of the server>>. For HTTPS, put a reverse proxy in front, or write the few lines of <<standalone-https>>. A change of the file needs a restart. The levels of its own logs come from the JDK: xref:reference.adoc#cli-log-levels[log levels].
+
+[#maven-plugin]
+== The Maven plugin
+
+`chappe-static-index-maven-plugin` writes, during the build, the list of the static files of the project, with their size, date and type. The server reads this list instead of asking each file. It can write a compressed copy of them too.
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>io.vidocq.chappe</groupId>
+    <artifactId>chappe-static-index-maven-plugin</artifactId>
+    <version>{project-version}</version>
+    <executions>
+        <execution>
+            <goals><goal>index</goal></goals>
+            <configuration>
+                <compress>gzip</compress>
+            </configuration>
+        </execution>
+    </executions>
+</plugin>
+----
+
+[source]
+----
+[INFO] chappe-static-index: indexed 5 resources (+1 .gz sidecars) → .../target/classes/META-INF/chappe-static-index.properties
+----
+
+[cols="4,2,5"]
+|===
+| Parameter | Default | Description
+
+| `rootPrefix`
+| `static`
+| The folder of the resources to list. When it does not exist, the plugin says so and does nothing.
+
+| `compress` (`chappe.staticIndex.compress`)
+| `none`
+| `gzip` writes `app.css.gz` next to `app.css`. <<compress-explained,Who serves it?>>
+
+| `compressThreshold` (`chappe.staticIndex.compressThreshold`)
+| `1024`
+| The size in bytes under which a file gets no compressed copy.
+
+| `skip` (`chappe.staticIndex.skip`)
+| `false`
+| Does nothing.
+|===
+
+You need it for two things: a folder of the resources whose sub-folders have an index page (<<index-explained,why>>), and the compressed copies.
+
+[#compress-explained%collapsible]
+.compress: who serves the compressed copies?
+====
+*Why it exists.* A file compressed once, during the build, costs nothing to send afterwards.
+
+*What you observe.* A `StaticFileHandler` built with `preferPrecompressed(true)` sends `app.css.gz`, with `Content-Encoding: gzip`, to a client that accepts it. `chappe serve --gzip` does too.
+
+*What it does not cover.* A `static` mount of `vidocq.properties` does not look for them: it sends `app.css`. Mount the files <<single-page-app,in code>>, with `preferPrecompressed(true)`, or use <<http-filters,the compression filter>>. The plugin writes no `.br` file: the JDK has no Brotli. One written by another tool is served.
+====
+
+[#system-properties]
+== System properties
+
+They apply however Chappe runs: in a Vidocq application, from a `main`, or with `chappe serve`.
+
+[cols="3,2,5"]
+|===
+| System property | Default | Description
+
+| `io.vidocq.chappe.grpc.inflateBudget` [.tag-new]#NEW#
+| 32 MiB
+| How many bytes the gzip messages of one gRPC connection may take once decompressed, all calls together. <<inflate-budget-explained,Explanation>>
+
+| `io.vidocq.chappe.http2.orphanedHandlersPerPeer` [.tag-new]#NEW#
+| `100`
+| How many handlers one client may leave running on HTTP/2 connections it closed. <<orphaned-handlers-explained,Explanation>>
+|===
+
+[#inflate-budget-explained%collapsible]
+.inflateBudget: what is it for?
+====
+*Why it exists.* A few kilobytes of gzip can become megabytes of memory. One message is limited to 4 MiB, but a connection can carry a hundred calls at once.
+
+*What you observe.* A call whose message does not fit in what the connection has left ends with the gRPC status `RESOURCE_EXHAUSTED`. The other calls go on.
+
+*When to change it.* When legitimate clients send many large compressed messages at once on one connection. The value is a number of bytes; one that is not a number is ignored with a `WARNING`:
+
+[source,bash]
+----
+java -Dio.vidocq.chappe.grpc.inflateBudget=134217728 ...
+----
+
+*What it does not cover.* Uncompressed messages, and the number of connections: each has its own budget. Details: xref:reference.adoc#request-body-limits[Request body limits].
+====
+
+[#orphaned-handlers-explained%collapsible]
+.orphanedHandlersPerPeer: why are requests refused after a client reconnects?
+====
+*Why it exists.* When an HTTP/2 connection closes, the handlers it started run to their end. A client that starts a hundred requests, closes the connection and starts again would fill the server with work nobody waits for.
+
+*What you observe.* Past the limit, the new requests of that client are refused with `REFUSED_STREAM`, which HTTP/2 clients send again by themselves. The count goes down as the handlers end.
+
+*When to change it.* Set it to `off` on a server that only a proxy reaches: every user then has the address of the proxy, and shares its count. Raise it for clients with many long calls that reconnect often.
+
+[source,bash]
+----
+java -Dio.vidocq.chappe.http2.orphanedHandlersPerPeer=off ...
+----
+
+*What it does not cover.* HTTP/1.1, where a connection has one request at a time. Details: xref:reference.adoc#http2-stream-resets[HTTP/2 stream resets].
+====

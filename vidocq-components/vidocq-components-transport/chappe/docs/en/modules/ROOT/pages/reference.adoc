@@ -1,8 +1,8 @@
 = Reference
-:description: Maven coordinates, Java modules, public API, YAML/CLI configuration, Maven plugin.
+:description: Maven coordinates, Java modules, public API, exact limits and timeouts, HTTP conformance.
 
 [.lead]
-This page is the canonical Chappe reference: Maven artifacts, exported Java modules, the major public API, the CLI YAML schema, CLI flags, and the pre-compression Maven plugin. For RFC conformance see xref:concepts.adoc[Concepts] and `chappe-conformance` in the repository.
+The Maven artifacts, the exported Java modules, the major public API, and the exact rules of the limits and timeouts. The settings are on xref:configuration.adoc[Configuration]. For RFC conformance see xref:concepts.adoc[Concepts] and `chappe-conformance` in the repository.
 
 == Maven artifacts
 
@@ -99,14 +99,8 @@ public interface Server extends AutoCloseable {
 }
 ----
 
-The builder is the nested `Server.Builder` interface:
+The builder is the nested `Server.Builder` interface. Its methods, with their defaults and when to change them: xref:configuration.adoc#server-builder[Configuration, `Server.builder()`]. What the table there does not say:
 
-* `port(int)`
-* `host(String)`
-* `handler(Handler)`
-* `backlog(int)`
-* `readTimeout(Duration)` / `writeTimeout(Duration)` / `idleTimeout(Duration)`
-* `maxRequestSize(long)` / `maxDrainSize(long)`
 * `maxHeaderSize(int)` — the request header section, 8 KiB by default. HTTP/1.1 counts its raw bytes and answers `431` past it. Over HTTP/2 it also sets the limits on a header list:
 ** the advertised `SETTINGS_MAX_HEADER_LIST_SIZE`, S below, is `maxHeaderSize + 32 * 100` (11,392 bytes by default), measured as RFC 9113 §6.5.2 does (each name and value plus 32 per field), so a section HTTP/1.1 accepts fits;
 ** a list past it is still decoded, so the HPACK context of the connection stays intact, and its stream alone gets `431 Request Header Fields Too Large`, then `RST_STREAM(NO_ERROR)` if its body has not ended; the handler is not called. A gRPC call gets the same HTTP `431` before it is routed, which gRPC clients report as `UNKNOWN` (the gRPC mapping of HTTP statuses). Trailers past it reset their stream with `RST_STREAM(ENHANCE_YOUR_CALM)`;
@@ -114,10 +108,7 @@ The builder is the nested `Server.Builder` interface:
 ** the setting is advisory: RFC-compliant clients do not send a larger list, so the `431` serves the clients that ignore it.
 * `tls(SSLContext)` — TLS, no client certificate (`ClientAuth.NONE`)
 * `tls(SSLContext, ClientAuth)` — TLS with a client certificate mode, see xref:usage.adoc#client-certificates[Usage — client certificates]; the last `tls(...)` call wins for both context and mode
-* `alpnProtocols(String...)`
-* `shutdownGracePeriod(Duration)`
 * `exposeBuildInfo(boolean)` — puts Chappe's version and build in `Server` and `X-Chappe-Build`; off by default, see <<build-identification-headers>>
-* `build()` returns a `Server`
 
 The executor is not configurable: every connection is handled on its own virtual thread.
 
@@ -286,6 +277,7 @@ public interface Filter {
     static Filter gzip(int threshold);
     static Filter accessLog();                          // <1>
     static Filter accessLog(Consumer<String> sink);     // <2>
+    static Filter accessLog(Consumer<String> sink, Collection<String> trustedProxyCidrs);
 
     default Filter andThen(Filter next);
 }
@@ -315,7 +307,7 @@ Loaded once at startup from `chappe-build.properties` at the jar root (generated
 StaticFileHandler.builder()
     .addPath(Path)                       // filesystem (zero-copy sendfile)
     .addClasspath(String resourceRoot)   // classpath (jar, module)
-    .cacheInMemory(boolean)              // ETag cache for classpath resources
+    .cacheInMemory(boolean)              // files up to 64 KB kept in memory, with an ETag
     .cacheControl(String)
     .preferPrecompressed(boolean)        // .br / .gz sidecars when Accept-Encoding allows
     .spaFallback(String)                 // 200 on 404 (SPA mode)
@@ -324,6 +316,8 @@ StaticFileHandler.builder()
     .cleanUrls(boolean)                  // extensionless /admin retried as admin.html
     .build();
 ----
+
+Their defaults, and what each one changes: xref:configuration.adoc#static-file-handler[Configuration, static files].
 
 === `AcceptEncoding`
 
@@ -413,66 +407,20 @@ public record TlsInfo(String protocol, String cipherSuite, byte[] sessionId,
 
 == `chappe serve` CLI configuration
 
+The command, its flags and its file are on xref:configuration.adoc#cli[Configuration, the `chappe serve` command].
+
 [#_chappe_serve_cli]
 === Flags
 
-[cols="2,3"]
-|===
-| Flag | Effect
-
-| `--config FILE`         | load a YAML file
-| `--root DIR`            | override `static.root`
-| `--port N`              | override `server.port` (default 8080)
-| `--bind ADDR`           | override `server.bind` (default 0.0.0.0)
-| `--fallback PATH`       | override `static.fallback` (status 404)
-| `--spa-fallback PATH`   | enable SPA mode (status 200 on 404)
-| `--cache-control STR`   | override `static.cache-control`
-| `--gzip` / `--no-gzip`  | enable/disable compression
-| `--access-log` / `--no-access-log` | enable/disable Apache CLF access log on stdout
-| `--header KEY=VALUE`    | add a header (repeatable, merged into `headers.always`)
-| `--expose-build-info` / `--no-expose-build-info` | override `server.expose-build-info` (default off)
-| `-h, --help`            | help
-|===
-
-Flags override YAML values.
+See xref:configuration.adoc#cli[the table of the flags]. A flag wins over an environment variable, which wins over the YAML file.
 
 === Environment variables
 
-[cols="2,3"]
-|===
-| Variable | Effect
-
-| `STAGING=true`              | enables the `headers.staging` block (typically `X-Robots-Tag: noindex, nofollow`)
-| `CHAPPE_ACCESS_LOG=true`    | enables the access log (equivalent to `--access-log`; CLI flag takes precedence)
-|===
+`STAGING=true` adds the headers of `headers.staging`, and `CHAPPE_ACCESS_LOG=true` turns the access log on: xref:configuration.adoc#cli[same table].
 
 === YAML schema
 
-[source,yaml]
-----
-server:
-  port: 8080
-  bind: 0.0.0.0
-  expose-build-info: false           # true: version and build in Server and X-Chappe-Build
-
-static:
-  root: /var/www/site
-  fallback: /404.html               # status 404
-  spa-fallback: /index.html         # status 200 (mutually exclusive with fallback)
-  index-files: [index.html]
-  cache-control: "max-age=3600, public"
-  gzip: true                         # negotiated through Accept-Encoding
-
-headers:
-  always:                            # injected on every response
-    X-Content-Type-Options: "nosniff"
-    Referrer-Policy: "strict-origin-when-cross-origin"
-  staging:                           # active when env var STAGING=true
-    X-Robots-Tag: "noindex, nofollow"
-
-logging:
-  access-log: false
-----
+The keys, with an example of the whole file: xref:configuration.adoc#cli-yaml[Configuration, the YAML file].
 
 [#cli-log-levels]
 The levels of the server's own loggers (`io.vidocq.chappe.*`) come from the JDK logging configuration, not from the YAML file: `JAVA_OPTS="--enable-preview -Djava.util.logging.config.file=/etc/chappe/logging.properties" chappe serve ...`. A `logging.level` key is accepted and ignored, like any key the CLI does not know; up to 0.4.0-RC2 the schema listed it, and the CLI read it and never applied it.
@@ -520,7 +468,7 @@ Format: extended Apache Combined Log Format, one line per request on `System.out
 
 [source]
 ----
-1.2.3.4 - yann.blazart@gmail.com [09/May/2026:18:50:54 +0000] "GET /a.png HTTP/1.1" 200 877719 12ms
+1.2.3.4 - alice@example.com [09/May/2026:18:50:54 +0000] "GET /a.png HTTP/1.1" 200 877719 12ms
 ----
 
 Field resolution:
@@ -537,27 +485,12 @@ Available as a public API filter via `Filter.accessLog()` (the `io.vidocq.chappe
 
 == Maven plugin: pre-compression
 
-[source,xml]
-----
-<plugin>
-  <groupId>io.vidocq.chappe</groupId>
-  <artifactId>chappe-static-index-maven-plugin</artifactId>
-  <executions>
-    <execution>
-      <goals><goal>index</goal></goals>
-      <configuration>
-        <compress>gzip</compress>            <!-- default: none -->
-        <compressThreshold>1024</compressThreshold>
-      </configuration>
-    </execution>
-  </executions>
-</plugin>
-----
+`chappe-static-index-maven-plugin`, goal `index`. Its parameters, and when you need it: xref:configuration.adoc#maven-plugin[Configuration, the Maven plugin].
 
 Generates:
 
-* `META-INF/chappe-static-index.properties` — O(1) index (path → size + ETag).
-* `.gz` sidecars for files above the threshold.
+* `META-INF/chappe-static-index.properties`: for each file, its size, date, type and digest.
+* with `<compress>gzip</compress>`, a `.gz` copy of the files above the threshold.
 
 Served zero-copy by `StaticFileHandler.preferPrecompressed(true)`.
 
@@ -603,7 +536,7 @@ A window opened a few bytes at a time, by `WINDOW_UPDATE` or by a `SETTINGS_INIT
 
 * **Java**: 25 (LTS), no preview flag required (`ScopedValue` is final since JEP 506).
 * **Maven**: 3.10.0, pinned at the root of the monorepo (POM `modelVersion 4.0.0`).
-* **Java Modules** strict: no classpath, no `--add-opens`.
+* **Java Modules**: every jar is a Java module, with no `--add-opens`. Chappe runs on the module path and on the class path.
 
 == Bugs and benchmarks
 

@@ -1,0 +1,508 @@
+= HTTPS and reverse proxies
+:description: HTTPS in a Vidocq application, with its certificates, redirect and HSTS, and the settings of an application behind a reverse proxy.
+
+[.lead]
+The settings of a Vidocq application that serves HTTPS itself, or that a reverse proxy serves over HTTPS. Without Vidocq: xref:configuration.adoc#standalone-https[Configuration, HTTPS standalone].
+
+[cols="3,2"]
+|===
+| Your situation | Read
+
+| The application ends HTTPS itself: browsers reach it directly
+| <<https>>, then <<insecure-requests>> and <<hsts>>
+
+| A proxy or a load balancer ends HTTPS, and calls the application over HTTP
+| <<trusted-proxies>>
+
+| You want HTTPS on your machine, to develop
+| `vidocq dev --https-self-signed` generates a certificate for `localhost` and serves it on port 8443
+
+| Only some of your users or services may connect
+| <<client-certificates>>
+
+| An administration port of its own, over HTTPS
+| <<https-named-listener>>
+|===
+
+[#https]
+== HTTPS
+
+Give the server its certificate and its private key:
+
+[source,properties]
+----
+vidocq.tls.cert=/etc/myapp/tls/server.crt
+vidocq.tls.key=/etc/myapp/tls/server.key
+----
+
+The application then answers on two ports, with the same content: `http://localhost:8080/` as before, and `https://localhost:8443/`. The log says so:
+
+[source]
+----
+Chappe listener 'default' started on http://localhost:8080/
+Chappe listener 'https' started on https://localhost:8443/
+----
+
+No dependency is added: the JDK does the TLS. A client that speaks HTTP/2 gets it.
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.https.port`
+| `8443`
+| The HTTPS port. `0` picks a free one.
+
+| `vidocq.https.host`
+| the host of `default`
+| The address the HTTPS port listens on.
+
+| `vidocq.tls.cert`
+| —
+| The certificate, a PEM file. <<pem-explained,What must the files hold?>>
+
+| `vidocq.tls.key`
+| —
+| Its private key, a PKCS#8 PEM file. It goes with `vidocq.tls.cert`.
+
+| `vidocq.tls.key-password`
+| none
+| The password of the private key, when the file is encrypted.
+
+| `vidocq.tls.key-store`
+| —
+| A key store that holds both, instead of the two files. <<key-store-explained,With several keys in it?>>
+
+| `vidocq.tls.key-store-password`
+| —
+| The password of the key store, and of its key.
+
+| `vidocq.tls.key-store-type`
+| `PKCS12`
+| The type of the key store: `JKS` for an old one.
+
+| `vidocq.tls.key-alias`
+| the only key
+| Which key of the store to serve, when it holds several.
+
+| `vidocq.tls.protocols`
+| `TLSv1.3,TLSv1.2`
+| The versions of TLS accepted. <<protocols-explained,When to narrow them>>
+
+| `vidocq.tls.cipher-suites`
+| those of the JDK
+| The cipher suites offered, the preferred one first. <<protocols-explained,When to narrow them>>
+|===
+
+A `vidocq.https.*` or `vidocq.tls.*` key without a certificate stops the start: `vidocq.https.port` alone does not turn HTTPS on.
+
+[#pem-explained%collapsible]
+.vidocq.tls.cert and vidocq.tls.key: what must the files hold?
+====
+*The certificate.* The whole chain: the certificate of the server first, then those of the authorities between it and the root. With the server's alone, browsers may work while other clients say that the certificate is not trusted.
+
+*The key.* A PEM file that starts with `-----BEGIN PRIVATE KEY-----`, or with `-----BEGIN ENCRYPTED PRIVATE KEY-----` and `vidocq.tls.key-password`. A file that starts with `-----BEGIN RSA PRIVATE KEY-----` is the older format: the start stops, and the message gives the command that converts it:
+
+[source,bash]
+----
+openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key
+----
+
+*What stops the start.* A file that cannot be read, a certificate without its key, a wrong password, a key store next to the PEM files. The message names the key, and never holds a password.
+
+*What does not.* A certificate and a key that were not made for each other: the application starts, and every HTTPS connection fails. Compare them first, the two commands must print the same thing:
+
+[source,bash]
+----
+openssl x509 -in server.crt -noout -pubkey
+openssl pkey -in server.key -pubout
+----
+
+A key written wrong, `vidocq.tls.protocol` for `vidocq.tls.protocols`, is ignored too.
+
+*What it does not cover.* The renewal. The files are read at the start: restart the application when the certificate changes.
+====
+
+[#key-store-explained%collapsible]
+.vidocq.tls.key-store: which key does the server use?
+====
+*Why it exists.* Many organisations deliver a certificate as one `.p12` file.
+
+[source,properties]
+----
+vidocq.tls.key-store=/etc/myapp/tls/server.p12
+vidocq.tls.key-store-password=${TLS_STORE_PASSWORD}
+----
+
+*What you observe.* With one key in the store, nothing else is needed. With several, the start stops and lists them: `server.p12 holds several key entries, api, legacy: set vidocq.tls.key-alias to the one the listener serves`. An alias that is not a key of the store stops it too, and so does a store that holds certificates only.
+
+*What it does not cover.* Several certificates on one port, chosen by the name the client asks for: one listener serves one key.
+====
+
+[#protocols-explained%collapsible]
+.vidocq.tls.protocols and cipher-suites: when do I narrow them?
+====
+*Why they exist.* To follow a security policy that forbids TLS 1.2, or that lists the cipher suites allowed.
+
+[source,properties]
+----
+vidocq.tls.protocols=TLSv1.3
+vidocq.tls.cipher-suites=TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256
+----
+
+*What you observe.* A client that speaks none of them fails its handshake. The detailed startup report shows what is served: `https tls  TLSv1.3, TLS_AES_256_GCM_SHA384`.
+
+*What stops the start.* A name the JDK does not know, a version or a suite the JDK disables (`TLSv1.1`, an `RC4` suite), and suites that belong to none of the versions: a TLS 1.2 suite alone with `TLSv1.3` would let nobody in. The message lists what the JDK accepts.
+
+*When to leave them alone.* Without a policy to follow. The defaults of the JDK are maintained with it; a list you write is not.
+====
+
+[#insecure-requests]
+=== What happens to plain HTTP
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.insecure-requests`
+| `enabled`
+| What the HTTP port does once HTTPS is on: `enabled`, `redirect` or `disabled`. <<insecure-requests-explained,Which one?>>
+|===
+
+[#insecure-requests-explained%collapsible]
+.vidocq.http.insecure-requests: which one do I need?
+====
+*Why it exists.* Without it, the same application answers over HTTP and HTTPS, and a password can travel in clear.
+
+[cols="1,4"]
+|===
+| Value | The HTTP port
+
+| `enabled`
+| serves everything, as before.
+
+| `redirect`
+| answers every request with `308 Permanent Redirect` to the same address over HTTPS. The client sends the same method and body again. Nothing of the application is reached over HTTP.
+
+| `disabled`
+| is closed: the connection is refused.
+|===
+
+*When to change it.* `redirect` for an application people type the address of. `disabled` for an API whose clients know its HTTPS address.
+
+[source,properties]
+----
+vidocq.http.insecure-requests=redirect
+----
+
+*How the address is made.* From the host the client asked for, its `Host` header, and the HTTPS port, left out when it is 443. A request without a usable `Host` gets `400`. When a proxy or a container publishes the HTTPS port under another number, the redirect goes to the wrong port: let the proxy redirect, or name it in <<trusted-proxies,`vidocq.http.proxy.trusted`>>.
+
+*What it does not cover.* The other listeners: only `default` redirects. `redirect` without HTTPS stops the start: it has nowhere to redirect to.
+====
+
+[#confidential%collapsible]
+.A servlet with a CONFIDENTIAL constraint: which port does it redirect to?
+====
+A `CONFIDENTIAL` or `INTEGRAL` constraint of the web application redirects a plain HTTP request on its own, whatever the key above, to the port the HTTPS listener bound, `vidocq.https.port=0` included. `vidocq.servlet.confidential-port` names another port: the one the clients see behind a proxy. Without HTTPS and without that key, such a request gets `403`. The `servlet` section of the startup report names the port, `Confidential port`, and where it comes from. A request a trusted proxy forwarded as `https` is confidential already (<<trusted-proxies>>).
+====
+
+[#hsts]
+=== HSTS: telling browsers to stay on HTTPS
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.https.hsts.max-age`
+| no header
+| How long a browser refuses plain HTTP for this host once it has seen the site over HTTPS: `P365D`, `PT5M`. <<hsts-explained,Read this before turning it on>>
+
+| `vidocq.https.hsts.include-sub-domains`
+| `false`
+| `true` says the same of every sub-domain of the host.
+
+| `vidocq.https.hsts.preload`
+| `false`
+| `true` is the consent the lists built into the browsers ask for. It needs `include-sub-domains=true` and at least `P365D`.
+|===
+
+[#hsts-explained%collapsible]
+.vidocq.https.hsts.max-age: what am I committing to?
+====
+*Why it exists.* A redirect protects from the second request on: the first one, over HTTP, can still be intercepted. With HSTS (RFC 6797), a browser that has come once does not send that first request any more: it goes to HTTPS by itself, even from an `http://` link.
+
+*What you observe.* Each response over HTTPS carries the header, error pages included: `Strict-Transport-Security: max-age=31536000; includeSubDomains`. Over HTTP it is never sent, as browsers ignore it there. A response on which the application set this header itself keeps its own.
+
+*When to change it.* When HTTPS works, and for good. *A browser keeps it for the whole duration*: if the certificate expires, or if a sub-domain has none, those users cannot reach the site until then, and you cannot take it back. Start with five minutes, then raise it:
+
+[source,properties]
+----
+vidocq.https.hsts.max-age=PT5M
+# later
+# vidocq.https.hsts.max-age=P365D
+# vidocq.https.hsts.include-sub-domains=true
+----
+
+`PT0S` tells the browsers that come back to forget it.
+
+*What stops the start.* A value that is not a duration, `365` for instance; a flag other than `true` or `false`, or without a `max-age`; an unknown key under `vidocq.https.hsts.`; any of these keys without a certificate.
+
+*What it does not cover.* An application behind a proxy that ends HTTPS: the proxy sends the header.
+====
+
+[#client-certificates]
+== Client certificates
+
+The server can ask the clients for a certificate too: each service or person that connects proves who it is before sending anything.
+
+[source,properties]
+----
+vidocq.tls.client-auth=required
+vidocq.tls.trust-cert=/etc/myapp/tls/partners-ca.crt
+----
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.tls.client-auth`
+| `none`
+| `none` does not ask, `request` asks and accepts a client without one, `required` refuses it. <<client-auth-explained,What each client gets>>
+
+| `vidocq.tls.trust-cert`
+| none
+| The certificates accepted, or those of the authorities that issue them: PEM files, comma-separated.
+
+| `vidocq.tls.trust-store`
+| none
+| The same in a key store. It can be given together with `trust-cert`.
+
+| `vidocq.tls.trust-store-password`
+| —
+| The password of the trust store.
+
+| `vidocq.tls.trust-store-type`
+| `PKCS12`
+| The type of the trust store.
+|===
+
+[#client-auth-explained%collapsible]
+.vidocq.tls.client-auth: request or required?
+====
+*Why there are two.* `required` when nobody may connect without a certificate. `request` when only a part of the application needs one: the application looks at what it received, and decides.
+
+[cols="2,2,2"]
+|===
+| The client sends | `request` | `required`
+
+| no certificate | accepted | refused, with the TLS alert `certificate required`
+| a certificate you trust | accepted | accepted
+| another one | refused | refused
+|===
+
+*How the application reads it.* A servlet finds the chain in the request attribute `jakarta.servlet.request.X509Certificate`, and the Servlet extension can authenticate the caller with it: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#servlet-client-cert[`CLIENT-CERT`]. A Chappe handler finds it in xref:usage.adoc#request-tls[`Request.tls()`].
+
+*Why `trust-cert` or `trust-store` is required.* Without one of them the start stops. The JDK would otherwise trust its public authorities, and anyone can buy a certificate from those.
+
+*What it does not cover.* The plain HTTP port, which asks nothing: set <<insecure-requests,`vidocq.http.insecure-requests=disabled`>>. Nor a proxy that ends HTTPS: the proxy sees the certificate, not the application.
+====
+
+[#trusted-proxies]
+== Behind a reverse proxy
+
+A reverse proxy or a load balancer that ends HTTPS calls the application over HTTP, from its own address, often with another host. The application then sees the proxy instead of the client: links and redirects start with `http://`, the session cookie is not `Secure`, every client has the same address.
+
+The proxy says what the client sent in headers. Name the proxy, and the application believes them:
+
+[source,properties]
+----
+vidocq.http.proxy.trusted=10.0.0.0/8, 192.168.1.10, ::1
+vidocq.http.proxy.headers=x-forwarded
+----
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.proxy.trusted`
+| nobody
+| The addresses and ranges of the proxies, comma-separated. <<trusted-explained,Why not everybody?>>
+
+| `vidocq.http.proxy.headers`
+| `forwarded`
+| Which headers the proxy writes: `forwarded` is `Forwarded` (RFC 7239); `x-forwarded` is `X-Forwarded-For`, `-Proto`, `-Host` and `-Port`, the ones most proxies write. <<proxy-headers-explained,How do I know?>>
+|===
+
+These two keys cover the HTTP port and the HTTPS one. Another listener has <<https-named-listener,its own>>.
+
+[#trusted-explained%collapsible]
+.vidocq.http.proxy.trusted: why not trust everybody?
+====
+*Why it exists.* Any client can write these headers too. One that is believed chooses the address your log shows, passes for HTTPS, and chooses the host of the links you send.
+
+*What you observe.* A request with `Forwarded: for=203.0.113.7;proto=https;host=shop.example`, sent to a resource that returns its own address:
+
+[cols="3,4"]
+|===
+| Who sends it | What the application sees
+
+| a proxy of the list
+| `https://shop.example/echo`, a secure request, from `203.0.113.7`
+
+| anybody else, when the list is set
+| `http://127.0.0.1:8080/echo`, and no `Forwarded` nor `X-Forwarded-*` header: they are removed
+
+| anybody, without the list
+| `http://127.0.0.1:8080/echo`, and the headers as the client wrote them
+|===
+
+*When to change it.* As soon as a proxy is in front. Give the addresses the application receives the connections from, as your network sees them: the range of the cluster or of the container network, often.
+
+*What stops the start.* A host name: `'proxy.local' is not an IP address or a CIDR range`. Whoever answers the DNS would decide who is trusted. So does an unknown key under `vidocq.http.proxy.`, and `headers` without `trusted`.
+
+*What it does not cover.* A range that holds every address, `0.0.0.0/0`, is accepted with a `WARNING`. It is right only when nothing but the proxy can reach the port.
+====
+
+[#proxy-headers-explained%collapsible]
+.vidocq.http.proxy.headers: which headers does my proxy write?
+====
+*Why there is a choice.* A proxy writes one family and lets the other through as the client sent it. Reading both would let a client use the one the proxy does not control: one is read, never both.
+
+*How to know.* Look at the configuration of the proxy. When the application still sees `http://` and the proxy's address with `trusted` set, the family is the wrong one.
+
+*What the proxy must do.* Write the headers itself, replacing what the client sent, or adding to it for `X-Forwarded-For` and `Forwarded`. A proxy that passes the client's `X-Forwarded-Proto` through lets that client say `https`. For nginx, from its documentation (not tried here):
+
+[source,nginx]
+----
+location / {
+    proxy_pass http://10.0.0.5:8080;
+    proxy_set_header Host              $host;
+    proxy_set_header X-Forwarded-Host  $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+}
+----
+
+*What it does not cover.* `X-Forwarded-Prefix` is not read: have the proxy keep the path, and put the application under the same prefix (`vidocq.rest.context-path`, `vidocq.servlet.context-path`).
+====
+
+[#proxy-effects]
+=== What changes for the application
+
+The request is changed before anything of the application reads it, so every stack agrees:
+
+[cols="1,3",options="header"]
+|===
+| What | Where it shows
+
+| The scheme
+| `HttpServletRequest.getScheme()`, `isSecure()` and `getRequestURL()`, the REST `UriInfo` and `SecurityContext.isSecure()`, the `Secure` flag of the session cookie, a `CONFIDENTIAL` or `INTEGRAL` constraint, the redirect to HTTPS and HSTS.
+
+| The client address
+| `getRemoteAddr()`, `getRemoteHost()` and `getRemotePort()` (`0` when the proxy gives no port), and the access log.
+
+| The host and its port
+| The `Host` header, hence `getServerName()`, `getServerPort()`, the base URI of `UriInfo`, the `Location` of `sendRedirect` and of the redirects to HTTPS, and the same-origin check of a WebSocket handshake. A host without a port is on the default port of the scheme, 80 or 443.
+
+| An open WebSocket
+| What its handshake request saw, for as long as the connection lasts. A Jakarta WebSocket `Session`: its `jakarta.websocket.endpoint.remoteAddress` user property, `isSecure()` and `getRequestURI()` (`wss://shop.example/chat` for a request forwarded as `https`). A Chappe `WebSocket`: `remoteAddress()` and `isSecure()`.
+|===
+
+`getLocalAddr()`, `getLocalPort()`, `getServletConnection()` and `Request.tls()` still describe the connection of the last hop: a request forwarded as `https` over plain HTTP is secure, has no TLS session and no client certificate. So does the `jakarta.websocket.endpoint.localAddress` user property of a WebSocket session.
+
+[#proxy-chain%collapsible]
+.Several proxies in a row: who is the client?
+====
+Each proxy adds a hop. The runtime walks the chain from the nearest hop, the last written, over the trusted proxies, and stops at the first hop that is not one: it is the client, and whatever is written before it came from the client itself and is not read. When every hop is trusted, the farthest one is the client. Every proxy of the chain must therefore be in `vidocq.http.proxy.trusted`.
+
+With `Forwarded`, the scheme and the host are those of the client's element. With `X-Forwarded-Proto`, `-Host` and `-Port`, a header that holds a list is read at the same place from the end as the client in `X-Forwarded-For`, and at its first value when it is shorter: proxies set these headers more often than they append to them.
+
+A client that hides (`for=unknown`, `for=_hidden`) or that is no address leaves the remote address at the last proxy that could be named.
+====
+
+[#proxy-unreadable%collapsible]
+.What happens to a header that cannot be read?
+====
+A scheme other than `http` and `https`, a host that is no host name or address, a port that is none, an element that is no `name=value`: the value is left out with a `DEBUG` log of `io.vidocq.runtime.extensions.essentials.chappe.ForwardedRequests`, and the request keeps what the connection says. It never fails. A quote a client left open in `Forwarded` does not hide what the proxy appended after it.
+====
+
+[#proxy-https%collapsible]
+.Redirects and HSTS: who sends them, the proxy or the application?
+====
+*The redirect to HTTPS.* With `vidocq.http.insecure-requests=redirect` and a certificate in the application, a request a trusted proxy forwarded as `https` is served, and one forwarded as `http` is redirected to the forwarded host on port 443: the HTTPS port of the application is not the one the clients reach. A `CONFIDENTIAL` constraint redirects to `vidocq.servlet.confidential-port`: set it to the HTTPS port of the proxy, `443`.
+
+*HSTS.* It stays the header of a listener that ends TLS. The HTTP port never sends it, even for a request forwarded as `https`: the proxy that ends TLS for the host sends its own. An HTTPS listener behind a trusted proxy leaves it out of the response to a request forwarded as `http`, which the client reads over plain HTTP.
+====
+
+[#https-named-listener]
+== On another listener
+
+A listener of your own (xref:configuration.adoc#listeners[Several listeners]) speaks HTTPS when it has a certificate of its own. Its keys are the ones above, under its name:
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,admin
+vidocq.chappe.listener.admin.host=127.0.0.1
+vidocq.chappe.listener.admin.port=9443
+vidocq.chappe.listener.admin.tls.key-store=/etc/myapp/tls/admin.p12
+vidocq.chappe.listener.admin.tls.key-store-password=${ADMIN_STORE_PASSWORD}
+vidocq.chappe.listener.admin.tls.client-auth=required
+vidocq.chappe.listener.admin.tls.trust-cert=/etc/myapp/tls/operators-ca.crt
+----
+
+*Nothing is inherited.* `vidocq.tls.*`, `vidocq.https.*` and `vidocq.http.proxy.*` do not reach this listener, and its own keys reach no other. Each key has the default and the meaning of the one on its right:
+
+[cols="6,4"]
+|===
+| Key of the listener `<name>` | Same as
+
+| `vidocq.chappe.listener.<name>.tls.cert` | `vidocq.tls.cert`
+| `vidocq.chappe.listener.<name>.tls.key` | `vidocq.tls.key`
+| `vidocq.chappe.listener.<name>.tls.key-password` | `vidocq.tls.key-password`
+| `vidocq.chappe.listener.<name>.tls.key-store` | `vidocq.tls.key-store`
+| `vidocq.chappe.listener.<name>.tls.key-store-password` | `vidocq.tls.key-store-password`
+| `vidocq.chappe.listener.<name>.tls.key-store-type` | `vidocq.tls.key-store-type`
+| `vidocq.chappe.listener.<name>.tls.key-alias` | `vidocq.tls.key-alias`
+| `vidocq.chappe.listener.<name>.tls.protocols` | `vidocq.tls.protocols`
+| `vidocq.chappe.listener.<name>.tls.cipher-suites` | `vidocq.tls.cipher-suites`
+| `vidocq.chappe.listener.<name>.tls.client-auth` | `vidocq.tls.client-auth`
+| `vidocq.chappe.listener.<name>.tls.trust-cert` | `vidocq.tls.trust-cert`
+| `vidocq.chappe.listener.<name>.tls.trust-store` | `vidocq.tls.trust-store`
+| `vidocq.chappe.listener.<name>.tls.trust-store-password` | `vidocq.tls.trust-store-password`
+| `vidocq.chappe.listener.<name>.tls.trust-store-type` | `vidocq.tls.trust-store-type`
+| `vidocq.chappe.listener.<name>.hsts.max-age` | `vidocq.https.hsts.max-age`
+| `vidocq.chappe.listener.<name>.hsts.include-sub-domains` | `vidocq.https.hsts.include-sub-domains`
+| `vidocq.chappe.listener.<name>.hsts.preload` | `vidocq.https.hsts.preload`
+| `vidocq.chappe.listener.<name>.proxy.trusted` | `vidocq.http.proxy.trusted`
+| `vidocq.chappe.listener.<name>.proxy.headers` | `vidocq.http.proxy.headers`
+|===
+
+[#https-named-listener-explained%collapsible]
+.Which names can I not use?
+====
+*`default`* takes none of these keys: the start stops, and the message gives the key to write instead. What it serves goes over HTTPS through the `https` listener, next to it or, with `vidocq.http.insecure-requests=disabled`, alone.
+
+*`https`* is the listener `vidocq.tls.*` starts: give yours another name. While `vidocq.tls.*` is set, `https` in `vidocq.chappe.listeners` stops the start.
+
+A listener without a certificate stays on plain HTTP: its `proxy.*` keys work, its `hsts.*` keys stop the start. A listener an extension declares for itself (xref:vidocq-extension.adoc#extension-listeners[the dev console's, for instance]) speaks plain HTTP.
+====
+
+[#https-check]
+== Checking what is served
+
+With `vidocq.startup.report=detailed`, the `http` section of the startup report has one row per decision:
+
+[source]
+----
+http          HTTP (Chappe) | 0 ms
+  2 listeners
+  default                  http://localhost:8080/
+  default redirects to     https://localhost:8443/
+  default trusted proxies  X-Forwarded-* from 10.0.0.0/8, ::1
+  https                    https://localhost:8443/
+  https tls                TLSv1.3, TLSv1.2, the JDK's cipher suites, client certificate required
+  https hsts               max-age=31536000; includeSubDomains
+  https trusted proxies    X-Forwarded-* from 10.0.0.0/8, ::1
+----
+
+In development, `vidocq dev` and `vidocq run` take `--https-port`, `--tls-cert` and `--tls-key`, and `vidocq dev --https-self-signed` needs no certificate at all: xref:{page-component-version}@vidocq::modules/vidocq-runtime-cli.adoc#dev[`vidocq dev`].

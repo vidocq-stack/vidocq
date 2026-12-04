@@ -218,198 +218,29 @@ A Vaadin Flow application runs on the Servlet extension. The Vaadin extension, `
 [#declarative-mounts]
 == Declarative mounts
 
-A mount puts a handler on a path prefix of a listener: static files, the REST resources, the servlets, a WebSocket
-route. The extensions mount what they serve on their own (REST on `vidocq.rest.context-path`, servlets on
-`vidocq.servlet.context-path`); a declarative mount does it from `vidocq.properties`, with no code. Each mount has a
-name of your choice, `<name>`, without a dot, and its keys are `vidocq.http.mount.<name>.*`.
-
-IMPORTANT: `vidocq.http.mount.<name>.path` declares the mount. Write it even for `/`: a mount without it fails the
-start, with the missing key and the keys it would have ignored in the message. A mount name has no dot.
+`vidocq.http.mount.<name>.*` puts static files, the REST resources, the servlets or a WebSocket route on a path prefix, from `vidocq.properties`, with no code: xref:{page-component-version}@chappe::configuration.adoc#declarative-mounts[Chappe, Mounts: what is served, and where].
 
 === Serving a web page next to a REST API
 
-The usual layout: the page at `/`, the REST resources at `/api`.
-
-[source,properties]
-----
-# src/main/resources/vidocq.properties
-vidocq.http.mount.api.path=/api
-vidocq.http.mount.api.type=restful
-
-vidocq.http.mount.ui.path=/
-vidocq.http.mount.ui.type=static
-vidocq.http.mount.ui.classpath=static
-----
-
-[source]
-----
-src/main/resources/
-├── vidocq.properties
-└── static/
-    ├── index.html          → GET /  and GET /index.html
-    └── css/app.css         → GET /css/app.css
-----
-
-`GET /api/...` reaches the REST resources, every other path the files of `static/`. The
-`vidocq-runtime-petstore-example` example uses this layout.
-
-Two things to know:
-
-* *A `restful` mount replaces the automatic mount of the REST extension*, which is on `/` (or the `@ApplicationPath`).
-Without one, `vidocq.rest.context-path=/api` moves the automatic mount instead. The REST resources may also stay on
-`/`, next to the files: <<declarative-mounts-shared>>.
-* *The folder of the files is one the application module can read*: <<declarative-mounts-modules>>.
+The usual layout, the page at `/` and the REST resources at `/api`, is the first example of xref:{page-component-version}@chappe::configuration.adoc#declarative-mounts[Chappe, Mounts].
 
 === Keys of every mount
 
-[cols="2,1,3"]
-|===
-| Key | Default | Description
-
-| `vidocq.http.mount.<name>.path`
-| —
-| *Required*: it declares the mount. The prefix, `/api`, or `/` for the root; a trailing `/` is dropped. For a
-`websocket` mount, the pattern of the route, `/ws/rooms/\{pin}`.
-
-| `vidocq.http.mount.<name>.type`
-| —
-| *Required.* `static`, `restful`, `servlet` or `websocket`. A type no extension of the application provides fails
-the start, with the available types in the message: `static` and `websocket` come with the web server,
-`restful` with the REST extension, `servlet` with the Servlet extension.
-
-| `vidocq.http.mount.<name>.listener`
-| `default`
-| The listener the mount goes on (`vidocq.chappe.listeners`).
-
-| `vidocq.http.mount.<name>.priority`
-| the length of the prefix
-| Routing order on a listener, the highest first. By default the longest prefix wins: `/api` (4) is tried before
-`/` (0).
-
-| `vidocq.http.mount.<name>.strip-prefix`
-| `true` (`false` for `servlet`)
-| Whether the handler sees the path without the prefix: with `true`, `GET /api/items` reaches a `restful` mount on
-`/api` as `/items`. `false` keeps the full path, for resources whose `@Path` already holds the prefix.
-
-| `vidocq.http.mount.<name>.order`
-| `100` (`static`), `200` (`restful`), `300` (`servlet`)
-| The rank of the mount among the mounts of the same prefix, the lowest asked first: <<declarative-mounts-shared>>.
-|===
+`path`, `type`, `listener`, `strip-prefix`, `order` and `priority`: xref:{page-component-version}@chappe::configuration.adoc#keys-of-every-mount[Chappe, Keys of every mount].
 
 [#declarative-mounts-shared]
 === Several mounts on one prefix
 
-Static files, REST resources and servlets can share a prefix, `/` for all three for instance. The mounts of one
-prefix are asked in their order, the lowest first; a mount that has nothing for a request passes it to the next one,
-and the last one answers what none before it served, with its own 404.
-
-[source,properties]
-----
-vidocq.http.mount.ui.path=/
-vidocq.http.mount.ui.type=static
-vidocq.http.mount.ui.classpath=static
-# The REST resources (vidocq.rest.context-path) and the servlets (vidocq.servlet.context-path) stay on / too.
-----
-
-[cols="1,1,3"]
-|===
-| Mount | Default order | It passes a request on when
-
-| static files (`static`)
-| `100`
-| no file matches the path, or the method is neither `GET` nor `HEAD`.
-
-| REST resources (`restful`, the REST extension)
-| `200`
-| no resource matches the path, whatever the method. A path with a resource is answered by it: a wrong method
-gets its 405 there.
-
-| the web application (`servlet`, the Servlet extension)
-| `300`
-| no servlet of the application maps the path, and the container's default servlet has no file, welcome file or
-directory for it. An application servlet mapped to `/` takes every path.
-
-| a handler another extension mounts in code
-| `1000`
-| never: it must be the last of its prefix.
-|===
-
-So with the defaults, `GET /index.html` serves the file, `GET /items/42` reaches the REST resource, `GET /cart` the
-servlet, and `GET /nothing` gets the 404 of the web application.
-
-The order changes with `vidocq.http.mount.<name>.order` for a declarative mount, and `vidocq.rest.order` and
-`vidocq.servlet.order` for the automatic mounts: `vidocq.rest.order=50` asks the REST resources before the files.
-The start fails when two mounts of one prefix have the same order, and when a mount that cannot pass a request on is
-not the last one; the message names the mounts and the keys to change.
-
-Things to know:
-
-* *The order matters only on one prefix.* Between prefixes, the longest one still wins, or the highest
-`.priority`: `/api` is asked before `/`, and a request for `/api/...` never comes back to the mounts of `/`.
-* *A request the web application passes on runs none of its filters*, a filter mapped to `/*` included: the servlet
-security constraints and filters do not apply to the files and REST resources of the same prefix. To run them inside
-the web application, see <<rest-as-servlet>>.
-* *A REST resource whose `@Path` matches every path* (`@Path("/{any: .*}")`) never passes a request on: the mounts
-after it are never asked.
-* *A mount alone on its prefix answers every request itself*, as before: nothing is asked twice.
-* The startup report shows each shared prefix in its `http` section, with its mounts in their order:
-+
-----
-http          HTTP (Chappe) | 0 ms
-  default http://127.0.0.1:8080/
-  default /   vidocq.http.mount.ui, vidocq.rest, vidocq.servlet
-----
+Static files, REST resources and servlets can share a prefix, each asked in its order: xref:{page-component-version}@chappe::configuration.adoc#declarative-mounts-shared[Chappe, Several mounts on one prefix].
 
 === `static`: files
 
-[cols="2,1,3"]
-|===
-| Key | Default | Description
-
-| `vidocq.http.mount.<name>.classpath`
-| —
-| The folder of the files in the application's resources: `static` serves `src/main/resources/static/`.
-
-| `vidocq.http.mount.<name>.filesystem`
-| —
-| A folder on disk instead, `/var/www/ui`. Exactly one of `classpath` and `filesystem`: neither, or both, fails
-the start.
-
-| `vidocq.http.mount.<name>.index`
-| `index.html`
-| The file served for a folder: `GET /` serves `index.html`, `GET /docs/` serves `docs/index.html`.
-
-| `vidocq.http.mount.<name>.clean-urls`
-| `false`
-| With `true`, a path without an extension that matches no file is tried with `.html`: `/about` serves
-`about.html`.
-
-| `vidocq.http.mount.<name>.cache-control`
-| none
-| The `Cache-Control` header of every response, `max-age=3600`.
-
-| `vidocq.http.mount.<name>.cache-in-memory`
-| `false`
-| Keeps the classpath files under 64 KB in memory after their first request.
-|===
-
-A path that matches no file answers 404. The declarative mount has no fallback page for a single-page application
-whose router owns the URLs (`/orders/42` answering `index.html`): that takes a `StaticFileHandler` built in code,
-with `spaFallback` (xref:chappe::usage.adoc[Chappe usage]).
+`classpath` or `filesystem`, `index`, `clean-urls`, `cache-control` and `cache-in-memory`: xref:{page-component-version}@chappe::configuration.adoc#static-mounts[Chappe, Static files]. A single-page application takes a few lines of code: xref:{page-component-version}@chappe::configuration.adoc#single-page-app[Chappe, A single-page application].
 
 [#declarative-mounts-modules]
 ==== The folder of the files and the application module
 
-The application is a Java module, and a module hides the resources of its packages from other modules. A resource
-folder whose name could be a Java package, such as `web/` or `public/`, is such a package: the mount does not find
-its files, and every request answers 404, without an error at startup.
-
-Use a folder whose name cannot be a Java package, and the mount reads it with no `opens`:
-
-* `static`, a Java keyword, as above;
-* `META-INF/resources`, with a `-` in its name: the folder of the Servlet convention.
-
-To keep another name, open the folder and each of its sub-folders: `opens web; opens web.css; opens web.js;`.
+Name the folder `static` or `META-INF/resources`; why another name may not be found: xref:{page-component-version}@chappe::configuration.adoc#declarative-mounts-modules[Chappe, The folder of the files and the application module].
 
 === `restful`: REST resources
 
@@ -435,394 +266,44 @@ and rules: xref:{page-component-version}@foy::configuration.adoc#servlet-mount[F
 
 === `websocket`: a native WebSocket route
 
-[cols="2,1,3"]
-|===
-| Key | Default | Description
-
-| `vidocq.http.mount.<name>.handler`
-| —
-| *Required.* The class of a CDI bean that implements Chappe's `WebSocketHandler`. The route is `.path`, a pattern
-whose `\{name}` segments are path parameters.
-|===
-
-The origins allowed to connect: <<chappe-websocket-origins>>. Jakarta WebSocket endpoints (`@ServerEndpoint`) need
-no mount: <<foy-websocket>>.
+`handler` is the class of a CDI bean that implements Chappe's `WebSocketHandler`: xref:{page-component-version}@chappe::configuration.adoc#websocket-mounts[Chappe, WebSocket routes]. Jakarta WebSocket endpoints (`@ServerEndpoint`) need no mount: <<foy-websocket>>.
 
 == Typical lifecycle — Chappe example
 
-The `vidocq-runtime-chappe-webserver-extension` extension illustrates the pattern. Four hook points:
+The web server opens its ports last, at priority 10000 of `onStart`, once the other extensions have mounted what they serve: xref:{page-component-version}@chappe::vidocq-extension.adoc#chappe-lifecycle[Chappe, When the server starts and stops]. Other extensions follow comparable scheduling logic with their own priorities.
 
-[cols="1,2,1,3"]
-|===
-| Phase | Actor | Priority | Action
-
-| `configure`
-| `ChappeEngineExtension`
-| 100
-| installs `ChappeMountPoint`
-
-| `onStart`
-| Contributors (REST, Servlet)
-| 500–9999
-| call `mount(...)`
-
-| `onStart`
-| `ChappeServerBootstrap`
-| 10000
-| starts a `Server` per listener
-
-| `onStop`
-| `ChappeServerBootstrap`
-| 10000
-| runs the hooks of `ChappeMountPoint.addBeforeStopHook(Runnable)` while every listener still serves, then shuts servers down cleanly, then runs the `addAfterStopHook` ones
-|===
-
-Every listener logs the address it actually bound, not the one it was given: with `port=0`, the line shows the real port.
-
-----
-Chappe listener 'default' started on http://localhost:43127/
-----
-
-A wildcard host reads `localhost` and an IPv6 address is bracketed, `http://[::1]:8080/`.
-
-`vidocq.chappe.listener.default.port-file` is an internal key of xref:testing.adoc#http-port[`@VidocqTest`], not one for applications: the `default` listener writes the port it bound to that file, in one atomic move, so the test reads it whatever the logging configuration; a file it cannot write is a WARNING, never a failed start.
+Every listener logs the address it bound: xref:{page-component-version}@chappe::vidocq-extension.adoc#listener-log[Chappe, The addresses in the log]. `vidocq.chappe.listener.default.port-file` is an internal key of xref:testing.adoc#http-port[`@VidocqTest`], not one for applications: the `default` listener writes the port it bound to that file, in one atomic move, so the test reads it whatever the logging configuration; a file it cannot write is a WARNING, never a failed start.
 
 [#chappe-http-section]
-The startup report gets the same addresses in its `http` section, one per listener of the configuration. The sections that declare routes, such as `rest`, then print them as absolute URLs, and the `mcp` section finds the URL of `/mcp` there:
-
-----
-http          HTTP (Chappe) | 0 ms
-  default http://127.0.0.1:18090/
-rest          REST (Cassini) | 1 ms
-  1 resource class, 4 routes, 4 providers at /
-  POST    http://127.0.0.1:18090/mcp          McpEndpoint#handlePost
-----
-
-A listener an extension declares for itself is left to that extension's section: the dev console's is in the `devconsole` section. An extension reads the URL a listener really listens on with `ChappeMountPoint.instance().boundUrl(name)`, from its `contribute` onwards.
+The startup report gives the same addresses, and what was decided for each listener, in its `http` section: xref:{page-component-version}@chappe::vidocq-extension.adoc#chappe-http-section[Chappe, The `http` section of the startup report].
 
 [#chappe-websocket-origins]
-A native Chappe WebSocket mount (`vidocq.http.mount.<name>.type=websocket`), and any other WebSocket route of the mount point (`ChappeMountPoint.webSocket(...)` or a router an extension adds), takes the same origin rule as the Jakarta WebSocket endpoints of Foy: `vidocq.websocket.allowed-origins` lists the origins allowed besides the server's own, `*` allows any, and a malformed entry stops the start. See <<foy-websocket>>.
+`vidocq.websocket.allowed-origins` lists the other sites whose pages may open a WebSocket, native or Jakarta: xref:{page-component-version}@chappe::configuration.adoc#websocket-mounts[Chappe, WebSocket routes]. The Jakarta endpoints: <<foy-websocket>>.
 
 [#https]
 === HTTPS
 
-Configure the server's key material and the runtime starts a second listener, `https`, next to the `default` one. It
-serves the same mounts: the web application, the REST resources, the static files and the WebSocket routes, over TLS,
-with HTTP/2 negotiated by ALPN (`h2`, then `http/1.1`). The JDK does the TLS: no dependency is added.
-
-[source,properties]
-----
-vidocq.https.port=8443
-vidocq.tls.cert=/etc/myapp/tls/server.crt
-vidocq.tls.key=/etc/myapp/tls/server.key
-----
-
-The certificate file holds the chain, the server's certificate first. The key is a PKCS#8 PEM file,
-`-----BEGIN PRIVATE KEY-----`, or `-----BEGIN ENCRYPTED PRIVATE KEY-----` with `vidocq.tls.key-password`. A PKCS#1 key
-(`-----BEGIN RSA PRIVATE KEY-----`) is refused with the command that converts it:
-`openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key`. A key store replaces both files:
-
-[source,properties]
-----
-vidocq.tls.key-store=/etc/myapp/tls/server.p12
-vidocq.tls.key-store-password=${TLS_STORE_PASSWORD}
-# vidocq.tls.key-store-type=JKS, PKCS12 when unset
-# vidocq.tls.key-alias=api, when the store holds several key entries
-----
-
-The listener serves one key entry of the store. When the store holds several, `vidocq.tls.key-alias` names the one to
-serve; without it the start fails and lists them, `server.p12 holds several key entries, api, legacy: set
-vidocq.tls.key-alias to the one the listener serves`, rather than leaving the choice to the JDK at each handshake. An
-alias that is not a key entry of the store fails the same way, and so does a store that holds certificates only.
-
-The listener logs its address as the others do, `Chappe listener 'https' started on https://localhost:8443/`, and the
-startup report's `http` section declares it. `vidocq.https.host` defaults to the host of the `default` listener, and
-`vidocq.https.port=0` picks a free port.
-
-`vidocq.http.insecure-requests` says what the `default` listener does with plain HTTP next to HTTPS:
-
-[cols="1,4"]
-|===
-| Value | Plain HTTP on the `default` listener
-
-| `enabled` (default)
-| Served like HTTPS: the same mounts on both.
-
-| `redirect`
-| Every request is answered with `308 Permanent Redirect` to the same URL over HTTPS, path and query as they came,
-so a client sends the same method and body again. Nothing of the application is reached over plain HTTP.
-
-| `disabled`
-| No plain HTTP listener: the application is served over HTTPS only.
-|===
-
-The redirect names the host the client asked for, from its `Host` header, and the port the HTTPS listener bound, left
-out for 443: with `vidocq.https.port=0` it follows the port picked. A request without a usable `Host` header, a host
-name or an IP address with an optional port, gets `400`. The startup log and the `http` section of the startup report
-say that the listener redirects. Only the `default` listener redirects: a named listener of
-`vidocq.chappe.listeners`, or one an extension declares, serves mounts the HTTPS listener does not have. Behind a
-proxy that maps the HTTPS port to another one, let the proxy redirect, or name the proxy in
-`vidocq.http.proxy.trusted` (<<trusted-proxies>>): the redirect then goes to the host and the port the clients
-reach.
-
-A client certificate is asked for with `vidocq.tls.client-auth`: `request` accepts a client without one, `required`
-refuses it at the handshake. Either needs the certificates a client may present, or the CA that issues them, as
-trust material: a key store, `vidocq.tls.trust-store` (with `-password` and `-type`), or PEM files,
-`vidocq.tls.trust-cert`, comma-separated. Without trust material the start fails: the JDK would otherwise trust its own
-public CAs, and accept a certificate any of them issued. The chain a client presented reaches a handler as
-`Request.tls()`, and a servlet as the `jakarta.servlet.request.X509Certificate` attribute; the Servlet extension
-authenticates it with `CLIENT-CERT` (<<servlet-client-cert>>).
-
-[source,properties]
-----
-vidocq.tls.client-auth=required
-vidocq.tls.trust-cert=/etc/myapp/tls/partners-ca.crt
-----
-
-The listener speaks TLS 1.3 and TLS 1.2, and offers the cipher suites of the JDK. Two keys narrow that:
-
-[source,properties]
-----
-vidocq.tls.protocols=TLSv1.3
-vidocq.tls.cipher-suites=TLS_AES_256_GCM_SHA384,TLS_CHACHA20_POLY1305_SHA256
-----
-
-`vidocq.tls.protocols` lists the protocols by their JDK names, comma-separated. `vidocq.tls.cipher-suites` lists the
-cipher suites by their JDK names, in the server's order of preference. The start fails on a name the JDK does not
-know, on a protocol or a cipher suite its security properties disable (`jdk.tls.disabledAlgorithms`: `TLSv1.1`, an
-`RC4` suite), and on a list of cipher suites none of which belongs to a protocol the listener speaks, as a TLS 1.2
-suite alone with `vidocq.tls.protocols=TLSv1.3`: no handshake would succeed. The message lists what the JDK accepts.
-
-The start fails, naming the key, on a file it cannot read, a wrong password, a certificate without its key, PEM files
-and a key store together, or a `vidocq.https.*` or `vidocq.tls.*` key set without key material, which would
-otherwise do nothing. No message carries a password. The listener named `https` belongs to this one:
-`vidocq.chappe.listeners` cannot list it while the key material of `vidocq.tls.*` is configured.
-
-The detailed startup report says what each TLS listener speaks, on the row `<listener> tls` of its `http` section:
-`https tls  TLSv1.3, TLSv1.2, the JDK's cipher suites, client certificate required`.
-
-A `CONFIDENTIAL` or `INTEGRAL` constraint of the web application redirects a plain HTTP request to the port the `https`
-listener bound, `vidocq.https.port=0` included; `vidocq.servlet.confidential-port` names another port, the one the
-clients see behind a proxy. Without an HTTPS listener and without that key, such a request gets `403`. The `servlet`
-section of the startup report names the port, `Confidential port`, and where it comes from. A request a trusted proxy
-forwarded as `https` is confidential (<<trusted-proxies>>).
-
-In dev mode, `vidocq dev --https-self-signed` generates a certificate for `localhost` and serves it:
-xref:modules/vidocq-runtime-cli.adoc#dev[`vidocq dev`]. `vidocq run` and `vidocq dev` also take `--https-port`,
-`--tls-cert` and `--tls-key`.
+Two keys, `vidocq.tls.cert` and `vidocq.tls.key`, start a second listener, `https`, next to the `default` one. The certificates, the redirect from HTTP and the client certificates: xref:{page-component-version}@chappe::https.adoc[Chappe, HTTPS and reverse proxies].
 
 [#hsts]
 ==== HSTS
 
-`vidocq.https.hsts.max-age` makes the `https` listener add a `Strict-Transport-Security` header (RFC 6797) to every
-response: a browser that received it reaches the host over HTTPS only, even from an `http://` link, for that long.
-
-[source,properties]
-----
-vidocq.https.hsts.max-age=P365D
-vidocq.https.hsts.include-sub-domains=true
-# vidocq.https.hsts.preload=true
-----
-
-[cols="2,1,4"]
-|===
-| Key | Default | Meaning
-
-| `vidocq.https.hsts.max-age`
-| unset: no header
-| How long a browser remembers it, an ISO-8601 duration as every duration key of the runtime: `P365D`, `PT1H`. Sent
-in seconds, `max-age=31536000`. `PT0S` tells the browsers to forget the host.
-
-| `vidocq.https.hsts.include-sub-domains`
-| `false`
-| `true` adds `includeSubDomains`: every sub-domain of the host is reached over HTTPS only too.
-
-| `vidocq.https.hsts.preload`
-| `false`
-| `true` adds `preload`, the consent the preload lists of the browsers ask for. It needs `include-sub-domains=true`
-and a max-age of at least one year (`P365D`), as those lists do: the start fails otherwise.
-|===
-
-HSTS is off by default, and turning it on is a commitment: a browser keeps it for the whole max-age, so a host that
-goes back to plain HTTP, or a sub-domain that has no certificate, stays unreachable for its users until then. Start
-with a short max-age, `PT5M`, then raise it.
-
-The header goes on every response of the TLS listener, an error page included, and never over plain HTTP, where a
-browser ignores it (RFC 6797 section 7.2): not on the `default` listener, nor on its redirects with
-`vidocq.http.insecure-requests=redirect`. A response that already carries a `Strict-Transport-Security` header, set
-by the application, keeps its own. The start fails, naming the key, on a max-age that is not a duration or is
-negative, a flag other than `true` or `false`, an unknown key under `vidocq.https.hsts.`, a flag without a max-age,
-and, as for any `vidocq.https.*` key, an HSTS key without the key material of the `https` listener. The detailed
-startup report shows the header on the row `<listener> hsts` of the `http` section:
-`https hsts  max-age=31536000; includeSubDomains`.
+`vidocq.https.hsts.max-age` tells the browsers to stay on HTTPS: xref:{page-component-version}@chappe::https.adoc#hsts[Chappe, HSTS].
 
 [#trusted-proxies]
 ==== Behind a reverse proxy
 
-A reverse proxy or a load balancer that ends TLS reaches the application over plain HTTP, from its own address, often
-with another `Host`. It says what the client sent in the `Forwarded` header (RFC 7239) or in the `X-Forwarded-*`
-ones. Any client can write these headers too, so the runtime reads them only from the proxies the configuration
-names, and from nobody by default:
-
-[source,properties]
-----
-vidocq.http.proxy.trusted=10.0.0.0/8, 192.168.1.10, ::1
-# vidocq.http.proxy.headers=x-forwarded
-----
-
-[cols="2,1,4",options="header"]
-|===
-| Key | Default | Purpose
-
-| `vidocq.http.proxy.trusted`
-| unset: no header is read
-| The addresses and CIDR ranges of the proxies, IPv4 or IPv6, comma-separated. A host name is refused: resolving it
-would let whoever answers the DNS decide who is trusted.
-
-| `vidocq.http.proxy.headers`
-| `forwarded`
-| `forwarded` reads `Forwarded`; `x-forwarded` reads `X-Forwarded-For`, `X-Forwarded-Proto`, `X-Forwarded-Host` and
-`X-Forwarded-Port`. One style is read, never both.
-|===
-
-A request that comes from a trusted proxy is then seen as the client sent it to that proxy, by every stack, since the
-runtime changes the request before any mount reads it:
-
-[cols="1,3",options="header"]
-|===
-| What | Where it shows
-
-| The scheme
-| `HttpServletRequest.getScheme()`, `isSecure()` and `getRequestURL()`, the REST `UriInfo` and
-`SecurityContext.isSecure()`, the `Secure` flag of the session cookie, a `CONFIDENTIAL` or `INTEGRAL` constraint (a
-request forwarded as `https` is confidential), `vidocq.http.insecure-requests=redirect` and HSTS.
-
-| The client address
-| `getRemoteAddr()`, `getRemoteHost()` and `getRemotePort()` (`0` when the proxy gives no port).
-
-| The host and its port
-| The `Host` header, hence `getServerName()`, `getServerPort()`, the base URI of `UriInfo`, the `Location` of
-`sendRedirect` and of the redirects to HTTPS, and the same-origin check of a WebSocket handshake. A host without a
-port is on the default port of the scheme, 80 or 443.
-
-| An open WebSocket
-| What its handshake request saw, for as long as the connection lasts. A Jakarta WebSocket `Session`: its
-`jakarta.websocket.endpoint.remoteAddress` user property, `isSecure()` and `getRequestURI()`
-(`wss://shop.example/chat` for a request forwarded as `https`). A Chappe `WebSocket`: `remoteAddress()` and
-`isSecure()`.
-|===
-
-`getLocalAddr()`, `getLocalPort()`, `getServletConnection()` and `Request.tls()` still describe the connection of the
-last hop: a request forwarded as `https` over plain HTTP is secure, has no TLS session and no client certificate. So
-does the `jakarta.websocket.endpoint.localAddress` user property of a WebSocket session.
-
-Several proxies in a row each add a hop. The runtime walks the chain from the nearest hop, the last written, over the
-trusted proxies, and stops at the first hop that is not one: it is the client, and whatever is written before it came
-from the client itself and is not read. When every hop is trusted, the farthest one is the client. With `Forwarded`,
-the scheme and the host are those of the client's element. With `X-Forwarded-Proto`, `-Host` and `-Port`, a header
-that holds a list is read at the same place from the end as the client in `X-Forwarded-For`, and at its first value
-when it is shorter: proxies set these headers more often than they append to them.
-
-What the runtime decided, and why:
-
-* *One style, never both.* A proxy writes one style and passes the other through as the client sent it: reading both
-would let a client choose the one the proxy does not control. The headers of the other style are not read; the proxy
-must overwrite or remove them if the application reads them itself.
-* *A peer that is not a trusted proxy is a client.* Its request is served, without any `Forwarded` or `X-Forwarded-*`
-header, `X-Forwarded-Prefix` included: no code behind the runtime believes what a client wrote. Without
-`vidocq.http.proxy.trusted` nothing is read and nothing is removed.
-* *`X-Forwarded-Prefix` is not read.* It would move the context path of every mount, and `Forwarded` has no parameter
-for it. Have the proxy keep the path, and mount the application under the same prefix
-(`vidocq.servlet.context-path`, `@ApplicationPath`, <<declarative-mounts>>).
-* *HSTS stays the header of a TLS listener.* A plain listener never sends it, even for a request forwarded as
-`https`: the proxy that ends TLS for the host sends its own. A TLS listener behind a trusted proxy leaves it out of
-the response to a request forwarded as `http`, which the client reads over plain HTTP.
-* *`vidocq.http.insecure-requests=redirect`* serves a request a trusted proxy forwarded as `https`, and redirects one
-forwarded as `http` to the forwarded host on port 443: the port the HTTPS listener bound is not the one the clients
-reach. A `CONFIDENTIAL` constraint redirects to `vidocq.servlet.confidential-port`: set it to the HTTPS port of the
-proxy, `443`.
-* *A client that hides* (`for=unknown`, `for=_hidden`) or that is no address leaves the remote address at the last
-proxy that could be named.
-* *A value that cannot be read* (a scheme other than `http` and `https`, a host that is no host name or address, a port
-that is none, an element that is no `name=value`) is left out with a `DEBUG` log of
-`io.vidocq.runtime.extensions.essentials.chappe.ForwardedRequests`, and the request keeps what the connection says:
-it never fails. A quote a client left open in `Forwarded` does not hide what the proxy appended after it.
-
-The proxy must set these headers itself, replacing or completing what the client sent: a proxy that forwards a
-client's `X-Forwarded-Proto` untouched lets that client say `https`. `vidocq.http.proxy.*` covers the `default`
-listener and the `https` one, which serve the same mounts; any other listener, one an extension declares included,
-trusts the proxies of `vidocq.chappe.listener.<name>.proxy.trusted` and reads the headers of
-`vidocq.chappe.listener.<name>.proxy.headers`, and nothing from `vidocq.http.proxy.*`. The start fails, naming the
-key, on an entry that is no address or range, a style other than the two, an unknown key under the prefix, a style
-without trusted proxies, and a `vidocq.chappe.listener.default.proxy.*` or `vidocq.chappe.listener.https.proxy.*`
-key. A range that holds every address, `0.0.0.0/0` or `::/0`, is accepted with a `WARNING`: it is right only when
-nothing but the proxy can reach the listener. The detailed startup report names the proxies on the row
-`<listener> trusted proxies` of the `http` section: `default trusted proxies  Forwarded from 10.0.0.0/8, ::1`.
+`vidocq.http.proxy.trusted` names the proxies whose `Forwarded` or `X-Forwarded-*` headers the application believes: xref:{page-component-version}@chappe::https.adoc#trusted-proxies[Chappe, Behind a reverse proxy].
 
 [#https-named-listener]
 ==== TLS on a listener of `vidocq.chappe.listeners`
 
-A listener of `vidocq.chappe.listeners` speaks TLS when it has key material of its own, under
-`vidocq.chappe.listener.<name>.tls.`: the keys are those of `vidocq.tls.*`, `client-auth`, `key-alias`, `protocols` and
-`cipher-suites` included. It keeps its host, its port and its mounts; only the transport changes, with HTTP/2 by ALPN.
-
-[source,properties]
-----
-vidocq.chappe.listeners=default,admin
-vidocq.chappe.listener.admin.host=127.0.0.1
-vidocq.chappe.listener.admin.port=9443
-vidocq.chappe.listener.admin.tls.key-store=/etc/myapp/tls/admin.p12
-vidocq.chappe.listener.admin.tls.key-store-password=${ADMIN_STORE_PASSWORD}
-vidocq.chappe.listener.admin.tls.client-auth=required
-vidocq.chappe.listener.admin.tls.trust-cert=/etc/myapp/tls/operators-ca.crt
-----
-
-Each listener has its own settings: it takes nothing from `vidocq.tls.*`, which configures the `https` listener alone,
-and a listener without key material stays plain HTTP. A `vidocq.chappe.listener.<name>.tls.*` key set without key
-material fails the start, as under `vidocq.tls.*`. The `default` listener takes none of these keys: its mounts go over
-TLS through the `https` listener, next to it or, with `vidocq.http.insecure-requests=disabled`, alone. A listener an
-extension declares itself (<<extension-listeners>>) speaks plain HTTP.
-
-Such a listener sends HSTS (<<hsts>>) with keys of its own, `vidocq.chappe.listener.<name>.hsts.max-age`,
-`include-sub-domains` and `preload`: it takes nothing from `vidocq.https.hsts.*`. An HSTS key of a listener that
-speaks plain HTTP, the `default` one included, fails the start. Its trusted proxies are its own too, TLS or not:
-`vidocq.chappe.listener.<name>.proxy.trusted` and `.proxy.headers` (<<trusted-proxies>>).
+A listener of your own has its own certificate, HSTS and proxies, under `vidocq.chappe.listener.<name>.`: xref:{page-component-version}@chappe::https.adoc#https-named-listener[Chappe, HTTPS on another listener].
 
 [#extension-listeners]
 === A listener of an extension's own
 
-An extension that serves something apart from the application, as the dev console does, declares its own listener from its `onStart`, between priority 100 and 10000, then mounts on it by name like on any other:
-
-[source,java]
-----
-ChappeMountPoint mp = ChappeMountPoint.instance();
-mp.declareListener(ChappeListener.http("dev", "127.0.0.1", 8888),
-        new ListenerOptions(true, true, Duration.ofSeconds(1), this::bound));
-mp.router("dev").get("/api/snapshot", snapshot);
-----
-
-[cols="1,3"]
-|===
-| `ListenerOptions` | Effect
-
-| `anyPortWhenTaken`
-| When the port is in use, listen on a free port instead of failing the boot, and log a WARNING naming both ports. Chappe first retries the bind with a backoff, as for any listener, so falling back costs about one second.
-
-| `quiet`
-| Log the `Chappe listener '…' started on …` line at DEBUG, for an extension that prints its own.
-
-| `shutdownGracePeriod`
-| How long stopping the server waits for the requests in flight. `null` keeps Chappe's 30 seconds.
-
-| `onBound`
-| Called on the boot thread once the server listens, with the address it bound: the real port when the declared one was `0` or taken. Nothing can be mounted any more, and an exception it throws is logged as a WARNING, never fatal.
-|===
-
-`ListenerOptions.DEFAULTS` starts the listener like one of the configuration. `ChappeListener.httpUrl(address)` turns the address `onBound` receives into the URL the log line shows.
-
-A listener name has one owner. The extensions' listeners start first, then those of `vidocq.chappe.listeners`, which must not list a name an extension declared: the boot fails with `listener 'dev' is declared by an extension (DevConsoleExtension); remove it from vidocq.chappe.listeners`. The listener named `default` is always the application's.
-
-Other extensions follow comparable scheduling logic with their own priorities.
+An extension can declare a listener for itself, as the dev console does: xref:{page-component-version}@chappe::vidocq-extension.adoc#extension-listeners[Chappe, A listener of an extension's own].
 
 [#cassini-rest-report]
 == The `rest` section of the startup report

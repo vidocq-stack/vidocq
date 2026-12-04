@@ -73,9 +73,11 @@ No ranking against other servers is claimed: see the xref:performance.adoc[Perfo
 
 == Quick links
 
-* xref:getting-started.adoc[Getting started] — first server in under 30 lines.
-* xref:usage.adoc[Usage] — TLS, HTTP/2, virtual hosts, static files, compression, CLI.
-* xref:concepts.adoc[Concepts] — connection, frame, multiplexing, scoped values.
-* xref:internals.adoc[Internals] — HTTP/1.1, HTTP/2, HTTP/3 pipelines; threading model.
-* xref:reference.adoc[Reference] — Maven coordinates, Java Modules packages, public API, Maven plugin.
+* xref:getting-started.adoc[Getting started]: a first page with Vidocq, a first handler without it.
+* xref:integration.adoc[Integration]: Chappe in a Vidocq application, a `main`, a test, or with the `chappe serve` command.
+* xref:configuration.adoc[Configuration]: every setting, and xref:https.adoc[HTTPS and reverse proxies].
+* xref:usage.adoc[Usage]: client certificates, HTTP/2, virtual hosts, static files, compression.
+* xref:concepts.adoc[Concepts]: connection, frame, multiplexing, scoped values.
+* xref:internals.adoc[Internals]: HTTP/1.1, HTTP/2, HTTP/3 pipelines; threading model.
+* xref:reference.adoc[Reference]: artifacts, Java modules, public API, exact limits.
 * xref:migration.adoc[Migration] — from Netty, Undertow, Jetty, JDK HttpServer.
