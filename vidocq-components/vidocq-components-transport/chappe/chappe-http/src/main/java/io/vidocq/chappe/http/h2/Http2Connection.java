@@ -457,20 +457,19 @@ public final class Http2Connection {
 
         // Propagate INITIAL_WINDOW_SIZE change to all open streams (RFC 9113 §6.9.2). A window
         // taken past 2^31-1 is a connection error FLOW_CONTROL_ERROR; computed in a long, so the
-        // sum cannot wrap around into a negative window (BUG-20261203-15).
+        // sum cannot wrap around into a negative window (BUG-20261203-15). Checked and applied in one
+        // compare-and-set per stream: a sender giving back a reservation may add to a window meanwhile
+        // (BUG-20261204-06). The connection ends on the error, so a change applied to some streams
+        // before it does not matter.
         long delta = (long) remoteSettings.initialWindowSize() - oldSettings.initialWindowSize();
         if (delta != 0) {
             for (var stream : streams.values()) {
-                long window = stream.sendWindow() + delta;
-                if (window > Integer.MAX_VALUE || window < Integer.MIN_VALUE) {
+                if (!stream.creditSendWindow(delta)) {
                     throw new Http2ConnectionException(
                             Http2ErrorCode.FLOW_CONTROL_ERROR,
                             "SETTINGS_INITIAL_WINDOW_SIZE takes the window of stream " + stream.streamId()
                                     + " past 2^31-1");
                 }
-            }
-            for (var stream : streams.values()) {
-                stream.incrementSendWindow((int) delta);
             }
         }
 
@@ -994,13 +993,11 @@ public final class Http2Connection {
         } else {
             var stream = streams.get(streamId);
             if (stream != null) {
-                // Check overflow: stream send window must not exceed 2^31-1 (RFC 9113 §6.9.1)
-                int current = stream.sendWindow();
-                if (current > Integer.MAX_VALUE - increment) {
+                // Check overflow: stream send window must not exceed 2^31-1 (RFC 9113 §6.9.1). Checked
+                // and credited at once: a sender giving back a reservation may add to it meanwhile.
+                if (!stream.creditSendWindow(increment)) {
                     resetForPeerError(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
-                    return;
                 }
-                stream.incrementSendWindow(increment);
             }
             // Ignore WINDOW_UPDATE for unknown/closed streams (RFC 9113 §6.9)
         }

@@ -318,8 +318,35 @@ public final class Http2Stream {
         this.bodyReadTimeout = timeout;
     }
 
+    /**
+     * Takes {@code delta} bytes off the send window, unchecked. Chappe's senders no longer call it: they
+     * {@link #reserveSendWindow reserve} the window before they write, so that concurrent senders never
+     * spend the same bytes (BUG-20261204-06). Kept for compatibility.
+     */
     public void consumeSendWindow(int delta) {
         sendWindow.addAndGet(-delta);
+    }
+
+    /**
+     * Adds {@code delta} to the send window, checked and applied in one compare-and-set: a
+     * WINDOW_UPDATE increment, or the change of the peer's SETTINGS_INITIAL_WINDOW_SIZE (negative when
+     * it lowers it). A sender {@link #returnSendWindow giving back} a reservation may add to the window
+     * at the same time, so a check and a later add could wrap it past 2^31-1 into a negative window
+     * (BUG-20261204-06). Wakes a sender waiting for the window.
+     *
+     * @return {@code false}, the window unchanged, when the sum would leave the range of an int: past
+     *     2^31-1 it is a FLOW_CONTROL_ERROR (RFC 9113 §6.9.1, §6.9.2)
+     */
+    boolean creditSendWindow(long delta) {
+        while (true) {
+            int window = sendWindow.get();
+            long sum = window + delta;
+            if (sum > Integer.MAX_VALUE || sum < Integer.MIN_VALUE) return false;
+            if (sendWindow.compareAndSet(window, (int) sum)) {
+                signalSendWindow();
+                return true;
+            }
+        }
     }
 
     /**
