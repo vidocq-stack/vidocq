@@ -92,7 +92,7 @@ public final class BodoniJstlExtension implements VidocqExtension, StartupReport
         } else if (available.isEmpty()) {
             section.row(TAGLIBS, "none found")
                     .anomaly("bodoni-no-taglibs", "Bodoni's tag libraries are not in the module graph",
-                            "require io.vidocq.bodoni.core in the application's module-info.java");
+                            "Require io.vidocq.bodoni.core in the application's module-info.java");
         } else {
             section.row(TAGLIBS, available.size()).list("prefixes", available);
         }

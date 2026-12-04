@@ -47,4 +47,17 @@ class StartupRecorderTest {
         recorder.end();
         assertEquals("boot", recorder.failing());
     }
+
+    /** The message and the hint are sentences of one record: without a full stop between them, they run into one. */
+    @Test
+    void theHintOfAnAnomalyStartsASentence() {
+        assertEquals("No page was compiled. Put the pages elsewhere",
+                StartupRecorder.text("No page was compiled", "Put the pages elsewhere"));
+        assertEquals("No page was compiled. Put the pages elsewhere",
+                StartupRecorder.text("No page was compiled.", "Put the pages elsewhere"));
+        assertEquals("Is the page compiled? Put it elsewhere",
+                StartupRecorder.text("Is the page compiled?", "Put it elsewhere"));
+        assertEquals("No page was compiled", StartupRecorder.text("No page was compiled", null));
+        assertEquals("Put the pages elsewhere", StartupRecorder.text("", "Put the pages elsewhere"));
+    }
 }

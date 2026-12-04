@@ -124,7 +124,7 @@ public final class StartupRecorder {
     }
 
     /**
-     * Logs an anomaly at once, {@code [code] message}, then its hint, as one WARNING record of
+     * Logs an anomaly at once, {@code [code] message. hint}, as one WARNING record of
      * {@value StartupAnomalies#LOGGER_NAME}, and keeps it for the report's {@code anomalies} section.
      *
      * <p>Every anomaly comes through here, the core's and the contributors' alike, and here its code, message
@@ -151,7 +151,7 @@ public final class StartupRecorder {
         String cleanCode = StartupReportRenderer.cleanUncut(code);
         String cleanMessage = StartupReportRenderer.cleanUncut(message);
         String cleanHint = hint == null ? null : StartupReportRenderer.cleanUncut(hint);
-        String text = cleanHint == null ? cleanMessage : cleanMessage + " " + cleanHint;
+        String text = text(cleanMessage, cleanHint);
         if (thrown == null) {
             StartupAnomalies.warn(cleanCode, text);
         } else {
@@ -160,6 +160,17 @@ public final class StartupRecorder {
         synchronized (anomalies) {
             anomalies.add(new Anomaly(cleanCode, cleanMessage, cleanHint, source));
         }
+    }
+
+    /** The message, then the hint as a sentence of its own: many messages come without their full stop. */
+    static String text(String message, String hint) {
+        if (hint == null) {
+            return message;
+        }
+        if (message.isEmpty()) {
+            return hint;
+        }
+        return message + (".!?:;".indexOf(message.charAt(message.length() - 1)) < 0 ? ". " : " ") + hint;
     }
 
     /** The anomalies reported so far, in order. */

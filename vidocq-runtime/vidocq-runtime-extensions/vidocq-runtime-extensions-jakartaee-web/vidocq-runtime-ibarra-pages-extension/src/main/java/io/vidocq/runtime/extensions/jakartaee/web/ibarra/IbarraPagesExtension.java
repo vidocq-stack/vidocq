@@ -79,7 +79,7 @@ public final class IbarraPagesExtension implements VidocqExtension, StartupRepor
         } else if (compiled.isEmpty()) {
             section.row(PAGES, "none compiled")
                     .anomaly("ibarra-no-pages", "No JSP page was compiled into the application",
-                            "put the pages under src/main/resources/META-INF/resources/, require io.vidocq.ibarra.api "
+                            "Put the pages under src/main/resources/META-INF/resources/, require io.vidocq.ibarra.api "
                                     + "in module-info.java, and build with vidocq:generate");
         } else {
             section.row(PAGES, compiled.size()).list("paths", compiled);
