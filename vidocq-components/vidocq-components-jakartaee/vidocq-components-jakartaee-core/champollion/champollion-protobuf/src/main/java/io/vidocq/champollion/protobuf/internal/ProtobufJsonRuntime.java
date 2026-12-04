@@ -82,6 +82,11 @@ public final class ProtobufJsonRuntime {
     /** Members of the JSON form of an {@code Any}. */
     private static final String ANY_TYPE = "@type";
     private static final String ANY_VALUE = "value";
+    /**
+     * Levels of JSON objects and arrays a document may nest, the top one at level 0: the recursion limit of the
+     * binary reader. The reader recurses once per level, and the JSON-P parser bounds no depth (BUG-20261204-10).
+     */
+    private static final int RECURSION_LIMIT = io.vidocq.champollion.protobuf.CodedInputStream.DEFAULT_RECURSION_LIMIT;
 
     private ProtobufJsonRuntime() {}
 
@@ -454,11 +459,12 @@ public final class ProtobufJsonRuntime {
      * We buffer the whole object in a {@link JsonObject} DOM so we can read
      * {@code @type} before the rest — JSON is unordered.
      */
-    private static Any readAny(JsonParser parser) throws java.io.IOException {
-        return readAnyFromObject(parser.getObject());
+    private static Any readAny(JsonParser parser, int depth) throws java.io.IOException {
+        return readAnyFromObject(parser.getObject(), depth);
     }
 
-    private static Any readAnyFromObject(JsonObject obj) throws java.io.IOException {
+    private static Any readAnyFromObject(JsonObject obj, int depth) throws java.io.IOException {
+        checkDepth(depth);
         // Spec: empty Any {} = default Any (type_url="", value=byte[0]).
         if (obj.isEmpty()) return new Any("", new byte[0]);
         if (!obj.containsKey(ANY_TYPE)) {
@@ -487,22 +493,22 @@ public final class ProtobufJsonRuntime {
             return new Any(typeUrl, valueBytes);
         }
         if (isWktClass(type)) {
-            return new Any(typeUrl, wktAnyValue(type, fullName, obj.get(ANY_VALUE)));
+            return new Any(typeUrl, wktAnyValue(type, fullName, obj.get(ANY_VALUE), depth + 1));
         }
 
-        // Message ordinaire : reconstruire un JSON object sans @type, parser via runtime
+        // Ordinary message: its members are those of the object but @type. They are read from the object
+        // itself: writing them back to a string to parse it again copied the rest of the document at each level.
         var builder = Json.createObjectBuilder();
         for (var entry : obj.entrySet()) {
             if (!entry.getKey().equals(ANY_TYPE)) builder.add(entry.getKey(), entry.getValue());
         }
-        JsonObject withoutType = builder.build();
-        String inner = jsonValueToString(withoutType);
-        Object wrapped = fromJsonString(type, inner);
+        Object wrapped = readFromValue(type, builder.build(), depth + 1);
         return new Any(typeUrl, Protobuf.toByteArray(wrapped));
     }
 
     /** The bytes of a WKT wrapped in an {@code Any}: its single "value" member, parsed through the WKT machinery. */
-    private static byte[] wktAnyValue(Class<?> type, String fullName, JsonValue v) throws java.io.IOException {
+    private static byte[] wktAnyValue(Class<?> type, String fullName, JsonValue v, int depth)
+            throws java.io.IOException {
         if (v == null) {
             if (type == Empty.class) return new byte[0];
             throw new java.io.IOException("Any/" + fullName + " missing required 'value'");
@@ -510,9 +516,28 @@ public final class ProtobufJsonRuntime {
         if (type == Any.class && v instanceof JsonObject jo) {
             // Special case: Any wrapping Any. Recurse in DOM to avoid
             // re-tokenizing via fromJsonString (which can loop in streaming).
-            return Protobuf.toByteArray(readAnyFromObject(jo));
+            return Protobuf.toByteArray(readAnyFromObject(jo, depth));
         }
-        return Protobuf.toByteArray(fromJsonString(type, jsonValueToString(v)));
+        return Protobuf.toByteArray(readFromValue(type, v, depth));
+    }
+
+    /** Reads a message from a parsed JSON value: an object or an array in place, a scalar from its text. */
+    private static Object readFromValue(Class<?> type, JsonValue v, int depth) throws IOException {
+        jakarta.json.stream.JsonParserFactory factory = Json.createParserFactory(null);
+        try (JsonParser parser = switch (v) {
+            case JsonObject o -> factory.createParser(o);
+            case jakarta.json.JsonArray a -> factory.createParser(a);
+            default -> Json.createParser(new StringReader(jsonValueToString(v)));
+        }) {
+            return readFrom(type, parser, depth);
+        }
+    }
+
+    /** Rejects a JSON object or array nested deeper than {@link #RECURSION_LIMIT}. */
+    private static void checkDepth(int depth) throws IOException {
+        if (depth > RECURSION_LIMIT) {
+            throw new IOException("JSON message had too many levels of nesting (limit " + RECURSION_LIMIT + ")");
+        }
     }
 
     private static String jsonValueToString(JsonValue v) {
@@ -751,25 +776,29 @@ public final class ProtobufJsonRuntime {
     @SuppressWarnings("unchecked")
     public static <T> T fromJsonString(Class<T> type, String json) throws IOException {
         try (JsonParser parser = Json.createParser(new StringReader(json))) {
-            if (!parser.hasNext()) {
-                throw new IOException("Empty JSON for " + type.getSimpleName());
-            }
-            JsonParser.Event first = parser.next();
-            // WKT: the top-level representation is not an object (except Empty).
-            if (isWktClass(type) && type != Empty.class) {
-                return (T) readWktValue(type, parser, first);
-            }
-            if (first != JsonParser.Event.START_OBJECT) {
-                throw new IOException("Expected JSON object for " + type.getSimpleName() + ", got " + first);
-            }
-            if (type == Empty.class) {
-                // Consume the END_OBJECT and return the singleton.
-                skipToEndObject(parser);
-                return (T) Empty.INSTANCE;
-            }
-            JsonBindingPlan plan = planFor(type);
-            return (T) readMessage(plan, parser);
+            return (T) readFrom(type, parser, 0);
         }
+    }
+
+    /** Reads a message of {@code type} from the next value of {@code parser}, nested at {@code depth}. */
+    private static Object readFrom(Class<?> type, JsonParser parser, int depth) throws IOException {
+        if (!parser.hasNext()) {
+            throw new IOException("Empty JSON for " + type.getSimpleName());
+        }
+        JsonParser.Event first = parser.next();
+        // WKT: the top-level representation is not an object (except Empty).
+        if (isWktClass(type) && type != Empty.class) {
+            return readWktValue(type, parser, first, depth);
+        }
+        if (first != JsonParser.Event.START_OBJECT) {
+            throw new IOException("Expected JSON object for " + type.getSimpleName() + ", got " + first);
+        }
+        if (type == Empty.class) {
+            // Consume the END_OBJECT and return the singleton.
+            skipToEndObject(parser);
+            return Empty.INSTANCE;
+        }
+        return readMessage(planFor(type), parser, depth);
     }
 
     private static boolean isWktClass(Class<?> type) {
@@ -793,7 +822,9 @@ public final class ProtobufJsonRuntime {
                 || type == Wrappers.BytesValue.class;
     }
 
-    private static io.vidocq.champollion.protobuf.wkt.Struct readStructFromObject(JsonParser parser) throws IOException {
+    private static io.vidocq.champollion.protobuf.wkt.Struct readStructFromObject(JsonParser parser, int depth)
+            throws IOException {
+        checkDepth(depth);
         java.util.LinkedHashMap<String, io.vidocq.champollion.protobuf.wkt.Value> fields = new java.util.LinkedHashMap<>();
         while (parser.hasNext()) {
             JsonParser.Event e = parser.next();
@@ -801,41 +832,45 @@ public final class ProtobufJsonRuntime {
             if (e != JsonParser.Event.KEY_NAME) throw new IOException("Expected key, got " + e);
             String key = parser.getString();
             JsonParser.Event ev = parser.next();
-            fields.put(key, readValueDynamic(parser, ev));
+            fields.put(key, readValueDynamic(parser, ev, depth + 1));
         }
         return new io.vidocq.champollion.protobuf.wkt.Struct(fields);
     }
 
-    private static io.vidocq.champollion.protobuf.wkt.ListValue readListValueFromArray(JsonParser parser) throws IOException {
+    private static io.vidocq.champollion.protobuf.wkt.ListValue readListValueFromArray(JsonParser parser, int depth)
+            throws IOException {
+        checkDepth(depth);
         java.util.ArrayList<io.vidocq.champollion.protobuf.wkt.Value> values = new java.util.ArrayList<>();
         while (parser.hasNext()) {
             JsonParser.Event e = parser.next();
             if (e == JsonParser.Event.END_ARRAY) break;
-            values.add(readValueDynamic(parser, e));
+            values.add(readValueDynamic(parser, e, depth + 1));
         }
         return new io.vidocq.champollion.protobuf.wkt.ListValue(values);
     }
 
     /** Parses a JSON value into a Value (dispatch on the JSON event type). */
-    private static io.vidocq.champollion.protobuf.wkt.Value readValueDynamic(JsonParser parser, JsonParser.Event v) throws IOException {
+    private static io.vidocq.champollion.protobuf.wkt.Value readValueDynamic(JsonParser parser, JsonParser.Event v,
+                                                                              int depth) throws IOException {
         return switch (v) {
             case VALUE_NULL -> io.vidocq.champollion.protobuf.wkt.Value.ofNull();
             case VALUE_TRUE -> io.vidocq.champollion.protobuf.wkt.Value.ofBool(true);
             case VALUE_FALSE -> io.vidocq.champollion.protobuf.wkt.Value.ofBool(false);
             case VALUE_STRING -> io.vidocq.champollion.protobuf.wkt.Value.ofString(parser.getString());
             case VALUE_NUMBER -> io.vidocq.champollion.protobuf.wkt.Value.ofNumber(parser.getBigDecimal().doubleValue());
-            case START_OBJECT -> io.vidocq.champollion.protobuf.wkt.Value.ofStruct(readStructFromObject(parser));
-            case START_ARRAY -> io.vidocq.champollion.protobuf.wkt.Value.ofList(readListValueFromArray(parser));
+            case START_OBJECT -> io.vidocq.champollion.protobuf.wkt.Value.ofStruct(readStructFromObject(parser, depth));
+            case START_ARRAY -> io.vidocq.champollion.protobuf.wkt.Value.ofList(readListValueFromArray(parser, depth));
             default -> throw new IOException("Unexpected JSON event for Value: " + v);
         };
     }
 
-    private static Object readWktValue(Class<?> type, JsonParser parser, JsonParser.Event v) throws IOException {
+    private static Object readWktValue(Class<?> type, JsonParser parser, JsonParser.Event v, int depth)
+            throws IOException {
         if (type == Any.class) {
             if (v != JsonParser.Event.START_OBJECT) {
                 throw new IOException("Expected JSON object for Any, got " + v);
             }
-            return readAny(parser);
+            return readAny(parser, depth);
         }
         if (type == Timestamp.class) {
             requireString(v, "Timestamp");
@@ -853,16 +888,16 @@ public final class ProtobufJsonRuntime {
             if (v != JsonParser.Event.START_OBJECT) {
                 throw new IOException("Expected JSON object for Struct, got " + v);
             }
-            return readStructFromObject(parser);
+            return readStructFromObject(parser, depth);
         }
         if (type == io.vidocq.champollion.protobuf.wkt.ListValue.class) {
             if (v != JsonParser.Event.START_ARRAY) {
                 throw new IOException("Expected JSON array for ListValue, got " + v);
             }
-            return readListValueFromArray(parser);
+            return readListValueFromArray(parser, depth);
         }
         if (type == io.vidocq.champollion.protobuf.wkt.Value.class) {
-            return readValueDynamic(parser, v);
+            return readValueDynamic(parser, v, depth);
         }
         return readScalarWktValue(type, parser, v);
     }
@@ -949,7 +984,8 @@ public final class ProtobufJsonRuntime {
         throw new IOException("Expected int32 value, got " + v);
     }
 
-    private static Object readMessage(JsonBindingPlan plan, JsonParser parser) throws IOException {
+    private static Object readMessage(JsonBindingPlan plan, JsonParser parser, int depth) throws IOException {
+        checkDepth(depth);
         Object[] slots = new Object[plan.componentCount];
         boolean[] hasValue = new boolean[plan.componentCount];
         java.util.HashMap<String, String> seenOneofs = new java.util.HashMap<>();
@@ -959,6 +995,7 @@ public final class ProtobufJsonRuntime {
                 plan.unknownFieldsIndex >= 0
                         ? io.vidocq.champollion.protobuf.UnknownFieldSet.newBuilder()
                         : null;
+        Slots target = new Slots(slots, hasValue, unknownFieldsBuilder);
 
         while (nextKey(parser, "key")) {
             String key = parser.getString();
@@ -970,7 +1007,7 @@ public final class ProtobufJsonRuntime {
                 readNull(fb, slots, hasValue);
             } else {
                 checkOneof(fb, key, seenOneofs);
-                readField(fb, key, parser, v, slots, hasValue, unknownFieldsBuilder);
+                readField(fb, key, parser, v, target, depth + 1);
             }
         }
         fillDefaults(plan, slots, hasValue, unknownFieldsBuilder);
@@ -1037,32 +1074,51 @@ public final class ProtobufJsonRuntime {
         }
     }
 
+    /** The values a message read so far, by component index, and the unknown fields it met (null when unkept). */
+    private static final class Slots {
+        private final Object[] values;
+        private final boolean[] hasValue;
+        private final io.vidocq.champollion.protobuf.UnknownFieldSet.Builder unknownFields;
+
+        Slots(Object[] values, boolean[] hasValue,
+              io.vidocq.champollion.protobuf.UnknownFieldSet.Builder unknownFields) {
+            this.values = values;
+            this.hasValue = hasValue;
+            this.unknownFields = unknownFields;
+        }
+
+        Object[] values() { return values; }
+        boolean[] hasValue() { return hasValue; }
+        io.vidocq.champollion.protobuf.UnknownFieldSet.Builder unknownFields() { return unknownFields; }
+    }
+
+    /** Reads the value of a member into {@code slots}; a message it holds is nested at {@code depth}. */
     private static void readField(FieldBinding fb, String key, JsonParser parser, JsonParser.Event v,
-                                  Object[] slots, boolean[] hasValue,
-                                  io.vidocq.champollion.protobuf.UnknownFieldSet.Builder unknownFieldsBuilder)
-            throws IOException {
+                                  Slots slots, int depth) throws IOException {
+        Object[] values = slots.values();
+        boolean[] hasValue = slots.hasValue();
         if (fb.type == FieldType.MAP) {
-            slots[fb.componentIndex] = readMapField(fb, key, parser, v);
+            values[fb.componentIndex] = readMapField(fb, key, parser, v, depth);
             hasValue[fb.componentIndex] = true;
         } else if (fb.repeated) {
-            slots[fb.componentIndex] = readRepeatedField(fb, key, parser, v, unknownFieldsBuilder);
+            values[fb.componentIndex] = readRepeatedField(fb, key, parser, v, slots.unknownFields(), depth);
             hasValue[fb.componentIndex] = true;
         } else {
-            Object scalar = readScalar(fb, parser, v);
+            Object scalar = readScalar(fb, parser, v, depth);
             if (scalar instanceof UnknownEnumInt(int value)) {
-                if (unknownFieldsBuilder != null) {
-                    unknownFieldsBuilder.recordVarint(fb.number, value);
+                if (slots.unknownFields() != null) {
+                    slots.unknownFields().recordVarint(fb.number, value);
                 }
-                // slots[idx] stays null — will be defaulted below.
+                // values[idx] stays null — will be defaulted below.
             } else {
-                slots[fb.componentIndex] = scalar;
+                values[fb.componentIndex] = scalar;
                 hasValue[fb.componentIndex] = true;
             }
         }
     }
 
     private static Map<Object, Object> readMapField(FieldBinding fb, String key, JsonParser parser,
-                                                    JsonParser.Event v) throws IOException {
+                                                    JsonParser.Event v, int depth) throws IOException {
         if (v != JsonParser.Event.START_OBJECT) {
             throw new IOException("Expected object for map field " + key);
         }
@@ -1070,20 +1126,21 @@ public final class ProtobufJsonRuntime {
         while (nextKey(parser, "map key")) {
             Object mk = parseMapKey(fb.mapKeyType, parser.getString());
             JsonParser.Event ev = parser.next();
-            map.put(mk, readMapValue(fb.mapValueType, fb.mapValueClass, parser, ev));
+            map.put(mk, readMapValue(fb.mapValueType, fb.mapValueClass, parser, ev, depth));
         }
         return map;
     }
 
     private static List<Object> readRepeatedField(
             FieldBinding fb, String key, JsonParser parser, JsonParser.Event v,
-            io.vidocq.champollion.protobuf.UnknownFieldSet.Builder unknownFieldsBuilder) throws IOException {
+            io.vidocq.champollion.protobuf.UnknownFieldSet.Builder unknownFieldsBuilder, int depth)
+            throws IOException {
         if (v != JsonParser.Event.START_ARRAY) {
             throw new IOException("Expected array for repeated field " + key);
         }
         List<Object> list = new ArrayList<>();
         for (JsonParser.Event next = parser.next(); next != JsonParser.Event.END_ARRAY; next = parser.next()) {
-            Object scalar = readScalar(fb, parser, next);
+            Object scalar = readScalar(fb, parser, next, depth);
             if (scalar instanceof UnknownEnumInt(int value)) {
                 if (unknownFieldsBuilder != null) {
                     unknownFieldsBuilder.recordVarint(fb.number, value);
@@ -1110,7 +1167,8 @@ public final class ProtobufJsonRuntime {
     /** Sentinelle interne pour porter un enum value entier dont la mapping est inconnue. */
     private record UnknownEnumInt(int value) {}
 
-    private static Object readScalar(FieldBinding fb, JsonParser parser, JsonParser.Event v) throws IOException {
+    private static Object readScalar(FieldBinding fb, JsonParser parser, JsonParser.Event v, int depth)
+            throws IOException {
         return switch (fb.type) {
             case INT32, SINT32, SFIXED32 -> readInt32Range(parser, v);
             case UINT32, FIXED32 -> (int) readUInt32Range(parser, v);
@@ -1128,7 +1186,7 @@ public final class ProtobufJsonRuntime {
                 yield Base64.getDecoder().decode(parser.getString());
             }
             case ENUM -> readEnum(fb.elementType, parser, v);
-            case MESSAGE -> readMessageValue(fb.elementType, parser, v);
+            case MESSAGE -> readMessageValue(fb.elementType, parser, v, depth);
             case MAP -> throw new IOException("MAP type not yet implemented in JSON read scalar branch");
         };
     }
@@ -1188,11 +1246,11 @@ public final class ProtobufJsonRuntime {
         throw new IOException("Expected enum value, got " + v);
     }
 
-    private static Object readMessageValue(Class<?> messageClass, JsonParser parser, JsonParser.Event v)
+    private static Object readMessageValue(Class<?> messageClass, JsonParser parser, JsonParser.Event v, int depth)
             throws IOException {
         // Nested WKT: the value is a scalar (string/number/bool) except Empty.
         if (isWktClass(messageClass) && messageClass != Empty.class) {
-            return readWktValue(messageClass, parser, v);
+            return readWktValue(messageClass, parser, v, depth);
         }
         if (v != JsonParser.Event.START_OBJECT) {
             throw new IOException("Expected message object, got " + v);
@@ -1201,7 +1259,7 @@ public final class ProtobufJsonRuntime {
             skipToEndObject(parser);
             return Empty.INSTANCE;
         }
-        return readMessage(planFor(messageClass), parser);
+        return readMessage(planFor(messageClass), parser, depth);
     }
 
     /** Skips the members of an object up to its END_OBJECT (an Empty has none to keep). */
@@ -1464,9 +1522,9 @@ public final class ProtobufJsonRuntime {
         };
     }
 
-    /** Lit la value JSON selon mapValueType. */
+    /** Reads a JSON map value by its mapValueType; a message value is nested at {@code depth}. */
     private static Object readMapValue(FieldType type, Class<?> messageClass,
-                                       JsonParser parser, JsonParser.Event v) throws IOException {
+                                       JsonParser parser, JsonParser.Event v, int depth) throws IOException {
         if (v == JsonParser.Event.VALUE_NULL) return null;
         return switch (type) {
             case BOOL -> v == JsonParser.Event.VALUE_TRUE;
@@ -1490,7 +1548,7 @@ public final class ProtobufJsonRuntime {
             case STRING -> parser.getString();
             case BYTES -> java.util.Base64.getDecoder().decode(parser.getString());
             case ENUM -> readMapEnumValue(messageClass, parser, v);
-            case MESSAGE -> readMapMessageValue(messageClass, parser, v);
+            case MESSAGE -> readMapMessageValue(messageClass, parser, v, depth);
             case MAP -> throw new IOException("Nested MAP is forbidden");
         };
     }
@@ -1506,12 +1564,14 @@ public final class ProtobufJsonRuntime {
     }
 
     /** A message map value: a well-known type in its own JSON form, as the writer emits it, else an object. */
-    private static Object readMapMessageValue(Class<?> messageClass, JsonParser parser, JsonParser.Event v)
-            throws IOException {
+    private static Object readMapMessageValue(Class<?> messageClass, JsonParser parser, JsonParser.Event v,
+                                              int depth) throws IOException {
         if (messageClass == null) throw new IOException("Map value MESSAGE without class");
-        if (isWktClass(messageClass) && messageClass != Empty.class) return readWktValue(messageClass, parser, v);
+        if (isWktClass(messageClass) && messageClass != Empty.class) {
+            return readWktValue(messageClass, parser, v, depth);
+        }
         if (v != JsonParser.Event.START_OBJECT) throw new IOException("Expected message object");
-        return readMessage(planFor(messageClass), parser);
+        return readMessage(planFor(messageClass), parser, depth);
     }
 
     private static Class<?> resolveListElement(RecordComponent rc) {

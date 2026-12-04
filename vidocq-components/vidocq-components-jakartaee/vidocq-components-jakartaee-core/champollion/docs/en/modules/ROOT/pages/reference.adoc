@@ -404,6 +404,34 @@ public record Shape(
 * A member takes no label (`repeated`, `optional`, `required`): the parser refuses one. Two fields of a message
   with the same number, inside a `oneof` or not, fail the resolution.
 
+[[protobuf-nesting-limit]]
+== Nesting limit of protobuf messages [.tag-new]#NEW#
+
+A message of an untrusted peer may nest messages deeply: `google.protobuf.Value`, `Struct` and `ListValue` contain
+one another, and so does any self-recursive message. Each level costs the reader a stack frame, so both readers
+bound the depth:
+
+* **Binary**: every embedded message counts one level against the recursion limit of the `CodedInputStream`,
+  100 by default (`CodedInputStream.DEFAULT_RECURSION_LIMIT`), as in protobuf-java: a singular field, a repeated
+  one and a map value alike. Past the limit, the parser throws a `MalformedProtobufException` ("too many levels of
+  nesting"). A `Value` nested in lists counts two levels per list (`Value`, then `ListValue`). To accept deeper
+  messages, create the stream and raise its limit:
++
+[source,java]
+----
+CodedInputStream in = CodedInputStream.newInstance(bytes);
+in.setRecursionLimit(200);
+MyMessage m = Protobuf.parser(MyMessage.class).parseFrom(in);
+----
+* **JSON**: `ProtobufJson.fromJson` refuses a document whose objects and arrays read as messages (a message, a
+  `Struct`, a `ListValue`, an `Any`) nest more than 100 levels below the top one, with an `UncheckedIOException`.
+  This limit is fixed.
+
+A singular message field is read in place, in one pass: when the same field occurs more than once, the occurrences
+are merged as proto3 requires, without buffering the field's bytes (BUG-20261204-10). Before, the reflective
+runtime copied the bytes of each singular message field and read them on a new stream whose depth started at 0: no
+limit applied to a chain of singular messages, and the memory grew with the depth times the size of the message.
+
 == Compatibility
 
 * **Java**: 25 (LTS).

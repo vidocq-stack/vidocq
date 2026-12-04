@@ -1,0 +1,271 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.champollion.protobuf;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.vidocq.champollion.protobuf.wkt.Any;
+import io.vidocq.champollion.protobuf.wkt.ListValue;
+import io.vidocq.champollion.protobuf.wkt.Value;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.lang.reflect.Method;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+
+/**
+ * A singular embedded message is parsed in place, under the recursion limit of its stream
+ * (BUG-20261204-10): it is neither buffered nor parsed on a fresh stream whose depth starts at 0.
+ */
+class NestingDepthTest {
+
+    @ProtobufMessage
+    public record Node(
+            @ProtobufField(number = 1, type = FieldType.MESSAGE) Node child,
+            @ProtobufField(number = 2, type = FieldType.INT32) int a,
+            @ProtobufField(number = 3, type = FieldType.INT32) int b,
+            @ProtobufField(number = 4, type = FieldType.BYTES) byte[] payload) {
+
+        static Node leaf(int a, int b) {
+            return new Node(null, a, b, new byte[0]);
+        }
+
+        static Node wrap(Node child) {
+            return new Node(child, 0, 0, new byte[0]);
+        }
+    }
+
+    /** A chain of {@code depth} singular messages below the top one, the innermost carrying {@code payload}. */
+    private static Node chain(int depth, byte[] payload) {
+        Node n = new Node(null, 0, 0, payload);
+        for (int i = 0; i < depth; i++) n = Node.wrap(n);
+        return n;
+    }
+
+    private static int depthOf(Node n) {
+        int depth = 0;
+        for (Node c = n.child(); c != null; c = c.child()) depth++;
+        return depth;
+    }
+
+    private static Node parseArray(byte[] bytes) throws IOException {
+        return Protobuf.parser(Node.class).parseFrom(bytes);
+    }
+
+    private static Node parseStream(byte[] bytes) throws IOException {
+        return Protobuf.parser(Node.class).parseFrom(new ByteArrayInputStream(bytes));
+    }
+
+    private static byte[] concat(byte[] first, byte[] second) {
+        byte[] out = new byte[first.length + second.length];
+        System.arraycopy(first, 0, out, 0, first.length);
+        System.arraycopy(second, 0, out, first.length, second.length);
+        return out;
+    }
+
+    @Nested
+    @DisplayName("Recursion limit on singular embedded messages")
+    class RecursionLimit {
+
+        @Test
+        void a_chain_at_the_limit_parses() throws IOException {
+            byte[] bytes = Protobuf.toByteArray(chain(CodedInputStream.DEFAULT_RECURSION_LIMIT, new byte[] {7}));
+            assertEquals(CodedInputStream.DEFAULT_RECURSION_LIMIT, depthOf(parseArray(bytes)));
+            assertEquals(CodedInputStream.DEFAULT_RECURSION_LIMIT, depthOf(parseStream(bytes)));
+        }
+
+        @Test
+        void a_chain_past_the_limit_is_rejected_from_an_array() {
+            byte[] bytes = Protobuf.toByteArray(chain(CodedInputStream.DEFAULT_RECURSION_LIMIT + 1, new byte[0]));
+            MalformedProtobufException e = assertThrows(MalformedProtobufException.class, () -> parseArray(bytes));
+            assertTrue(e.getMessage().contains("too many levels of nesting"), e.getMessage());
+        }
+
+        @Test
+        void a_chain_past_the_limit_is_rejected_from_a_stream() {
+            byte[] bytes = Protobuf.toByteArray(chain(CodedInputStream.DEFAULT_RECURSION_LIMIT + 1, new byte[0]));
+            MalformedProtobufException e = assertThrows(MalformedProtobufException.class, () -> parseStream(bytes));
+            assertTrue(e.getMessage().contains("too many levels of nesting"), e.getMessage());
+        }
+
+        @Test
+        void a_deep_chain_fails_with_the_limit_not_a_stack_overflow() {
+            byte[] bytes = Protobuf.toByteArray(chain(1_000, new byte[0]));
+            assertThrows(MalformedProtobufException.class, () -> parseArray(bytes));
+        }
+
+        @Test
+        void a_raised_limit_lets_a_deeper_chain_through() throws IOException {
+            byte[] bytes = Protobuf.toByteArray(chain(150, new byte[0]));
+            CodedInputStream in = CodedInputStream.newInstance(bytes);
+            in.setRecursionLimit(150);
+            assertEquals(150, depthOf(Protobuf.parser(Node.class).parseFrom(in)));
+        }
+
+        @Test
+        void a_value_nested_through_list_value_counts_each_message() throws IOException {
+            // Value -> ListValue -> Value: two levels per JSON array, as in protobuf-java.
+            Value within = nestedValue(49);
+            assertEquals(within, Protobuf.parser(Value.class).parseFrom(Protobuf.toByteArray(within)));
+
+            byte[] past = Protobuf.toByteArray(nestedValue(51));
+            assertThrows(MalformedProtobufException.class, () -> Protobuf.parser(Value.class).parseFrom(past));
+        }
+
+        private static Value nestedValue(int levels) {
+            Value v = Value.ofNumber(1);
+            for (int i = 0; i < levels; i++) v = Value.ofList(new ListValue(List.of(v)));
+            return v;
+        }
+    }
+
+    @Nested
+    @DisplayName("Memory of a deep chain")
+    class Memory {
+
+        @Test
+        void a_deep_chain_allocates_near_its_size() throws IOException {
+            byte[] payload = new byte[128 * 1024];
+            byte[] bytes = Protobuf.toByteArray(chain(50, payload));
+            for (int i = 0; i < 3; i++) parseArray(bytes);
+            long allocated = allocatedBy(() -> {
+                try {
+                    parseArray(bytes);
+                } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                }
+            });
+            // Buffering each level copied the rest of the message three times: about 150 times its size here.
+            assertTrue(allocated < 3L * bytes.length,
+                    "parsing " + bytes.length + " bytes nested 50 levels allocated " + allocated + " bytes");
+        }
+
+        /** Bytes the current thread allocates in {@code call}; reflection, as the module reads no management module. */
+        private static long allocatedBy(Runnable call) {
+            try {
+                Object threads = Class.forName("java.lang.management.ManagementFactory")
+                        .getMethod("getThreadMXBean").invoke(null);
+                Method allocated = Class.forName("com.sun.management.ThreadMXBean")
+                        .getMethod("getCurrentThreadAllocatedBytes");
+                long before = (Long) allocated.invoke(threads);
+                call.run();
+                return (Long) allocated.invoke(threads) - before;
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException("com.sun.management.ThreadMXBean is not available", e);
+            }
+        }
+    }
+
+    @Nested
+    @DisplayName("Proto3 merge of a singular message that occurs twice")
+    class Merge {
+
+        @Test
+        void the_second_occurrence_merges_into_the_first() throws IOException {
+            byte[] first = Protobuf.toByteArray(Node.wrap(Node.leaf(1, 0)));
+            byte[] second = Protobuf.toByteArray(Node.wrap(Node.leaf(0, 2)));
+            byte[] merged = concat(first, second);
+            for (Node n : List.of(parseArray(merged), parseStream(merged))) {
+                assertEquals(1, n.child().a());
+                assertEquals(2, n.child().b());
+            }
+        }
+
+        @Test
+        void a_merge_reaches_the_messages_nested_in_the_field() throws IOException {
+            byte[] first = Protobuf.toByteArray(Node.wrap(Node.wrap(new Node(null, 1, 0, new byte[] {9}))));
+            byte[] second = Protobuf.toByteArray(Node.wrap(Node.wrap(Node.leaf(0, 2))));
+            Node n = parseArray(concat(first, second));
+            Node inner = n.child().child();
+            assertEquals(1, inner.a());
+            assertEquals(2, inner.b());
+            assertArrayEquals(new byte[] {9}, inner.payload());
+            assertNull(inner.child());
+        }
+
+        @Test
+        void a_oneof_member_read_again_after_a_sibling_starts_afresh() throws IOException {
+            byte[] list1 = Protobuf.toByteArray(Value.ofList(new ListValue(List.of(Value.ofNumber(1)))));
+            byte[] number = Protobuf.toByteArray(Value.ofNumber(5));
+            byte[] list2 = Protobuf.toByteArray(Value.ofList(new ListValue(List.of(Value.ofNumber(2)))));
+
+            Value merged = Protobuf.parser(Value.class).parseFrom(concat(list1, list2));
+            assertEquals(List.of(Value.ofNumber(1), Value.ofNumber(2)), merged.listValue().values());
+
+            Value reset = Protobuf.parser(Value.class).parseFrom(concat(concat(list1, number), list2));
+            assertEquals(List.of(Value.ofNumber(2)), reset.listValue().values());
+            assertNull(reset.numberValue());
+        }
+    }
+
+    @Nested
+    @DisplayName("JSON nesting")
+    class Json {
+
+        @Test
+        void a_message_nested_at_the_limit_parses() {
+            String json = nestedNodeJson(CodedInputStream.DEFAULT_RECURSION_LIMIT);
+            assertEquals(CodedInputStream.DEFAULT_RECURSION_LIMIT, depthOf(ProtobufJson.fromJson(Node.class, json)));
+        }
+
+        @Test
+        void a_message_nested_past_the_limit_is_rejected() {
+            String json = nestedNodeJson(CodedInputStream.DEFAULT_RECURSION_LIMIT + 1);
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Node.class, json));
+        }
+
+        @Test
+        void a_deep_value_array_fails_with_the_limit_not_a_stack_overflow() {
+            String json = "[".repeat(20_000) + "]".repeat(20_000);
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Value.class, json));
+        }
+
+        @Test
+        void a_deep_struct_fails_with_the_limit_not_a_stack_overflow() {
+            String json = "{\"a\":".repeat(20_000) + "1" + "}".repeat(20_000);
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Value.class, json));
+        }
+
+        @Test
+        void a_shallow_value_still_parses() {
+            Value v = ProtobufJson.fromJson(Value.class, "[[1, {\"a\": [true]}]]");
+            assertEquals(1.0, v.listValue().values().getFirst().listValue().values().getFirst().numberValue());
+        }
+
+        @Test
+        void a_deep_any_fails_with_the_limit_not_a_stack_overflow() {
+            String open = "{\"@type\":\"type.googleapis.com/google.protobuf.Any\",\"value\":";
+            String json = open.repeat(5_000) + "{}" + "}".repeat(5_000);
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Any.class, json));
+        }
+
+        private static String nestedNodeJson(int depth) {
+            return "{\"child\":".repeat(depth) + "{\"a\":1}" + "}".repeat(depth);
+        }
+    }
+}

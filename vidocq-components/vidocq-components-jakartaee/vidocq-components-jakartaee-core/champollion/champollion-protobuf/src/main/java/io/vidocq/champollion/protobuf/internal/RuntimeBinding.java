@@ -29,7 +29,6 @@ import io.vidocq.champollion.protobuf.ProtobufMessage;
 import io.vidocq.champollion.protobuf.UnknownFieldSet;
 import io.vidocq.champollion.protobuf.WireFormat;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -567,105 +566,48 @@ public final class RuntimeBinding {
     // ================================================================== Read
 
     private static Object readMessage(BindingPlan plan, CodedInputStream in) throws IOException {
-        Object[] slots = new Object[plan.componentTypes.length];
-        boolean[] hasValue = new boolean[plan.componentTypes.length];
-        // UnknownFieldSet: if the record has an `unknownFields` component, collect
-        // unknown fields so they can be re-emitted during serialization (forward compat).
-        UnknownFieldSet.Builder unknownFieldsBuilder =
-                plan.unknownFieldsIndex >= 0 ? UnknownFieldSet.newBuilder() : null;
-
-        Map<Integer, ByteArrayOutputStream> messageBuffers =
-                readFields(plan, in, slots, hasValue, unknownFieldsBuilder);
-        if (messageBuffers != null) parseMergedMessages(plan, messageBuffers, slots);
-
-        // Fill empty slots with the record defaults.
-        for (FieldBinding fb : plan.fields) {
-            if (!hasValue[fb.componentIndex]) slots[fb.componentIndex] = defaultFor(fb);
-        }
-        // The unknownFields slot must always be set (the record expects it non-null):
-        // UnknownFieldSet.EMPTY or the Builder build result.
-        if (plan.unknownFieldsIndex >= 0) {
-            slots[plan.unknownFieldsIndex] = unknownFieldsBuilder != null
-                    ? unknownFieldsBuilder.build()
-                    : UnknownFieldSet.EMPTY;
-        }
-
-        try {
-            return plan.constructor.invokeWithArguments(slots);
-        } catch (Throwable t) {
-            throw new IOException("Failed to invoke canonical constructor of "
-                    + plan.recordType.getSimpleName(), t);
-        }
+        MessageState state = new MessageState(plan);
+        readFields(state, in);
+        return state.build();
     }
 
     /**
-     * Reads the fields of a message into {@code slots}; returns the payloads of the singular
-     * MESSAGE fields, accumulated for the proto3 §field-message-merge (null when there is none).
+     * Reads the fields of a message into {@code state}. A singular MESSAGE field is read in place into its
+     * own state, under the stream's limit and recursion depth: a second occurrence of the field reads on into
+     * the same state, which is the proto3 §field-message-merge of the two payloads (BUG-20261204-10: buffering
+     * the payload and parsing it on a fresh stream copied the message at each level and reset the depth).
      */
-    private static Map<Integer, ByteArrayOutputStream> readFields(
-            BindingPlan plan, CodedInputStream in, Object[] slots, boolean[] hasValue,
-            UnknownFieldSet.Builder unknownFieldsBuilder) throws IOException {
-        Map<Integer, ByteArrayOutputStream> messageBuffers = null;
+    private static void readFields(MessageState state, CodedInputStream in) throws IOException {
+        BindingPlan plan = state.plan;
         for (int tag = in.readTag(); tag != 0; tag = in.readTag()) {
             FieldBinding fb = plan.byNumber.get(WireFormat.getTagFieldNumber(tag));
             if (fb == null) {
-                in.skipField(tag, unknownFieldsBuilder);
+                in.skipField(tag, state.unknownFieldsBuilder);
             } else {
                 if (fb.oneofGroup != null && !fb.oneofGroup.isEmpty()) {
-                    clearOneofSiblings(plan, fb, slots, hasValue, messageBuffers);
+                    state.clearOneofSiblings(fb);
                 }
                 int wireType = WireFormat.getTagWireType(tag);
-                // Proto3 §field-message-merge spec: if a singular MESSAGE has already been seen,
-                // accumulate bytes to reparse only once at the end of the message.
                 if (fb.type == FieldType.MESSAGE && !fb.repeated
                         && wireType == WireFormat.WIRETYPE_LENGTH_DELIMITED) {
-                    messageBuffers = bufferMessage(messageBuffers, fb, in);
-                    hasValue[fb.componentIndex] = true;
+                    readSingularMessage(state, fb, in);
                 } else {
-                    readInto(fb, wireType, slots, hasValue, in);
+                    readInto(fb, wireType, state.slots, state.hasValue, in);
                 }
             }
         }
-        return messageBuffers;
     }
 
-    /** Appends the payload of a singular MESSAGE field to its buffer; returns the buffers, created when needed. */
-    private static Map<Integer, ByteArrayOutputStream> bufferMessage(
-            Map<Integer, ByteArrayOutputStream> messageBuffers, FieldBinding fb, CodedInputStream in)
+    /** Reads one occurrence of a singular MESSAGE field, merging it into the occurrences read before. */
+    private static void readSingularMessage(MessageState state, FieldBinding fb, CodedInputStream in)
             throws IOException {
-        Map<Integer, ByteArrayOutputStream> buffers = messageBuffers != null ? messageBuffers : new HashMap<>();
-        byte[] payload = in.readRawBytes(in.readRawVarint32());
-        buffers.computeIfAbsent(fb.componentIndex, _ -> new ByteArrayOutputStream())
-                .write(payload, 0, payload.length);
-        return buffers;
-    }
-
-    /**
-     * Proto3 §oneof spec: if multiple fields from the same oneof arrive on the wire, only the last
-     * one is kept. Clears the other slots in the same oneofGroup before writing the new one.
-     */
-    private static void clearOneofSiblings(BindingPlan plan, FieldBinding fb, Object[] slots, boolean[] hasValue,
-                                           Map<Integer, ByteArrayOutputStream> messageBuffers) {
-        for (FieldBinding other : plan.fields) {
-            if (other != fb && fb.oneofGroup.equals(other.oneofGroup)) {
-                slots[other.componentIndex] = null;
-                hasValue[other.componentIndex] = false;
-                if (messageBuffers != null) messageBuffers.remove(other.componentIndex);
-            }
-        }
-    }
-
-    /** Parses the merged sub-messages (proto3 §field-message-merge). */
-    private static void parseMergedMessages(BindingPlan plan, Map<Integer, ByteArrayOutputStream> messageBuffers,
-                                            Object[] slots) throws IOException {
-        for (var entry : messageBuffers.entrySet()) {
-            FieldBinding fb = plan.fields.stream()
-                    .filter(f -> f.componentIndex == entry.getKey())
-                    .findFirst().orElseThrow();
-            byte[] merged = entry.getValue().toByteArray();
-            CodedInputStream nestedIn = CodedInputStream.newInstance(merged);
-            slots[fb.componentIndex] = readMessage(planFor(fb.elementType), nestedIn);
-        }
+        MessageState nested = state.nestedFor(fb);
+        int oldLimit = in.pushLimit(in.readRawVarint32());
+        in.incrementRecursionDepth();
+        readFields(nested, in);
+        in.decrementRecursionDepth();
+        in.popLimit(oldLimit);
+        state.hasValue[fb.componentIndex] = true;
     }
 
     private static void readInto(FieldBinding fb, int wireType, Object[] slots, boolean[] hasValue,
@@ -844,6 +786,75 @@ public final class RuntimeBinding {
     }
 
     // ================================================================== Data classes
+
+    /**
+     * The fields of a message being read. A singular MESSAGE field keeps its own state until the enclosing
+     * message is built, so that a later occurrence of the field merges into it.
+     */
+    private static final class MessageState {
+        final BindingPlan plan;
+        final Object[] slots;
+        final boolean[] hasValue;
+        // UnknownFieldSet: if the record has an `unknownFields` component, collect
+        // unknown fields so they can be re-emitted during serialization (forward compat).
+        final UnknownFieldSet.Builder unknownFieldsBuilder;
+        /** The states of the singular MESSAGE fields read so far, by component index; null until the first. */
+        private MessageState[] nested;
+
+        MessageState(BindingPlan plan) {
+            this.plan = plan;
+            this.slots = new Object[plan.componentTypes.length];
+            this.hasValue = new boolean[plan.componentTypes.length];
+            this.unknownFieldsBuilder = plan.unknownFieldsIndex >= 0 ? UnknownFieldSet.newBuilder() : null;
+        }
+
+        /** The state of a singular MESSAGE field: the one of its earlier occurrences, else a new one. */
+        MessageState nestedFor(FieldBinding fb) {
+            if (nested == null) nested = new MessageState[slots.length];
+            MessageState state = nested[fb.componentIndex];
+            if (state == null) {
+                state = new MessageState(planFor(fb.elementType));
+                nested[fb.componentIndex] = state;
+            }
+            return state;
+        }
+
+        /**
+         * Proto3 §oneof spec: if multiple fields from the same oneof arrive on the wire, only the last
+         * one is kept. Clears the other slots in the same oneofGroup before writing the new one.
+         */
+        void clearOneofSiblings(FieldBinding fb) {
+            for (FieldBinding other : plan.fields) {
+                if (other != fb && fb.oneofGroup.equals(other.oneofGroup)) {
+                    slots[other.componentIndex] = null;
+                    hasValue[other.componentIndex] = false;
+                    if (nested != null) nested[other.componentIndex] = null;
+                }
+            }
+        }
+
+        Object build() throws IOException {
+            if (nested != null) {
+                for (int i = 0; i < nested.length; i++) {
+                    if (nested[i] != null) slots[i] = nested[i].build();
+                }
+            }
+            // Fill empty slots with the record defaults.
+            for (FieldBinding fb : plan.fields) {
+                if (!hasValue[fb.componentIndex]) slots[fb.componentIndex] = defaultFor(fb);
+            }
+            // The unknownFields slot must always be set (the record expects it non-null).
+            if (plan.unknownFieldsIndex >= 0) {
+                slots[plan.unknownFieldsIndex] = unknownFieldsBuilder.build();
+            }
+            try {
+                return plan.constructor.invokeWithArguments(slots);
+            } catch (Throwable t) {
+                throw new IOException("Failed to invoke canonical constructor of "
+                        + plan.recordType.getSimpleName(), t);
+            }
+        }
+    }
 
     // equals and hashCode below compare the record type alone: the arrays derived from it take no part.
     @SuppressWarnings("ArrayRecordComponent")

@@ -134,7 +134,54 @@ class ProtobufStaticProcessorTest {
                 assertEquals(scores, back);
             }
         }
+
+        @Test
+        void a_nested_runtime_message_counts_against_the_recursion_limit(@TempDir Path tmp) throws Exception {
+            // BUG-20261204-10: the static parser hands its nested Value to the reflective runtime, which
+            // must read the singular messages of Value in place, under the depth of the stream it was given.
+            CompileResult r = compile(tmp, Map.of("io.test.Holder", HOLDER_SRC));
+            try (URLClassLoader cl = new URLClassLoader(
+                    new URL[]{r.classesOutput.toUri().toURL()},
+                    ProtobufStaticProcessorTest.class.getClassLoader())) {
+                Class<?> holderClass = cl.loadClass("io.test.Holder");
+                java.lang.reflect.Constructor<?> ctor = holderClass.getDeclaredConstructors()[0];
+                Object within = ctor.newInstance(nestedValue(40));
+                assertEquals(within, Protobuf.parser(holderClass).parseFrom(Protobuf.toByteArray(within)));
+
+                byte[] past = Protobuf.toByteArray(ctor.newInstance(nestedValue(50)));
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        io.vidocq.champollion.protobuf.MalformedProtobufException.class,
+                        () -> Protobuf.parser(holderClass).parseFrom(past));
+            }
+        }
+
+        /** A Value nested {@code levels} times through list_value: two messages per level. */
+        private static io.vidocq.champollion.protobuf.wkt.Value nestedValue(int levels) {
+            var v = io.vidocq.champollion.protobuf.wkt.Value.ofNumber(1);
+            for (int i = 0; i < levels; i++) {
+                v = io.vidocq.champollion.protobuf.wkt.Value.ofList(
+                        new io.vidocq.champollion.protobuf.wkt.ListValue(List.of(v)));
+            }
+            return v;
+        }
     }
+
+    private static final String HOLDER_SRC = """
+            package io.test;
+
+            import io.vidocq.champollion.protobuf.FieldType;
+            import io.vidocq.champollion.protobuf.Message;
+            import io.vidocq.champollion.protobuf.ProtobufField;
+            import io.vidocq.champollion.protobuf.ProtobufMessage;
+            import io.vidocq.champollion.protobuf.ProtobufStatic;
+            import io.vidocq.champollion.protobuf.wkt.Value;
+
+            @ProtobufStatic
+            @ProtobufMessage("io.test.Holder")
+            public record Holder(
+                @ProtobufField(number = 1, type = FieldType.MESSAGE) Value value
+            ) implements Message {}
+            """;
 
     private static final String ALL_TYPES_SRC = """
             package io.test;
