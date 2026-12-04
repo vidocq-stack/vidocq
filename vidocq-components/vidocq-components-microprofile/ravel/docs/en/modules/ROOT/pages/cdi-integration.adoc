@@ -379,6 +379,8 @@ Neither module is published. `ravel-cdi-vauban` ships no `beans.xml`, on purpose
 * **Nothing to exclude** — the WAR carries `ravel-cdi-vauban` and what it brings, `ravel-core`, `ravel-api` and the MicroProfile Config API (`ravel-mp-config-api`), and the Jakarta APIs are `provided`. `ravel-it-openliberty` builds its WAR with exactly these dependencies.
 ====
 
+The complete recipes, with Weld, Tomcat and Open Liberty: xref:integration.adoc[Integration].
+
 == Next
 
 * xref:usage.adoc[Usage] — programmatic configuration and custom converters

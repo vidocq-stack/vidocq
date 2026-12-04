@@ -136,14 +136,16 @@ registry.counter("http_requests_total",
 
 == Percentiles and buckets — distribution
 
-Spec §4 exposes three `mp.metrics.distribution.*` keys read by `DistributionConfig`. Each value is a list of `<name pattern>=<values>` entries separated by `;`: the pattern is a metric name, where `+*+` stands for any run of characters (`+*+` alone for every metric), and the most specific entry wins.
+The specification names three `mp.metrics.distribution.*` keys read by `DistributionConfig`. Each value is a list of `<name pattern>=<values>` entries separated by `;`: the pattern is a metric name, where `+*+` stands for any run of characters (`+*+` alone for every metric), and the most specific entry wins.
 
 [source,properties]
 ----
 # microprofile-config.properties
 mp.metrics.distribution.percentiles=order_checkout=0.5,0.95,0.99;*=0.5,0.75,0.95,0.99
-mp.metrics.distribution.timer.buckets=order_checkout=10ms,50ms,250ms,1s,5s
+mp.metrics.distribution.histogram.buckets=order_size=10,50,100
 ----
+
+In a Vidocq application too, these keys go in `META-INF/microprofile-config.properties`, *not* in `vidocq.properties`. What each one changes in the answer, and why the buckets of a timer change nothing: xref:configuration.adoc#distribution-keys[Configuration].
 
 An entry without values (`+mp.metrics.distribution.percentiles=*=+`) disables percentiles for the metrics it matches, which then only emit `_count` and `_sum`.
 

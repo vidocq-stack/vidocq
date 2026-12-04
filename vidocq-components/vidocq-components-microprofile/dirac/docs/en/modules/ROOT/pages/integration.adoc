@@ -1,0 +1,408 @@
+= Integration
+:description: Put Dirac in your stack: Vidocq with the CLI or Maven, a main with Vauban or Weld, Tomcat, Open Liberty, Quarkus.
+
+[.lead]
+How to add Dirac to the stack you have. Each recipe starts from an existing project and ends with a metric on `/metrics`.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the Metrics extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| A `main`
+| xref:getting-started.adoc#standalone[Getting started, Standalone] with Vauban, <<cdi-se,here>> with Weld
+| The annotations with Weld 6.0: tests of every build. Over HTTP: by hand with Dirac 0.4.0 and Weld 6.0.3
+
+| Tomcat, or another Servlet 6.1 container
+| <<servlet-container>>
+| By hand with Dirac 0.4.0, Tomcat 11.0.26 and Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| By hand with Dirac 0.4.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| -
+| Not tried
+|===
+
+*Should you?* MicroProfile 7 no longer contains Metrics: Open Liberty still has it as a separate feature, `mpMetrics`, which also counts the requests and the pools of the server, and Quarkus recommends Micrometer. Dirac is for an application that already has `@Counted` and `@Timed` in its code, or that must give the same metrics on Vidocq and elsewhere.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+[source,bash]
+----
+vidocq create --name my-metrics --group-id com.acme -x cassini-rest -x dirac-metrics
+cd my-metrics
+vidocq dev
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/metrics/base/thread.count
+# HELP thread_count thread_count
+# TYPE thread_count gauge
+thread_count 31
+# EOF
+----
+
+Keep `cassini-rest` in the list: `dirac-metrics` alone serves `/metrics`, but your code does not see `jakarta.ws.rs` and cannot have a resource of its own.
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add dirac-metrics
+vidocq dev
+----
+
+`extension add` writes the dependency in the `pom.xml`:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-dirac-metrics-extension</artifactId>
+</dependency>
+----
+
+and the module in `module-info.java`, which also gives your code the MicroProfile Metrics API:
+
+[source,java]
+----
+requires io.vidocq.runtime.extensions.microprofile.dirac;
+----
+
+Without the CLI, `./mvnw vidocq:add-extension -Dextensions=dirac-metrics` does the same.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[an existing Maven project], with `cassini-rest,dirac-metrics` in place of `cassini-rest`.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+Add the dependency above to a Vidocq `pom.xml`. The complete file: xref:{page-component-version}@cassini::integration.adoc#vidocq-maven[With Maven alone].
+
+Then: xref:configuration.adoc#with-vidocq[the address of `/metrics` and who may read it], xref:configuration.adoc#distribution-keys[percentiles and buckets], xref:vidocq-extension.adoc[the startup report and the dev console].
+
+[#sample]
+== The resource used below
+
+The other recipes deploy this resource. It names no class of Dirac:
+
+[source,java]
+----
+@ApplicationScoped
+@Path("/orders")
+public class OrderResource {
+
+    @GET
+    @Path("/{id}")
+    @Produces("text/plain")
+    @Counted(name = "orders_read", absolute = true, description = "Orders read")
+    @Timed(name = "orders_read_time", absolute = true)
+    public String order(@PathParam("id") long id) {
+        return "order " + id;
+    }
+}
+----
+
+Two artifacts do the work everywhere: `dirac-cdi-vauban` counts and times the calls, on any CDI 4 container whatever its name says, and `dirac-rest` is the REST resource `/metrics`. They bring the MicroProfile Metrics API, and leave CDI and Jakarta REST to the stack.
+
+[#processor]
+=== The processor, recommended everywhere
+
+`dirac-processor` lists the metrics of your beans when they are compiled. Without it, Dirac reads the annotations by reflection at start. Every recipe below was run with it:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.dirac</groupId>
+                <artifactId>dirac-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+[#cdi-se]
+== A `main` with Weld
+
+Cassini serves the resources, Weld runs the beans:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.dirac</groupId>
+    <artifactId>dirac-cdi-vauban</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.dirac</groupId>
+    <artifactId>dirac-rest</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-chappe</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>org.jboss.weld.se</groupId>
+    <artifactId>weld-se-core</artifactId>
+    <version>6.0.3.Final</version>
+</dependency>
+----
+
+Add `io.vidocq.cassini:cassini-processor` next to <<processor,`dirac-processor`>>, add a `META-INF/beans.xml`, and start the container before Cassini:
+
+[source,java]
+----
+SeContainer container = SeContainerInitializer.newInstance().initialize();
+
+SeBootstrap.start(new Application() { },
+        SeBootstrap.Configuration.builder().host("localhost").port(8080).build())
+    .toCompletableFuture().join();
+
+Thread.currentThread().join();
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/orders/1
+order 1
+$ curl http://localhost:8080/metrics/application/orders_read
+# HELP orders_read Orders read
+# TYPE orders_read counter
+orders_read_total 1
+# EOF
+----
+
+Without HTTP, leave Cassini and `dirac-rest` out: the metrics are recorded, and your code reads them in the injected `MetricRegistry`.
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+Tomcat has neither CDI nor REST: the WAR brings Weld, and Cassini as a servlet.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.dirac</groupId>
+        <artifactId>dirac-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.dirac</groupId>
+        <artifactId>dirac-rest</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.cassini</groupId>
+        <artifactId>cassini-servlet</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.cassini</groupId>
+        <artifactId>cassini-cdi</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.champollion</groupId>
+        <artifactId>champollion-jsonb</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>org.jboss.weld.servlet</groupId>
+        <artifactId>weld-servlet-core</artifactId>
+        <version>6.0.3.Final</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+    </dependency>
+</dependencies>
+----
+
+Add `io.vidocq.cassini:cassini-processor` next to <<processor,`dirac-processor`>>, a `WEB-INF/beans.xml`, and an empty application class, which gives the address:
+
+[source,java]
+----
+@ApplicationPath("/")
+public class OpsApplication extends Application {
+}
+----
+
+With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl http://localhost:8080/shop/orders/1
+order 1
+$ curl http://localhost:8080/shop/metrics/application/orders_read
+# HELP orders_read Orders read
+# TYPE orders_read counter
+orders_read_total 1
+# EOF
+----
+
+If your application already has a Jakarta REST implementation, Jersey for instance, keep it and leave Cassini out: not tried.
+
+[#open-liberty]
+== Open Liberty
+
+Liberty has CDI and REST: the WAR holds your resource, the same `OpsApplication`, two artifacts of Dirac, and <<processor,the processor>>.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.dirac</groupId>
+        <artifactId>dirac-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.dirac</groupId>
+        <artifactId>dirac-rest</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.ws.rs</groupId>
+        <artifactId>jakarta.ws.rs-api</artifactId>
+        <version>4.0.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+The point that matters is `server.xml`: the Jakarta features, *not* `mpMetrics`.
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>cdi-4.0</feature>
+        <feature>restfulWS-3.1</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="shop.war" contextRoot="/shop"/>
+</server>
+----
+
+[source,console]
+----
+$ curl http://localhost:9080/shop/orders/1
+order 1
+$ curl http://localhost:9080/shop/metrics/application/orders_read
+# HELP orders_read Orders read
+# TYPE orders_read counter
+orders_read_total 1
+# EOF
+----
+
+WARNING: Deploying on an application server: leave `mpMetrics` out of `server.xml`. It brings a second implementation of the same annotations, with its own `/metrics` at the root of the server. Both together were not tried. Nothing is to be excluded from the WAR. More: xref:reference.adoc#other-containers[Other CDI containers].
+
+[#quarkus]
+== Quarkus
+
+Dirac runs on the REST layer of Quarkus, `quarkus-rest`:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-rest</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.dirac</groupId>
+    <artifactId>dirac-cdi-vauban</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.dirac</groupId>
+    <artifactId>dirac-rest</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-api</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+`cassini-api` holds one annotation that Dirac's resource carries. Without it the build of Quarkus fails with a `NullPointerException`; nothing of Cassini runs.
+
+Quarkus looks for beans and annotations in the jars it indexes. Name four of them in `application.properties`:
+
+[source,properties]
+----
+quarkus.index-dependency.dirac-cdi.group-id=io.vidocq.dirac
+quarkus.index-dependency.dirac-cdi.artifact-id=dirac-cdi-vauban
+quarkus.index-dependency.dirac-rest.group-id=io.vidocq.dirac
+quarkus.index-dependency.dirac-rest.artifact-id=dirac-rest
+quarkus.index-dependency.dirac-api.group-id=io.vidocq.dirac
+quarkus.index-dependency.dirac-api.artifact-id=dirac-mp-metrics-api
+quarkus.index-dependency.cassini-api.group-id=io.vidocq.cassini
+quarkus.index-dependency.cassini-api.artifact-id=cassini-api
+----
+
+[source,console]
+----
+$ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
+$ curl http://localhost:8080/orders/1
+order 1
+$ curl http://localhost:8080/metrics/application/orders_read
+# HELP orders_read Orders read
+# TYPE orders_read counter
+orders_read_total 1
+# EOF
+----
+
+The build warns that _no JSON extension has been added_: Dirac writes its JSON itself, ignore it. The keys of xref:configuration.adoc#distribution-keys[Percentiles and buckets] stay in `META-INF/microprofile-config.properties`: `application.properties` is not read for them. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.

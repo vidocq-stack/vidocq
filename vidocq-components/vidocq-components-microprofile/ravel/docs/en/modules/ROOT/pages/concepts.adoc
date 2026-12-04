@@ -2,7 +2,7 @@
 :description: MicroProfile Config vocabulary as Ravel materialises it — Config, ConfigSource, Converter, expression, profile.
 
 [.lead]
-This page defines the configuration vocabulary as Ravel materialises it. The model follows MicroProfile Config 3.1; each concept links to a dedicated deep-dive, and the implementation choices are described in xref:internals.adoc[Internals].
+This page defines the configuration vocabulary as Ravel materialises it. The model follows MicroProfile Config 3.1; each concept links to a dedicated deep-dive, and the implementation choices are described in xref:internals.adoc[Internals]. Where to write a value in your application: xref:configuration.adoc[Configuration].
 
 == Config
 

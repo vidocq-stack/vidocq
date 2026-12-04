@@ -1,77 +1,291 @@
 = Getting started
 :description: Installation and first use of Ravel.
 
-== Prerequisites
+[.lead]
+A first value read from a file, then replaced from the environment: in a Vidocq application, or with Ravel alone.
 
-* Java 25+
-* Maven or Gradle (the monorepo itself builds with the Maven 3.10.0 its root `.sdkmanrc` pins — run `sdk env` there)
+[#with-vidocq]
+== With Vidocq
 
-== Installation
+Create an application with REST and the Config extension:
 
-Add Ravel to your `pom.xml`. The API alone is not enough — `ConfigProvider.getConfig()` throws `IllegalStateException` when no implementation is present, so pull in `ravel-core` as well:
+[source,bash]
+----
+vidocq create --name my-config --group-id com.acme -x cassini-rest -x ravel-config
+cd my-config
+----
+
+In an existing application, `vidocq extension add ravel-config` does it: xref:integration.adoc#vidocq-add[what it writes].
+
+Put a value in `src/main/resources/vidocq.properties`:
+
+[source,properties]
+----
+greeting.message=Hello from vidocq.properties
+----
+
+and inject it in a resource, `src/main/java/com/acme/my/config/GreetingResource.java`:
+
+[source,java]
+----
+package com.acme.my.config;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
+
+@ApplicationScoped
+@Path("/greeting")
+public class GreetingResource {
+
+    @Inject
+    @ConfigProperty(name = "greeting.message", defaultValue = "Hello from the code")
+    String message;
+
+    @GET
+    public String greeting() {
+        return message;
+    }
+}
+----
+
+Start it with `vidocq dev`, and ask:
+
+[source,console]
+----
+$ curl http://localhost:8080/greeting
+Hello from vidocq.properties
+----
+
+Start it again with a variable, `GREETING_MESSAGE="Hello from the environment" vidocq dev`: the environment wins over the file. Who wins over whom: xref:configuration.adoc#vidocq-sources[Where a value comes from].
+
+[#standalone]
+== Standalone
+
+The same thing in a `main`, without CDI and without Vidocq.
+
+=== Prerequisites
+
+* *Java 25*: check with `java -version`
+* *Maven 3.9 or later*: check with `mvn -version`
+
+=== Installation
+
+A complete `pom.xml`. `ravel-core` brings the API, `ravel-api`, and the MicroProfile Config API. With `ravel-api` alone the program compiles, and `ConfigProvider.getConfig()` throws an `IllegalStateException`: there is no implementation.
+
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>hello-ravel</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-core</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+
+=== First configuration lookup
+
+`src/main/resources/META-INF/microprofile-config.properties`:
+
+[source,properties]
+----
+app.name=My App
+app.port=8080
+%dev.app.port=9000
+----
+
+`src/main/java/com/example/Main.java`:
+
+[source,java]
+----
+package com.example;
+
+import org.eclipse.microprofile.config.Config;
+import org.eclipse.microprofile.config.ConfigProvider;
+
+public class Main {
+
+    public static void main(String[] args) {
+        Config config = ConfigProvider.getConfig();
+
+        // A value that must exist: NoSuchElementException without it
+        String name = config.getValue("app.name", String.class);
+
+        // A value that may be absent
+        String version = config.getOptionalValue("app.version", String.class).orElse("1.0.0");
+
+        // A value converted to a type
+        int port = config.getValue("app.port", int.class);
+
+        System.out.println(name + " " + version + " on " + port);
+    }
+}
+----
+
+[source,console]
+----
+$ mvn -q compile exec:exec
+My App 1.0.0 on 8080
+
+$ APP_NAME="From the environment" MP_CONFIG_PROFILE=dev mvn -q compile exec:exec
+From the environment 1.0.0 on 9000
+----
+
+[#standalone-cdi]
+=== With CDI
+
+`@ConfigProperty` needs a CDI container. With Vauban, the one of Vidocq, replace the dependencies of the `pom.xml` above with these, and add the `maven-compiler-plugin`: its annotation processors prepare the beans when the project compiles.
 
 [source,xml,subs=attributes+]
 ----
 <dependencies>
     <dependency>
         <groupId>io.vidocq.ravel</groupId>
-        <artifactId>ravel-api</artifactId>
+        <artifactId>ravel-cdi-vauban</artifactId>
         <version>{project-version}</version>
     </dependency>
     <dependency>
-        <groupId>io.vidocq.ravel</groupId>
-        <artifactId>ravel-core</artifactId>
+        <groupId>io.vidocq.vauban</groupId>
+        <artifactId>vauban-core</artifactId>
         <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
     </dependency>
 </dependencies>
 ----
 
-For CDI integration (optional), also add:
-
 [source,xml,subs=attributes+]
 ----
-<dependency>
-    <groupId>io.vidocq.ravel</groupId>
-    <artifactId>ravel-cdi-vauban</artifactId>
-    <version>{project-version}</version>
-</dependency>
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.vauban</groupId>
+                <artifactId>vauban-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+            <path>
+                <groupId>io.vidocq.ravel</groupId>
+                <artifactId>ravel-cdi-vauban</artifactId>
+                <version>{project-version}</version>
+            </path>
+            <path>
+                <groupId>jakarta.enterprise</groupId>
+                <artifactId>jakarta.enterprise.cdi-api</artifactId>
+                <version>4.1.0</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
 ----
 
-== First configuration lookup
-
-The simplest way to get started is to use `ConfigProvider`:
+`src/main/java/com/example/Greeter.java`:
 
 [source,java]
 ----
-import org.eclipse.microprofile.config.ConfigProvider;
-import org.eclipse.microprofile.config.Config;
+package com.example;
 
-public class Main {
-    public static void main(String[] args) {
-        Config config = ConfigProvider.getConfig();
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-        // Get a required string value
-        String appName = config.getValue("app.name", String.class);
-        System.out.println("App: " + appName);
+@ApplicationScoped
+public class Greeter {
 
-        // Get an optional value
-        Optional<String> appVersion = config.getOptionalValue("app.version", String.class);
-        System.out.println("Version: " + appVersion.orElse("1.0.0"));
+    @Inject
+    @ConfigProperty(name = "app.name")
+    String name;
 
-        // Get an integer
-        int port = config.getValue("app.port", Integer.class);
-        System.out.println("Port: " + port);
+    @Inject
+    @ConfigProperty(name = "app.port", defaultValue = "80")
+    int port;
+
+    public String greet() {
+        return "Hello from " + name + " on " + port;
     }
 }
 ----
+
+`src/main/java/com/example/Main.java`:
+
+[source,java]
+----
+package com.example;
+
+import io.vidocq.vauban.core.container.VaubanContainer;
+
+public class Main {
+
+    public static void main(String[] args) {
+        try (var container = VaubanContainer.builder().scanClasspath().build()) {
+            System.out.println(container.select(Greeter.class).greet());
+        }
+    }
+}
+----
+
+[source,console]
+----
+$ mvn -q compile exec:exec
+Hello from My App on 8080
+----
+
+With Weld, on Tomcat, on Open Liberty: xref:integration.adoc[Integration].
+
+The rest of this page is the same with and without Vidocq.
 
 == Configuration sources
 
 Ravel looks for configuration in this order (highest ordinal first):
 
 1. **System properties** (ordinal 400) — set via `-Dkey=value`
-2. **Environment variables** (ordinal 300) — `PATH`, `USER`, etc., automatically translated to config keys
-3. **`microprofile-config.properties`** (ordinal 100) — file in `META-INF/` classpath
+2. **Environment variables** (ordinal 300) — `APP_NAME` for `app.name`
+3. **`microprofile-config.properties`** (ordinal 100) — file in `META-INF/` classpath; in a Vidocq application, `vidocq.properties` too
+
+The whole list, with the files of Vidocq and those of a profile: xref:configuration.adoc[Configuration].
 
 === System properties
 
@@ -199,6 +413,8 @@ See xref:config-profiles.adoc[Config Profiles] for more details.
 
 == Next steps
 
+* xref:configuration.adoc[Configuration] — every source, which one wins, the keys of the specification
+* xref:integration.adoc[Integration] — Vidocq, Weld, Tomcat, Open Liberty
 * xref:internals.adoc[Internals] — understand the design
 * xref:config-sources.adoc[Config Sources] — custom sources via SPI
 * xref:cdi-integration.adoc[CDI Integration] — using `@ConfigProperty`

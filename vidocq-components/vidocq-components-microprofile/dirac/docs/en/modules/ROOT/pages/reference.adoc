@@ -2,7 +2,7 @@
 :description: Maven artefacts, Java modules, supported annotations, configuration keys, types and units.
 
 [.lead]
-This page consolidates the public surface of Dirac: artefacts to declare, exported Java modules, supported MicroProfile Metrics 5.1.1 annotations, and the `mp.metrics.*` keys recognised by the implementation.
+This page consolidates the public surface of Dirac: artefacts to declare, exported Java modules, supported MicroProfile Metrics 5.1.1 annotations.
 
 == Maven artefacts
 
@@ -111,6 +111,8 @@ Neither module is published. What they found, now fixed:
 * **Nothing to exclude** — the WAR carries the Dirac jars, the MicroProfile Metrics API (`dirac-mp-metrics-api`) and `vauban-api` (API types only). `dirac-it-openliberty` builds its WAR with exactly these dependencies.
 ====
 
+The complete recipes, with Weld, Tomcat, Open Liberty and Quarkus: xref:integration.adoc[Integration].
+
 == Supported MicroProfile Metrics annotations
 
 [cols="2,3,1"]
@@ -146,31 +148,7 @@ Neither module is published. What they found, now fixed:
 
 == Configuration keys
 
-Dirac reads its configuration without any MicroProfile Config dependency: `DistributionConfig` resolves each key from `System.getProperty(...)` first, then scans every `META-INF/microprofile-config.properties` visible on the classpath. Exactly three keys are recognised:
-
-[cols="2,3"]
-|===
-| Key | Effect
-
-| `mp.metrics.distribution.percentiles`
-| Percentiles as `name=values` entries separated by `;`: per metric (`name=0.5,0.99`) or, with the pattern `+*+`, for every metric (`+*=0.5,0.95,0.99+`); the most specific pattern wins. An entry without values (`name=`) disables percentiles for the metrics it matches.
-
-| `mp.metrics.distribution.histogram.buckets`
-| Fixed buckets for `Histogram`. Global or per metric.
-
-| `mp.metrics.distribution.timer.buckets`
-| Fixed buckets for `Timer`, expressed as `ms`, `s`, `ns`, etc. Global or per metric.
-|===
-
-[IMPORTANT]
-====
-`mp.metrics.tags` and `mp.metrics.appName` are **not implemented**: neither key is read, and no global tag is appended to the exposition. The reserved label names `mp_scope` and `mp_app` are rejected by `MetricRegistryImpl` when supplied as user tags.
-====
-
-[NOTE]
-====
-The MP Metrics 5.1 spec defines no path option (no equivalent of `quarkus.smallrye-metrics.path`). The `/metrics` endpoint is fixed by spec §2.3.
-====
+The three `mp.metrics.distribution.*` keys, their defaults, where they are read from, and the keys of the specification Dirac does not read: xref:configuration.adoc[Configuration].
 
 == `MetricUnits` types
 

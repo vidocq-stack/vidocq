@@ -104,5 +104,6 @@ Quarkus OpenAPI sits on top of SmallRye OpenAPI but adds proprietary extensions.
 == Further reading
 
 * xref:concepts.adoc[Concepts] — model, merge, filters.
-* xref:reference.adoc[Reference] — annotations and `mp.openapi.*` keys.
+* xref:configuration.adoc[Configuration] — the `mp.openapi.*` keys.
+* xref:reference.adoc[Reference] — annotations.
 * link:https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-microprofile/grimm/BUG.md[BUG.md] — known gotchas.

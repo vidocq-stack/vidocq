@@ -2,7 +2,7 @@
 :description: Maven artefacts, exported Java modules, supported annotations, MicroProfile Config keys.
 
 [.lead]
-This page consolidates Grimm's public surface: artefacts to declare, exported Java modules, OpenAPI 3.1 annotations the scanner understands, and `mp.openapi.*` keys honoured by `ConfigApplier`.
+This page consolidates Grimm's public surface: artefacts to declare, exported Java modules, and the OpenAPI 3.1 annotations the scanner understands.
 
 == Maven artefacts
 
@@ -161,56 +161,7 @@ A static file (`META-INF/openapi.yaml`, `.yml`, `.json`), the value of an `mp.op
 
 == MicroProfile Config keys
 
-All keys are read once at startup: `GrimmConfigProducer` (in `io.vidocq.grimm.cdi`) calls `ConfigProvider.getConfig()` and materialises the `GrimmConfig` record (`io.vidocq.grimm.internal.config`); `ConfigApplier` then applies the server and schema overrides at step 5 of the pipeline.
-
-[cols="2,3"]
-|===
-| Key | Effect
-
-| `mp.openapi.scan.disable`
-| Boolean. Disables annotation scanning entirely.
-
-| `mp.openapi.scan.packages`
-| List of packages to scan (whitelist, comma-separated).
-
-| `mp.openapi.scan.classes`
-| List of classes to scan (whitelist).
-
-| `mp.openapi.scan.exclude.packages`
-| List of excluded packages.
-
-| `mp.openapi.scan.exclude.classes`
-| List of excluded classes.
-
-| `mp.openapi.scan.beanvalidation`
-| Boolean. Enables derivation of Bean Validation constraints into the schema.
-
-| `mp.openapi.filter`
-| FQCN of an `OASFilter` applied after merge.
-
-| `mp.openapi.model.reader`
-| FQCN of an `OASModelReader` invoked before merge.
-
-| `mp.openapi.servers`
-| List of server URLs (replaces `servers` on the document).
-
-| `mp.openapi.servers.path.<path>`
-| Overrides `servers` for one specific path.
-
-| `mp.openapi.servers.operation.<operationId>`
-| Overrides `servers` for one specific operation.
-
-| `mp.openapi.schema.<FQCN>`
-| JSON snippet describing a schema for the given class (full override).
-
-| `mp.openapi.extensions.scan.disable`
-| Boolean. Disables scanning of `@Extension` annotations.
-|===
-
-[NOTE]
-====
-Two spec keys are deliberately deferred and currently unimplemented: `mp.openapi.servers.<name>.*` (per-server variable overrides) and `mp.openapi.extensions.<key>=<value>` (document-level extensions). They are intentionally left out for now and scheduled for a later milestone — see the `GrimmConfig` Javadoc for the authoritative status.
-====
+Every `mp.openapi.*` key, its default and what it changes in the document, and the keys of the specification Grimm does not read: xref:configuration.adoc#document-keys[Configuration].
 
 == `/openapi` endpoint
 
@@ -256,6 +207,8 @@ Grimm's own classes (`io.vidocq.grimm.*`) never enter the document, so `/openapi
 * **Enable the server's CDI, Jakarta REST and MicroProfile Config** — `cdi-4.0`, `restfulWS-3.1` and `mpConfig-3.1` on Open Liberty. `grimm-cdi-vauban` leaves Jakarta REST and the MicroProfile Config API `provided` (vidocq-workspace#17); under Vidocq, the OpenAPI extension brings them.
 * **Nothing to exclude** — the WAR carries the Grimm jars, the MicroProfile OpenAPI API and `vauban-api` (API types only). `grimm-it-openliberty` builds its WAR with exactly these dependencies.
 ====
+
+The complete recipes, with Weld, Tomcat, Open Liberty and Quarkus: xref:integration.adoc[Integration].
 
 == Compatibility
 

@@ -1,0 +1,401 @@
+= Configuration
+:description: Every setting of Grimm: where /openapi answers, what enters the document, its servers, its static part, the filter and the reader, and the annotation processor.
+
+[.lead]
+Grimm works without any setting: it describes every REST resource of the application. The settings say what to leave out, what to add, and under which address the API is called.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: where the document and the Swagger UI are; then <<document-keys>>
+
+| changing what the document says
+| <<document-keys>>: `mp.openapi.*`, the same on every stack
+
+| running Grimm without Vidocq
+| <<standalone>>: where to write the keys
+
+| wondering why a resource is missing, or still there
+| <<scan-explained,the scan keys>>, and <<processor-options>>
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extensions are `vidocq-runtime-grimm-openapi-extension` and, for the Swagger UI, `vidocq-runtime-grimm-openapi-ui-extension`; how to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. The <<document-keys,`mp.openapi.*` keys>> go in `vidocq.properties`, or in any xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[source of the Config extension]: the environment variable `MP_OPENAPI_SERVERS` for instance.
+
+[IMPORTANT]
+====
+In 0.4.0, the `mp.openapi.*` keys need the Config extension, `vidocq extension add ravel-config`. Without it the application starts, the document is served, and every one of these keys is ignored without a word. Since 0.5.0 the OpenAPI extension brings it.
+====
+
+[cols="2,3"]
+|===
+| Address | What it gives
+
+| `/openapi`
+| The document, in YAML. In JSON with `?format=json` or `Accept: application/json`; the address wins when they disagree.
+
+| `/openapi/ui/`
+| The Swagger UI, with the second extension. The last slash is needed.
+|===
+
+[#vidocq-related-keys]
+=== The keys of other layers that matter
+
+No key moves `/openapi` nor turns it off. These keys move your API, and the document has to follow:
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.port`
+| `8080`
+| The port of the `default` listener. `/openapi` and `/openapi/ui/` are always there.
+
+| `vidocq.rest.context-path`
+| `/`
+| The prefix of your resources. The document does not know it. <<context-path-explained,What to write>>
+
+| `vidocq.rest.listener`, `vidocq.http.mount.<name>.*`
+| `default`, none
+| Where the resources are served. <<openapi-public-explained,Who sees the document>>
+
+| `vidocq.startup.report`
+| `auto`
+| Gives the addresses and counts the operations. xref:vidocq-extension.adoc#grimm-report[The `openapi` section]
+|===
+
+The other keys of these layers: xref:{page-component-version}@cassini::configuration.adoc#with-vidocq[the REST extension], xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[the runtime].
+
+[#context-path-explained%collapsible]
+.vidocq.rest.context-path: why does "Try it out" answer 404?
+====
+*What you observe.* With `vidocq.rest.context-path=/api`, a resource `/hello` is served at `/api/hello`, and the document still says `/hello`. The Swagger UI calls `/hello`: `404`.
+
+*What to write.* Tell the document under which address the API is, next to the key that moves it:
+
+[source,properties]
+----
+vidocq.rest.context-path=/api
+mp.openapi.servers=/api
+----
+
+*The other way.* `@ApplicationPath("/api")` on a class of the application moves the resources too, and Grimm puts it in front of each path: no key is needed.
+
+*What it does not cover.* Both at once. The context path then wins for the resources, and the document keeps the value of `@ApplicationPath`, which is wrong: use one of them.
+====
+
+[#openapi-public-explained%collapsible]
+./openapi: who can read it, and how do I keep it inside?
+====
+*What you observe.* The document is public, on the `default` listener, without a password. It lists every operation, the administration ones too.
+
+*What to do.* Leave the sensitive resources out of the document with <<scan-explained,`mp.openapi.scan.exclude.packages`>>, block `/openapi` in the proxy in front of the application, or put your public resources on another listener than `default`:
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,public
+vidocq.chappe.listener.public.port=8081
+vidocq.rest.listener=public
+----
+
+*What it does not cover.* Grimm's own resource follows the others: `/openapi` is then on port 8081 too. To have your resources alone there, declare a mount that names your packages:
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,public
+vidocq.chappe.listener.public.port=8081
+vidocq.http.mount.api.type=restful
+vidocq.http.mount.api.path=/
+vidocq.http.mount.api.include-packages=com.acme
+vidocq.http.mount.api.listener=public
+----
+====
+
+[#document-keys]
+== What the document says
+
+The keys of MicroProfile OpenAPI, the same with and without Vidocq. They are read once, when the document is built: start the application again after a change.
+
+[#scan-keys]
+=== What enters the document
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `mp.openapi.scan.exclude.packages`
+| none
+| Packages to leave out, with those below them, separated by commas. <<scan-explained,Why is my resource still there?>>
+
+| `mp.openapi.scan.exclude.classes`
+| none
+| Resources to leave out, by their full names.
+
+| `mp.openapi.scan.packages`
+| all
+| Only these packages, with those below them.
+
+| `mp.openapi.scan.classes`
+| all
+| Only these resources.
+
+| `mp.openapi.scan.disable`
+| `false`
+| `true` describes no resource: the document is your <<sources-explained,static file or your reader>>.
+
+| `mp.openapi.scan.beanvalidation`
+| `true`
+| Writes the constraints of Bean Validation in the schemas: `@Size(max = 20)` gives `maxLength: 20`. `false` leaves them out.
+|===
+
+[#scan-explained%collapsible]
+.mp.openapi.scan.*: how do I leave a resource out, and why is it still there?
+====
+*Why it exists.* A document for partners should not list the administration of the application.
+
+*What you observe.* With this line, the resources of `com.acme.admin` and of the packages below are no longer in the document. They still answer:
+
+[source,properties]
+----
+mp.openapi.scan.exclude.packages=com.acme.admin
+----
+
+When several keys match a resource, an excluded class wins, then a class that is asked for, then the longest package name.
+
+*What it does not cover.* With the annotation processor, which every Vidocq application has, the simplest resources are described when they are compiled, and these keys do not remove them: those whose methods take and return simple types, and which carry no annotation of OpenAPI. `mp.openapi.scan.disable=true` leaves them too.
+
+*What to do.* One annotation of OpenAPI on the class is enough for the keys to apply to it, `@Tag` for instance:
+
+[source,java]
+----
+@Path("/admin")
+@Tag(name = "admin")
+public class AdminResource {
+----
+
+To leave a single operation out whatever the configuration, write `@Operation(hidden = true)` on its method.
+====
+
+[#servers-keys]
+=== Under which address the API is called
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `mp.openapi.servers`
+| none
+| The addresses of the API, separated by commas. Replaces the `@Server` of the code. <<servers-explained,When to set it>>
+
+| `mp.openapi.servers.path.<path>`
+| none
+| The same for one path: `mp.openapi.servers.path./admin=https://admin.example.com`.
+
+| `mp.openapi.servers.operation.<operationId>`
+| none
+| The same for one operation, by the `operationId` of its `@Operation`.
+|===
+
+[#servers-explained%collapsible]
+.mp.openapi.servers: when does the document need a server?
+====
+*Why it exists.* Without a server, a client calls the paths of the document on the host it read it from. It is right as long as the document and the API have the same address.
+
+*What you observe.*
+
+[source,properties]
+----
+mp.openapi.servers=https://api.example.com,https://staging.example.com
+----
+
+[source,yaml]
+----
+servers:
+  -
+    url: "https://api.example.com"
+  -
+    url: "https://staging.example.com"
+----
+
+The Swagger UI then offers the two addresses, and calls the first.
+
+*When to change it.* When a proxy puts a prefix in front of the application, when the application is a WAR (`/shop`), with <<context-path-explained,`vidocq.rest.context-path`>>, or when the document is given to clients that did not read it from the application. The value changes with the environment, so it is a good candidate for the variable `MP_OPENAPI_SERVERS`.
+
+*What it does not cover.* A browser refuses the calls to another host unless that host accepts them (CORS).
+====
+
+[#content-keys]
+=== What is added or changed
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `mp.openapi.filter`
+| none
+| Your class that changes the finished document, an `OASFilter`. <<filter-explained,An example>>
+
+| `mp.openapi.model.reader`
+| none
+| Your class that writes the beginning of the document in Java, an `OASModelReader`. <<sources-explained,Reader, file or annotation?>>
+
+| `mp.openapi.schema.<class>`
+| none
+| The schema of a class, in JSON, in place of the one Grimm computes: for a class you cannot annotate. <<schema-explained,An example>>
+|===
+
+[#sources-explained%collapsible]
+.A static file, a reader, annotations: which one to use?
+====
+*Why they exist.* The title, the license or the long descriptions do not belong to a resource.
+
+*What you observe.* `src/main/resources/META-INF/openapi.yaml` (or `.yml`, `.json`) is found without any key, and Grimm adds your resources to it:
+
+[source,yaml]
+----
+openapi: 3.1.0
+info:
+  title: Orders
+  version: "2.0"
+----
+
+The reader does the same in Java, for what has to be computed:
+
+[source,java]
+----
+public class Skeleton implements OASModelReader {
+
+    @Override
+    public OpenAPI buildModel() {
+        return OASFactory.createOpenAPI()
+                .info(OASFactory.createInfo().title("Orders").version("2.0"));
+    }
+}
+----
+
+[source,properties]
+----
+mp.openapi.model.reader=com.acme.Skeleton
+----
+
+*Which one wins.* An annotation over the file, the file over the reader. xref:concepts.adoc#how-the-sources-combine[The detail].
+
+*What it does not cover.* Without any of them, the title is `Generated API` and the version `1.0`.
+====
+
+[#filter-explained%collapsible]
+.mp.openapi.filter: how do I change the finished document?
+====
+*Why it exists.* For what neither an annotation nor a file says: a version read from the build, a header on every operation.
+
+*What you observe.* The class is called once, after everything else:
+
+[source,java]
+----
+package com.acme;
+
+public class TitleFilter implements OASFilter {
+
+    @Override
+    public void filterOpenAPI(OpenAPI openAPI) {
+        openAPI.getInfo().setTitle("Orders, " + System.getenv().getOrDefault("STAGE", "local"));
+    }
+}
+----
+
+[source,properties]
+----
+mp.openapi.filter=com.acme.TitleFilter
+----
+
+*What to check.* The class is created by its name: it needs a public constructor without parameters, and in a Java module its package must be opened, `opens com.acme;`, as `vidocq create` writes it. With a wrong name the application starts, `/openapi` answers `500`, and the log says `Filter class not found`.
+
+*What it does not cover.* It is not called for each request: it cannot change the document with the user who asks.
+====
+
+[#schema-explained%collapsible]
+.mp.openapi.schema.<class>: how do I describe a class I cannot annotate?
+====
+*Why it exists.* A class of a library, `Money` for instance, that your JSON writes as a text while Grimm describes its fields.
+
+*What you observe.* The name is the full name of the class, with a `$` before a nested class:
+
+[source,properties]
+----
+mp.openapi.schema.com.acme.lib.Money={"type":"string","examples":["12.50 EUR"]}
+----
+
+*What it does not cover.* It changes the document only, not the JSON the application writes.
+====
+
+[#keys-not-read]
+=== The keys Grimm does not act on
+
+[cols="4,4"]
+|===
+| Key | What to do instead
+
+| `mp.openapi.extensions.scan.disable`
+| Read and not used: `@Extension` is always read.
+
+| `mp.openapi.servers.<name>.*`
+| Not implemented. Write the variables of a server with `@Server(variables = ...)`.
+
+| `mp.openapi.extensions.<key>`
+| Not implemented. Write the `x-` entries in the static file or in a filter.
+|===
+
+[#standalone]
+== Standalone
+
+Grimm reads the same `mp.openapi.*` keys through the MicroProfile Config of your stack, which must have one: xref:integration.adoc#sample[what to add].
+
+[cols="2,4"]
+|===
+| Where | Where to write the keys
+
+| Ravel, in a `main` or on Tomcat
+| `META-INF/microprofile-config.properties`, the environment, `-D`. xref:{page-component-version}@ravel::configuration.adoc#standalone[All the sources]
+
+| Open Liberty
+| The same, and `server.xml`
+
+| Quarkus
+| `application.properties`
+|===
+
+The address is the one of the REST application Grimm is deployed with, then `/openapi`: `/shop/api/openapi` for a WAR `/shop` with `@ApplicationPath("/api")`. Grimm puts `@ApplicationPath` in the paths, not the name of the WAR: set `mp.openapi.servers=/shop`.
+
+[#processor-options]
+== The annotation processor
+
+`grimm-processor` describes simple resources at compilation. The Vidocq Maven plugin runs it; elsewhere, xref:integration.adoc#processor[add it to the compiler]. It has one option:
+
+[cols="3,1,5"]
+|===
+| Option | Default | Description
+
+| `grimm.processor.verbose`
+| `false`
+| `true` says, for each resource, whether it was described, and if not, why. Without it, the build has one line that counts them.
+|===
+
+[source,xml]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <configuration>
+        <showWarnings>true</showWarnings>
+        <compilerArgs combine.children="append">
+            <arg>-Agrimm.processor.verbose=true</arg>
+        </compilerArgs>
+    </configuration>
+</plugin>
+----
+
+A resource that is not described by the processor is not lost: Grimm reads it when the application runs.
