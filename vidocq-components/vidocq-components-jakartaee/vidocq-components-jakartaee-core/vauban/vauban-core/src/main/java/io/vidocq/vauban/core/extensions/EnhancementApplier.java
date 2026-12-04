@@ -479,7 +479,7 @@ final class EnhancementApplier {
 
     /**
      * The managed beans with what the extensions made of the bindings of their class and of its superclasses, the
-     * frozen ones included. The bindings of a class were known by their names alone, so that their members selected no
+     * frozen additions included. The bindings of a class were known by their names alone, so that their members selected no
      * interceptor (BUG-20261205-74).
      *
      * @param patch what the build froze, its class entries; the others are among {@code modifications}
@@ -511,12 +511,46 @@ final class EnhancementApplier {
             var indexed = index.getClassByName(current);
             current = indexed.isPresent() ? indexed.get().superName() : null;
         }
-        return enhancedBindings.size() == bean.enhancedBindings().size() ? bean : new BeanDescriptor(
+        return enhancedBindings.size() == bean.enhancedBindings().size() ? bean
+                : withChangedClass(bean, enhancedBindings);
+    }
+
+    /**
+     * {@code bean} without the class-level bindings the {@code enhancedBindings} removed, those they carry included
+     * (BUG-20261205-76), and with those they added, which the removal of a later config took from its names.
+     */
+    private static BeanDescriptor withChangedClass(BeanDescriptor bean, Map<String, EnhancedBindings> enhancedBindings) {
+        var lost = lostBindings(bean, enhancedBindings);
+        var names = new LinkedHashSet<>(bean.interceptorBindings());
+        names.removeAll(lost);
+        var change = enhancedBindings.get(EnhancedBindings.classKey(bean.beanClass().value()));
+        if (change != null) {
+            for (var binding : change.added()) {
+                names.add(binding.type());
+            }
+        }
+        var annotations = new ArrayList<Annotation>();
+        for (var annotation : bean.interceptorBindingAnnotations()) {
+            if (!lost.contains(DotName.of(annotation.annotationType().getName()))) {
+                annotations.add(annotation);
+            }
+        }
+        return new BeanDescriptor(
                 bean.id(), bean.beanClass(), bean.kind(), bean.types(),
                 bean.qualifiers(), bean.scope(), bean.isAlternative(), bean.priority(), bean.priorityDeclared(),
-                bean.injectionPoints(), bean.name(), bean.interceptorBindings(),
-                bean.constructorBindings(), bean.interceptorBindingAnnotations(),
+                bean.injectionPoints(), bean.name(), names,
+                bean.constructorBindings(), annotations,
                 bean.enhancedInjectionMethods(), enhancedBindings);
+    }
+
+    private static Set<DotName> lostBindings(BeanDescriptor bean, Map<String, EnhancedBindings> enhancedBindings) {
+        try {
+            return io.vidocq.vauban.core.interceptor.InterceptorManager.lostClassBindings(
+                    DeploymentClasses.load(bean.beanClass().value()), enhancedBindings);
+        } catch (ClassNotFoundException _) {
+            // Nothing intercepts a bean whose class does not load
+            return Set.of();
+        }
     }
 
     /** What the configs and the frozen additions made of the class-level bindings, by class. */
@@ -526,27 +560,27 @@ final class EnhancementApplier {
         for (var entry : modifications.entrySet()) {
             var change = EnhancedBindings.NONE;
             for (var config : entry.getValue()) {
-                change = change.and(Set.of(), addedBindings(config));
+                change = change.and(removedBindings(config), addedBindings(config));
             }
             if (!change.isEmpty()) {
                 changes.put(entry.getKey(), change);
             }
         }
         for (var entry : patch.entrySet()) {
-            var added = new ArrayList<EnhancedBindings.Added>();
-            if (EnhancementPatchSerializer.owner(entry.getKey()).equals(entry.getKey())) {
-                for (var annotation : entry.getValue()) {
-                    if (isInterceptorBinding(annotation.name().value())) {
-                        added.add(EnhancedBindings.Added.of(annotation));
-                    }
-                }
-            }
+            boolean ofAClass = EnhancementPatchSerializer.owner(entry.getKey()).equals(entry.getKey());
+            var added = ofAClass ? frozenBindings(entry.getValue()) : List.<EnhancedBindings.Added>of();
             if (!added.isEmpty()) {
                 changes.put(entry.getKey(),
                         changes.getOrDefault(entry.getKey(), EnhancedBindings.NONE).and(Set.of(), added));
             }
         }
         return changes;
+    }
+
+    private static List<EnhancedBindings.Added> frozenBindings(
+            List<io.vidocq.vauban.indexer.model.AnnotationInfo> annotations) {
+        return annotations.stream().filter(annotation -> isInterceptorBinding(annotation.name().value()))
+                .map(EnhancedBindings.Added::of).toList();
     }
 
     /** Field-level modifications update injection points; method-level ones bindings and injection points too. */
@@ -851,11 +885,22 @@ final class EnhancementApplier {
         return false;
     }
 
+    /** The interceptor bindings a config removes from its class, and the stereotypes, which may carry some. */
+    private static Set<DotName> removedBindings(VaubanClassConfig config) {
+        var removed = new LinkedHashSet<DotName>();
+        for (var name : config.getRemovedAnnotations()) {
+            if (isInterceptorBinding(name) || isAnnotatedWith(name, jakarta.enterprise.inject.Stereotype.class)) {
+                removed.add(DotName.of(name));
+            }
+        }
+        return removed;
+    }
+
     /** Whether the configs of a class add to it an interceptor binding its subclasses inherit. */
     static boolean addsInheritedBinding(List<VaubanClassConfig> configs) {
         for (var config : configs) {
             for (var binding : addedBindings(config)) {
-                if (isInheritedAnnotation(binding.type().value())) {
+                if (isAnnotatedWith(binding.type().value(), java.lang.annotation.Inherited.class)) {
                     return true;
                 }
             }
@@ -863,9 +908,9 @@ final class EnhancementApplier {
         return false;
     }
 
-    private static boolean isInheritedAnnotation(String type) {
+    private static boolean isAnnotatedWith(String type, Class<? extends Annotation> annotation) {
         try {
-            return DeploymentClasses.load(type).isAnnotationPresent(java.lang.annotation.Inherited.class);
+            return DeploymentClasses.load(type).isAnnotationPresent(annotation);
         } catch (ClassNotFoundException _) {
             return false;
         }

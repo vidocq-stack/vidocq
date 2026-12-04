@@ -5,6 +5,25 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261205-76 — `ClassConfig.removeAnnotation` and `removeAllAnnotations` leave the bean intercepted
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-enhanced-method-binding` (Vidocq/vidocq#955)
+- **Module**: `vauban-core` (`EnhancementApplier`, `InterceptorManager`)
+- **Symptom**: an extension that removes an interceptor binding from a class, by predicate or with all its annotations,
+  changes nothing: the interceptors still run. A final class whose only binding is removed still fails the validation.
+- **Minimal repro**: `EnhancedClassBindingTest#removingAllAnnotationsLeavesTheBindingsOfTheMethods`, `expected: <[low:own]>
+  but was: <[constructor, created, traced:call, high:call, traced:own, low:own]>`, with the extension among others at
+  start and among frozen ones.
+- **Cause**: `removeAllAnnotations` emptied the names of the descriptor, which the container then read again from the
+  class. A predicate was applied to the qualifiers only.
+- **Fix**: the removal is part of what `BeanDescriptor.enhancedBindings()` records of the class (BUG-20261205-75). It takes
+  the binding, or the stereotype that carries one, and the bindings only it carried. It applies to what is present on the
+  class, inherited annotations included, for that class and its subclasses. As for a method, it takes away what the
+  source declares, not what another extension added, whichever runs first. The bindings of the methods stay.
+- **Frozen extensions**: a removal is never frozen: the extension that removes runs at each start. No format change.
+- **Behaviour change**: the interceptors of a removed binding no longer run.
+
 ## BUG-20261205-74 — the members of a binding an `@Enhancement` adds to a class select no interceptor
 
 - **Date**: 2026-12-04

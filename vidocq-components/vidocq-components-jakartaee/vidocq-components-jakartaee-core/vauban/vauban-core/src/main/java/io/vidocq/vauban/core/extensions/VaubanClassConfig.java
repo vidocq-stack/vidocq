@@ -46,6 +46,8 @@ public final class VaubanClassConfig implements ClassConfig {
     private final Map<Class<? extends Annotation>, Annotation> addedAnnotationInstances = new LinkedHashMap<>();
     private final List<Predicate<AnnotationInfo>> removePredicates = new ArrayList<>();
     private boolean allAnnotationsRemoved;
+    /** The names of the annotations present on the class that a removal took away. */
+    private final Set<String> removedAnnotations = new LinkedHashSet<>();
     private Class<?> sourceBce;
 
     // For meta-annotation use (Discovery phase - qualifiers, interceptor bindings, stereotypes)
@@ -189,12 +191,21 @@ public final class VaubanClassConfig implements ClassConfig {
     @Override
     public ClassConfig removeAnnotation(Predicate<AnnotationInfo> predicate) {
         removePredicates.add(predicate);
+        // Asked now, while the extension runs, as for a method
+        for (var annotation : classInfo.annotations()) {
+            if (predicate.test(annotation)) {
+                removedAnnotations.add(annotation.name());
+            }
+        }
         return this;
     }
 
     @Override
     public ClassConfig removeAllAnnotations() {
         allAnnotationsRemoved = true;
+        for (var annotation : classInfo.annotations()) {
+            removedAnnotations.add(annotation.name());
+        }
         return this;
     }
 
@@ -237,6 +248,11 @@ public final class VaubanClassConfig implements ClassConfig {
      */
     public Annotation getAddedAnnotationInstance(Class<? extends Annotation> type) {
         return addedAnnotationInstances.get(type);
+    }
+
+    /** The names of the annotations present on the class, declared or inherited, this configuration took away. */
+    Set<String> getRemovedAnnotations() {
+        return Set.copyOf(removedAnnotations);
     }
 
     public List<Annotation> getAddedAnnotationInstances() {

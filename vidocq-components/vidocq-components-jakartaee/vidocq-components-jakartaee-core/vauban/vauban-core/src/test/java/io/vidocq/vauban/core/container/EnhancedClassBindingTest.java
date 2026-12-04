@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import io.vidocq.vauban.core.container.EnhancedMethodBindingTest.Extensions;
 import io.vidocq.vauban.core.container.EnhancedMethodBindingTest.Level;
 import io.vidocq.vauban.core.container.EnhancedMethodBindingTest.LevelLiteral;
+import io.vidocq.vauban.core.container.EnhancedMethodBindingTest.Traced;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.annotation.Priority;
@@ -37,6 +38,7 @@ import jakarta.enterprise.inject.build.compatible.spi.AnnotationBuilder;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;
 import jakarta.enterprise.inject.build.compatible.spi.Enhancement;
+import jakarta.enterprise.lang.model.AnnotationInfo;
 import jakarta.interceptor.AroundConstruct;
 import jakarta.interceptor.AroundInvoke;
 import jakarta.interceptor.Interceptor;
@@ -170,6 +172,52 @@ class EnhancedClassBindingTest {
     public static class Child extends Parent {
     }
 
+    /** Carries {@link Traced}. */
+    @Traced
+    @InterceptorBinding
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target(ElementType.TYPE)
+    public @interface Audited {
+    }
+
+    @Dependent
+    @Audited
+    @Level(HIGH)
+    public static class Declared {
+        public void call() {
+            // bound through its class, until an extension removes the bindings
+        }
+
+        @Level(LOW)
+        public void own() {
+            // keeps the binding of the method
+        }
+    }
+
+    @Dependent
+    @Zone(LOW)
+    public static class Zoned {
+        public void call() {
+            // bound through its class, as its subclasses
+        }
+    }
+
+    @Dependent
+    public static class ZonedChild extends Zoned {
+    }
+
+    @Dependent
+    public static class ZonedSibling extends Zoned {
+    }
+
+    @Dependent
+    @Traced
+    public static final class FinalBean {
+        public String call() {
+            return "called";
+        }
+    }
+
     // ---- the extensions ----
 
     public static class BindLiteral implements BuildCompatibleExtension {
@@ -190,6 +238,55 @@ class EnhancedClassBindingTest {
         @Enhancement(types = Parent.class)
         public void bind(ClassConfig config) {
             config.addAnnotation(AnnotationBuilder.of(Zone.class).value(HIGH).build());
+        }
+    }
+
+    private static boolean isOf(AnnotationInfo annotation, Class<?> type) {
+        return annotation.name().equals(type.getName());
+    }
+
+    public static class UnbindAudited implements BuildCompatibleExtension {
+        @Enhancement(types = Declared.class)
+        public void unbind(ClassConfig config) {
+            config.removeAnnotation(annotation -> isOf(annotation, Audited.class));
+        }
+    }
+
+    public static class UnbindLevel implements BuildCompatibleExtension {
+        @Enhancement(types = Declared.class)
+        public void unbind(ClassConfig config) {
+            config.removeAnnotation(annotation -> isOf(annotation, Level.class));
+        }
+    }
+
+    public static class UnbindAll implements BuildCompatibleExtension {
+        @Enhancement(types = {Declared.class, FinalBean.class})
+        public void unbind(ClassConfig config) {
+            config.removeAllAnnotations().addAnnotation(Dependent.class);
+        }
+    }
+
+    /** Removes the binding of the class, and adds another value of it. */
+    public static class ReplaceLevel implements BuildCompatibleExtension {
+        @Enhancement(types = Declared.class)
+        public void replace(ClassConfig config) {
+            config.removeAllAnnotations().addAnnotation(Dependent.class).addAnnotation(new LevelLiteral(LOW, "new"));
+        }
+    }
+
+    /** Runs before {@link UnbindAll}, on the same class. */
+    public static class BindDeclared implements BuildCompatibleExtension {
+        @Priority(100)
+        @Enhancement(types = Declared.class)
+        public void bind(ClassConfig config) {
+            config.addAnnotation(new LevelLiteral(LOW, "kept"));
+        }
+    }
+
+    public static class UnbindChild implements BuildCompatibleExtension {
+        @Enhancement(types = ZonedChild.class)
+        public void unbind(ClassConfig config) {
+            config.removeAnnotation(annotation -> isOf(annotation, Zone.class));
         }
     }
 
@@ -267,5 +364,64 @@ class EnhancedClassBindingTest {
         for (String call : List.of("constructor", "created", "call", "destroyed")) {
             assertTrue(seen.contains("high:" + call + "[high]"), seen.toString());
         }
+    }
+
+    private static void callBoth(Declared bean) {
+        bean.call();
+        bean.own();
+    }
+
+    /** What was intercepted but the construction and the callbacks. */
+    private static List<String> calls(List<String> names) {
+        return names.stream().filter(name -> name.contains(":")).toList();
+    }
+
+    /** BUG-20261205-76. A build freezes no removal: the extension runs again at each start, alone. */
+    @ParameterizedTest
+    @EnumSource
+    void aBindingRemovedFromAClassTakesTheOnesItCarries(Extensions extensions) {
+        assertEquals(List.of("traced:call", "high:call", "traced:own", "low:own"), calls(intercepted(extensions,
+                Declared.class, EnhancedClassBindingTest::callBoth, BindLiteral.class)), "nothing removed");
+        assertEquals(List.of("high:call", "low:own"), intercepted(extensions, Declared.class,
+                EnhancedClassBindingTest::callBoth, UnbindAudited.class));
+        assertEquals(List.of("traced:call", "traced:own", "low:own"), calls(intercepted(extensions, Declared.class,
+                EnhancedClassBindingTest::callBoth, UnbindLevel.class)));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void removingAllAnnotationsLeavesTheBindingsOfTheMethods(Extensions extensions) {
+        assertEquals(List.of("low:own"), intercepted(extensions, Declared.class, EnhancedClassBindingTest::callBoth,
+                UnbindAll.class));
+        BINDINGS.clear();
+        assertEquals(List.of("low:call", "low:own"), intercepted(extensions, Declared.class,
+                EnhancedClassBindingTest::callBoth, ReplaceLevel.class));
+        assertEquals(List.of("low/new", "low/"), levels());
+    }
+
+    /** As for a method: a removal takes away what the source declares, whichever extension runs first. */
+    @ParameterizedTest
+    @EnumSource
+    void aRemovalLeavesTheBindingAnotherExtensionAddedToTheClass(Extensions extensions) {
+        assertEquals(List.of("low:call", "low:own"), intercepted(extensions, Declared.class,
+                EnhancedClassBindingTest::callBoth, BindDeclared.class, UnbindAll.class));
+    }
+
+    /** {@code ClassInfo.annotations()} gives the inherited ones: a removal takes them away, on that class alone. */
+    @ParameterizedTest
+    @EnumSource
+    void anInheritedBindingIsRemovedOnTheConfiguredClassAlone(Extensions extensions) {
+        assertEquals(List.of(), intercepted(extensions, ZonedChild.class, ZonedChild::call,
+                Zoned.class, LowZone.class, HighZone.class, UnbindChild.class));
+        assertEquals(List.of("low:constructor", "low:created", "low:call"), callbacks(intercepted(extensions,
+                ZonedSibling.class, ZonedSibling::call, Zoned.class, ZonedChild.class, LowZone.class,
+                HighZone.class, UnbindChild.class)));
+    }
+
+    /** A bean nothing intercepts any more may be final. */
+    @ParameterizedTest
+    @EnumSource
+    void aFinalClassWithoutItsBindingStarts(Extensions extensions) {
+        assertEquals(List.of(), intercepted(extensions, FinalBean.class, FinalBean::call, UnbindAll.class));
     }
 }

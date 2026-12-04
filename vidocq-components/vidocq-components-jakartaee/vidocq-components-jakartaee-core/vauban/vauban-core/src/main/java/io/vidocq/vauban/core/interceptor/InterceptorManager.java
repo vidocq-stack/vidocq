@@ -140,6 +140,30 @@ public final class InterceptorManager {
         constructChainCache.clear();
     }
 
+    /**
+     * The class-level bindings of {@code beanClass} that go with the annotations {@code members} removed from it and
+     * from its superclasses: those bindings, and the ones only they or a removed stereotype carried.
+     */
+    public static Set<DotName> lostClassBindings(Class<?> beanClass, Map<String, EnhancedBindings> members) {
+        var removals = new EnhancedMembers();
+        var removes = false;
+        for (var member : members.entrySet()) {
+            removals.put(member.getKey(), member.getValue().removed(), List.of());
+            removes |= !member.getValue().removed().isEmpty();
+        }
+        if (!removes) {
+            return Set.of();
+        }
+        var kept = collectAllBindings(beanClass, removals);
+        var lost = new LinkedHashSet<DotName>();
+        for (var type : collectAllBindings(beanClass, null).keySet()) {
+            if (!kept.containsKey(type)) {
+                lost.add(DotName.of(type.getName()));
+            }
+        }
+        return lost;
+    }
+
     private static boolean changesClass(Class<?> beanClass, Map<String, EnhancedBindings> members) {
         for (Class<?> current = beanClass; current != null; current = current.getSuperclass()) {
             if (members.containsKey(EnhancedBindings.classKey(current.getName()))) {

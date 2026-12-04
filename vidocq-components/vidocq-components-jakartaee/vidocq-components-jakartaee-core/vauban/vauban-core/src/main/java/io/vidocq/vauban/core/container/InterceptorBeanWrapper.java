@@ -852,6 +852,10 @@ final class InterceptorBeanWrapper {
         if (beanBindings == null || beanBindings.isEmpty()) {
             beanBindings = container.beanLifecycle.findInterceptorBindings(instance);
         }
+        var enhanced = interceptorManager.enhancedClassBindings(instance.getClass());
+        if (enhanced != null) {
+            beanBindings = enhanced.names();
+        }
         if (beanBindings != null) {
             allBindings.addAll(beanBindings);
         }
@@ -1071,7 +1075,8 @@ final class InterceptorBeanWrapper {
     private void wrapInterceptedBean(BeanDescriptor descriptor, Class<?> beanClass, Set<DotName> bindings) {
         interceptorManager.setClassLoader(beanClass.getClassLoader());
 
-        interceptorManager.registerEnhancedMembers(beanClass, descriptor.enhancedBindings(), bindings);
+        interceptorManager.registerEnhancedMembers(beanClass, descriptor.enhancedBindings(),
+                descriptor.interceptorBindings());
         var enhanced = interceptorManager.enhancedClassBindings(beanClass);
         Set<DotName> classBindings;
         if (enhanced != null) {
@@ -1100,7 +1105,7 @@ final class InterceptorBeanWrapper {
             installInterceptedBean(descriptor, beanClass, classBindings);
         } catch (Exception e) {
             rethrowIfItStopsTheStart(e);
-            installFallbackInterceptedBean(descriptor, beanClass, bindings);
+            installFallbackInterceptedBean(descriptor, beanClass, enhanced != null ? classBindings : bindings);
         } catch (LinkageError le2) {
             throw new DefinitionException(
                     "Cannot create interceptor subclass: " + le2.getMessage(), le2);
