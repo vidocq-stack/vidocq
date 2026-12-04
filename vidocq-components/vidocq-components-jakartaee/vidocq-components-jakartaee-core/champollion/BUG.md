@@ -6,6 +6,38 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-nested-arrays`
+- **Module touché** : `champollion-jsonb` (`PrimedJsonParser`, `RuntimeReadRegistry`: `collectionReader`,
+  `collectArray`, `readDynamicArray`, `readMembersOnly`; `ChampollionDeserializationContext`). The bindings generated
+  by `champollion-codegen-apt` (REST bindings and `@JsonbStatic`) are fixed through `PrimedJsonParser`, with no
+  change to the code they generate: bindings already compiled are fixed too.
+- **Symptôme** : reading an array element wrapped the current parser in a new parser giving back the element's first
+  event, whose delegate was the wrapper of the enclosing array. Under `n` nested arrays every `next()`,
+  `getString()`, `skipObject()`... went through `n` wrappers, so a body nesting a few thousand arrays and then
+  carrying many tokens cost depth x tokens of CPU, on a virtual thread that pins its carrier while it computes.
+  Reached by any target typed `Object`, `Map<String, Object>`, `List<Object>`, `Object[]`, a type variable, an
+  abstract class, and by a type holding a collection of itself (`record Node(String name, List<Node> children)`),
+  read by the runtime or by a generated binding.
+- **Reproduction minimale** : `NestedArraysCostTest` (runtime) and `NestedBindingsCostTest` (generated bindings).
+  Each reads the same tokens flat and under 1,000 (arrays) or 400 (objects) levels, from a source that gives one
+  character per read and counts the parser wrappers on the stack at each read; no timing. Before the fix, a read went
+  through 1,000 or 400 wrappers deep against 1 or 2 shallow (8 failures).
+- **Cause** : three wrapper classes doing the same thing (`PrimedJsonParser`, the runtime's private `PrimedParser`,
+  `ReplayJsonParser`), each wrapping whatever parser it was given, wrappers included.
+- **Correction** : `PrimedJsonParser` is the only one left. Its constructor never wraps a `PrimedJsonParser` whose
+  event has been given back, since that one forwards every call unchanged: it wraps its delegate instead, so a read
+  goes through one wrapper at most, whatever the depth. It now answers `currentEvent()` as the two others did (it
+  threw `UnsupportedOperationException`, JSON-P's default). An untyped array element is read with no wrapper at all:
+  `dynamicValue` takes the event already read.
+- **Reste ouvert** : no limit on the nesting depth itself (the recursion of the readers grows with it); a user
+  `JsonbDeserializer` that calls `DeserializationContext.deserialize` for a member holding its own type still adds
+  one `DepthTrackingParser` per level, which cannot be skipped since it counts the structures.
+- **Vérification** : the two test classes, red before the fix and green after; Champollion modules verify (JSON-P 742,
+  JSON-B 338, Codegen APT 87 tests, 0 failures); JSON-B TCK 3.0: 295 tests, 0 failures, 5 skipped.
+
 ## BUG-20261203-18 — Numbers of an untrusted document cost unbounded CPU and heap
 
 - **Date** : 2026-12-03

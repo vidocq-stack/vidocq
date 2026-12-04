@@ -19,6 +19,7 @@
  */
 package io.vidocq.champollion.jsonb.internal;
 
+import io.vidocq.champollion.jsonb.spi.PrimedJsonParser;
 import io.vidocq.champollion.jsonp.internal.NumberLimits;
 import jakarta.json.bind.JsonbException;
 import jakarta.json.stream.JsonParser;
@@ -1603,8 +1604,7 @@ final class RuntimeReadRegistry {
             while (true) {
                 JsonParser.Event tok = parser.next();
                 if (tok == JsonParser.Event.END_ARRAY) return out;
-                JsonParser primed = new PrimedParser(tok, parser);
-                out.add(elemReader.read(primed));
+                out.add(elemReader.read(new PrimedJsonParser(tok, parser)));
             }
         };
     }
@@ -1793,48 +1793,13 @@ final class RuntimeReadRegistry {
         if (e == JsonParser.Event.VALUE_NULL) return null;
         if (e != JsonParser.Event.START_ARRAY) throw new JsonbException("Expected array, got " + e);
         var out = new ArrayList<Object>();
-        // Wrapper "lookahead" : on lit next, si END_ARRAY on sort, sinon on rebranche un
-        // mini-parser that restores that event to the element reader.
+        // Each element reader starts with next(): it reads through a parser that gives back the event read here.
+        // PrimedJsonParser never wraps a spent wrapper, so nested arrays do not pile wrappers (BUG-20261204-09).
         while (true) {
             JsonParser.Event tok = p.next();
             if (tok == JsonParser.Event.END_ARRAY) return out;
-            // Replay: create a "primed" parser that returns tok then delegates.
-            JsonParser primed = new PrimedParser(tok, p);
-            out.add(elem.read(primed));
+            out.add(elem.read(new PrimedJsonParser(tok, p)));
         }
-    }
-
-    /**
-     * Parser that re-emits an event consumed upstream, then delegates the rest to the underlying parser.
-     * Permet aux readers de toujours commencer par {@code parser.next()}.
-     */
-    private static final class PrimedParser implements JsonParser {
-        private JsonParser.Event primed;
-        private final JsonParser delegate;
-        PrimedParser(JsonParser.Event primed, JsonParser delegate) { this.primed = primed; this.delegate = delegate; }
-        @Override public boolean hasNext() { return primed != null || delegate.hasNext(); }
-        @Override public Event next() {
-            if (primed != null) { var e = primed; primed = null; return e; }
-            return delegate.next();
-        }
-        @Override public Event currentEvent() {
-            return primed != null ? null : delegate.currentEvent();
-        }
-        @Override public String getString() { return delegate.getString(); }
-        @Override public boolean isIntegralNumber() { return delegate.isIntegralNumber(); }
-        @Override public int getInt() { return delegate.getInt(); }
-        @Override public long getLong() { return delegate.getLong(); }
-        @Override public java.math.BigDecimal getBigDecimal() { return delegate.getBigDecimal(); }
-        @Override public jakarta.json.stream.JsonLocation getLocation() { return delegate.getLocation(); }
-        @Override public jakarta.json.JsonValue getValue() { return delegate.getValue(); }
-        @Override public jakarta.json.JsonObject getObject() { return delegate.getObject(); }
-        @Override public jakarta.json.JsonArray getArray() { return delegate.getArray(); }
-        @Override public java.util.stream.Stream<jakarta.json.JsonValue> getArrayStream() { return delegate.getArrayStream(); }
-        @Override public java.util.stream.Stream<Map.Entry<String, jakarta.json.JsonValue>> getObjectStream() { return delegate.getObjectStream(); }
-        @Override public java.util.stream.Stream<jakarta.json.JsonValue> getValueStream() { return delegate.getValueStream(); }
-        @Override public void skipArray() { delegate.skipArray(); }
-        @Override public void skipObject() { delegate.skipObject(); }
-        @Override public void close() { delegate.close(); }
     }
 
     private BindingReader enumReader(Class<?> type) {
@@ -1852,7 +1817,15 @@ final class RuntimeReadRegistry {
 
     /** Reads the current value as an Object / dynamically determined. */
     private Object dynamicValue(JsonParser p) {
-        JsonParser.Event e = p.next();
+        return dynamicValue(p, p.next());
+    }
+
+    /**
+     * Reads the value whose leading event {@code e} has just been read from {@code p}. An array element is read
+     * this way, with no wrapper giving the event back: a wrapper per level would make every token of a deeply
+     * nested body pay for its depth (BUG-20261204-09).
+     */
+    private Object dynamicValue(JsonParser p, JsonParser.Event e) {
         return switch (e) {
             case VALUE_STRING -> p.getString();
             case VALUE_NUMBER -> {
@@ -1890,8 +1863,7 @@ final class RuntimeReadRegistry {
         while (true) {
             JsonParser.Event e = p.next();
             if (e == JsonParser.Event.END_ARRAY) return out;
-            JsonParser primed = new PrimedParser(e, p);
-            out.add(dynamicValue(primed));
+            out.add(dynamicValue(p, e));
         }
     }
 
@@ -1944,13 +1916,13 @@ final class RuntimeReadRegistry {
         if (concrete.isRecord()) return readRecordMembers(parser, concrete);
         // Non-record POJO: if @JsonbCreator is present, delegate to the creator-based reader
         // (members already advanced past the discriminator are absorbed by rereading
-        // the object through a PrimedParser that replays START_OBJECT). Otherwise the no-arg ctor.
+        // the object through a PrimedJsonParser that replays START_OBJECT). Otherwise the no-arg ctor.
         var creator = findJsonbCreatorPolymorphic(concrete);
         if (creator != null) {
             // Build a creator-based BindingReader then call it with a primed parser
             // that re-injects START_OBJECT at the beginning.
             BindingReader r = resolveCreator(creator);
-            JsonParser primed = new PrimedParser(JsonParser.Event.START_OBJECT, parser);
+            JsonParser primed = new PrimedJsonParser(JsonParser.Event.START_OBJECT, parser);
             return r.read(primed);
         }
         Object inst = newSubtypeInstance(concrete);

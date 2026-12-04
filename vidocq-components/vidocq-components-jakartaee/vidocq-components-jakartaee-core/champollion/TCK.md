@@ -261,7 +261,7 @@ harness issue has been fixed by providing `jimage.dir` and
   preservation of adapted-type generics (`AnimalListAdapter` ↔ `List<AnimalJson>`).
 - M7.14 — custom serializers/deserializers: `@JsonbTypeSerializer` / `@JsonbTypeDeserializer`,
   `JsonbConfig.SERIALIZERS` / `DESERIALIZERS`, `ChampollionSerializationContext`
-  and `ChampollionDeserializationContext`, `ReplayJsonParser` to replay the current event.
+  and `ChampollionDeserializationContext`, `ReplayJsonParser` (now `PrimedJsonParser`) to replay the current event.
 - M7.15 — `@JsonbCreator` in a polymorphic hierarchy (DateConstructor),
   `@JsonbDateFormat` / `@JsonbTypeAdapter` / `@JsonbTypeDeserializer` on creator parameters.
 - M7.9 — `@JsonbNumberFormat`: `parseLocale("##default")` → `Locale.ROOT`

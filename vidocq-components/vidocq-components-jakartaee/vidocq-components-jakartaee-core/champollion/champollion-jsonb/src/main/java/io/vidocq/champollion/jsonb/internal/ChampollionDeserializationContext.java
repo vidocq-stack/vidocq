@@ -19,6 +19,7 @@
  */
 package io.vidocq.champollion.jsonb.internal;
 
+import io.vidocq.champollion.jsonb.spi.PrimedJsonParser;
 import jakarta.json.bind.serializer.DeserializationContext;
 import jakarta.json.stream.JsonParser;
 
@@ -60,7 +61,7 @@ final class ChampollionDeserializationContext implements DeserializationContext 
         switch (ev) {
             case START_OBJECT, START_ARRAY,
                  VALUE_STRING, VALUE_NUMBER, VALUE_TRUE, VALUE_FALSE, VALUE_NULL -> {
-                return new ReplayJsonParser(ev, parser);
+                return new PrimedJsonParser(ev, parser);
             }
             default -> { return parser; }
         }

@@ -38,9 +38,9 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The two parsers that give back an event already consumed — {@link ReplayJsonParser} (deserialization context)
- * and {@link PrimedJsonParser} (generated bindings) — and the deserialization context that chooses between replaying
- * and passing the parser through.
+ * The parser that gives back an event already consumed, {@link PrimedJsonParser} (generated bindings, the runtime and
+ * the deserialization context), and the deserialization context that chooses between replaying and passing the
+ * parser through.
  */
 @DisplayName("JSON-B — replaying parsers and the deserialization context")
 class ReplayingParsersTest {
@@ -90,19 +90,38 @@ class ReplayingParsersTest {
     }
 
     @Test
-    void replay_parser_gives_back_the_consumed_event_then_delegates() {
-        walk(ReplayJsonParser::new);
-    }
-
-    @Test
     void primed_parser_gives_back_the_consumed_event_then_delegates() {
         walk(PrimedJsonParser::new);
     }
 
     @Test
-    void replay_parser_has_no_current_event_until_the_replay_is_consumed() {
+    void primed_parser_over_a_spent_primed_parser_reads_the_same_events() {
+        walk((first, delegate) -> {
+            JsonParser spent = new PrimedJsonParser(first, delegate);
+            assertEquals(first, spent.next());
+            return new PrimedJsonParser(first, spent);
+        });
+    }
+
+    @Test
+    void primed_parser_over_a_primed_parser_gives_both_events_back_in_order() {
+        try (JsonParser delegate = parser("[1,2]")) {
+            var start = delegate.next();
+            var one = delegate.next();
+            var p = new PrimedJsonParser(start, new PrimedJsonParser(one, delegate));
+            assertEquals(JsonParser.Event.START_ARRAY, p.next());
+            assertEquals(JsonParser.Event.VALUE_NUMBER, p.next());
+            assertEquals(1, p.getInt());
+            assertEquals(JsonParser.Event.VALUE_NUMBER, p.next());
+            assertEquals(2, p.getInt());
+            assertEquals(JsonParser.Event.END_ARRAY, p.next());
+        }
+    }
+
+    @Test
+    void primed_parser_has_no_current_event_until_the_primed_one_is_consumed() {
         try (JsonParser delegate = parser("[1]")) {
-            var p = new ReplayJsonParser(delegate.next(), delegate);
+            var p = new PrimedJsonParser(delegate.next(), delegate);
             assertNull(p.currentEvent());
             p.next();
             assertEquals(JsonParser.Event.START_ARRAY, p.currentEvent());
@@ -111,14 +130,6 @@ class ReplayingParsersTest {
 
     @Test
     void streams_are_delegated() {
-        try (JsonParser delegate = parser("[[1,2],{\"a\":true},3]")) {
-            var replay = new ReplayJsonParser(delegate.next(), delegate);
-            replay.next();
-            replay.next();
-            assertEquals(2, replay.getArrayStream().count());
-            replay.next();
-            assertEquals(1, replay.getObjectStream().count());
-        }
         try (JsonParser delegate = parser("[[1,2],{\"a\":true}]")) {
             var primed = new PrimedJsonParser(delegate.next(), delegate);
             primed.next();
@@ -126,9 +137,6 @@ class ReplayingParsersTest {
             assertEquals(2, primed.getArrayStream().count());
             primed.next();
             assertEquals(1, primed.getObjectStream().count());
-        }
-        try (JsonParser delegate = parser("7")) {
-            assertEquals(List.of(Json.createValue(7)), new ReplayJsonParser(null, delegate).getValueStream().toList());
         }
         try (JsonParser delegate = parser("8")) {
             assertEquals(List.of(Json.createValue(8)), new PrimedJsonParser(null, delegate).getValueStream().toList());

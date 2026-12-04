@@ -38,7 +38,12 @@ import java.util.stream.Stream;
  * begin with {@link JsonParser#next()}, but the parent has already consumed the
  * leading event. Wrapping the call through this class restores that event.</p>
  *
- * <p>Public because it is referenced by generated Java code in third-party packages.</p>
+ * <p>Wrappers never pile up: a {@code PrimedJsonParser} whose event has been given back behaves exactly as its
+ * delegate, so wrapping it wraps that delegate instead. Each element of an array is read through a new wrapper of
+ * the parser its array was read with; without that, an element nested under {@code n} arrays would go through
+ * {@code n} wrappers on every call, and a deeply nested body would cost its depth times its tokens.</p>
+ *
+ * <p>Public because it is referenced by generated Java code in third-party packages. The runtime uses it too.</p>
  */
 public final class PrimedJsonParser implements JsonParser {
 
@@ -47,7 +52,16 @@ public final class PrimedJsonParser implements JsonParser {
 
     public PrimedJsonParser(JsonParser.Event primed, JsonParser delegate) {
         this.primed = primed;
-        this.delegate = delegate;
+        this.delegate = unwrap(delegate);
+    }
+
+    /** The parser {@code parser} forwards every call to, past the wrappers that have nothing left to give back. */
+    private static JsonParser unwrap(JsonParser parser) {
+        JsonParser target = parser;
+        while (target instanceof PrimedJsonParser wrapper && wrapper.primed == null) {
+            target = wrapper.delegate;
+        }
+        return target;
     }
 
     @Override public boolean hasNext() { return primed != null || delegate.hasNext(); }
@@ -56,6 +70,9 @@ public final class PrimedJsonParser implements JsonParser {
         if (primed != null) { var e = primed; primed = null; return e; }
         return delegate.next();
     }
+
+    /** {@code null} while the event is still to be given back, as for a parser that has not started. */
+    @Override public Event currentEvent() { return primed != null ? null : delegate.currentEvent(); }
 
     @Override public String getString() { return delegate.getString(); }
     @Override public boolean isIntegralNumber() { return delegate.isIntegralNumber(); }
