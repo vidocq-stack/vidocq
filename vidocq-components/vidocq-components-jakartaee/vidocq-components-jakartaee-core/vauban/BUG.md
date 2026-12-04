@@ -5,6 +5,24 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261204-82 — In a WAR the server does not expand, `SeContainerInitializer.initialize()` finds no bean
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-se-initializer` (Vidocq/vidocq#945)
+- **Module**: `vauban-core` (`ContainerScanner`)
+- **Symptom**: a WAR on Open Liberty without its CDI feature, `META-INF/beans.xml` in `WEB-INF/classes`:
+  `SeContainerInitializer.newInstance().initialize()` starts a container without a bean, and says nothing.
+  `VaubanContainer.builder().scanClasspath()` finds them, through `META-INF/vauban-beans.list`. `scanPackage` and
+  `addPackages` find nothing either.
+- **Minimal repro**: `WarBeanArchiveTest`, with a loader that serves `WEB-INF/classes` of a WAR as the server does, under
+  `jar:` and under `wsjar:`.
+- **Cause**: Open Liberty names the file `wsjar:file:/…/shop.war!/WEB-INF/classes/META-INF/beans.xml`. The scanner knew
+  the `jar:` scheme only, and took the root of the archive for the root of the classes: a class of the WAR would have
+  been looked up as `WEB-INF.classes.com.acme.…`.
+- **Fix**: the scanner reads the archive file, the scheme being `jar:` or `wsjar:`, and starts at the path the resource's
+  name leaves in its URL, `WEB-INF/classes/` here. An archive nested in another is still left alone. Replayed on Open
+  Liberty 26.0.0.10: the WAR answers.
+
 ## BUG-20261204-81 — A generated `X$$Intercepted` class is a bean for another container
 
 - **Date**: 2026-12-04

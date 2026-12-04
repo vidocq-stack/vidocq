@@ -36,7 +36,6 @@ final class ContainerScanner {
 
     private static final String CLASS_SUFFIX = ".class";
     private static final String FILE_PREFIX = "file:";
-    private static final String JAR_FILE_PREFIX = "jar:file:";
     private static final String BEANS_LIST = "META-INF/vauban-beans.list";
     private static final String BEANS_XML = "META-INF/beans.xml";
 
@@ -71,8 +70,11 @@ final class ContainerScanner {
                 var url = resources.nextElement();
                 if ("file".equals(url.getProtocol())) {
                     scanDirectory(java.nio.file.Path.of(url.toURI()), packageName, recursively, onClass);
-                } else if ("jar".equals(url.getProtocol())) {
-                    scanJarEntries(url, packagePath + "/", recursively, onClass);
+                } else {
+                    var archive = ArchiveRoot.of(url, packagePath);
+                    if (archive.isPresent()) {
+                        scanJarEntries(archive.get(), packagePath + "/", recursively, onClass);
+                    }
                 }
             }
         } catch (Exception e) {
@@ -96,15 +98,16 @@ final class ContainerScanner {
     }
 
     /** {@code packagePrefix} ends with a slash: {@code com/acme/shop/} is no prefix of {@code com/acme/shopping/}. */
-    private static void scanJarEntries(java.net.URL jarUrl, String packagePrefix, boolean recursively,
+    private static void scanJarEntries(ArchiveRoot root, String packagePrefix, boolean recursively,
                                        java.util.function.Consumer<String> onClass) throws IOException {
-        var connection = (java.net.JarURLConnection) jarUrl.openConnection();
-        try (var jarFile = connection.getJarFile()) {
+        var start = root.prefix() + packagePrefix;
+        try (var jarFile = new java.util.jar.JarFile(root.file().toFile())) {
             jarFile.entries().asIterator().forEachRemaining(entry -> {
                 var name = entry.getName();
-                if (name.startsWith(packagePrefix) && name.endsWith(CLASS_SUFFIX)
-                        && (recursively || name.indexOf('/', packagePrefix.length()) < 0)) {
-                    onClass.accept(name.replace('/', '.').replace(CLASS_SUFFIX, ""));
+                if (name.startsWith(start) && name.endsWith(CLASS_SUFFIX)
+                        && (recursively || name.indexOf('/', start.length()) < 0)) {
+                    onClass.accept(name.substring(root.prefix().length()).replace('/', '.')
+                            .replace(CLASS_SUFFIX, ""));
                 }
             });
         }
@@ -302,11 +305,11 @@ final class ContainerScanner {
      */
     private void scanBeanArchive(java.net.URL beansXmlUrl, ClassLoader cl, boolean forced, boolean unprocessedOnly,
                                  java.util.function.Consumer<java.net.URL> onArchive) {
-        var urlStr = beansXmlUrl.toString();
         try {
-            if (urlStr.startsWith("jar:")) {
-                scanJarBeanArchive(urlStr, cl, forced, unprocessedOnly, onArchive);
-            } else if (urlStr.startsWith(FILE_PREFIX)) {
+            var archive = ArchiveRoot.of(beansXmlUrl, BEANS_XML);
+            if (archive.isPresent()) {
+                scanJarBeanArchive(archive.get(), cl, forced, unprocessedOnly, onArchive);
+            } else if (beansXmlUrl.toString().startsWith(FILE_PREFIX)) {
                 scanDirectoryBeanArchive(beansXmlUrl, cl, forced, unprocessedOnly, onArchive);
             }
         } catch (Exception _) {
@@ -314,20 +317,56 @@ final class ContainerScanner {
         }
     }
 
-    /**
-     * {@code jar:file:/path/to.jar!/META-INF/beans.xml}. An archive whose URL names no file, such as a
-     * {@code jar:nested:} one, is left alone.
-     */
-    private void scanJarBeanArchive(String urlStr, ClassLoader cl, boolean forced, boolean unprocessedOnly,
+    /** The classes of an archive file, unless {@code unprocessedOnly} and a Vauban build step indexed it. */
+    private void scanJarBeanArchive(ArchiveRoot root, ClassLoader cl, boolean forced, boolean unprocessedOnly,
                                     java.util.function.Consumer<java.net.URL> onArchive) throws IOException {
-        int bangIdx = urlStr.indexOf('!');
-        var fileStart = urlStr.indexOf(FILE_PREFIX);
-        if (bangIdx <= 0 || fileStart < 0) return;
-        var jarFilePath = urlStr.substring(fileStart + FILE_PREFIX.length(), bangIdx);
-        var jarRootUrl = java.net.URI.create(JAR_FILE_PREFIX + jarFilePath + "!/").toURL();
-        if (unprocessedOnly && processedJar(jarRootUrl)) return;
-        scanJarEntries(jarRootUrl, cl, forced);
-        onArchive.accept(jarRootUrl);
+        try (var jarFile = new java.util.jar.JarFile(root.file().toFile())) {
+            if (unprocessedOnly && PROCESSED_MARKERS.stream()
+                    .anyMatch(marker -> jarFile.getEntry(root.prefix() + marker) != null)) return;
+            scanJarEntries(jarFile, root, cl, forced);
+        }
+        onArchive.accept(root.url());
+    }
+
+    /**
+     * Where the classes of an archive file start: at its root in a jar, under {@code WEB-INF/classes/} in a WAR the
+     * server does not expand (BUG-20261204-82).
+     *
+     * @param file   the jar or the WAR
+     * @param prefix empty, or the path of the classes in the archive, which ends with a slash
+     */
+    private record ArchiveRoot(java.nio.file.Path file, String prefix) {
+
+        /** The schemes that name an entry of a local archive file. Open Liberty's is {@code wsjar:}. */
+        private static final List<String> SCHEMES = List.of("jar:", "wsjar:");
+        private static final String SEPARATOR = "!/";
+
+        /**
+         * The root from which {@code resource}, whose URL this is, is named {@code name}. Empty when the URL names no
+         * local archive file, or an archive nested in another.
+         */
+        static java.util.Optional<ArchiveRoot> of(java.net.URL resource, String name) {
+            var url = resource.toString();
+            for (var scheme : SCHEMES) {
+                int separator = url.indexOf(SEPARATOR);
+                if (url.startsWith(scheme + FILE_PREFIX) && separator > 0 && separator == url.lastIndexOf(SEPARATOR)
+                        && ProcessedArchives.location(url.substring(scheme.length(), separator))
+                                instanceof ProcessedArchives.Location.Local(java.nio.file.Path file)) {
+                    return java.util.Optional.of(
+                            new ArchiveRoot(file, prefixOf(url.substring(separator + SEPARATOR.length()), name)));
+                }
+            }
+            return java.util.Optional.empty();
+        }
+
+        private static String prefixOf(String entry, String name) {
+            var path = entry.endsWith("/") ? entry.substring(0, entry.length() - 1) : entry;
+            return path.endsWith("/" + name) ? path.substring(0, path.length() - name.length()) : "";
+        }
+
+        java.net.URL url() throws IOException {
+            return java.net.URI.create("jar:" + file.toUri().toURL() + SEPARATOR + prefix).toURL();
+        }
     }
 
     /** {@code file:/path/classes/META-INF/beans.xml}: the archive is the directory above {@code META-INF}. */
@@ -342,25 +381,14 @@ final class ContainerScanner {
         onArchive.accept(classesRoot.toUri().toURL());
     }
 
-    private static boolean processedJar(java.net.URL jarRootUrl) throws IOException {
-        var connection = (java.net.JarURLConnection) jarRootUrl.openConnection();
-        connection.setUseCaches(false);
-        try (var jarFile = connection.getJarFile()) {
-            return PROCESSED_MARKERS.stream().anyMatch(marker -> jarFile.getEntry(marker) != null);
-        }
-    }
-
-    private void scanJarEntries(java.net.URL jarRootUrl, ClassLoader cl, boolean forced) throws IOException {
-        var connection = (java.net.JarURLConnection) jarRootUrl.openConnection();
-        try (var jarFile = connection.getJarFile()) {
-            jarFile.entries().asIterator().forEachRemaining(entry -> {
-                var name = entry.getName();
-                if (!name.endsWith(CLASS_SUFFIX)) return;
-                if (name.contains("module-info") || name.contains("package-info")) return;
-                var className = name.replace('/', '.').replace(CLASS_SUFFIX, "");
-                tryAddArchiveClass(className, cl, forced);
-            });
-        }
+    private void scanJarEntries(java.util.jar.JarFile jarFile, ArchiveRoot root, ClassLoader cl, boolean forced) {
+        jarFile.entries().asIterator().forEachRemaining(entry -> {
+            var name = entry.getName();
+            if (!name.startsWith(root.prefix()) || !name.endsWith(CLASS_SUFFIX)) return;
+            if (name.contains("module-info") || name.contains("package-info")) return;
+            var className = name.substring(root.prefix().length()).replace('/', '.').replace(CLASS_SUFFIX, "");
+            tryAddArchiveClass(className, cl, forced);
+        });
     }
 
     private void scanDirectory(java.nio.file.Path rootDir, ClassLoader cl, boolean forced) {
