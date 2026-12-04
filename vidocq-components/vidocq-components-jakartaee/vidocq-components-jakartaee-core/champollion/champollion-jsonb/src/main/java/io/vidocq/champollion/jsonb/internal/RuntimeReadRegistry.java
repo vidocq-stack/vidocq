@@ -1372,7 +1372,8 @@ final class RuntimeReadRegistry {
         makeAccessible(creator);
         java.lang.reflect.Parameter[] params = creator.getParameters();
         Class<?>[] paramTypes = creator.getParameterTypes();
-        boolean[] required = new boolean[params.length];
+        // The JSON name of each required parameter, null for an optional one.
+        String[] required = new String[params.length];
         BindingReader[] readers = new BindingReader[params.length];
         Map<String, Integer> indexByName = HashMap.newHashMap(params.length);
         for (int i = 0; i < params.length; i++) {
@@ -1398,7 +1399,7 @@ final class RuntimeReadRegistry {
             // If JsonbConfig.CREATOR_PARAMETERS_REQUIRED=true is set, then ALL
             // les params deviennent required, sauf si @JsonbProperty(nillable=true)
             // parameters must be explicitly present.
-            required[i] = creatorParametersRequired && !(prop != null && prop.nillable());
+            required[i] = creatorParametersRequired && !isNillable(prop) ? name : null;
         }
         // Discover additional BeanWriters (public setters/fields not covered by the creator)
         // pour testCustomConstructorPlusFields.
@@ -1474,7 +1475,7 @@ final class RuntimeReadRegistry {
     private Object readObjectAndInvokeCreator(JsonParser p, java.lang.reflect.Executable creator,
                                               Class<?>[] paramTypes, BindingReader[] readers,
                                               Map<String, Integer> indexByName,
-                                              boolean[] required,
+                                              String[] required,
                                               Map<String, BeanWriter> extras) {
         if (!enterObject(p)) return null;
         Object[] args = defaultArguments(paramTypes);
@@ -1505,13 +1506,17 @@ final class RuntimeReadRegistry {
         return inst;
     }
 
-    /** Validation: any required parameter absent → JsonbException. */
-    private static void checkRequiredParameters(java.lang.reflect.Executable creator, boolean[] required, boolean[] seen) {
-        if (required == null) return;
+    /** {@code nillable} is deprecated for {@code @JsonbNillable}, and the specification still honours it. */
+    @SuppressWarnings("deprecation")
+    private static boolean isNillable(jakarta.json.bind.annotation.JsonbProperty property) {
+        return property != null && property.nillable();
+    }
+
+    /** Validation: any required parameter absent → JsonbException, which gives its JSON name. */
+    private static void checkRequiredParameters(java.lang.reflect.Executable creator, String[] required, boolean[] seen) {
         for (int i = 0; i < seen.length; i++) {
-            if (required[i] && !seen[i]) {
-                String paramName = creator.getParameters()[i].getName();
-                throw new JsonbException("Missing required @JsonbCreator parameter '" + paramName
+            if (required[i] != null && !seen[i]) {
+                throw new JsonbException("Missing required @JsonbCreator parameter '" + required[i]
                         + "' for " + creator.getDeclaringClass().getName());
             }
         }

@@ -59,6 +59,18 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Correction** : both call `skipUnknown`, as the loops of a class and of a creator do. The default stays the
   must-ignore policy of JSON-B 3.0 §3.18.
 
+## BUG-20261204-97 — JSON-B: the error of a missing creator parameter names `arg1`, not the JSON name
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-jsonb-config` (Vidocq/vidocq#946)
+- **Module touché** : `champollion-jsonb` (`RuntimeReadRegistry`)
+- **Symptôme** : with `withCreatorParametersRequired(true)`, a document without `first-seen` fails with
+  `Missing required @JsonbCreator parameter 'arg1'` when the class is compiled without `-parameters`.
+- **Reproduction minimale** : `MissingCreatorParameterTest`.
+- **Cause** : the message took the Java name of the parameter.
+- **Correction** : it takes the JSON name the parameter is read from (`@JsonbProperty`, else the Java name under the
+  naming strategy).
+
 ## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
 
 - **Date** : 2026-12-04
