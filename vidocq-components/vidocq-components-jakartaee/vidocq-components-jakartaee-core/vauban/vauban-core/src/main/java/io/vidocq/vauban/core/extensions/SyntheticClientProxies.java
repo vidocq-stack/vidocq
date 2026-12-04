@@ -23,6 +23,9 @@ import io.vidocq.vauban.core.loading.DeploymentClasses;
 import io.vidocq.vauban.core.proxy.ClientProxyShape;
 import io.vidocq.vauban.core.proxy.ProducerProxyEligibility;
 import io.vidocq.vauban.core.proxy.RuntimeClientProxyGenerator;
+import io.vidocq.vauban.core.proxy.SyntheticProxyTarget;
+import io.vidocq.vauban.indexer.model.DotName;
+import io.vidocq.vauban.indexer.model.TypeInfo;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -33,6 +36,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
 import java.util.SortedSet;
@@ -45,6 +49,9 @@ import java.util.function.Predicate;
  * when the bean class is a class (vauban#342). No processor sees a synthetic bean, so the container generated such a
  * proxy at every start; the build that freezes the extensions knows the bean class and its scope, and writes the class
  * the start would have generated, byte for byte.
+ *
+ * <p>A bean whose bean class is {@code java.lang.Object} is reached through a proxy of one of its other types, the one
+ * {@link SyntheticProxyTarget} chooses; what follows says "bean class" for that type too.
  *
  * <p>For a bean class the build writes, the proxy goes next to that class, in its package.
  *
@@ -100,8 +107,10 @@ public record SyntheticClientProxies(Map<String, byte[]> files, SortedSet<String
      * yet. A class no proxy can be generated for gets none: the start says why.
      *
      * @param output where the build writes the classes of the application
+     * @param loader what the bean types the extensions named through the language model are loaded from
      */
-    public static SyntheticClientProxies of(Collection<VaubanSyntheticBeanBuilder<?>> beans, Path output) {
+    public static SyntheticClientProxies of(Collection<VaubanSyntheticBeanBuilder<?>> beans, Path output,
+            ClassLoader loader) {
         Predicate<String> compiled =
                 className -> Files.isRegularFile(output.resolve(className.replace('.', '/') + CLASS_FILE));
         var files = new LinkedHashMap<String, byte[]>();
@@ -109,17 +118,45 @@ public record SyntheticClientProxies(Map<String, byte[]> files, SortedSet<String
         var hosted = new TreeMap<String, String>();
         var host = new Host(output);
         for (var bean : beans) {
-            Class<?> beanClass = bean.getBeanClass();
+            var types = typesOf(bean, loader);
+            Class<?> beanClass = SyntheticProxyTarget.of(bean.getBeanClass(), types);
             if (!proxied(bean, beanClass) || hosted.containsKey(beanClass.getName())) {
                 continue;
             }
             if (beanClass.isInterface()) {
-                interfaceProxy(bean, beanClass, host.get(), files, hosted);
+                interfaceProxy(types, beanClass, host.get(), files, hosted);
             } else if (!hasProxy(beanClass)) {
                 anyClassProxy(beanClass, compiled.test(beanClass.getName()), host, files, placed, hosted);
             }
         }
         return new SyntheticClientProxies(files, placed, hosted);
+    }
+
+    /**
+     * The classes of the types of {@code bean}: of those given as reflective types, then of those the language model
+     * named, loaded. One that does not load is left out.
+     */
+    private static Set<Class<?>> typesOf(VaubanSyntheticBeanBuilder<?> bean, ClassLoader loader) {
+        var types = RuntimeClientProxyGenerator.rawClasses(bean.getTypes());
+        for (var type : bean.getIndexTypes()) {
+            classNameOf(type).ifPresent(name -> {
+                try {
+                    types.add(DeploymentClasses.load(name.value(), loader));
+                } catch (ClassNotFoundException _) {
+                    // No class of this deployment: the start cannot use the type either
+                }
+            });
+        }
+        return types;
+    }
+
+    /** The class of {@code type}, empty for a type that is not one of a class: a type variable, a wildcard, an array. */
+    private static Optional<DotName> classNameOf(TypeInfo type) {
+        return switch (type) {
+            case TypeInfo.ClassType(var className) -> Optional.of(className);
+            case TypeInfo.ParameterizedType(var raw, _, _) -> Optional.of(raw);
+            default -> Optional.empty();
+        };
     }
 
     /**
@@ -221,17 +258,17 @@ public record SyntheticClientProxies(Map<String, byte[]> files, SortedSet<String
     private static final String NO_HOST = "-";
 
     /**
-     * Adds the proxy of the interface {@code beanClass} to {@code files} and {@code hosted}, in the package
-     * {@code host}; none for an interface that is not public.
+     * Adds the proxy of the interface {@code beanClass}, which implements the other interfaces of {@code types} too, to
+     * {@code files} and {@code hosted}, in the package {@code host}; none for an interface that is not public.
      */
-    private static void interfaceProxy(VaubanSyntheticBeanBuilder<?> bean, Class<?> beanClass, String host,
+    private static void interfaceProxy(Set<Class<?>> types, Class<?> beanClass, String host,
             Map<String, byte[]> files, Map<String, String> hosted) {
         if (NO_HOST.equals(host)) {
             return;
         }
         String name = ClientProxyShape.producerProxyName(hostPackage(host), beanClass.getName());
         try {
-            var generated = RuntimeClientProxyGenerator.generateInterfaceProxyAt(beanClass, bean.getTypes(), name);
+            var generated = RuntimeClientProxyGenerator.generateInterfaceProxyAt(beanClass, types, name);
             files.put(name.replace('.', '/') + CLASS_FILE, generated.bytecode());
             hosted.put(beanClass.getName(), name);
         } catch (RuntimeException | LinkageError _) {

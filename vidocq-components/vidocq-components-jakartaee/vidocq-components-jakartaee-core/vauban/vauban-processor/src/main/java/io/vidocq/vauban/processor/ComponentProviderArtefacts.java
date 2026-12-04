@@ -90,10 +90,7 @@ final class ComponentProviderArtefacts {
             // Proxies of this package's beans (their FQN package equals the provider's package).
             // Every input in a stable order: the beans, so their proxies, come in index order, which
             // changes from one JVM run to the next (BUG-20261007-04).
-            var pkgProxies = generation.clientProxyFqns.stream()
-                    .filter(p -> TypeLookup.packageOfFqn(p).equals(pkg.packageName()))
-                    .sorted()
-                    .toList();
+            var pkgProxies = clientProxiesOf(pkg.packageName(), generation);
             var pkgProducerProxies = inStableOrder(
                     producerProxiesByPackage.getOrDefault(pkg.packageName(), List.of()));
             var className = writeComponentProvider(
@@ -105,13 +102,15 @@ final class ComponentProviderArtefacts {
             emittedProviderPackages.add(pkg.packageName());
         }
         // A package with no in-module component of its own still needs a provider when it holds a
-        // produced-type proxy (issue #42) or declares an annotation type (vauban#70).
+        // produced-type proxy (issue #42), the proxy of a synthetic bean's class (BUG-20261205-71) or declares an
+        // annotation type (vauban#70).
         var remainingPackages = new TreeSet<>(producerProxiesByPackage.keySet());
+        generation.clientProxyFqns.stream().map(TypeLookup::packageOfFqn).forEach(remainingPackages::add);
         remainingPackages.addAll(annotationsByPackage.keySet());
         remainingPackages.removeAll(emittedProviderPackages);
         for (var pkg : remainingPackages) {
             var className = writeComponentProvider(pkg, new ComponentProviderGenerator.Contents(
-                    List.of(), List.of(), List.of(), List.of(),
+                    List.of(), List.of(), List.of(), clientProxiesOf(pkg, generation),
                     inStableOrder(producerProxiesByPackage.getOrDefault(pkg, List.of())),
                     renderAnnotations(annotationsByPackage.getOrDefault(pkg, List.of())),
                     output.bytecodeClasses()));
@@ -120,6 +119,11 @@ final class ComponentProviderArtefacts {
         if (!providerClassNames.isEmpty()) {
             writeComponentProviderService(providerClassNames);
         }
+    }
+
+    /** The client proxies of the classes of {@code pkg}, in a stable order. */
+    private static List<String> clientProxiesOf(String pkg, Generation generation) {
+        return generation.clientProxyFqns.stream().filter(p -> TypeLookup.packageOfFqn(p).equals(pkg)).sorted().toList();
     }
 
     /** What {@code types} declare, rendered for a provider, in a stable order. */

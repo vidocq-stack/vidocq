@@ -87,6 +87,27 @@ suspected cause, status. Updated on every investigation.
   already named the method and kept the members, so an application built before the fix gets it with the new container.
 - **Behaviour change**: an application that relied on the whole bean being bound binds its class.
 
+## BUG-20261205-71 — A synthetic bean of a normal scope registered on `Object` for an interface cannot be called
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-synthetic-components` (Vidocq/vidocq#954)
+- **Module**: `vauban-core` (`InterceptorBeanWrapper`, `SyntheticClientProxies`), `vauban-processor`
+  (`ClientProxyArtefacts`, `InterfaceProxySourceRenderer`)
+- **Symptom**: an extension registers `addBean(Object.class).type(types.ofClass(info)).scope(ApplicationScoped.class)`, the
+  only way to name an interface the application is compiling. The first injection fails: `Failed to create client proxy for
+  normal-scoped bean java.lang.Object … module java.base does not "opens java.lang"`. Found with a Cyrano REST client
+  annotated `@ApplicationScoped` (Cyrano BUG-20261205-59).
+- **Minimal repro**: `PackagedSyntheticComponentsTest#aBeanTypedByACompiledInterfaceHasItsProxyWrittenAtBuild`,
+  `FrozenSyntheticClientProxyTest#aBeanOfAnotherTypeThanItsClassIsProxiedByItsTypes`.
+- **Cause**: the client proxy of a synthetic bean was made of its bean class, `java.lang.Object` here. Only a producer, whose
+  bean class is the one that declares it, was proxied by its types.
+- **Fix**: when the bean class is `Object`, the proxied type is one of the other bean types (`SyntheticProxyTarget`): a class
+  before an interface, then the subtype of the most others, then the first by name. The processor writes the proxy of a
+  type the application compiles, next to it, the freeze writes those of the libraries, and the start finds both. A bean
+  typed by several unrelated interfaces gets its proxy from the freeze, or a `java.lang.reflect.Proxy` at start, with the
+  `RUNTIME CODE GENERATION FALLBACK` warning. The source of an interface proxy also takes the signatures the interface
+  inherits as its members have them: an interface that extends `Callable<String>` gave a class that did not compile.
+
 ## BUG-20261204-84 — `vauban:encrypt` with `vauban:dist`: the launch script ends with `NoClassDefFoundError`
 
 - **Date**: 2026-12-04

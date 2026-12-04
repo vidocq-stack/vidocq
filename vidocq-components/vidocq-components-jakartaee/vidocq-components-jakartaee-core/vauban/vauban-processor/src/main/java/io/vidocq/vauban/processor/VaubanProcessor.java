@@ -1023,6 +1023,12 @@ public class VaubanProcessor extends AbstractProcessor {
                 clientProxies.generateForProducer(bean, generation);
             }
         }
+        // After the managed beans and the producers, whose proxy of the same type serves the synthetic bean too
+        for (var bean : beans) {
+            if (bean.kind() == BeanDescriptor.BeanKind.SYNTHETIC && bean.scope().isNormal()) {
+                clientProxies.generateForSynthetic(bean, this::isCompiledType, generation);
+            }
+        }
         generateDeclaredInterfaceProxies(generation);
         return generation;
     }

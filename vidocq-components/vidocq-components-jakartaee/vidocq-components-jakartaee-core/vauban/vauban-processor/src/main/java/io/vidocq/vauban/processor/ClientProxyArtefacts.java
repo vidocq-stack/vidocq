@@ -23,6 +23,7 @@ import io.vidocq.vauban.core.bean.model.BeanDescriptor;
 import io.vidocq.vauban.core.proxy.ClientProxyEmitter;
 import io.vidocq.vauban.core.proxy.ClientProxyShape;
 import io.vidocq.vauban.core.proxy.ProducerProxyEligibility;
+import io.vidocq.vauban.core.proxy.SyntheticProxyTarget;
 import io.vidocq.vauban.indexer.model.DotName;
 import io.vidocq.vauban.indexer.model.TypeInfo;
 import io.vidocq.vauban.processor.codegen.ElementTypeView;
@@ -32,6 +33,7 @@ import io.vidocq.vauban.processor.codegen.proxy.ClientProxySourceRenderer;
 import io.vidocq.vauban.processor.codegen.proxy.InterfaceProxySourceRenderer;
 
 import javax.annotation.processing.ProcessingEnvironment;
+import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
@@ -184,6 +186,56 @@ final class ClientProxyArtefacts {
         } else {
             reportIneligibleProducedType(producedType, producedFqn, verdict, generation);
         }
+    }
+
+    /**
+     * The build-time client proxy of a normal-scoped synthetic bean an extension registered on the bean class
+     * {@code Object} for a type this compilation compiles: there is no {@code Class} of it yet, and the freeze may not
+     * see the bean, when the type is no bean class (BUG-20261205-71). The proxy goes next to the type, where its source
+     * can name what the type names. Any other synthetic bean has a bean class the freeze, {@code @ClientProxies} or its
+     * own compilation writes the proxy of.
+     *
+     * @param compiled whether a binary name is that of a type this compilation compiles
+     */
+    void generateForSynthetic(BeanDescriptor bean, Predicate<String> compiled, Generation generation) {
+        var elements = processingEnv.getElementUtils();
+        var types = processingEnv.getTypeUtils();
+        if (!JAVA_LANG_OBJECT.equals(bean.beanClass().value())) {
+            return;
+        }
+        var candidates = producedTypeCandidates(bean, type -> true);
+        var proxied = SyntheticProxyTarget.among(candidates, type -> type.getKind().isInterface(),
+                (type, other) -> types.isSubtype(types.erasure(type.asType()), types.erasure(other.asType())),
+                type -> elements.getBinaryName(type).toString()).orElse(null);
+        if (proxied == null || !compiled.test(elements.getBinaryName(proxied).toString())) {
+            return;
+        }
+        var fqn = elements.getBinaryName(proxied).toString();
+        if (!proxied.getKind().isInterface()) {
+            if (!generation.clientProxyFqns.contains(fqn + CLIENT_PROXY_SUFFIX)
+                    && ProducerProxyEligibility.of(ElementTypeView.of(proxied, types)).eligible()) {
+                generateForBean(fqn, generation);
+            }
+            return;
+        }
+        // A proxy of unrelated interfaces, one that declares its own writeReplace() and a private interface are left to
+        // the start, which builds a java.lang.reflect.Proxy of them
+        boolean one = candidates.stream().allMatch(other ->
+                types.isSubtype(types.erasure(proxied.asType()), types.erasure(other.asType())));
+        if (one && !isPrivate(proxied)
+                && InterfaceProxySourceRenderer.clashingWriteReplace(proxied, elements, types).isEmpty()) {
+            generateInterfaceProxy(elements.getPackageOf(proxied).getQualifiedName().toString(), proxied, generation);
+        }
+    }
+
+    /** Whether no other class of its package can name {@code type}: it, or a type enclosing it, is private. */
+    private static boolean isPrivate(TypeElement type) {
+        for (Element named = type; named instanceof TypeElement; named = named.getEnclosingElement()) {
+            if (named.getModifiers().contains(Modifier.PRIVATE)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** The static proxy {@code implements <Iface>} of a producer of a public interface (issue #42). */

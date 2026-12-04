@@ -27,6 +27,7 @@ import io.vidocq.vauban.processor.codegen.interceptor.InterceptedShapeFromElemen
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.ExecutableType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -95,16 +96,22 @@ public final class InterfaceProxySourceRenderer {
      * super-interface, abstract or {@code default} — excluding {@code static}/{@code private}
      * members and the implicit {@code java.lang.Object} methods (which the proxy inherits from
      * {@code Object}, exactly as a {@code reflect.Proxy} keeps its own equals/hashCode/toString).
+     *
+     * <p>Each as a member of the type the proxy implements: {@code call()} of an interface that extends
+     * {@code Callable<String>} returns a {@code String}, and of a generic one, implemented raw, an {@code Object}. The
+     * signature its declaration erases to does not implement the first (BUG-20261205-71).
      */
     private static List<ProxyMethodShape> collectMethods(TypeElement iface, Elements elements, Types types) {
         var methods = new ArrayList<ProxyMethodShape>();
         var seen = new HashSet<String>();
+        var implemented = types.getDeclaredType(iface);
         for (ExecutableElement m : ElementFilter.methodsIn(elements.getAllMembers(iface))) {
             if (!isForwardable(m)) {
                 continue;
             }
-            var params = m.getParameters().stream()
-                    .map(p -> InterceptedShapeFromElements.typeRefOf(p.asType(), elements, types, 0))
+            var member = (ExecutableType) types.asMemberOf(implemented, m);
+            var params = member.getParameterTypes().stream()
+                    .map(p -> InterceptedShapeFromElements.typeRefOf(p, elements, types, 0))
                     .toList();
             var key = m.getSimpleName() + "|" + params.stream()
                     .map(io.vidocq.vauban.core.interceptor.TypeRef::sourceName)
@@ -112,9 +119,9 @@ public final class InterfaceProxySourceRenderer {
             if (seen.add(key)) {
                 methods.add(new ProxyMethodShape(
                         m.getSimpleName().toString(),
-                        InterceptedShapeFromElements.typeRefOf(m.getReturnType(), elements, types, 0),
+                        InterceptedShapeFromElements.typeRefOf(member.getReturnType(), elements, types, 0),
                         params,
-                        m.getThrownTypes().stream()
+                        member.getThrownTypes().stream()
                                 .map(t -> InterceptedShapeFromElements.typeRefOf(t, elements, types, 0)).toList(),
                         false));
             }

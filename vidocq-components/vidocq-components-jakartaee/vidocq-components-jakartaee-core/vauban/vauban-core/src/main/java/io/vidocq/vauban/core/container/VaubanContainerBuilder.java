@@ -929,7 +929,8 @@ public final class VaubanContainerBuilder {
                         return null;
                     });
                     invokerClasses = invokers.classes();
-                    clientProxies = io.vidocq.vauban.core.extensions.SyntheticClientProxies.of(beans, output);
+                    clientProxies = io.vidocq.vauban.core.extensions.SyntheticClientProxies.of(beans, output,
+                            loader);
                     var proxies = clientProxies;
                     var synthetic = new java.util.Properties();
                     synthetic.load(new java.io.InputStreamReader(

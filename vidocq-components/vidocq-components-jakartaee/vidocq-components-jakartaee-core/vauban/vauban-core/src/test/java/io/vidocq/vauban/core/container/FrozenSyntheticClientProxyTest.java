@@ -36,6 +36,7 @@ import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
+import jakarta.enterprise.inject.build.compatible.spi.Types;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
@@ -45,6 +46,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -207,6 +209,63 @@ class FrozenSyntheticClientProxyTest {
         }
     }
 
+    // ---- beans registered on java.lang.Object, for types named through the language model (BUG-20261205-71) ----
+
+    public static class TypedProvider extends PublicProvider {
+        public TypedProvider() {
+            super(new String[0]);
+        }
+    }
+
+    public static class TypedExtension implements BuildCompatibleExtension {
+        @Synthesis
+        public void typed(SyntheticComponents components, Types types) {
+            components.addBean(Object.class).type(types.of(Ledger.class)).type(types.of(Audited.class))
+                    .type(types.parameterized(Callable.class, String.class))
+                    .scope(ApplicationScoped.class).createWith(TypedLedgerCreator.class);
+            components.addBean(Object.class).type(Named.class).type(types.of(TypedProvider.class))
+                    .scope(ApplicationScoped.class).createWith(TypedProviderCreator.class);
+        }
+    }
+
+    public static class TypedLedgerCreator implements SyntheticBeanCreator<Object> {
+        @Override
+        public Object create(Instance<Object> lookup, Parameters params) {
+            class Book implements Ledger, Audited, Callable<String> {
+                @Override
+                public String entry() {
+                    return "e";
+                }
+
+                @Override
+                public String auditor() {
+                    return "a";
+                }
+
+                @Override
+                public String call() {
+                    return "c";
+                }
+            }
+            return new Book();
+        }
+    }
+
+    public static class TypedProviderCreator implements SyntheticBeanCreator<Object> {
+        @Override
+        public Object create(Instance<Object> lookup, Parameters params) {
+            return new TypedProvider();
+        }
+    }
+
+    private static void assertTypedBeansAnswer(VaubanContainer container) throws Exception {
+        Ledger ledger = container.select(Ledger.class);
+        assertEquals("ee", ledger.twice());
+        assertEquals("a", ((Audited) ledger).auditor(), "the other interface among the bean types");
+        assertEquals("c", ((Callable<?>) ledger).call(), "and the parameterized one");
+        assertEquals("public 0", container.select(TypedProvider.class).name());
+    }
+
     private static final String DIRECT = FrozenSyntheticClientProxyTest.class.getName() + "$Direct";
 
     /** Defines the {@code Direct*} classes itself, from the output, as the loader of an application would. */
@@ -366,6 +425,32 @@ class FrozenSyntheticClientProxyTest {
             assertEquals("ee", ledger.twice(), "a default method goes to the bean");
             assertEquals("a", ((Audited) ledger).auditor(), "the other interface among the bean types");
             assertEquals(java.util.Set.of(), container.runtimeGeneration().announced());
+        }
+    }
+
+    @Test
+    @DisplayName("a bean class java.lang.Object: the proxy is that of the bean's other types (BUG-20261205-71)")
+    void aBeanOfAnotherTypeThanItsClassIsProxiedByItsTypes() throws Exception {
+        providerPackages();
+        try (var loader = new OutputFirst(output)) {
+            assertTrue(VaubanContainer.builder().classLoader(loader).addBeanClass(TypedExtension.class)
+                    .freezeExtensions(output).frozen());
+        }
+
+        try (var loader = new OutputFirst(output);
+                VaubanContainer container = VaubanContainer.builder().classLoader(loader)
+                        .addBeanClass(TypedExtension.class).build()) {
+            assertTrue(container.extensionsAtStart().frozen(), container.extensionsAtStart().note());
+            assertEquals(List.of(), container.runtimeGeneration().recordedAtBoot());
+            assertTypedBeansAnswer(container);
+            assertEquals("acme.app", container.select(Ledger.class).getClass().getPackageName());
+            assertEquals("acme.app", container.select(TypedProvider.class).getClass().getPackageName());
+            assertEquals(java.util.Set.of(), container.runtimeGeneration().announced(), "nothing generated later");
+        }
+
+        // The extension run at start, with no class of the build: the start proxies the same types
+        try (VaubanContainer container = VaubanContainer.builder().addBeanClass(TypedExtension.class).build()) {
+            assertTypedBeansAnswer(container);
         }
     }
 

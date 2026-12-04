@@ -408,12 +408,12 @@ final class InterceptorBeanWrapper {
         String ifaceProxyKey =
                 io.vidocq.vauban.core.proxy.RuntimeClientProxyGenerator.proxyClassName(beanClass);
         Object providedIface = container.componentProviders().createClientProxy(ifaceProxyKey, delegate);
-        if (providedIface != null) {
+        if (standsFor(bean, providedIface)) {
             return providedIface;
         }
 
         Object frozen = frozenProxy(beanClass, delegate);
-        if (frozen != null) {
+        if (standsFor(bean, frozen)) {
             return frozen;
         }
 
@@ -432,6 +432,17 @@ final class InterceptorBeanWrapper {
                 beanClass.getClassLoader(),
                 ifaces,
                 new ReflectiveProxyHandler(delegate, beanClass.getName()));
+    }
+
+    /**
+     * Whether {@code proxy}, a build-time proxy of an interface or {@code null}, can be the client proxy of
+     * {@code bean}. Of a bean typed by unrelated interfaces on the bean class {@code Object}, it may implement one only,
+     * written for another bean of that interface (BUG-20261205-71).
+     */
+    private static boolean standsFor(ManagedBean<?> bean, Object proxy) {
+        return proxy != null && (bean.getBeanClass() != Object.class || bean.getTypes().stream()
+                .map(InterceptorBeanWrapper::rawClassOf)
+                .allMatch(type -> type == null || !type.isInterface() || type.isInstance(proxy)));
     }
 
     /**
@@ -785,7 +796,8 @@ final class InterceptorBeanWrapper {
      * read raw, so that a parameterized type counts as its class ({@code ArrayList<String>} as {@code ArrayList},
      * {@code Supplier<String>} as {@code Supplier}); {@code Object} aside. A managed bean's is its bean class. A
      * parameterized type was skipped: the proxy was one of a class above it, {@code RandomAccess}, or of the class that
-     * declares the producer, which the injection point could not take (BUG-20261117-18).
+     * declares the producer, which the injection point could not take (BUG-20261117-18). A synthetic bean's is its bean
+     * class too, unless that is {@code Object}: one of its other types then ({@code SyntheticProxyTarget}).
      */
     static Class<?> resolveProxyTargetClass(ManagedBean<?> bean) {
         if (isProducer(bean)) {
@@ -806,7 +818,10 @@ final class InterceptorBeanWrapper {
                 }
             }
         }
-        return bean.getBeanClass();
+        return bean.descriptor().kind() == BeanDescriptor.BeanKind.SYNTHETIC
+                ? io.vidocq.vauban.core.proxy.SyntheticProxyTarget.of(bean.getBeanClass(),
+                        io.vidocq.vauban.core.proxy.RuntimeClientProxyGenerator.rawClasses(bean.getTypes()))
+                : bean.getBeanClass();
     }
 
     /** The class {@code type} names, raw for a parameterized type; {@code null} for {@code Object} and any other. */

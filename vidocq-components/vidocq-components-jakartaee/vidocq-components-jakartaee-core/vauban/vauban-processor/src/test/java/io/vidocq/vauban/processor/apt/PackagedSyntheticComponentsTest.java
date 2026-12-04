@@ -1,0 +1,339 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.vauban.processor.apt;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.vidocq.vauban.core.container.VaubanContainer;
+import io.vidocq.vauban.core.container.VaubanContainerBuilder;
+import io.vidocq.vauban.processor.VaubanProcessor;
+import io.vidocq.vauban.processor.apt.testfixtures.Remote;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.inject.Instance;
+import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
+import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;
+import jakarta.enterprise.inject.build.compatible.spi.Enhancement;
+import jakarta.enterprise.inject.build.compatible.spi.Parameters;
+import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
+import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
+import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
+import jakarta.enterprise.inject.build.compatible.spi.Types;
+import jakarta.enterprise.lang.model.declarations.ClassInfo;
+import java.io.IOException;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Proxy;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/**
+ * The synthetic beans and observers of a packaged application: the processor runs the build compatible extensions while
+ * the application compiles and writes what they registered in the archive, the freeze runs them again on the whole
+ * deployment, and the start reads both. The extensions here work on the interfaces annotated {@link Remote}, which the
+ * application compiles and which are no beans: no list of bean classes names them.
+ */
+@DisplayName("The synthetic components of a packaged application")
+class PackagedSyntheticComponentsTest {
+
+    private static final String FACADE = "app.Shop";
+
+    private static final String REMOTE_CLIENT = """
+            package app;
+            import io.vidocq.vauban.processor.apt.testfixtures.Remote;
+            @Remote
+            public interface Client {
+                String call();
+                default String twice() {
+                    return call() + call();
+                }
+            }
+            """;
+
+    /** Two injected clients, read by the test through the JDK types the application and the test share. */
+    private static final String SHOP = """
+            package app;
+            import jakarta.inject.Inject;
+            @jakarta.enterprise.context.Dependent
+            public class Shop implements java.util.function.Supplier<Object[]> {
+                @Inject Client first;
+                @Inject Client second;
+                @Override
+                public Object[] get() {
+                    return new Object[] {first, second, first.call(), first.twice()};
+                }
+            }
+            """;
+
+    @TempDir
+    Path directory;
+
+    /** Registers, for each {@link Remote} interface, a bean that implements it, in the scope {@link #scope} gives. */
+    public abstract static class RemoteExtension implements BuildCompatibleExtension {
+        final Map<String, ClassInfo> found = new LinkedHashMap<>();
+        Class<? extends Annotation> scope = Dependent.class;
+
+        void found(ClassInfo type) {
+            found.put(type.name(), type);
+        }
+
+        void register(SyntheticComponents components, Types types) {
+            found.forEach((name, type) -> components.addBean(Object.class).type(types.ofClass(type)).scope(scope)
+                    .withParam(RemoteCreator.TYPE, name).createWith(RemoteCreator.class));
+        }
+    }
+
+    /** The scope is the same at build and at start. */
+    public static class ApplicationScopedExtension extends RemoteExtension {
+        @Enhancement(types = Object.class, withAnnotations = Remote.class)
+        public void find(ClassConfig type) {
+            found(type.info());
+            scope = ApplicationScoped.class;
+        }
+
+        @Synthesis
+        public void synthesize(SyntheticComponents components, Types types) {
+            register(components, types);
+        }
+    }
+
+    /** Registers the classes annotated {@link Remote}, each created by its constructor. */
+    public static class ApplicationScopedClassExtension extends RemoteExtension {
+        @Enhancement(types = Object.class, withAnnotations = Remote.class)
+        public void find(ClassConfig type) {
+            found(type.info());
+        }
+
+        @Synthesis
+        public void synthesize(SyntheticComponents components, Types types) {
+            found.forEach((name, type) -> components.addBean(Object.class).type(types.ofClass(type))
+                    .scope(ApplicationScoped.class).withParam(RemoteCreator.TYPE, name)
+                    .createWith(ConstructorCreator.class));
+        }
+    }
+
+    /** Creates an instance of the class {@link RemoteCreator#TYPE} names. */
+    public static class ConstructorCreator implements SyntheticBeanCreator<Object> {
+        @Override
+        public Object create(Instance<Object> lookup, Parameters params) {
+            try {
+                return Class.forName(params.get(RemoteCreator.TYPE, String.class), true,
+                        Thread.currentThread().getContextClassLoader()).getDeclaredConstructor().newInstance();
+            } catch (ReflectiveOperationException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** Implements the interface named by {@link #TYPE}, which the class loader of the deployment defines. */
+    public static class RemoteCreator implements SyntheticBeanCreator<Object> {
+        static final String TYPE = "type";
+
+        @Override
+        public Object create(Instance<Object> lookup, Parameters params) {
+            var loader = Thread.currentThread().getContextClassLoader();
+            try {
+                return Proxy.newProxyInstance(loader,
+                        new Class<?>[] {Class.forName(params.get(TYPE, String.class), false, loader)},
+                        (instance, method, arguments) -> method.getName().equals("call") ? "called" : "twice called");
+            } catch (ClassNotFoundException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /** Compiles the application with {@code extension} on the processor path and gives its output directory. */
+    private Path compiled(Class<?> extension, Map<String, String> sources) throws IOException {
+        var processor = new VaubanProcessor();
+        processor.overrideBceClasses(List.of(extension));
+        var result = ProcessorCompiler.compile(directory, sources, List.of(), processor);
+        assertTrue(result.success(), () -> "the application must compile: " + result.messages());
+        return result.classes();
+    }
+
+    /** A bean of a library no processor saw, as a deployment has: without one, every extension ran at compile. */
+    @Dependent
+    public static class LibraryBean {
+    }
+
+    /** The deployment of the application {@code loader} reads, with a library and {@code extensions} on its path. */
+    private static VaubanContainerBuilder deployment(ClassLoader loader, Class<?>... extensions) {
+        var builder = VaubanContainer.builder().classLoader(loader).scanClasspath().addBeanClass(LibraryBean.class);
+        for (var extension : extensions) {
+            builder.addBeanClass(extension);
+        }
+        return builder;
+    }
+
+    /** Freezes {@code extension} on the application compiled in {@code output}, as its build does. */
+    private void freeze(Path output, Class<?> extension) throws IOException {
+        try (var loader = applicationLoader(output)) {
+            var outcome = deployment(loader, extension).freezeExtensions(output);
+            assertTrue(outcome.frozen(), outcome.reason());
+        }
+    }
+
+    private URLClassLoader applicationLoader(Path output) throws IOException {
+        return new URLClassLoader(new URL[] {output.toUri().toURL()}, getClass().getClassLoader());
+    }
+
+    /** Starts the application compiled in {@code output} and hands {@code use} its container. */
+    private void start(Path output, Consumer<VaubanContainer> use, Class<?>... extensions) throws IOException {
+        var caller = Thread.currentThread().getContextClassLoader();
+        try (var loader = applicationLoader(output)) {
+            Thread.currentThread().setContextClassLoader(loader);
+            try (var container = deployment(loader, extensions).build()) {
+                use.accept(container);
+            }
+        } finally {
+            Thread.currentThread().setContextClassLoader(caller);
+        }
+    }
+
+    /** What the {@code Shop} of the application gives: its two clients, then what the first one answers. */
+    private static Object[] shop(VaubanContainer container) {
+        return (Object[]) ((Supplier<?>) container.select(load(container, FACADE))).get();
+    }
+
+    private static Class<?> load(VaubanContainer container, String name) {
+        try {
+            return container.classLoader().loadClass(name);
+        } catch (ClassNotFoundException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static void assertAnswers(Object[] shop) {
+        assertEquals(List.of("called", "twice called"), List.of(shop[2], shop[3]));
+    }
+
+    // ---- BUG-20261205-71: the client proxy of a bean registered by its types alone ----
+
+    @Test
+    @DisplayName("a bean of a normal scope registered as an Object typed by an interface the application compiles is"
+            + " called through the proxy the processor wrote (BUG-20261205-71)")
+    void aBeanTypedByACompiledInterfaceHasItsProxyWrittenAtBuild() throws IOException {
+        var output = compiled(ApplicationScopedExtension.class, Map.of("app/Client.java", REMOTE_CLIENT,
+                "app/Shop.java", SHOP));
+        freeze(output, ApplicationScopedExtension.class);
+
+        start(output, container -> {
+            var shop = shop(container);
+            assertAnswers(shop);
+            assertFalse(Proxy.isProxyClass(shop[0].getClass()), () -> "built at start: " + shop[0].getClass());
+            assertSame(shop[0], shop[1]);
+        }, ApplicationScopedExtension.class);
+    }
+
+    @Test
+    @DisplayName("the proxy is written next to the interface, once, whatever the interface inherits; none for a private one"
+            + " (BUG-20261205-71)")
+    void theProxyLivesNextToTheInterface() throws IOException {
+        var output = compiled(ApplicationScopedExtension.class, Map.of("lib/Hidden.java", """
+                package lib;
+                import io.vidocq.vauban.processor.apt.testfixtures.Remote;
+                @Remote
+                interface Hidden extends java.util.concurrent.Callable<String>, java.util.Comparator<Integer> {
+                }
+                """, "lib/Generic.java", """
+                package lib;
+                import io.vidocq.vauban.processor.apt.testfixtures.Remote;
+                @Remote
+                public interface Generic<T extends Number> extends java.util.function.Function<java.util.List<T>, T> {
+                }
+                """, "lib/Outer.java", """
+                package lib;
+                import io.vidocq.vauban.processor.apt.testfixtures.Remote;
+                public class Outer {
+                    @Remote
+                    private interface Secret {
+                    }
+                    @Remote
+                    public interface Nested {
+                        Nested self();
+                    }
+                }
+                """, "app/Other.java", """
+                package app;
+                @jakarta.inject.Qualifier
+                @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                public @interface Other {
+                }
+                """, "app/Client.java", REMOTE_CLIENT, "app/Shop.java", SHOP.replace("@Inject Client second;", """
+                @Inject Client second;
+                    @jakarta.enterprise.inject.Produces @jakarta.enterprise.context.ApplicationScoped
+                    @Other
+                    static Client other() {
+                        return null;
+                    }
+                """)));
+
+        try (var files = Files.walk(output)) {
+            assertEquals(List.of("app/Client", "lib/Generic", "lib/Hidden", "lib/Outer_Nested"),
+                    files.map(file -> output.relativize(file).toString().replace('\\', '/'))
+                            .filter(file -> file.endsWith("_ClientProxy.class"))
+                            .map(file -> file.substring(0, file.indexOf("$$"))).sorted().toList());
+        }
+        start(output, container -> assertAnswers(shop(container)), ApplicationScopedExtension.class);
+    }
+
+    @Test
+    @DisplayName("a class of the application registered by its type has its client proxy written at build, and a class the"
+            + " compilation does not see none (BUG-20261205-71)")
+    void aBeanTypedByACompiledClassHasItsProxyWrittenAtBuild() throws IOException {
+        var output = compiled(ApplicationScopedClassExtension.class, Map.of("lib/Gauge.java", """
+                package lib;
+                import io.vidocq.vauban.processor.apt.testfixtures.Remote;
+                @Remote
+                public class Gauge implements java.util.function.IntSupplier {
+                    @Override
+                    public int getAsInt() {
+                        return 7;
+                    }
+                }
+                """, "lib/Locked.java", """
+                package lib;
+                import io.vidocq.vauban.processor.apt.testfixtures.Remote;
+                @Remote
+                public final class Locked {
+                }
+                """));
+
+        assertTrue(Files.isRegularFile(output.resolve("lib/Gauge_ClientProxy.class")));
+        assertFalse(Files.exists(output.resolve("lib/Locked_ClientProxy.class")), "a final class has no proxy");
+        start(output, container -> {
+            var gauge = (java.util.function.IntSupplier) container.select(load(container, "lib.Gauge"));
+            assertEquals("lib.Gauge_ClientProxy", gauge.getClass().getName());
+            assertEquals(7, gauge.getAsInt());
+        });
+    }
+}

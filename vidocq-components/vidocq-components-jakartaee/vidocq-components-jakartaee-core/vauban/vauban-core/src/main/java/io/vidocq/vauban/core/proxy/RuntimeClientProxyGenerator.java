@@ -94,7 +94,7 @@ public final class RuntimeClientProxyGenerator {
      * @throws IllegalArgumentException when {@code beanClass} is not a public interface
      */
     public static GeneratedProxy generateInterfaceProxyAt(Class<?> beanClass,
-            java.util.Collection<java.lang.reflect.Type> beanTypes, String proxyBinaryName) {
+            java.util.Collection<? extends java.lang.reflect.Type> beanTypes, String proxyBinaryName) {
         if (!beanClass.isInterface() || !Modifier.isPublic(beanClass.getModifiers())) {
             throw new IllegalArgumentException(beanClass.getName() + " is not a public interface");
         }
@@ -126,6 +126,18 @@ public final class RuntimeClientProxyGenerator {
         }
         return type instanceof java.lang.reflect.ParameterizedType parameterized
                 && parameterized.getRawType() instanceof Class<?> rawType ? rawType : null;
+    }
+
+    /** The classes of {@code types}, those that are a class or a parameterized type, in their order. */
+    public static java.util.Set<Class<?>> rawClasses(java.util.Collection<? extends java.lang.reflect.Type> types) {
+        var classes = new java.util.LinkedHashSet<Class<?>>();
+        for (var type : types) {
+            var raw = rawClass(type);
+            if (raw != null) {
+                classes.add(raw);
+            }
+        }
+        return classes;
     }
 
     /** The shape {@link #generateProducerProxyAt} emits: the walk placed where {@code proxyBinaryName} lives. */
