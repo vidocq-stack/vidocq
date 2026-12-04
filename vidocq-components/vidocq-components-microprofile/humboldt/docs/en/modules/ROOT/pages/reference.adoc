@@ -1,8 +1,8 @@
 = Reference
-:description: Java modules, Maven artifacts, OTEL_* configuration keys, applied semantic conventions.
+:description: Java modules, Maven artifacts, OTLP encodings, applied semantic conventions.
 
 [.lead]
-This page consolidates Humboldt's public surface: artifacts to declare, exported Java modules, configuration keys recognized by `HumboldtAutoConfigure`, and OTel semantic conventions applied by the automatic filters.
+This page consolidates Humboldt's public surface: artifacts to declare, exported Java modules, and OTel semantic conventions applied by the automatic filters. The settings are on xref:configuration.adoc[Configuration].
 
 == Maven artifacts
 
@@ -183,122 +183,27 @@ public class TelemetryBootstrap {
 * **The Jakarta APIs come from the container** — CDI, Annotation and Jakarta REST are `provided` in `humboldt-cdi` and `humboldt-rest`. The Vidocq Telemetry extension brings Jakarta REST itself, so an application with no REST endpoint still starts.
 * [[span-finalizer]]**The span finalizer only records the exception.** `HumboldtSpanFinalizer`, an `ExceptionMapper<Throwable>`, records an exception escaping a resource on the current SERVER span and answers 500; the response filter ends the span. A `WebApplicationException` keeps its own response. The 500 is bare, with no entity: the client learns nothing of the failure, and the exception goes to an `ERROR` line of the `io.vidocq.humboldt.rest.HumboldtSpanFinalizer` logger, since mapping it skips the runtime's own. It answered `<SimpleName>: <message>` in `text/plain`, which could carry SQL text or request values, and nothing was logged (BUG-20261114-01). It used to inject `ContainerRequestContext`, which Jakarta REST does not make injectable into a provider, and to answer 500 for everything: on RESTEasy every application exception, even a 404, became an internal error (BUG-20261010-02).
 
-[WARNING]
-.Deploying on an application server
-====
-* **Keep the server's own telemetry off** — `mpTelemetry` on Open Liberty, the OpenTelemetry subsystem elsewhere. The WAR carries Humboldt's repackaged OpenTelemetry API (`humboldt-otel-api`, `humboldt-otel-context`); a server that also exposes its own `io.opentelemetry` API to applications gives you two copies and two SDKs.
-* **The MicroProfile Rest Client API is `provided`** in `humboldt-rest`: enable the server's Rest Client feature (`mpRestClient-4.0` on Open Liberty) for client spans, or leave `humboldt-rest`'s `RestClientListener` unused.
-* **Nothing else to exclude** — the Jakarta APIs are `provided`. `humboldt-it-openliberty` builds its WAR with exactly these dependencies.
-* **OTLP over gRPC is an opt-in jar** — `humboldt-runtime` leaves `humboldt-exporter-otlp-grpc` `provided`, so the WAR carries no Chappe jar. To export with `OTEL_EXPORTER_OTLP_PROTOCOL=grpc`, add `io.vidocq.humboldt:humboldt-exporter-otlp-grpc`; it brings `chappe-grpc-client`, `chappe-http` and `chappe-api`, and nothing outside the JDK. Without it, `grpc` fails the start with a message that names the artifact.
-====
+[[deploying-on-an-application-server]]Deploying on an application server: what to keep off, what the WAR carries and the `server.xml` are in xref:integration.adoc#open-liberty[Integration, Open Liberty].
 
 == Configuration keys
 
-Humboldt reads standard OpenTelemetry env vars, with fallback to equivalent system properties (`SCREAMING_SNAKE_CASE` → `lower.dot.case`). Env vars take priority.
+Every key, its default and what you see when it is wrong: xref:configuration.adoc#with-vidocq[Configuration].
 
 === SDK gate
 
-[cols="2,1,2"]
-|===
-| Key | Default | Effect
-
-| `OTEL_SDK_DISABLED` / `otel.sdk.disabled`
-| **`true`**
-| Per MP Telemetry 2.2 the SDK is **disabled by default**: the OTel API stays usable but nothing is exported. Set explicitly to `false` to enable telemetry.
-|===
+Telemetry is off until `otel.sdk.disabled=false`: xref:configuration.adoc#on-off[Turn it on, and name the service].
 
 === Service identification
 
-[cols="2,1,2"]
-|===
-| Key | Default | Effect
-
-| `OTEL_SERVICE_NAME` / `otel.service.name`
-| `humboldt`
-| `service.name` attribute of the `Resource`.
-
-| `OTEL_RESOURCE_ATTRIBUTES` / `otel.resource.attributes`
-| _(empty)_
-| `key1=value1,key2=value2` list merged into the `Resource`.
-|===
+xref:configuration.adoc#on-off[`otel.service.name` and `otel.resource.attributes`].
 
 === Exporter per signal
 
-[cols="2,1,2"]
-|===
-| Key | Default | Values
-
-| `OTEL_TRACES_EXPORTER`
-| `otlp`
-| `otlp`, `none`, `in-memory`, `logging`
-
-| `OTEL_METRICS_EXPORTER`
-| `otlp`
-| `otlp`, `none`, `in-memory`, `logging`
-
-| `OTEL_LOGS_EXPORTER`
-| `otlp`
-| `otlp`, `none`, `in-memory`, `logging`
-|===
-
-[[exporter-defaults]]An exporter key left unset is `otlp`, through the OpenTelemetry SPI discovery too: setting `OTEL_EXPORTER_OTLP_ENDPOINT` (and enabling the SDK) is enough to export the three signals. Until now the discovery set the unset keys to `none`, and nothing was exported unless the three keys were named. A bridged OpenTelemetry exporter (`OTEL_TRACES_EXPORTER=in-memory` from an SPI provider, as the TCK does) still replaces Humboldt's own.
+[[exporter-defaults]]A signal whose key is not set goes to the collector (`otlp`): setting the address and turning the SDK on is enough to send the three. An OpenTelemetry exporter found by `humboldt-otel-interop` under the name the key gives replaces Humboldt's own. The keys: xref:configuration.adoc#collector[Send to a collector].
 
 === OTLP endpoint
 
-[cols="2,1,2"]
-|===
-| Key | Default | Effect
-
-| `OTEL_EXPORTER_OTLP_ENDPOINT`
-| `http://localhost:4318`, `http://localhost:4317` for `grpc`
-| Common endpoint. Over OTLP/HTTP, the signal path (`/v1/traces`, `/v1/metrics`, `/v1/logs`) is added to it; over
-gRPC it is used as it is, `http://host:port` (cleartext HTTP/2) or `https://host:port` (TLS, with the JVM's trust
-store), since the path of a gRPC call is its service method.
-
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
-| _(inherited)_
-| Traces override, used as it is.
-
-| `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`
-| _(inherited)_
-| Metrics override.
-
-| `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT`
-| _(inherited)_
-| Logs override.
-
-| `OTEL_EXPORTER_OTLP_HEADERS`
-| _(empty)_
-| Comma-separated headers `key1=value1,key2=value2`: HTTP headers, or gRPC metadata over `grpc` (names in lower case;
-a header gRPC cannot carry, such as a value outside printable ASCII, fails the start).
-
-| `OTEL_EXPORTER_OTLP_TIMEOUT`
-| `10000`
-| Milliseconds: the timeout of each OTLP/HTTP request, the deadline of each gRPC call (sent as
-`grpc-timeout`). A value that is not a positive number fails the start. Up to 0.4 it was not read.
-
-| `OTEL_EXPORTER_OTLP_TRACES_TIMEOUT`, `_METRICS_TIMEOUT`, `_LOGS_TIMEOUT`
-| _(inherited)_
-| Per-signal overrides.
-
-| `OTEL_EXPORTER_OTLP_PROTOCOL`
-| `http/protobuf`
-| `http/protobuf` (the protobuf binary format, `Content-Type: application/x-protobuf`), `http/json` (OTLP/JSON,
-`application/json`) or `grpc` (the protobuf messages in a gRPC unary call over HTTP/2, see
-<<otlp-grpc>>). Any other value fails the start. Read only for a signal whose exporter is `otlp`.
-
-| `OTEL_EXPORTER_OTLP_TRACES_PROTOCOL`
-| _(inherited)_
-| Traces override.
-
-| `OTEL_EXPORTER_OTLP_METRICS_PROTOCOL`
-| _(inherited)_
-| Metrics override.
-
-| `OTEL_EXPORTER_OTLP_LOGS_PROTOCOL`
-| _(inherited)_
-| Logs override.
-|===
+xref:configuration.adoc#collector[The address, the protocol, the headers and the timeouts].
 
 [#otlp-protocol]
 NOTE: Humboldt defaults to `http/protobuf`, as the OpenTelemetry SDK does. Up to 0.4 it
@@ -346,49 +251,20 @@ assembles them itself. Under Vidocq, the Telemetry extension calls both around t
 
 === Sampling
 
-[cols="2,1,2"]
-|===
-| Key | Default | Values
-
-| `OTEL_TRACES_SAMPLER`
-| `parentbased_always_on`
-| `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`
-
-| `OTEL_TRACES_SAMPLER_ARG`
-| `1.0`
-| Ratio for `traceidratio` (0.0 to 1.0).
-|===
+xref:configuration.adoc#sampling[`otel.traces.sampler` and its argument].
 
 === Metric reading
 
-[cols="2,1,2"]
-|===
-| Key | Default | Effect
-
-| `OTEL_METRIC_EXPORT_INTERVAL`
-| `60000` ms (`in-memory` = `60min`)
-| Period of `PeriodicMetricReader`.
-
-| `OTEL_METRIC_EXPORT_TIMEOUT`
-| _(not read)_
-| Not read by Humboldt.
-|===
+xref:configuration.adoc#logs-and-metrics[`otel.metric.export.interval`].
 
 === MicroProfile Telemetry keys
 
-The runtime reads **no** `mp.telemetry.*` key: enabling/disabling goes through `OTEL_SDK_DISABLED` (see the SDK gate above), and propagators default to W3C TraceContext + Baggage. The single exception lives in the optional `humboldt-otel-interop` bridge, whose SPI autoconfiguration accepts `mp.telemetry.propagators` as an alias of `otel.propagators` (MP Telemetry §3.3).
+Humboldt reads the keys of OpenTelemetry, `otel.*`, as MicroProfile Telemetry asks. The only `mp.telemetry.*` name it knows is `mp.telemetry.propagators`, another name of `otel.propagators`, with Vidocq or `humboldt-otel-interop`: xref:configuration.adoc#propagation[Follow a request from service to service]. The keys of OpenTelemetry it does not read: xref:configuration.adoc#not-read[the list].
 
 [[context-debug]]
 === Context diagnostics
 
-[cols="2,1,3",options="header"]
-|===
-| System property | Default | Effect
-
-| `humboldt.context.debug`
-| `false`
-| Records, for every attach of a context, the stack it was made from, and adds the stacks to the `Context attach/detach order mismatch` warning: the stack of the detach, and, as a suppressed exception, the stack of the attach that was found current and never closed.
-|===
+The system property `humboldt.context.debug=true` records, for every attach of a context, the stack it was made from, and adds the stacks to the `Context attach/detach order mismatch` warning: the stack of the detach, and, as a suppressed exception, the stack of the attach that was found current and never closed.
 
 The warning is logged when a scope is closed while another context, attached after it, is still current on the thread; the storage restores the context that preceded the scope, so nothing fails. Without the property the warning names the two spans only. The recording costs one exception per attach, so leave it off in production. A client span is no longer a cause: the CLIENT filter does not hold a scope across the call, and a call that gets no response (timeout, connection error, shutdown) leaves the calling thread's context as it found it.
 
