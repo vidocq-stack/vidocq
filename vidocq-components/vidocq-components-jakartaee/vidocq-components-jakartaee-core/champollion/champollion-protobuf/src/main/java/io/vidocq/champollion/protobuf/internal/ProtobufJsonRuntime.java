@@ -504,8 +504,12 @@ public final class ProtobufJsonRuntime {
 
     private static void checkJsonNesting(int depth) throws IOException {
         if (depth > ANY_JSON_NESTING_LIMIT) {
-            throw new IOException("JSON message had too many levels of nesting (limit " + RECURSION_LIMIT + ")");
+            throw tooDeeplyNested(ANY_JSON_NESTING_LIMIT);
         }
+    }
+
+    private static IOException tooDeeplyNested(int limit) {
+        return new IOException("JSON message had too many levels of nesting (limit " + limit + ")");
     }
 
     private static Any readAnyFromObject(JsonObject obj, int depth) throws java.io.IOException {
@@ -610,7 +614,7 @@ public final class ProtobufJsonRuntime {
     /** Rejects a JSON object or array nested deeper than {@link #RECURSION_LIMIT}. */
     private static void checkDepth(int depth) throws IOException {
         if (depth > RECURSION_LIMIT) {
-            throw new IOException("JSON message had too many levels of nesting (limit " + RECURSION_LIMIT + ")");
+            throw tooDeeplyNested(RECURSION_LIMIT);
         }
     }
 
@@ -1161,32 +1165,30 @@ public final class ProtobufJsonRuntime {
             this.unknownFields = unknownFields;
         }
 
-        Object[] values() { return values; }
-        boolean[] hasValue() { return hasValue; }
-        io.vidocq.champollion.protobuf.UnknownFieldSet.Builder unknownFields() { return unknownFields; }
+        void set(int componentIndex, Object value) {
+            values[componentIndex] = value;
+            hasValue[componentIndex] = true;
+        }
+
+        /** Keeps an enum number the type does not declare, when the message keeps unknown fields. */
+        void recordUnknownEnum(int fieldNumber, int value) {
+            if (unknownFields != null) unknownFields.recordVarint(fieldNumber, value);
+        }
     }
 
     /** Reads the value of a member into {@code slots}; a message it holds is nested at {@code depth}. */
     private static void readField(FieldBinding fb, String key, JsonParser parser, JsonParser.Event v,
                                   Slots slots, int depth) throws IOException {
-        Object[] values = slots.values();
-        boolean[] hasValue = slots.hasValue();
         if (fb.type == FieldType.MAP) {
-            values[fb.componentIndex] = readMapField(fb, key, parser, v, depth);
-            hasValue[fb.componentIndex] = true;
+            slots.set(fb.componentIndex, readMapField(fb, key, parser, v, depth));
         } else if (fb.repeated) {
-            values[fb.componentIndex] = readRepeatedField(fb, key, parser, v, slots.unknownFields(), depth);
-            hasValue[fb.componentIndex] = true;
+            slots.set(fb.componentIndex, readRepeatedField(fb, key, parser, v, slots.unknownFields, depth));
         } else {
             Object scalar = readScalar(fb, parser, v, depth);
             if (scalar instanceof UnknownEnumInt(int value)) {
-                if (slots.unknownFields() != null) {
-                    slots.unknownFields().recordVarint(fb.number, value);
-                }
-                // values[idx] stays null — will be defaulted below.
+                slots.recordUnknownEnum(fb.number, value); // the component stays null, defaulted below
             } else {
-                values[fb.componentIndex] = scalar;
-                hasValue[fb.componentIndex] = true;
+                slots.set(fb.componentIndex, scalar);
             }
         }
     }
