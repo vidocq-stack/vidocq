@@ -34,22 +34,24 @@ The name is a nod to Cervantes, the MicroProfile JWT brick of the ecosystem. And
 == Three identifying traits
 
 . **Zero third-party dependency** — the Jakarta Pages spec jar only. No Jasper, no Eclipse JDT compiler.
-. **Build-time pages** — a Maven plugin translates and compiles pages and tag files with the application; at run time pages are found through a generated index and instantiated with `new`. Translating in the server is a documented development mode, off in production.
+. **Build-time pages** — a Maven plugin translates and compiles pages and tag files with the application; at run time pages are found through a generated index and instantiated with `new`. No page is translated in the server.
 . **Composed, not coupled** — Expression Language comes from Peano through the standard `jakarta.el` lookup, and the servlet container is Foy, reached through a JSP-engine SPI. The page runtime itself only knows the Servlet API.
 
 == Position in the ecosystem
 
-Ibarra sits on top of two bricks: Foy (Jakarta Servlet 6.1) maps `*.jsp`, implements `ServletContext.addJspFile` and hands over `jsp-config`; Peano (Jakarta Expression Language 6.0) evaluates `${}` and `#{}` and compiles page expressions at build time. On the Vidocq runtime, CDI `@Named` beans are visible in pages through the EL resolver of the Pages extension (`vidocq-runtime-ibarra-pages-extension`). JSTL is out of scope: it is xref:bodoni::index.adoc[Bodoni]'s.
+Ibarra sits on top of two bricks: Foy (Jakarta Servlet 6.1) maps `*.jsp`, implements `ServletContext.addJspFile` and hands over `jsp-config`; Peano (Jakarta Expression Language 6.0) evaluates `${}` and `#{}` and compiles page expressions at build time. On the Vidocq runtime, pages read CDI `@Named` beans by their name: xref:vidocq-extension.adoc#cdi-beans[CDI beans in a page]. JSTL is out of scope: it is xref:bodoni::index.adoc[Bodoni]'s.
 
 == Quick links
 
 * xref:getting-started.adoc[Getting started]
+* xref:integration.adoc[Integration]: Vidocq, a `main` with Foy, the other servers
+* xref:configuration.adoc[Configuration]: every setting, with and without Vidocq
 * xref:usage.adoc[Usage patterns]
 * xref:concepts.adoc[Concepts]
 * xref:internals.adoc[Internals]
+* xref:reference.adoc[Reference]
 * xref:tck.adoc[TCK status]
 * xref:performance.adoc[Performance]
-* xref:reference.adoc[Reference]
 * xref:migration.adoc[Migration]
 
 [NOTE]

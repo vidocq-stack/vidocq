@@ -1,0 +1,74 @@
+= With Vidocq: report and dev mode
+:description: What the Pages extension of Vidocq does: pages compiled by the build, CDI beans in pages, the pages section of the startup report, the dev mode.
+
+[.lead]
+What `vidocq-runtime-ibarra-pages-extension` does beyond its xref:configuration.adoc#with-vidocq[settings].
+
+[#build]
+== The pages are compiled by the build
+
+`vidocq:generate`, which runs in every build of a Vidocq application, compiles the `.jsp` and `.jspx` files of `src/main/resources/META-INF/resources` and `src/main/resources/WEB-INF` into the application's module. No page is translated or compiled while the application runs, and the running application holds no Java compiler.
+
+* A page with an error fails the build, and the message says where: `Cannot compile the JSP pages of module com.acme.my.shop: /index.jsp:1:12: Unclosed EL expression`.
+* A module that does not require `io.vidocq.ibarra.api` gets no compiled page. The build warns, `1 JSP page(s) are not compiled, and Foy serves no JSP engine for them: add the Ibarra extension and 'requires io.vidocq.ibarra.api;' ...`, and the pages answer `404`.
+* An application made of pages only, with no servlet, filter or listener of its own, is served.
+
+`target/ibarra-web` is the working copy of the pages the build makes; it is not packaged.
+
+[#cdi-beans]
+== CDI beans in a page
+
+A page reads a CDI bean by its name: `${cart.total}` is the `total` of the `@Named` bean `cart`, in its scope. A `@RequestScoped` bean is the one of the current request.
+
+[source,java]
+----
+@Named("cart")
+@RequestScoped
+public class Cart {
+    public BigDecimal getTotal() {
+        return new BigDecimal("12.50");
+    }
+}
+----
+
+Two conditions:
+
+* *Declare the Expression Language extension in your own `pom.xml`*: `vidocq extension add el-peano`. The Pages extension brings it at run time, but its annotation processor, which generates how to read each `@Named` bean, is added only for an extension your `pom.xml` names. Without it, the page answers `500` and the log says `PropertyNotFoundException: The class 'com.acme.my.pages.Cart_ClientProxy' does not have a readable property 'total'`.
+* *Read the CDI modules*, in `module-info.java`: `requires io.vidocq.vauban.api`, `jakarta.cdi` and `jakarta.inject`.
+
+An object that a servlet puts in the request is not a CDI bean: annotate its class, a record for instance, with `@ELAccessible` of `io.vidocq.peano.annotation`, or the page cannot read it.
+
+What else to know:
+
+* A name no bean has goes on to the request, session and application attributes. When nothing has it, the page writes nothing.
+* A `@Dependent` bean read by name is created for the page and destroyed when the request ends.
+* A name with dots (`@Named("a.b")`) is not split into a bean name and properties.
+* `${...}` writes the value as it is. Text a visitor typed must go through `c:out` or `fn:escapeXml` of the xref:{page-component-version}@bodoni::index.adoc[standard tags], or the page can be made to run a script.
+
+How a bean behind a client proxy is read without reflection: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#peano-auto-accessors[the Expression Language extension].
+
+[#startup-report]
+== The `pages` section of the startup report
+
+The summary has one line, `pages       Jakarta Pages 4.0`. The detailed report (`-Dvidocq.startup.report=detailed`, and the dev mode) counts the compiled pages and lists their paths:
+
+[source,text]
+----
+pages         Jakarta Pages 4.0
+  pages  2
+  paths  /WEB-INF/views/order.jsp, /index.jsp
+----
+
+When no page was compiled, the report has an anomaly, `ibarra-no-pages`, with the three things to check: the pages under `src/main/resources/META-INF/resources/`, the `requires io.vidocq.ibarra.api`, and a build with `vidocq:generate`.
+
+There is no panel of its own in the dev console.
+
+[#dev-mode]
+== A page changed in dev mode
+
+`vidocq dev` watches the files that end with `.java`, `.properties`, `.xml`, `.yml` and `.yaml`. *Saving a page (`.jsp`, `.jspx`, `.jspf`), a tag file or a `.tld` does nothing by itself.*
+
+Save one of the watched files after it, with a change: the pages are compiled with the rest, and the new page answers after three or four seconds. A comment in `src/main/resources/WEB-INF/web.xml` is enough.
+
+* Sessions are kept across that reload.
+* When the page does not compile, the log says `Compile failed (exit 1); keeping previous JVM up.`, after the error, and the previous version of the page still answers.

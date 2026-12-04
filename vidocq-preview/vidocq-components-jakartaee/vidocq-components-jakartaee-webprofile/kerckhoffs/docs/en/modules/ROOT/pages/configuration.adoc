@@ -1,0 +1,352 @@
+= Configuration
+:description: Every setting of Kerckhoffs: the annotations that choose the login, the users, the remember-me cookie and the password hash, and the Vidocq keys around them.
+
+[.lead]
+Security is declared in the code, with the annotations of Jakarta Security. Kerckhoffs reads no configuration key and no system property.
+
+NOTE: Kerckhoffs is a preview component: released, not complete and not certified. This page says which annotations do nothing yet.
+
+[cols="2,3"]
+|===
+| You want to | Read
+
+| know what to write in `vidocq.properties`
+| <<with-vidocq>>: nothing for Kerckhoffs, a few keys of the Servlet extension
+
+| choose how callers log in
+| <<mechanism>>: BASIC, a login page, or your own code
+
+| say who the users are
+| <<users>>: your own store, or users in the code for a test
+
+| keep callers logged in
+| <<remember-me>>
+
+| store passwords safely
+| <<password-hash>>
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-kerckhoffs-security-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no key. These, of the Servlet extension, act on the logins; they go in `src/main/resources/vidocq.properties`:
+
+[cols="3,2,4"]
+|===
+| Key | Default | Effect on the logins
+
+| `vidocq.servlet.session-timeout`
+| `1800`
+| Seconds without a request after which the session ends, and with it a login made on a login page.
+
+| `vidocq.rest.mode`
+| `auto`
+| Whether the REST resources are protected. They are in `servlet` mode only: xref:usage.adoc#rest-resources[REST resources].
+
+| `vidocq.servlet.users.<name>.password`, `.roles`
+| none
+| The users of Foy's own login. *Kerckhoffs does not read them.* <<foy-users-explained,Which users are asked?>>
+|===
+
+All the keys of the Servlet extension: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#servlet[Jakarta Servlet in the runtime's documentation].
+
+[#foy-users-explained%collapsible]
+.vidocq.servlet.users: which users are asked?
+====
+*Why it exists.* Foy has a login of its own, the `<login-config>` of `web.xml`, with users in `vidocq.properties`. Kerckhoffs is another one, with users in the code.
+
+*What you observe.* Without a mechanism of Jakarta Security in the application, Foy's login works as if Kerckhoffs were not there. The day you declare one, it replaces Foy's, and the users of `vidocq.properties` are answered `401`.
+
+*When to change it.* When you add a mechanism to an application that had `<login-config>`: write an <<users,identity store>> for the users, and remove the keys.
+
+*What it does not cover.* Using both at once: one login is in service for the whole application.
+====
+
+[#standalone]
+== Standalone
+
+There is no start of Kerckhoffs outside Vidocq (xref:integration.adoc#main[Integration, A main]). The annotations below are the ones of the specification: they mean the same on any server that has Jakarta Security, where the server's own documentation says what it supports.
+
+[#mechanism]
+== How callers log in
+
+Put one of these annotations on a bean of the application, a class with `@Dependent` or `@ApplicationScoped`.
+
+[cols="4,2,4"]
+|===
+| Annotation, and attribute | Default | Description
+
+| `@BasicAuthenticationMechanismDefinition`
+|
+| The browser asks for the name and the password itself. For an API or a tool.
+
+| {nbsp}{nbsp} `realmName`
+| empty
+| The name the browser shows, in `WWW-Authenticate: Basic realm="shop"`. Text only. <<expression-explained,And ${...}?>>
+
+| {nbsp}{nbsp} `qualifiers`
+| `BasicAuthenticationMechanism`
+| Tells two BASIC mechanisms apart, for a class that chooses. <<two-mechanisms-explained,Can I have two?>>
+
+| `@FormAuthenticationMechanismDefinition`
+|
+| Your login page, with a form posted to `j_security_check`. <<login-page-explained,What must the page contain?>>
+
+| `@CustomFormAuthenticationMechanismDefinition`
+|
+| Your login page, with your code behind it: xref:usage.adoc#custom-form[usage].
+
+| {nbsp}{nbsp} `loginToContinue = @LoginToContinue(...)`
+| see below
+| The addresses of the login, for the two FORM annotations.
+
+| {nbsp}{nbsp}{nbsp}{nbsp} `loginPage`
+| `/login`
+| The page shown to a caller who is not logged in. *Nothing creates it*: without one, a protected address answers `404`.
+
+| {nbsp}{nbsp}{nbsp}{nbsp} `errorPage`
+| `/login-error`
+| The page shown after a wrong password. Empty: a `401`. Not used by the custom FORM.
+
+| {nbsp}{nbsp}{nbsp}{nbsp} `useForwardToLogin`
+| `true`
+| `true` shows the login page at the address the caller asked for; `false` redirects the browser to the address of the login page.
+
+| {nbsp}{nbsp}{nbsp}{nbsp} `useForwardToLoginExpression`
+| empty
+| Not supported: the build fails.
+
+| `@OpenIdAuthenticationMechanismDefinition`
+|
+| *Does nothing yet.* <<ignored-explained,What happens if I use it?>>
+|===
+
+A class of yours that implements `HttpAuthenticationMechanism` is the other way: xref:usage.adoc#your-own-mechanism[Your own mechanism].
+
+[#expression-explained%collapsible]
+.realmName, loginPage, errorPage: can I write ${config.realm}?
+====
+*Why it exists.* The specification lets these texts be expressions, so that they come from the configuration of the application.
+
+*What you observe.* Kerckhoffs reads a text, `shop`, or a text written as an expression, `${'shop'}`. Anything else fails the build: `An attribute of the mechanism declared by com.acme.my.shop.ShopSecurity is an expression (${config.realm}): only a literal is supported yet`.
+
+*When to change it.* Write the text. When it must change from one environment to another, write the mechanism yourself.
+
+*What it does not cover.* The `*Expression` attributes of <<remember-me,@RememberMe>>, which are evaluated.
+====
+
+[#login-page-explained%collapsible]
+.FORM: what must the login page contain?
+====
+*Why it exists.* The container reads the name and the password itself, so the form has fixed names.
+
+*What you observe.* A caller who asks for `/secured` gets the login page. After the right password, the browser is sent back to `/secured`, with a new session.
+
+*When to change it.* A complete one, for `@LoginToContinue(loginPage = "/login.html", errorPage = "/login-error.html")`:
+
+.src/main/resources/META-INF/resources/login.html
+[source,html]
+----
+<form method="post" action="j_security_check">
+    <input name="j_username">
+    <input name="j_password" type="password">
+    <button>Log in</button>
+</form>
+----
+
+*What it does not cover.* A caller who sent a form to a protected address: after the login, the browser goes to the root of the application, not to the form, whose content is lost.
+====
+
+[#ignored-explained%collapsible]
+.OpenID Connect, database and LDAP: what happens if I use the annotation?
+====
+*Why it exists.* They are in the API of Jakarta Security, which Kerckhoffs brings, so the code compiles. Kerckhoffs does not implement them yet.
+
+*What you observe.* No error, at build or at start. Protected addresses answer `401` to everybody, whatever the password, and open ones keep working.
+
+*When to change it.* Until they exist, write an <<users,identity store>> that asks your database or your directory, and your own mechanism for OpenID Connect. Progress: xref:usage.adoc#not-supported-yet[Not supported yet].
+
+*What it does not cover.* Anything: `@OpenIdAuthenticationMechanismDefinition`, `@DatabaseIdentityStoreDefinition` and `@LdapIdentityStoreDefinition` are all ignored in the same way.
+====
+
+[#two-mechanisms-explained%collapsible]
+.Two mechanisms: can I have BASIC for the API and a page for the site?
+====
+*Why it exists.* One mechanism is asked for every request of the application.
+
+*What you observe.* With two annotations and nothing else, every request is a `500`, open addresses included, and the log says `Ambiguous dependency: 2 beans match`. The start does not fail.
+
+*When to change it.* Write the class that chooses, a bean that implements `HttpAuthenticationMechanismHandler`: xref:usage.adoc#mechanism-handler[A handler that chooses the mechanism].
+
+*What it does not cover.* Repeating an annotation on one class: only the BASIC one can be, and the `qualifiers` of the FORM ones are not read.
+====
+
+[#users]
+== Who the users are
+
+An _identity store_ answers whether a password is right, and which groups the caller is in. A group is a role of the same name: there is no mapping to write.
+
+[cols="4,2,4"]
+|===
+| What you declare | Default | Description
+
+| A bean that implements `IdentityStore`
+|
+| Your own users: a database, a directory, another service. The one for production: xref:getting-started.adoc#with-vidocq[an example].
+
+| `@InMemoryIdentityStoreDefinition`
+|
+| Users written in the code. *For tests and demos only*: the log says so at each start.
+
+| {nbsp}{nbsp} `value = @Credentials(callerName, password, groups)`
+| no user
+| One per user. The same name twice stops the start: `An identity store cannot be created: The in-memory caller alice is declared twice`.
+
+| {nbsp}{nbsp} `priority`
+| `90`
+| Which store is asked first when there are several: the lowest. An `IdentityStore` bean has `100` unless it says otherwise.
+
+| {nbsp}{nbsp} `useFor`
+| both
+| `VALIDATE`: this store checks passwords. `PROVIDE_GROUPS`: it gives the groups of callers another store checked.
+
+| {nbsp}{nbsp} `priorityExpression`, `useForExpression`
+| empty
+| Not supported: the start fails.
+
+| `@DatabaseIdentityStoreDefinition`, `@LdapIdentityStoreDefinition`
+|
+| *Do nothing yet.* <<ignored-explained,What happens if I use them?>>
+|===
+
+Without any store, the application starts, and every password is refused with a `401`. Several stores together: xref:usage.adoc#identity-store-handler[How the stores answer together].
+
+[#remember-me]
+== Keeping callers logged in
+
+Two annotations, on a *mechanism class of yours*. The ones BASIC and FORM use are not classes you can annotate; FORM keeps its callers in the session by itself.
+
+[cols="4,2,4"]
+|===
+| Annotation, and attribute | Default | Description
+
+| `@AutoApplySession`
+|
+| Keeps the caller in the session: the mechanism is not asked again until the session ends. It has no attribute.
+
+| `@RememberMe`
+|
+| Keeps the caller in a cookie, after the session and after a restart of the browser. Needs a bean of yours. <<remember-me-explained,Which one?>>
+
+| {nbsp}{nbsp} `cookieName`
+| `JREMEMBERMEID`
+| The name of the cookie.
+
+| {nbsp}{nbsp} `cookieMaxAgeSeconds`
+| `86400`, one day
+| How long the browser keeps it.
+
+| {nbsp}{nbsp} `cookieSecureOnly`
+| `true`
+| The browser sends it over HTTPS only. <<secure-cookie-explained,It does not work on my machine>>
+
+| {nbsp}{nbsp} `cookieHttpOnly`
+| `true`
+| The scripts of the page cannot read it. Leave it.
+
+| {nbsp}{nbsp} `isRememberMe`
+| `true`
+| `false` sets no cookie. Use its expression for a "remember me" box.
+
+| {nbsp}{nbsp} `cookieMaxAgeSecondsExpression`, `cookieSecureOnlyExpression`, `cookieHttpOnlyExpression`, `isRememberMeExpression`
+| empty
+| The same as the attribute, as an expression, which wins when it is there. `self` is your mechanism and `httpMessageContext` the request being answered. <<remember-me-box-explained,Example>>
+|===
+
+[#remember-me-explained%collapsible]
+.@RememberMe: which bean does it need?
+====
+*Why it exists.* The cookie holds a random token, not the user. Something must remember which user each token stands for, and forget it at logout: only you know where to store that.
+
+*What you observe.* Without it, *every* request is a `500`, and the log says `No bean found for type: jakarta.security.enterprise.identitystore.RememberMeIdentityStore`. The start does not fail.
+
+*When to change it.* Write a bean that implements `RememberMeIdentityStore`: `generateLoginToken` creates and stores a token, `validate` finds its user, `removeLoginToken` deletes it.
+
+*What it does not cover.* The age of the tokens. `cookieMaxAgeSeconds` is for the browser; a stolen token is good until your store refuses it. Store a date with it.
+====
+
+[#secure-cookie-explained%collapsible]
+.cookieSecureOnly: why is the cookie ignored on my machine?
+====
+*Why it exists.* Who steals the cookie is logged in. So it must not travel in clear.
+
+*What you observe.* The login answers `Set-Cookie: JREMEMBERMEID=...; Secure; HttpOnly`, and the next request over `http://` comes without it, so the caller is asked to log in again.
+
+*When to change it.* For a trial over HTTP, `@RememberMe(cookieSecureOnly = false)`. Do not leave it there.
+
+*What it does not cover.* A proxy that receives HTTPS and calls the application over HTTP: leave `true`, the browser is the one that decides.
+====
+
+[#remember-me-box-explained%collapsible]
+.isRememberMeExpression: how do I follow a "remember me" box?
+====
+*Why it exists.* The choice belongs to the caller, so it is known only when the login arrives.
+
+*What you observe.* With the expression below, a login without the parameter `keep` sets no cookie.
+
+*When to change it.* With a box named `keep` in your form:
+
+[source,java]
+----
+@RememberMe(
+        cookieMaxAgeSecondsExpression = "${60 * 60 * 24 * 14}",
+        isRememberMeExpression = "${httpMessageContext.request.getParameter('keep') != null}")
+----
+
+*What it does not cover.* An error in the expression: it is seen when a request arrives, not by the build.
+====
+
+[#password-hash]
+== Storing passwords
+
+A store of yours must not keep the passwords, only a hash of them. `Pbkdf2PasswordHash`, which you inject, makes and checks it. It works without any setting; `initialize(Map)` changes these:
+
+[cols="4,2,4"]
+|===
+| Parameter | Default | Description
+
+| `Pbkdf2PasswordHash.Algorithm`
+| `PBKDF2WithHmacSHA256`
+| Or `PBKDF2WithHmacSHA224`, `PBKDF2WithHmacSHA384`, `PBKDF2WithHmacSHA512`.
+
+| `Pbkdf2PasswordHash.Iterations`
+| `2048`
+| How slow a guess is. `1024` at least. <<iterations-explained,Which value?>>
+
+| `Pbkdf2PasswordHash.SaltSizeBytes`
+| `32`
+| `16` at least.
+
+| `Pbkdf2PasswordHash.KeySizeBytes`
+| `32`
+| `16` at least.
+|===
+
+A wrong value throws an `IllegalArgumentException` that names the parameter: `Pbkdf2PasswordHash.Iterations must be at least 1024, not 10`.
+
+[#iterations-explained%collapsible]
+.Pbkdf2PasswordHash.Iterations: which value?
+====
+*Why it exists.* Who steals the hashes tries passwords until one matches. Each iteration makes each try, and each login, slower.
+
+*What you observe.* The default is the one of the specification, and it is low for today's machines.
+
+*When to change it.* Before the first user is created, in the constructor or a `@PostConstruct` of your store; a login must stay fast enough on your server:
+
+[source,java]
+----
+passwordHash.initialize(Map.of("Pbkdf2PasswordHash.Iterations", "600000"));
+----
+
+*What it does not cover.* The users you already have. Each hash keeps the values it was made with, `algorithm:iterations:salt:hash`, so old ones still work, and stay weak until you make them again at the next login.
+====

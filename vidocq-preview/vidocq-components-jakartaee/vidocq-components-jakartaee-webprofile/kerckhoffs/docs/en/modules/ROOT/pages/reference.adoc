@@ -45,6 +45,11 @@ application. Each one in service logs one `WARNING` at start on the logger
 `io.vidocq.kerckhoffs.identitystore`, naming the class that declares it. It is meant for
 development and tests; use another identity store in production.
 
+[#settings]
+=== Settings
+
+Kerckhoffs reads no configuration key and no system property. The attributes of the annotations and the parameters of `Pbkdf2PasswordHash`: xref:configuration.adoc[Configuration].
+
 == Deviations from the reference implementation
 
 WARNING: The qualifiers of a BASIC mechanism differ from Soteria 4.0.2's (KERCK-20261118-03).
@@ -61,6 +66,6 @@ it (§2.2.1).
 
 WARNING: Kerckhoffs is not tested on an application server yet. Jakarta Security is a feature
 of such servers: keep their own security feature on only if you do not ship Kerckhoffs, and do
-not ship both. Its only container adapter, `kerckhoffs-foy`, plugs it into Foy: on another server
+not ship both. See xref:integration.adoc#servers[Integration]. Its only container adapter, `kerckhoffs-foy`, plugs it into Foy: on another server
 nothing places its mechanisms in service. The tested `<exclusions>` and the Open Liberty WAR arrive with the
 `kerckhoffs-it-other-containers` module (milestone K6); there is no `kerckhoffs-it-openliberty` module yet.

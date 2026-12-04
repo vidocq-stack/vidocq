@@ -2,62 +2,81 @@
 :description: Protect a servlet of a Vidocq application with Jakarta Security 4.0 on Kerckhoffs.
 
 [.lead]
-This page protects a servlet of a Vidocq application with the built-in BASIC mechanism and an identity store of the
-application, then runs it with `mvn vidocq:dev`. The code is the one of the runtime's integration test
-`vidocq-runtime-it-kerckhoffs-security`, which runs it on every build.
+An address that asks for a name and a password, in a Vidocq application. Kerckhoffs runs with Vidocq only, for now: xref:integration.adoc[Integration].
 
-== Prerequisites
+[#with-vidocq]
+== With Vidocq
 
-* **Java 25** and **Maven 3.10.0**, as for any Vidocq application.
-* A Vidocq application, created with `vidocq create` as in
-xref:{page-component-version}@vidocq::getting-started.adoc[the runtime's Getting started].
+=== Prerequisites
 
-== Maven coordinates
+* **Java 25**, and the Vidocq CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[how to install it]. Without the CLI: xref:integration.adoc#vidocq-maven[With Maven alone].
 
-The application declares the Vidocq runtime extension for Security, and nothing else of Kerckhoffs:
+[#maven-coordinates]
+=== The project
+
+Create it with the Security extension:
 
 [source,bash]
 ----
-vidocq extension add security-kerckhoffs
+vidocq create --name my-shop --group-id com.acme --extension security-kerckhoffs
+cd my-shop
 ----
 
-The command adds the extension with the Servlet extension it runs on (`foy-servlet`), and the `requires` it needs in
-`module-info.java`. Written by hand, the dependency is:
+In an existing application, `vidocq extension add security-kerckhoffs` does the same: xref:integration.adoc#vidocq-add[what it writes].
 
-[source,xml,subs=attributes+]
-----
-<dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
-    <artifactId>vidocq-runtime-kerckhoffs-security-extension</artifactId>
-    <version>{project-version}</version>
-</dependency>
-----
+The command writes the two first lines of `module-info.java`. Add the six others, for the servlets and the beans below:
 
-Its version comes from `vidocq-runtime-bom`, which manages the extension, its `-codegen` bundle and the five
-`io.vidocq.kerckhoffs` artifacts. The extension brings them: `kerckhoffs-core` (with the Jakarta Security API, at
-`compile` scope, so the application never declares that API), `kerckhoffs-cdi`, `kerckhoffs-authentication`,
-`kerckhoffs-authorization` and `kerckhoffs-foy`, plus the Servlet extension, the Expression Language extension
-(Peano) and the Jakarta Authentication 3.1 and Authorization 3.0 APIs, which Kerckhoffs leaves `provided`. The Vidocq Maven plugin puts the `-codegen` bundle,
-`vidocq-runtime-kerckhoffs-security-extension-codegen`, on the compiler's processor path: it carries the build
-compatible extensions of Kerckhoffs.
-
-== A protected servlet
-
-Declare a mechanism. `@BasicAuthenticationMechanismDefinition` on any bean class makes Kerckhoffs register the BASIC
-mechanism as the application's `HttpAuthenticationMechanism`:
-
+.src/main/java/module-info.java
 [source,java]
 ----
-@BasicAuthenticationMechanismDefinition(realmName = "vidocq")
-@Dependent
-public class SecurityApplication {
+module com.acme.my.shop {
+    requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
+    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
+
+    requires io.vidocq.foy.api;
+    requires io.vidocq.vauban.api;
+    requires jakarta.cdi;
+    requires jakarta.inject;
+    requires jakarta.security;
+    requires jakarta.servlet;
 }
 ----
 
-Declare an identity store, the bean that says who a caller is:
+The extension brings the Jakarta Security API: do not declare it.
 
+=== A protected servlet
+
+*How callers log in.* `@BasicAuthenticationMechanismDefinition`, on any bean, asks the browser for a name and a password:
+
+.src/main/java/com/acme/my/shop/ShopSecurity.java
 [source,java]
 ----
+package com.acme.my.shop;
+
+import jakarta.enterprise.context.Dependent;
+import jakarta.security.enterprise.authentication.mechanism.http.BasicAuthenticationMechanismDefinition;
+
+@BasicAuthenticationMechanismDefinition(realmName = "shop")
+@Dependent
+public class ShopSecurity {
+}
+----
+
+*Who they are.* An identity store is a bean that checks the password and gives the groups of the caller. This one knows a single user; yours asks a database:
+
+.src/main/java/com/acme/my/shop/UserStore.java
+[source,java]
+----
+package com.acme.my.shop;
+
+import java.util.Set;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.security.enterprise.credential.Credential;
+import jakarta.security.enterprise.credential.UsernamePasswordCredential;
+import jakarta.security.enterprise.identitystore.CredentialValidationResult;
+import jakarta.security.enterprise.identitystore.IdentityStore;
+
 @ApplicationScoped
 public class UserStore implements IdentityStore {
 
@@ -72,71 +91,72 @@ public class UserStore implements IdentityStore {
 }
 ----
 
-Protect a servlet with a security constraint, and read the caller from the injected `SecurityContext` and
-`Principal`:
+*What is protected.* `@ServletSecurity` asks for the role `admin`, which is the group above:
 
+.src/main/java/com/acme/my/shop/OrdersServlet.java
 [source,java]
 ----
-@WebServlet("/secured")
+package com.acme.my.shop;
+
+import java.io.IOException;
+
+import jakarta.inject.Inject;
+import jakarta.security.enterprise.SecurityContext;
+import jakarta.servlet.annotation.HttpConstraint;
+import jakarta.servlet.annotation.ServletSecurity;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+@WebServlet("/orders")
 @ServletSecurity(@HttpConstraint(rolesAllowed = "admin"))
-public class WhoAmIServlet extends HttpServlet {
+public class OrdersServlet extends HttpServlet {
 
     @Inject
     SecurityContext security;
 
-    @Inject
-    Principal caller;
-
     @Override
-    protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
-        resp.setContentType("text/plain");
-        resp.getWriter().write(String.join("|", security.getCallerPrincipal().getName(),
-                String.valueOf(security.isCallerInRole("admin")), caller.getName(),
-                String.valueOf(req.isUserInRole("admin")), req.getAuthType()));
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.setContentType("text/plain");
+        response.getWriter().println("Hello " + security.getCallerPrincipal().getName()
+                + ", admin: " + security.isCallerInRole("admin"));
     }
 }
 ----
 
-`SecurityContext` is `jakarta.security.enterprise.SecurityContext`. A servlet without a constraint is reached by
-everybody; there `security.getCallerPrincipal()` is `null` for a request that sends no credentials.
+A servlet without `@ServletSecurity` is open to everybody. There, `security.getCallerPrincipal()` is `null` for a caller who sent no password.
 
-The module descriptor of the integration test reads the same modules as an application does:
+=== Configuration
 
-[source,java]
-----
-module com.acme.shop {
-    requires jakarta.cdi;
-    requires jakarta.inject;
-    requires jakarta.servlet;
-    requires jakarta.security;
-    requires io.vidocq.runtime.extensions.jakartaee.web.foy;
-    requires io.vidocq.runtime.extensions.jakartaee.web.kerckhoffs;
-}
-----
+There is none to write: Kerckhoffs reads no key. What the annotations accept: xref:configuration.adoc[Configuration].
 
-== Configuration
-
-Kerckhoffs reads no configuration key: the mechanisms and the identity stores are declared in the code, and the
-build compatible extensions read them from the classes of the application. The port is the HTTP server's, as for any
-Vidocq web application.
-
-== Run it
+=== Run it
 
 [source,bash]
 ----
-mvn vidocq:dev
+vidocq dev
 ----
 
-Then, in another terminal (port 8080 in a project made by `vidocq create`):
+In another terminal:
 
-[source,bash]
+[source,console]
 ----
-curl -i http://localhost:8080/secured                        # 401, WWW-Authenticate: Basic realm="vidocq"
-curl -i -u alice:nope http://localhost:8080/secured          # 401
-curl -u alice:wonderland http://localhost:8080/secured       # alice|true|alice|true|BASIC
+$ curl -i http://localhost:8080/orders                      # no password
+HTTP/1.1 401 Unauthorized
+www-authenticate: Basic realm="shop"
+
+$ curl -i -u alice:nope http://localhost:8080/orders        # a wrong one
+HTTP/1.1 401 Unauthorized
+www-authenticate: Basic realm="shop"
+
+$ curl -u alice:wonderland http://localhost:8080/orders
+Hello alice, admin: true
 ----
 
-The integration test asserts the same three answers (`KerckhoffsSecurityTest`).
+BASIC sends the password with every request, readable by anybody on the way: use HTTPS outside your machine.
+
+The runtime's integration test `vidocq-runtime-it-kerckhoffs-security` does the same on every build.
 
 == Other starting points
 

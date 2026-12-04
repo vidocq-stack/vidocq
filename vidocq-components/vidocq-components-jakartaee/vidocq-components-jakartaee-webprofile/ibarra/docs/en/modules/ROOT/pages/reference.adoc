@@ -1,8 +1,8 @@
 = Reference
-:description: Ibarra coordinates, Java modules, dependencies and planned configuration keys.
+:description: Ibarra coordinates, Java modules, dependencies and the behaviour of the generated pages.
 
 [.lead]
-Reference data for Ibarra `{project-version}`. Entries marked _planned_ do not exist yet.
+Reference data for Ibarra `{project-version}`. The settings are on xref:configuration.adoc[Configuration].
 
 == Artefacts
 
@@ -160,11 +160,7 @@ encoding; BOMs of included files do not affect the requested page's response.
 The complete XML view remains pending. Unknown property-group keys
 are rejected; broader URL-pattern validation remains pending.
 
-== Configuration keys (planned)
+[#configuration-keys-planned]
+== Configuration keys
 
-[cols="1,3",options="header"]
-|===
-| Key | Meaning
-
-| `ibarra.runtime-translation` | `allow` or `deny` (production default) — whether pages without a precompiled class may be translated on first request. Name to validate.
-|===
+Ibarra reads no configuration key and no system property. Its settings are the files of the pages, `jsp-config` in `web.xml` and the parameters of its Maven plugin: xref:configuration.adoc[Configuration]. A page the build did not compile is never translated on request: it answers `404`.
