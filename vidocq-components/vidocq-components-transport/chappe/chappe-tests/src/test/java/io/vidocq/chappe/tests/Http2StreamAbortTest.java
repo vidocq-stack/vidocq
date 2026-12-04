@@ -139,12 +139,19 @@ class Http2StreamAbortTest {
     @Test
     void aRequestBodyCutByAStreamResetFailsTheRead() throws Exception {
         var outcome = new CompletableFuture<String>();
-        start(req -> readOutcome(req.body().asInputStream(), outcome));
+        var reading = new CountDownLatch(1);
+        start(req -> {
+            reading.countDown();
+            return readOutcome(req.body().asInputStream(), outcome);
+        });
         try (var socket = connect()) {
             var in = new DataInputStream(socket.getInputStream());
             var out = new DataOutputStream(socket.getOutputStream());
             sendPrefaceAndSettings(in, out);
             writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS, 1, encodeRequestHeaders("POST", "/"));
+            out.flush();
+            // A stream reset before its handler started is never served: reset once it runs.
+            assertTrue(reading.await(5, TimeUnit.SECONDS));
             writeFrame(out, TYPE_DATA, 0, 1, "abc".getBytes(StandardCharsets.US_ASCII));
             writeFrame(out, TYPE_RST_STREAM, 0, 1, new byte[] {0, 0, 0, 0x8}); // CANCEL
             out.flush();

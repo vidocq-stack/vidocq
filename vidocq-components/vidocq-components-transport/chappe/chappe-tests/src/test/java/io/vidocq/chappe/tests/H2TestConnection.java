@@ -129,6 +129,9 @@ final class H2TestConnection implements AutoCloseable {
 
     private H2TestConnection(Socket socket) throws IOException {
         this.socket = socket;
+        // A test answers frame by frame: with Nagle's algorithm, each small write would wait for
+        // the peer's delayed ACK (40 ms on Linux), and thousands of round trips for minutes.
+        socket.setTcpNoDelay(true);
         this.in = new DataInputStream(socket.getInputStream());
         this.out = new DataOutputStream(socket.getOutputStream());
     }
@@ -184,13 +187,15 @@ final class H2TestConnection implements AutoCloseable {
 
     void frame(int type, int flags, int streamId, byte[] payload) throws IOException {
         int len = payload.length;
-        out.write((len >>> 16) & 0xFF);
-        out.write((len >>> 8) & 0xFF);
-        out.write(len & 0xFF);
-        out.write(type & 0xFF);
-        out.write(flags & 0xFF);
-        out.writeInt(streamId & 0x7FFFFFFF);
-        out.write(payload);
+        var frame = ByteBuffer.allocate(9 + len)
+                .put((byte) (len >>> 16))
+                .put((byte) (len >>> 8))
+                .put((byte) len)
+                .put((byte) type)
+                .put((byte) flags)
+                .putInt(streamId & 0x7FFFFFFF)
+                .put(payload);
+        out.write(frame.array()); // one write: a frame is never left half sent
     }
 
     /** Writes {@code bytes} as they are (not flushed): part of a frame, or many frames at once. */
