@@ -87,6 +87,20 @@ suspected cause, status. Updated on every investigation.
   already named the method and kept the members, so an application built before the fix gets it with the new container.
 - **Behaviour change**: an application that relied on the whole bean being bound binds its class.
 
+## BUG-20261205-73 — A synthetic observer the processor and the freeze both recorded is notified twice
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-synthetic-components` (Vidocq/vidocq#954)
+- **Module**: `vauban-core` (`SyntheticComponentRegistrar`)
+- **Symptom**: a packaged application whose extension registers an observer of `Startup`, as the start checks of Cervantes,
+  Cyrano and Ravel are: each event calls it twice.
+- **Minimal repro**: `PackagedSyntheticComponentsTest#anObserverRecordedTwiceIsNotifiedOnce`, `SyntheticObserversTest`.
+- **Cause**: the extension runs at compile, whose metadata goes in the archive, and again at the freeze, or at start without
+  one. Identical synthetic beans collapse to one since VAU-BCE-002, observers did not.
+- **Fix**: an observer an earlier source gave is not added again (`SyntheticObservers`): same event type, observer class,
+  qualifiers, priority, asynchronous or not, and parameters, array contents included. Identical observers of one source are
+  all kept, an extension registered them on purpose; those that differ by a parameter always are.
+
 ## BUG-20261205-71 — A synthetic bean of a normal scope registered on `Object` for an interface cannot be called
 
 - **Date**: 2026-12-04

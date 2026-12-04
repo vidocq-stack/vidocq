@@ -1369,6 +1369,7 @@ public final class VaubanContainerBuilder {
             var descriptors = new ArrayList<>(discovery.discoverBeans());
             warnIgnoredBeanClasses(index, descriptors);
             var observers = new ArrayList<>(discovery.discoverObservers());
+            var syntheticObservers = new SyntheticObservers(observers);
             List<InterceptorDescriptor> interceptors =
                     new ArrayList<>(discovery.discoverInterceptors());
             addActivateRequestContextInterceptor(index, interceptors);
@@ -1391,7 +1392,7 @@ public final class VaubanContainerBuilder {
                         capture == null,
                         new BceProcessor.Enhanced(enhancing.running(), combinedEnhMods));
                 failOnExtensionErrors(bceResult);
-                registerExtensionResults(bceResult, descriptors, observers, syntheticDisposers,
+                registerExtensionResults(bceResult, descriptors, syntheticObservers, syntheticDisposers,
                         seenSyntheticSignatures, combinedEnhMods);
             }
             if (capture != null) {
@@ -1404,7 +1405,7 @@ public final class VaubanContainerBuilder {
                 // The synthetic beans and observers of the frozen extensions, where those of the extensions that
                 // ran are registered: before the archives' own metadata, with which identical ones collapse.
                 SyntheticComponentRegistrar.registerSyntheticMetadata(frozen.synthetic(), discoveryClassLoader,
-                        descriptors, factories, syntheticDisposers, observers, seenSyntheticSignatures);
+                        descriptors, factories, syntheticDisposers, syntheticObservers, seenSyntheticSignatures);
             }
 
             // Apply ALL enhancement modifications (replay + full BCE) to descriptors
@@ -1428,7 +1429,7 @@ public final class VaubanContainerBuilder {
             // Load synthetic beans/observers from APT-generated metadata (if BCE was processed at compile time)
             if (!bceProcessedSources.isEmpty()) {
                 SyntheticComponentRegistrar.loadSyntheticMetadataFromApt(discoveryClassLoader, descriptors, factories,
-                        syntheticDisposers, observers, seenSyntheticSignatures);
+                        syntheticDisposers, syntheticObservers, seenSyntheticSignatures);
             }
             if (bceResult != null) {
                 // Every bean is registered: those of the frozen extensions and of the processed archives included
@@ -1940,7 +1941,7 @@ public final class VaubanContainerBuilder {
 
     /** Registers the synthetic beans and observers of the extensions, and merges their enhancement modifications. */
     private void registerExtensionResults(BceProcessor.Result bceResult,
-            List<BeanDescriptor> descriptors, List<ObserverDescriptor> observers,
+            List<BeanDescriptor> descriptors, SyntheticObservers observers,
             Map<DotName, java.util.function.BiConsumer<Object, CreationalContext<?>>> syntheticDisposers,
             Set<String> seenSyntheticSignatures,
             Map<DotName, List<VaubanClassConfig>> combinedEnhMods) {
@@ -1951,9 +1952,7 @@ public final class VaubanContainerBuilder {
         }
 
         // Register synthetic observers
-        for (var synObs : bceResult.syntheticObservers()) {
-            observers.add(SyntheticComponentRegistrar.buildSyntheticObserver(synObs));
-        }
+        observers.addAll(bceResult.syntheticObservers());
 
         // Merge BCE enhancement modifications into the combined map (replay + full)
         bceResult.enhancementModifications().forEach((k, v) ->

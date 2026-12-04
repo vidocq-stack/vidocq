@@ -15,3 +15,4 @@ New in the `{project-version}` development line — everything listed here lande
 * The members of an interceptor binding a build compatible extension adds to a class select the interceptor: `@Level("high")` no longer binds the interceptor of `@Level("low")`. An added binding stands in place of the one of its type the class declares.
 * `ClassConfig.removeAnnotation` and `removeAllAnnotations` remove the interceptor bindings the class declares, or inherits: the bean was still intercepted.
 * A synthetic bean of a normal scope that an extension registers on `Object` for a type of the application, `addBean(Object.class).type(types.ofClass(...))`, has a client proxy of that type, written at build. Its first call failed.
+* A synthetic observer is notified once per event in a packaged application. It was notified once for the annotation processor and once for the extensions frozen by the build.

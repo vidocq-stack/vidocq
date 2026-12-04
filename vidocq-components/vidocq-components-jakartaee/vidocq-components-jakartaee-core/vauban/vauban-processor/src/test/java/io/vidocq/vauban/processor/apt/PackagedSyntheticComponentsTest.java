@@ -30,6 +30,7 @@ import io.vidocq.vauban.processor.VaubanProcessor;
 import io.vidocq.vauban.processor.apt.testfixtures.Remote;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.event.Startup;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;
@@ -38,7 +39,9 @@ import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
+import jakarta.enterprise.inject.build.compatible.spi.SyntheticObserver;
 import jakarta.enterprise.inject.build.compatible.spi.Types;
+import jakarta.enterprise.inject.spi.EventContext;
 import jakarta.enterprise.lang.model.declarations.ClassInfo;
 import java.io.IOException;
 import java.lang.annotation.Annotation;
@@ -47,11 +50,16 @@ import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -169,6 +177,34 @@ class PackagedSyntheticComponentsTest {
                 throw new IllegalStateException(e);
             }
         }
+    }
+
+    /** Registers observers of the start: one that checks what it collected, and two that differ by a parameter only. */
+    public static class StartCheckExtension implements BuildCompatibleExtension {
+        @Synthesis
+        public void synthesize(SyntheticComponents components) {
+            for (var names : List.of(new String[] {"a", "b"}, new String[] {"c"}, new String[] {"c"})) {
+                components.addObserver(Startup.class).withParam(StartRecorder.NAMES, names)
+                        .observeWith(StartRecorder.class);
+            }
+        }
+    }
+
+    /** Records the parameter of each notification. */
+    public static class StartRecorder implements SyntheticObserver<Startup> {
+        static final String NAMES = "names";
+        static final List<String> NOTIFIED = new CopyOnWriteArrayList<>();
+
+        @Override
+        public void observe(EventContext<Startup> event, Parameters params) {
+            NOTIFIED.add(Arrays.toString(params.get(NAMES, String[].class)));
+        }
+    }
+
+    @BeforeEach
+    @AfterEach
+    void forget() {
+        StartRecorder.NOTIFIED.clear();
     }
 
     /** Compiles the application with {@code extension} on the processor path and gives its output directory. */
@@ -335,5 +371,34 @@ class PackagedSyntheticComponentsTest {
             assertEquals("lib.Gauge_ClientProxy", gauge.getClass().getName());
             assertEquals(7, gauge.getAsInt());
         });
+    }
+
+    // ---- BUG-20261205-73: the same observer in the archive and in the record ----
+
+    @Test
+    @DisplayName("an observer recorded by the processor and by the freeze is notified once; those an extension registers"
+            + " on purpose all stay (BUG-20261205-73)")
+    void anObserverRecordedTwiceIsNotifiedOnce() throws IOException {
+        var output = compiled(StartCheckExtension.class, Map.of("app/Client.java", REMOTE_CLIENT, "app/Till.java", """
+                package app;
+                @jakarta.enterprise.context.ApplicationScoped
+                public class Till {
+                }
+                """));
+        var once = List.of("[a, b]", "[c]", "[c]");
+
+        start(output, container -> assertEquals(once, sorted(), "extensions run at start"), StartCheckExtension.class);
+        StartRecorder.NOTIFIED.clear();
+        freeze(output, StartCheckExtension.class);
+        start(output, container -> {
+            assertTrue(container.extensionsAtStart().ranAtStart().isEmpty());
+            assertEquals(once, sorted(), "extensions frozen");
+        }, StartCheckExtension.class);
+    }
+
+    private static List<String> sorted() {
+        var notified = new ArrayList<>(StartRecorder.NOTIFIED);
+        notified.sort(null);
+        return notified;
     }
 }

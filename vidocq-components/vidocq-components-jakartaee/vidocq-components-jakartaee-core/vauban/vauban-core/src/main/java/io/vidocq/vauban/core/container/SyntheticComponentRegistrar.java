@@ -48,7 +48,7 @@ final class SyntheticComponentRegistrar {
                                              List<BeanDescriptor> descriptors,
                                              Map<DotName, BeanFactory<?>> factories,
                                              Map<DotName, java.util.function.BiConsumer<Object, CreationalContext<?>>> syntheticDisposers,
-                                             List<io.vidocq.vauban.core.bean.model.ObserverDescriptor> observers,
+                                             SyntheticObservers observers,
                                              java.util.Set<String> seenSyntheticSignatures) {
         try {
             var urls = cl.getResources(io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.METADATA_PATH);
@@ -65,7 +65,7 @@ final class SyntheticComponentRegistrar {
                                              List<BeanDescriptor> descriptors,
                                              Map<DotName, BeanFactory<?>> factories,
                                              Map<DotName, java.util.function.BiConsumer<Object, CreationalContext<?>>> syntheticDisposers,
-                                             List<io.vidocq.vauban.core.bean.model.ObserverDescriptor> observers,
+                                             SyntheticObservers observers,
                                              java.util.Set<String> seenSyntheticSignatures) {
         try (var is = url.openStream()) {
             var props = new java.util.Properties();
@@ -86,14 +86,16 @@ final class SyntheticComponentRegistrar {
                                           List<BeanDescriptor> descriptors,
                                           Map<DotName, BeanFactory<?>> factories,
                                           Map<DotName, java.util.function.BiConsumer<Object, CreationalContext<?>>> syntheticDisposers,
-                                          List<io.vidocq.vauban.core.bean.model.ObserverDescriptor> observers,
+                                          SyntheticObservers observers,
                                           java.util.Set<String> seenSyntheticSignatures) {
         for (var synDesc : io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.readBeans(props)) {
             registerAptBean(synDesc, cl, descriptors, factories, syntheticDisposers, seenSyntheticSignatures);
         }
+        var recorded = new java.util.ArrayList<io.vidocq.vauban.core.extensions.VaubanSyntheticObserverBuilder<?>>();
         for (var synDesc : io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer.readObservers(props)) {
-            registerAptObserver(synDesc, cl, observers);
+            readAptObserver(synDesc, cl).ifPresent(recorded::add);
         }
+        observers.addAll(recorded);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -139,10 +141,10 @@ final class SyntheticComponentRegistrar {
         }
     }
 
+    /** The observer {@code synDesc} describes; empty when a class of it is not there. */
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static void registerAptObserver(io.vidocq.vauban.core.extensions.SyntheticObserverDescriptor synDesc,
-                                            ClassLoader cl,
-                                            List<io.vidocq.vauban.core.bean.model.ObserverDescriptor> observers) {
+    private static java.util.Optional<io.vidocq.vauban.core.extensions.VaubanSyntheticObserverBuilder<?>> readAptObserver(
+            io.vidocq.vauban.core.extensions.SyntheticObserverDescriptor synDesc, ClassLoader cl) {
         try {
             var builder = observerBuilder(synDesc, cl);
             if (synDesc.observerClassName() != null) {
@@ -156,9 +158,10 @@ final class SyntheticComponentRegistrar {
             applyParams(builder.getParams(), synDesc.params(), cl,
                     "synthetic observer of " + synDesc.eventTypeName());
 
-            observers.add(buildSyntheticObserver(builder));
+            return java.util.Optional.of(builder);
         } catch (ClassNotFoundException _) {
             // Synthetic observer class not found — skip
+            return java.util.Optional.empty();
         }
     }
 
