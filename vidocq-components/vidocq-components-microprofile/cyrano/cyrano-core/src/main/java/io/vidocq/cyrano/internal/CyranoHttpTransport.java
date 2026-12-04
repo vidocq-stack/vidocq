@@ -48,6 +48,9 @@ import java.util.concurrent.Flow;
 public class CyranoHttpTransport implements AutoCloseable {
 
     private final HttpClient client;
+    /** {@code null}: none. */
+    private final Duration readTimeout;
+    private final WatchedExchange.Timer timer;
 
     public CyranoHttpTransport() {
         this(new CyranoClientConfiguration());
@@ -80,21 +83,46 @@ public class CyranoHttpTransport implements AutoCloseable {
             }
         }
         this.client = builder.build();
+        this.readTimeout = configuration.getReadTimeoutMs() > 0
+                ? Duration.ofMillis(configuration.getReadTimeoutMs())
+                : null;
+        this.timer = WatchedExchange.JVM_TIMER;
     }
 
     /** Test constructor — allows injecting a preconfigured client. */
     CyranoHttpTransport(HttpClient client) {
+        this(client, null, WatchedExchange.JVM_TIMER);
+    }
+
+    /** Test constructor — a preconfigured client, a read timeout and what measures it. */
+    CyranoHttpTransport(HttpClient client, Duration readTimeout, WatchedExchange.Timer timer) {
         this.client = client;
+        this.readTimeout = readTimeout;
+        this.timer = timer;
     }
 
     /** Synchronous send — blocks the current virtual thread. */
     public HttpResponse<String> send(HttpRequest req) throws IOException, InterruptedException {
-        return client.send(req, HttpResponse.BodyHandlers.ofString());
+        return send(req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    <T> HttpResponse<T> send(HttpRequest req, HttpResponse.BodyHandler<T> body)
+            throws IOException, InterruptedException {
+        if (readTimeout == null) {
+            return client.send(req, body);
+        }
+        return new WatchedExchange<>(client, req, body, readTimeout, timer).await();
     }
 
     /** Asynchronous send — for {@link java.util.concurrent.CompletionStage} return types. */
     public CompletableFuture<HttpResponse<String>> sendAsync(HttpRequest req) {
-        return client.sendAsync(req, HttpResponse.BodyHandlers.ofString());
+        return sendAsync(req, HttpResponse.BodyHandlers.ofString());
+    }
+
+    <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest req, HttpResponse.BodyHandler<T> body) {
+        return readTimeout == null
+                ? client.sendAsync(req, body)
+                : new WatchedExchange<>(client, req, body, readTimeout, timer).response();
     }
 
     /**
@@ -102,16 +130,20 @@ public class CyranoHttpTransport implements AutoCloseable {
      * returned future completes as soon as the response headers arrive (so the
      * status can be checked before consuming), and the body is exposed as a
      * {@link Flow.Publisher} of byte buffers that the SSE layer subscribes to.
-     * Runs on the client's virtual-thread executor like every other send.
+     * Runs on the client's virtual-thread executor like every other send. The read timeout ends with the headers: the
+     * server of an event stream may be silent for as long as it has nothing to say.
      */
     public CompletableFuture<HttpResponse<Flow.Publisher<List<ByteBuffer>>>> sendForSse(HttpRequest req) {
-        return client.sendAsync(req, HttpResponse.BodyHandlers.ofPublisher());
+        return sendAsync(req, HttpResponse.BodyHandlers.ofPublisher());
     }
 
+    /**
+     * Ends the {@link HttpClient}, its selector thread and its connections, once the calls in progress have ended. Does
+     * not wait for them, as {@link HttpClient#close()} does: a client may be closed by the callback of one of its
+     * calls, or while an event stream is open. The executor of the application keeps running.
+     */
     @Override
     public void close() {
-        // HttpClient has no explicit close before Java 21; in Java 25, we can call
-        // client.close() which shuts down the virtual-thread executor.
-        client.close();
+        client.shutdown();
     }
 }

@@ -94,6 +94,8 @@ public class CyranoRestClientSyntheticCreator implements SyntheticBeanCreator<Ob
             builder.readTimeout(readTimeoutMs, TimeUnit.MILLISECONDS);
         }
 
+        applyProxyAddress(interfaceFqn, configKey, configLookup, builder);
+
         //Spec §5 — providers via MP Config (comma-separated FQNs)
         registerConfigProviders(interfaceFqn, configKey, configLookup, builder);
 
@@ -137,6 +139,24 @@ public class CyranoRestClientSyntheticCreator implements SyntheticBeanCreator<Ob
             case "ARRAY_PAIRS"     -> QueryParamStyle.ARRAY_PAIRS;
             default                -> QueryParamStyle.MULTI_PAIRS;
         };
+    }
+
+    /** Spec MP Rest Client 4.0 §5 — {@code proxyAddress}, "a string value in the form of proxyHost:proxyPort". */
+    private static void applyProxyAddress(String fqn, String configKey,
+                                          Function<String, Optional<String>> lookup, RestClientBuilder builder) {
+        String suffix = "/mp-rest/proxyAddress";
+        Optional<String> val = resolveProperty(fqn, configKey, lookup, suffix);
+        if (val.isEmpty()) return;
+        String address = val.get().trim();
+        int colon = address.lastIndexOf(':');
+        try {
+            if (colon < 1) throw new IllegalArgumentException("no host and port");
+            builder.proxyAddress(address.substring(0, colon), Integer.parseInt(address.substring(colon + 1)));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("Cyrano CDI: invalid MP Config value for '"
+                    + effectivePropertyName(fqn, configKey, lookup, suffix) + "' = '" + address
+                    + "', expected <proxyHost>:<proxyPort>", e);
+        }
     }
 
     private static Long resolveLongProperty(

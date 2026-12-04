@@ -706,3 +706,39 @@ connection; red on the unfixed Cyrano).
 **Regression tests**: `ClientHeadersFactoryTest` (4, red on `IllegalAccessError`), `InboundHeadersTest` (3), one more in
 `WeldPortabilityTest`, and `InboundHeadersPropagationTest` of `vidocq-runtime-it-cyrano-javamodule` (an HTTP request
 served by the runtime on the module path, its header received by the called service).
+
+## BUG-20261205-58 — `mp-rest/proxyAddress` is not read, `readTimeout` does not cover the body, `close()` leaves the `HttpClient` open
+
+- **Opened**: 2026-12-04 (Vidocq/vidocq#954)
+- **Status**: FIXED (fix/jwt-claim-scope)
+
+### Symptom
+
+1. `<client>/mp-rest/proxyAddress=proxy.example:3128` changes nothing: the client connects to its target.
+2. A server that sends its headers, then stalls, blocks the caller for ever, whatever the `readTimeout`.
+3. Closing a client leaves its `HttpClient` open, with its selector thread and its connections, until it is garbage
+   collected: an application that builds a client per request, or injects one in `@Dependent` scope, adds them up.
+
+### Root Cause
+
+1. `CyranoRestClientSyntheticCreator` reads the other keys of the specification, not this one.
+2. The read timeout was the one of `HttpRequest`, which the JDK 25 cancels when the headers arrive.
+3. `CyranoInvocationHandler.markClosed()` marked the client closed and never called `CyranoHttpTransport.close()`.
+
+### Fix
+
+1. The key is read by interface name, then by `configKey`. A value that is no `<proxyHost>:<proxyPort>` fails the
+   creation of the client, with the key and the value, as an invalid `readTimeout` does.
+2. `WatchedExchange` bounds the silence of the server, synchronous call or not: the wait for the headers, then the wait
+   between two pieces of the body, each at most the `readTimeout`. A server that falls silent fails the call with an
+   `HttpTimeoutException` and cancels the exchange; a download that keeps coming may last longer. The timeout of
+   `HttpRequest` is not used any more: from JDK 26 on it covers the whole body and ends a steady download (seen on
+   26.0.2). An event stream (`Publisher`) is bounded until its headers only, as before. With `followRedirects`, the wait
+   for the headers now covers the whole chain of redirections, where the JDK counted each one anew.
+3. `close()` calls `HttpClient.shutdown()`: calls in progress end normally, and nothing waits for them, since a client
+   may be closed from the callback of one of its calls. The executor the application gave is left running. A
+   sub-resource shares the HTTP client and the interceptors of its client: closing it closes itself only, and it makes
+   no new call once its client is closed.
+
+**Regression tests**: `CyranoTransportLifecycleTest` (10: four red before the fix), `ReadTimeoutTest` (7, where the
+time passes when the test says so), and seven in `CyranoRestClientSyntheticCreatorTest`.

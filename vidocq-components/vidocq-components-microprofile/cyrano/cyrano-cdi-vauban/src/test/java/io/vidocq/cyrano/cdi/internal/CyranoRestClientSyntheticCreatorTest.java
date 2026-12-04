@@ -31,6 +31,8 @@ import jakarta.ws.rs.client.ClientRequestFilter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -61,6 +63,7 @@ class CyranoRestClientSyntheticCreatorTest {
 
     private static final String CONFIG_KEY = "creator-test";
     private static final String FQN = ConfiguredApi.class.getName();
+    private static final String PROXY_ADDRESS = "/mp-rest/proxyAddress";
     private static final List<String> VALUES = List.of("a", "b");
 
     /** The client interface the synthetic bean stands for. */
@@ -151,6 +154,36 @@ class CyranoRestClientSyntheticCreatorTest {
         ConfiguredApi client = create(FQN, "", CONFIG_KEY);
 
         assertEquals("v[]=a&v[]=b|marker", client.echo(VALUES));
+    }
+
+    /** BUG-20261205-58: the server of the test stands for the proxy, whatever host the request names. */
+    @Test
+    void the_proxy_address_configured_under_either_key_applies_spec_section5() {
+        config(FQN + "/mp-rest/url", "http://cyrano-target.invalid");
+        config(CONFIG_KEY + PROXY_ADDRESS, proxyAddress());
+
+        assertEquals("v=a&v=b|null", create(FQN, "", CONFIG_KEY).echo(VALUES));
+
+        config(CONFIG_KEY + PROXY_ADDRESS, "localhost:1");
+        config(FQN + PROXY_ADDRESS, proxyAddress());
+
+        assertEquals("v=a&v=b|null", create(FQN, "", CONFIG_KEY).echo(VALUES), "the interface name comes first");
+    }
+
+    private String proxyAddress() {
+        return "127.0.0.1:" + server.getAddress().getPort();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"proxy.example", ":3128", "proxy.example:", "proxy.example:http", "proxy.example:0",
+            "proxy.example:70000"})
+    void a_proxy_address_that_is_no_host_and_port_fails_with_the_key_and_the_value(String address) {
+        config(CONFIG_KEY + PROXY_ADDRESS, address);
+
+        var failure = assertThrows(IllegalStateException.class, () -> create(FQN, baseUri, CONFIG_KEY));
+
+        assertTrue(failure.getMessage().contains(CONFIG_KEY + PROXY_ADDRESS), failure.getMessage());
+        assertTrue(failure.getMessage().contains(address), failure.getMessage());
     }
 
     @Test

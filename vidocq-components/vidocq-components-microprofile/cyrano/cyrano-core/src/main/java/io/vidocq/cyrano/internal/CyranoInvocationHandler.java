@@ -58,7 +58,6 @@ import java.net.URLEncoder;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -101,6 +100,7 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
     /** The {@code @RegisterClientHeaders} factory of each client interface this handler serves. */
     private final java.util.concurrent.ConcurrentHashMap<Class<?>, Optional<ClientHeadersFactory>> headersFactories =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private final boolean subResource;
     private volatile boolean closed = false;
 
     public CyranoInvocationHandler(URI baseUri, List<RequestSpec> specs, CyranoHttpTransport transport) {
@@ -113,24 +113,39 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
         this(baseUri, specs, transport, configuration, io.vidocq.cyrano.runtime.ProviderInstantiator.current());
     }
 
-    /**
-     * A handler using {@code instantiator}: a sub-resource shares the one of its client, so that what it creates is
-     * released with the client. Package-private for the test.
-     */
+    /** A handler using {@code instantiator}. Package-private for the test. */
     CyranoInvocationHandler(URI baseUri, List<RequestSpec> specs, CyranoHttpTransport transport,
                             CyranoClientConfiguration configuration,
                             io.vidocq.cyrano.runtime.ProviderInstantiator instantiator) {
+        this(baseUri, specs, transport, configuration, instantiator, false);
+    }
+
+    /**
+     * A sub-resource shares the transport and the instantiator of its client, so that what it creates is released with
+     * the client, and only then.
+     */
+    private CyranoInvocationHandler(URI baseUri, List<RequestSpec> specs, CyranoHttpTransport transport,
+                                    CyranoClientConfiguration configuration,
+                                    io.vidocq.cyrano.runtime.ProviderInstantiator instantiator, boolean subResource) {
         this.baseUri = baseUri;
         this.specs = List.copyOf(specs);
         this.transport = transport;
         this.configuration = configuration;
         this.instantiator = instantiator;
+        this.subResource = subResource;
     }
 
-    /** Spec §8.1 — called by the synthetic close() of the proxy; releases the interceptors of the client. */
+    /**
+     * Spec §8.1 — called by the synthetic close() of the proxy; releases the HTTP client and the interceptors of the
+     * client. A sub-resource owns neither.
+     */
     @Override
     public void markClosed() {
         this.closed = true;
+        if (subResource) {
+            return;
+        }
+        transport.close();
         instantiator.release();
     }
 
@@ -385,9 +400,6 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
     // ============================================================
     private HttpRequest buildHttpRequest(CyranoClientRequestContext ctx) {
         HttpRequest.Builder b = HttpRequest.newBuilder(ctx.getUri());
-        if (configuration.getReadTimeoutMs() > 0) {
-            b.timeout(Duration.ofMillis(configuration.getReadTimeoutMs()));
-        }
         copyHeaders(ctx, b);
         b.method(ctx.getMethod(), bodyPublisher(ctx));
         return b.build();
@@ -1431,7 +1443,8 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
         Class<?> subIface = spec.returnType();
         // Sub-resource proxies follow the same generated-first resolution chain (CG-01).
         var resolved = io.vidocq.cyrano.internal.gen.ClientProxyRegistry.resolve(subIface);
-        var subHandler = new CyranoInvocationHandler(subUri, resolved.specs(), transport, configuration, instantiator);
+        var subHandler = new CyranoInvocationHandler(subUri, resolved.specs(), transport, configuration,
+                instantiator, true);
         return resolved.instantiator().apply(subHandler);
     }
 
