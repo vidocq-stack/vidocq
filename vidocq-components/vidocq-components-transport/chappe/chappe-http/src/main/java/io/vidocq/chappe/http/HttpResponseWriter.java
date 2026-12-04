@@ -107,7 +107,9 @@ public final class HttpResponseWriter {
 
     // Largest count of one transferTo of a file body. On a blocking socket sendfile returns once it sent all of it,
     // and writeTimeout bounds the call as a whole: the cap keeps that bound about how long the socket refuses
-    // bytes, not how long a large file takes to reach a slow client.
+    // bytes, not how long a large file takes to reach a slow client. The server runs its connections on virtual
+    // threads, where sendfile never blocks; on a platform thread, a client too slow to take this much within
+    // writeTimeout is cut.
     private static final long MAX_TRANSFER = 256L * 1024;
 
     // Reused buffer for body reads (avoids new byte[8192] per response)
