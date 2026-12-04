@@ -65,6 +65,21 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Repro of the review**: `aResourceThatIsAlsoAProviderOutsideTheMountStopsTheStart`,
   `theProvidersOfPackagesTheMountDoesNotServeAreListed`, `theWarningNamesTheProvidersOfTheApplicationOnly`.
 
+## BUG-20261204-30 — The external `vidocq.properties` of a deployment is ignored when Ravel is present
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#924)
+- **Module**: `vidocq-runtime-ravel-config-extension` (new `ExternalFileConfigSource`, `VidocqProfileConfigSource`)
+- **Symptom**: with `config-ravel`, which every MicroProfile extension brings, the `vidocq.properties` in
+  `-Dvidocq.config.dir`, `VIDOCQ_CONFIG_DIR`, `${java.home}/conf` or `./conf` is not read: the files of the application
+  win, without an error or a log line. A `vidocq.profile` in that file does not apply either.
+- **Repro**: `ExternalConfigFileTest` (`vidocq-runtime-it-ravel-config`): `shop.name` set in the external file;
+  `@ConfigProperty` gave the value of the application.
+- **Cause**: the sources of a `ConfigSourceProvider` replace the native ones, and the Ravel extension had none for the
+  external file.
+- **Fix**: a MicroProfile `ConfigSource` of ordinal 250, with the search order and the name of the native source. It is
+  asked for `vidocq.profile` after the environment and before the files of the application.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28

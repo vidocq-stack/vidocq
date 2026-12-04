@@ -35,7 +35,7 @@ import org.eclipse.microprofile.config.spi.ConfigProviderResolver;
  * {@link java.util.ServiceLoader}. Its presence in the path toggle module
  * Vidocq in delegation mode: the native Vidocq {@link ConfigSource} (Sys, Env,
  * ExternalFile, PropertiesFile) are ignored in favor of the sources exposed by
- * MP Config — sys properties (ordinal 400), env vars (300),
+ * MP Config — sys properties (ordinal 400), env vars (300), the external {@code vidocq.properties} (250),
  * {@code microprofile-config.properties} (100), {@code vidocq.properties} (105),
  * {@code application.properties} (100), plus all MP custom user sources
  * ({@code %dev.} profiles, {@code ${}} expressions, etc.).</p>

@@ -356,6 +356,8 @@ the same way (`vidocq.properties` at 105, `application.properties` at 100), and 
 two files, such as the persistence units `vidocq:generate` freezes: one key resolves to one value with and without
 `config-ravel` (Vidocq/vidocq#829). Up to 0.4.0, without Ravel, `application.properties` won.
 
+The external file keeps its place, 250, with `config-ravel` too. Up to 0.5.0, it was read only without it.
+
 [#configuration-key-descriptions]
 == Configuration key descriptions
 

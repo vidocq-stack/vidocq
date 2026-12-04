@@ -31,7 +31,8 @@ import java.util.function.UnaryOperator;
  *
  * <p>Ravel discovers it as a MicroProfile {@code ConfigSource}. It holds the one key {@code mp.config.profile}, and
  * only when {@code vidocq.profile} has a value, read from the system properties, then the environment
- * ({@code VIDOCQ_PROFILE}), then {@code vidocq.properties} and {@code application.properties}. Its ordinal,
+ * ({@code VIDOCQ_PROFILE}), then the external {@code vidocq.properties}, then {@code vidocq.properties} and
+ * {@code application.properties} of the application. Its ordinal,
  * {@value #ORDINAL}, is above the system properties': the Vidocq profile wins over an {@code mp.config.profile} set
  * elsewhere, the rule {@code VidocqConfig} follows, so that both read the same keys. Without a Vidocq profile it holds
  * nothing and {@code mp.config.profile} keeps its MicroProfile meaning.</p>
@@ -82,9 +83,15 @@ public final class VidocqProfileConfigSource implements org.eclipse.microprofile
         };
     }
 
-    /** The value of a key in {@code vidocq.properties}, else in {@code application.properties}. */
+    /**
+     * The value of a key in the external {@code vidocq.properties}, else in the application's, else in
+     * {@code application.properties}.
+     */
     private static String fromFiles(String key) {
-        String value = new VidocqPropertiesConfigSource().getValue(key);
+        String value = new ExternalFileConfigSource(ExternalFileConfigSource.locate()).getValue(key);
+        if (value == null) {
+            value = new VidocqPropertiesConfigSource().getValue(key);
+        }
         return value != null ? value : new ApplicationPropertiesConfigSource().getValue(key);
     }
 

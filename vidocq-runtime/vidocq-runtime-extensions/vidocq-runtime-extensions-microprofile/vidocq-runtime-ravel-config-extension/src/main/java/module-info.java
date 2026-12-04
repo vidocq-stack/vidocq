@@ -18,6 +18,7 @@
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
 import io.vidocq.runtime.extensions.microprofile.ravel.ApplicationPropertiesConfigSource;
+import io.vidocq.runtime.extensions.microprofile.ravel.ExternalFileConfigSource;
 import io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigExtension;
 import io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigSourceProvider;
 import io.vidocq.runtime.extensions.microprofile.ravel.VidocqProfileConfigSource;
@@ -54,9 +55,10 @@ module io.vidocq.runtime.extensions.microprofile.ravel {
             with RavelConfigExtension;
 
     // MP Config SPI: backwards-compatibility for the historical Vidocq files
-    // (vidocq.properties, application.properties) — Ravel doesn't read them
-    // by default, this restores the legacy behavior at the MP ordinal level. VidocqProfileConfigSource hands
+    // (vidocq.properties, application.properties) and the external vidocq.properties of a deployment — Ravel
+    // doesn't read them by default, this restores the legacy behavior at the MP ordinal level. VidocqProfileConfigSource hands
     // vidocq.profile to Ravel as mp.config.profile, so vidocq:dev applies the %dev. keys of every source.
     provides org.eclipse.microprofile.config.spi.ConfigSource
-            with VidocqPropertiesConfigSource, ApplicationPropertiesConfigSource, VidocqProfileConfigSource;
+            with ExternalFileConfigSource, VidocqPropertiesConfigSource, ApplicationPropertiesConfigSource,
+                    VidocqProfileConfigSource;
 }
