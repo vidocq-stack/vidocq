@@ -688,13 +688,39 @@ public final class BceProcessor {
      * The classes the {@code @Enhancement} modifications give an interceptor binding, on the class, a method or a
      * constructor. The build generates their {@code $$Intercepted} subclass as it does for a binding the source
      * declares: deciding from the source alone left them to the container, which defined the subclass at start
-     * (BUG-20261113-13).
+     * (BUG-20261113-13). A class of {@code index} that inherits an {@code @Inherited} one added to a superclass is
+     * bound too (BUG-20261205-74).
      */
-    public static Set<DotName> boundByEnhancement(Map<DotName, List<VaubanClassConfig>> modifications) {
-        return modifications.entrySet().stream()
-                .filter(entry -> EnhancementApplier.addsInterceptorBinding(entry.getValue()))
-                .map(Map.Entry::getKey)
-                .collect(Collectors.toUnmodifiableSet());
+    public static Set<DotName> boundByEnhancement(Map<DotName, List<VaubanClassConfig>> modifications,
+            VaubanIndex index) {
+        var bound = new HashSet<DotName>();
+        var inherited = new HashSet<DotName>();
+        modifications.forEach((name, configs) -> {
+            if (EnhancementApplier.addsInterceptorBinding(configs)) {
+                bound.add(name);
+            }
+            if (EnhancementApplier.addsInheritedBinding(configs)) {
+                inherited.add(name);
+            }
+        });
+        if (!inherited.isEmpty()) {
+            for (var indexed : index.getKnownClasses()) {
+                if (extendsOneOf(indexed, inherited, index)) {
+                    bound.add(indexed.name());
+                }
+            }
+        }
+        return Set.copyOf(bound);
+    }
+
+    private static boolean extendsOneOf(io.vidocq.vauban.indexer.model.ClassInfo indexed, Set<DotName> classes,
+            VaubanIndex index) {
+        var superclass = indexed.superName();
+        while (superclass != null && !classes.contains(superclass)) {
+            superclass = index.getClassByName(superclass)
+                    .map(io.vidocq.vauban.indexer.model.ClassInfo::superName).orElse(null);
+        }
+        return superclass != null;
     }
 
     /**

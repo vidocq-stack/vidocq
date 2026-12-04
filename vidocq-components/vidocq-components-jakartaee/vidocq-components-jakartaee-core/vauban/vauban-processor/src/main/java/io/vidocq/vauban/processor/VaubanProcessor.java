@@ -802,7 +802,7 @@ public class VaubanProcessor extends AbstractProcessor {
         if (reported(bceResult.deploymentErrors()) || definitionFailed) return false;
 
         // The bindings they add are not in the compiler's model the subclasses are decided from
-        boundByEnhancement = BceProcessor.boundByEnhancement(bceResult.enhancementModifications());
+        boundByEnhancement = BceProcessor.boundByEnhancement(bceResult.enhancementModifications(), index);
 
         // Apply enhancement modifications
         if (!bceResult.enhancementModifications().isEmpty()) {

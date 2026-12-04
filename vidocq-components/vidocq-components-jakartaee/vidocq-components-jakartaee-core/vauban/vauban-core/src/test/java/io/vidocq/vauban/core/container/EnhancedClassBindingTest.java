@@ -215,6 +215,38 @@ class EnhancedClassBindingTest {
         return names.stream().map(name -> name.replaceFirst("\\[.*", "")).toList();
     }
 
+    /** BUG-20261205-74: the interceptors of the other values of the binding ran too. */
+    @ParameterizedTest
+    @EnumSource
+    void theMembersOfALiteralAddedToAClassSelectTheInterceptor(Extensions extensions) {
+        assertEquals(List.of("high:call", "low:own"), intercepted(extensions, Plain.class,
+                EnhancedClassBindingTest::callBoth, BindLiteral.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void theMembersOfABuiltAnnotationAddedToAClassSelectTheInterceptor(Extensions extensions) {
+        assertEquals(List.of("high:call", "low:own"), intercepted(extensions, Plain.class,
+                EnhancedClassBindingTest::callBoth, BindBuilt.class));
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void anAddedBindingReplacesTheOneOfItsTypeTheClassDeclares(Extensions extensions) {
+        assertEquals(List.of("high:call"), intercepted(extensions, LowClass.class, LowClass::call, BindLiteral.class));
+    }
+
+    /** The construction and the lifecycle callbacks, on a class that inherits the binding added to its superclass. */
+    @ParameterizedTest
+    @EnumSource
+    void aSubclassInheritsTheMembersOfAnInheritedBinding(Extensions extensions) {
+        assertEquals(List.of("high:constructor", "high:created", "high:call"), callbacks(intercepted(extensions,
+                Parent.class, Parent::call, LowZone.class, HighZone.class, BindParent.class)));
+        assertEquals(List.of("high:constructor", "high:created", "high:call", "high:destroyed"),
+                callbacks(intercepted(extensions, Child.class, Child::call,
+                        Parent.class, LowZone.class, HighZone.class, BindParent.class)));
+    }
+
     /** BUG-20261205-75: missing for a literal, and for a built annotation once frozen. */
     @ParameterizedTest
     @EnumSource

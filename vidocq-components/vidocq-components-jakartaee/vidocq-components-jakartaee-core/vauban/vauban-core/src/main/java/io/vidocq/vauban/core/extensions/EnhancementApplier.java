@@ -851,6 +851,26 @@ final class EnhancementApplier {
         return false;
     }
 
+    /** Whether the configs of a class add to it an interceptor binding its subclasses inherit. */
+    static boolean addsInheritedBinding(List<VaubanClassConfig> configs) {
+        for (var config : configs) {
+            for (var binding : addedBindings(config)) {
+                if (isInheritedAnnotation(binding.type().value())) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isInheritedAnnotation(String type) {
+        try {
+            return DeploymentClasses.load(type).isAnnotationPresent(java.lang.annotation.Inherited.class);
+        } catch (ClassNotFoundException _) {
+            return false;
+        }
+    }
+
     private static boolean addsBinding(Set<Class<? extends Annotation>> types, List<AnnotationInfo> infos) {
         return types.stream().anyMatch(EnhancementApplier::isInterceptorBindingAnnotation)
                 || infos.stream().anyMatch(EnhancementApplier::isInterceptorBindingAnnotationInfo);

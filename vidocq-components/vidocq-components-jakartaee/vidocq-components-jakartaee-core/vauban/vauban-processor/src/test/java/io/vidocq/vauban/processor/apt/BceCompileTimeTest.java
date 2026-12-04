@@ -376,6 +376,51 @@ class BceCompileTimeTest {
         assertFalse(result.hasFile("t/Unbound$$Intercepted.class"), "no binding, no subclass");
     }
 
+    /** {@link Bound}, which a subclass inherits. */
+    @jakarta.interceptor.InterceptorBinding
+    @java.lang.annotation.Inherited
+    @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+    @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE)
+    public @interface InheritedBound {
+    }
+
+    public static class InheritedBindingBce implements BuildCompatibleExtension {
+        @Enhancement(types = Object.class, withAnnotations = jakarta.inject.Named.class)
+        public void bind(ClassConfig clazz) {
+            clazz.addAnnotation(InheritedBound.class);
+        }
+    }
+
+    @Test
+    @DisplayName("a class that inherits the binding an @Enhancement adds gets its subclass at build (BUG-20261205-74)")
+    void aClassThatInheritsAnAddedBindingGetsItsSubclassAtBuild() throws IOException {
+        var result = compileWithBce(List.of(InheritedBindingBce.class),
+                """
+                package t;
+                @jakarta.inject.Named
+                public abstract class BoundParent {
+                    public String hello() { return "hello"; }
+                }
+                """,
+                """
+                package t;
+                @jakarta.enterprise.context.ApplicationScoped
+                public class BoundChild extends BoundParent {
+                }
+                """,
+                """
+                package t;
+                @jakarta.enterprise.context.ApplicationScoped
+                public class Unbound {
+                    public String hello() { return "hello"; }
+                }
+                """);
+
+        assertTrue(result.success(), () -> "compilation failed: " + result.messages());
+        assertTrue(result.hasFile("t/BoundChild$$Intercepted.class"), () -> result.messages().toString());
+        assertFalse(result.hasFile("t/Unbound$$Intercepted.class"), "no binding, no subclass");
+    }
+
     @Test
     @DisplayName("a broken extension service entry is skipped with a warning and the other extensions still run (vauban#199)")
     void aBrokenExtensionServiceEntryIsSkippedWithAWarningAndTheOthersStillRun() throws IOException {

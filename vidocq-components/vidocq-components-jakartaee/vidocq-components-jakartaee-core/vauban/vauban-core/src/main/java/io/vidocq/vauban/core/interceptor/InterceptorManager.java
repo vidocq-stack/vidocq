@@ -420,7 +420,7 @@ public final class InterceptorManager {
             Set<DotName> classBindings, Class<?> beanClass, java.lang.reflect.Method method) {
         if (method == null) return List.of();
 
-        var bindingsMap = collectAllBindings(beanClass, null);
+        var bindingsMap = collectAllBindings(beanClass, enhancedMembers.get(beanClass));
         collectMethodBindings(beanClass, method, bindingsMap);
 
         var allBindingNames = new java.util.LinkedHashSet<DotName>();
@@ -452,7 +452,7 @@ public final class InterceptorManager {
             beanClass = beanClass.getSuperclass();
         }
         
-        var bindingsMap = collectAllBindings(beanClass, null);
+        var bindingsMap = collectAllBindings(beanClass, enhancedMembers.get(beanClass));
         if (constructor != null) {
             collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
                     new java.util.HashSet<>());
@@ -509,7 +509,7 @@ public final class InterceptorManager {
     @SuppressWarnings("java:S135")
     private List<InterceptorDescriptor> aroundConstructInterceptors(
             Set<DotName> classBindings, java.lang.reflect.Constructor<?> constructor, Class<?> beanClass) {
-        var bindingsMap = collectAllBindings(beanClass, null);
+        var bindingsMap = collectAllBindings(beanClass, enhancedMembers.get(beanClass));
         if (constructor != null) {
             collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
                     new java.util.HashSet<>());
@@ -654,7 +654,7 @@ public final class InterceptorManager {
      */
     private List<InterceptorDescriptor> matchingForMethod(Class<?> beanClass,
             java.lang.reflect.Method method, Set<DotName> classBindings) {
-        var bindingsMap = collectAllBindings(beanClass, null);
+        var bindingsMap = collectAllBindings(beanClass, enhancedMembers.get(beanClass));
         collectMethodBindings(beanClass, method, bindingsMap);
 
         var allBindingNames = new java.util.LinkedHashSet<DotName>();
@@ -735,7 +735,7 @@ public final class InterceptorManager {
             beanClass = beanClass.getSuperclass();
         }
         
-        var bindingsMap = collectAllBindings(beanClass, null);
+        var bindingsMap = collectAllBindings(beanClass, enhancedMembers.get(beanClass));
         collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
                     new java.util.HashSet<>());
         

@@ -5,6 +5,23 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261205-74 — the members of a binding an `@Enhancement` adds to a class select no interceptor
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-enhanced-method-binding` (Vidocq/vidocq#955)
+- **Module**: `vauban-core` (`InterceptorManager`, `BceProcessor.boundByEnhancement`)
+- **Symptom**: `ClassConfig.addAnnotation` of `@Level("high")`, as a literal or built, binds the interceptor of
+  `@Level("low")` too. On a class that declares `@Level("low")`, the added one changes nothing.
+- **Minimal repro**: `EnhancedClassBindingTest#theMembersOfALiteralAddedToAClassSelectTheInterceptor`, `expected:
+  <[high:call, low:own]> but was: <[low:call, high:call, low:own]>`, run at start and frozen.
+- **Cause**: interceptor resolution compares the members of the binding annotations it has and takes the others by name.
+  It read the class by reflection, where an added binding is not.
+- **Fix**: the five readings of the class-level bindings (`InterceptorManager.collectAllBindings`) go through
+  `annotationsOf(Class)` (BUG-20261205-75): an added binding is compared as a declared one, and stands in place of the one
+  of its type the class declares. A subclass inherits an `@Inherited` one with its members. The build generates the
+  `$$Intercepted` subclass of such a subclass too (`BceCompileTimeTest`).
+- **Behaviour change**: an interceptor whose binding has other member values than the added one no longer runs.
+
 ## BUG-20261205-75 — `getInterceptorBindings()` misses a binding an `@Enhancement` adds to the class
 
 - **Date**: 2026-12-04

@@ -340,7 +340,7 @@ public final class VaubanGenerator {
             }
         }
         return new Enhanced(enrichedBuilder.build(),
-                io.vidocq.vauban.core.extensions.BceProcessor.boundByEnhancement(enhMods));
+                io.vidocq.vauban.core.extensions.BceProcessor.boundByEnhancement(enhMods, index));
     }
 
     /** The beans not in {@code alreadyKnownBeans}; adds every bean's class name to {@code allBeanClassNames}. */
