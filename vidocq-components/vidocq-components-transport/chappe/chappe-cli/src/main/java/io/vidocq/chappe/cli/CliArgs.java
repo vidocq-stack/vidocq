@@ -65,8 +65,8 @@ public record CliArgs(
               --root DIR           Root directory (overrides static.root)
               --port N             Listening port (default 8080)
               --bind ADDR          Address to bind (default 0.0.0.0)
-              --fallback PATH      File served with a 404 (overrides static.fallback)
-              --spa-fallback PATH  File served with a 200 when nothing matches (SPA mode)
+              --fallback PATH      File served with a 404 (overrides static.fallback and static.spa-fallback)
+              --spa-fallback PATH  File served with a 200 when nothing matches (SPA mode; overrides the same keys)
               --cache-control STR  Cache-Control header on every resource
               --gzip / --no-gzip   Enables/disables on-the-fly compression
               --access-log         Writes an Apache CLF access log line per request on stdout

@@ -107,6 +107,7 @@ class StaticFileHandlerFolderIndexTest {
         loader = new URLClassLoader(new URL[] {classPath(classPath).toUri().toURL()}, null);
         var files = StaticFileHandler.builder()
                 .addClasspath(loader, "static")
+                .indexFiles(List.of("home.html", "index.html"))
                 .build();
         server = Server.builder()
                 .port(0)

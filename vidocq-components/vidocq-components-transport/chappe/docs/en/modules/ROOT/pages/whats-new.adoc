@@ -10,3 +10,4 @@ New in the `{project-version}` development line — everything listed here lande
 * `Router.mount("/", handler)` matches every path, and `mount("/api/", handler)` is `mount("/api", handler)`; they matched the prefix alone. Mounts are tried in registration order: mount `/` last (BUG-20261205-15).
 * `Filter.accessLog()` writes the path the client asked for: `/api/hello`, no longer `/hello`, for a request of a handler mounted on `/api` (BUG-20261205-11).
 * `Filter.gzip()` leaves a `text/event-stream` alone: the events reach the client as they are written. They were held until the stream ended (BUG-20261205-16).
+* `chappe serve`: `--fallback` and `--spa-fallback` win over both fallbacks of the YAML, a root that is not a directory fails the start, and every entry of `index-files` is tried in order; `StaticFileHandler.Builder.indexFiles(List)` does the same in code (BUG-20261205-17).

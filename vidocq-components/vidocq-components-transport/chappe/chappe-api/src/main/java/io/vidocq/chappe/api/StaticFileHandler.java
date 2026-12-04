@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 
 /**
  * Static file handler with fallback chain, classpath support, and in-memory cache.
@@ -84,7 +85,7 @@ public final class StaticFileHandler implements Handler {
     private static final Sidecar[] SIDECARS = {new Sidecar("br", ".br"), new Sidecar("gzip", ".gz")};
 
     private final List<ResourceSource> sources;
-    private final String indexFile;
+    private final List<String> indexFiles;
     private final String cacheControl;
 
     @SuppressWarnings("UnusedVariable") // exposed through Builder.cacheInMemory(); the cache itself is the field below
@@ -98,7 +99,7 @@ public final class StaticFileHandler implements Handler {
 
     private StaticFileHandler(Builder builder) {
         this.sources = List.copyOf(builder.sources);
-        this.indexFile = builder.indexFile;
+        this.indexFiles = builder.indexFiles;
         this.cacheControl = builder.cacheControl;
         this.cacheInMemory = builder.cacheInMemory;
         this.notFoundFile = builder.notFoundFile;
@@ -203,7 +204,7 @@ public final class StaticFileHandler implements Handler {
     /** The first source holding the path, or {@code null}. */
     private ResolvedResource resolveFirst(String path) {
         for (var source : sources) {
-            var resource = source.resolve(path, indexFile);
+            var resource = source.resolve(path, indexFiles);
             if (resource != null) {
                 return resource;
             }
@@ -344,22 +345,22 @@ public final class StaticFileHandler implements Handler {
 
     /** Resource source (filesystem or classpath). */
     private sealed interface ResourceSource {
-        ResolvedResource resolve(String relative, String indexFile);
+        ResolvedResource resolve(String relative, List<String> indexFiles);
     }
 
     /** Filesystem source. */
     private record PathSource(Path root) implements ResourceSource {
         @Override
-        public ResolvedResource resolve(String relative, String indexFile) {
+        public ResolvedResource resolve(String relative, List<String> indexFiles) {
             try {
                 Path rootReal = root.toRealPath();
                 Path file = root.resolve(relative).normalize();
                 if (!file.startsWith(root)) return null;
 
                 if (Files.isDirectory(file)) {
-                    file = file.resolve(indexFile);
+                    file = firstIndex(file, indexFiles);
                 }
-                if (!Files.isRegularFile(file)) return null;
+                if (file == null || !Files.isRegularFile(file)) return null;
                 // The lexical check above does not follow symlinks: a link inside the root must not
                 // expose a file outside of it, so compare canonical paths (security audit F-08).
                 if (!file.toRealPath().startsWith(rootReal)) return null;
@@ -383,6 +384,15 @@ public final class StaticFileHandler implements Handler {
                 return null;
             }
         }
+
+        /** The first index file the directory holds, or {@code null}. */
+        private static Path firstIndex(Path directory, List<String> indexFiles) {
+            for (String indexFile : indexFiles) {
+                Path index = directory.resolve(indexFile);
+                if (Files.isRegularFile(index)) return index;
+            }
+            return null;
+        }
     }
 
     /**
@@ -398,62 +408,53 @@ public final class StaticFileHandler implements Handler {
             this(loader, basePath, new StaticIndex(loader));
         }
 
+        /**
+         * The file of a request path, or the first index file of the folder it names: looked up in the index built by
+         * chappe-static-index-maven-plugin, then by URL.
+         */
         @Override
-        public ResolvedResource resolve(String relative, String indexFile) {
-            String resourcePath = resourcePath(relative, indexFile);
-            ResolvedResource indexed = resolveIndexed(resourcePath, indexFile);
-            return indexed != null ? indexed : resolveByUrl(resourcePath, indexFile);
+        public ResolvedResource resolve(String relative, List<String> indexFiles) {
+            String name = basePath.isEmpty() ? relative : basePath + SEPARATOR + relative;
+            ResolvedResource indexed = firstMatch(name, relative, indexFiles, this::fileByIndex);
+            return indexed != null ? indexed : firstMatch(name, relative, indexFiles, this::fileByUrl);
         }
 
-        /**
-         * The resource name of a request path. If the request targets a directory (empty relative
-         * path or trailing /), it resolves directly to indexFile: otherwise getResource() returns
-         * the jar-directory URL on slow path and URLConnection cannot serve it correctly
-         * (size = -1, openStream returns a text listing).
-         */
-        private String resourcePath(String relative, String indexFile) {
-            String resourcePath = basePath.isEmpty() ? relative : basePath + SEPARATOR + relative;
-            if (relative.isEmpty() || relative.endsWith(SEPARATOR)) {
-                return resourcePath.isEmpty() ? indexFile : indexOf(resourcePath, indexFile);
+        private static ResolvedResource firstMatch(
+                String name, String relative, List<String> indexFiles, Function<String, ResolvedResource> lookup) {
+            if (!relative.isEmpty() && !relative.endsWith(SEPARATOR)) {
+                ResolvedResource file = lookup.apply(name);
+                if (file != null) return file;
             }
-            return resourcePath;
+            for (String indexFile : indexFiles) {
+                ResolvedResource file = lookup.apply(indexOf(name, indexFile));
+                if (file != null) return file;
+            }
+            return null;
         }
 
         /**
          * Fast path: entry precomputed at build time by chappe-static-index-maven-plugin.
          * Skips URLConnection.openConnection() entirely, everything is already known.
          */
-        private ResolvedResource resolveIndexed(String resourcePath, String indexFile) {
-            String path = resourcePath;
+        private ResolvedResource fileByIndex(String path) {
             IndexedEntry idx = index.lookup(path);
-            if (idx == null) {
-                path = indexOf(resourcePath, indexFile);
-                idx = index.lookup(path);
-                if (idx == null) return null;
-            }
-            String found = path;
+            if (idx == null) return null;
             Instant lastMod =
                     idx.mtime() > 0 ? Instant.ofEpochMilli(idx.mtime()).truncatedTo(ChronoUnit.SECONDS) : null;
             return new ResolvedResource(
-                    lastSegment(found),
+                    lastSegment(path),
                     idx.size(),
                     lastMod,
                     () -> {
-                        InputStream in = loader.getResourceAsStream(found);
+                        InputStream in = loader.getResourceAsStream(path);
                         if (in == null)
-                            throw new UncheckedIOException(new IOException("Indexed resource vanished: " + found));
+                            throw new UncheckedIOException(new IOException("Indexed resource vanished: " + path));
                         return in;
                     },
                     null);
         }
 
-        /** Slow path: classic lookup via URL.openConnection (outside index). */
-        private ResolvedResource resolveByUrl(String resourcePath, String indexFile) {
-            ResolvedResource file = fileByUrl(resourcePath);
-            return file != null ? file : fileByUrl(indexOf(resourcePath, indexFile));
-        }
-
-        /** The file of a resource name, {@code null} when there is none or when it names a folder. */
+        /** Slow path, outside the index: {@code null} when the resource does not exist or is a folder. */
         private ResolvedResource fileByUrl(String path) {
             URL url = loader.getResource(path);
             if (url == null) return null;
@@ -504,7 +505,9 @@ public final class StaticFileHandler implements Handler {
 
         /** The index file of a directory resource name. */
         private static String indexOf(String directory, String indexFile) {
-            return directory.endsWith(SEPARATOR) ? directory + indexFile : directory + SEPARATOR + indexFile;
+            return directory.isEmpty() || directory.endsWith(SEPARATOR)
+                    ? directory + indexFile
+                    : directory + SEPARATOR + indexFile;
         }
 
         private static String lastSegment(String path) {
@@ -590,7 +593,7 @@ public final class StaticFileHandler implements Handler {
 
     public static final class Builder {
         private final List<ResourceSource> sources = new ArrayList<>();
-        private String indexFile = "index.html";
+        private List<String> indexFiles = List.of("index.html");
         private String cacheControl;
         private boolean cacheInMemory;
         private String notFoundFile;
@@ -623,7 +626,12 @@ public final class StaticFileHandler implements Handler {
 
         /** Index file for directories (default: "index.html"). */
         public Builder indexFile(String indexFile) {
-            this.indexFile = indexFile;
+            return indexFiles(List.of(indexFile));
+        }
+
+        /** Index files for directories, in order: a directory serves the first of them it holds. */
+        public Builder indexFiles(List<String> indexFiles) {
+            this.indexFiles = List.copyOf(indexFiles);
             return this;
         }
 

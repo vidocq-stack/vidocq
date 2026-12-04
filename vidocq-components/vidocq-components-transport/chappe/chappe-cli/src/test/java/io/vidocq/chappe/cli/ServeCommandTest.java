@@ -22,6 +22,7 @@ package io.vidocq.chappe.cli;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
@@ -33,6 +34,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 import io.vidocq.chappe.api.Server;
@@ -203,6 +206,81 @@ class ServeCommandTest {
         } catch (IllegalArgumentException e) {
             assertTrue(e.getMessage().contains("root"));
         }
+    }
+
+    /** A fallback flag replaces the fallback of the YAML, whichever of the two keys it sets (BUG-20261205-17). */
+    @Test
+    void theFallbackFlagWinsOverTheSpaFallbackOfTheYaml(@TempDir Path tmp) throws Exception {
+        Path docroot = Files.createDirectory(tmp.resolve("site"));
+        Files.writeString(docroot.resolve("index.html"), "app");
+        Files.writeString(docroot.resolve("404.html"), "oops");
+        ChappeConfig yaml = staticConfig(docroot, "spa-fallback: /index.html");
+
+        serve(yaml, "--fallback", "/404.html");
+
+        HttpResponse<String> r = get("/no-such-thing");
+        assertEquals(404, r.statusCode());
+        assertEquals("oops", r.body());
+    }
+
+    @Test
+    void theSpaFallbackFlagWinsOverTheFallbackOfTheYaml(@TempDir Path tmp) throws Exception {
+        Path docroot = Files.createDirectory(tmp.resolve("site"));
+        Files.writeString(docroot.resolve("index.html"), "app");
+        Files.writeString(docroot.resolve("404.html"), "oops");
+        ChappeConfig yaml = staticConfig(docroot, "fallback: /404.html");
+
+        serve(yaml, "--spa-fallback", "/index.html");
+
+        HttpResponse<String> r = get("/no-such-thing");
+        assertEquals(200, r.statusCode());
+        assertEquals("app", r.body());
+    }
+
+    /** Each folder serves the first of {@code index-files} it holds; only the first entry was read. */
+    @Test
+    void everyIndexFileIsTriedInOrder(@TempDir Path tmp) throws Exception {
+        Path docroot = Files.createDirectory(tmp.resolve("site"));
+        Files.writeString(docroot.resolve("home.html"), "home");
+        Files.writeString(docroot.resolve("index.html"), "index");
+        Files.writeString(Files.createDirectory(docroot.resolve("docs")).resolve("index.html"), "docs index");
+        Files.createDirectory(docroot.resolve("empty"));
+        ChappeConfig yaml = staticConfig(docroot, "index-files: [home.html, index.html]");
+
+        serve(yaml);
+
+        assertEquals("home", get("/").body());
+        assertEquals("docs index", get("/docs/").body());
+        assertEquals(404, get("/empty/").statusCode());
+    }
+
+    @Test
+    void aRootThatIsNotADirectoryFailsTheStart(@TempDir Path tmp) throws Exception {
+        Path missing = tmp.resolve("no-such");
+        Path file = Files.writeString(tmp.resolve("file.txt"), "");
+
+        for (Path root : List.of(missing, file)) {
+            var effective = ServeCommand.Effective.resolve(
+                    CliArgs.parse(new String[] {"serve", "--root", root.toString(), "--port", "0"}),
+                    ChappeConfig.EMPTY);
+            var refused = assertThrows(IllegalArgumentException.class, () -> server = ServeCommand.start(effective));
+            assertEquals("static.root (or --root) is not a directory: " + root, refused.getMessage());
+        }
+    }
+
+    private static ChappeConfig staticConfig(Path root, String setting) {
+        return ChappeConfig.from(YamlReader.parse("""
+                static:
+                  root: %s
+                  %s
+                """.formatted(root, setting)));
+    }
+
+    /** Starts {@code chappe serve} on a free port with {@code yaml} and {@code flags}. */
+    private void serve(ChappeConfig yaml, String... flags) {
+        var argv = new ArrayList<>(List.of("serve", "--port", "0"));
+        argv.addAll(List.of(flags));
+        server = ServeCommand.start(ServeCommand.Effective.resolve(CliArgs.parse(argv.toArray(String[]::new)), yaml));
     }
 
     private HttpResponse<String> get(String path) throws Exception {

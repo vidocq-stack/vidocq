@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 
 import io.vidocq.chappe.cli.yaml.YamlReader;
@@ -71,7 +72,7 @@ class EffectiveResolveTest {
         assertNull(eff.cacheControl());
         assertFalse(eff.gzip());
         assertEquals(accessLogFromEnvironment(), eff.accessLog());
-        assertNull(eff.indexFile());
+        assertEquals(List.of(), eff.indexFiles());
         assertEquals(Map.of(), eff.alwaysHeaders());
         assertEquals(Map.of(), eff.stagingHeaders());
         assertFalse(eff.exposeBuildInfo());
@@ -89,7 +90,7 @@ class EffectiveResolveTest {
         assertEquals("max-age=60", eff.cacheControl());
         assertTrue(eff.gzip());
         assertTrue(eff.accessLog());
-        assertEquals("home.html", eff.indexFile());
+        assertEquals(List.of("home.html", "index.html"), eff.indexFiles());
         assertEquals(Map.of("X-A", "yaml", "X-B", "yaml"), eff.alwaysHeaders());
         assertEquals(Map.of("X-Robots-Tag", "noindex"), eff.stagingHeaders());
         assertTrue(eff.exposeBuildInfo());
@@ -147,7 +148,7 @@ class EffectiveResolveTest {
         var eff = ServeCommand.Effective.resolve(CliArgs.parse(new String[] {"serve"}), yaml);
         assertFalse(eff.gzip());
         assertEquals(accessLogFromEnvironment(), eff.accessLog());
-        assertNull(eff.indexFile());
+        assertEquals(List.of(), eff.indexFiles());
         assertFalse(eff.exposeBuildInfo());
     }
 }

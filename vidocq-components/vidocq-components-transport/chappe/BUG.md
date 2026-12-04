@@ -460,6 +460,27 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261205-17 — `chappe serve` ignored `--fallback`, a root that does not exist and all but one index file
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#949)
+- **Module**: `chappe-cli` (`ServeCommand`), `chappe-api` (`StaticFileHandler`)
+- **Symptom**:
+  - `--fallback /404.html` with `static.spa-fallback` in the YAML: an unknown path still answers `200` with the SPA page.
+  - `--root /no/such` starts, and answers `404` to everything.
+  - `index-files: [home.html, index.html]`: a folder with an `index.html` and no `home.html` answers `404`.
+- **Minimal repro**: `ServeCommandTest` (`chappe-cli`). Before the fix: `expected: <404> but was: <200>`,
+  `Expected java.lang.IllegalArgumentException to be thrown, but nothing was thrown`, `expected: <docs index> but
+  was: <>`.
+- **Cause**: each of the two fallbacks was resolved alone, then the SPA one won; nothing looked at the root; the handler
+  takes one index file, and the CLI gave it the first of the list.
+- **Fix**: a fallback flag replaces both keys of the YAML; with both flags, the SPA one still wins. A root that is not a
+  directory fails the start. `StaticFileHandler.Builder.indexFiles(List)` is new: a folder serves the first index file
+  it holds, from disk or the class path, and the CLI gives it the whole list.
+- **Behaviour changes**: a root created after the start is no longer served: the start fails.
+
+---
+
 ## BUG-20261203-23 — an idle or silent HTTP/2 client held its connection and its thread forever
 
 - **Date**: 2026-12-03

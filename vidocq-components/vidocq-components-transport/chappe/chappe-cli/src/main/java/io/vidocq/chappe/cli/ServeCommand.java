@@ -20,6 +20,7 @@
 package io.vidocq.chappe.cli;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,7 +60,7 @@ public final class ServeCommand {
             String cacheControl,
             boolean gzip,
             boolean accessLog,
-            String indexFile,
+            List<String> indexFiles,
             Map<String, String> alwaysHeaders,
             Map<String, String> stagingHeaders,
             boolean exposeBuildInfo) {
@@ -74,13 +75,15 @@ public final class ServeCommand {
             Path root = cliOrYaml(args.root(), toPath(staticCfg.root()));
             int port = cliOrYaml(args.port(), yaml.server().port(), DEFAULT_PORT);
             String host = cliOrYaml(args.bind(), yaml.server().bind(), DEFAULT_HOST);
-            String fallback = cliOrYaml(args.fallback(), staticCfg.fallback());
-            String spaFallback = cliOrYaml(args.spaFallback(), staticCfg.spaFallback());
+            // The two fallbacks exclude each other: a flag for one replaces the key of the YAML for the other too.
+            boolean fallbackFlag = args.fallback() != null || args.spaFallback() != null;
+            String fallback = fallbackFlag ? args.fallback() : staticCfg.fallback();
+            String spaFallback = fallbackFlag ? args.spaFallback() : staticCfg.spaFallback();
             String cache = cliOrYaml(args.cacheControl(), staticCfg.cacheControl());
             boolean gzip = cliOrYaml(args.gzip(), staticCfg.gzip(), Boolean.FALSE);
             boolean accessLog =
                     resolveAccessLog(args.accessLog(), yaml.logging().accessLog());
-            String indexFile = firstOrNull(staticCfg.indexFiles());
+            List<String> indexFiles = staticCfg.indexFiles() != null ? List.copyOf(staticCfg.indexFiles()) : List.of();
 
             LinkedHashMap<String, String> always =
                     new LinkedHashMap<>(yaml.headers().always());
@@ -99,7 +102,7 @@ public final class ServeCommand {
                     cache,
                     gzip,
                     accessLog,
-                    indexFile,
+                    indexFiles,
                     Map.copyOf(always),
                     Map.copyOf(staging),
                     exposeBuildInfo);
@@ -126,10 +129,6 @@ public final class ServeCommand {
         private static Path toPath(String path) {
             return path != null ? Path.of(path) : null;
         }
-
-        private static String firstOrNull(List<String> values) {
-            return values != null && !values.isEmpty() ? values.getFirst() : null;
-        }
     }
 
     /** Builds the static handler + header filters, without starting the server. */
@@ -137,9 +136,12 @@ public final class ServeCommand {
         if (cfg.root() == null) {
             throw new IllegalArgumentException("static.root (or --root) is required to serve files");
         }
+        if (!Files.isDirectory(cfg.root())) {
+            throw new IllegalArgumentException("static.root (or --root) is not a directory: " + cfg.root());
+        }
         StaticFileHandler.Builder b = StaticFileHandler.builder().addPath(cfg.root());
         if (cfg.cacheControl() != null) b.cacheControl(cfg.cacheControl());
-        if (cfg.indexFile() != null) b.indexFile(cfg.indexFile());
+        if (!cfg.indexFiles().isEmpty()) b.indexFiles(cfg.indexFiles());
         if (cfg.spaFallback() != null) b.spaFallback(cfg.spaFallback());
         else if (cfg.fallback() != null) b.notFoundFile(cfg.fallback());
         if (cfg.gzip()) b.preferPrecompressed(true);
