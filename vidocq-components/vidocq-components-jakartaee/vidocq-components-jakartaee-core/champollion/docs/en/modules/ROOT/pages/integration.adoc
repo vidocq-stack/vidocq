@@ -1,0 +1,372 @@
+= Integration
+:description: Put Champollion in your stack: Vidocq, a plain main, next to Yasson, Parsson or Jackson, Weld, Tomcat, Open Liberty or Quarkus.
+
+[.lead]
+How to add Champollion to the stack you have. Each recipe ends with the JSON it writes.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the REST extension>>, which brings it
+| Tests of every build
+
+| A `main`, on the class path
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Champollion 0.5.0
+
+| A `main`, on the module path
+| <<module-path>>
+| By hand with Champollion 0.5.0
+
+| Yasson or Parsson are already there
+| <<which-provider>>
+| By hand with Champollion 0.5.0, Yasson 3.0.4, Parsson 1.1.7
+
+| Jackson is already there
+| Nothing: <<jackson,both work side by side>>
+| By hand with Champollion 0.5.0, Jackson 2.18.2
+
+| Weld, or another CDI container
+| <<cdi>>: adapters that are beans
+| Tests of every build, with Weld 6.0
+
+| Tomcat, or another Servlet container
+| <<servlet-container>>
+| By hand with Champollion 0.5.0, Tomcat 11.0.26
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with the MicroProfile 7 distribution; by hand with Web Profile 11
+
+| Quarkus
+| <<quarkus>>
+| By hand with Champollion 0.5.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| Use the JSON-B of the server
+| Not tried
+|===
+
+*Should you?* Your code only uses the Jakarta JSON APIs, so it runs with any implementation, and the servers have one. Take Champollion there for code generated at build, without reflection, or to write the same JSON in every environment, for instance with classes that also run on Vidocq.
+
+[#vidocq]
+== Vidocq
+
+Champollion has no extension of its own. The REST extension, `rest-cassini`, brings it, and the extensions that need JSON bring what they use.
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+[source,bash]
+----
+vidocq create --name my-api --group-id com.acme --extension rest-cassini
+cd my-api
+vidocq dev
+----
+
+A resource that returns a record answers with its JSON: xref:getting-started.adoc#with-vidocq[Getting started].
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+[source,bash]
+----
+vidocq extension add rest-cassini
+----
+
+It writes the dependency in the `pom.xml`, and the `requires` and `opens` lines in `module-info.java`.
+
+An application without REST that only needs JSON takes the library itself. Its version comes from `vidocq-runtime-bom`:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+</dependency>
+----
+
+with two lines in `module-info.java`: `requires io.vidocq.champollion.jsonb;`, and `opens com.acme.shop to io.vidocq.champollion.jsonb;` for the package of the types it reads and writes.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the same for every application: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project].
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The dependency to add is the one of the REST extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-maven[Cassini, with Maven alone].
+
+Then: xref:configuration.adoc#with-vidocq[change the JSON of the application].
+
+[#module-path]
+== On the module path
+
+With the `pom.xml` and the classes of xref:getting-started.adoc#standalone[Getting started], add `src/main/java/module-info.java`:
+
+[source,java]
+----
+module com.example.json {
+    requires io.vidocq.champollion.jsonb;       // <1>
+    provides io.vidocq.champollion.jsonb.spi.JsonbBinding
+            with com.example.json.Hieroglyph$$Binding;     // <2>
+}
+----
+<1> Also gives the JSON-B and JSON-P APIs.
+<2> The class generated for the record annotated `@JsonbStatic`. On the module path, a `META-INF/services` file is not read: name each generated class here.
+
+Without the second line, or for a type without a generated class, the types are read by reflection and the package must be open: `opens com.example.json to io.vidocq.champollion.jsonb;`. The error names the line to add: `module com.example.json does not open package com.example.json to io.vidocq.champollion.jsonb`.
+
+A Vidocq application needs no `provides`: the runtime declares the generated classes.
+
+[#which-provider]
+== Which implementation wins
+
+`JsonbBuilder.create()` and `Json.create…()` take the first implementation that Java finds. Nothing is said when there are two.
+
+[cols="2,3"]
+|===
+| Where | Which one
+
+| On the class path
+| The first one in the order of the class path, which is the order of the dependencies in the `pom.xml`. With `yasson` declared before `champollion-jsonb`, `JsonbBuilder.create()` answers with Yasson and `Json` with Parsson; declared after, both answer with Champollion.
+
+| On the module path
+| Not defined by Java. Champollion answered in our runs, with the same dependencies.
+|===
+
+To be sure, remove the other one:
+
+[source,xml]
+----
+<exclusion>
+    <groupId>org.eclipse</groupId>
+    <artifactId>yasson</artifactId>
+</exclusion>
+----
+
+Yasson brings Parsson: both leave together. When the other one must stay, name Champollion. For JSON-B, in the code:
+
+[source,java]
+----
+Jsonb jsonb = JsonbBuilder.newBuilder(
+        "io.vidocq.champollion.jsonb.internal.ChampollionJsonbProvider").build();
+----
+
+For JSON-P, on the command line. This property does not act on JSON-B:
+
+[source,bash]
+----
+java -Djakarta.json.provider=io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider ...
+----
+
+[#jackson]
+*Jackson* is not a JSON-B implementation, so there is no choice to make: `ObjectMapper` is Jackson, `Jsonb` is Champollion, in the same application. Each reads its own annotations only. To replace Jackson: xref:migration.adoc#from-jackson[Migration].
+
+[#cdi]
+== Weld, or another CDI container
+
+A `JsonbAdapter`, a serializer or a deserializer can be a CDI bean, with `@Inject` fields. Add `champollion-jsonb-cdi` next to `champollion-jsonb`:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+[source,java]
+----
+@Dependent
+public class ReferenceAdapter implements JsonbAdapter<String, String> {
+
+    @Inject
+    Formatter formatter;        // a bean of the application
+
+    @Override
+    public String adaptToJson(String reference) {
+        return formatter.decorate(reference);
+    }
+
+    @Override
+    public String adaptFromJson(String json) {
+        return formatter.undecorate(json);
+    }
+}
+
+public class Order {
+
+    @JsonbTypeAdapter(ReferenceAdapter.class)
+    public String reference;
+}
+----
+
+`champollion-it-weld` runs this on every build, with Weld SE on the class path. What the module checks at the start, and what happens without it: xref:reference.adoc#jsonb-cdi[Reference]. In a Vidocq application, the REST extension brings it.
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+Tomcat has no JSON. Take the `pom.xml` of xref:getting-started.adoc#standalone[Getting started] with `<packaging>war</packaging>` and the Servlet API as a `provided` dependency, and use `Jsonb` in the servlet:
+
+[source,java]
+----
+package com.acme.orders;
+
+import jakarta.json.bind.Jsonb;
+import jakarta.json.bind.JsonbBuilder;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
+
+@WebServlet("/orders/*")
+public class OrderServlet extends HttpServlet {
+
+    private static final Jsonb JSONB = JsonbBuilder.create();
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        response.setContentType("application/json");
+        JSONB.toJson(new Order(request.getPathInfo().substring(1), 2), response.getOutputStream());
+    }
+}
+----
+
+with, in its own file, `@JsonbStatic public record Order(String id, int quantity) {}`. With the WAR deployed as `shop`, `GET /shop/orders/o7` answers `{"id":"o7","quantity":2}`.
+
+[#open-liberty]
+== Open Liberty
+
+The WAR carries Champollion, and the JSON-B of the server stays off: no `jsonb-3.0` in `server.xml`. The CDI and REST APIs are `provided`, the server has them:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>jakarta.ws.rs</groupId>
+    <artifactId>jakarta.ws.rs-api</artifactId>
+    <version>4.0.0</version>
+    <scope>provided</scope>
+</dependency>
+----
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>cdi-4.1</feature>
+        <feature>restfulWS-4.0</feature>
+    </featureManager>
+    <webApplication location="orders.war" contextRoot="/shop"/>
+</server>
+----
+
+Without `jsonb-3.0`, the REST of the server does not know how to write a Java object: `Could not find MessageBodyWriter for response object`. Give it Champollion, with one class:
+
+[source,java]
+----
+package com.acme.orders;
+
+import jakarta.json.bind.Jsonb;
+import jakarta.json.bind.JsonbBuilder;
+import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.MultivaluedMap;
+import jakarta.ws.rs.ext.MessageBodyReader;
+import jakarta.ws.rs.ext.MessageBodyWriter;
+import jakarta.ws.rs.ext.Provider;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Type;
+
+@Provider
+@Produces(MediaType.APPLICATION_JSON)
+@Consumes(MediaType.APPLICATION_JSON)
+public class JsonBody implements MessageBodyReader<Object>, MessageBodyWriter<Object> {
+
+    private static final Jsonb JSONB = JsonbBuilder.create();
+
+    @Override
+    public boolean isReadable(Class<?> type, Type generic, Annotation[] annotations, MediaType mediaType) {
+        return type != String.class;
+    }
+
+    @Override
+    public Object readFrom(Class<Object> type, Type generic, Annotation[] annotations, MediaType mediaType,
+                           MultivaluedMap<String, String> headers, InputStream in) {
+        return JSONB.fromJson(in, generic);
+    }
+
+    @Override
+    public boolean isWriteable(Class<?> type, Type generic, Annotation[] annotations, MediaType mediaType) {
+        return type != String.class;
+    }
+
+    @Override
+    public void writeTo(Object value, Class<?> type, Type generic, Annotation[] annotations, MediaType mediaType,
+                        MultivaluedMap<String, Object> headers, OutputStream out) {
+        JSONB.toJson(value, generic, out);
+    }
+}
+----
+
+A resource `@Path("/orders")` that returns `new Order("raw", 1)` on `/raw`, in an application `@ApplicationPath("/api")`, then answers `{"id":"raw","quantity":1}` on `/shop/api/orders/raw`, and a `POST` of the same JSON fills an `Order` parameter.
+
+The class above ran on the Web Profile 11 distribution, 26.0.0.10. `champollion-it-openliberty` tests the same dependencies on every build, on the MicroProfile 7 distribution with `cdi-4.0` and `restfulWS-3.1`, with resources that call `Jsonb` themselves.
+
+[WARNING]
+.Deploying on an application server
+====
+* **Keep the server's JSON-B off** — `jsonb-3.0` on Open Liberty. With it, `JsonbBuilder.create()` answers with the server's provider (Yasson), not with the Champollion the application bundles; `champollion-it-openliberty` catches it. The server's JSON-P (`jsonp-2.1`, which `restfulWS-3.1` brings) is harmless: `JsonProvider.provider()` still answers with Champollion. Open Liberty's "bring your own provider" features, `jsonpContainer-2.1` and `jsonbContainer-3.0`, are in none of the distributions tried (MicroProfile 7, Web Profile 11, Jakarta EE 11); they were not tried.
+* **Without the server's JSON-B, Jakarta REST does not map JSON entities** — register the `MessageBodyReader` and `MessageBodyWriter` above, or read and write the body with `Jsonb` yourself.
+* **Nothing to exclude** — the WAR carries `champollion-jsonb`, `champollion-jsonb-cdi`, `champollion-jsonp`, `champollion-api` and the JSON-P and JSON-B API jars; with `jsonb-3.0` off, the application's copies are used. `champollion-it-openliberty` builds its WAR with exactly these dependencies.
+====
+
+[#quarkus]
+== Quarkus
+
+Quarkus has its own JSON-B extension, with Yasson. Add Champollion next to it, and `champollion-codegen-apt` to the compiler plugin as in xref:getting-started.adoc#maven-dependencies[Getting started]:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-rest-jsonb</artifactId>
+    <exclusions>
+        <exclusion>      <!--1-->
+            <groupId>org.eclipse</groupId>
+            <artifactId>yasson</artifactId>
+        </exclusion>
+    </exclusions>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+<1> Champollion also answered without the exclusion, whatever the order of the two dependencies. The exclusion leaves no doubt.
+
+The REST resources then read and write with Champollion, and so does an injected `Jsonb`: `GET /orders/o7` answers `{"id":"o7","quantity":2}`, and `jsonb.getClass()` is `ChampollionJsonb`. Not tried: a native image, and the extensions `quarkus-rest-jackson` and `quarkus-rest-client-jsonb`. With `quarkus-rest-jackson`, the resources use Jackson and Champollion has no part in it.
