@@ -140,7 +140,7 @@ public record FilterEntry<T>(
         Set<Class<? extends Annotation>> owned = new HashSet<>();
         collectAnnotationsOfType(declaringClass, owned);
         collectAnnotationsOfType(method, owned);
-        if (implementation != method) collectAnnotationsOfType(implementation, owned);
+        collectAnnotationsOfType(implementation, owned); // a set: the same method twice adds nothing
         // §6.5.2: a @NameBinding on the Application subclass
         // (retrieved via ParamExtractor.currentApplication) applies to
         // all resources and all filters → global bindings.
