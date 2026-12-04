@@ -1071,12 +1071,15 @@ final class InterceptorBeanWrapper {
     private void wrapInterceptedBean(BeanDescriptor descriptor, Class<?> beanClass, Set<DotName> bindings) {
         interceptorManager.setClassLoader(beanClass.getClassLoader());
 
-        var classBindings = interceptorManager.findBindingsOnClass(beanClass, interceptorManager::isInterceptorBinding);
-
-        classBindings.addAll(bindings);
-
-        registerEnhancedBindings(descriptor, beanClass);
-        interceptorManager.registerEnhancedMembers(beanClass, descriptor.enhancedBindings());
+        interceptorManager.registerEnhancedMembers(beanClass, descriptor.enhancedBindings(), bindings);
+        var enhanced = interceptorManager.enhancedClassBindings(beanClass);
+        Set<DotName> classBindings;
+        if (enhanced != null) {
+            classBindings = enhanced.names();
+        } else {
+            classBindings = interceptorManager.findBindingsOnClass(beanClass, interceptorManager::isInterceptorBinding);
+            classBindings.addAll(bindings);
+        }
 
         // Why the bean is intercepted, kept for the proxyability errors below: a bean bound
         // only through a method it inherits carries no binding in its own source. The walk is
@@ -1101,25 +1104,6 @@ final class InterceptorBeanWrapper {
         } catch (LinkageError le2) {
             throw new DefinitionException(
                     "Cannot create interceptor subclass: " + le2.getMessage(), le2);
-        }
-    }
-
-    /** Registers the binding annotations an {@code @Enhancement} added, those the bean class does not carry. */
-    private void registerEnhancedBindings(BeanDescriptor descriptor, Class<?> beanClass) {
-        if (descriptor.interceptorBindingAnnotations().isEmpty()) return;
-        var classAnnotationTypes = new java.util.HashSet<String>();
-        for (var ann : beanClass.getAnnotations()) {
-            classAnnotationTypes.add(ann.annotationType().getName());
-        }
-        var enhancedOnly = new ArrayList<Annotation>();
-        for (var ann : descriptor.interceptorBindingAnnotations()) {
-            if (!classAnnotationTypes.contains(ann.annotationType().getName())) {
-                enhancedOnly.add(ann);
-            }
-        }
-        if (!enhancedOnly.isEmpty()) {
-            interceptorManager.registerEnhancedBindings(
-                    descriptor.beanClass().value(), enhancedOnly);
         }
     }
 
@@ -1418,7 +1402,7 @@ final class InterceptorBeanWrapper {
          */
         private Set<Annotation> bindingAnnotations(Constructor<?> targetCtor) {
             var bindingAnnotationsByType = new java.util.LinkedHashMap<Class<?>, Annotation>();
-            for (var ann : ClassMetadataCache.annotationsOf(beanClass)) {
+            for (var ann : annotationsOfClass()) {
                 if (isInterceptorBinding(ann)) {
                     bindingAnnotationsByType.put(ann.annotationType(), ann);
                 }
@@ -1436,6 +1420,12 @@ final class InterceptorBeanWrapper {
             }
             BeanLifecycle.collectTransitiveBindings(bindingAnnotations, fullBindings);
             return bindingAnnotations;
+        }
+
+        /** The annotations of the bean class, as an {@code @Enhancement} left its bindings; read once when none did. */
+        private List<Annotation> annotationsOfClass() {
+            return interceptorManager.enhancesMembersOf(beanClass)
+                    ? List.of(interceptorManager.annotationsOf(beanClass)) : ClassMetadataCache.annotationsOf(beanClass);
         }
 
         /** The annotations of {@code ctor}, as an {@code @Enhancement} left its bindings; read once when none did. */

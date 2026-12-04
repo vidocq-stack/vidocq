@@ -1411,6 +1411,10 @@ public final class VaubanContainerBuilder {
                 interceptors = applyEnhancements(new Discovered(descriptors, observers, interceptors),
                         combinedEnhMods, managedBeans(index, discovery));
             }
+            if (!combinedEnhMods.isEmpty() || !enhancementPatch.isEmpty()) {
+                var bound = BceProcessor.withClassBindings(descriptors, combinedEnhMods, enhancementPatch, index);
+                descriptors = new ArrayList<>(bound);
+            }
             // A bean an extension made one, without a bean-defining annotation, was validated as no bean above, and
             // a scope an extension added to a generic class is no annotation it declares (BUG-20261117-35)
             var extendedErrors = new ArrayList<>(descriptorBeanErrors(index, descriptors));

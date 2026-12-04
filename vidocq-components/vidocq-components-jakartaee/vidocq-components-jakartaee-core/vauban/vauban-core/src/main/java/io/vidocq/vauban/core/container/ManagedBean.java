@@ -230,13 +230,22 @@ public final class ManagedBean<T> implements Bean<T>, PassivationCapable {
         if (bindings == null || bindings.isEmpty()) {
             bindings = findInterceptorBindings(instance);
         }
+        var enhanced = interceptorManager.enhancedClassBindings(instance.getClass());
+        if (enhanced != null) {
+            bindings = enhanced.names();
+        }
         if (bindings.isEmpty()) {
             return false;
         }
         interceptorManager.setClassLoader(instance.getClass().getClassLoader());
-        var bindingAnnotations = (descriptor != null && !descriptor.interceptorBindingAnnotations().isEmpty())
-                ? new java.util.ArrayList<java.lang.annotation.Annotation>(descriptor.interceptorBindingAnnotations())
-                : new java.util.ArrayList<java.lang.annotation.Annotation>(collectBindingAnnotations(instance));
+        java.util.List<java.lang.annotation.Annotation> bindingAnnotations;
+        if (enhanced != null) {
+            bindingAnnotations = enhanced.annotations();
+        } else if (descriptor != null && !descriptor.interceptorBindingAnnotations().isEmpty()) {
+            bindingAnnotations = descriptor.interceptorBindingAnnotations();
+        } else {
+            bindingAnnotations = java.util.List.copyOf(collectBindingAnnotations(instance));
+        }
         var chain = interceptorManager.resolveLifecycleChain(
                 bindings, jakarta.annotation.PreDestroy.class, bindingAnnotations, ctx);
         if (chain.isEmpty()) {

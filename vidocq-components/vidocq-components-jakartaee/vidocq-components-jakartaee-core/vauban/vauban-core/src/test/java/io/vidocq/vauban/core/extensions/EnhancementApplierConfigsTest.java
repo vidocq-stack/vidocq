@@ -211,7 +211,10 @@ class EnhancementApplierConfigsTest {
         var bean = enhanced(config);
 
         assertTrue(bean.interceptorBindings().contains(DotName.of(Audited.class.getName())));
-        assertEquals(Audited.class, bean.interceptorBindingAnnotations().getFirst().annotationType());
+        var bound = EnhancementApplier.withClassBindings(List.of(bean), Map.of(LISTENER, List.of(config)), Map.of(),
+                new IndexBuilder().build()).getFirst();
+        assertEquals(DotName.of(Audited.class.getName()),
+                bound.enhancedBindings().get(LISTENER.value()).added().getFirst().type());
         assertFalse(bean.interceptorBindings().contains(DotName.of("com.acme.Missing")));
         assertTrue(names(bean.qualifiers()).contains(DotName.of("com.acme.Missing")));
     }

@@ -135,13 +135,13 @@ class InterceptorManagerBindingEdgesTest {
                 Map.of("value", new AnnotationValue.StringVal("added"))));
         var unknown = EnhancedBindings.Added.of(new AnnotationInfo(DotName.of("com.acme.Missing"), Map.of()));
         manager.registerEnhancedMembers(Child.class, Map.of(InterceptorManager.memberKey(method),
-                new EnhancedBindings(Set.of(), List.of(added, unknown))));
+                new EnhancedBindings(Set.of(), List.of(added, unknown))), Set.of());
 
         assertTrue(manager.enhancesMembersOf(Child.class));
         assertEquals(List.of("added"), levels(manager.annotationsOf(Child.class, method)));
         assertEquals(List.of("method"), levels(manager.annotationsOf(Base.class, method)), "another bean class");
 
-        manager.registerEnhancedMembers(Base.class, Map.of());
+        manager.registerEnhancedMembers(Base.class, Map.of(), Set.of());
         assertFalse(manager.enhancesMembersOf(Base.class));
     }
 

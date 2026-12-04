@@ -31,13 +31,13 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * The methods and constructors of one bean class whose interceptor bindings an {@code @Enhancement} changed, with the
- * instances of the bindings it added, built once, while the container starts. Written with loops: a lambda is a class
- * to load at each start (vauban#347).
+ * What {@code @Enhancement} changed of the interceptor bindings of one bean class, its superclasses, its methods and
+ * its constructors, with the instances of the bindings it added, built once, while the container starts. Written with
+ * loops: a lambda is a class to load at each start (vauban#347).
  */
 final class EnhancedMembers {
 
-    /** The annotation types a member lost, and the bindings it gained. */
+    /** The annotation types a class or a member lost, and the bindings it gained. */
     private record Change(Set<DotName> removed, List<Annotation> added) {
     }
 
@@ -46,12 +46,14 @@ final class EnhancedMembers {
 
     private List<Annotation> methodAnnotations = List.of();
 
+    private InterceptorManager.ClassBindings classBindings;
+
     void put(String key, Set<DotName> removed, List<Annotation> added) {
         changes.put(key, new Change(removed, added));
     }
 
     /**
-     * {@code declared}, the annotations the member {@code key} declares, once changed, one per type: an added one
+     * {@code declared}, the annotations the class or member {@code key} has in the source, once changed, one per type: an added one
      * replaces the declared one of its type.
      */
     Annotation[] annotationsOf(String key, Annotation[] declared) {
@@ -79,7 +81,7 @@ final class EnhancedMembers {
     void keepMethodAnnotations(List<Annotation> declared, Set<String> declaredKeys) {
         var annotations = new ArrayList<>(declared);
         for (var change : changes.entrySet()) {
-            if (!declaredKeys.contains(change.getKey()) && !EnhancedBindings.isConstructor(change.getKey())) {
+            if (!declaredKeys.contains(change.getKey()) && EnhancedBindings.isMethod(change.getKey())) {
                 annotations.addAll(change.getValue().added());
             }
         }
@@ -88,5 +90,14 @@ final class EnhancedMembers {
 
     List<Annotation> methodAnnotations() {
         return methodAnnotations;
+    }
+
+    void keepClassBindings(InterceptorManager.ClassBindings bindings) {
+        classBindings = bindings;
+    }
+
+    /** The bindings of the class, or {@code null} when nothing changed those of the class nor of a superclass. */
+    InterceptorManager.ClassBindings classBindings() {
+        return classBindings;
     }
 }

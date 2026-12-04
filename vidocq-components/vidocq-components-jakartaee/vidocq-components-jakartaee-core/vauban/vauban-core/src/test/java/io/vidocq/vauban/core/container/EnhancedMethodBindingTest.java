@@ -451,24 +451,29 @@ class EnhancedMethodBindingTest {
         BINDINGS.clear();
     }
 
-    /** Runs {@code calls} on a bean of {@code type} in a deployment of {@code classes}, and gives what was intercepted. */
     private <T> List<String> intercepted(Extensions extensions, Class<T> type, Consumer<T> calls, Class<?>... classes) {
+        return intercepted(output, extensions, type, calls, classes);
+    }
+
+    /** Runs {@code calls} on a bean of {@code type} in a deployment of {@code classes}, and gives what was intercepted. */
+    static <T> List<String> intercepted(Path output, Extensions extensions, Class<T> type, Consumer<T> calls,
+            Class<?>... classes) {
         if (extensions == Extensions.FROZEN) {
-            FrozenExtensions.Outcome outcome = deployment(type, classes).freezeExtensions(output);
+            FrozenExtensions.Outcome outcome = deployment(output, type, classes).freezeExtensions(output);
             assertTrue(outcome.frozen(), outcome.reason());
         }
         INTERCEPTED.clear();
-        try (VaubanContainer container = deployment(type, classes).build()) {
+        try (VaubanContainer container = deployment(output, type, classes).build()) {
             assertEquals(extensions == Extensions.FROZEN, container.extensionsAtStart().frozen());
             calls.accept(container.select(type));
         }
         return List.copyOf(INTERCEPTED);
     }
 
-    private VaubanContainerBuilder deployment(Class<?> type, Class<?>... classes) {
+    static VaubanContainerBuilder deployment(Path output, Class<?> type, Class<?>... classes) {
         try {
             VaubanContainerBuilder builder = VaubanContainer.builder().classLoader(
-                    new URLClassLoader(new URL[] {output.toUri().toURL()}, getClass().getClassLoader()));
+                    new URLClassLoader(new URL[] {output.toUri().toURL()}, EnhancedMethodBindingTest.class.getClassLoader()));
             builder.addBeanClass(type).addBeanClass(TracedInterceptor.class).addBeanClass(LowInterceptor.class)
                     .addBeanClass(HighInterceptor.class);
             for (Class<?> added : classes) {
@@ -486,7 +491,7 @@ class EnhancedMethodBindingTest {
     }
 
     /** The {@code @Level} of each intercepted call, {@code value/note}. */
-    private static List<String> levels() {
+    static List<String> levels() {
         return BINDINGS.stream().map(bindings -> bindings.stream().filter(Level.class::isInstance)
                 .map(Level.class::cast).map(level -> level.value() + "/" + level.note())
                 .collect(Collectors.joining(","))).toList();
@@ -609,7 +614,7 @@ class EnhancedMethodBindingTest {
 
     @Test
     void theStartNamesTheMethodAnExtensionBoundOnAFinalClass() {
-        VaubanContainerBuilder deployment = deployment(FinalBean.class, BindFinalBean.class);
+        VaubanContainerBuilder deployment = deployment(output, FinalBean.class, BindFinalBean.class);
         DeploymentException failure = assertThrows(DeploymentException.class, deployment::build);
         assertTrue(failure.getMessage().contains("the method-level interceptor binding @" + Traced.class.getName()
                 + " of " + FinalBean.class.getName() + ".traced()"), failure.getMessage());

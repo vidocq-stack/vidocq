@@ -138,7 +138,7 @@ public final class InterceptionTargets {
         return causeOf(beanClass, new Bindings() {
             @Override
             public boolean onClass() {
-                return !InterceptorManager.collectAllBindings(beanClass).isEmpty();
+                return !InterceptorManager.collectAllBindings(beanClass, null).isEmpty();
             }
 
             @Override

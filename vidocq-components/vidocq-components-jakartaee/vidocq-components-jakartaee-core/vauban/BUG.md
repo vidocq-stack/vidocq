@@ -5,6 +5,26 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261205-75 — `getInterceptorBindings()` misses a binding an `@Enhancement` adds to the class
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-enhanced-method-binding` (Vidocq/vidocq#955)
+- **Module**: `vauban-core` (`EnhancementApplier`, `InterceptorManager`, `VaubanInvocationContext`)
+- **Symptom**: an interceptor bound by `ClassConfig.addAnnotation(literal)` reads no such binding in
+  `InvocationContext.getInterceptorBindings()`. With an annotation `AnnotationBuilder` built, it reads it when the
+  extension runs at start, and not once the build froze it. The contexts of `@AroundConstruct` never gave it, and a class
+  that extends the configured one, when the binding is `@Inherited`, was not intercepted when the index holds no class of
+  the binding.
+- **Minimal repro**: `EnhancedClassBindingTest#theInvocationContextGivesTheBindingAddedToTheClass` and
+  `#theContextsOfTheConstructionAndOfTheCallbacksGiveTheBindingAddedToTheClass`, both ways each.
+- **Cause**: an added class-level binding was a name in `BeanDescriptor.interceptorBindings()`. Only the built form kept
+  an instance next to it, and the record of the build came back through the index, which gives the name alone.
+- **Fix**: the class takes the path of its methods (BUG-20261205-70). `BeanDescriptor.enhancedBindings()` holds what the
+  extensions, run at start or frozen, made of the bindings of the bean class and of its superclasses, and
+  `InterceptorManager.annotationsOf(Class)` gives the annotations present on the class with it, as
+  `Class.getAnnotations` does. The contexts of the calls, the construction and the callbacks read it there. The separate
+  list of added instances (`registerEnhancedBindings`) is gone. The format of the record is unchanged.
+
 ## BUG-20261205-70 — an interceptor binding an `@Enhancement` adds to one method binds every method of the bean
 
 - **Date**: 2026-12-04

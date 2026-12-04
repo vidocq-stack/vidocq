@@ -239,6 +239,10 @@ public final class VaubanClassConfig implements ClassConfig {
         return addedAnnotationInstances.get(type);
     }
 
+    public List<Annotation> getAddedAnnotationInstances() {
+        return List.copyOf(addedAnnotationInstances.values());
+    }
+
     /**
      * Every annotation added to the class, in index form and with its member values, whichever
      * {@code addAnnotation} added it: one added by type has no member (BUG-20261008-05).

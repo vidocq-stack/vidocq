@@ -264,17 +264,10 @@ public final class VaubanInvocationContext implements InvocationContext {
         // Class-level bindings (indexed by annotation type for override logic)
         var bindingsByType = new java.util.LinkedHashMap<Class<? extends java.lang.annotation.Annotation>,
                 java.lang.annotation.Annotation>();
-        for (var ann : beanClass.getAnnotations()) {
+        var ofTheClass = key.manager() != null ? key.manager().annotationsOf(beanClass) : beanClass.getAnnotations();
+        for (var ann : ofTheClass) {
             if (isInterceptorBinding(ann)) {
                 bindingsByType.put(ann.annotationType(), ann);
-            }
-        }
-        // Those an @Enhancement added to the class
-        if (key.manager() != null) {
-            for (var ann : key.manager().getEnhancedBindings(beanClass.getName())) {
-                if (isInterceptorBinding(ann)) {
-                    bindingsByType.put(ann.annotationType(), ann);
-                }
             }
         }
         // Method-level bindings override class-level of the same type. They are read off the

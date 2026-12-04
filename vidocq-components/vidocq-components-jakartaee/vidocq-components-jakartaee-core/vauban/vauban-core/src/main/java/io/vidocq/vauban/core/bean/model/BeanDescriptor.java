@@ -45,7 +45,7 @@ public record BeanDescriptor(
         Set<DotName> constructorBindings,  // interceptor bindings on the bean constructor
         List<java.lang.annotation.Annotation> interceptorBindingAnnotations, // full annotations for member-value comparison
         Set<String> enhancedInjectionMethods,
-        Map<String, EnhancedBindings> enhancedBindings // what @Enhancement made of the bindings of a method or constructor
+        Map<String, EnhancedBindings> enhancedBindings // what @Enhancement made of the bindings of a class, method or constructor
 ) {
 
     public enum BeanKind {
@@ -63,7 +63,7 @@ public record BeanDescriptor(
         enhancedBindings = enhancedBindings != null ? Map.copyOf(enhancedBindings) : Map.of();
     }
 
-    /** Backward-compatible constructor without the interceptor bindings an extension gave to a method or constructor. */
+    /** Backward-compatible constructor without what an extension made of the interceptor bindings. */
     public BeanDescriptor(BeanId id, DotName beanClass, BeanKind kind,
             Set<TypeInfo> types, Set<QualifierInstance> qualifiers, ScopeInfo scope,
             boolean isAlternative, int priority, boolean priorityDeclared, List<InjectionPointInfo> injectionPoints,

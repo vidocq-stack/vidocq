@@ -26,15 +26,16 @@ import io.vidocq.vauban.core.bean.model.InjectionPointInfo;
 import io.vidocq.vauban.core.bean.model.InterceptorDescriptor;
 import io.vidocq.vauban.core.bean.model.ObserverDescriptor;
 import io.vidocq.vauban.core.bean.model.QualifierInstance;
-import io.vidocq.vauban.core.langmodel.BuiltAnnotationInfo;
 import io.vidocq.vauban.core.langmodel.LangModelAnnotations;
 import io.vidocq.vauban.core.loading.DeploymentClasses;
+import io.vidocq.vauban.indexer.VaubanIndex;
 import io.vidocq.vauban.indexer.model.DotName;
 import jakarta.enterprise.lang.model.AnnotationInfo;
 import jakarta.enterprise.lang.model.AnnotationMember;
 
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -49,9 +50,8 @@ import java.util.function.Predicate;
  * Extracted from {@link BceProcessor} (which stays the facade and delegates).
  *
  * <p>Also hosts the annotation bridge this application step relies on: qualifier /
- * interceptor-binding detection on added annotations, {@code AnnotationInfo} ↔
- * {@link QualifierInstance} conversion, and the proxy materialization of
- * {@link BuiltAnnotationInfo} for binding-member matching.
+ * interceptor-binding detection on added annotations, and {@code AnnotationInfo} ↔
+ * {@link QualifierInstance} conversion.
  */
 final class EnhancementApplier {
 
@@ -304,14 +304,12 @@ final class EnhancementApplier {
 
     /** The collections of a bean descriptor an enhancement changes, copied so that they can be. */
     private record BeanEnhancement(Set<QualifierInstance> qualifiers, Set<DotName> interceptorBindings,
-                                   List<Annotation> interceptorBindingAnnotations,
                                    List<InjectionPointInfo> injectionPoints, Set<String> enhancedInjectionMethods,
                                    Map<String, EnhancedBindings> enhancedBindings) {
 
         static BeanEnhancement of(BeanDescriptor bean) {
             return new BeanEnhancement(new LinkedHashSet<>(bean.qualifiers()),
                     new LinkedHashSet<>(bean.interceptorBindings()),
-                    new ArrayList<>(bean.interceptorBindingAnnotations()),
                     new ArrayList<>(bean.injectionPoints()),
                     new LinkedHashSet<>(bean.enhancedInjectionMethods()),
                     new LinkedHashMap<>(bean.enhancedBindings()));
@@ -352,7 +350,7 @@ final class EnhancementApplier {
                 bean.id(), bean.beanClass(), bean.kind(), bean.types(),
                 qualifiers, scopeAfter(bean, configs), bean.isAlternative(), priority.orElse(0), priority.isPresent(),
                 enhanced.injectionPoints(), name, enhanced.interceptorBindings(),
-                bean.constructorBindings(), enhanced.interceptorBindingAnnotations(),
+                bean.constructorBindings(), bean.interceptorBindingAnnotations(),
                 enhanced.enhancedInjectionMethods(), enhanced.enhancedBindings()
         );
     }
@@ -434,7 +432,6 @@ final class EnhancementApplier {
         if (config.isAllAnnotationsRemoved()) {
             enhanced.qualifiers().clear();
             enhanced.interceptorBindings().clear();
-            enhanced.interceptorBindingAnnotations().clear();
         }
         addClassQualifiers(config, enhanced.qualifiers());
         addClassInterceptorBindings(config, enhanced);
@@ -475,13 +472,81 @@ final class EnhancementApplier {
      * {@code @Interceptor}.
      */
     private static void addClassInterceptorBindings(VaubanClassConfig config, BeanEnhancement enhanced) {
-        for (var ann : config.getAddedAnnotations()) {
-            if (isInterceptorBindingAnnotation(ann)) {
-                enhanced.interceptorBindings().add(DotName.of(ann.getName()));
+        for (var binding : addedBindings(config)) {
+            enhanced.interceptorBindings().add(binding.type());
+        }
+    }
+
+    /**
+     * The managed beans with what the extensions made of the bindings of their class and of its superclasses, the
+     * frozen ones included. The bindings of a class were known by their names alone, so that their members selected no
+     * interceptor (BUG-20261205-74).
+     *
+     * @param patch what the build froze, its class entries; the others are among {@code modifications}
+     */
+    static List<BeanDescriptor> withClassBindings(List<BeanDescriptor> beans,
+            Map<DotName, List<VaubanClassConfig>> modifications,
+            Map<DotName, List<io.vidocq.vauban.indexer.model.AnnotationInfo>> patch, VaubanIndex index) {
+        var changes = classBindings(modifications, patch);
+        if (changes.isEmpty()) {
+            return beans;
+        }
+        var result = new ArrayList<BeanDescriptor>(beans.size());
+        for (var bean : beans) {
+            result.add(bean.kind() == BeanDescriptor.BeanKind.MANAGED ? withClassBindings(bean, changes, index) : bean);
+        }
+        return result;
+    }
+
+    /** {@code bean} with the {@code changes} of its class and of the superclasses the index holds. */
+    private static BeanDescriptor withClassBindings(BeanDescriptor bean, Map<DotName, EnhancedBindings> changes,
+            VaubanIndex index) {
+        var enhancedBindings = new LinkedHashMap<>(bean.enhancedBindings());
+        var current = bean.beanClass();
+        while (current != null) {
+            var change = changes.get(current);
+            if (change != null) {
+                enhancedBindings.put(EnhancedBindings.classKey(current.value()), change);
+            }
+            var indexed = index.getClassByName(current);
+            current = indexed.isPresent() ? indexed.get().superName() : null;
+        }
+        return enhancedBindings.size() == bean.enhancedBindings().size() ? bean : new BeanDescriptor(
+                bean.id(), bean.beanClass(), bean.kind(), bean.types(),
+                bean.qualifiers(), bean.scope(), bean.isAlternative(), bean.priority(), bean.priorityDeclared(),
+                bean.injectionPoints(), bean.name(), bean.interceptorBindings(),
+                bean.constructorBindings(), bean.interceptorBindingAnnotations(),
+                bean.enhancedInjectionMethods(), enhancedBindings);
+    }
+
+    /** What the configs and the frozen additions made of the class-level bindings, by class. */
+    private static Map<DotName, EnhancedBindings> classBindings(Map<DotName, List<VaubanClassConfig>> modifications,
+            Map<DotName, List<io.vidocq.vauban.indexer.model.AnnotationInfo>> patch) {
+        var changes = new HashMap<DotName, EnhancedBindings>();
+        for (var entry : modifications.entrySet()) {
+            var change = EnhancedBindings.NONE;
+            for (var config : entry.getValue()) {
+                change = change.and(Set.of(), addedBindings(config));
+            }
+            if (!change.isEmpty()) {
+                changes.put(entry.getKey(), change);
             }
         }
-        addInterceptorBindingInfos(config.getAddedAnnotationInfos(), enhanced.interceptorBindings(),
-                enhanced.interceptorBindingAnnotations());
+        for (var entry : patch.entrySet()) {
+            var added = new ArrayList<EnhancedBindings.Added>();
+            if (EnhancementPatchSerializer.owner(entry.getKey()).equals(entry.getKey())) {
+                for (var annotation : entry.getValue()) {
+                    if (isInterceptorBinding(annotation.name().value())) {
+                        added.add(EnhancedBindings.Added.of(annotation));
+                    }
+                }
+            }
+            if (!added.isEmpty()) {
+                changes.put(entry.getKey(),
+                        changes.getOrDefault(entry.getKey(), EnhancedBindings.NONE).and(Set.of(), added));
+            }
+        }
+        return changes;
     }
 
     /** Field-level modifications update injection points; method-level ones bindings and injection points too. */
@@ -567,39 +632,43 @@ final class EnhancementApplier {
      */
     private static void applyMethodBindings(VaubanMethodConfig config, Map<String, EnhancedBindings> enhancedBindings) {
         var key = bindingsKey(config);
-        var before = enhancedBindings.getOrDefault(key, new EnhancedBindings(Set.of(), List.of()));
-        var removed = new LinkedHashSet<>(before.removed());
+        var removed = new LinkedHashSet<DotName>();
         for (var name : config.getRemovedAnnotations()) {
             removed.add(DotName.of(name));
         }
-        var added = new LinkedHashMap<DotName, EnhancedBindings.Added>();
-        for (var binding : before.added()) {
-            added.put(binding.type(), binding);
-        }
-        for (var binding : addedBindings(config)) {
-            added.put(binding.type(), binding);
-        }
-        if (!removed.isEmpty() || !added.isEmpty()) {
-            enhancedBindings.put(key, new EnhancedBindings(removed, List.copyOf(added.values())));
+        var change = enhancedBindings.getOrDefault(key, EnhancedBindings.NONE).and(removed, addedBindings(config));
+        if (!change.isEmpty()) {
+            enhancedBindings.put(key, change);
         }
     }
 
-    /** The interceptor bindings a config adds, in each form {@code addAnnotation} takes. */
     private static List<EnhancedBindings.Added> addedBindings(VaubanMethodConfig config) {
+        return addedBindings(config.getAddedAnnotations(), config.getAddedAnnotationInstances(),
+                config.getAddedAnnotationInfos());
+    }
+
+    private static List<EnhancedBindings.Added> addedBindings(VaubanClassConfig config) {
+        return addedBindings(config.getAddedAnnotations(), config.getAddedAnnotationInstances(),
+                config.getAddedAnnotationInfos());
+    }
+
+    /** The interceptor bindings a config adds, in each form {@code addAnnotation} takes. */
+    private static List<EnhancedBindings.Added> addedBindings(Set<Class<? extends Annotation>> types,
+            List<Annotation> instances, List<AnnotationInfo> infos) {
         var bindings = new ArrayList<EnhancedBindings.Added>();
-        for (var type : config.getAddedAnnotations()) {
+        for (var type : types) {
             if (isInterceptorBindingAnnotation(type)) {
                 bindings.add(EnhancedBindings.Added.of(new io.vidocq.vauban.indexer.model.AnnotationInfo(
                         DotName.of(type.getName()), Map.of())));
             }
         }
         // An annotation given as an instance is among the types above too: the instance, with its members, comes after
-        for (var instance : config.getAddedAnnotationInstances()) {
+        for (var instance : instances) {
             if (isInterceptorBindingAnnotation(instance.annotationType())) {
                 bindings.add(EnhancedBindings.Added.of(instance));
             }
         }
-        for (var info : config.getAddedAnnotationInfos()) {
+        for (var info : infos) {
             if (isInterceptorBindingAnnotationInfo(info)) {
                 bindings.add(EnhancedBindings.Added.of(LangModelAnnotations.toIndex(info)));
             }
@@ -617,31 +686,6 @@ final class EnhancementApplier {
         var descriptor = InjectionPointInfo.methodDescriptor(parameterTypes);
         return method.isConstructor() ? EnhancedBindings.constructorKey(declaringClass, descriptor)
                 : EnhancedBindings.methodKey(declaringClass, method.name(), descriptor);
-    }
-
-    /**
-     * Adds the interceptor bindings among {@code infos} by name, and, for those an extension built,
-     * their instance for the member-value comparison of interceptor resolution.
-     */
-    private static void addInterceptorBindingInfos(List<AnnotationInfo> infos, Set<DotName> interceptorBindings,
-                                                   List<Annotation> interceptorBindingAnnotations) {
-        for (var annInfo : infos) {
-            if (isInterceptorBindingAnnotationInfo(annInfo)) {
-                interceptorBindings.add(DotName.of(annInfo.name()));
-                if (annInfo instanceof BuiltAnnotationInfo built) {
-                    addBindingInstance(built, interceptorBindingAnnotations);
-                }
-            }
-        }
-    }
-
-    private static void addBindingInstance(BuiltAnnotationInfo built, List<Annotation> interceptorBindingAnnotations) {
-        try {
-            var proxy = createAnnotationProxy(built);
-            if (proxy != null) interceptorBindingAnnotations.add(proxy);
-        } catch (Exception _) {
-            // Best effort: the binding still takes part by its name, without its member values.
-        }
     }
 
     private static void applyParameterEnhancement(VaubanMethodConfig methodConfig,
@@ -819,9 +863,13 @@ final class EnhancementApplier {
     }
 
     private static boolean isInterceptorBindingAnnotationInfo(AnnotationInfo annInfo) {
+        return isInterceptorBinding(annInfo.name());
+    }
+
+    private static boolean isInterceptorBinding(String type) {
         try {
             @SuppressWarnings("unchecked")
-            var clazz = (Class<? extends Annotation>) DeploymentClasses.load(annInfo.name());
+            var clazz = (Class<? extends Annotation>) DeploymentClasses.load(type);
             return isInterceptorBindingAnnotation(clazz);
         } catch (ClassNotFoundException _) {
             // Unknown annotation on the runtime classpath: don't assume it is
@@ -841,11 +889,5 @@ final class EnhancementApplier {
     private static AnnotationInfo qualifierToAnnotationInfo(QualifierInstance q) {
         var members = new LinkedHashMap<String, AnnotationMember>();
         return new SimpleAnnotationInfo(q.annotationName().value(), members);
-    }
-
-    /** The instance of a binding an extension added, for the member-value comparison of interceptor resolution. */
-    private static Annotation createAnnotationProxy(BuiltAnnotationInfo built) {
-        return io.vidocq.vauban.core.annotation.AnnotationInstances.create(built.annotationType(),
-                LangModelAnnotations.toIndex(built), built.annotationType().getClassLoader());
     }
 }

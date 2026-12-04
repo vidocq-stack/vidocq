@@ -23,26 +23,49 @@ import io.vidocq.vauban.indexer.model.AnnotationInfo;
 import io.vidocq.vauban.indexer.model.DotName;
 
 import java.lang.annotation.Annotation;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * What the {@code @Enhancement} configs of a bean class made of the interceptor bindings of one of its methods or
+ * What the {@code @Enhancement} configs made of the interceptor bindings of a class, or of one of its methods or
  * constructors. The bindings the source declares there are read from the declaration, each time they are needed: these
  * are the differences to apply to them, so that an added binding binds what the same annotation binds in the source,
- * that member alone (BUG-20261205-70).
+ * a member alone (BUG-20261205-70), with the members it carries (BUG-20261205-74).
  *
- * @param removed the annotation types the source declares on the member and the extensions took away
- * @param added   the bindings the extensions added, one per type, each in place of the one of its type the member had
+ * @param removed the annotation types the source declares there and the extensions took away
+ * @param added   the bindings the extensions added, one per type, each in place of the one of its type the source has
  */
 public record EnhancedBindings(Set<DotName> removed, List<Added> added) {
 
     private static final String CONSTRUCTOR = "<init>";
 
+    /** No difference. */
+    public static final EnhancedBindings NONE = new EnhancedBindings(Set.of(), List.of());
+
     public EnhancedBindings {
         removed = Set.copyOf(removed);
         added = List.copyOf(added);
+    }
+
+    /** These differences, then those of a later config: it adds in place of the binding of its type. */
+    public EnhancedBindings and(Set<DotName> moreRemoved, List<Added> moreAdded) {
+        var allRemoved = new HashSet<>(removed);
+        allRemoved.addAll(moreRemoved);
+        var byType = new LinkedHashMap<DotName, Added>();
+        for (var binding : added) {
+            byType.put(binding.type(), binding);
+        }
+        for (var binding : moreAdded) {
+            byType.put(binding.type(), binding);
+        }
+        return new EnhancedBindings(allRemoved, List.copyOf(byType.values()));
+    }
+
+    public boolean isEmpty() {
+        return removed.isEmpty() && added.isEmpty();
     }
 
     /**
@@ -80,8 +103,13 @@ public record EnhancedBindings(Set<DotName> removed, List<Added> added) {
         return methodKey(declaringClass, CONSTRUCTOR, descriptor);
     }
 
-    /** Whether {@code key} names a constructor. */
-    public static boolean isConstructor(String key) {
-        return key.contains("#" + CONSTRUCTOR + "(");
+    /** The name of a class in {@link BeanDescriptor#enhancedBindings()}: the bean class, or a superclass of it. */
+    public static String classKey(String className) {
+        return className;
+    }
+
+    /** Whether {@code key} names a method, neither a constructor nor a class. */
+    public static boolean isMethod(String key) {
+        return key.indexOf('#') >= 0 && !key.contains("#" + CONSTRUCTOR + "(");
     }
 }

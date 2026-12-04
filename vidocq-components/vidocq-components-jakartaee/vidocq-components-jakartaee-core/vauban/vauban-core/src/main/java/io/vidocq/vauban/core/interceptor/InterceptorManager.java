@@ -85,31 +85,26 @@ public final class InterceptorManager {
 
     private static final ScopedValue<InterceptionState> INTERCEPTION = ScopedValue.newInstance();
 
-    // Enhanced interceptor binding annotations added via BCE Enhancement (not present in bytecode)
-    private final Map<String, List<java.lang.annotation.Annotation>> enhancedBindings = new LinkedHashMap<>();
-
-    public void registerEnhancedBindings(String beanClassName, List<java.lang.annotation.Annotation> annotations) {
-        if (annotations != null && !annotations.isEmpty()) {
-            enhancedBindings.computeIfAbsent(beanClassName, _ -> new ArrayList<>()).addAll(annotations);
-            // Boot-time, before any invocation — but a binding added after a chain was worked out
-            // would make it stale, and nothing else would say so.
-            chainCache.clear();
-            constructChainCache.clear();
-        }
-    }
-
-    public List<java.lang.annotation.Annotation> getEnhancedBindings(String beanClassName) {
-        return enhancedBindings.getOrDefault(beanClassName, List.of());
-    }
-
     /**
-     * The bean classes whose methods or constructors an {@code @Enhancement} bound or unbound. Written while the
+     * The bean classes an {@code @Enhancement} bound or unbound, or a method or constructor of. Written while the
      * container starts, before any invocation.
      */
     private final Map<Class<?>, EnhancedMembers> enhancedMembers = new java.util.HashMap<>();
 
-    /** What the {@code @Enhancement} configs of {@code beanClass} made of the bindings of its methods and constructors. */
-    public void registerEnhancedMembers(Class<?> beanClass, Map<String, EnhancedBindings> members) {
+    /**
+     * The interceptor bindings of a bean class, those of its stereotypes and those a binding carries included.
+     *
+     * @param names       their names
+     * @param annotations their instances
+     */
+    public record ClassBindings(Set<DotName> names, List<java.lang.annotation.Annotation> annotations) {}
+
+    /**
+     * What the {@code @Enhancement} configs made of the bindings of {@code beanClass}, its methods and constructors.
+     *
+     * @param names the class-level bindings the bean's descriptor records
+     */
+    public void registerEnhancedMembers(Class<?> beanClass, Map<String, EnhancedBindings> members, Set<DotName> names) {
         if (members.isEmpty()) {
             return;
         }
@@ -132,9 +127,62 @@ public final class InterceptorManager {
             java.util.Collections.addAll(declared, enhanced.annotationsOf(key, method.getAnnotations()));
         }
         enhanced.keepMethodAnnotations(declared, declaredKeys);
+        if (changesClass(beanClass, members)) {
+            var classBindings = collectAllBindings(beanClass, enhanced);
+            var allNames = new LinkedHashSet<>(names);
+            for (var type : classBindings.keySet()) {
+                allNames.add(DotName.of(type.getName()));
+            }
+            enhanced.keepClassBindings(new ClassBindings(Set.copyOf(allNames), List.copyOf(classBindings.values())));
+        }
         enhancedMembers.put(beanClass, enhanced);
         chainCache.clear();
         constructChainCache.clear();
+    }
+
+    private static boolean changesClass(Class<?> beanClass, Map<String, EnhancedBindings> members) {
+        for (Class<?> current = beanClass; current != null; current = current.getSuperclass()) {
+            if (members.containsKey(EnhancedBindings.classKey(current.getName()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * The class-level bindings of {@code beanClass}, or of the bean class {@code beanClass} is the {@code $$Intercepted}
+     * subclass of, when an {@code @Enhancement} changed them, on it or on a superclass; else {@code null}: those of the
+     * source count.
+     */
+    public ClassBindings enhancedClassBindings(Class<?> beanClass) {
+        var enhanced = enhancedMembers.get(
+                beanClass.getName().contains(INTERCEPTED_SUFFIX) ? beanClass.getSuperclass() : beanClass);
+        return enhanced != null ? enhanced.classBindings() : null;
+    }
+
+    /** The annotations present on {@code beanClass}, its interceptor bindings as an {@code @Enhancement} left them. */
+    public java.lang.annotation.Annotation[] annotationsOf(Class<?> beanClass) {
+        return annotationsOf(beanClass, enhancedMembers.get(beanClass));
+    }
+
+    /** The annotations present on {@code type}, as {@code Class.getAnnotations} reads them, once {@code enhanced}. */
+    private static java.lang.annotation.Annotation[] annotationsOf(Class<?> type, EnhancedMembers enhanced) {
+        if (enhanced == null) {
+            return type.getAnnotations();
+        }
+        var present = new LinkedHashMap<Class<?>, java.lang.annotation.Annotation>();
+        if (type.getSuperclass() != null) {
+            for (var annotation : annotationsOf(type.getSuperclass(), enhanced)) {
+                if (annotation.annotationType().isAnnotationPresent(java.lang.annotation.Inherited.class)) {
+                    present.put(annotation.annotationType(), annotation);
+                }
+            }
+        }
+        for (var annotation : type.getDeclaredAnnotations()) {
+            present.put(annotation.annotationType(), annotation);
+        }
+        return enhanced.annotationsOf(EnhancedBindings.classKey(type.getName()),
+                present.values().toArray(new java.lang.annotation.Annotation[0]));
     }
 
     /** The instance an extension gave, or one of the type and members it described; {@code null} for an unknown type. */
@@ -265,19 +313,21 @@ public final class InterceptorManager {
         }
     }
 
-    static Map<Class<? extends java.lang.annotation.Annotation>, java.lang.annotation.Annotation> collectAllBindings(Class<?> beanClass) {
+    /** The class-level bindings of {@code beanClass}, as {@code enhanced} left them; {@code null}: those of the source. */
+    static Map<Class<? extends java.lang.annotation.Annotation>, java.lang.annotation.Annotation> collectAllBindings(
+            Class<?> beanClass, EnhancedMembers enhanced) {
         var result = new java.util.LinkedHashMap<Class<? extends java.lang.annotation.Annotation>, java.lang.annotation.Annotation>();
         var visited = new java.util.HashSet<Class<? extends java.lang.annotation.Annotation>>();
 
         // Collect from the bean class itself (all bindings)
-        collectBindingsRecursively(beanClass.getAnnotations(), result, visited);
+        collectBindingsRecursively(annotationsOf(beanClass, enhanced), result, visited);
 
-        // Collect from superclasses (only @Inherited bindings — CDI spec)
+        // The @Inherited ones of the superclasses are among them: what is left is their stereotypes
         var current = beanClass.getSuperclass();
         while (current != null && current != Object.class) {
-            for (var ann : current.getAnnotations()) {
-                if (ann.annotationType().isAnnotationPresent(java.lang.annotation.Inherited.class)
-                        || isInterceptorBindingViaStereotype(ann)) {
+            for (var ann : annotationsOf(current, enhanced)) {
+                if (isInterceptorBindingViaStereotype(ann)
+                        && !ann.annotationType().isAnnotationPresent(java.lang.annotation.Inherited.class)) {
                     collectBindingsRecursively(new java.lang.annotation.Annotation[]{ann}, result, visited);
                 }
             }
@@ -370,7 +420,7 @@ public final class InterceptorManager {
             Set<DotName> classBindings, Class<?> beanClass, java.lang.reflect.Method method) {
         if (method == null) return List.of();
 
-        var bindingsMap = collectAllBindings(beanClass);
+        var bindingsMap = collectAllBindings(beanClass, null);
         collectMethodBindings(beanClass, method, bindingsMap);
 
         var allBindingNames = new java.util.LinkedHashSet<DotName>();
@@ -402,7 +452,7 @@ public final class InterceptorManager {
             beanClass = beanClass.getSuperclass();
         }
         
-        var bindingsMap = collectAllBindings(beanClass);
+        var bindingsMap = collectAllBindings(beanClass, null);
         if (constructor != null) {
             collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
                     new java.util.HashSet<>());
@@ -459,7 +509,7 @@ public final class InterceptorManager {
     @SuppressWarnings("java:S135")
     private List<InterceptorDescriptor> aroundConstructInterceptors(
             Set<DotName> classBindings, java.lang.reflect.Constructor<?> constructor, Class<?> beanClass) {
-        var bindingsMap = collectAllBindings(beanClass);
+        var bindingsMap = collectAllBindings(beanClass, null);
         if (constructor != null) {
             collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
                     new java.util.HashSet<>());
@@ -604,7 +654,7 @@ public final class InterceptorManager {
      */
     private List<InterceptorDescriptor> matchingForMethod(Class<?> beanClass,
             java.lang.reflect.Method method, Set<DotName> classBindings) {
-        var bindingsMap = collectAllBindings(beanClass);
+        var bindingsMap = collectAllBindings(beanClass, null);
         collectMethodBindings(beanClass, method, bindingsMap);
 
         var allBindingNames = new java.util.LinkedHashSet<DotName>();
@@ -685,7 +735,7 @@ public final class InterceptorManager {
             beanClass = beanClass.getSuperclass();
         }
         
-        var bindingsMap = collectAllBindings(beanClass);
+        var bindingsMap = collectAllBindings(beanClass, null);
         collectBindingsRecursively(annotationsOf(beanClass, constructor), bindingsMap,
                     new java.util.HashSet<>());
         

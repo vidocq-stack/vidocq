@@ -1313,6 +1313,13 @@ public final class BceProcessor {
         return EnhancementApplier.applyInterceptorEnhancements(interceptors, modifications);
     }
 
+    /** The beans with the class-level interceptor bindings the extensions added, the frozen ones included. */
+    public static List<BeanDescriptor> withClassBindings(List<BeanDescriptor> descriptors,
+            Map<DotName, List<VaubanClassConfig>> modifications,
+            Map<DotName, List<io.vidocq.vauban.indexer.model.AnnotationInfo>> patch, VaubanIndex index) {
+        return EnhancementApplier.withClassBindings(descriptors, modifications, patch, index);
+    }
+
     public static List<BeanDescriptor> applyEnhancements(
             List<BeanDescriptor> descriptors,
             Map<DotName, List<VaubanClassConfig>> modifications) {

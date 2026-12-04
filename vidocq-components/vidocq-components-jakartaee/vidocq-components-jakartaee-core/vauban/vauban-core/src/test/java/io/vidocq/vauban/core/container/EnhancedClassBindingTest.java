@@ -1,0 +1,239 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.vauban.core.container;
+
+import static io.vidocq.vauban.core.container.EnhancedMethodBindingTest.BINDINGS;
+import static io.vidocq.vauban.core.container.EnhancedMethodBindingTest.INTERCEPTED;
+import static io.vidocq.vauban.core.container.EnhancedMethodBindingTest.levels;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.vidocq.vauban.core.container.EnhancedMethodBindingTest.Extensions;
+import io.vidocq.vauban.core.container.EnhancedMethodBindingTest.Level;
+import io.vidocq.vauban.core.container.EnhancedMethodBindingTest.LevelLiteral;
+import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
+import jakarta.annotation.Priority;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.inject.build.compatible.spi.AnnotationBuilder;
+import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
+import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;
+import jakarta.enterprise.inject.build.compatible.spi.Enhancement;
+import jakarta.interceptor.AroundConstruct;
+import jakarta.interceptor.AroundInvoke;
+import jakarta.interceptor.Interceptor;
+import jakarta.interceptor.InterceptorBinding;
+import jakarta.interceptor.InvocationContext;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Inherited;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.function.Consumer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/**
+ * An interceptor binding an {@code @Enhancement} adds to a class binds what the same annotation on the class binds in
+ * the source. Every case runs twice, as in {@link EnhancedMethodBindingTest}: the extension runs at start, then the
+ * build freezes it and the start loads the record.
+ */
+class EnhancedClassBindingTest {
+
+    private static final String HIGH = "high";
+    private static final String LOW = "low";
+    private static final String BUILT = "built";
+
+    @TempDir
+    Path output;
+
+    // ---- an @Inherited binding with a member, whose interceptors see the construction and the callbacks too ----
+
+    @InterceptorBinding
+    @Inherited
+    @Retention(RetentionPolicy.RUNTIME)
+    @Target({ElementType.TYPE, ElementType.METHOD, ElementType.CONSTRUCTOR})
+    public @interface Zone {
+        String value();
+    }
+
+    /** What both {@code @Zone} interceptors do. */
+    public abstract static class ZoneInterceptor {
+        private final String name;
+
+        ZoneInterceptor(String name) {
+            this.name = name;
+        }
+
+        @AroundConstruct
+        public Object construct(InvocationContext context) throws Exception {
+            return seen("constructor", context);
+        }
+
+        @PostConstruct
+        public void created(InvocationContext context) throws Exception {
+            seen("created", context);
+        }
+
+        @PreDestroy
+        public void destroyed(InvocationContext context) throws Exception {
+            seen("destroyed", context);
+        }
+
+        @AroundInvoke
+        public Object around(InvocationContext context) throws Exception {
+            return seen(context.getMethod().getName(), context);
+        }
+
+        private Object seen(String what, InvocationContext context) throws Exception {
+            INTERCEPTED.add(name + ":" + what + zones(context));
+            return context.proceed();
+        }
+    }
+
+    /** The {@code @Zone} bindings the invocation context gives. */
+    private static List<String> zones(InvocationContext context) {
+        return context.getInterceptorBindings().stream().filter(Zone.class::isInstance).map(Zone.class::cast)
+                .map(Zone::value).toList();
+    }
+
+    @Interceptor
+    @Priority(2000)
+    @Zone(LOW)
+    public static class LowZone extends ZoneInterceptor {
+        public LowZone() {
+            super(LOW);
+        }
+    }
+
+    @Interceptor
+    @Priority(2001)
+    @Zone(HIGH)
+    public static class HighZone extends ZoneInterceptor {
+        public HighZone() {
+            super(HIGH);
+        }
+    }
+
+    // ---- the beans ----
+
+    @Dependent
+    public static class Plain {
+        public void call() {
+            // bound through its class
+        }
+
+        @Level(LOW)
+        public void own() {
+            // its binding replaces the class's
+        }
+    }
+
+    @Dependent
+    @Level(LOW)
+    public static class LowClass {
+        public void call() {
+            // bound through its class
+        }
+    }
+
+    @Dependent
+    public static class Parent {
+        public void call() {
+            // bound through the class
+        }
+    }
+
+    @ApplicationScoped
+    public static class Child extends Parent {
+    }
+
+    // ---- the extensions ----
+
+    public static class BindLiteral implements BuildCompatibleExtension {
+        @Enhancement(types = {Plain.class, LowClass.class})
+        public void bind(ClassConfig config) {
+            config.addAnnotation(new LevelLiteral(HIGH, "a literal"));
+        }
+    }
+
+    public static class BindBuilt implements BuildCompatibleExtension {
+        @Enhancement(types = {Plain.class, LowClass.class})
+        public void bind(ClassConfig config) {
+            config.addAnnotation(AnnotationBuilder.of(Level.class).value(HIGH).member("note", BUILT).build());
+        }
+    }
+
+    public static class BindParent implements BuildCompatibleExtension {
+        @Enhancement(types = Parent.class)
+        public void bind(ClassConfig config) {
+            config.addAnnotation(AnnotationBuilder.of(Zone.class).value(HIGH).build());
+        }
+    }
+
+    // ---- the cases ----
+
+    @BeforeEach
+    void reset() {
+        INTERCEPTED.clear();
+        BINDINGS.clear();
+    }
+
+    private <T> List<String> intercepted(Extensions extensions, Class<T> type, Consumer<T> calls, Class<?>... classes) {
+        return EnhancedMethodBindingTest.intercepted(output, extensions, type, calls, classes);
+    }
+
+    private static void callBoth(Plain bean) {
+        bean.call();
+        bean.own();
+    }
+
+    /** {@code names} without the bindings the invocation context gave. */
+    private static List<String> callbacks(List<String> names) {
+        return names.stream().map(name -> name.replaceFirst("\\[.*", "")).toList();
+    }
+
+    /** BUG-20261205-75: missing for a literal, and for a built annotation once frozen. */
+    @ParameterizedTest
+    @EnumSource
+    void theInvocationContextGivesTheBindingAddedToTheClass(Extensions extensions) {
+        intercepted(extensions, Plain.class, EnhancedClassBindingTest::callBoth, BindLiteral.class);
+        assertTrue(levels().contains("high/a literal"), levels().toString());
+        assertEquals("low/", levels().getLast(), "the binding of the method, in place of the class's");
+        BINDINGS.clear();
+        intercepted(extensions, Plain.class, Plain::call, BindBuilt.class);
+        assertTrue(levels().contains("high/built"), levels().toString());
+    }
+
+    @ParameterizedTest
+    @EnumSource
+    void theContextsOfTheConstructionAndOfTheCallbacksGiveTheBindingAddedToTheClass(Extensions extensions) {
+        var seen = intercepted(extensions, Child.class, Child::call,
+                Parent.class, LowZone.class, HighZone.class, BindParent.class);
+        for (String call : List.of("constructor", "created", "call", "destroyed")) {
+            assertTrue(seen.contains("high:" + call + "[high]"), seen.toString());
+        }
+    }
+}

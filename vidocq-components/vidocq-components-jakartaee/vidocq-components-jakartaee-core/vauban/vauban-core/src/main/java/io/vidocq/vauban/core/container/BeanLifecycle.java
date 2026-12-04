@@ -97,13 +97,22 @@ final class BeanLifecycle {
         if (beanBindings == null || beanBindings.isEmpty()) {
             beanBindings = findInterceptorBindings(instance);
         }
+        var enhanced = interceptorManager.enhancedClassBindings(instance.getClass());
+        if (enhanced != null) {
+            beanBindings = enhanced.names();
+        }
         if (beanBindings.isEmpty()) {
             return false;
         }
         interceptorManager.setClassLoader(instance.getClass().getClassLoader());
-        var bindingAnns = (descriptor != null && !descriptor.interceptorBindingAnnotations().isEmpty())
-                ? new ArrayList<Annotation>(descriptor.interceptorBindingAnnotations())
-                : new ArrayList<Annotation>(collectBindingAnnotations(instance));
+        List<Annotation> bindingAnns;
+        if (enhanced != null) {
+            bindingAnns = enhanced.annotations();
+        } else if (descriptor != null && !descriptor.interceptorBindingAnnotations().isEmpty()) {
+            bindingAnns = descriptor.interceptorBindingAnnotations();
+        } else {
+            bindingAnns = List.copyOf(collectBindingAnnotations(instance));
+        }
         var lifecycleChain = interceptorManager.resolveLifecycleChain(
                 beanBindings, jakarta.annotation.PostConstruct.class, bindingAnns, ctx);
         if (lifecycleChain.isEmpty()) {
