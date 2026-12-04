@@ -130,10 +130,10 @@ class HumboldtIntegrationTest {
                 "Expected url.path attribute: " + spans);
         assertTrue(spans.contains("\"httpStatus\":200"),
                 "Expected http.response.status_code=200 attribute: " + spans);
-        // Note: the ECB applies binding at the class level (all methods of the bean
-        // that has @WithSpan somewhere are intercepted). plain() therefore also receives an
-        // span INTERNAL — Vauban CDI Lite behavior consistent with the pattern
-        // SmallRye/Quarkus. No strict assertion about absence.
+        // plain() has no @WithSpan: the two methods of its bean that have one leave it without a span
+        // (Vauban BUG-20261205-70).
+        assertFalse(spans.contains("\"kind\":\"INTERNAL\""),
+                "A method without @WithSpan should give no span - spans: " + spans);
     }
 
     // ============================================================
