@@ -458,9 +458,54 @@ public final class ProtobufJsonRuntime {
      * passed as a parameter is the {@code START_OBJECT} that begins the Any object.
      * We buffer the whole object in a {@link JsonObject} DOM so we can read
      * {@code @type} before the rest — JSON is unordered.
+     *
+     * <p>From the document, the object is built here, nesting bounded: {@code getObject()} of the JSON-P parser
+     * recurses once per level without a bound. A parser over an object built so returns its part of it.</p>
      */
     private static Any readAny(JsonParser parser, int depth) throws java.io.IOException {
-        return readAnyFromObject(parser.getObject(), depth);
+        JsonObject obj = parser instanceof DomJsonParser ? parser.getObject() : readObjectBounded(parser, depth);
+        return readAnyFromObject(obj, depth);
+    }
+
+    /**
+     * JSON objects and arrays an {@code Any} may nest, counted as JSON, the {@code Any} object at {@code depth}:
+     * its message is checked again level by level as it is read, but a repeated field or a map adds a JSON level
+     * that is no message level, so the bound on the JSON is twice the one on the messages.
+     */
+    private static final int ANY_JSON_NESTING_LIMIT = 2 * RECURSION_LIMIT;
+
+    /** The members of the object {@code parser} just entered, refusing a container nested past the bound. */
+    private static JsonObject readObjectBounded(JsonParser parser, int depth) throws IOException {
+        checkJsonNesting(depth);
+        jakarta.json.JsonObjectBuilder builder = Json.createObjectBuilder();
+        while (nextKey(parser, "key")) {
+            String key = parser.getString();
+            builder.add(key, readValueBounded(parser, parser.next(), depth + 1));
+        }
+        return builder.build();
+    }
+
+    private static jakarta.json.JsonArray readArrayBounded(JsonParser parser, int depth) throws IOException {
+        checkJsonNesting(depth);
+        jakarta.json.JsonArrayBuilder builder = Json.createArrayBuilder();
+        for (JsonParser.Event e = parser.next(); e != JsonParser.Event.END_ARRAY; e = parser.next()) {
+            builder.add(readValueBounded(parser, e, depth + 1));
+        }
+        return builder.build();
+    }
+
+    private static JsonValue readValueBounded(JsonParser parser, JsonParser.Event e, int depth) throws IOException {
+        return switch (e) {
+            case START_OBJECT -> readObjectBounded(parser, depth);
+            case START_ARRAY -> readArrayBounded(parser, depth);
+            default -> parser.getValue();
+        };
+    }
+
+    private static void checkJsonNesting(int depth) throws IOException {
+        if (depth > ANY_JSON_NESTING_LIMIT) {
+            throw new IOException("JSON message had too many levels of nesting (limit " + RECURSION_LIMIT + ")");
+        }
     }
 
     private static Any readAnyFromObject(JsonObject obj, int depth) throws java.io.IOException {
@@ -496,13 +541,14 @@ public final class ProtobufJsonRuntime {
             return new Any(typeUrl, wktAnyValue(type, fullName, obj.get(ANY_VALUE), depth + 1));
         }
 
-        // Ordinary message: its members are those of the object but @type. They are read from the object
-        // itself: writing them back to a string to parse it again copied the rest of the document at each level.
+        // Ordinary message: its members are those of the object but @type, at the level of the object. They are
+        // read from the object itself: writing them back to a string to parse it again copied the rest of the
+        // document at each level. A well-known type above reads its "value" one level down: a JSON level of its own.
         var builder = Json.createObjectBuilder();
         for (var entry : obj.entrySet()) {
             if (!entry.getKey().equals(ANY_TYPE)) builder.add(entry.getKey(), entry.getValue());
         }
-        Object wrapped = readFromValue(type, builder.build(), depth + 1);
+        Object wrapped = readFromValue(type, builder.build(), depth);
         return new Any(typeUrl, Protobuf.toByteArray(wrapped));
     }
 
@@ -525,12 +571,40 @@ public final class ProtobufJsonRuntime {
     private static Object readFromValue(Class<?> type, JsonValue v, int depth) throws IOException {
         jakarta.json.stream.JsonParserFactory factory = Json.createParserFactory(null);
         try (JsonParser parser = switch (v) {
-            case JsonObject o -> factory.createParser(o);
-            case jakarta.json.JsonArray a -> factory.createParser(a);
+            case JsonObject o -> new DomJsonParser(factory.createParser(o));
+            case jakarta.json.JsonArray a -> new DomJsonParser(factory.createParser(a));
             default -> Json.createParser(new StringReader(jsonValueToString(v)));
         }) {
             return readFrom(type, parser, depth);
         }
+    }
+
+    /**
+     * A parser over a JSON value {@link #readObjectBounded} built: its nesting is bounded already, and
+     * {@code getObject()} returns the object it holds instead of building one again.
+     */
+    private static final class DomJsonParser implements JsonParser {
+        private final JsonParser delegate;
+
+        DomJsonParser(JsonParser delegate) {
+            this.delegate = delegate;
+        }
+
+        @Override public boolean hasNext() { return delegate.hasNext(); }
+        @Override public Event next() { return delegate.next(); }
+        @Override public Event currentEvent() { return delegate.currentEvent(); }
+        @Override public String getString() { return delegate.getString(); }
+        @Override public boolean isIntegralNumber() { return delegate.isIntegralNumber(); }
+        @Override public int getInt() { return delegate.getInt(); }
+        @Override public long getLong() { return delegate.getLong(); }
+        @Override public java.math.BigDecimal getBigDecimal() { return delegate.getBigDecimal(); }
+        @Override public jakarta.json.stream.JsonLocation getLocation() { return delegate.getLocation(); }
+        @Override public JsonObject getObject() { return delegate.getObject(); }
+        @Override public JsonValue getValue() { return delegate.getValue(); }
+        @Override public jakarta.json.JsonArray getArray() { return delegate.getArray(); }
+        @Override public void skipArray() { delegate.skipArray(); }
+        @Override public void skipObject() { delegate.skipObject(); }
+        @Override public void close() { delegate.close(); }
     }
 
     /** Rejects a JSON object or array nested deeper than {@link #RECURSION_LIMIT}. */

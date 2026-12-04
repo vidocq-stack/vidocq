@@ -60,6 +60,16 @@ class NestingDepthTest {
         }
     }
 
+    /** A message holding an {@code Any}, which may hold a Holder again. */
+    @ProtobufMessage("champollion.test.Holder")
+    public record Holder(
+            @ProtobufField(number = 1, type = FieldType.MESSAGE) Any any,
+            @ProtobufField(number = 2, type = FieldType.INT32) int x) {}
+
+    static {
+        io.vidocq.champollion.protobuf.wkt.TypeRegistry.register(Holder.class);
+    }
+
     /** A chain of {@code depth} singular messages below the top one, the innermost carrying {@code payload}. */
     private static Node chain(int depth, byte[] payload) {
         Node n = new Node(null, 0, 0, payload);
@@ -260,8 +270,41 @@ class NestingDepthTest {
         @Test
         void a_deep_any_fails_with_the_limit_not_a_stack_overflow() {
             String open = "{\"@type\":\"type.googleapis.com/google.protobuf.Any\",\"value\":";
-            String json = open.repeat(5_000) + "{}" + "}".repeat(5_000);
+            String json = open.repeat(50_000) + "{}" + "}".repeat(50_000);
             assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Any.class, json));
+        }
+
+        @Test
+        void a_deep_value_in_an_any_fails_before_the_object_is_built() {
+            // The Any object is buffered to read @type first: building it must be bounded too.
+            String any = "{\"@type\":\"type.googleapis.com/google.protobuf.Value\",\"value\":"
+                    + "[".repeat(50_000) + "]".repeat(50_000) + "}";
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Any.class, any));
+            String holder = "{\"any\":" + any + "}";
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Holder.class, holder));
+        }
+
+        @Test
+        void a_deep_unknown_member_of_an_any_fails_before_the_object_is_built() {
+            String any = "{\"@type\":\"type.googleapis.com/champollion.test.Holder\",\"unknown\":"
+                    + "{\"a\":".repeat(50_000) + "1" + "}".repeat(50_000) + "}";
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Any.class, any));
+        }
+
+        @Test
+        void an_any_and_the_message_it_holds_count_one_level() {
+            // protobuf-java-util accepts 100 hops of a message holding an Any that holds it again.
+            Holder within = ProtobufJson.fromJson(Holder.class, holderChain(CodedInputStream.DEFAULT_RECURSION_LIMIT));
+            assertTrue(within.any().type_url().endsWith("/champollion.test.Holder"), within.any().type_url());
+
+            String past = holderChain(CodedInputStream.DEFAULT_RECURSION_LIMIT + 1);
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Holder.class, past));
+        }
+
+        /** A Holder whose Any holds a Holder, {@code hops} times; the innermost Holder sets x. */
+        private static String holderChain(int hops) {
+            String hop = "\"any\":{\"@type\":\"type.googleapis.com/champollion.test.Holder\",";
+            return "{" + hop.repeat(hops) + "\"x\":1" + "}".repeat(hops) + "}";
         }
 
         private static String nestedNodeJson(int depth) {

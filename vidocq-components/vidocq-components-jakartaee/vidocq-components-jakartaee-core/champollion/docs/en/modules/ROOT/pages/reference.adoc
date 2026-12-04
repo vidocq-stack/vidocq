@@ -412,10 +412,11 @@ one another, and so does any self-recursive message. Each level costs the reader
 bound the depth:
 
 * **Binary**: every embedded message counts one level against the recursion limit of the `CodedInputStream`,
-  100 by default (`CodedInputStream.DEFAULT_RECURSION_LIMIT`), as in protobuf-java: a singular field, a repeated
-  one and a map value alike. Past the limit, the parser throws a `MalformedProtobufException` ("too many levels of
-  nesting"). A `Value` nested in lists counts two levels per list (`Value`, then `ListValue`). To accept deeper
-  messages, create the stream and raise its limit:
+  100 by default (`CodedInputStream.DEFAULT_RECURSION_LIMIT`): a singular field, a repeated one and a map value
+  alike. protobuf-java counts the same, but for a map value, which counts two levels there (the entry, then the
+  value). Past the limit, the parser throws a `MalformedProtobufException` ("too many levels of nesting"). A `Value`
+  nested in lists counts two levels per list (`Value`, then `ListValue`). To accept deeper messages, create the
+  stream and raise its limit:
 +
 [source,java]
 ----
@@ -425,7 +426,11 @@ MyMessage m = Protobuf.parser(MyMessage.class).parseFrom(in);
 ----
 * **JSON**: `ProtobufJson.fromJson` refuses a document whose objects and arrays read as messages (a message, a
   `Struct`, a `ListValue`, an `Any`) nest more than 100 levels below the top one, with an `UncheckedIOException`.
-  This limit is fixed.
+  An `Any` and the message it holds are one object, so one level; the `value` of a well-known type in an `Any` is
+  one level further down. The object of an `Any` is buffered to read `@type` first: while it is buffered, the
+  level of the `Any` plus the JSON objects and arrays nested in it, the arrays of repeated fields and the objects
+  of maps included, may not pass 200.
+  These limits are fixed.
 
 A singular message field is read in place, in one pass: when the same field occurs more than once, the occurrences
 are merged as proto3 requires, without buffering the field's bytes (BUG-20261204-10). Before, the reflective
