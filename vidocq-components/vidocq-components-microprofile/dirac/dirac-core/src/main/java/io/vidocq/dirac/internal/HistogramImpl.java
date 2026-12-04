@@ -27,12 +27,13 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.LongAccumulator;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.LongSupplier;
 
 /**
- * M3 in-memory histogram implementation.
+ * Histogram of bounded size: the count, the sum, the maximum and the configured buckets are exact since the histogram
+ * was created, and the rest of a snapshot comes from a bounded sample of the recent values ({@link RecentValues}).
  */
 final class HistogramImpl implements Histogram {
     private static final double[] DEFAULT_PERCENTILES = {0.5d, 0.75d, 0.95d, 0.98d, 0.99d, 0.999d};
@@ -40,19 +41,30 @@ final class HistogramImpl implements Histogram {
     private final LongAdder count = new LongAdder();
     private final LongAdder sum = new LongAdder();
     private final LongAccumulator max = new LongAccumulator(Long::max, Long.MIN_VALUE);
-    private final ConcurrentLinkedQueue<Long> values = new ConcurrentLinkedQueue<>();
+    private final RecentValues recentValues;
     private final double[] configuredPercentiles;
+    /** The upper bounds, in ascending order, each of them once. */
     private final double[] configuredBuckets;
+    /** The number of values between each bound and the one before it: one increment per value recorded. */
+    private final LongAdder[] bucketCounts;
 
     HistogramImpl() {
         this(null, false);
     }
 
     HistogramImpl(String metricName, boolean timerMetric) {
+        this(metricName, timerMetric, System::nanoTime);
+    }
+
+    HistogramImpl(String metricName, boolean timerMetric, LongSupplier clock) {
+        this.recentValues = new RecentValues(clock);
         this.configuredPercentiles = DistributionConfig.resolvePercentiles(metricName, DEFAULT_PERCENTILES);
-        this.configuredBuckets = timerMetric
+        var buckets = timerMetric
                 ? DistributionConfig.resolveTimerBuckets(metricName)
                 : DistributionConfig.resolveHistogramBuckets(metricName);
+        this.configuredBuckets = Arrays.stream(buckets).sorted().distinct().toArray();
+        this.bucketCounts = new LongAdder[configuredBuckets.length];
+        Arrays.setAll(bucketCounts, _ -> new LongAdder());
     }
 
     @Override
@@ -62,10 +74,24 @@ final class HistogramImpl implements Histogram {
 
     @Override
     public void update(long value) {
-        values.add(value);
+        // The count before the buckets: a reader takes them in the other order, so no bucket exceeds the count.
         count.increment();
         sum.add(value);
         max.accumulate(value);
+        countInBucket(value);
+        recentValues.add(value);
+    }
+
+    private void countInBucket(long value) {
+        if (bucketCounts.length == 0) {
+            return;
+        }
+        double bound = value;
+        var found = Arrays.binarySearch(configuredBuckets, bound);
+        var bucket = found >= 0 ? found : -found - 1;
+        if (bucket < bucketCounts.length) {
+            bucketCounts[bucket].increment();
+        }
     }
 
     @Override
@@ -80,16 +106,28 @@ final class HistogramImpl implements Histogram {
 
     @Override
     public Snapshot getSnapshot() {
-        var snapshotValues = values.stream().mapToLong(Long::longValue).toArray();
-        Arrays.sort(snapshotValues);
-        return new HistogramSnapshotImpl(snapshotValues, configuredPercentiles, configuredBuckets);
+        return new HistogramSnapshotImpl(recentValues.sample(), highest(), configuredPercentiles, buckets());
+    }
+
+    /** The highest value recorded, 0 when there is none. */
+    private long highest() {
+        var highest = max.get();
+        return highest == Long.MIN_VALUE ? 0L : highest;
+    }
+
+    private Snapshot.HistogramBucket[] buckets() {
+        var result = new Snapshot.HistogramBucket[configuredBuckets.length];
+        long atOrBelow = 0L;
+        for (int index = 0; index < result.length; index++) {
+            atOrBelow += bucketCounts[index].sum();
+            result[index] = new Snapshot.HistogramBucket(configuredBuckets[index], atOrBelow);
+        }
+        return result;
     }
 
     HistogramSnapshot snapshot() {
         var snapshot = (HistogramSnapshotImpl) getSnapshot();
         var percentileValues = snapshot.percentileValues();
-        var smallest = snapshot.sortedValues.length == 0 ? 0 : snapshot.sortedValues[0];
-        var largest = snapshot.sortedValues.length == 0 ? 0 : snapshot.sortedValues[snapshot.sortedValues.length - 1];
         double p50 = percentileValueAt(percentileValues, 0);
         double p75 = percentileValueAt(percentileValues, 1);
         double p95 = percentileValueAt(percentileValues, 2);
@@ -97,10 +135,10 @@ final class HistogramImpl implements Histogram {
         double p99 = percentileValueAt(percentileValues, 4);
         double p999 = percentileValueAt(percentileValues, 5);
         return new HistogramSnapshot(
-                snapshot.size(),
+                getCount(),
                 getSum(),
-                smallest,
-                largest,
+                snapshot.sample.min(),
+                snapshot.highest,
                 snapshot.getMean(),
                 p50,
                 p75,
@@ -119,39 +157,33 @@ final class HistogramImpl implements Histogram {
     }
 
     private static final class HistogramSnapshotImpl extends Snapshot {
-        private final long[] sortedValues;
+        private final RecentValues.Sample sample;
+        private final long highest;
         private final double[] percentiles;
-        private final double[] buckets;
+        private final HistogramBucket[] buckets;
 
-        private HistogramSnapshotImpl(long[] sortedValues, double[] percentiles, double[] buckets) {
-            this.sortedValues = sortedValues;
+        private HistogramSnapshotImpl(RecentValues.Sample sample, long highest, double[] percentiles,
+                                      HistogramBucket[] buckets) {
+            this.sample = sample;
+            this.highest = highest;
             this.percentiles = percentiles;
             this.buckets = buckets;
         }
 
+        /** "The number of values in the snapshot": those of the sample, not the count of the histogram. */
         @Override
         public long size() {
-            return sortedValues.length;
+            return sample.size();
         }
 
         @Override
         public double getMax() {
-            if (sortedValues.length == 0) {
-                return 0d;
-            }
-            return sortedValues[sortedValues.length - 1];
+            return highest;
         }
 
         @Override
         public double getMean() {
-            if (sortedValues.length == 0) {
-                return 0d;
-            }
-            long total = 0;
-            for (var value : sortedValues) {
-                total += value;
-            }
-            return ((double) total) / sortedValues.length;
+            return sample.mean();
         }
 
         @Override
@@ -159,31 +191,20 @@ final class HistogramImpl implements Histogram {
             var result = new PercentileValue[percentiles.length];
             for (int index = 0; index < percentiles.length; index++) {
                 var percentile = percentiles[index];
-                result[index] = new PercentileValue(percentile, valueAtPercentile(percentile));
+                result[index] = new PercentileValue(percentile, sample.quantile(percentile));
             }
             return result;
         }
 
         @Override
         public HistogramBucket[] bucketValues() {
-            var result = new HistogramBucket[buckets.length];
-            for (int index = 0; index < buckets.length; index++) {
-                var bucket = buckets[index];
-                long bucketCount = 0L;
-                for (var value : sortedValues) {
-                    if (value <= bucket) {
-                        bucketCount++;
-                    }
-                }
-                result[index] = new HistogramBucket(bucket, bucketCount);
-            }
-            return result;
+            return buckets.clone();
         }
 
         @Override
         public void dump(OutputStream output) {
             var builder = new StringBuilder();
-            for (var value : sortedValues) {
+            for (var value : sample.values()) {
                 builder.append(value).append('\n');
             }
             try {
@@ -191,15 +212,6 @@ final class HistogramImpl implements Histogram {
             } catch (IOException exception) {
                 throw new IllegalStateException("Unable to dump histogram snapshot", exception);
             }
-        }
-
-        private double valueAtPercentile(double percentile) {
-            if (sortedValues.length == 0) {
-                return 0d;
-            }
-            var rank = (int) Math.ceil(percentile * sortedValues.length);
-            var index = Math.clamp(rank - 1L, 0, sortedValues.length - 1);
-            return sortedValues[index];
         }
     }
 }

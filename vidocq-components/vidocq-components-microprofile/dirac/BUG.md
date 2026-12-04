@@ -6,6 +6,49 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261205-30 — A histogram or a timer keeps every value it ever recorded
+
+- **Opening date**: 2026-12-04
+- **Status**: FIXED (Vidocq/vidocq#951)
+
+### Symptom
+
+The memory of an application grows with every `@Timed` call and every `Histogram.update`, about 48 bytes each, until
+the process runs out of it. Each scrape of `/metrics` costs more than the previous one: it copied and sorted every
+value since the start, then scanned them once per bucket.
+
+### Minimal repro
+
+`HistogramImplTest.holdsABoundedNumberOfValues`: after 100 000 updates, the snapshot held 100 000 values.
+
+### Cause
+
+`HistogramImpl.update` added each value to a `ConcurrentLinkedQueue` that nothing emptied. `TimerImpl` records in a
+`HistogramImpl`. The quantiles, the mean, the maximum and the buckets were computed from that queue at each read.
+
+### Fix
+
+`RecentValues`, a sample of the last five to six minutes: six slices of one minute, 512 values each at most, 3072 in
+all (24 KiB), allocated by chunks of 32. Once a slice is full, it is a uniform random sample of its minute (reservoir
+sampling), and its values weigh what the minute recorded. Recording takes no lock: one `getAndIncrement` and, less and
+less often, one write; the queue cost a compare-and-set loop and two allocations.
+
+- MicroProfile Metrics 5.1, "Prometheus / OpenMetrics formats": "Quantile values, as used in Histogram and Timer
+  output, should represent recent values (typically from the last 5-10 minutes). If no data is available from that
+  timeframe, the value must be set to NaN." Hence a window in time rather than the last N values, and `NaN` instead of
+  0 for a quantile without a value.
+- The Javadoc of `Snapshot` describes "the values in the snapshot": `size()`, `getMean()`, `percentileValues()` and
+  `dump()` are those of the sample.
+- The count, the sum and the maximum stay exact since the start. The configured buckets too: they are counted when a
+  value is recorded (one `LongAdder` per bucket), so a Prometheus `_bucket` never decreases. They are now given in
+  ascending order and once each, whatever the order of the configuration.
+
+The other collections of Dirac do not grow with the calls: the registries hold one entry per metric name and set of
+tags, the interceptors one per annotated method and class, the gauge lookups one per class. An application that puts
+an unbounded value in a tag (a user, a raw path) still creates one metric per value.
+
+---
+
 ## BUG-20261128-04 — `GET /metrics/APPLICATION` answers 404 in a Turkish locale
 
 - **Opening date**: 2026-11-28

@@ -46,8 +46,12 @@ class HistogramSnapshotTest {
         System.clearProperty(HISTOGRAM_BUCKETS);
     }
 
+    /**
+     * MicroProfile Metrics 5.1 §"Prometheus / OpenMetrics formats": "If no data is available from that timeframe, the
+     * value must be set to NaN" (the quantiles).
+     */
     @Test
-    void emptyHistogramReportsZeros() {
+    void emptyHistogramReportsZerosAndNoQuantile() {
         var histogram = new HistogramImpl();
         var snapshot = histogram.getSnapshot();
         var typed = histogram.snapshot();
@@ -55,10 +59,10 @@ class HistogramSnapshotTest {
         assertEquals(0, snapshot.size());
         assertEquals(0d, snapshot.getMax());
         assertEquals(0d, snapshot.getMean());
-        assertEquals(0d, snapshot.percentileValues()[0].getValue());
+        assertEquals(Double.NaN, snapshot.percentileValues()[0].getValue());
         assertEquals(0, typed.min());
         assertEquals(0, typed.max());
-        assertEquals(0d, typed.p999());
+        assertEquals(Double.NaN, typed.p999());
     }
 
     @Test

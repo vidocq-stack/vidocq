@@ -21,14 +21,19 @@ package io.vidocq.dirac.internal;
 
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests M3 — Histogram, spec MicroProfile Metrics 5.1.1 §3.3.
  */
 class HistogramImplTest {
+    private static final String HISTOGRAM_BUCKETS = "mp.metrics.distribution.histogram.buckets";
 
     @Test
     void tracksCountSumAndSnapshotStatistics() {
@@ -101,5 +106,52 @@ class HistogramImplTest {
         assertEquals(10d, snapshot.p75());
         assertEquals(10d, snapshot.p95());
     }
-}
 
+    /**
+     * MicroProfile Metrics 5.1 §"Prometheus / OpenMetrics formats": the quantiles "should represent recent values".
+     * Nothing asks for every value recorded: a histogram holds a bounded number of them, whatever its count.
+     */
+    @Test
+    void holdsABoundedNumberOfValues() {
+        var now = new AtomicLong();
+        var histogram = new HistogramImpl(null, false, now::get);
+
+        for (int minute = 0; minute < 60; minute++) {
+            for (int i = 0; i < 2_000; i++) {
+                histogram.update(i);
+            }
+            assertTrue(histogram.getSnapshot().size() <= RecentValues.MAX_VALUES,
+                    () -> "values held: " + histogram.getSnapshot().size());
+            now.addAndGet(RecentValues.SLICE_NANOS);
+        }
+
+        assertEquals(120_000, histogram.getCount());
+    }
+
+    @Test
+    void countSumMaxAndBucketsStayExactWhenTheirValuesAreNoLongerHeld() {
+        System.setProperty(HISTOGRAM_BUCKETS, "sizes=1000,10,10");
+        try {
+            var now = new AtomicLong();
+            var histogram = new HistogramImpl("sizes", false, now::get);
+            for (int i = 1; i <= 2_000; i++) {
+                histogram.update(i);
+            }
+            now.addAndGet(RecentValues.SLICES * RecentValues.SLICE_NANOS);
+            histogram.update(10);
+
+            var snapshot = histogram.getSnapshot();
+            assertEquals(1, snapshot.size());
+            assertEquals(2_001, histogram.getCount());
+            assertEquals(2_001_010, histogram.getSum());
+            assertEquals(2_000d, snapshot.getMax());
+            assertEquals(List.of("10.0:11", "1000.0:1001"), Arrays.stream(snapshot.bucketValues())
+                    .map(bucket -> bucket.getBucket() + ":" + bucket.getCount()).toList());
+            assertEquals(2_001, histogram.snapshot().count());
+            assertEquals(2_000, histogram.snapshot().max());
+            assertEquals(10d, histogram.snapshot().p50());
+        } finally {
+            System.clearProperty(HISTOGRAM_BUCKETS);
+        }
+    }
+}
