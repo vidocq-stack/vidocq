@@ -577,3 +577,38 @@ The extension follows the claims to the beans that hold them (`ClaimHolders`):
 
 A build that finds a claim to refuse prints it and freezes nothing (Vauban's rule for an extension that reports an
 error); the start refuses the deployment.
+
+---
+
+## BUG-20261205-56 — A refused token leaves no trace
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (fix/jwt-claim-scope)
+
+### Symptom
+
+A token the validator refuses gave a bare 401: no line in the log, at any level, and no `WWW-Authenticate` header. The
+401 and 403 of `@RolesAllowed` had no header either. Without a verification key (`mp.jwt.verify.publickey` and
+`.location` both unset) the tokens were ignored and every caller was anonymous, without a word.
+
+### Minimal repro
+
+`JwtAuthenticationFilterTest` (`refusedToken_*`, `invalidBearer_abortsWith401`, `tokenWithoutAVerificationKey_*`) and
+`RolesAllowedEnforcementTest` ("the challenge of a refusal").
+
+### Cause
+
+`JwtAuthenticationFilter` dropped the `JwtValidationException`, whose message says why, and built the response without
+a header. RFC 6750, section 3: the resource server "MUST include the HTTP `WWW-Authenticate` response header field".
+
+### Fix
+
+- **Header** (`BearerChallenge`): `Bearer realm="MP-JWT", error="invalid_token"` for a refused token; no error code for
+  a caller without one; `error="insufficient_scope"` on the 403 of a token without the role. `@DenyAll`, and a caller
+  another mechanism authenticated, get a 403 without it. No `error_description`: the reason stays on the server.
+- **Log**: one `DEBUG` line per refusal, logger `io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter`: `Bearer token
+  refused: token has expired`. Anyone who reaches the server can have tokens refused, and an expired one is ordinary: a
+  level that is on by default would let the clients decide the size of the log. The line holds neither the token nor a
+  claim value, is cut at 200 characters and has no control character (a token's `kid` or `alg` is the client's text).
+  The message of `mp.jwt.verify.token.age` no longer gives the age, which tells `iat`.
+- **No key**: one `WARNING` per start, at the first token ignored.

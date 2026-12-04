@@ -25,6 +25,7 @@ import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
+import org.eclipse.microprofile.jwt.JsonWebToken;
 
 import java.security.Principal;
 import java.util.Set;
@@ -36,7 +37,8 @@ import java.util.Set;
  *
  * <ul>
  *   <li>{@code @DenyAll} → always {@code 403}.</li>
- *   <li>{@code @RolesAllowed} → {@code 401} if not authenticated, {@code 403} if no role matches.</li>
+ *   <li>{@code @RolesAllowed} → {@code 401} if not authenticated, {@code 403} if no role matches, with the
+ *   {@code WWW-Authenticate} header of RFC 6750 ({@link BearerChallenge}).</li>
  * </ul>
  * ({@code @PermitAll} and unannotated methods register no filter.)
  */
@@ -62,22 +64,23 @@ public final class RolesAllowedRequestFilter implements ContainerRequestFilter {
     @Override
     public void filter(ContainerRequestContext requestContext) {
         if (denyAll) {
-            abort(requestContext, Response.Status.FORBIDDEN);
+            requestContext.abortWith(forbidden()); // no token would open it, so none is asked for
             return;
         }
         SecurityContext security = requestContext.getSecurityContext();
         Principal user = security == null ? null : security.getUserPrincipal();
         if (user == null) {
-            abort(requestContext, Response.Status.UNAUTHORIZED); // not authenticated
+            requestContext.abortWith(BearerChallenge.authenticationRequired());
             return;
         }
         boolean granted = rolesAllowed.stream().anyMatch(security::isUserInRole);
         if (!granted) {
-            abort(requestContext, Response.Status.FORBIDDEN); // authenticated but role missing
+            // authenticated but role missing: another token may do, if the caller came with one
+            requestContext.abortWith(user instanceof JsonWebToken ? BearerChallenge.insufficientScope() : forbidden());
         }
     }
 
-    private static void abort(ContainerRequestContext requestContext, Response.Status status) {
-        requestContext.abortWith(Response.status(status).build());
+    private static Response forbidden() {
+        return Response.status(Response.Status.FORBIDDEN).build();
     }
 }

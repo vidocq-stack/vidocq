@@ -34,6 +34,7 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -173,5 +174,16 @@ class JwtClaimsValidatorTest {
         assertDoesNotThrow(() -> validator.validate(upnOnly, lenient(), CLOCK));
         JsonObject preferredOnly = Json.createObjectBuilder().add("preferred_username", SUBJECT).build();
         assertDoesNotThrow(() -> validator.validate(preferredOnly, lenient(), CLOCK));
+    }
+
+    /** The message goes to the server's log (BUG-20261205-56): it says what is wrong, never a value of the token. */
+    @Test
+    void messages_holdNoClaimValue() {
+        JsonObject foreign = claims().add("iss", "https://other.example").add(AUD_CLAIM, "other-audience")
+                .add(IAT, NOW_S - 4321).build();
+
+        assertFalse(rejection(foreign, config(Optional.of(ISS), Set.of(), true, Optional.empty())).contains("other"));
+        assertFalse(rejection(foreign, config(Optional.empty(), Set.of(AUD), true, Optional.empty())).contains("other"));
+        assertFalse(rejection(foreign, config(Optional.empty(), Set.of(), true, Optional.of(60L))).contains("4321"));
     }
 }

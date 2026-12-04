@@ -31,13 +31,13 @@ import jakarta.ws.rs.container.ContainerRequestFilter;
 import jakarta.ws.rs.container.PreMatching;
 import jakarta.ws.rs.core.Cookie;
 import jakarta.ws.rs.core.HttpHeaders;
-import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.SecurityContext;
 import jakarta.ws.rs.ext.Provider;
 import org.eclipse.microprofile.config.ConfigProvider;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * MicroProfile JWT authentication filter: extracts the bearer token from:
@@ -50,9 +50,15 @@ import java.util.Map;
  * request is matched, ahead of every post-matching filter whatever its priority, and priority
  * {@link Priorities#AUTHENTICATION} among the pre-matching filters. ({@code setSecurityContext}
  * itself may be called from any request filter: {@code ContainerRequestContext} only forbids it
- * in a response filter.) A validation failure
- * aborts the request with {@code 401}. When no token is present the request remains anonymous
+ * in a response filter.) A validation failure aborts the request with {@code 401} and the
+ * {@code WWW-Authenticate} header of RFC 6750. When no token is present the request remains anonymous
  * — authorization ({@code @RolesAllowed}, etc.) will decide.</p>
+ *
+ * <p>The reason of a refusal is logged at {@code DEBUG}: anyone who reaches the server can have a token
+ * refused, and a client whose token has just expired does it in normal operation, so a level that is on by
+ * default would let the clients decide how large the log is. The line holds neither the token nor a claim. The
+ * one thing only the operator can mend, tokens ignored for want of a verification key, is a {@code WARNING},
+ * once.</p>
  *
  * <p>Also sets the token on the {@link JsonWebTokenContext} (request scope) to make the
  * principal injectable via CDI ({@code @Inject JsonWebToken}).</p>
@@ -67,6 +73,11 @@ public class JwtAuthenticationFilter implements ContainerRequestFilter {
     /** MP JWT spec §9.2.3: default token header name. */
     private static final String DEFAULT_TOKEN_HEADER = "Authorization";
 
+    private static final System.Logger LOG = System.getLogger(JwtAuthenticationFilter.class.getName());
+    /** How much of a validator's message one line of the log holds. */
+    private static final int MAX_REASON_LENGTH = 200;
+
+    private final AtomicBoolean ignoredTokenReported = new AtomicBoolean();
     private JwtValidator validator;
     private JsonWebTokenContext tokenContext;
 
@@ -83,10 +94,14 @@ public class JwtAuthenticationFilter implements ContainerRequestFilter {
     @Override
     public void filter(ContainerRequestContext requestContext) {
         String rawToken = extractToken(requestContext);
-        if (rawToken == null || validator == null) {
-            // No token, or MP-JWT not configured (no JwtValidator) → leave the request anonymous.
-            // Without the validator-null guard, an app that ships cervantes but configures no
-            // mp.jwt.verify.* (e.g. a second, non-OIDC Bearer issuer) would NPE on every Bearer.
+        if (rawToken == null) {
+            return; // no token → leave the request anonymous
+        }
+        if (validator == null) {
+            // MP-JWT not configured (no JwtValidator) → leave the request anonymous. Without this
+            // guard, an app that ships cervantes but configures no mp.jwt.verify.* (e.g. a second,
+            // non-OIDC Bearer issuer) would NPE on every Bearer.
+            warnThatTokensAreIgnored();
             return;
         }
         try {
@@ -95,9 +110,34 @@ public class JwtAuthenticationFilter implements ContainerRequestFilter {
             SecurityContext previous = requestContext.getSecurityContext();
             boolean secure = previous != null && previous.isSecure();
             requestContext.setSecurityContext(new JwtSecurityContext(jwt, secure));
-        } catch (JwtValidationException _) {
-            requestContext.abortWith(Response.status(Response.Status.UNAUTHORIZED).build());
+        } catch (JwtValidationException e) {
+            LOG.log(System.Logger.Level.DEBUG, () -> "Bearer token refused: " + reason(e, rawToken));
+            requestContext.abortWith(BearerChallenge.invalidToken());
         }
+    }
+
+    /** Once per filter: whoever may send a request may send a million of them. */
+    private void warnThatTokensAreIgnored() {
+        if (ignoredTokenReported.compareAndSet(false, true)) {
+            LOG.log(System.Logger.Level.WARNING, "A bearer token was received and ignored, and so is every other one: no"
+                    + " verification key is configured, so callers stay anonymous. Set mp.jwt.verify.publickey or"
+                    + " mp.jwt.verify.publickey.location to authenticate them.");
+        }
+    }
+
+    /**
+     * Why a token was refused, on one line of bounded length and without the token: the message of a validator may
+     * quote what the client sent, and its cause too, which is why the cause is not logged.
+     */
+    private static String reason(JwtValidationException refusal, String rawToken) {
+        String message = String.valueOf(refusal.getMessage());
+        if (!rawToken.isEmpty()) {
+            message = message.replace(rawToken, "<token>");
+        }
+        StringBuilder reason = new StringBuilder();
+        message.codePoints().limit(MAX_REASON_LENGTH)
+                .forEach(c -> reason.appendCodePoint(Character.isISOControl(c) ? ' ' : c));
+        return reason.toString();
     }
 
     /**

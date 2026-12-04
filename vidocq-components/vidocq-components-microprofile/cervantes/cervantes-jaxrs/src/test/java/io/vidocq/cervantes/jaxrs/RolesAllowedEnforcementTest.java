@@ -191,4 +191,45 @@ class RolesAllowedEnforcementTest {
         assertEquals(200, statusFor(filter, user("alice", "admin")));
         assertEquals(403, statusFor(filter, user("carol", "user"))); // class role "user" is no longer sufficient
     }
+
+    // --- the challenge of a refusal (RFC 6750 §3) ---
+
+    private static String challengeFor(ContainerRequestFilter filter, SecurityContext sc) throws Exception {
+        FakeRequestContext rc = new FakeRequestContext().securityContext(sc);
+        filter.filter(rc); // ContainerRequestFilter#filter declares throws IOException
+        return rc.challenge();
+    }
+
+    @Test
+    void callerWithoutAToken_isToldTheSchemeAndNoError() throws Exception {
+        ContainerRequestFilter filter = filterFor(OpenResource.class, "adminOnly");
+
+        assertEquals("Bearer realm=\"MP-JWT\"", challengeFor(filter, null));
+    }
+
+    @Test
+    void tokenWithoutTheRole_isToldItsScopeIsInsufficient() throws Exception {
+        ContainerRequestFilter filter = filterFor(OpenResource.class, "adminOnly");
+
+        assertEquals("Bearer realm=\"MP-JWT\", error=\"insufficient_scope\"", challengeFor(filter, user("bob", "user")));
+    }
+
+    /** No token opens a {@code @DenyAll} method, so none is asked for. */
+    @Test
+    void denyAll_challengesNobody() throws Exception {
+        assertNull(challengeFor(filterFor(OpenResource.class, "forbidden"), user("alice", "admin")));
+    }
+
+    /** A caller another mechanism authenticated has no token to replace. */
+    @Test
+    void callerOfAnotherMechanismWithoutTheRole_isNotChallenged() throws Exception {
+        SecurityContext basic = new SecurityContext() {
+            @Override public java.security.Principal getUserPrincipal() { return () -> "carol"; }
+            @Override public boolean isUserInRole(String role) { return false; }
+            @Override public boolean isSecure() { return false; }
+            @Override public String getAuthenticationScheme() { return BASIC_AUTH; }
+        };
+
+        assertNull(challengeFor(filterFor(OpenResource.class, "adminOnly"), basic));
+    }
 }

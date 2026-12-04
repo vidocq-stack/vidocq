@@ -144,10 +144,15 @@
                         <configuration>
                             <proc>none</proc>
                             <!-- Test-only: the test doubles build a DefaultJsonWebToken, an internal
-                                 type that cervantes-core exports only to cervantes-cdi-vauban. -->
+                                 type that cervantes-core exports only to cervantes-cdi-vauban, and a test reads
+                                 what the authentication filter logs through the JDK's own logging. -->
                             <compilerArgs combine.children="append">
                                 <arg>--add-exports</arg>
                                 <arg>io.vidocq.cervantes.core/io.vidocq.cervantes.internal=io.vidocq.cervantes.jaxrs</arg>
+                                <arg>--add-modules</arg>
+                                <arg>java.logging</arg>
+                                <arg>--add-reads</arg>
+                                <arg>io.vidocq.cervantes.jaxrs=java.logging</arg>
                             </compilerArgs>
                         </configuration>
                     </execution>
@@ -167,6 +172,7 @@
                         @{argLine}
                         --add-exports io.vidocq.cervantes.core/io.vidocq.cervantes.internal=io.vidocq.cervantes.jaxrs
                         --add-reads io.vidocq.cervantes.jaxrs=jakarta.json
+                        --add-reads io.vidocq.cervantes.jaxrs=java.logging
                     </argLine>
                 </configuration>
             </plugin>

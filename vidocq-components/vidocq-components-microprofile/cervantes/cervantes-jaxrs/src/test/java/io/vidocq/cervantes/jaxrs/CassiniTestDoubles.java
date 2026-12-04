@@ -95,6 +95,8 @@ final class CassiniTestDoubles {
 
         boolean isAborted() { return abortedWith != null; }
         int abortedStatus() { return abortedWith == null ? -1 : abortedWith.getStatus(); }
+        /** The {@code WWW-Authenticate} header of the refusal, or {@code null}. */
+        String challenge() { return abortedWith.getHeaderString("WWW-Authenticate"); }
 
         @Override public String getHeaderString(String name) { return headers.getFirst(name); }
         @Override public boolean containsHeaderString(String name, String valueSeparatorRegex, java.util.function.Predicate<String> valuePredicate) { throw new UnsupportedOperationException(); }

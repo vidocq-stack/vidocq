@@ -74,7 +74,7 @@ final class JwtClaimsValidator {
         if (iat != null && tokenAge.isPresent()) {
             long age = now - iat.longValue();
             if (age > tokenAge.get()) {
-                throw new JwtValidationException("token age " + age + "s exceeds mp.jwt.verify.token.age=" + tokenAge.get() + "s");
+                throw new JwtValidationException("token is older than mp.jwt.verify.token.age=" + tokenAge.get() + "s");
             }
         }
 
