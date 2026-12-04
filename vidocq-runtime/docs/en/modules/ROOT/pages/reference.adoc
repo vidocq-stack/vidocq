@@ -107,168 +107,57 @@ The `io.vidocq.runtime.extensions.*` modules each correspond to a built-in exten
 
 == MicroProfile Config keys
 
-[cols="2,1,2"]
+Every key has its explanation on a Configuration page. The runtime's own, where to write them and which source wins: xref:configuration.adoc[Configuration]. Those of each component: xref:configuration.adoc#components[The settings of each component].
+
+[cols="3,3"]
 |===
-| Key | Default | Description
+| Keys | Where they are described
 
-| `vidocq.http.host`
-| `0.0.0.0`
-| Bind address of the `default` listener. Alias for `vidocq.chappe.listener.default.host`.
+| `vidocq.profile`, `vidocq.config.dir`
+| xref:configuration.adoc#where[Where to write a setting]
 
-| `vidocq.http.port`
-| `8080`
-| Port of the `default` listener (HTTP/1.1 + H2c). Alias for `vidocq.chappe.listener.default.port`.
+| `vidocq.startup.*`, `vidocq.banner.*`, `vidocq.launch.mode`
+| xref:configuration.adoc#start[What the application prints when it starts]
 
-| `vidocq.chappe.listeners`
-| `default`
-| CSV list of listeners to start. It cannot list a listener an extension declares itself, such as the dev console's `dev` (xref:modules/vidocq-runtime-extensions.adoc#extension-listeners[A listener of an extension's own]).
+| `vidocq.log.console`, `vidocq.console.color`
+| xref:configuration.adoc#logging[Logs]
 
-| `vidocq.chappe.listener.<name>.host` +
-`vidocq.chappe.listener.<name>.port`
-| `0.0.0.0` +
-`8080` (for `default`)
-| Bind of a named listener. Between this key and the `vidocq.http.*` alias, the source of higher ordinal wins (`-Dvidocq.http.port` outranks this key in `vidocq.properties`), and within one source this key wins; any listener other than `default` must declare its port.
+| `vidocq.devconsole.*`
+| xref:configuration.adoc#dev-console[The dev console]
 
-| `vidocq.http.mount.<name>.*`
-| —
-| Declarative mounts (static resources, `restful`, `servlet`, …). Mounts are routed by descending `.priority`, the length of the prefix by default (longest prefix first), and two mounts on the same prefix of one listener fail at startup.
+| `vidocq.dev.*`
+| xref:configuration.adoc#dev[Dev mode], xref:configuration.adoc#dev-services[Dev services]
 
-| `vidocq.servlet.context-path`+
-`vidocq.servlet.listener` +
-`vidocq.servlet.session-timeout` +
-`vidocq.servlet.response-character-encoding`
-| `/` +
-`default` +
-`1800` +
-`UTF-8`
-| The Servlet extension: context path (the `web.xml` `<default-context-path>` when unset), listener, session timeout in seconds, and the default response encoding when no descriptor declares a `<response-character-encoding>` (`ISO-8859-1` restores the Servlet default). See xref:modules/vidocq-runtime-extensions.adoc#servlet[Servlet (Foy)].
+| `vidocq.migration.*`
+| xref:schema-migration.adoc#schema-migration-keys[Schema migration]
 
-| `vidocq.servlet.users.<name>.password`+
-`vidocq.servlet.users.<name>.roles` +
-`vidocq.servlet.confidential-port` +
-`vidocq.servlet.rotate-session-id-on-login`
-| none +
-none +
-none +
-`true`
-| Servlet security: development users of the in-memory identity store (an `IdentityStore` bean replaces them), the HTTPS port of `CONFIDENTIAL` constraints, and session id rotation on login. See xref:modules/vidocq-runtime-extensions.adoc#servlet[Servlet (Foy)].
+| `vidocq.http.*`, `vidocq.chappe.*`
+| xref:{page-component-version}@chappe::configuration.adoc#with-vidocq[Chappe]
 
-| `vidocq.websocket.allowed-origins`
-| _none_
-| Origins allowed to open a WebSocket besides the server's own: comma-separated (`https://admin.example.com, http://localhost:5173`), or `*` for any, which turns the protection against cross-site WebSocket hijacking off. Applies to Jakarta WebSocket endpoints and to native Chappe WebSocket mounts. A refused handshake answers 403 and logs a WARNING that names this key, for native routes and Jakarta WebSocket endpoints alike. A malformed entry stops the start. See xref:modules/vidocq-runtime-extensions.adoc#foy-websocket[Jakarta WebSocket (Foy)].
+| `vidocq.rest.*`
+| xref:{page-component-version}@cassini::configuration.adoc#with-vidocq[Cassini]
 
-| `vidocq.pool.url` +
-`vidocq.pool.username` / `vidocq.pool.password`
-| —
-| JDBC coordinates of the default Mansart datasource. A named datasource uses `vidocq.pool.<name>.url`.
+| `vidocq.servlet.*`, `vidocq.websocket.*`
+| xref:{page-component-version}@foy::configuration.adoc#with-vidocq[Foy]
 
-| `vidocq.persistence.<unit>.*`
-| —
-| Declares a Jakarta Persistence unit without a `persistence.xml` (`module`, `packages`, `classes`, `transaction-type`, `qualifier`, `scope`), or sets the pool and the properties of one (`datasource`, `non-jta-datasource`, `properties.<name>`). Without any such key, the application module's entities make a unit named `default` when no `persistence.xml` declares one. See xref:modules/vidocq-runtime-extensions.adoc#noether-persistence-keys[Units declared with keys].
+| `vidocq.pool.*`, `vidocq.data.*`
+| xref:{page-component-version}@mansart::configuration.adoc#with-vidocq[Mansart]
 
-| `vidocq.naming.<name without java:>`
-| —
-| Declares a JNDI `java:` name: `vidocq.naming.comp/env/jdbc/orders = javax.sql.DataSource @Named("orders")` binds a bean, a value starting with `java:` links to another name. A key outside `comp/`, `module/`, `app/` and `global/` fails the start. See xref:modules/vidocq-runtime-extensions.adoc#naming[JNDI java: names].
+| `vidocq.persistence.*`
+| xref:{page-component-version}@noether::configuration.adoc#with-vidocq[Noether]
 
-| `vidocq.pool.maxSize`
-| `10`
-| Mansart pool maximum size. See the Mansart pool extension for `minIdle`, `acquireTimeout`, `validation`, `xa`, …
-
-| `vidocq.migration.enabled` +
-`vidocq.migration.engine`
-| `true` +
-the one backend
-| Schema migration at boot, and the backend when both Flyway and Liquibase are present. See xref:modules/vidocq-runtime-extensions.adoc#schema-migration-keys[Schema migration].
-
-| `vidocq.migration.locations`+
-`vidocq.migration.<name>.locations`
-| the backend's
-| Script locations of the `@Default` datasource, and of a named one, which this key enrols. Read from every configuration source.
-
-| `vidocq.migration.failOnMissingLocations`
-| `false`
-| `true`: a Flyway location with no script stops the boot instead of migrating nothing.
-
-| `vidocq.rest.context-path`
-| `/`
-| Prefix under which Cassini mounts the JAX-RS application.
-
-| `vidocq.profile`
-| (empty)
-| Active profile (`dev`, `prod`, …): a key prefixed with `%<profile>.` wins over the plain key of its source. Environment variable `VIDOCQ_PROFILE`; without it, `mp.config.profile` names the profile. `vidocq:dev` sets `dev`. See xref:usage.adoc#profiles[Profiles].
-
-| `vidocq.config.dir`
-| (empty)
-| External override directory (`ExternalFileConfigSource`, ordinal 250).
-
-| `vidocq.log.console`
-| `auto`
-| `auto`: one aligned line per record on stdout when the application has not configured logging; `jdk`: keep the JDK console handler. See xref:modules/vidocq-runtime-core.adoc#console-logging[Console logging].
-
-| `vidocq.console.color`
-| `auto`
-| Console colours: `auto`, `always` or `never`. A non-empty `NO_COLOR` environment variable always disables them.
-
-| `vidocq.launch.mode`
-| `auto`
-| Launch mode shown by the startup banner and the startup report, and returned by `ExtensionContext.launchMode()`: `dev`, `test` or `prod`, forced instead of detected; `auto` detects it. Another value is reported as `VIDOCQ-CFG-001` and means `auto`. See xref:modules/vidocq-runtime-core.adoc#launch-mode[Launch mode].
-
-| `vidocq.startup.report`
-| `auto`
-| Level of the startup report: `auto` (`detailed` on the first boot of a dev launch, `summary` otherwise, `off` for an embedded deployment), `off`, `summary` or `detailed`. Another value is reported as `VIDOCQ-CFG-001` and means `auto`. See xref:modules/vidocq-runtime-core.adoc#startup-report[Startup report].
-
-| `vidocq.startup.require-frozen-extensions`
-| `false`
-| `true`: a start whose build compatible extensions ran because no record of the build was used fails, with the classes that differ from the build. A deployment whose extensions all ran at compile has no record and runs none: it starts. Another value than `true` or `false` is reported as `VIDOCQ-CFG-001` and means `false`. See xref:modules/vidocq-runtime-core.adoc#vidocq-gen-003[VIDOCQ-GEN-003].
-
-| `vidocq.banner.mode`
-| `auto`
-| Startup banner: `auto` (the art on a terminal or a dev launch, one INFO line elsewhere), `console`, `log` or `off`. See xref:modules/vidocq-runtime-core.adoc#startup-banner[Startup banner].
-
-| `vidocq.banner.location`
-| (empty)
-| Custom banner: `classpath:<resource>`, `file:<path>` or `<path>`; a `vidocq-banner.txt` resource is used without configuration.
-
-| `vidocq.devconsole.enabled`
-| `auto`
-| Dev console: `auto` (on in a dev launch, off otherwise), `true` or `false`. Another value is reported as `VIDOCQ-DEVC-003` and means `auto`. Read by `vidocq-runtime-devconsole-extension`. See xref:dev-console.adoc#configuration[Dev console].
-
-| `vidocq.devconsole.port`
-| `8888`
-| Port of the dev console, `0` for a free one that the dev reloads keep. A taken port falls back to a free one (`VIDOCQ-DEVC-004`).
-
-| `vidocq.devconsole.host`
-| `127.0.0.1`
-| Address of the dev console. Not a loopback address: `VIDOCQ-DEVC-002`. Anything but ASCII letters, digits and `.-_:%[]`: `VIDOCQ-DEVC-003`, and `127.0.0.1`.
+| `vidocq.naming.*`
+| xref:modules/vidocq-runtime-extensions.adoc#naming[JNDI `java:` names]
 |===
+
+A `vidocq.*` key that nothing reads has no effect, and the start says so: xref:configuration.adoc#check[Is my setting applied?]. Which keys are checked: xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`].
 
 TLS is not implemented yet: `vidocq.https.port`, `vidocq.tls.cert` and `vidocq.tls.key` are
 *planned*, and setting them today has no effect.
 
-[NOTE]
-====
-A `vidocq.*` key that nothing consumes is applied by nobody: the application silently keeps
-the default, and the mistake stays invisible whenever the configured value happens to *be* the
-default. Since 0.3.0 the runtime reports such a key as a startup warning, for every namespace an
-extension claims through `VidocqExtension.configKeys()`. The core claims `vidocq.log.`,
-`vidocq.console.`, `vidocq.banner.`, `vidocq.launch.` and `vidocq.startup.` itself, so a typo such as
-`vidocq.console.colour`, `vidocq.banner.enabled` or `vidocq.startup.reprot` is reported too. The warning
-carries the code xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`].
-====
+The priority of the sources: xref:configuration.adoc#priority[Which one wins].
 
-// TODO@user: extract the exhaustive key list from the shipped extensions. Each extension declares the keys it consumes via `VidocqExtension.configKeys()`; MicroProfile Config itself is provided by `vidocq-runtime-ravel-config-extension`.
-
-`ConfigSource` hierarchy (descending ordinal):
-
-[cols="1,2,3"]
-|===
-| Ordinal | Source | Description
-
-| 400 | `SystemPropertiesConfigSource` | `-Dkey=value`
-| 300 | `EnvConfigSource` | Environment variables
-| 250 | `ExternalFileConfigSource` | `${java.home}/conf/vidocq.properties` or `$VIDOCQ_CONFIG_DIR/vidocq.properties`
-| 100 | `PropertiesFileConfigSource` | Classpath `vidocq.properties`
-|===
+[[properties-files-order]]A key set in both `vidocq.properties` and `application.properties` takes its `application.properties` value, and its `vidocq.properties` value with the Config extension (`ravel-config`).
 
 [#configuration-key-descriptions]
 == Configuration key descriptions

@@ -462,7 +462,7 @@ project and starts the application with its dependencies and extensions on the m
 | Option | Description
 
 | `--port, -p <n>` | HTTP listening port, over the project's own setting.
-| `--config, -c <file>` | Path to an external `vidocq.properties` file.
+| `--config, -c <file>` | Path to an external `vidocq.properties` file. It has no effect today: the application does not read the property the option sets. Set `VIDOCQ_CONFIG_DIR` to the folder of the file instead (xref:configuration.adoc#external-file-explained[A file outside the application]).
 | `--debug` | Open a debug agent on port `5005` (`-Dvidocq.run.debug=true`).
 | `--maven-profile <ids>` | Maven profiles to activate, given to Maven as `-P<ids>` (see <<maven-profile>>).
 |===
@@ -746,6 +746,9 @@ belongs with Vidocq/vidocq#17.
 Reads and writes the project's `vidocq.properties` (project root, falling back to
 `src/main/resources`). `set` preserves comments, blank lines, key order and separator
 spacing, and creates the file when none exists.
+
+WARNING: The application reads the file of `src/main/resources` only. When the project has a `vidocq.properties` at its root too, this command
+reads and changes that one, and the application does not see it: delete it, or edit `src/main/resources/vidocq.properties` yourself.
 
 The Maven plugin has no `config` goal: in a build, `vidocq.properties` is a file of the sources, edited like the
 others, and xref:modules/vidocq-runtime-maven-plugin.adoc#report-goals[`vidocq:doctor`] reports the keys it does not

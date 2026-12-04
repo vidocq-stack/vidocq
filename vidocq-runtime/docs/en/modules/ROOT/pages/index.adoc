@@ -97,11 +97,14 @@ graph TB
 
 == Quick links
 
-* xref:getting-started.adoc[Getting started] — REST + DI + H2 persistence hello world
-* xref:usage.adoc[Usage] — jlink/jpackage/Docker packaging, MicroProfile Config, Health, Metrics, OpenAPI
-* xref:concepts.adoc[Concepts] — extension, lifecycle hooks, priority, discovery
-* xref:internals.adoc[Internals] — boot sequence, extension mechanism, threading
-* xref:tck.adoc[TCK status] — the eight MicroProfile TCKs on the assembled runtime
-* xref:reference.adoc[Reference] — configuration keys, Maven CLI, properties
-* xref:migration.adoc[Migration] — from Quarkus, Helidon, Spring Boot, Open Liberty, Payara Micro
+* xref:getting-started.adoc[Getting started]: a REST service, from the installation to the packaged application
+* xref:integration.adoc[Integration]: a new application, one more extension, or an existing Maven project
+* xref:configuration.adoc[Configuration]: where a setting goes, which source wins, and every key of the runtime
+* xref:usage.adoc[Usage]: dev mode, packaging, profiles, Health, Metrics, OpenAPI
+* xref:concepts.adoc[Concepts]: extension, lifecycle hooks, priority, discovery
+* xref:internals.adoc[Internals]: boot sequence, extension mechanism, threading
+* xref:reference.adoc[Reference]: coordinates, Maven goals, CLI commands, anomaly codes
+* xref:tck.adoc[TCK]: the eight MicroProfile TCKs on the assembled runtime
+* xref:whats-new.adoc[What's new]: by version
+* xref:migration.adoc[Migration]: from an older Vidocq, Spring Boot, Quarkus, or a Jakarta EE server
 * xref:modules/vidocq-runtime-core.adoc[Reactor sub-modules]

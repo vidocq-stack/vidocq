@@ -1218,6 +1218,8 @@ docker run --rm -p 8080:8080 \
     my-app:1.0.0
 ----
 
+The external configuration is for an application without the Config extension: xref:configuration.adoc#external-file-explained[A file outside the application].
+
 [#docker-linux-image]
 *An image built on macOS or Windows*. `vidocq:jlink` links against the JDK of the machine that runs
 it, so on macOS or Windows `target/dist` holds a Mach-O or PE `bin/java` that a Linux container cannot start. The goal
@@ -1551,7 +1553,7 @@ xref:usage.adoc#dev-changed-while-stopped[A change made while `vidocq:dev` did n
 [#debugger]
 == The debug agent of `vidocq:dev` and `vidocq:run`
 
-`vidocq:dev` starts its child JVM with a JDWP agent, and `vidocq:run` does when `-Dvidocq.run.debug=true` asks
+[[the-debug-agent-of-vidocqdev-and-vidocqrun]]`vidocq:dev` starts its child JVM with a JDWP agent, and `vidocq:run` does when `-Dvidocq.run.debug=true` asks
 for one. A JDWP agent executes what the debugger connected to it asks, so whoever can reach its port can run any
 code in the application JVM. The agent therefore listens on the loopback interface, `127.0.0.1`: a debugger on
 the same machine attaches to `localhost:5005` as before, and no other machine can connect.
@@ -2546,7 +2548,7 @@ has not been tried in Eclipse yet.
 
 == External override (`ExternalFileConfigSource`)
 
-`vidocq.properties` placed in `${java.home}/conf/` (jlink image) or pointed to by `$VIDOCQ_CONFIG_DIR` is read with ordinal 250. See xref:reference.adoc[Reference] for the full hierarchy.
+`vidocq.properties` placed in `${java.home}/conf/` (jlink image) or pointed to by `$VIDOCQ_CONFIG_DIR` is read with ordinal 250, except in an application with the Config extension. Where it is looked for, and the other sources: xref:configuration.adoc#external-file-explained[A file outside the application].
 
 == Prerequisites and limitations
 

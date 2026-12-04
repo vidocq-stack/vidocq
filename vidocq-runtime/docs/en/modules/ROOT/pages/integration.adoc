@@ -1,0 +1,530 @@
+= Integration
+:description: Create a Vidocq application, add an extension to one, or make one of an existing Maven project: with the CLI, with Maven alone, in several modules, and in your IDE.
+
+[.lead]
+How to bring Vidocq to the project you have. Each recipe starts from an existing state and ends with a request that answers.
+
+[cols="3,3,3"]
+|===
+| You have | What to do | Checked how
+
+| nothing yet
+| <<vidocq-cli,Create an application>>
+| Tests of every build; by hand with Vidocq 0.4.0
+
+| a Vidocq application that needs one more thing
+| <<vidocq-add,Add an extension>>
+| Tests of every build; by hand with Vidocq 0.4.0
+
+| a Maven project, without Vidocq
+| <<vidocq-existing-maven,Make it a Vidocq application>>
+| By hand with Vidocq 0.4.0 and Maven 3.10.0
+
+| Maven, and no wish for another tool
+| <<vidocq-maven,Maven alone>>
+| By hand with Vidocq 0.4.0 and Maven 3.10.0
+
+| several Maven modules
+| <<multi-module,Several modules>>
+| By hand with Vidocq 0.4.0
+
+| IntelliJ IDEA, VS Code or Eclipse
+| <<ide,Your IDE>>
+| The commands, by hand with Vidocq 0.4.0. What was tried inside each IDE: the links of the section
+
+| an application for Spring Boot, Quarkus or a Jakarta EE server
+| <<coming-from,Coming from another framework>>
+| Not tried: tables of correspondence
+
+| Gradle
+| Not supported: the build needs the Vidocq Maven plugin
+| Not tried
+|===
+
+One component without the rest, such as the REST engine in Tomcat or the HTTP server in a `main`, is another subject: each component has its Integration page, xref:{page-component-version}@cassini::integration.adoc[Cassini's] for instance.
+
+*What you need*: Java 25, and Maven 3.10.0, which the wrapper of a Vidocq project downloads.
+
+[#vidocq]
+== A Vidocq application
+
+It is an ordinary Maven project. Three things make it run on Vidocq: a `module-info.java`, the Vidocq Maven plugin, and one dependency per extension. There is no main class to write.
+
+[#vidocq-cli]
+=== Create one with the CLI
+
+Installing the CLI: xref:getting-started.adoc#step-1-install-the-cli[Getting started, Step 1].
+
+[source,bash]
+----
+vidocq create --name todo --group-id com.acme --extension cassini-rest
+cd todo
+vidocq dev
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/hello
+Hello from Vidocq!
+----
+
+For several extensions, repeat the option: `--extension cassini-rest --extension mansart-pool`. Without `--name`, on a terminal, the command asks its questions. The options: xref:modules/vidocq-runtime-cli.adoc#create[`vidocq create`]. The project step by step: xref:getting-started.adoc[Getting started].
+
+[#vidocq-add]
+=== Add an extension
+
+An extension brings one capability: REST, a connection pool, health checks. `vidocq extension list --available` lists them all.
+
+[source,bash]
+----
+vidocq extension add knock-health
+----
+
+[source,text]
+----
+✔ Added knock-health  (io.vidocq.runtime.extensions.microprofile:vidocq-runtime-knock-health-extension)
+✔ module-info.java updated  (requires/opens for knock-health)
+
+✔ pom.xml updated.
+----
+
+The command writes in your files. There is nothing else to configure, and you can write the same lines yourself:
+
+.pom.xml
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-knock-health-extension</artifactId>
+</dependency>
+----
+
+.src/main/java/module-info.java
+[source,java]
+----
+requires io.vidocq.runtime.extensions.microprofile.knock; // vidocq:knock-health
+----
+
+Keep the comments: they tell `vidocq extension remove knock-health` which lines to take away.
+
+Depending on the extension, the command also:
+
+* adds its settings to `src/main/resources/vidocq.properties`, as comments to complete (`mansart-pool`);
+* creates the folder where it reads its files (`flyway-migration`);
+* adds the xref:dev-services.adoc[dev service] that starts its database in dev mode (`mansart-pool`).
+
+[source,bash]
+----
+vidocq dev
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/health
+{"status":"UP","checks":[]}
+----
+
+What each extension can be told: xref:configuration.adoc#components[The settings of each component]. What each one does: xref:modules/vidocq-runtime-extensions.adoc#catalogue[the catalogue].
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The example is a project `com.acme:orders`, with one class:
+
+.src/main/java/com/acme/orders/Prices.java
+[source,java]
+----
+package com.acme.orders;
+
+import java.math.BigDecimal;
+
+public class Prices {
+
+    public BigDecimal of(String item) {
+        return new BigDecimal("12.50");
+    }
+}
+----
+
+*1. Declare Vidocq in the `pom.xml`.* Add the four marked parts to yours. A parent of your own stays.
+
+.pom.xml
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.acme</groupId>
+    <artifactId>orders</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <vidocq.mainModule>com.acme.orders</vidocq.mainModule>      <!--1-->
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>                                            <!--2-->
+                <groupId>io.vidocq.runtime</groupId>
+                <artifactId>vidocq-runtime-bom</artifactId>
+                <version>{project-version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+
+    <dependencies>
+        <dependency>                                                <!--3-->
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-core</artifactId>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>                                                <!--4-->
+                <groupId>io.vidocq.runtime</groupId>
+                <artifactId>vidocq-runtime-maven-plugin</artifactId>
+                <version>{project-version}</version>
+                <extensions>true</extensions>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+<1> The name of your module, the one of `module-info.java` below.
+<2> The versions of everything Vidocq: no other dependency needs one.
+<3> The runtime.
+<4> The plugin. `<extensions>true</extensions>` is what makes it complete the build. Without that line, `mvn package` succeeds, but makes a plain jar that does not start.
+
+*2. Make it a Java module*, with an empty declaration. Vidocq runs an application as a module, never from the class path.
+
+.src/main/java/module-info.java
+[source,java]
+----
+module com.acme.orders {
+}
+----
+
+If the project uses other libraries, each one needs its `requires`: the compiler names the missing ones. More: xref:java-modules.adoc[Java modules].
+
+*3. Add REST, and the Maven wrapper.*
+
+[source,bash]
+----
+vidocq extension add cassini-rest
+vidocq doctor --fix
+----
+
+`extension add` writes the dependency, and completes the module:
+
+[source,java]
+----
+module com.acme.orders {
+    requires static java.compiler; // vidocq:cassini-rest
+    requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:cassini-rest
+    requires jakarta.cdi; // vidocq:cassini-rest
+    requires jakarta.inject; // vidocq:cassini-rest
+    requires jakarta.ws.rs; // vidocq:cassini-rest
+    requires jakarta.json.bind; // vidocq:cassini-rest
+    requires io.vidocq.cassini.api; // vidocq:cassini-rest
+    opens com.acme.orders; // vidocq:cassini-rest
+}
+----
+
+`doctor` checks the project, and `--fix` repairs what it can. Here, it adds the Maven wrapper (`mvnw`), which gives the right Maven to everybody. Run `vidocq doctor` again whenever something does not work.
+
+*4. Write a resource*, and make `Prices` injectable: add `@ApplicationScoped` (`jakarta.enterprise.context.ApplicationScoped`) above its class.
+
+.src/main/java/com/acme/orders/OrderResource.java
+[source,java]
+----
+package com.acme.orders;
+
+import jakarta.inject.Inject;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+
+@Path("/orders")
+public class OrderResource {
+
+    @Inject
+    Prices prices;
+
+    @GET
+    @Path("/{item}")
+    public String order(@PathParam("item") String item) {
+        return item + " costs " + prices.of(item);
+    }
+}
+----
+
+*5. Start it.*
+
+[source,bash]
+----
+vidocq dev
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/orders/coffee
+coffee costs 12.50
+----
+
+[#existing-maven-errors]
+*When it does not work:*
+
+[cols="4,4"]
+|===
+| Message | Cause
+
+| `[Vauban] Unsatisfied dependency: field OrderResource.prices of type ...Prices`, at compilation
+| The class has no scope. Vidocq does not look at a class without a CDI annotation: give it `@ApplicationScoped`.
+
+| `it has no module-info.java (it is not a Java module), and Vidocq runs an application as one`
+| Step 2 is missing. The message lists the `requires` to write. `doctor --fix` does not create this file.
+
+| `The parameters 'mainModule' for goal ... are missing or invalid`
+| `vidocq.mainModule` is not in the `pom.xml` of the module the command runs in.
+
+| `mvn package` succeeds, but there is no `target/orders-1.0.0-SNAPSHOT/bin`
+| `<extensions>true</extensions>` is missing. `vidocq doctor` reports it as _Dependency codegen_.
+|===
+
+[#vidocq-maven]
+=== Maven alone, without the CLI
+
+The CLI writes files and calls Maven. All of it can be done without.
+
+*A new project*: copy the files of xref:getting-started.adoc#without-the-cli[Getting started, without the CLI]. Or let the plugin write them, from an empty folder:
+
+[source,bash,subs=attributes+]
+----
+mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:{project-version}:create \
+    -Dname=todo -DgroupId=com.acme -Dextensions=cassini-rest
+----
+
+*An existing project*: steps 1 and 2 above. Then use these commands in place of the CLI's:
+
+[cols="1,1"]
+|===
+| CLI | Maven
+
+| `vidocq dev` | `./mvnw process-classes vidocq:dev`
+| `vidocq start` | `./mvnw vidocq:run`
+| `vidocq extension add knock-health` | `./mvnw vidocq:add-extension -Dextensions=knock-health`
+| `vidocq extension list --available` | `./mvnw vidocq:list-extensions -Dvidocq.extensions.available=true`
+| `vidocq doctor --fix` | `./mvnw vidocq:doctor -Dvidocq.doctor.fix=true`
+| `vidocq build jlink` | `./mvnw package vidocq:jlink`
+|===
+
+The whole correspondence: xref:modules/vidocq-runtime-maven-plugin.adoc#cli-and-plugin[The CLI and the plugin].
+
+[#multi-module]
+== Several modules
+
+Keep one small module for the application, and put the business code in others. They need nothing from Vidocq: only the Jakarta APIs they use. The example has a module `shop-domain`, with `Prices`, and `shop-app`, the Vidocq application.
+
+.pom.xml, the parent
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.acme</groupId>
+    <artifactId>shop</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+
+    <modules>
+        <module>shop-domain</module>
+        <module>shop-app</module>
+    </modules>
+
+    <properties>
+        <vidocq.version>{project-version}</vidocq.version>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>io.vidocq.runtime</groupId>
+                <artifactId>vidocq-runtime-bom</artifactId>
+                <version>${vidocq.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+</project>
+----
+
+.shop-domain/pom.xml, after its `<parent>`
+[source,xml]
+----
+<artifactId>shop-domain</artifactId>
+
+<dependencies>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+.shop-domain/src/main/java/module-info.java
+[source,java]
+----
+module com.acme.shop.domain {
+    requires jakarta.cdi;
+
+    exports com.acme.shop.domain;
+    opens com.acme.shop.domain;      // <1>
+}
+----
+<1> A module opens its own packages only: the application cannot do it for this one.
+
+.shop-app/pom.xml, after its `<parent>`
+[source,xml]
+----
+<artifactId>shop-app</artifactId>
+
+<properties>
+    <vidocq.mainModule>com.acme.shop.app</vidocq.mainModule>
+</properties>
+
+<dependencies>
+    <dependency>
+        <groupId>com.acme</groupId>
+        <artifactId>shop-domain</artifactId>
+        <version>${project.version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.runtime</groupId>
+        <artifactId>vidocq-runtime-core</artifactId>
+    </dependency>
+</dependencies>
+
+<build>
+    <plugins>
+        <plugin>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-maven-plugin</artifactId>
+            <version>${vidocq.version}</version>
+            <extensions>true</extensions>
+            <executions>
+                <execution>
+                    <id>generate</id>
+                    <goals>
+                        <goal>generate</goal>
+                    </goals>
+                    <configuration>
+                        <scanDependencies>                                  <!--1-->
+                            <scanDependency>com.acme:shop-domain</scanDependency>
+                        </scanDependencies>
+                    </configuration>
+                </execution>
+            </executions>
+        </plugin>
+    </plugins>
+</build>
+----
+<1> The modules that hold beans or resources. The build of the application generates their code. Without this block the application works too, but generates that code at each start, and says so: _VAUBAN — RUNTIME CODE GENERATION FALLBACK_.
+
+.shop-app/src/main/java/module-info.java
+[source,java]
+----
+module com.acme.shop.app {
+    requires com.acme.shop.domain;
+}
+----
+
+The CLI works in the folder of the application, not in the parent's. Install the modules once, so that Maven finds `shop-domain` from there:
+
+[source,bash]
+----
+cd shop-app
+vidocq extension add cassini-rest
+cd ..
+mvn -DskipTests install
+cd shop-app
+vidocq dev
+----
+
+With the resource of the <<vidocq-existing-maven,previous recipe>> in `shop-app`, in the package `com.acme.shop.app`, and `Prices` in `shop-domain`, in `com.acme.shop.domain`:
+
+[source,console]
+----
+$ curl http://localhost:8080/orders/coffee
+coffee costs 12.50
+----
+
+Three things to know:
+
+* *Dev mode follows the application module only.* After a change in `shop-domain`, install it again (`mvn -DskipTests install -f shop-domain/pom.xml`, from the parent's folder) and restart `vidocq dev`.
+* *Run in the parent's folder, `extension add` writes in the parent's `pom.xml`*, and every module gets the extension. Move to the application first.
+* *`extension add` writes a version* when the BOM is in the parent, since it reads one `pom.xml` at a time. You can delete that line.
+
+How the code of the other modules is generated, and when resources live there too: xref:usage.adoc#multi-module-applications-scanned-dependencies[Multi-module applications]. Several applications in one build: xref:usage.adoc#several-applications[Several applications in one reactor].
+
+[#ide]
+== Your IDE
+
+A Vidocq application is a Maven project, so every IDE opens it. One thing is particular: part of its code is generated by the Maven build. Start it through Maven, not with the IDE's own *Run*. These commands write the run configurations that do so:
+
+[cols="2,3,4"]
+|===
+| IDE | Command, at the root of the build | What you get
+
+| IntelliJ IDEA
+| `vidocq idea`, or `./mvnw vidocq:idea`
+| In the list of run configurations, `todo (dev)`, `todo (run)`, and `todo (debug)`, which attaches the debugger to the first one. xref:modules/vidocq-runtime-maven-plugin.adoc#idea[Details]
+
+| VS Code
+| `vidocq vscode`, or `./mvnw vidocq:vscode`
+| Tasks for `dev`, `run` and `test`, and a debug configuration. xref:modules/vidocq-runtime-maven-plugin.adoc#vscode[Details]
+
+| Eclipse
+| `vidocq eclipse`, or `./mvnw vidocq:eclipse`
+| The same, under *Run Configurations* once the project is imported. Not run in Eclipse. xref:modules/vidocq-runtime-maven-plugin.adoc#eclipse[Details]
+|===
+
+To debug without any of it, start `vidocq dev` in a terminal and attach a remote debugger to port `5005`.
+
+[#coming-from]
+== Coming from another framework
+
+These sections map what you know to what exists here:
+
+[cols="2,4"]
+|===
+| You come from | Read
+
+| Spring Boot
+| xref:migration.adoc#from-spring-boot[Migration, From Spring Boot]
+
+| Quarkus
+| xref:migration.adoc#from-quarkus[Migration, From Quarkus]
+
+| Helidon MP
+| xref:migration.adoc#from-helidon-mp[Migration, From Helidon MP]
+
+| A Jakarta EE server
+| xref:migration.adoc#from-open-liberty-wildfly[Open Liberty and WildFly], xref:migration.adoc#from-payara-micro[Payara Micro]
+
+| An older Vidocq
+| xref:migration.adoc#dev-console-dependency[What changed from one version to the next]
+|===
+
+Next: xref:configuration.adoc[Configuration], xref:testing.adoc[Testing an application], xref:shipping.adoc[Choosing how to ship].
