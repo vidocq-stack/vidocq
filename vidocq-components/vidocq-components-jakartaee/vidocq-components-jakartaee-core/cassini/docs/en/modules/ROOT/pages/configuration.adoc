@@ -25,7 +25,7 @@ Its keys go in `vidocq.properties`, or in any other MicroProfile Config source.
 
 | `vidocq.rest.context-path`
 | `/`
-| Prefix under which the JAX-RS application is mounted. It wins over the `@ApplicationPath` of the application's `Application` subclass.
+| Prefix under which the JAX-RS application is mounted. A value other than `/` wins over the `@ApplicationPath` of the application's `Application` subclass.
 
 | `vidocq.rest.mode`
 | `auto`
@@ -68,7 +68,7 @@ A `restful` mount puts the REST resources on a prefix of your choice. Each mount
 
 | `vidocq.http.mount.<name>.type`
 | —
-| `restful` routes the mount to Cassini.
+| *Required.* `restful` routes the mount to Cassini.
 
 | `vidocq.http.mount.<name>.path`
 | —
@@ -101,8 +101,12 @@ vidocq.http.mount.api.include-packages=com.example.api
 
 vidocq.http.mount.ops.type=restful
 vidocq.http.mount.ops.path=/health
+vidocq.http.mount.ops.strip-prefix=false
 vidocq.http.mount.ops.exclude-packages=com.example.api
 ----
+
+A `restful` mount removes its prefix from the path before Cassini matches it. MicroProfile Health declares the absolute
+path `/health`: `strip-prefix=false` keeps the full path, without which the checks answer at `/health/health`.
 
 [#standalone]
 == Standalone
