@@ -48,7 +48,7 @@ The extension is `vidocq-runtime-kerckhoffs-security-extension`; how to add it: 
 | The users of Foy's own login. *Kerckhoffs does not read them.* <<foy-users-explained,Which users are asked?>>
 |===
 
-All the keys of the Servlet extension: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#servlet[Jakarta Servlet in the runtime's documentation].
+All the keys of the Servlet extension: xref:{page-component-version}@foy::configuration.adoc#with-vidocq[Foy's Configuration].
 
 [#foy-users-explained%collapsible]
 .vidocq.servlet.users: which users are asked?

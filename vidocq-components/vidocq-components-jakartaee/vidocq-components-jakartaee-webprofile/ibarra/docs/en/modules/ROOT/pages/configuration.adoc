@@ -125,7 +125,7 @@ The pages are served by the Servlet extension and their `${...}` expressions are
 | The port.
 |===
 
-All the keys of the Servlet extension: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#servlet[Jakarta Servlet in the runtime's documentation].
+All the keys of the Servlet extension: xref:{page-component-version}@foy::configuration.adoc#with-vidocq[Foy's Configuration].
 
 [#session-explained%collapsible]
 .Sessions: why does a page that stores nothing send a JSESSIONID cookie?
