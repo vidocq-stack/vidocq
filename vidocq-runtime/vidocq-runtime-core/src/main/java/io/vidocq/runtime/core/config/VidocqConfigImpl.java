@@ -31,6 +31,9 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.ServiceLoader;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Default implementation of {@link VidocqConfig}.
@@ -83,6 +86,8 @@ public final class VidocqConfigImpl implements VidocqConfig {
      */
     private volatile String profilePrefix;
     private final PropertyExpressions expressions;
+    /** The {@code vidocq.*} keys asked for so far; {@code null} once {@link #endRecordOfLookups()} took them. */
+    private final AtomicReference<Set<String>> lookups = new AtomicReference<>(ConcurrentHashMap.newKeySet());
 
     /**
      * Auto-discovery: first searches for {@link ConfigSourceProvider}
@@ -198,6 +203,25 @@ public final class VidocqConfigImpl implements VidocqConfig {
         return prefix.isEmpty() ? Optional.empty() : Optional.of(prefix.substring(1, prefix.length() - 1));
     }
 
+    /**
+     * The {@code vidocq.*} keys asked for since this configuration exists, whether they have a value or not, and the
+     * environment variables an expression names; from here on nothing is recorded. The audit of the boot calls it once
+     * every extension started.
+     *
+     * @return the keys, empty at the second call
+     */
+    public Set<String> endRecordOfLookups() {
+        Set<String> recorded = lookups.getAndSet(null);
+        return recorded == null ? Set.of() : Set.copyOf(recorded);
+    }
+
+    private void recordLookup(String key) {
+        Set<String> recorded = lookups.get();
+        if (recorded != null && (key.startsWith("vidocq.") || key.startsWith("VIDOCQ_"))) {
+            recorded.add(key);
+        }
+    }
+
     // ---------- helpers ----------
 
     /** A converter knows the value alone, and says "For input string" of it (BUG-20261205-14). */
@@ -211,6 +235,7 @@ public final class VidocqConfigImpl implements VidocqConfig {
      * Under a profile, each source is asked for the profiled key before the plain one (MicroProfile Config 3.1).
      */
     private String rawValue(String key) {
+        recordLookup(key);
         String prefix = profilePrefix();
         if (prefix.isEmpty()) {
             return rawValue(sources, key);

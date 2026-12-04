@@ -26,6 +26,7 @@ import io.vidocq.runtime.core.banner.LaunchModeResolver;
 import io.vidocq.runtime.core.banner.StartupBanner;
 import io.vidocq.runtime.core.banner.StartupIdentity;
 import io.vidocq.runtime.core.config.ConfigKeyAudit;
+import io.vidocq.runtime.core.config.EnvironmentVariableAudit;
 import io.vidocq.runtime.core.config.ExternalFileConfigSource;
 import io.vidocq.runtime.core.config.VidocqConfigImpl;
 import io.vidocq.runtime.core.console.ConsoleLogging;
@@ -802,9 +803,26 @@ public final class VidocqBootstrap {
             for (String key : ConfigKeyAudit.unconsumedKeys(config.getPropertyNames(), declared)) {
                 anomalies.accept(StartupAnomalies.UNREAD_KEY, ConfigKeyAudit.messageFor(key, declared));
             }
+            auditVariables(config, declared, anomalies);
         } catch (RuntimeException e) {
             anomalies.accept(StartupAnomalies.AUDIT_FAILED, "Configuration key audit failed: " + e
                     + "; keys that nothing reads are not reported");
+        }
+    }
+
+    /**
+     * Warns about every environment variable that declares a pool, a mount or another named thing that no key names:
+     * nothing asked for it ({@link EnvironmentVariableAudit}).
+     */
+    private static void auditVariables(VidocqConfig config, Set<String> declared,
+                                       BiConsumer<String, String> anomalies) {
+        if (config instanceof VidocqConfigImpl recorded) {
+            Set<String> known = new HashSet<>(declared);
+            known.addAll(recorded.endRecordOfLookups());
+            ClassLoader context = Thread.currentThread().getContextClassLoader();
+            ClassLoader loader = context == null ? VidocqBootstrap.class.getClassLoader() : context;
+            EnvironmentVariableAudit.messages(config.getPropertyNames(), known, loader)
+                    .forEach(message -> anomalies.accept(StartupAnomalies.UNREAD_KEY, message));
         }
     }
 

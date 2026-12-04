@@ -131,6 +131,22 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Fix**: the launcher gives `-Dvidocq.launch.mode=test`, before the properties of the test:
   `@VidocqTest(properties = "vidocq.launch.mode=dev")` gives the former launch.
 
+## BUG-20261205-26 — A pool, a mount or a migration declared by environment variables only is ignored without a word
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950): the start reports it, the variables
+  alone still declare nothing
+- **Module**: `vidocq-runtime-core` (`EnvironmentVariableAudit`, `VidocqConfigImpl`, `VidocqBootstrap`)
+- **Symptom**: with `VIDOCQ_POOL_ORDERS_URL`, `VIDOCQ_HTTP_MOUNT_SITE_TYPE` or `VIDOCQ_MIGRATION_ORDERS_LOCATIONS` set and
+  no key of that name in a file, the application starts without the pool, the mount or the migration, and says nothing.
+- **Repro**: `EnvironmentVariableAuditTest.aVariableWhoseNameNoKeyTellsIsReportedWithoutItsValue`.
+- **Cause**: the extensions find those names in the names of the configured keys. A variable is listed under its own name,
+  which lost the case and the separators of the key: `ORDERS_DB` is `orders.db`, `orders-db`, `ordersDb` in no certain way.
+  The audit of the keys looks at `vidocq.*` names only.
+- **Fix**: no guess of the name: after the extensions started, a variable that has the shape of a described key with a free
+  name, and whose name no configured, declared or requested key gives, is reported as `VIDOCQ-CFG-003` with the line to
+  write in `vidocq.properties`, `vidocq.pool.orders.url=${VIDOCQ_POOL_ORDERS_URL}`. Never with its value.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04
