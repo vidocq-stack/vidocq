@@ -5,6 +5,23 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261204-81 — A generated `X$$Intercepted` class is a bean for another container
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-se-initializer` (Vidocq/vidocq#945)
+- **Module**: `vauban-processor` (`InterceptedSourceRenderer`), `vauban-core` (`InterceptedEmitter`)
+- **Symptom**: a WAR whose classes the processor compiled, with an intercepted `@ApplicationScoped Prices`, does not
+  start on Open Liberty with `cdi-4.1`: `WELD-001409: Ambiguous dependencies for type Prices`, between `Prices` and
+  `Prices$$Intercepted`.
+- **Minimal repro**: `InterceptedSourceRendererTest#vetoed`, `InterceptedEmitterContractTest`: the subclass had no
+  `@Vetoed`.
+- **Cause**: the subclass extends the bean, so it has its `@Inherited` scope, a bean-defining annotation. The client
+  proxies and the component providers are `@Vetoed` for that reason (vauban#227), the subclass was not. Vauban skips
+  it by its name.
+- **Fix**: both front ends annotate it `@Vetoed`, which is not `@Inherited`. Vauban still creates it itself, by name.
+  Replayed on Open Liberty 26.0.0.10: the WAR fails with 0.5.0 and answers with the fix. The invoker classes of a
+  frozen extension have no bean-defining annotation and stay as they are.
+
 ## BUG-20261204-80 — `SeContainerInitializer` does not do what the CDI API says
 
 - **Date**: 2026-12-04

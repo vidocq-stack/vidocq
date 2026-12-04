@@ -30,8 +30,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** What the processor's {@code $$Intercepted} source declares for a shadowed default method. */
-@DisplayName("InterceptedSourceRenderer — the interface reaching a shadowed default method")
+/** What the processor's {@code $$Intercepted} source declares. */
+@DisplayName("InterceptedSourceRenderer — what the subclass declares")
 class InterceptedSourceRendererTest {
 
     @Test
@@ -46,5 +46,13 @@ class InterceptedSourceRendererTest {
                 new InterceptedShape("p.Bean", List.of(new CtorShape(List.of())), List.of(label))).source();
         assertTrue(source.contains("extends p.Bean implements p.Labeled<java.lang.String> {"), source);
         assertTrue(source.contains("$$special(p.Labeled.class, \"label\""), source);
+    }
+
+    @Test
+    @DisplayName("is @Vetoed: it inherits the bean's scope, and another container that scans it would see two beans")
+    void vetoed() {
+        var source = InterceptedSourceRenderer.render(
+                new InterceptedShape("p.Bean", List.of(new CtorShape(List.of())), List.of())).source();
+        assertTrue(source.lines().anyMatch("@jakarta.enterprise.inject.Vetoed"::equals), source);
     }
 }

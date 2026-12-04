@@ -19,11 +19,13 @@
  */
 package io.vidocq.vauban.core.interceptor;
 
-import java.lang.classfile.ClassBuilder;
 import io.vidocq.vauban.core.codegen.GeneratedClassFile;
 
+import java.lang.classfile.Annotation;
+import java.lang.classfile.ClassBuilder;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.CodeBuilder;
+import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
 import java.lang.constant.DirectMethodHandleDesc;
@@ -51,6 +53,7 @@ public final class InterceptedEmitter {
 
     private static final ClassDesc CD_InterceptorManager =
             ClassDesc.of("io.vidocq.vauban.core.interceptor.InterceptorManager");
+    private static final ClassDesc CD_Vetoed = ClassDesc.of("jakarta.enterprise.inject.Vetoed");
     private static final ClassDesc CD_Set = ClassDesc.of("java.util.Set");
     private static final ClassDesc CD_Object = ConstantDescs.CD_Object;
     private static final ClassDesc CD_Method = ClassDesc.of("java.lang.reflect.Method");
@@ -112,6 +115,9 @@ public final class InterceptedEmitter {
         return GeneratedClassFile.build(subclassCD, clb -> {
             clb.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER);
             clb.withSuperclass(beanCD);
+            // @Vetoed, like the source subclass: it inherits the bean's scope, and a container that scans the archive
+            // would take it for a second bean of the same types (BUG-20261204-81).
+            clb.with(RuntimeVisibleAnnotationsAttribute.of(Annotation.of(CD_Vetoed)));
             // The interfaces whose shadowed default methods the bridges invoke explicitly: an
             // invokespecial on an interface method must name a direct superinterface (JVMS 4.9.2).
             var owners = shape.explicitDefaultOwners();
