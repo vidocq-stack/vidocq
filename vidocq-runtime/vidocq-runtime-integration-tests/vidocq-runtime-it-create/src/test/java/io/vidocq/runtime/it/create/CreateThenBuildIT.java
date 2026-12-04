@@ -561,7 +561,7 @@ class CreateThenBuildIT {
     /**
      * Writes into the created project the BASIC mechanism, an identity store with one user ({@code alice}, role
      * {@code admin}) and a servlet protected for that role that answers with the caller of the injected security
-     * context; the module reads what they use.
+     * context. The created {@code module-info.java} has what they read (BUG-20261204-70).
      */
     private static void addTheSecuredServlet(Path project) throws IOException {
         Path sources = project.resolve("src/main/java/com/acme/demo/app");
@@ -625,24 +625,12 @@ class CreateThenBuildIT {
                     }
                 }
                 """);
-        Path moduleInfo = project.resolve("src/main/java/module-info.java");
-        String source = Files.readString(moduleInfo);
-        String declaration = "module com.acme.demo.app {\n";
-        assertTrue(source.startsWith(declaration), source);
-        StringBuilder requires = new StringBuilder(declaration);
-        for (String module : List.of("jakarta.cdi", "jakarta.inject", "jakarta.servlet", "jakarta.security",
-                "io.vidocq.foy.api")) {
-            if (!source.contains("requires " + module + ";")) {
-                requires.append("    requires ").append(module).append(";\n");
-            }
-        }
-        Files.writeString(moduleInfo, requires + source.substring(declaration.length()));
     }
 
     /**
      * Writes into the created project a servlet that answers with what the injected request, session and context
-     * give, and a listener that uses the injected context while the application starts; the module reads what they
-     * use.
+     * give, and a listener that uses the injected context while the application starts. The created
+     * {@code module-info.java} has what they read, and what their generated components do (BUG-20261204-70).
      */
     private static void addTheWhoAmIServlet(Path project) throws IOException {
         Path sources = project.resolve("src/main/java/com/acme/demo/app");
@@ -697,19 +685,6 @@ class CreateThenBuildIT {
                     }
                 }
                 """);
-        // What the servlets read, and io.vidocq.foy.api for the $$FoyComponent factories the Servlet codegen bundle
-        // generates; another extension of the project may already have the module read one of them.
-        Path moduleInfo = project.resolve("src/main/java/module-info.java");
-        String source = Files.readString(moduleInfo);
-        String declaration = "module com.acme.demo.app {\n";
-        assertTrue(source.startsWith(declaration), source);
-        StringBuilder requires = new StringBuilder(declaration);
-        for (String module : List.of("jakarta.inject", "jakarta.servlet", "io.vidocq.foy.api")) {
-            if (!source.contains("requires " + module + ";")) {
-                requires.append("    requires ").append(module).append(";\n");
-            }
-        }
-        Files.writeString(moduleInfo, requires + source.substring(declaration.length()));
         Files.writeString(project.resolve("src/main/resources/vidocq.properties"),
                 "\nvidocq.servlet.context-path=" + CONTEXT_PATH + "\n", StandardOpenOption.APPEND);
     }

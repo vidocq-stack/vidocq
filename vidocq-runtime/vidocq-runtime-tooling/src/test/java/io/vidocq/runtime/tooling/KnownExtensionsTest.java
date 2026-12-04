@@ -116,6 +116,16 @@ class KnownExtensionsTest {
         assertEquals("vidocq-runtime-foy-servlet-extension", KnownExtensions.resolve("servlet-foy").artifactId());
     }
 
+    /**
+     * BUG-20261204-70: a servlet reads the Servlet API, and the {@code $$FoyComponent} Foy's processor generates for it
+     * reads Foy's SPI. The extension re-exports neither; {@code io.vidocq.foy.api} gives both.
+     */
+    @Test
+    void foyServletRequiresTheApiAServletAndItsGeneratedComponentUse() {
+        assertEquals(List.of("requires io.vidocq.runtime.extensions.jakartaee.web.foy", "requires io.vidocq.foy.api"),
+                KnownExtensions.moduleDirectives("servlet-foy", "consumer"));
+    }
+
     /** vidocq#232: the module compiles its pages into itself, so it requires the Ibarra and Peano APIs directly. */
     @Test
     void ibarraPagesRequiresTheApisItsCompiledPagesUse() {

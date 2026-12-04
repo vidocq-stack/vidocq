@@ -148,6 +148,21 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   checked. Without any repository the default datasource is checked as before, unless the application has named
   datasources and no `vidocq.pool.url`.
 
+## BUG-20261204-70 — The first servlet of a created application does not compile
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#943)
+- **Module**: `vidocq-runtime-foy-servlet-extension` (`extension.properties`), the catalog of `vidocq-runtime-tooling`
+- **Symptom**: `vidocq create -x servlet-foy`, then a `@WebServlet`: `package jakarta.servlet.http is not visible`; once
+  `requires jakarta.servlet` is written, `package io.vidocq.foy.spi.gen is not visible`, in the component generated for
+  it. `vidocq doctor` finds nothing. The same after `vidocq extension add servlet-foy`, and with `security-kerckhoffs`.
+- **Repro**: `KnownExtensionsTest.foyServletRequiresTheApiAServletAndItsGeneratedComponentUse`; before the fix, only
+  `requires io.vidocq.runtime.extensions.jakartaee.web.foy`. `CreateThenBuildIT` added the directives by hand.
+- **Cause**: the module of the extension re-exports neither the Servlet API nor Foy's, and its descriptor named neither.
+- **Fix**: the descriptor declares `module-info.requires = io.vidocq.foy.api`, which brings the Servlet API. `create`,
+  `extension add` and `doctor --fix` write it; `security-kerckhoffs` gets it through `servlet-foy`, which it requires.
+  `CreateThenBuildIT` builds and starts the servlet and the security applications on the `module-info.java` as created.
+
 ## BUG-20261204-71 — A mount on a listener nothing declares is never served, and nothing says so
 
 - **Date**: 2026-12-04
