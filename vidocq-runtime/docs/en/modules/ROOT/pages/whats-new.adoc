@@ -42,3 +42,7 @@ New in the `{project-version}` development line — everything listed here lande
 == Data
 
 * *`vidocq.migration.failOnMissingLocations=true` stops the start when `db/migration` holds no migration but the `README.md` of `vidocq extension add`*, as the key says. Any file was enough (Vidocq/vidocq#950).
+
+== Dev services
+
+* *The public URL the Keycloak dev service gives the application* (`vidocq.dev.keycloak.public-url-key`) has the port of `vidocq.http.port`, in `vidocq.properties` too. It was 8080 unless `vidocq.chappe.listener.default.port` was given to the launch (Vidocq/vidocq#950).

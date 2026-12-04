@@ -116,6 +116,27 @@ class KeycloakDevServiceTest {
         assertEquals(List.of("8180:8080/tcp"), c.getPortBindings());
     }
 
+    /** The application listens where either key says, given to the launch or in its files (BUG-20261205-28). */
+    @Test
+    void thePublicUrlHasThePortOfTheApplication() {
+        String listener = "vidocq.chappe.listener.default.port";
+        String alias = "vidocq.http.port";
+
+        assertEquals("http://localhost:8080", publicUrl(Map.of(), Map.of()));
+        assertEquals("http://localhost:9090", publicUrl(Map.of(alias, "9090"), Map.of()));
+        assertEquals("http://localhost:9091", publicUrl(Map.of(alias, "9090", listener, "9091"), Map.of()));
+        assertEquals("http://localhost:7070", publicUrl(Map.of(), Map.of(alias, "7070")));
+        assertEquals("http://localhost:7071", publicUrl(Map.of(), Map.of(alias, "7070", listener, "7071")));
+        assertEquals("http://localhost:9090", publicUrl(Map.of(alias, "9090"), Map.of(listener, "7071")),
+                "what the launch is given wins over the files");
+        assertEquals("https://shop.example", publicUrl(Map.of("vidocq.dev.public-url", "https://shop.example",
+                alias, "9090"), Map.of()));
+    }
+
+    private static String publicUrl(Map<String, String> launch, Map<String, String> files) {
+        return KeycloakDevService.publicUrl(ctx(launch, files));
+    }
+
     @Test
     void theContainerIsNamedAfterVidocqTheApplicationAndKeycloak() {
         GenericContainer<?> c = KeycloakDevService.container(ctx(Map.of()), "quay.io/keycloak/keycloak:26.0",
@@ -156,7 +177,14 @@ class KeycloakDevServiceTest {
     }
 
     private static DevServiceContext ctx(Map<String, String> props) {
+        return ctx(props, Map.of());
+    }
+
+    private static DevServiceContext ctx(Map<String, String> props, Map<String, String> files) {
         return new DevServiceContext() {
+            @Override public Optional<String> applicationProperty(String key) {
+                return Optional.ofNullable(files.get(key));
+            }
             @Override public Optional<String> property(String key) {
                 String v = props.get(key);
                 return (v == null || v.isBlank()) ? Optional.empty() : Optional.of(v);

@@ -37,6 +37,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * Starts a Keycloak container for a {@code vidocq:dev} session and publishes the OIDC coordinates the
@@ -54,7 +55,7 @@ import java.util.Optional;
  *   <li>{@code vidocq.dev.keycloak.issuer-keys} — comma-separated extra keys to also receive the
  *       resolved issuer (e.g. {@code arago.oidc.issuer});</li>
  *   <li>{@code vidocq.dev.keycloak.public-url-key} — a key to receive the app's public URL (from
- *       {@code vidocq.dev.public-url}, else {@code http://localhost:<chappe port>}).</li>
+ *       {@code vidocq.dev.public-url}, else {@code http://localhost:<HTTP port>}).</li>
  * </ul>
  */
 public final class KeycloakDevService implements DevService {
@@ -127,12 +128,21 @@ public final class KeycloakDevService implements DevService {
                 }
             }
         });
-        ctx.property("vidocq.dev.keycloak.public-url-key").ifPresent(key -> {
-            String publicUrl = ctx.property("vidocq.dev.public-url").orElse(
-                    "http://localhost:" + ctx.property("vidocq.chappe.listener.default.port").orElse("8080"));
-            props.put(key.trim(), publicUrl);
-        });
+        ctx.property("vidocq.dev.keycloak.public-url-key").ifPresent(key -> props.put(key.trim(), publicUrl(ctx)));
         return props;
+    }
+
+    /**
+     * {@code vidocq.dev.public-url}, else the port the application listens on: the one the launch was given, else the
+     * one of its files, the key of the listener before its alias in each (BUG-20261205-28).
+     */
+    static String publicUrl(DevServiceContext ctx) {
+        return ctx.property("vidocq.dev.public-url").orElseGet(() -> "http://localhost:"
+                + port(ctx::property).or(() -> port(ctx::applicationProperty)).orElse("8080"));
+    }
+
+    private static Optional<String> port(Function<String, Optional<String>> source) {
+        return source.apply("vidocq.chappe.listener.default.port").or(() -> source.apply("vidocq.http.port"));
     }
 
     /**

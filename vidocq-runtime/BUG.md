@@ -104,6 +104,19 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `filesystem:`), each location cannot be told from the others: the start stops when none of them holds a migration.
   Without the key, nothing changes.
 
+## BUG-20261205-28 — The default of `vidocq.dev.public-url` ignores `vidocq.http.port`
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-devservice-keycloak` (`KeycloakDevService`)
+- **Symptom**: with `vidocq.dev.keycloak.public-url-key` set and `vidocq.http.port=9090` in `vidocq.properties`, the key it
+  names receives `http://localhost:8080`: a redirect URI made from it goes to a port nothing listens on.
+- **Repro**: `KeycloakDevServiceTest.thePublicUrlHasThePortOfTheApplication`.
+- **Cause**: the default asked the launch for `vidocq.chappe.listener.default.port` only: neither its alias, the key
+  `vidocq create` writes, nor the files of the application.
+- **Fix**: the launch first (`-D`, environment, `vidocq dev --port`), then the files, the key of the listener before its
+  alias in each, as the HTTP server reads them.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04
