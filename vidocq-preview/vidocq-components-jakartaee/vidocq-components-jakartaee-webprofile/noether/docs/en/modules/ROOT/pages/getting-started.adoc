@@ -1,12 +1,149 @@
 = Getting started
-:description: A first entity stored and queried with Noether, in a Java SE application on the module path.
+:description: A first entity stored and queried with Noether: in a Vidocq application, or standalone in a Java SE application.
 
 [.lead]
-This page builds a small Java SE application from an empty directory: one entity, one `persistence.xml`, the
+A first entity, stored and queried: in a Vidocq application, or with Noether alone in a `main`.
+
+[#with-vidocq]
+== With Vidocq
+
+The Vidocq runtime brings the connection pool, the transactions, the injection and the annotation processor. No `persistence.xml` is needed. Create a project with REST and persistence:
+
+[source,bash]
+----
+vidocq create --name library --group-id com.acme --extension rest-cassini --extension persistence-noether
+cd library
+----
+
+The project is made for PostgreSQL, which `vidocq dev` starts in Docker. To do without Docker here, use H2, in the memory of the application. In `pom.xml`, replace the dependency `org.postgresql:postgresql` with:
+
+[source,xml]
+----
+<dependency>
+    <groupId>com.h2database</groupId>
+    <artifactId>h2</artifactId>
+    <version>2.3.232</version>
+    <scope>runtime</scope>
+</dependency>
+----
+
+Add to `src/main/resources/vidocq.properties`:
+
+[source,properties]
+----
+vidocq.pool.url=jdbc:h2:mem:library;DB_CLOSE_DELAY=-1
+vidocq.pool.username=sa
+vidocq.persistence.default.properties.jakarta.persistence.schema-generation.database.action=drop-and-create
+----
+
+The third line creates the tables at each start, from the entities. Without it, the application starts and the first request fails: _Table "BOOK" not found_. With Docker and PostgreSQL, it is the only line you need. xref:configuration.adoc#schema-action-explained[Not for production]
+
+An entity, `src/main/java/com/acme/library/Book.java`:
+
+[source,java]
+----
+package com.acme.library;
+
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+
+@Entity
+public class Book {
+
+    @Id
+    @GeneratedValue
+    private Long id;
+
+    private String title;
+
+    protected Book() {
+    }
+
+    public Book(String title) {
+        this.title = title;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+}
+----
+
+And a resource that stores and reads it, `src/main/java/com/acme/library/BookResource.java`:
+
+[source,java]
+----
+package com.acme.library;
+
+import java.util.List;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.transaction.Transactional;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.POST;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+
+@ApplicationScoped
+@Path("/books")
+@Produces(MediaType.APPLICATION_JSON)
+public class BookResource {
+
+    @PersistenceContext
+    EntityManager em;
+
+    @POST
+    @Path("/{title}")
+    @Transactional
+    public Book add(@PathParam("title") String title) {
+        Book book = new Book(title);
+        em.persist(book);
+        return book;
+    }
+
+    @GET
+    public List<Book> all() {
+        return em.createQuery("select b from Book b order by b.id", Book.class).getResultList();
+    }
+}
+----
+
+Start it, then send two requests from another terminal:
+
+[source,bash]
+----
+vidocq dev
+----
+
+[source,bash]
+----
+curl -X POST http://localhost:8080/books/Dune
+# {"id":1,"title":"Dune"}
+curl http://localhost:8080/books
+# [{"id":1,"title":"Dune"}]
+----
+
+The build prints two warnings, about an _Unsatisfied dependency_ and about accesses to _declare in the module-info.java_: nothing to do in a Vidocq application (xref:integration.adoc#vidocq-maven[why]).
+
+Noether is a preview component: usable, not certified. An existing application, Maven without the CLI: xref:integration.adoc#vidocq[Integration]. The settings: xref:configuration.adoc#with-vidocq[Configuration]. What the startup report and the dev console show: xref:vidocq-extension.adoc[With Vidocq].
+
+[#standalone]
+== Standalone
+
+A small Java SE application from an empty directory: one entity, one `persistence.xml`, the
 annotation processor that writes the entity access at build time, and an in-memory H2 database. The application
 stores two books and queries them back. Every file below is complete; together they build and run as shown.
 
-== Prerequisites
+=== Prerequisites
 
 * **Java 25** — Temurin recommended.
 * **Maven 3.9** or later — the monorepo that builds Noether pins 3.10.0.
@@ -29,7 +166,7 @@ library/
 ----
 
 [#pom]
-== The POM
+=== The POM
 
 [source,xml,subs=attributes+]
 ----
@@ -77,7 +214,7 @@ library/
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
-                <version>3.14.0</version>
+                <version>3.14.1</version>
                 <configuration>
                     <annotationProcessorPaths>
                         <path>
@@ -142,7 +279,7 @@ library/
 The `maven-dependency-plugin` execution only gathers the runtime jars in `target/modules`, to run the application
 from the command line below.
 
-== The entity
+=== The entity
 
 [source,java]
 ----
@@ -208,7 +345,7 @@ database generate the key: `@GeneratedValue(strategy = GenerationType.IDENTITY)`
 `GENERATED BY DEFAULT AS IDENTITY`.
 ====
 
-== The persistence unit
+=== The persistence unit
 
 `src/main/resources/META-INF/persistence.xml`:
 
@@ -237,7 +374,7 @@ database generate the key: `@GeneratedValue(strategy = GenerationType.IDENTITY)`
 * `jakarta.persistence.jdbc.*` give the database. Noether detects the dialect from the JDBC metadata.
 * `drop-and-create` creates the `Book` table at startup, from the mapping.
 
-== The module descriptor
+=== The module descriptor
 
 `src/main/java/module-info.java`:
 
@@ -269,7 +406,7 @@ it generates (…), or open its package to io.vidocq.noether.jpa.core (…)`.
 On the class path there is no module descriptor to write: the processor also registers the accesses in
 `META-INF/services`.
 
-== The application
+=== The application
 
 [source,java]
 ----
@@ -300,7 +437,7 @@ public class Main {
 run the lambda, commit, and close the entity manager; an exception rolls the transaction back. Closing the factory
 closes its connection pool.
 
-== Build and run
+=== Build and run
 
 [source,bash]
 ----
@@ -321,7 +458,7 @@ The same application runs on the class path, where `module-info.java` is ignored
 java -cp "target/classes:target/modules/*" com.acme.library.Main
 ----
 
-== What the build generated
+=== What the build generated
 
 Next to `Book.class`, `target/classes/com/acme/library` holds what `noether-jpa-processor` wrote:
 
@@ -363,7 +500,7 @@ xref:performance.adoc[Performance]). Entities compiled without the processor, su
 as entities in a third-party jar, still work: Noether then generates their access when the factory starts, which
 needs their package opened to `io.vidocq.noether.jpa.core`. See xref:concepts.adoc#entity-access[Entity access].
 
-== Without `persistence.xml`
+=== Without `persistence.xml`
 
 Jakarta Persistence 3.2 can also describe a unit in code, with `PersistenceConfiguration`:
 
@@ -390,9 +527,9 @@ scanned. It is not in `persistence.xml`, so `noether-jpa-cdi` does not see it an
   PostgreSQL driver, and change the JDBC URL. H2 and PostgreSQL are the two databases Noether supports.
 * *Inject the entity manager.* With a CDI container, add `noether-jpa-cdi`: `@PersistenceContext`,
   `@PersistenceUnit` and `@Inject` reach the units of `persistence.xml`. See xref:usage.adoc#cdi[Usage].
-* *Run on Vidocq.* The Vidocq runtime assembles Noether, the connection pool and the transactions for you. See
-  xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#noether-persistence[the `noether-persistence` extension].
-* *Deploy on an application server or on Quarkus.* Noether runs unchanged in a WAR on Open Liberty and in a Quarkus
-  application. See xref:usage.adoc#servers[Application servers].
+* *Put it in your stack.* xref:integration.adoc[Integration] has a recipe for Vidocq, Weld, Tomcat, Open Liberty and
+  Quarkus.
+* *Set it up.* xref:configuration.adoc[Configuration] explains every setting: the pool, the schema, the SQL that runs,
+  the caches.
 * *Understand the design.* xref:concepts.adoc[Concepts] explains the entity access, the persistence context and
   what `LAZY` means in Noether.

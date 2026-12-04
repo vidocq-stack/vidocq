@@ -1,0 +1,608 @@
+= Integration
+:description: Put Noether in your stack: Vidocq with the CLI or Maven, a plain main, Weld, Tomcat, Open Liberty or Quarkus.
+
+[.lead]
+How to add Noether to the stack you have. Each recipe starts from an existing project and ends with a request that answers.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the persistence extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| A `main`, without CDI
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Noether 0.5.0, on the module path and on the class path
+
+| A `main`, with Weld
+| <<cdi-se>>
+| By hand with Noether 0.5.0 and Weld 6.0.3
+
+| A `main`, with Vauban
+| xref:usage.adoc#cdi[Usage, With CDI]
+| Tests of every build
+
+| Tomcat, or another Servlet container
+| <<tomcat>>
+| By hand with Noether 0.5.0 and Tomcat 11.0.26
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| Tests of every build with Quarkus 3.40.1; by hand with Noether 0.5.0 and Quarkus 3.40.2. On the JVM: the native image was not tried
+
+| WildFly, GlassFish, Payara, Spring Boot
+| Use the persistence provider they bring
+| Not tried
+|===
+
+*Should you?* Noether is a preview component: usable, not certified. Open Liberty has EclipseLink and Quarkus has Hibernate ORM, each integrated with the rest: its settings, its tools, its documentation. Your entities are standard and run there without Noether. Take Noether there when the same entities also run on Vidocq and you want one behaviour everywhere, for instance the same lazy loading and the same generated tables.
+
+*Coming from Hibernate ORM or EclipseLink* is another subject: xref:migration.adoc[Migration] says what replaces each setting and what behaves differently. Noether supports two databases, H2 and PostgreSQL.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with REST, the connection pool, the transactions and persistence:
+
+[source,bash]
+----
+vidocq create --name library --group-id com.acme --extension rest-cassini --extension persistence-noether
+cd library
+vidocq dev
+----
+
+The project is ready for PostgreSQL: `vidocq dev` starts one in Docker. For H2, without Docker, change two lines as in xref:getting-started.adoc#with-vidocq[Getting started], which also has a first entity and a first request.
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add persistence-noether
+vidocq dev
+----
+
+`extension add` writes in your files, and shows what it did:
+
+* in the `pom.xml`, the extension and the two it runs on, the connection pool and the transactions; the PostgreSQL driver; the dev service that starts a PostgreSQL in Docker during development and tests;
+* in `module-info.java`, the `requires` of the three extensions, and `requires io.vidocq.noether.jpa.core;` for the code generated from your entities;
+* in `vidocq.properties`, the keys of the pool, commented out, for `vidocq run` and the packaged application.
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-mansart-pool-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+    <artifactId>vidocq-runtime-noether-persistence-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.postgresql</groupId>
+    <artifactId>postgresql</artifactId>
+    <version>42.7.10</version>
+    <scope>runtime</scope>
+</dependency>
+----
+
+With another database, replace the driver and remove the dev service. The extension brings Noether and its two dialects, H2 and PostgreSQL; the driver is yours.
+
+`vidocq extension list --available` lists the names, and `vidocq extension remove persistence-noether` does the reverse. Installing the CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[Getting started with Vidocq].
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project], with `persistence-noether` instead of `rest-cassini`. Your entities do not change. Your `persistence.xml` may stay: xref:configuration.adoc#vidocq-precedence[it is read, and `vidocq.properties` wins over it].
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+A Vidocq application is a Maven project with the BOM, the runtime and its plugin: the complete files are in xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[Getting started, without the CLI]. Add to it:
+
+. the dependencies of <<vidocq-add>>. The BOM gives the version of the extensions. The plugin gives Noether's annotation processor to the compiler;
+. in `module-info.java`:
++
+[source,java]
+----
+requires io.vidocq.runtime.extensions.jakartaee.web.mansart.pool;
+requires io.vidocq.runtime.extensions.jakartaee.web.mansart.transactions;
+requires io.vidocq.runtime.extensions.jakartaee.web.noether.persistence;
+requires io.vidocq.noether.jpa.core;
+----
+. the database in `vidocq.properties`: xref:configuration.adoc#with-vidocq[Configuration].
+
+The build prints two warnings that ask for nothing: Vauban's _Unsatisfied dependency... resolution deferred to the runtime container_, for the injected `EntityManager`, and Noether's _hands the accesses it generated over through ServiceLoader_, for a line of `module-info.java` that Vidocq adds for you at start.
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[the startup report and the dev console].
+
+[#sample]
+== The application used below
+
+The recipes for the other stacks store the same entity:
+
+[source,java]
+----
+package com.acme.library;
+
+@Entity
+public class Book {
+
+    @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)     // <1>
+    private Long id;
+
+    private String title;
+
+    protected Book() {
+    }
+
+    public Book(String title) {
+        this.title = title;
+    }
+
+    public Long getId() {
+        return id;
+    }
+
+    public String getTitle() {
+        return title;
+    }
+}
+----
+<1> The database gives the number. `@GeneratedValue` alone takes it from a table, through a second data source on Open Liberty and Quarkus: <<identifiers>>.
+
+Open Liberty and Quarkus use it from the same resource:
+
+[source,java]
+----
+package com.acme.library;
+
+@ApplicationScoped
+@Path("/books")
+@Produces(MediaType.APPLICATION_JSON)
+public class BookResource {
+
+    @PersistenceContext
+    EntityManager em;
+
+    @POST
+    @Path("/{title}")
+    @Transactional
+    public Book add(@PathParam("title") String title) {
+        Book book = new Book(title);
+        em.persist(book);
+        return book;
+    }
+
+    @GET
+    public List<Book> all() {
+        return em.createQuery("select b from Book b order by b.id", Book.class).getResultList();
+    }
+}
+----
+
+Every recipe compiles the entity with `noether-jpa-processor`, which generates the code that reads and writes its fields:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.noether</groupId>
+                <artifactId>noether-jpa-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+And every `persistence.xml` names Noether in `<provider>`: without it, the server's own provider takes the unit, or none does.
+
+[#cdi-se]
+== A `main` with a CDI container
+
+`noether-jpa-cdi` injects the units in any CDI 4.1 container. With Weld SE:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.noether</groupId>
+    <artifactId>noether-jpa-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.noether</groupId>
+    <artifactId>noether-jpa-dialect-h2</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.noether</groupId>
+    <artifactId>noether-jpa-pool-mansart</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>com.h2database</groupId>
+    <artifactId>h2</artifactId>
+    <version>2.3.232</version>
+</dependency>
+<dependency>
+    <groupId>org.jboss.weld.se</groupId>
+    <artifactId>weld-se-core</artifactId>
+    <version>6.0.3.Final</version>
+</dependency>
+----
+
+`src/main/resources/META-INF/persistence.xml` is the one of xref:getting-started.adoc#the-persistence-unit[Getting started]. Next to it, a `beans.xml`, so that Weld looks at the classes:
+
+[source,xml]
+----
+<beans xmlns="https://jakarta.ee/xml/ns/jakartaee" version="4.1" bean-discovery-mode="annotated"/>
+----
+
+[source,java]
+----
+@ApplicationScoped
+public class Library {
+
+    @PersistenceUnit
+    EntityManagerFactory factory;
+
+    public void add(String title) {
+        factory.runInTransaction(em -> em.persist(new Book(title)));
+    }
+
+    public List<String> titles() {
+        return factory.callInTransaction(em ->
+            em.createQuery("select b.title from Book b", String.class).getResultList());
+    }
+}
+----
+
+[source,java]
+----
+public static void main(String[] args) {
+    try (var container = SeContainerInitializer.newInstance().initialize()) {
+        Library library = container.select(Library.class).get();
+        library.add("Dune");
+        System.out.println(library.titles());
+    }
+}
+----
+
+It prints `[Dune]`.
+
+* *The factory, not `@PersistenceContext EntityManager`.* An injected entity manager needs transactions, and Weld alone has none. xref:reference.adoc#cdi-jta[What a container must provide for them].
+* *On the class path.* The module path was not tried with Weld.
+
+[#tomcat]
+== Tomcat, or another Servlet container
+
+Tomcat has no persistence and no transactions of its own: the application creates the factory, and Tomcat gives the data source. `pom.xml`:
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.noether</groupId>
+        <artifactId>noether-jpa-core</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.noether</groupId>
+        <artifactId>noether-jpa-dialect-h2</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.servlet</groupId>
+        <artifactId>jakarta.servlet-api</artifactId>
+        <version>6.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+The data source, in `src/main/webapp/META-INF/context.xml`. The driver, `h2-2.3.232.jar`, goes in the `lib` folder of Tomcat:
+
+[source,xml]
+----
+<Context>
+    <Resource name="jdbc/library" type="javax.sql.DataSource" auth="Container"
+              driverClassName="org.h2.Driver" url="jdbc:h2:mem:library;DB_CLOSE_DELAY=-1" username="sa" password=""
+              maxTotal="10"/>
+</Context>
+----
+
+The unit names it, in `src/main/resources/META-INF/persistence.xml`:
+
+[source,xml]
+----
+<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
+    <persistence-unit name="library" transaction-type="RESOURCE_LOCAL">
+        <provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>
+        <non-jta-data-source>jdbc/library</non-jta-data-source>
+        <properties>
+            <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
+        </properties>
+    </persistence-unit>
+</persistence>
+----
+
+A servlet opens the factory when the application starts, and closes it when it stops:
+
+[source,java]
+----
+@WebServlet(urlPatterns = "/books/*", loadOnStartup = 1)
+public class BookServlet extends HttpServlet {
+
+    private EntityManagerFactory factory;
+
+    @Override
+    public void init() {
+        factory = Persistence.createEntityManagerFactory("library");
+    }
+
+    @Override
+    public void destroy() {
+        factory.close();
+    }
+
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response) {
+        String title = request.getPathInfo().substring(1);
+        factory.runInTransaction(em -> em.persist(new Book(title)));
+    }
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        var books = factory.callInTransaction(em ->
+            em.createQuery("select b from Book b order by b.id", Book.class).getResultList());
+        for (Book book : books) {
+            response.getWriter().println(book.getId() + " " + book.getTitle());
+        }
+    }
+}
+----
+
+Deployed as `library.war`:
+
+[source,bash]
+----
+curl -X POST http://localhost:8080/library/books/Dune
+curl http://localhost:8080/library/books
+# 1 Dune
+----
+
+*With the JDBC properties instead of the data source*, put the driver in the WAR and add `jakarta.persistence.jdbc.driver`: without it, _No suitable driver found_. The connections are then not pooled, even with `noether-jpa-pool-mansart`. xref:configuration.adoc#driver-explained[Why]
+
+[#open-liberty]
+== Open Liberty
+
+The server injects `@PersistenceContext`, commits the transactions and owns the data source. Noether replaces EclipseLink behind it. `pom.xml`:
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.noether</groupId>
+        <artifactId>noether-jpa-core</artifactId>
+        <version>{project-version}</version>
+        <exclusions>
+            <exclusion>     <!--1-->
+                <groupId>jakarta.persistence</groupId>
+                <artifactId>jakarta.persistence-api</artifactId>
+            </exclusion>
+        </exclusions>
+    </dependency>
+    <dependency>            <!--2-->
+        <groupId>io.vidocq.noether</groupId>
+        <artifactId>noether-jpa-jta</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.noether</groupId>
+        <artifactId>noether-jpa-dialect-h2</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.platform</groupId>
+        <artifactId>jakarta.jakartaee-web-api</artifactId>
+        <version>11.0.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+<1> The server brings the API.
+<2> Joins the transactions of the server. Without it, the log has `CWWJP0015E`, _is JTA and no transaction bridge was found_, and the injected entity manager is `null`.
+
+`server.xml`, with the H2 jar in `usr/shared/resources/h2` of the server:
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>persistenceContainer-3.2</feature>     <!--1-->
+        <feature>cdi-4.1</feature>
+        <feature>restfulWS-4.0</feature>
+        <feature>jsonb-3.0</feature>
+        <feature>jdbc-4.3</feature>
+        <feature>jndi-1.0</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080" httpsPort="-1"/>
+    <library id="h2">
+        <fileset dir="${shared.resource.dir}/h2" includes="*.jar"/>
+    </library>
+    <dataSource id="library" jndiName="jdbc/library">
+        <jdbcDriver libraryRef="h2" javax.sql.XADataSource="org.h2.jdbcx.JdbcDataSource"/>
+        <properties URL="jdbc:h2:mem:library;DB_CLOSE_DELAY=-1" user="sa" password=""/>
+    </dataSource>
+    <webApplication location="library.war" contextRoot="/library"/>
+</server>
+----
+<1> The persistence of the server without EclipseLink. `persistence-3.2` and `webProfile-11.0` work too, by hand: EclipseLink is then there, and unused.
+
+`src/main/resources/META-INF/persistence.xml`:
+
+[source,xml]
+----
+<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
+    <persistence-unit name="library" transaction-type="JTA">
+        <provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>      <!--1-->
+        <jta-data-source>jdbc/library</jta-data-source>
+        <properties>
+            <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
+        </properties>
+    </persistence-unit>
+</persistence>
+----
+<1> Do not forget it. Without it and with `webProfile-11.0`, EclipseLink takes the unit in silence. With `persistenceContainer-3.2`, the application does not start: `CWWJP0051E`.
+
+With the classes of <<sample>> and an `@ApplicationPath("/api")` class:
+
+[source,bash]
+----
+curl -X POST http://localhost:9080/library/api/books/Dune
+# {"id":1,"title":"Dune"}
+curl http://localhost:9080/library/api/books
+# [{"id":1,"title":"Dune"}]
+----
+
+The jars that must not be in the WAR, and the reasons, are in xref:reference.adoc#server-deployment[Deploying on an application server]. The module `noether-it-openliberty` builds its WAR that way and runs it in every build.
+
+[#quarkus]
+== Quarkus
+
+Quarkus runs the CDI extension of Noether when it builds the application. Its data source and its transactions stay. Its Hibernate ORM goes. `pom.xml`, next to the Quarkus BOM and plugin of your project:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.noether</groupId>
+    <artifactId>noether-jpa-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.noether</groupId>
+    <artifactId>noether-jpa-dialect-h2</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-rest-jackson</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-narayana-jta</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-agroal</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-jdbc-h2</artifactId>
+</dependency>
+----
+
+*Remove `quarkus-hibernate-orm`*, and what brings it, Panache included. With both, the build fails: _Unsatisfied dependency for type jakarta.persistence.EntityManager_, on the `@PersistenceContext` of the resource.
+
+The unit is in `src/main/resources/META-INF/persistence.xml`. It names no data source: it uses the default one of Quarkus.
+
+[source,xml]
+----
+<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
+    <persistence-unit name="library" transaction-type="JTA">
+        <provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>
+        <class>com.acme.library.Book</class>
+        <properties>
+            <property name="jakarta.persistence.schema-generation.database.action" value="drop-and-create"/>
+        </properties>
+    </persistence-unit>
+</persistence>
+----
+
+The database is in `application.properties`, as for any Quarkus application. The `quarkus.hibernate-orm.*` keys do nothing any more: the settings of the unit are in `persistence.xml`, with the names of xref:configuration.adoc#unit-properties[Configuration].
+
+[source,properties]
+----
+quarkus.datasource.db-kind=h2
+quarkus.datasource.jdbc.url=jdbc:h2:mem:library;DB_CLOSE_DELAY=-1
+quarkus.datasource.username=sa
+quarkus.datasource.password=
+----
+
+With the classes of <<sample>>:
+
+[source,bash]
+----
+mvn package
+java -jar target/quarkus-app/quarkus-run.jar
+curl -X POST http://localhost:8080/books/Dune
+# {"id":1,"title":"Dune"}
+curl http://localhost:8080/books
+# [{"id":1,"title":"Dune"}]
+----
+
+More: xref:reference.adoc#quarkus[Running on Quarkus] in the Reference.
+
+[#identifiers]
+== `@GeneratedValue` alone, on Open Liberty and Quarkus
+
+Without a strategy, Noether takes the numbers from a table and commits them at once, outside your transaction. A server refuses that commit on its transactional data source. Give the unit a second data source, on the same database and without transactions, or use `GenerationType.IDENTITY` or `SEQUENCE`, which need none. Without one or the other, the unit is refused, and the message names its generators.
+
+On Open Liberty, in `server.xml`, then in `persistence.xml` after `<jta-data-source>`:
+
+[source,xml]
+----
+<dataSource id="allocations" jndiName="jdbc/allocations" type="javax.sql.DataSource" transactional="false">
+    <jdbcDriver libraryRef="h2" javax.sql.DataSource="org.h2.jdbcx.JdbcDataSource"/>
+    <properties URL="jdbc:h2:mem:library;DB_CLOSE_DELAY=-1" user="sa" password=""/>
+</dataSource>
+----
+
+[source,xml]
+----
+<non-jta-data-source>jdbc/allocations</non-jta-data-source>
+----
+
+On Quarkus, in `application.properties`, then in `persistence.xml`:
+
+[source,properties]
+----
+quarkus.datasource."allocations".db-kind=h2
+quarkus.datasource."allocations".jdbc.url=jdbc:h2:mem:library;DB_CLOSE_DELAY=-1
+quarkus.datasource."allocations".username=sa
+quarkus.datasource."allocations".password=
+quarkus.datasource."allocations".jdbc.transactions=disabled
+----
+
+[source,xml]
+----
+<non-jta-data-source>allocations</non-jta-data-source>
+----
+
+The tests of every build run both.

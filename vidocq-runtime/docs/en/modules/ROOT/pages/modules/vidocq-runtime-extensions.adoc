@@ -1672,7 +1672,7 @@ How it works: the extension finds the `HttpAuthenticationMechanism` bean of the 
 [#noether-persistence]
 == Jakarta Persistence (Noether)
 
-`vidocq-runtime-noether-persistence-extension` runs the persistence units of the application's `META-INF/persistence.xml` and of its xref:#noether-persistence-keys[`vidocq.persistence.*` keys] on xref:noether::index.adoc[Noether], its Jakarta Persistence 3.2 provider. `vidocq extension add persistence-noether` adds it with the two extensions it runs on, Mansart Pool and Mansart Transactions; the Vidocq Maven plugin puts its `-codegen` bundle, which carries Noether's annotation processor, on the compiler's processor path.
+`vidocq-runtime-noether-persistence-extension` runs the persistence units of the application on xref:noether::index.adoc[Noether], its Jakarta Persistence 3.2 provider: those of `META-INF/persistence.xml`, those of the `vidocq.persistence.*` keys, or, without any, one unit of the application's entities. `vidocq extension add persistence-noether` adds it with the two extensions it runs on, Mansart Pool and Mansart Transactions.
 
 [source,xml,subs=attributes+]
 ----
@@ -1683,224 +1683,27 @@ How it works: the extension finds the `HttpAuthenticationMechanism` bean of the 
 </dependency>
 ----
 
-[source,xml]
-----
-<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
-    <persistence-unit name="ledger" transaction-type="JTA">
-        <class>com.acme.ledger.Entry</class>
-    </persistence-unit>
-</persistence>
-----
-
-[source,java]
-----
-@ApplicationScoped
-public class Ledger {
-
-    @PersistenceContext
-    EntityManager entries;
-
-    @Transactional
-    public void record(String id) {
-        entries.persist(new Entry(id));
-    }
-}
-----
-
-*Injection.* `@PersistenceContext` gives a container-managed entity manager, transaction-scoped or extended, synchronized or not, and `@PersistenceUnit` the unit's `EntityManagerFactory`; a unit name may be left out only when the application has one unit. The container owns the factory: `close()` on it throws `IllegalStateException`, and Vidocq closes it when it stops. Each factory an injection point names is created when Vidocq starts, so a unit that cannot start fails the boot, not the first request.
-
-*Several units.* A `persistence.xml` may declare several units, each on a pool of its own, and every injection point then names its unit. A unit manages the classes it lists in `<class>`, and, unless it sets `<exclude-unlisted-classes>`, every entity, embeddable, mapped superclass and converter of its root: for a `persistence.xml` in the application module, every one of the module. Two units of one module that do not exclude their unlisted classes therefore both manage every entity, and with schema generation both create every table, each in its own database. List the classes of each unit and exclude the others:
-
-[source,xml]
-----
-<persistence xmlns="https://jakarta.ee/xml/ns/persistence" version="3.2">
-    <persistence-unit name="ledger" transaction-type="JTA">
-        <class>com.acme.ledger.Entry</class>
-        <exclude-unlisted-classes>true</exclude-unlisted-classes>
-    </persistence-unit>
-    <persistence-unit name="archive" transaction-type="JTA">
-        <qualifier>com.acme.ledger.Archived</qualifier>
-        <jta-data-source>notes</jta-data-source>
-        <class>com.acme.ledger.Note</class>
-        <exclude-unlisted-classes>true</exclude-unlisted-classes>
-    </persistence-unit>
-</persistence>
-----
-
-[source,java]
-----
-@PersistenceContext(unitName = "archive")
-EntityManager notes;
-
-@PersistenceUnit(unitName = "ledger")
-EntityManagerFactory ledger;
-----
+A first entity: xref:{page-component-version}@noether::getting-started.adoc#with-vidocq[Getting started with Noether]. Adding it to an application: xref:{page-component-version}@noether::integration.adoc#vidocq[Integration]. Injection, data sources, a unit of another provider, the application module: xref:{page-component-version}@noether::vidocq-extension.adoc[With Vidocq].
 
 [#noether-persistence-per-module]
-*One `persistence.xml` per module.* A library module of the application, with its entities, may carry its own `META-INF/persistence.xml`, and the application module its own. Noether reads every one of them, and a unit's root is the module whose file declares it, so a unit without a class list manages the entities of its own module and not those of the others: the units need no `<exclude-unlisted-classes>` to stay apart. The library is built for Noether as any module of entities is, with Noether's processor and the `provides` of its accessor (xref:noether::getting-started.adoc[Noether's Getting started]). A unit name is unique in the application: two units of one name, in one file or in two, fail the start with a `PersistenceException` that names every file declaring it, and the build warns that it leaves the build compatible extensions to the start.
+*One `persistence.xml` per module.* Each Java module of the application may declare its own units: xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-per-module[One `persistence.xml` per module].
 
 [#noether-persistence-keys]
-*Units declared with keys*. The `vidocq.persistence.<unit>.*` keys declare a unit without a `persistence.xml`, or point a unit a `persistence.xml` declares at another pool, per deployment. A unit name with a dot is quoted: `vidocq.persistence."com.acme.ledger".datasource`.
-
-[cols="2,4,2",options="header"]
-|===
-| Key | Meaning | Default
-| `vidocq.persistence.<unit>.module` | The Java module whose entities the unit manages: its root | The application module
-| `vidocq.persistence.<unit>.packages` | Keeps the unit to these packages of its module, and their sub-packages, comma-separated | Every package
-| `vidocq.persistence.<unit>.classes` | The classes the unit manages, alone, comma-separated, as `<class>` with `<exclude-unlisted-classes>` | None
-| `vidocq.persistence.<unit>.transaction-type` | `JTA` or `RESOURCE_LOCAL` | `JTA`
-| `vidocq.persistence.<unit>.qualifier` | The qualifier annotations of the unit's beans, fully qualified, comma-separated | None: `@Default`
-| `vidocq.persistence.<unit>.scope` | The scope annotation of the unit's `EntityManager` bean, fully qualified | Transaction scoped
-| `vidocq.persistence.<unit>.datasource` | The Mansart pool of the unit: the `jta-data-source` of a JTA unit, the `non-jta-data-source` of a RESOURCE_LOCAL one | The default pool
-| `vidocq.persistence.<unit>.non-jta-datasource` | The pool a JTA unit allocates TABLE identifiers in | The unit's pool
-| `vidocq.persistence.<unit>.properties.<name>` | A property of the unit, such as `jakarta.persistence.schema-generation.database.action` | None
-|===
-
-[source,properties]
-----
-vidocq.persistence.journal.classes=com.acme.journal.Memo
-vidocq.persistence.journal.properties.jakarta.persistence.schema-generation.database.action=create
-----
-
-* *Declaring or overriding.* `module`, `packages`, `classes`, `transaction-type`, `qualifier` and `scope` declare the unit, so a unit of that name in a `persistence.xml` is a duplicate and fails the start. `datasource`, `non-jta-datasource` and `properties.<name>` alone override the unit a `persistence.xml` declares, its properties winning over the file's, and declare it otherwise, on the entities of the application module, as a JTA unit.
-* *The default unit.* Without any `vidocq.persistence.*` key, the application has a unit named `default`, JTA on the default pool, of the entities of the application module: it exists only when no `persistence.xml` declares a unit and the module has an entity, so a `@PersistenceContext` without a unit name reaches it. An application that is not a named Java module has none.
-* *Build and start.* `vidocq:generate` freezes the beans of each unit at build (xref:{page-component-version}@vauban::concepts.adoc#writing-a-frozen-extension[a frozen extension]), so the build reads the keys of the application's `vidocq.properties` and `application.properties`, the first winning for a key set in both as at start, and the start reads them from the whole configuration, `-D` and the environment included. The data sources and the properties of a unit may differ at start. A unit declared or gone, or a transaction type, a qualifier or a scope that differs from the build's, would need other beans: the start fails with a `DeploymentException` that names each difference and asks for a rebuild.
-* *Environment variables.* The units are found by the names of their keys, which a `vidocq.properties` file or a `-D` gives: an environment variable, such as `VIDOCQ_PERSISTENCE_LEDGER_DATASOURCE`, changes the value of a key one of them names, and does not declare one alone.
-* *Errors.* A key that sets nothing a unit has, a module the application does not have, or a transaction type other than `JTA` and `RESOURCE_LOCAL` fails the start, naming the key.
-
-See xref:{page-component-version}@noether::usage.adoc#unit-sources[Units declared by a runtime] in Noether's documentation.
+*Units declared with keys*. The `vidocq.persistence.<unit>.*` keys declare a unit without a `persistence.xml`, or change the one a `persistence.xml` declares: xref:{page-component-version}@noether::configuration.adoc#with-vidocq[Configuration, With Vidocq].
 
 [#noether-persistence-inject]
-*Injection with `@Inject`.* Every unit is also a set of CDI beans (Jakarta EE 11 Platform §13.12):
-
-* an `EntityManagerFactory`, application scoped and named after the unit;
-* for a JTA unit, an `EntityManager`, transaction scoped, or in the scope the unit's `<scope>` element names;
-* the factory's `CriteriaBuilder`, `PersistenceUnitUtil`, `Cache`, `SchemaManager` and `Metamodel`, dependent.
-
-They carry the qualifiers the unit's `<qualifier>` elements name (Jakarta Persistence 3.2 §8.2.1.5), or `@Default` when it names none. With the descriptor above, `@Inject EntityManager` reaches `ledger`, and `@Inject @Archived EntityManager` reaches `archive`, where `Archived` is a `@Qualifier` annotation of the application:
-
-[source,java]
-----
-@Inject
-@Archived
-EntityManager notes;
-
-@Inject
-@Archived
-EntityManagerFactory archive;
-----
-
-* *Same unit, same factory.* The beans run on the factory that `@PersistenceContext` and `@PersistenceUnit` inject, so an `@Inject` entity manager and a `@PersistenceContext` of the same unit share the persistence context of a transaction.
-* *Proxies generated at build*. The `EntityManager` and `EntityManagerFactory` beans are of normal scopes, so they are injected through client proxies. The extension's jar holds them, generated when it was built (xref:{page-component-version}@vauban::concepts.adoc#synthetic-interface-proxies[Client proxies of synthetic beans]): each call goes straight to the unit's entity manager or factory. They used to be `java.lang.reflect.Proxy` instances built at start, every call going through reflection, and the start printed the _VAUBAN — RUNTIME CODE GENERATION FALLBACK_ warning for them.
-* *No `EntityManager` bean for a RESOURCE_LOCAL unit.* A container-managed entity manager is a JTA one, so Vidocq gives that unit no `EntityManager` bean and logs its `<scope>` as ignored.
-* *Units without a qualifier.* Each of them gives `@Default` beans, so with two of them an `@Inject EntityManager` is ambiguous and fails the start. Give each unit a `<qualifier>`, or inject with `@PersistenceContext(unitName = ...)`.
-* *A pool and a unit of the same name.* The `EntityManagerFactory` bean takes the unit's name, and the `DataSource` bean of a named pool takes the pool's name, so CDI refuses the two and the start fails. Name them differently: the `archive` unit above runs on the pool `notes`.
-* *Errors.* A `<qualifier>` or `<scope>` class the application cannot load, or one that is not a qualifier or a scope, fails the start, naming the unit.
-
-See xref:{page-component-version}@noether::usage.adoc#inject-units[Injecting a persistence unit with @Inject] in Noether's documentation.
+*Injection with `@Inject`.* Every unit is also a set of CDI beans: xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-inject[Injection with `@Inject`].
 
 [#noether-persistence-references]
-*References declared on a class*. A component written for a Jakarta EE server may declare its persistence contexts and units on its class, with a name, and look them up instead of having them injected (Jakarta EE 11 Platform §5.13, §5.14). With the xref:#naming[naming extension], each name is bound under `java:comp/env`:
-
-[source,java]
-----
-@WebServlet("/orders")
-@PersistenceContext(name = "persistence/orders", unitName = "orders")
-public class OrdersServlet extends HttpServlet {
-    // (EntityManager) new InitialContext().lookup("java:comp/env/persistence/orders")
-}
-----
-
-* *A context reference* is one transaction-scoped entity manager that every lookup shares; *a unit reference* is the unit's factory, the one `@PersistenceUnit` injects. A name that starts with `java:` is bound as it is.
-* *Errors.* A reference without a name, an `EXTENDED` context declared on a class and a name two classes declare for different beans fail the start, naming the class.
-* *Without the naming extension*, nothing binds the names, and a lookup finds no initial context.
-
-See xref:{page-component-version}@noether::usage.adoc#references[References declared on a class] in Noether's documentation.
-
-*Data sources.* A unit takes its connections from a Mansart pool, never from its own JDBC properties when a pool is there.
-
-* *A JTA unit* uses the pool its `jta-data-source` names, `@Named("orders")` for `<jta-data-source>orders</jta-data-source>` (`vidocq.pool.orders.url`), or the default pool (`vidocq.pool.url`) when it names none. Within a transaction, every connection the unit asks for is the one connection Mansart Transactions keeps for that transaction and that pool, enlisted in the transaction and given back to the pool once it completes: the transaction manager commits or rolls it back, and the unit cannot. The unit's non-JTA data source, which the TABLE identifier generator and schema generation use outside the transaction, is the pool its `non-jta-data-source` names, or else the same pool.
-* *A RESOURCE_LOCAL unit* uses the pool its `non-jta-data-source` names, or else the default pool, or else, without a pool, the JDBC properties of the unit.
-* *A factory the application creates itself*, with `Persistence.createEntityManagerFactory("orders")`, finds the pool its unit names by a JNDI lookup (Vidocq/vidocq#676): the name as written, then `java:comp/env/<name>`, which the <<naming,naming extension>> answers for each pool, through the application's transactions. So the application needs the naming extension. A `DataSource` object the application passes wins, and a unit that names no data source keeps its JDBC properties. Two differences with a factory the container creates: a JTA unit with a `TABLE` identifier generator must name a `non-jta-data-source` that does not enlist (a `vidocq.naming.*` key bound to the pool bean), and a RESOURCE_LOCAL unit used within a JTA transaction gets that transaction's connection, which it cannot commit.
-
-*A unit of another provider*. A unit whose `<provider>` names another provider than Noether is handed to that provider's `createContainerEntityManagerFactory`, with the pool of its `jta-data-source` or `non-jta-data-source` as above (Jakarta Persistence 3.2, §9.6). The application declares the provider as a service: `provides jakarta.persistence.spi.PersistenceProvider with ...;` in its `module-info.java`, or its jar's `META-INF/services/jakarta.persistence.spi.PersistenceProvider`. The startup report and the dev console list Noether's units only. See xref:{page-component-version}@noether::usage.adoc[Noether's usage page], "With CDI".
-
-A name no pool answers fails the start, naming the key to set (`vidocq.pool.<name>.url`). The pools are declared as for Mansart Data: a named pool is a `vidocq.pool.<name>.url`, and its `@Named("<name>") DataSource` bean is generated at compile time from that key of `vidocq.properties` by `vidocq-runtime-mansart-pool-datasources-codegen`, which the application adds to its annotation processor paths, as the xref:#mansart-pool-002[MANSART-POOL-002] anomaly of the startup report reminds when it is missing. See the named datasources of xref:mansart::usage.adoc[Mansart's usage page].
-
-*Mansart Data in the same transaction.* Within one transaction, a Jakarta Data repository and a JTA unit on the same pool work on the same connection: Mansart keeps one connection per transaction and per data source, which the extension hands the unit through Mansart's `JtaDataSource` over the pool bean the repository takes too (xref:{page-component-version}@mansart::modules/mansart-transactions.adoc#jta-datasource[One connection per transaction and data source]). Each sees what the other wrote before the commit, the unit's writes once it has flushed them (`flush()`, or a query that flushes), and the transaction commits or rolls back the writes of both together. A repository and a unit on two different pools work on two connections, one per pool: when neither can prepare (a single-phase `ConnectionXAResource`), the transaction commits them one after the other, and a failure of the second commit leaves the first one committed.
-
-*The application module.* Noether's processor generates, per package of entities, an accessor (`_NoetherJpaAccess`) that Noether calls instead of reflecting: the package needs no `opens`, and `vidocq:check-module-info` does not ask for one. The accessor implements Noether's SPI, so the module needs `requires io.vidocq.noether.jpa.core;`, which `vidocq extension add persistence-noether` writes with the `requires` of the extension. The processor lists the accessor in `META-INF/services`, and the layer `Vidocq.run` creates for the application turns that file into the `provides` of its module; a test that boots Vidocq without that layer declares it in its `module-info.java`: `provides io.vidocq.noether.jpa.core.spi.ManagedAccessProvider with com.acme.ledger._NoetherJpaAccess;`.
+*References declared on a class*. `@PersistenceContext` and `@PersistenceUnit` on a class, looked up by name: xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-references[References declared on a class].
 
 [#noether-persistence-report]
-*In the startup report*. The extension writes the section `noether-persistence`, *Noether Persistence*, of the xref:modules/vidocq-runtime-core.adoc#startup-report[startup report]. Its summary counts the units the application injects and their entities, `3 persistence units, 3 entities`, or says `no persistence unit is injected`. In a dev boot, or at `vidocq.startup.report=detailed`, a row per unit gives:
-
-* its transaction type and its pool: `JTA on pool notes`, or `on the default pool` when the unit names none;
-* its schema action, `jakarta.persistence.schema-generation.database.action`, or `none` when it sets none;
-* how many entities, embeddables, named queries and indexes it declares, a unique constraint counting as an index.
-
-The counts come from the unit's description (xref:{page-component-version}@noether::reference.adoc#tools[Describing a unit for tools]), read once at start, without opening a connection.
+*In the startup report*. The section `noether-persistence` gives each unit, its pool and its schema action: xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-report[In the startup report].
 
 [#noether-persistence-dev]
 === The Persistence panel in the dev console
 
-Under `mvn vidocq:dev`, the *Noether Persistence* tab of the xref:dev-console.adoc[dev console] shows the units of the boot and works on them. Above its tabs, a *Persistence unit* dropdown (xref:dev-console-panels.adoc#selector[a panel selector]) chooses the unit every tab works on. The panel is `vidocq-runtime-noether-persistence-extension-dev`: `vidocq:dev` adds it next to the extension, the application declares nothing, and no package contains it (xref:dev-console-panels.adoc#dev-module[A `-dev` module, never packaged]).
-
-[cols="1,1,3"]
-|===
-| Tab | Reads | What it does
-
-| *Monitoring*
-| Memory
-| A card per unit, next to its row of the startup report: how many entities, embeddables, named queries and indexes it declares.
-
-| *Model*
-| Memory
-| *Show the model* draws the unit (xref:dev-console.adoc#graph-view[a graph]). Each entity, embeddable and mapped superclass is a box, which lists its table and the attributes its class declares, with their columns. An arrow goes from a subclass to what it extends. A relation is one line from its owning side, labelled with its attribute, its cardinality and its inverse attribute: `author *..1 / notes`. An embedded value is a dashed line.
-
-| *JPQL*
-| The database
-| *Query* runs a SELECT and shows at most 100 rows. *Update / Delete* runs an UPDATE or a DELETE, and *Export CSV* gives the rows of a SELECT as CSV, at most 10,000 rows and 256 KiB. The editor completes the unit's entities and their attributes (xref:dev-console.adoc#query-language[the query's language]), and its example is a query of the unit's first entity.
-
-| *Explore*
-| The database
-| *Show a page* lists the rows of an entity of the unit, 20, 50 or 100 at a time, sorted by its id. *Export the page* gives the same page as CSV.
-
-| *Indexes*
-| Memory, then the database
-| *Declared indexes* lists the indexes and unique constraints of the mapping. *Compare with the database* sets each one against the database's indexes.
-
-| *DDL*
-| Memory
-| *Create script* and *Drop script* give the statements Noether writes for the unit's schema, in its dialect, to copy or download as a `.sql` file. Nothing runs against the database.
-|===
-
-*Transactions.* Every action that reads the database runs in a transaction of the unit:
-
-* a JTA unit's work runs in a transaction of the application's `TransactionManager`, and the entity manager joins it;
-* a RESOURCE_LOCAL unit's work runs in the entity manager's own transaction.
-
-A query, an export, a page and a comparison always roll their transaction back. *Update / Delete* rolls it back too, unless its *Transaction* argument is `commit`: try a statement, read how many rows it changed, then run it again to keep it. The summary says what happened: `3 rows deleted · rolled back`. JPQL has no INSERT.
-
-*A statement.* The *Statement* argument is a JSON object, `{"query": "SELECT n FROM Note n WHERE n.day > :since", "params": {"since": "2026-11-01"}}`. A named parameter takes the member of `params` of its name, converted to the type the query gives the parameter:
-
-* a number, to any numeric type;
-* ISO text, to a `LocalDate`, `LocalDateTime`, `LocalTime`, `OffsetDateTime` or `Instant`;
-* text, to a `UUID` or to the name of an `enum` constant;
-* a list, to a collection parameter, `WHERE n.id IN :ids`, element by element.
-
-A value that does not convert fails the call and names the parameter: `parameter since: "yesterday" is not a LocalDate`.
-
-*Rows.* A row of a query is a value per item of the select list, named as the list writes it, or by its `AS` alias. An entity in the results is expanded to the values it holds: its id, its basic attributes and its version, an embedded value as one column per attribute (`address.city`), and a single-valued relation as its target's id (`author.id`). A collection is left out. An entity next to other items is shown as `Note#12`. Every row is read through one more query per 500 ids.
-
-*From a page to a write.* When the entity has a simple id, its rows offer a menu (xref:dev-console.adoc#rows-menu[a menu on the selected rows]). Select rows, right-click them, and choose *Delete these rows* or *Update these rows*. The *JPQL* tab opens with the statement filled for the selected ids, `DELETE FROM Note e WHERE e.id IN (12, 15)`; an update sets the first basic attribute to itself, for you to edit. Review it, then run it. An entity with a composite id has no menu, and its page is sorted by the values of its id.
-
-*Indexes.* Each declared index gets a status:
-
-* `same`: the database has it, with the same columns and the same uniqueness;
-* `different`: the database has it with other columns, or another uniqueness;
-* `missing in the database`: the database does not have it.
-
-A database index that no declared index matches is `extra in the database`. A declared index is matched first by its name and its columns, then by its columns, then by its name. Names are compared ignoring case, since a database stores an unquoted name in its own case: H2's `IDX_NOTE_TITLE` is the mapping's `idx_note_title`. The indexes a database creates for a primary key or a foreign key are left out. The database's indexes come from the JDBC metadata of the connection (`DatabaseMetaData.getIndexInfo`).
+The model, JPQL queries, the rows, the indexes and the DDL of each unit, under `vidocq dev`: xref:{page-component-version}@noether::vidocq-extension.adoc#noether-persistence-dev[The Persistence panel in the dev console].
 
 [#module-repackaged]
 == Third-party jars made Java modules
