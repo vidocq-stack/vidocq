@@ -578,6 +578,11 @@ The extension follows the claims to the beans that hold them (`ClaimHolders`):
 A build that finds a claim to refuse prints it and freezes nothing (Vauban's rule for an extension that reports an
 error); the start refuses the deployment.
 
+**Left, in Vauban**: a packaged application logs the warning twice. The annotation processor and `vidocq:generate` each
+record the synthetic observer (`vauban-synthetic-metadata.properties`, `vauban-frozen-synthetic.properties`), and the
+start collapses identical synthetic beans (`SyntheticComponentRegistrar.syntheticSignature`), not identical observers.
+Any synthetic observer of an extension runs twice there, the start check of Ravel included.
+
 ---
 
 ## BUG-20261205-56 — A refused token leaves no trace

@@ -524,7 +524,8 @@ proxy shares its client's instantiator. Containers other than Vauban go through 
 ## BUG-20261123-47 — `<interface>/mp-rest/scope` set at start is ignored in a frozen application
 
 - **Opened**: 2026-11-23
-- **Status**: FIXED in `01ee4b4b7` — option 2, chosen by the maintainer on 2026-11-23: an application started
+- **Status**: REOPENED 2026-12-04 as BUG-20261205-60: the fix does not reach a packaged application. What follows is
+  true where the extension sees the interface at start. FIXED in `01ee4b4b7` — option 2, chosen by the maintainer on 2026-11-23: an application started
   with `-D` must see the key. The study of start-time configuration against frozen extensions is Vidocq/vidocq#763.
 
 ### Symptom
@@ -582,7 +583,8 @@ that `ranAtStart()` lists the extension (red before the fix: the list was empty)
 The finding that the extension lists no `@ClientProxies` does not apply: the client interfaces are the
 application's, which the brick cannot name. In a frozen application, the freeze writes the client proxy of a
 synthetic bean whose interface sits next to a component provider (Vidocq/vauban#342), which an application compiled
-with `vauban-processor` has. Where the extensions run at start (`vidocq:dev`, tests, a TCK deployment) Vauban still
+with `vauban-processor` has. (2026-12-04: it does not for a client of a packaged application, whose bean the freeze
+never sees. The first call answers 500: BUG-20261205-59.) Where the extensions run at start (`vidocq:dev`, tests, a TCK deployment) Vauban still
 builds a `java.lang.reflect.Proxy` and prints `RUNTIME CODE GENERATION FALLBACK` for each normal-scoped client
 (seen in `CyranoScopeConfigAtStartTest`). Closing that gap would need `cyrano-processor` (or Vauban's processor) to
 write the client proxy of a `@RegisterRestClient` interface that carries a normal scope at compile; not done here.
@@ -742,3 +744,66 @@ served by the runtime on the module path, its header received by the called serv
 
 **Regression tests**: `CyranoTransportLifecycleTest` (10: four red before the fix), `ReadTimeoutTest` (7, where the
 time passes when the test says so), and seven in `CyranoRestClientSyntheticCreatorTest`.
+
+## BUG-20261205-59 — `@ApplicationScoped` on a client interface answers 500, `Failed to create client proxy`
+
+- **Opened**: 2026-12-04 (Vidocq/vidocq#954)
+- **Status**: OPEN — the cause is in Vauban, whose changes have their own pull request
+
+### Symptom
+
+In a packaged application, the first call through an `@Inject @RestClient` client whose interface carries
+`@ApplicationScoped` fails: `Failed to create client proxy`, `module java.base does not open java.lang to module
+io.vidocq.vauban.core`. The start prints `RUNTIME CODE GENERATION FALLBACK`. `@Singleton`, or no scope, works.
+
+### Minimal Repro
+
+A packaged application with a `@RegisterRestClient @ApplicationScoped` interface, injected in a resource; call it.
+
+### Root Cause
+
+The client interface is being compiled when `vauban-processor` runs the extension, so there is no `Class` to give:
+`CyranoRestClientCdiExtension` registers `addBean(Object.class).type(<the interface>)`, as the CDI API has it. Vauban's
+`InterceptorBeanWrapper.resolveProxyTargetClass` takes the bean class of a synthetic bean for the class to proxy, here
+`java.lang.Object`, and not the interface among its types. The freeze, which writes client proxies
+(`SyntheticClientProxies`), never sees this bean (BUG-20261205-60).
+
+### Fix to make, in Vauban
+
+The client proxy of a synthetic bean whose class is `Object` implements its other bean types, as the one of a producer
+does, and is written at build for a bean the processor recorded.
+
+## BUG-20261205-60 — `<client>/mp-rest/scope` has no effect in a packaged application
+
+- **Opened**: 2026-12-04 (Vidocq/vidocq#954); reopens BUG-20261123-47
+- **Status**: OPEN — the cause is in Vauban, whose changes have their own pull request
+
+### Symptom
+
+`-Dlab/mp-rest/scope=jakarta.enterprise.context.ApplicationScoped` on a packaged application changes nothing, with no
+message. The startup report says that every extension is frozen: none runs again.
+
+### Minimal Repro
+
+A packaged application with a `@RegisterRestClient(configKey = "lab")` interface injected twice in a bean: the two
+instances differ with the key as without it.
+
+### Root Cause
+
+The bean of the packaged application comes from the run of the extension in the annotation processor
+(`META-INF/vauban-synthetic-metadata.properties`). `vidocq:generate` then runs the extension again to freeze it, and
+hands it the beans of `vauban-beans.list` only. A client interface is no bean, so the `@Enhancement` phase that asks
+`ExtensionPhase.isBuildTime()` is not called: `vauban-frozen-synthetic.properties` holds no client and the record says
+the extension needs no run at start. The question it did ask in the processor is not recorded
+(`VaubanProcessor` runs the phases without `ExtensionAsks.recordingInto`).
+
+`CyranoScopeConfigAtStartTest` is green because it gives the interface to the container with `addBeanClass`.
+
+### Fix to make, in Vauban
+
+The processor records the extensions that asked and the interfaces they saw. The start runs those extensions again
+with these interfaces, and what they register replaces the bean of the processor: both have the same types and
+qualifiers, so keeping the two makes the injection ambiguous as soon as the scope differs.
+
+Not done in Cyrano: the extension could find the interfaces again from the generated `ClientProxyFactory` services and
+register an alternative, by reflection and at each start, for the same gap any other extension has.
