@@ -21,7 +21,7 @@ Every setting of Cassini, by the way you use it. A setting that needs more than 
 | <<maven-plugin>>: the plugin's parameters
 
 | running Cassini on Tomcat, Open Liberty or Quarkus
-| The server's own configuration, on xref:integration.adoc[Integration], and the <<system-properties>> below
+| The server's own configuration, on xref:integration.adoc[Integration]
 |===
 
 [#with-vidocq]
@@ -269,7 +269,7 @@ Behaviour change:: Up to 0.4.0-RC2, the Chappe transport listened on `127.0.0.1`
 
 *When to choose it.* For a tool or a test on the module path that must not bring anything else. Otherwise take `cassini-chappe`.
 
-*What it does not cover.* With a Servlet container, neither: the transport is `cassini-servlet`, see xref:integration.adoc#servlet-container[Integration].
+*What it does not cover.* With a Servlet container, neither: the transport is `cassini-servlet`, see xref:integration.adoc#servlet-container[Integration]. With several transports in one application: <<several-transports-explained>>.
 ====
 
 [#standalone-https-explained%collapsible]
@@ -482,13 +482,17 @@ Client client = ClientBuilder.newBuilder()
 [#system-properties]
 == System properties
 
-They apply however Cassini runs: with Vidocq, standalone, or on another server.
+Cassini reads none in this version.
 
-[cols="3,2,5"]
-|===
-| System property | Default | Description
+[#several-transports-explained%collapsible]
+.Several transports in one application: which one starts?
+====
+*What you observe.* With `cassini-chappe`, `cassini-jdk-http` or `cassini-servlet` present together, Jakarta REST takes the first one that `ServiceLoader` finds. The standard property `-Djakarta.ws.rs.ext.RuntimeDelegate` does not choose: Jakarta REST reads it only when it finds none.
 
-| `jakarta.ws.rs.ext.RuntimeDelegate`
-| found by `ServiceLoader`
-| A property of Jakarta REST: the class of the transport to use when several are present, `io.vidocq.cassini.servlet.ServletRuntimeDelegate` for instance.
-|===
+*What to do.* Keep one transport in an application. When you cannot, choose in Java, before the start:
+
+[source,java]
+----
+RuntimeDelegate.setInstance(new ChappeRuntimeDelegate());
+----
+====
