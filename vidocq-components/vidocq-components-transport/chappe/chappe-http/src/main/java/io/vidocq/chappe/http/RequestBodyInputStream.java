@@ -22,6 +22,7 @@ package io.vidocq.chappe.http;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serial;
+import java.nio.channels.ReadableByteChannel;
 
 import io.vidocq.chappe.api.RequestBodyTooLargeException;
 
@@ -81,6 +82,13 @@ abstract class RequestBodyInputStream extends InputStream {
      * read that would take it past the bound fails with a {@link DrainBudgetExceededException}.
      */
     void limitRemainingWireBytes(long maxBytes) {}
+
+    /**
+     * Reads what is left of this body from {@code channel} instead of the channel it was given: the drain of a body
+     * the handler left unread reads it through a channel whose reads are bounded as a whole, not one by one
+     * (BUG-20261204-05). Bytes already in the connection's buffer are read first, as before.
+     */
+    abstract void readRestFrom(ReadableByteChannel channel);
 
     /** What is left of the body exceeds the drain budget: the connection closes instead (CHAPPE-021). */
     static final class DrainBudgetExceededException extends IOException {

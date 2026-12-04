@@ -32,7 +32,7 @@ import java.nio.channels.ReadableByteChannel;
 final class FixedLengthInputStream extends RequestBodyInputStream {
 
     private final ByteBuffer buffer;
-    private final ReadableByteChannel channel;
+    private ReadableByteChannel channel;
     private long remaining;
 
     FixedLengthInputStream(ByteBuffer buffer, ReadableByteChannel channel, long contentLength) {
@@ -69,6 +69,11 @@ final class FixedLengthInputStream extends RequestBodyInputStream {
     @Override
     public int available() {
         return (int) Math.min(buffer.remaining(), remaining);
+    }
+
+    @Override
+    void readRestFrom(ReadableByteChannel channel) {
+        this.channel = channel;
     }
 
     /** Number of bytes remaining to read. */

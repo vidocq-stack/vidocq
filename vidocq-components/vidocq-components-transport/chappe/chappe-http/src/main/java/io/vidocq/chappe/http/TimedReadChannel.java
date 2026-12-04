@@ -43,7 +43,11 @@ import java.time.Duration;
  * <p>A {@linkplain #total total} channel bounds its reads together instead: from {@link #restart()}, all
  * of them must end within the timeout, and each read is armed with the time left. It bounds an HTTP/1.1
  * request head (BUG-20261203-24): bounded per read, a client sending one byte just under the timeout,
- * again and again, would hold the connection for ever.
+ * again and again, would hold the connection for ever. It bounds, for the same reason, the reads that
+ * bring a handler no data (BUG-20261204-05): the drain of a body the handler left unread, from its start,
+ * and each framing element of a chunked body (a chunk-size line, the line end after a chunk's data, the
+ * trailer section). Once the time is spent, a read throws without closing the connection, which may then
+ * close gracefully; a read still blocked at the deadline is woken by the watchdog's close.
  */
 final class TimedReadChannel implements ReadableByteChannel {
 

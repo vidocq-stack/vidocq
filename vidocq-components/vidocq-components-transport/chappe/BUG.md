@@ -5,6 +5,46 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261204-05 — HTTP/1.1: the drain of an unread body, and chunked framing, were bounded per read only
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/chappe-h1-drain-bound`
+- **Module**: `chappe-http` (`HttpConnection`, `ChunkedInputStream`, `FixedLengthInputStream`, `RequestBodyInputStream`,
+  `HttpBodyReader`)
+- **Origin**: review of the fix of BUG-20261203-24
+- **Symptom**: a client held a connection and its virtual thread far longer than `readTimeout`, sending bytes that
+  bring a handler no data, one just under `readTimeout` at a time, over plaintext and TLS.
+  - The drain of a body the handler left unread: after the response, up to `maxDrainSize` (1 MiB) wire bytes, with no
+    handler involved; at the 30 s default, about a year per connection.
+  - While a handler reads a chunked body: one chunk-size line up to 8 KiB (its extensions), any number of CRs after a
+    chunk's data, and a trailer section up to `maxRequestSize`, with no data reaching the handler.
+- **Minimal repro**: `Http1BodyWaitBoundsTest` (`chappe-tests`), with `readTimeout` at 500 ms and one byte every
+  100 ms. Before the fix seven cases were red: an unread `Content-Length` body (plaintext and TLS) and an unread chunked
+  body dripped after the response were never closed within the client's 5 s, and a chunk-size line (plaintext and TLS)
+  or a trailer section (plaintext and TLS) dripped while the handler reads never cut the handler's read.
+- **Cause**: the body streams read through `TimedReadChannel.of`, a bound on each read, for their data, their framing
+  and the drain alike; the drain only counted bytes against `maxDrainSize`.
+- **Fix**: what brings a handler no data is bounded as a whole, through `TimedReadChannel.total` (BUG-20261203-24).
+  The drain reads the rest of the body through a total channel restarted at its start (`RequestBodyInputStream.
+  readRestFrom`): it must end within `readTimeout`, or the connection closes after the response, gracefully (lingering
+  close) when the time ran out between two reads, at once when the watchdog woke a blocked read. `ChunkedInputStream`
+  reads each framing element (the line end after a chunk's data, a chunk-size line with its extensions, the trailer
+  section) through a total channel restarted when it starts reading it: the element, and the wait before it, must
+  fit within `readTimeout`, or the handler's read throws `SocketTimeoutException`. Chunk data keeps its bound on each
+  read, so a slow upload that progresses is not cut: the guard cases of the test (a chunked upload of twelve chunks,
+  one every 100 ms, plaintext and TLS; a `Content-Length` body dripped the same way; lines that arrive in parts within
+  the bound) are served.
+- **Behaviour changes**: a slow client whose body the handler leaves unread loses its keep-alive connection when the
+  drain outlasts `readTimeout`. A client that pauses longer than `readTimeout` in the middle of a chunk-size line or of
+  the trailer section is cut; a pause before a line was already bounded by `readTimeout`, now together with the line.
+  A zero or negative `readTimeout` disables these bounds with the others. No public API change.
+- **Not covered here**: a client that drips data bytes to a handler that reads them, one just under `readTimeout` at
+  a time, is still served for up to `maxRequestSize` bytes (each non-terminal chunk carries at least one data byte, so
+  framing is bounded per data byte): only a minimum data rate would bound it, and a slow upload that progresses must
+  not be cut. HTTP/2 bodies are bounded by their own rules.
+
+---
+
 ## BUG-20261203-23 — an idle or silent HTTP/2 client held its connection and its thread forever
 
 - **Date**: 2026-12-03

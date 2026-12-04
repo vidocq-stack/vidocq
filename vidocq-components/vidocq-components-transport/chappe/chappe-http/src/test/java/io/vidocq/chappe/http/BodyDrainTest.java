@@ -26,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
@@ -66,6 +67,44 @@ class BodyDrainTest {
         assertFalse(HttpBodyReader.drain(body("x".repeat(100)), 10));
         assertFalse(HttpBodyReader.drain(body("x"), 0));
         assertTrue(HttpBodyReader.drain(body("xyz"), 3));
+    }
+
+    /**
+     * BUG-20261204-05: the drain reads what is left of the body from the channel it is given, whose reads are bounded
+     * as a whole, never again from the channel the handler read from; bytes already buffered come first.
+     */
+    @Test
+    void theRestOfABodyIsReadFromTheChannelGivenForTheDrain() throws IOException {
+        var fixed = HttpBodyReader.fixedLength(ByteBuffer.wrap("ab".getBytes(StandardCharsets.US_ASCII)), unused(), 5);
+        fixed.readRestFrom(new SlicedChannel("cde", 1));
+        assertTrue(HttpBodyReader.drain(fixed, 1 << 20));
+
+        var chunked = new ChunkedInputStream(
+                ByteBuffer.wrap("3\r\nab".getBytes(StandardCharsets.US_ASCII)), unused(), null, null, Long.MAX_VALUE);
+        assertEquals('a', chunked.read());
+        chunked.readRestFrom(new SlicedChannel("c\r\n2;x\r\nde\r\n0\r\nT: v\r\n\r\n", 1));
+        assertTrue(HttpBodyReader.drain(chunked, 1 << 20));
+        assertFalse(chunked.failed());
+    }
+
+    /** A channel the body must no longer read from. */
+    private static ReadableByteChannel unused() {
+        return new ReadableByteChannel() {
+            @Override
+            public int read(ByteBuffer dst) {
+                throw new AssertionError("read from the handler's channel during the drain");
+            }
+
+            @Override
+            public boolean isOpen() {
+                return true;
+            }
+
+            @Override
+            public void close() {
+                // nothing to close
+            }
+        };
     }
 
     /** A fixed-length body whose bytes all came with the request head, as a small JSON body does. */

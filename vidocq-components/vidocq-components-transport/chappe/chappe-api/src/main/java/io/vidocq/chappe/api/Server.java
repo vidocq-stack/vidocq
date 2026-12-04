@@ -88,8 +88,9 @@ public interface Server extends AutoCloseable {
 
         /**
          * Bound on each blocking read of a request body, HTTP/1.1 or HTTP/2 (default: 30s), and on the
-         * whole HTTP/1.1 request head from its first byte; see {@link ServerConfig#readTimeout()}. {@link
-         * Duration#ZERO} or a negative value disables it.
+         * whole HTTP/1.1 request head from its first byte, each chunked framing element and the drain of
+         * an unread body; see {@link ServerConfig#readTimeout()}. {@link Duration#ZERO} or a negative
+         * value disables it.
          */
         Builder readTimeout(Duration timeout);
 
@@ -115,7 +116,8 @@ public interface Server extends AutoCloseable {
 
         /**
          * Most bytes of a request body the handler left unread that the server reads and discards
-         * to keep an HTTP/1.1 connection (default: 1 MiB). Past it the connection is closed instead.
+         * to keep an HTTP/1.1 connection (default: 1 MiB), within {@code readTimeout} from the start of
+         * the drain. Past either the connection is closed instead.
          * {@code 0} closes the connection whenever a body was left unread.
          *
          * @throws IllegalArgumentException if {@code bytes} is negative

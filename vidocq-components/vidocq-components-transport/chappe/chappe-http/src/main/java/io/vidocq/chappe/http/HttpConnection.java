@@ -59,6 +59,16 @@ public final class HttpConnection {
      * (BUG-20261203-24); {@code null} when {@code readTimeout} disables the bound.
      */
     private final TimedReadChannel headChannel;
+    /**
+     * {@link #readChannel} bounded by {@code readTimeout} for each framing element of a chunked body (BUG-20261204-05);
+     * {@code null} when {@code readTimeout} disables the bound.
+     */
+    private final TimedReadChannel framingChannel;
+    /**
+     * {@link #readChannel} bounded as a whole by {@code readTimeout}, from the start of the drain of a body the handler
+     * left unread (BUG-20261204-05); {@code null} when {@code readTimeout} disables the bound.
+     */
+    private final TimedReadChannel drainChannel;
 
     private final WritableByteChannel writeChannel;
     private final Closeable closeable;
@@ -121,6 +131,9 @@ public final class HttpConnection {
         this.idleTimeoutNanos = ConnectionWatchdog.nanos(config.idleTimeout());
         this.bodyChannel = TimedReadChannel.of(readChannel, watchdog, config.readTimeout());
         this.headChannel = TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Request head");
+        this.framingChannel =
+                TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Chunked request body framing");
+        this.drainChannel = TimedReadChannel.total(readChannel, watchdog, config.readTimeout(), "Request body drain");
         if (prefilledBuffer != null) {
             this.readBuffer = prefilledBuffer;
         } else {
@@ -480,10 +493,15 @@ public final class HttpConnection {
 
     /**
      * Drains what the handler left of the request body, within {@code config.maxDrainSize()}
-     * (CHAPPE-021). {@code false} when the budget ran out or the read failed: the connection must
-     * then close instead of reading a next request or switching protocols.
+     * (CHAPPE-021) and, as a whole, within {@code readTimeout} from now (BUG-20261204-05): no handler
+     * waits for these bytes, and a bound on each read let a client drip up to {@code maxDrainSize} bytes,
+     * one just under the timeout at a time. {@code false} when the budget or the time ran out, or the
+     * read failed: the connection must then close instead of reading a next request or switching
+     * protocols. Time that runs out between two reads leaves the connection open for its lingering
+     * close; a read still blocked at the deadline is woken by the watchdog, which closes it.
      */
     private boolean drained(RequestBodyInputStream bodyStream) {
+        if (drainChannel != null) bodyStream.readRestFrom(drainChannel.restart());
         try {
             return HttpBodyReader.drain(bodyStream, config.maxDrainSize());
         } catch (IOException _) {
@@ -741,7 +759,8 @@ public final class HttpConnection {
                         StatusCode.NOT_IMPLEMENTED, "unsupported transfer coding: " + codings.get(i));
             }
         }
-        return HttpBodyReader.chunked(readBuffer, bodyChannel, request::setTrailers, config.maxRequestSize());
+        return HttpBodyReader.chunked(
+                readBuffer, bodyChannel, framingChannel, request::setTrailers, config.maxRequestSize());
     }
 
     /**

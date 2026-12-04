@@ -44,11 +44,17 @@ public final class HttpBodyReader {
      * Creates an InputStream for a chunked-transfer-encoded body. Trailer
      * fields after the terminal chunk are delivered to {@code trailersConsumer}
      * (RFC 9112 §7.1.2). A body announcing more than {@code maxBodySize} bytes
-     * fails the read with {@link io.vidocq.chappe.api.RequestBodyTooLargeException}.
+     * fails the read with {@link io.vidocq.chappe.api.RequestBodyTooLargeException}. Chunk data is read from
+     * {@code channel}; each framing element from {@code framing}, restarted at its start, or from {@code channel}
+     * when {@code framing} is {@code null} (BUG-20261204-05).
      */
     static RequestBodyInputStream chunked(
-            ByteBuffer buffer, ReadableByteChannel channel, Consumer<Headers> trailersConsumer, long maxBodySize) {
-        return new ChunkedInputStream(buffer, channel, trailersConsumer, maxBodySize);
+            ByteBuffer buffer,
+            ReadableByteChannel channel,
+            TimedReadChannel framing,
+            Consumer<Headers> trailersConsumer,
+            long maxBodySize) {
+        return new ChunkedInputStream(buffer, channel, framing, trailersConsumer, maxBodySize);
     }
 
     /**

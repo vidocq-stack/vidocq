@@ -36,7 +36,7 @@ import javax.net.ssl.SSLContext;
  *     probed first and a rare lost race is repaired by retrying the bind
  * @param backlog TCP backlog size (default: {@code 1024})
  * @param readTimeout bound on each blocking read of a request body (default: 30s). Over HTTP/1.1
- *     it bounds each socket read, including the drain of a body the handler left unread: when no
+ *     it bounds each socket read of the body's data: when no
  *     byte arrives for that long, the read throws {@link java.net.SocketTimeoutException} and the
  *     connection is closed; over TLS a read waits for a whole TLS record (up to 16 KiB), so each
  *     record must arrive within it. Over HTTP/2 it bounds the wait for the stream's next DATA frame:
@@ -50,7 +50,11 @@ import javax.net.ssl.SSLContext;
  *     it the whole connection is closed, gRPC calls included.
  *     Over HTTP/1.1, plaintext and TLS, it also bounds the request head (request line and headers) as a
  *     whole, from its first byte: a head that has not arrived whole by then closes the connection,
- *     without a response.
+ *     without a response. The HTTP/1.1 reads that bring a handler no data are bounded as a whole too:
+ *     each framing element of a chunked body (the line end after a chunk's data, a chunk-size line
+ *     with its extensions, the trailer section) from when the server starts reading it, past which the
+ *     handler's read throws {@link java.net.SocketTimeoutException}; and the drain of a body the
+ *     handler left unread, from its start, past which the connection is closed after the response.
  *     Zero or negative disables it; a value too large for nanoseconds in a {@code long} is saturated
  *     (about 73 years). The wait for a next request is bounded by {@code idleTimeout}
  *     instead.
@@ -98,7 +102,8 @@ import javax.net.ssl.SSLContext;
  *     clients do not send a larger list.
  * @param maxDrainSize most bytes of a request body the handler left unread that the server reads
  *     and discards to keep an HTTP/1.1 connection (default: 1 MiB), counted in wire bytes: a
- *     chunked body counts its framing and trailers too. Past it the connection is closed instead,
+ *     chunked body counts its framing and trailers too. The drain must also end within {@code
+ *     readTimeout} from its start. Past either the connection is closed instead,
  *     and an upgrade is refused. Must be zero or positive
  * @param sslContext SSL/TLS context ({@code null} = cleartext)
  * @param clientAuth whether TLS clients are asked for a certificate (default: {@link ClientAuth#NONE}); anything but {@code NONE} requires an {@code sslContext}

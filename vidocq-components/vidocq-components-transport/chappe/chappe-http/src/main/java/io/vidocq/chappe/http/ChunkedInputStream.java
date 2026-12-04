@@ -42,6 +42,11 @@ import io.vidocq.chappe.api.RequestBodyTooLargeException;
  * {@link #MAX_CHUNK_LINE_LENGTH}, whatever the cap. The drain of a body the handler left unread
  * bounds the same wire count with its own budget (CHAPPE-021). A failed read is final: every later
  * read rethrows the same exception.
+ * <p>
+ * Chunk data is read from a channel that bounds each read, so a slow upload that progresses is served. Framing
+ * brings the handler no data: each framing element (the line end after a chunk's data, a chunk-size line with its
+ * extensions, the trailer section) is read from a {@linkplain TimedReadChannel#total total} channel restarted at
+ * its start, and must arrive whole within its timeout (BUG-20261204-05).
  */
 final class ChunkedInputStream extends RequestBodyInputStream {
 
@@ -60,7 +65,16 @@ final class ChunkedInputStream extends RequestBodyInputStream {
     }
 
     private final ByteBuffer buffer;
-    private final ReadableByteChannel channel;
+    /** The channel chunk data is read from: each read bounded on its own, so a slow upload that progresses is served. */
+    private ReadableByteChannel channel;
+    /**
+     * The channel framing is read from, its deadline restarted at each framing element (BUG-20261204-05); {@code
+     * null} when framing is read from {@link #channel}, as it is during the drain.
+     */
+    private TimedReadChannel framing;
+    /** Where the current framing element is read from: {@link #framing} restarted, or {@link #channel}. */
+    private ReadableByteChannel framingSource;
+
     private final Consumer<Headers> trailersConsumer;
     private final long maxBodySize;
     private ChunkState chunkState = ChunkState.READ_SIZE;
@@ -80,10 +94,44 @@ final class ChunkedInputStream extends RequestBodyInputStream {
 
     ChunkedInputStream(
             ByteBuffer buffer, ReadableByteChannel channel, Consumer<Headers> trailersConsumer, long maxBodySize) {
+        this(buffer, channel, null, trailersConsumer, maxBodySize);
+    }
+
+    /**
+     * @param framing a {@linkplain TimedReadChannel#total total} channel over the connection, whose deadline bounds
+     *     each framing element as a whole (BUG-20261204-05); {@code null} reads framing from {@code channel}
+     */
+    ChunkedInputStream(
+            ByteBuffer buffer,
+            ReadableByteChannel channel,
+            TimedReadChannel framing,
+            Consumer<Headers> trailersConsumer,
+            long maxBodySize) {
         this.buffer = buffer;
         this.channel = channel;
+        this.framing = framing;
+        this.framingSource = channel;
         this.trailersConsumer = trailersConsumer;
         this.maxBodySize = maxBodySize;
+    }
+
+    /** The drain reads the rest, framing included, from {@code channel}, whose deadline covers it all. */
+    @Override
+    void readRestFrom(ReadableByteChannel channel) {
+        this.channel = channel;
+        this.framing = null;
+        this.framingSource = channel;
+    }
+
+    /**
+     * Starts a framing element: the line end after a chunk's data, a chunk-size line with its extensions, or the
+     * trailer section. Each must arrive whole within the framing channel's timeout, the wait for its first byte
+     * included: framing brings the handler no data, so a bound on each read would let a client drip up to {@link
+     * #MAX_CHUNK_LINE_LENGTH} bytes of one size line, or {@code maxBodySize} bytes of trailers, one byte just under
+     * the timeout at a time (BUG-20261204-05).
+     */
+    private void beginFraming() {
+        framingSource = framing != null ? framing.restart() : channel;
     }
 
     @Override
@@ -207,9 +255,10 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         long size = 0;
         boolean started = false;
         int lineLength = 0;
+        beginFraming();
 
         while (true) {
-            if (!ensureData()) {
+            if (!ensureFraming()) {
                 throw new IOException("Unexpected end of chunked stream");
             }
             int b = nextFramingByte();
@@ -295,7 +344,8 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         // Consume CRLF after chunk data. Any byte but CR ends it: the LF, or an unexpected byte,
         // tolerated (some servers only send LF).
         boolean carriageReturn = true;
-        while (carriageReturn && ensureData()) {
+        beginFraming();
+        while (carriageReturn && ensureFraming()) {
             carriageReturn = nextFramingByte() == '\r';
         }
     }
@@ -307,7 +357,8 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         int lineLength = 0;
         Headers.Builder trailers = null;
         boolean end = false;
-        while (!end && ensureData()) { // at EOF, deliver what was parsed so far
+        beginFraming();
+        while (!end && ensureFraming()) { // at EOF, deliver what was parsed so far
             int b = nextFramingByte();
             lineLength = countLineByte(lineLength);
             if (b == '\n') {
@@ -339,7 +390,7 @@ final class ChunkedInputStream extends RequestBodyInputStream {
     /** Skips a chunk extension to the end of its size line, {@code lineLength} bytes into the line. */
     private void skipUntilLf(int lineLength) throws IOException {
         while (true) {
-            if (!ensureData()) return;
+            if (!ensureFraming()) return;
             int b = nextFramingByte();
             lineLength = countLineByte(lineLength);
             if (b == '\n') return;
@@ -351,9 +402,16 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         return new java.io.EOFException("Unexpected end of chunked stream inside a chunk");
     }
 
+    /** Makes the buffer hold chunk data, read from {@link #channel}; {@code false} at EOF. */
     private boolean ensureData() throws IOException {
         if (buffer.hasRemaining()) return true;
         return ReadBuffers.compactAndRead(buffer, channel) > 0;
+    }
+
+    /** Makes the buffer hold a byte of the current framing element, read from {@link #framingSource}; {@code false} at EOF. */
+    private boolean ensureFraming() throws IOException {
+        if (buffer.hasRemaining()) return true;
+        return ReadBuffers.compactAndRead(buffer, framingSource) > 0;
     }
 
     private static int hexDigit(int b) {
