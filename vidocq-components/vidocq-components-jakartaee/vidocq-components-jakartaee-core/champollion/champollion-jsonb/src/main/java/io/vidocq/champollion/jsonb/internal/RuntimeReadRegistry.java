@@ -514,13 +514,14 @@ final class RuntimeReadRegistry {
     }
 
     /** Reads the members of an object whose {@code START_OBJECT} is consumed into constructor arguments. */
-    private static Object[] readArguments(JsonParser p, Class<?>[] paramTypes, BindingReader[] readers,
-                                          Map<String, Integer> indexByName) {
+    private Object[] readArguments(JsonParser p, Class<?> type, Class<?>[] paramTypes, BindingReader[] readers,
+                                   Map<String, Integer> indexByName) {
         Object[] args = defaultArguments(paramTypes);
         JsonParser.Event e;
         while ((e = p.next()) != JsonParser.Event.END_OBJECT) {
-            Integer idx = indexByName.get(keyName(p, e));
-            if (idx == null) skipValue(p);
+            String key = keyName(p, e);
+            Integer idx = indexByName.get(key);
+            if (idx == null) skipUnknown(p, key, type);
             else args[idx] = readers[idx].read(p);
         }
         return args;
@@ -551,7 +552,7 @@ final class RuntimeReadRegistry {
                                          Constructor<?> reflCtor, Class<?> type, Class<?>[] paramTypes,
                                          BindingReader[] readers, Map<String, Integer> indexByName) {
         if (!enterObject(p)) return null;
-        Object[] args = readArguments(p, paramTypes, readers, indexByName);
+        Object[] args = readArguments(p, type, paramTypes, readers, indexByName);
         try {
             if (ctorMh != null) return ctorMh.invokeWithArguments(args);
             return reflCtor.newInstance(args);
@@ -1930,8 +1931,9 @@ final class RuntimeReadRegistry {
         Map<String, BeanWriter> writers = subtypeWriters(concrete);
         JsonParser.Event ev;
         while ((ev = parser.next()) != JsonParser.Event.END_OBJECT) {
-            BeanWriter w = writers.get(keyName(parser, ev));
-            if (w == null) skipValue(parser);
+            String key = keyName(parser, ev);
+            BeanWriter w = writers.get(key);
+            if (w == null) skipUnknown(parser, key, concrete);
             else w.apply(inst, parser);
         }
         return inst;
@@ -1948,7 +1950,7 @@ final class RuntimeReadRegistry {
             throw new JsonbException("Canonical record constructor not found for " + concrete, e);
         }
         makeAccessible(ctor);
-        Object[] args = readArguments(parser, paramTypes, readers, indexByName);
+        Object[] args = readArguments(parser, concrete, paramTypes, readers, indexByName);
         try { return ctor.newInstance(args); }
         catch (ReflectiveOperationException ex) {
             throw AccessFailures.wrap(CTOR_FAILED + concrete, concrete, ex);

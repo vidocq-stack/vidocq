@@ -46,6 +46,19 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Correction** : `JsonbBuilder.build()` throws a `JsonbException` that names the value and the known strategies, as
   Yasson does. A value that is neither a string nor a `PropertyNamingStrategy` is refused the same way.
 
+## BUG-20261204-96 — JSON-B: `jsonb.fail-on-unknown-properties` has no effect on records
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-jsonb-config` (Vidocq/vidocq#946)
+- **Module touché** : `champollion-jsonb` (`RuntimeReadRegistry`)
+- **Symptôme** : with the property set to `true`, `{"nope":1}` is refused for a class and accepted for a record, and for
+  the concrete type of a polymorphic value, class or record.
+- **Reproduction minimale** : `UnknownPropertyOfRecordTest`.
+- **Cause** : the loops reading a record and a polymorphic class skipped an unknown member without asking the
+  configuration.
+- **Correction** : both call `skipUnknown`, as the loops of a class and of a creator do. The default stays the
+  must-ignore policy of JSON-B 3.0 §3.18.
+
 ## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
 
 - **Date** : 2026-12-04
