@@ -430,6 +430,6 @@ Reading them takes no lock, does no I/O and creates no resource or provider inst
 
 The Servlet API is `provided`: the container brings it. A `ServletContainerInitializer` registers a servlet, mapped at its path, for each `Application` subclass that carries `@ApplicationPath`; a servlet of the same name that the application declared itself, in `web.xml` for instance, is left alone.
 
-The beans come from the `BeanProvider` that the host stores in the `io.vidocq.cassini.servlet.beanProvider` attribute of the `ServletContext` before the servlet starts; without it, from the one `ServiceLoader` finds. `ServletRuntimeDelegate` is the `RuntimeDelegate` of this deployment; name it with `-Djakarta.ws.rs.ext.RuntimeDelegate=io.vidocq.cassini.servlet.ServletRuntimeDelegate` when another Cassini transport is on the module path too.
+The beans come from the `BeanProvider` that the host stores in the `io.vidocq.cassini.servlet.beanProvider` attribute of the `ServletContext` before the servlet starts; without it, from the one `ServiceLoader` finds. `ServletRuntimeDelegate` is the `RuntimeDelegate` of this deployment: keep the other Cassini transports out of it (xref:configuration.adoc#several-transports-explained[why]).
 
 WARNING: Deploying on an application server: keep the server's own Jakarta REST feature off (Jersey, RESTEasy), or two implementations would register a servlet for the same `Application`. Complete recipes: xref:integration.adoc[Integration]. `cassini-servlet` itself brings no dependency beyond `cassini-api` and `cassini-core`.

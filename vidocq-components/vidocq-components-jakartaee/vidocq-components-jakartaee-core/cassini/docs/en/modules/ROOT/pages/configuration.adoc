@@ -277,7 +277,7 @@ Behaviour change:: Up to 0.4.0-RC2, the Chappe transport listened on `127.0.0.1`
 
 *When to choose it.* For a tool or a test on the module path that must not bring anything else. Otherwise take `cassini-chappe`.
 
-*What it does not cover.* With a Servlet container, neither: the transport is `cassini-servlet`, see xref:integration.adoc#servlet-container[Integration].
+*What it does not cover.* With a Servlet container, neither: the transport is `cassini-servlet`, see xref:integration.adoc#servlet-container[Integration]. With several transports in one application: <<several-transports-explained>>.
 ====
 
 [#standalone-https-explained%collapsible]
@@ -499,10 +499,6 @@ They apply however Cassini runs: with Vidocq, standalone, or on another server.
 | `io.vidocq.cassini.maxNumberLength` [.tag-new]#NEW#
 | `1000`
 | The longest number, in characters, that Cassini converts into a `BigDecimal` or a `BigInteger`: it protects the server from oversized input. <<max-number-length-explained,Explanation>>
-
-| `jakarta.ws.rs.ext.RuntimeDelegate`
-| found by `ServiceLoader`
-| A property of Jakarta REST: the class of the transport to use when several are present, `io.vidocq.cassini.servlet.ServletRuntimeDelegate` for instance.
 |===
 
 [#max-number-length-explained%collapsible]
@@ -530,4 +526,17 @@ java -Dio.vidocq.cassini.maxNumberLength=5000 ...
 * the scale of the `BigDecimal` received: `1e1000000000` is a short text. Check `scale()` before `toBigInteger()`, `toPlainString()`, `setScale()`, or an addition with a number of a distant scale.
 
 Behaviour change:: Up to 0.5.0, these numbers had no length limit, and the exception messages repeated the whole value. Raise the limit with the system property if your application exchanges longer numbers. Adapters generated at build time must be regenerated with this version of `cassini-processor` or `cassini-maven-plugin`: the older ones convert `BigDecimal` and `BigInteger` fields without the limit.
+====
+
+[#several-transports-explained%collapsible]
+.Several transports in one application: which one starts?
+====
+*What you observe.* With `cassini-chappe`, `cassini-jdk-http` or `cassini-servlet` present together, Jakarta REST takes the first one that `ServiceLoader` finds. The standard property `-Djakarta.ws.rs.ext.RuntimeDelegate` does not choose: Jakarta REST reads it only when it finds none.
+
+*What to do.* Keep one transport in an application. When you cannot, choose in Java, before the start:
+
+[source,java]
+----
+RuntimeDelegate.setInstance(new ChappeRuntimeDelegate());
+----
 ====
