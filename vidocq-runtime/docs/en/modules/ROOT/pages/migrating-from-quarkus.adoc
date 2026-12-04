@@ -569,7 +569,7 @@ Vidocq ignores the `quarkus.*` keys. Those with a Vidocq key:
 | `quarkus.log.*` | None | The runtime logs through `System.Logger` and `java.util.logging`: set the levels the `java.util.logging` way.
 |===
 
-The other keys of the runtime: xref:reference.adoc#microprofile-config-keys[MicroProfile Config keys].
+The other keys of the runtime: xref:configuration.adoc[Configuration].
 
 [#data]
 == Data

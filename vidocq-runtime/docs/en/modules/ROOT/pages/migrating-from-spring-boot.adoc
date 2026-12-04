@@ -558,8 +558,8 @@ DTO, and throw an exception that an `ExceptionMapper` turns into `400`.
 
 Vidocq reads its configuration with MicroProfile Config, through the `config-ravel` extension for
 `@ConfigProperty` injection; every MicroProfile extension brings `config-ravel` with it. The sources, highest priority first: system properties, environment variables, an
-external `vidocq.properties` (`VIDOCQ_CONFIG_DIR`, or `conf/` of a jlink image), then `vidocq.properties` in the
-application's resources.
+external `vidocq.properties` (`VIDOCQ_CONFIG_DIR`, or `conf/` of a jlink image; not with `config-ravel`), then `vidocq.properties` in the
+application's resources. More: xref:configuration.adoc#where[Where to write a setting].
 
 === What maps one to one
 
@@ -664,7 +664,7 @@ See xref:usage.adoc#profiles[Profiles].
 | `logging.level.*` | None | The runtime logs through `System.Logger` and `java.util.logging`: set the levels the `java.util.logging` way.
 |===
 
-The other keys of the runtime: xref:reference.adoc#microprofile-config-keys[MicroProfile Config keys].
+The other keys of the runtime: xref:configuration.adoc[Configuration].
 
 [#data]
 == Data
