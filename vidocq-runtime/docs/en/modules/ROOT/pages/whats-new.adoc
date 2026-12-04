@@ -29,3 +29,4 @@ New in the `{project-version}` development line — everything listed here lande
 * `vidocq create`, `vidocq extension add` and `vidocq doctor --fix` write the `requires io.vidocq.foy.api` a servlet and its generated component need (BUG-20261204-70).
 * The codegen bundle of an extension another one brings is wired too: a `@WebListener` runs with `websocket-foy` alone in the pom (BUG-20261204-72), and a page reads a `@Named` bean with `pages-ibarra` or `jstl-bodoni` alone (BUG-20261204-76). The application module then needs `requires io.vidocq.foy.api` for its servlets, which `vidocq extension add servlet-foy` writes.
 * `vidocq create` and `vidocq extension add` write `servlet-foy` with `websocket-foy` (BUG-20261204-72).
+* `vidocq doctor` and `vidocq config set` know the keys of `vidocq.naming`, `vidocq.persistence`, `vidocq.migration`, `vidocq.servlet`, `vidocq.websocket`, `vidocq.devconsole` and `vidocq.tx`, which they took for typos (BUG-20261204-75).

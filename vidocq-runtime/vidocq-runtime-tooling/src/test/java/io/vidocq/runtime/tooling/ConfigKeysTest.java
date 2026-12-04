@@ -23,8 +23,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 class ConfigKeysTest {
@@ -78,6 +85,40 @@ class ConfigKeysTest {
             assertTrue(ConfigKeys.isKnown(key), key);
         }
         assertEquals(Optional.empty(), ConfigKeys.suggestion("vidocq.https.port"));
+    }
+
+    /**
+     * BUG-20261204-75: {@code vidocq doctor} took {@code vidocq.naming.comp/env/jdbc/orders} for a typo. Every namespace
+     * the extensions of the reactor describe is known.
+     */
+    @Test
+    void everyDescribedNamespaceIsRecognized() throws IOException {
+        assertTrue(ConfigKeys.isKnown("vidocq.naming.comp/env/jdbc/orders"));
+        Set<String> unknown = new TreeSet<>();
+        int described = 0;
+        for (Path file : descriptionFiles()) {
+            for (String line : Files.readAllLines(file)) {
+                if (line.startsWith(ConfigKeys.NAMESPACE_PREFIX)) {
+                    described++;
+                    String key = line.substring(0, line.indexOf('|'));
+                    if (!ConfigKeys.isKnown(key)) {
+                        unknown.add(key);
+                    }
+                }
+            }
+        }
+        assertTrue(described > 0, "no key description read");
+        assertEquals(Set.of(), unknown, "add their namespaces to ConfigKeys.KNOWN_NAMESPACES");
+    }
+
+    /** The key descriptions of the core and of the extensions, in the sources of the reactor. */
+    private static List<Path> descriptionFiles() throws IOException {
+        Path source = Path.of("src", "main", "resources", "META-INF", "vidocq", "config-user-keys.properties");
+        List<Path> files = new ArrayList<>(List.of(Path.of("..", "vidocq-runtime-core").resolve(source)));
+        try (Stream<Path> extensions = Files.walk(Path.of("..", "vidocq-runtime-extensions"), 2)) {
+            extensions.map(module -> module.resolve(source)).filter(Files::isRegularFile).forEach(files::add);
+        }
+        return files;
     }
 
     @Test

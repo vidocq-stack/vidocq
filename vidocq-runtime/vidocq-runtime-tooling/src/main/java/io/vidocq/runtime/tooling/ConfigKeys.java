@@ -51,11 +51,11 @@ public final class ConfigKeys {
     static final Set<String> KNOWN_NAMESPACES = Set.of(
             "app", "appName", "appDescription", "appVersion", "banner",
             "chappe", "checkpom", "compress", "config", "console", "data", "dev",
-            "distDir", "distName", "docker", "http", "https", "icon",
+            "devconsole", "distDir", "distName", "docker", "http", "https", "icon",
             "includeResources", "installerDir", "jlink", "jpackageType",
-            "jvmArgs", "launch", "launcher", "log", "mainClass", "mainModule", "pool",
-            "profile", "rest", "runtimeImage", "scriptName", "startup", "stripDebug",
-            "tls", "vendor");
+            "jvmArgs", "launch", "launcher", "log", "mainClass", "mainModule", "migration",
+            "naming", "persistence", "pool", "profile", "rest", "runtimeImage", "scriptName",
+            "servlet", "startup", "stripDebug", "tls", "tx", "vendor", "websocket");
 
     private ConfigKeys() {}
 
@@ -91,7 +91,8 @@ public final class ConfigKeys {
         String namespace = dot < 0 ? rest : rest.substring(0, dot);
         String tail = dot < 0 ? "" : rest.substring(dot);
         return KNOWN_NAMESPACES.stream()
-                .filter(known -> distance(namespace, known) <= 2)
+                // Two edits rewrite a namespace of two letters (tx) whole: nothing would be left of what was typed.
+                .filter(known -> distance(namespace, known) <= Math.min(2, known.length() - 1))
                 .min(Comparator.<String>comparingInt(known -> distance(namespace, known))
                         .thenComparing(Comparator.naturalOrder()))
                 .map(known -> NAMESPACE_PREFIX + known + tail);

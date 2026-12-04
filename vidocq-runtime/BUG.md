@@ -148,6 +148,21 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   checked. Without any repository the default datasource is checked as before, unless the application has named
   datasources and no `vidocq.pool.url`.
 
+## BUG-20261204-75 — `vidocq doctor` takes `vidocq.naming.comp/env/...` for an unrecognized key
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#943)
+- **Module**: `vidocq-runtime-tooling` (`ConfigKeys`)
+- **Symptom**: `vidocq.properties — 1 unrecognized key: vidocq.naming.comp/env/jdbc/orders`, from `vidocq doctor`, and the
+  same warning from `vidocq config set`. The key works. `vidocq.persistence.*`, `vidocq.migration.*`, `vidocq.servlet.*`,
+  `vidocq.websocket.*`, `vidocq.devconsole.*` and `vidocq.tx.*` got it too.
+- **Repro**: `ConfigKeysTest.everyDescribedNamespaceIsRecognized`; before the fix, it listed the keys of these seven
+  namespaces.
+- **Cause**: the known namespaces are a list written by hand, which did not follow the extensions.
+- **Fix**: the seven are in the list, and the test reads the key descriptions of the core and of every extension, so a new
+  one cannot be forgotten. A suggestion keeps at least one letter of what was typed: `tx` is within two edits of anything
+  short.
+
 ## BUG-20261204-76 — `${cart.total}` answers 500 when only `pages-ibarra` or `jstl-bodoni` is in the pom
 
 - **Date**: 2026-12-04
