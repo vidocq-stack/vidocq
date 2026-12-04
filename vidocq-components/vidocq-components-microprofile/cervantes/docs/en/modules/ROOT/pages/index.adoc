@@ -99,11 +99,13 @@ Cervantes consumes the ecosystem from the bottom up: xref:chappe::index.adoc[Cha
 == Quick links
 
 * xref:whats-new.adoc[What's new] — what changed on this line.
-* xref:getting-started.adoc[Getting started] — first protected endpoint in under five minutes.
-* xref:concepts.adoc[Concepts] — JWT, standard and MP claims, signature, JWK Set, rotation.
+* xref:getting-started.adoc[Getting started] — a first protected resource, with Vidocq or alone.
+* xref:integration.adoc[Integration] — Vidocq, Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration] — every `mp.jwt.*` key, and why a token gets a `401`.
 * xref:usage.adoc[Usage patterns] — `@RolesAllowed`, `@Claim`, JWKS, JWE, cookies, refresh.
-* xref:reference.adoc[Reference] — artefacts, annotations, `mp.jwt.*` keys, algorithms.
+* xref:concepts.adoc[Concepts] — JWT, standard and MP claims, signature, JWK Set, rotation.
 * xref:internals.adoc[Internals] — pure engine, auth filter, JWKS cache, threading.
+* xref:reference.adoc[Reference] — artefacts, annotations, types of `@Claim`, algorithms.
 * xref:tck.adoc[TCK] — execution, status *208 / 208*, exclusions.
 * xref:migration.adoc[Migration] — from SmallRye JWT, and from Cervantes 0.3.0.
 

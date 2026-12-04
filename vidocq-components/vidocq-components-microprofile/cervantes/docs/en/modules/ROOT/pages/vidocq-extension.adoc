@@ -1,0 +1,40 @@
+= With Vidocq: what the extension adds
+:description: What the JWT extension of Vidocq does at build time, the Keycloak it starts in development, and what it does not have.
+
+[.lead]
+What `vidocq-runtime-cervantes-jwt-extension` does beyond its xref:configuration.adoc#with-vidocq[settings].
+
+It assembles Cervantes with the Config extension, and gives your application the Java module of the annotations: an application that requires it needs no `requires` of its own for `@Claim` and `JsonWebToken`. It opens no port and has no endpoint, so it has no section in the startup report and no panel in the dev console. The log of the start names it:
+
+[source,text]
+----
+  - jwt-cervantes (CDI only)
+----
+
+It protects Jakarta REST resources: add `rest-cassini` too.
+
+[#codegen]
+== At build time
+
+The extension has a companion, `vidocq-runtime-cervantes-jwt-extension-codegen`, which the Maven plugin puts on the annotation processor path. It runs Cervantes's CDI extension, and the one of Config, when the application compiles. So each `@Inject @Claim` is checked by the compiler, and nothing is computed at start. `vidocq:checkpom` asks for it when a project that lists its processors itself has forgotten it.
+
+[#at-start]
+== At start
+
+The keys `mp.jwt.*` are checked when the application starts, never when it compiles, since the build machine does not have the configuration of production. A wrong one stops the start: xref:configuration.adoc#location-explained[what it looks like].
+
+[#dev-service]
+== The Keycloak of `vidocq dev`
+
+`vidocq extension add jwt-cervantes` also declares `vidocq-runtime-devservice-keycloak`. `vidocq dev`, `vidocq test` and `mvn test` then start a Keycloak in Docker, and give the application its `mp.jwt.verify.issuer` and `mp.jwt.verify.publickey.location`. They win over the ones of `vidocq.properties`, which are those of production. The startup report and the dev console show its address, the one of its tokens, and the login of its administrator.
+
+To use your own issuer or your own key instead, switch it off:
+
+[source,properties]
+----
+vidocq.dev.devServices=false
+----
+
+That switches every dev service off. To keep the others, give the issuer on the command line: `vidocq dev -Dmp.jwt.verify.issuer=https://issuer.example.com`.
+
+Your own realm with its users and roles, a fixed port, and the tests: xref:{page-component-version}@vidocq::dev-services.adoc[Dev services].

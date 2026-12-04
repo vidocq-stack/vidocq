@@ -35,7 +35,7 @@ public class OrderResource {
 
 Expected behaviour:
 
-* Invalid token (bad signature, expired, wrong issuer or audience, unsupported `alg`) → **401 Unauthorized**, whatever the endpoint annotations — the `@PreMatching` authentication filter aborts before the endpoint is even matched.
+* Invalid token (bad signature, expired, wrong issuer or audience, unsupported `alg`) → **401 Unauthorized**, without a word in the log (xref:configuration.adoc#why-401[how to find why]), whatever the endpoint annotations — the `@PreMatching` authentication filter aborts before the endpoint is even matched.
 * Missing token → the request proceeds **anonymously**: a `@RolesAllowed` endpoint then returns **401 Unauthorized**, while an unannotated or `@PermitAll` endpoint runs with the anonymous principal.
 * Valid token without the required role → **403 Forbidden**.
 * Valid token with the required role → **200 OK** (the method runs).
@@ -96,6 +96,13 @@ public class ClaimSamples {
     @Inject @Claim("raw_token")      String rawToken;       // the raw token
 }
 ----
+
+[#claim-scope]
+[WARNING]
+.A plain `@Claim` value needs a bean that lives as long as the request
+====
+`String`, `Long`, `Set<String>`, `Optional<...>` are read once, when the bean is created. In an `@ApplicationScoped` bean, that is the first request, and every caller after it sees *the claims of the first one*. Put them in a `@RequestScoped` bean or in a resource without a scope. Elsewhere, inject `JsonWebToken`, `ClaimValue<T>`, `Provider<T>` or `Supplier<T>`, which read the token of the current request. The container reports nothing.
+====
 
 Supported types (excerpt — see xref:reference.adoc[Reference] for the exhaustive list):
 
@@ -253,6 +260,7 @@ public class AuditFilter implements ContainerResponseFilter {
 
 == Further reading
 
-* xref:reference.adoc[Reference] — all `mp.jwt.*` keys, all algorithms.
+* xref:configuration.adoc[Configuration] — all `mp.jwt.*` keys, and why a token gets a `401`.
+* xref:reference.adoc[Reference] — all types, all algorithms.
 * xref:concepts.adoc[Concepts] — claims, signature, JWK Set, JWE.
 * xref:internals.adoc[Internals] — validation pipeline, JWKS cache.
