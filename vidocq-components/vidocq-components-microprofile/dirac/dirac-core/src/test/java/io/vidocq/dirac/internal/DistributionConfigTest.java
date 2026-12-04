@@ -21,15 +21,6 @@ package io.vidocq.dirac.internal;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
-
-import java.io.IOException;
-import java.net.URL;
-import java.net.URLClassLoader;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.util.Collections;
-import java.util.Enumeration;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 
@@ -144,66 +135,5 @@ class DistributionConfigTest {
         assertArrayEquals(NONE, DistributionConfig.resolveTimerBuckets("latency"));
         System.setProperty(TIMER_BUCKETS, "latency= ");
         assertArrayEquals(NONE, DistributionConfig.resolveTimerBuckets("latency"));
-    }
-
-    @Test
-    void readsMicroProfileConfigPropertiesOfTheContextClassLoader(@TempDir Path root) throws IOException {
-        var metaInf = Files.createDirectories(root.resolve("META-INF"));
-        Files.writeString(metaInf.resolve("microprofile-config.properties"),
-                HISTOGRAM_BUCKETS + "=sizes=4,8\n");
-        try (var loader = new URLClassLoader(new URL[]{root.toUri().toURL()}, null)) {
-            var buckets = withContextClassLoader(loader, () -> DistributionConfig.resolveHistogramBuckets("sizes"));
-            var percentiles = withContextClassLoader(loader,
-                    () -> DistributionConfig.resolvePercentiles("sizes", DEFAULTS));
-
-            assertArrayEquals(new double[]{4, 8}, buckets);
-            assertArrayEquals(DEFAULTS, percentiles);
-        }
-    }
-
-    @Test
-    void systemPropertyWinsOverConfigFile(@TempDir Path root) throws IOException {
-        var metaInf = Files.createDirectories(root.resolve("META-INF"));
-        Files.writeString(metaInf.resolve("microprofile-config.properties"), HISTOGRAM_BUCKETS + "=sizes=4\n");
-        System.setProperty(HISTOGRAM_BUCKETS, "sizes=9");
-        try (var loader = new URLClassLoader(new URL[]{root.toUri().toURL()}, null)) {
-            assertArrayEquals(new double[]{9},
-                    withContextClassLoader(loader, () -> DistributionConfig.resolveHistogramBuckets("sizes")));
-        }
-    }
-
-    @Test
-    void unreadableConfigResourcesFallBackToDefaults() {
-        var failing = new ClassLoader(null) {
-            @Override
-            public Enumeration<URL> getResources(String name) throws IOException {
-                throw new IOException("unreadable");
-            }
-        };
-        assertArrayEquals(NONE,
-                withContextClassLoader(failing, () -> DistributionConfig.resolveHistogramBuckets("sizes")));
-    }
-
-    @Test
-    void missingContextClassLoaderUsesTheDefiningLoader() {
-        var empty = new ClassLoader(null) {
-            @Override
-            public Enumeration<URL> getResources(String name) {
-                return Collections.emptyEnumeration();
-            }
-        };
-        assertArrayEquals(NONE, withContextClassLoader(null, () -> DistributionConfig.resolveTimerBuckets("t")));
-        assertArrayEquals(NONE, withContextClassLoader(empty, () -> DistributionConfig.resolveTimerBuckets("t")));
-    }
-
-    private static double[] withContextClassLoader(ClassLoader loader, java.util.function.Supplier<double[]> action) {
-        var thread = Thread.currentThread();
-        var previous = thread.getContextClassLoader();
-        thread.setContextClassLoader(loader);
-        try {
-            return action.get();
-        } finally {
-            thread.setContextClassLoader(previous);
-        }
     }
 }

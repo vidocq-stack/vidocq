@@ -19,16 +19,12 @@
  */
 package io.vidocq.dirac.internal;
 
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Locale;
-import java.util.Enumeration;
-import java.util.Properties;
 import java.util.function.ToDoubleFunction;
 
 /**
- * Resolves MP Metrics distribution configuration from microprofile-config.properties.
+ * Resolves MP Metrics distribution configuration ({@link MetricsConfig}).
  */
 final class DistributionConfig {
     private static final String PERCENTILES = "mp.metrics.distribution.percentiles";
@@ -39,7 +35,7 @@ final class DistributionConfig {
     }
 
     static double[] resolvePercentiles(String metricName, double[] defaults) {
-        var raw = resolveMetricEntry(readConfigValue(PERCENTILES), metricName);
+        var raw = resolveMetricEntry(MetricsConfig.value(PERCENTILES), metricName);
         if (raw == null) {
             return defaults.clone();
         }
@@ -58,7 +54,7 @@ final class DistributionConfig {
     }
 
     static double[] resolveHistogramBuckets(String metricName) {
-        var raw = resolveMetricEntry(readConfigValue(HISTOGRAM_BUCKETS), metricName);
+        var raw = resolveMetricEntry(MetricsConfig.value(HISTOGRAM_BUCKETS), metricName);
         if (raw == null || raw.isBlank()) {
             return new double[0];
         }
@@ -72,7 +68,7 @@ final class DistributionConfig {
     }
 
     static double[] resolveTimerBuckets(String metricName) {
-        var raw = resolveMetricEntry(readConfigValue(TIMER_BUCKETS), metricName);
+        var raw = resolveMetricEntry(MetricsConfig.value(TIMER_BUCKETS), metricName);
         if (raw == null || raw.isBlank()) {
             return new double[0];
         }
@@ -117,37 +113,6 @@ final class DistributionConfig {
     /** Returns {@code value} when strictly positive, else {@code NaN} (the "invalid" marker). */
     private static double positive(double value) {
         return value > 0d ? value : Double.NaN;
-    }
-
-    private static String readConfigValue(String key) {
-        var systemValue = System.getProperty(key);
-        if (systemValue != null) {
-            return systemValue;
-        }
-
-        var classLoader = Thread.currentThread().getContextClassLoader();
-        if (classLoader == null) {
-            classLoader = DistributionConfig.class.getClassLoader();
-        }
-
-        try {
-            Enumeration<java.net.URL> resources = classLoader.getResources("META-INF/microprofile-config.properties");
-            while (resources.hasMoreElements()) {
-                var resource = resources.nextElement();
-                try (InputStream input = resource.openStream()) {
-                    var properties = new Properties();
-                    properties.load(input);
-                    var value = properties.getProperty(key);
-                    if (value != null) {
-                        return value;
-                    }
-                }
-            }
-        } catch (IOException _) {
-            // Ignore and use defaults.
-        }
-
-        return null;
     }
 
     private static String resolveMetricEntry(String source, String metricName) {

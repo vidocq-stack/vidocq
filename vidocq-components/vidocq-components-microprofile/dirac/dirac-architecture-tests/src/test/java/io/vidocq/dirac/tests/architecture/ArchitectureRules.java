@@ -55,7 +55,8 @@ final class ArchitectureRules {
 
     /**
      * CLAUDE.md, Architecture constraints 1: dirac-core imports no implementation library, only the MicroProfile
-     * Metrics API (and {@code java.management}, which its module descriptor requires); no CDI, no REST.
+     * Metrics API, the MicroProfile Config API when it is present (and {@code java.management}, which its module
+     * descriptor requires); no CDI, no REST.
      */
     static final ArchRule CORE_DEPENDENCIES = VidocqArchRules.dependOnlyOn(
             new String[] {"io.vidocq.dirac.internal.."},
@@ -63,6 +64,7 @@ final class ArchitectureRules {
                     Jdk.RUNTIME,
                     "javax.management..",
                     MP_METRICS,
+                    "org.eclipse.microprofile.config..",
                     "io.vidocq.dirac.api..",
                     "io.vidocq.dirac.spi.gen..",
                     "io.vidocq.dirac.internal.."),

@@ -19,17 +19,20 @@
  */
 package io.vidocq.dirac.cdi.internal;
 
+import io.vidocq.dirac.internal.GlobalTags;
 import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.context.Initialized;
 import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.Startup;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.Default;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanContainer;
+import jakarta.enterprise.inject.spi.DeploymentException;
 import jakarta.inject.Inject;
 
 import java.lang.reflect.ParameterizedType;
@@ -92,6 +95,15 @@ public class GaugeRegistrationBean {
 
     void onApplicationStart(@Observes @Initialized(ApplicationScoped.class) Object ignored) {
         doRegister();
+    }
+
+    /** An invalid {@code mp.metrics.tags} stops the start, rather than every scrape of the metrics. */
+    void checkGlobalTags(@Observes Startup ignored) {
+        try {
+            GlobalTags.check();
+        } catch (IllegalArgumentException invalid) {
+            throw new DeploymentException(invalid.getMessage(), invalid);
+        }
     }
 
     private void doRegister() {

@@ -30,7 +30,6 @@ import org.eclipse.microprofile.metrics.Timer;
 
 import java.util.Map;
 import java.util.Objects;
-import java.util.TreeMap;
 
 /**
  * Serializes a registry in MicroProfile Metrics §3.2 JSON format.
@@ -47,6 +46,7 @@ public final class JsonMetricsFormatter {
 
     public String format(Map<MetricID, Metric> metrics) {
         Objects.requireNonNull(metrics, "metrics must not be null");
+        var globalTags = GlobalTags.configured();
         var builder = new StringBuilder("{");
         var first = true;
 
@@ -56,18 +56,15 @@ public final class JsonMetricsFormatter {
             }
             first = false;
 
-            builder.append('"').append(jsonKey(entry.getKey())).append("\":");
+            builder.append('"').append(jsonKey(entry.getKey(), globalTags)).append("\":");
             appendValue(builder, entry.getValue());
         }
 
         return builder.append('}').toString();
     }
 
-    private static String jsonKey(MetricID metricId) {
-        var tags = new TreeMap<String, String>();
-        for (var tag : metricId.getTagsAsArray()) {
-            tags.put(tag.getTagName(), tag.getTagValue());
-        }
+    private static String jsonKey(MetricID metricId, GlobalTags globalTags) {
+        var tags = globalTags.exportedWith(metricId);
         if (tags.isEmpty()) {
             return metricId.getName();
         }

@@ -24,7 +24,7 @@
  * <ul>
  *   <li>{@code CounterImpl} — incremental counter via {@code LongAdder}.</li>
  *   <li>{@code GaugeImpl} — instant value via {@code MethodHandle} resolved at startup.</li>
- *   <li>{@code HistogramImpl} — EWMA reservoir with percentiles, thread-safe via {@code AtomicLongArray}.</li>
+ *   <li>{@code HistogramImpl} — exact count, sum, max and buckets; percentiles of a bounded sample of recent values.</li>
  *   <li>{@code TimerImpl} — call duration via {@code System.nanoTime()} + {@code HistogramImpl}.</li>
  *   <li>{@code MetricRegistryImpl} — thread-safe registry by scope ({@code ConcurrentHashMap}).</li>
  *   <li>{@code OpenMetricsFormatter} — Prometheus text 0.0.4 format serialization.</li>
@@ -36,6 +36,8 @@ module io.vidocq.dirac.core {
     requires transitive io.vidocq.dirac.api;
     // BaseMetricsRegistrar reads the JVM MXBeans (GC, threads, heap, uptime) for the BASE registry.
     requires java.management;
+    // MetricsConfig reads the mp.metrics.* keys through MicroProfile Config when it is present.
+    requires static org.eclipse.microprofile.config;
 
     exports io.vidocq.dirac.internal to io.vidocq.dirac.cdi.vauban, io.vidocq.dirac.rest;
 }

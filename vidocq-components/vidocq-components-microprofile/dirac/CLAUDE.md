@@ -127,7 +127,8 @@ delegates to `ctx.proceed()`.
 ## Architecture Constraints Not to Violate
 
 1. **Zero implementation library imports in `dirac-core`** — only spec APIs:
-   `microprofile-metrics-api`. No Micrometer, Dropwizard Metrics, SmallRye Metrics.
+   `microprofile-metrics-api`, and the MicroProfile Config API (`provided`, `requires static`), through which
+   `MetricsConfig` reads the `mp.metrics.*` keys. No Micrometer, Dropwizard Metrics, SmallRye Metrics.
 2. **No `synchronized`, no `ThreadLocal`** — mandatory virtual-thread-friendly.
    Use `LongAdder`, `AtomicLong`, `AtomicReference`, `ConcurrentHashMap`.
 3. **No `setAccessible(true)` in production** — use `MethodHandles.privateLookupIn`

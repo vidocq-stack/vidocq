@@ -31,6 +31,7 @@ import org.eclipse.microprofile.metrics.Timer;
 
 import java.util.Map;
 import java.util.Objects;
+import java.util.SortedMap;
 import java.util.TreeMap;
 
 /**
@@ -48,6 +49,7 @@ public final class OpenMetricsFormatter {
     public String format(Map<MetricID, Metric> metrics, MetricRegistry metadataSource) {
         Objects.requireNonNull(metrics, "metrics must not be null");
         Objects.requireNonNull(metadataSource, "metadataSource must not be null");
+        var globalTags = GlobalTags.configured();
         var builder = new StringBuilder();
         var helped = new java.util.HashSet<String>();
 
@@ -61,7 +63,7 @@ public final class OpenMetricsFormatter {
                 appendHeader(builder, normalizedName, metric, metadata);
             }
 
-            appendMetricValue(builder, normalizedName, metricId, metric);
+            appendMetricValue(builder, normalizedName, globalTags.exportedWith(metricId), metric);
         }
 
         builder.append("# EOF\n");
@@ -77,79 +79,76 @@ public final class OpenMetricsFormatter {
         builder.append("# TYPE ").append(family).append(' ').append(prometheusType(metric)).append('\n');
     }
 
-    private static void appendMetricValue(StringBuilder builder, String normalizedName, MetricID metricId, Metric metric) {
+    private static void appendMetricValue(StringBuilder builder, String normalizedName, SortedMap<String, String> tags, Metric metric) {
         if (metric instanceof Counter counter) {
-            appendSample(builder, counterSampleName(normalizedName), metricId, Map.of(), counter.getCount());
+            appendSample(builder, counterSampleName(normalizedName), tags, Map.of(), counter.getCount());
             return;
         }
 
         if (metric instanceof Gauge<?> gauge) {
-            appendSample(builder, normalizedName, metricId, Map.of(), toDouble(gauge.getValue()));
+            appendSample(builder, normalizedName, tags, Map.of(), toDouble(gauge.getValue()));
             return;
         }
 
         if (metric instanceof Histogram histogram) {
-            appendHistogram(builder, normalizedName, metricId, histogram);
+            appendHistogram(builder, normalizedName, tags, histogram);
             return;
         }
 
         if (metric instanceof Timer timer) {
-            appendTimer(builder, normalizedName, metricId, timer);
+            appendTimer(builder, normalizedName, tags, timer);
         }
     }
 
-    private static void appendHistogram(StringBuilder builder, String normalizedName, MetricID metricId, Histogram histogram) {
+    private static void appendHistogram(StringBuilder builder, String normalizedName, SortedMap<String, String> tags, Histogram histogram) {
         var snapshot = histogram.getSnapshot();
         for (Snapshot.HistogramBucket bucket : snapshot.bucketValues()) {
-            appendSample(builder, normalizedName + BUCKET_SUFFIX, metricId,
+            appendSample(builder, normalizedName + BUCKET_SUFFIX, tags,
                     Map.of("le", formatNumber(bucket.getBucket())), bucket.getCount());
         }
-        appendSample(builder, normalizedName + BUCKET_SUFFIX, metricId, Map.of("le", "+Inf"), histogram.getCount());
-        appendSample(builder, normalizedName + "_count", metricId, Map.of(), histogram.getCount());
-        appendSample(builder, normalizedName + "_sum", metricId, Map.of(), histogram.getSum());
+        appendSample(builder, normalizedName + BUCKET_SUFFIX, tags, Map.of("le", "+Inf"), histogram.getCount());
+        appendSample(builder, normalizedName + "_count", tags, Map.of(), histogram.getCount());
+        appendSample(builder, normalizedName + "_sum", tags, Map.of(), histogram.getSum());
     }
 
-    private static void appendTimer(StringBuilder builder, String normalizedName, MetricID metricId, Timer timer) {
+    private static void appendTimer(StringBuilder builder, String normalizedName, SortedMap<String, String> tags, Timer timer) {
         var secondsName = timerFamily(normalizedName);
         var snapshot = timer.getSnapshot();
         for (Snapshot.PercentileValue percentile : snapshot.percentileValues()) {
-            appendSample(builder, secondsName, metricId,
+            appendSample(builder, secondsName, tags,
                     Map.of("quantile", formatNumber(percentile.getPercentile())), nanosToSeconds(percentile.getValue()));
         }
         var buckets = snapshot.bucketValues();
         for (Snapshot.HistogramBucket bucket : buckets) {
-            appendSample(builder, secondsName + BUCKET_SUFFIX, metricId,
+            appendSample(builder, secondsName + BUCKET_SUFFIX, tags,
                     Map.of("le", formatNumber(nanosToSeconds(bucket.getBucket()))), bucket.getCount());
         }
         if (buckets.length > 0) {
-            appendSample(builder, secondsName + BUCKET_SUFFIX, metricId, Map.of("le", "+Inf"), timer.getCount());
+            appendSample(builder, secondsName + BUCKET_SUFFIX, tags, Map.of("le", "+Inf"), timer.getCount());
         }
-        appendSample(builder, secondsName + "_count", metricId, Map.of(), timer.getCount());
-        appendSample(builder, secondsName + "_sum", metricId, Map.of(), nanosToSeconds(timer.getElapsedTime().toNanos()));
+        appendSample(builder, secondsName + "_count", tags, Map.of(), timer.getCount());
+        appendSample(builder, secondsName + "_sum", tags, Map.of(), nanosToSeconds(timer.getElapsedTime().toNanos()));
     }
 
     /** A count or a sum of longs is written as the long itself: a double would round it above 2^53. */
     private static void appendSample(StringBuilder builder,
                                      String sampleName,
-                                     MetricID metricId,
+                                     SortedMap<String, String> tags,
                                      Map<String, String> extraLabels,
                                      long value) {
-        builder.append(sampleName).append(renderLabels(metricId, extraLabels)).append(' ').append(value).append('\n');
+        builder.append(sampleName).append(renderLabels(tags, extraLabels)).append(' ').append(value).append('\n');
     }
 
     private static void appendSample(StringBuilder builder,
                                      String sampleName,
-                                     MetricID metricId,
+                                     SortedMap<String, String> tags,
                                      Map<String, String> extraLabels,
                                      double value) {
-        builder.append(sampleName).append(renderLabels(metricId, extraLabels)).append(' ').append(formatNumber(value)).append('\n');
+        builder.append(sampleName).append(renderLabels(tags, extraLabels)).append(' ').append(formatNumber(value)).append('\n');
     }
 
-    private static String renderLabels(MetricID metricId, Map<String, String> extraLabels) {
-        var labels = new TreeMap<String, String>();
-        for (var tag : metricId.getTagsAsArray()) {
-            labels.put(tag.getTagName(), tag.getTagValue());
-        }
+    private static String renderLabels(SortedMap<String, String> tags, Map<String, String> extraLabels) {
+        var labels = new TreeMap<>(tags);
         labels.putAll(extraLabels);
 
         if (labels.isEmpty()) {

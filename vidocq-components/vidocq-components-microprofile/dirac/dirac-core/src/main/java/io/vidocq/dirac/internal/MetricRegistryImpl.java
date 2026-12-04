@@ -409,7 +409,7 @@ public final class MetricRegistryImpl implements MetricRegistry {
                 throw new IllegalArgumentException("tag must not be null");
             }
             var name = requireMetricName(tag.getTagName(), "tag name");
-            if ("mp_scope".equals(name) || "mp_app".equals(name)) {
+            if (isReservedTag(name)) {
                 throw new IllegalArgumentException("tag name '" + name + "' is reserved");
             }
             byName.put(name, Objects.requireNonNull(tag.getTagValue(), "tag value must not be null"));
@@ -417,6 +417,11 @@ public final class MetricRegistryImpl implements MetricRegistry {
         return byName.entrySet().stream()
                 .map(entry -> new Tag(entry.getKey(), entry.getValue()))
                 .toArray(Tag[]::new);
+    }
+
+    /** MicroProfile Metrics 5.1, "Tags": the names an application cannot use. */
+    static boolean isReservedTag(String name) {
+        return "mp_scope".equals(name) || "mp_app".equals(name);
     }
 
     private MetricID validatedMetricID(String name, Tag[] tags) {

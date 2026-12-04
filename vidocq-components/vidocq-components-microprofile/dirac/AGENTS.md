@@ -120,7 +120,8 @@ dirac-examples       io.vidocq.dirac.examples
   ShrinkWrap Maven Resolver / Model 4.0.0 vs 4.1.0 incompatibility (common constraint
   across the entire Vidocq ecosystem).
 - `dirac-core` must not import **any** CDI class (`jakarta.enterprise.*`,
-  `jakarta.inject.*`) — only `microprofile-metrics-api`.
+  `jakarta.inject.*`) — only `microprofile-metrics-api`, and the MicroProfile Config API (`provided`,
+  `requires static`), through which `MetricsConfig` reads the `mp.metrics.*` keys.
 - **No `synchronized`** — use `LongAdder`, `AtomicLong`, `AtomicReference`,
   `ConcurrentHashMap`. `synchronized` pins virtual threads.
 - **No `ThreadLocal`** — use `ScopedValue` (JEP 506) to propagate context

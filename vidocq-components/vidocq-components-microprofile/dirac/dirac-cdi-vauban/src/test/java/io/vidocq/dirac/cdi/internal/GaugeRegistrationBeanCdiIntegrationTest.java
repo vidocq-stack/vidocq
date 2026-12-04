@@ -22,6 +22,7 @@ package io.vidocq.dirac.cdi.internal;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.inject.se.SeContainer;
 import jakarta.enterprise.inject.se.SeContainerInitializer;
+import jakarta.enterprise.inject.spi.DeploymentException;
 import org.eclipse.microprofile.metrics.MetricID;
 import org.eclipse.microprofile.metrics.MetricUnits;
 import org.eclipse.microprofile.metrics.Tag;
@@ -29,11 +30,14 @@ import org.eclipse.microprofile.metrics.annotation.Gauge;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Test d'integration M2: enregistrement automatique des gauges via GaugeRegistrationBean.
  */
 class GaugeRegistrationBeanCdiIntegrationTest {
+    private static final String GLOBAL_TAGS = "mp.metrics.tags";
 
     @Test
     void registersDiscoveredGaugesOnApplicationStartup() {
@@ -50,6 +54,23 @@ class GaugeRegistrationBeanCdiIntegrationTest {
             var registries = container.select(MetricRegistryProducerBean.class).get();
             var gauge = registries.applicationRegistry().getGauge(new MetricID("startup.gauge", new Tag("source", "startup")));
             assertEquals(21, gauge.getValue());
+        }
+    }
+
+    /** MicroProfile Metrics 5.1, "Tags": {@code mp_scope} is reserved. The start says so, not the first scrape. */
+    @Test
+    void anInvalidGlobalTagStopsTheStart() {
+        System.setProperty(GLOBAL_TAGS, "mp_scope=shop");
+        try {
+            var initializer = SeContainerInitializer.newInstance()
+                    .disableDiscovery()
+                    .addBeanClasses(MetricRegistryProducerBean.class, GaugeRegistrationBean.class);
+
+            var failure = assertThrows(DeploymentException.class, initializer::initialize);
+
+            assertTrue(failure.getMessage().contains(GLOBAL_TAGS), failure.getMessage());
+        } finally {
+            System.clearProperty(GLOBAL_TAGS);
         }
     }
 

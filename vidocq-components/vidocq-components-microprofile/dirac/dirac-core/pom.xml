@@ -25,9 +25,23 @@
             <artifactId>jakarta.interceptor-api</artifactId>
             <scope>provided</scope>
         </dependency>
+        <!-- MicroProfile Config (module org.eclipse.microprofile.config), through which the mp.metrics.* keys are read:
+             `provided`, the Vidocq Metrics extension brings it with Ravel, an application server has its own. Without
+             it, the system properties and META-INF/microprofile-config.properties are read. -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-mp-config-api</artifactId>
+            <scope>provided</scope>
+        </dependency>
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- MicroProfile Config implementation for the tests -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-core</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>

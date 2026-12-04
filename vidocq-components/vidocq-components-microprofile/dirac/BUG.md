@@ -6,6 +6,48 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261205-32 — `mp.metrics.*` keys in `vidocq.properties` are ignored
+
+- **Opening date**: 2026-12-04
+- **Status**: FIXED (Vidocq/vidocq#951), except `mp.metrics.appName`, which is not a bug
+
+### Symptom
+
+`mp.metrics.distribution.percentiles`, `mp.metrics.distribution.histogram.buckets`,
+`mp.metrics.distribution.timer.buckets`, `mp.metrics.tags` and `mp.metrics.appName` have no effect in
+`vidocq.properties`. Seen on 0.4.0 and 0.5.0.
+
+### Minimal repro
+
+`MicroProfileConfigTest`: with a `ConfigSource` that holds the keys, as `vidocq.properties` is one, the percentiles
+were the default ones and the output had no global tag.
+
+### Cause
+
+- The three distribution keys: `DistributionConfig` read the system properties and
+  `META-INF/microprofile-config.properties` itself, not MicroProfile Config: no other source counted, environment
+  variables included.
+- `mp.metrics.tags` and `mp.metrics.appName`: nothing read them, from any source.
+
+### Fix
+
+Checked against MicroProfile Metrics 5.1:
+
+- `mp.metrics.distribution.*`, "Configuration for Histogram and Timers": "This section defines MicroProfile Config
+  properties". `MetricsConfig` reads them through MicroProfile Config. Its API is `provided` in `dirac-core` (`requires
+  static`): the Vidocq extension brings it with Ravel. Without it, or without an implementation, the previous reading
+  is kept.
+- `mp.metrics.tags`, "Tags": "Global tags MUST NOT be added to the `MetricID` objects. Global tags must be included in
+  list of tags when metrics are exported." `GlobalTags` adds them to the text and JSON exports. The tag of a metric
+  wins over the global one of the same name. An invalid value (no `=`, an illegal or reserved name) stops the start
+  with a `DeploymentException` that names the key.
+- `mp.metrics.appName`, "Usage of MicroProfile Metrics in application servers with multiple applications": "if only a
+  single application is deployed, the use of `mp.metrics.appName` and `mp.metrics.defaultAppName` is not necessary",
+  and "It is allowed for application servers to choose to not add the `mp_app` tag at all". It stays unread, on
+  purpose.
+
+---
+
 ## BUG-20261205-31 — `mp.metrics.distribution.timer.buckets` has no effect
 
 - **Opening date**: 2026-12-04
