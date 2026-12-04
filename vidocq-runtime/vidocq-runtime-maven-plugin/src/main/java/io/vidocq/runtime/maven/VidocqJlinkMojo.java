@@ -184,6 +184,9 @@ public class VidocqJlinkMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
+        if (PomModule.skipped(project, "jlink", getLog())) {
+            return;
+        }
         if (skip) {
             getLog().info("Vidocq jlink — skip (vidocq.jlink.skip=true).");
             return;

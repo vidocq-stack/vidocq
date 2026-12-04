@@ -25,6 +25,7 @@ import io.vidocq.runtime.devservices.host.DevServicesException;
 import io.vidocq.runtime.devservices.host.DevServicesFlag;
 import io.vidocq.runtime.devservices.host.DevServicesSession;
 import io.vidocq.runtime.maven.dev.TestResults.Trigger;
+import io.vidocq.runtime.maven.PomModule;
 import org.apache.maven.artifact.DependencyResolutionRequiredException;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -120,6 +121,9 @@ public class VidocqTestMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
+        if (PomModule.skipped(project, "test", getLog())) {
+            return;
+        }
         Path projectDir = baseDir.toPath();
         List<Path> mainDirs = VidocqDevMojo.parseDirs(projectDir, watchDirs);
         List<Path> testDirs = VidocqDevMojo.parseDirs(projectDir, testWatchDirs);

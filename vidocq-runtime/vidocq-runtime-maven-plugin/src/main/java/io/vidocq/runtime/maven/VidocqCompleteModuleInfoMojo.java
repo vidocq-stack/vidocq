@@ -72,11 +72,11 @@ public class VidocqCompleteModuleInfoMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (skip) {
-            getLog().info("Vidocq complete-module-info: skipped (-Dvidocq.moduleinfo.skip=true)");
+        if (PomModule.skipped(project, "complete-module-info", getLog())) {
             return;
         }
-        if ("pom".equals(project.getPackaging())) {
+        if (skip) {
+            getLog().info("Vidocq complete-module-info: skipped (-Dvidocq.moduleinfo.skip=true)");
             return;
         }
 

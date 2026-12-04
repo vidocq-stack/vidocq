@@ -25,6 +25,7 @@ import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
+import org.apache.maven.project.MavenProject;
 
 import java.io.File;
 import java.io.IOException;
@@ -58,6 +59,9 @@ import java.util.stream.Stream;
       defaultPhase = LifecyclePhase.PACKAGE,
       requiresDependencyResolution = ResolutionScope.RUNTIME)
 public class VidocqJpackageMojo extends AbstractMojo {
+
+    @Parameter(defaultValue = "${project}", readonly = true, required = true)
+    private MavenProject project;
 
     /** The application's Java module. */
     @Parameter(property = "vidocq.mainModule")
@@ -114,6 +118,9 @@ public class VidocqJpackageMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
+        if (PomModule.skipped(project, "jpackage", getLog())) {
+            return;
+        }
         if (!runtimeImage.isDirectory()) {
             throw new MojoExecutionException(
                     "runtimeImage not found: " + runtimeImage

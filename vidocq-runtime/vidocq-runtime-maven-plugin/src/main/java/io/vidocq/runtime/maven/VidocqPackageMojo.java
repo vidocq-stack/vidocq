@@ -143,6 +143,9 @@ public class VidocqPackageMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
+        if (PomModule.skipped(project, "package", getLog())) {
+            return;
+        }
         getLog().info("Vidocq - Packaging distribution: " + distName);
         mainClass = AnnotatedMainClass.resolve(mainClass, classesDir, getLog()::info);
 

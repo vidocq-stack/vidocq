@@ -82,12 +82,11 @@ public class VidocqBuildInfoMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
-        if (skip) {
-            getLog().info(LOG_PREFIX + "skipped (-Dvidocq.buildInfo.skip=true)");
+        if (PomModule.skipped(project, "build-info", getLog())) {
             return;
         }
-        if ("pom".equals(project.getPackaging())) {
-            getLog().debug(LOG_PREFIX + "nothing to write for the pom module " + project.getArtifactId());
+        if (skip) {
+            getLog().info(LOG_PREFIX + "skipped (-Dvidocq.buildInfo.skip=true)");
             return;
         }
         Path basedir = project.getBasedir() == null ? Path.of("").toAbsolutePath() : project.getBasedir().toPath();

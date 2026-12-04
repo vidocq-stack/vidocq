@@ -34,6 +34,7 @@ import io.vidocq.runtime.maven.ConsoleColors;
 import io.vidocq.runtime.maven.JdwpAgent;
 import io.vidocq.runtime.maven.VidocqRunMojo;
 import io.vidocq.runtime.maven.dev.TestResults.Trigger;
+import io.vidocq.runtime.maven.PomModule;
 import org.apache.maven.artifact.Artifact;
 import org.apache.maven.artifact.handler.DefaultArtifactHandler;
 import org.apache.maven.execution.MavenSession;
@@ -147,7 +148,7 @@ public class VidocqDevMojo extends AbstractMojo {
      * Java module containing the main class. Required — Vidocq apps are
      * always launched on the module path, never the class path.
      */
-    @Parameter(property = "vidocq.mainModule", required = true)
+    @Parameter(property = "vidocq.mainModule")
     private String mainModule;
 
     /**
@@ -408,6 +409,9 @@ public class VidocqDevMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
+        if (PomModule.skipped(project, "dev", getLog())) {
+            return;
+        }
         checkDebugPort();
         sessionStarted = mavenStarted();
         boolean first = true;
@@ -435,6 +439,7 @@ public class VidocqDevMojo extends AbstractMojo {
         pendingStamp = OptionalLong.empty();
         restart = null;
         LayerSplit.Mode mode = layerSplitMode();
+        PomModule.requireMainModule(mainModule, "dev");
         Path projectDir = baseDir.toPath();
         List<Path> watch = parseDirs(projectDir, watchDirs);
         if (first) {

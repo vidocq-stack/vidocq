@@ -257,15 +257,11 @@ public class VidocqCheckPomMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoFailureException {
-        if (skip) {
-            getLog().info("Vidocq checkpom: skipped (-Dvidocq.checkpom.skip=true)");
+        if (PomModule.skipped(project, "checkpom", getLog())) {
             return;
         }
-
-        // POM-only modules (reactor parents, codegen bundles) have no compile output
-        // to protect — checking them produces noise without value.
-        if ("pom".equals(project.getPackaging())) {
-            getLog().debug("Vidocq checkpom: skipping POM-only module " + project.getArtifactId());
+        if (skip) {
+            getLog().info("Vidocq checkpom: skipped (-Dvidocq.checkpom.skip=true)");
             return;
         }
 

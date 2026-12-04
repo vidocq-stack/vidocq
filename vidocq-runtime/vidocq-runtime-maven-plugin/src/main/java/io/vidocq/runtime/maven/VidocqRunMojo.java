@@ -113,7 +113,7 @@ public class VidocqRunMojo extends AbstractMojo {
      * Java module containing the main class. Required — Vidocq apps are always launched on the module
      * path, never the class path.
      */
-    @Parameter(property = "vidocq.mainModule", required = true)
+    @Parameter(property = "vidocq.mainModule")
     private String mainModule;
 
     /**
@@ -234,12 +234,16 @@ public class VidocqRunMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
+        if (PomModule.skipped(project, "run", getLog())) {
+            return;
+        }
         if (skip) {
             getLog().info(PREFIX + "skipped (vidocq.run.skip=true)");
             return;
         }
         checkDebugPort();
         LayerSplit.Mode mode = ApplicationLaunch.effectiveMode(appLayer, true, "", message -> getLog().warn(PREFIX + message));
+        PomModule.requireMainModule(mainModule, "run");
         Path projectDir = baseDir.toPath();
         Path build = buildDirPath();
         Path classes = classesDir.toPath();

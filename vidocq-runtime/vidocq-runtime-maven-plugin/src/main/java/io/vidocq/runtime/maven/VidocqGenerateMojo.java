@@ -157,6 +157,9 @@ public class VidocqGenerateMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
+        if (PomModule.skipped(project, "generate", getLog())) {
+            return;
+        }
         if (skip) {
             getLog().info("Vidocq - vidocq:generate skipped (vidocq.generate.skip)");
             return;

@@ -21,6 +21,7 @@ New in the `{project-version}` development line — everything listed here lande
 * *`vidocq extension add` reads the parent poms.* It writes no processor path when a parent already makes `vidocq-runtime-maven-plugin` wire them, and gives the `maven-compiler-plugin` it declares a version when no pom does: each build warned (Vidocq/vidocq#950).
 * *`vidocq run --config <file>` applies.* The file had no effect. It now overrides the files of the application, with or without MicroProfile Config, instead of the `vidocq.properties` of `VIDOCQ_CONFIG_DIR` or `conf/`; environment variables and system properties still win. A file that does not exist is an error. Without the CLI: `-Dvidocq.config.file=<file>` (Vidocq/vidocq#950).
 * *`vidocq extension add` writes no version when a parent imports `vidocq-runtime-bom`.* Without a BOM, it writes the version the project's Vidocq dependencies have, no longer the CLI's (Vidocq/vidocq#950).
+* *`vidocq-runtime-maven-plugin` can be declared in the `<build>` of a parent.* Its goals skip a module of packaging `pom` with one line; `vidocq:package` failed the build there. `mvn vidocq:dev` from the root of a build goes on to its application (Vidocq/vidocq#950).
 
 == Configuration
 

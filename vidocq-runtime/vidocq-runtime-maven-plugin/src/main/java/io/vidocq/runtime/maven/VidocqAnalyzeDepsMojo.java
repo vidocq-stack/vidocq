@@ -72,6 +72,9 @@ public class VidocqAnalyzeDepsMojo extends AbstractMojo {
 
     @Override
     public void execute() throws MojoExecutionException {
+        if (PomModule.skipped(project, "analyze-deps", getLog())) {
+            return;
+        }
         try {
             var dependencies = ScanSelection.dependenciesOf(project.getArtifacts());
             List<String> excludes = scanExcludes == null ? List.of() : scanExcludes;

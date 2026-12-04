@@ -151,9 +151,10 @@ class PluginDescriptorRunTest {
                 "resolves this plugin's own dependencies, so DevServicesExtensionJar can find its jar");
     }
 
+    /** The goal asks for it itself, once it knows that the project is no pom module (PomModuleTest). */
     @Test
-    void theMainModuleIsRequired() {
-        assertEquals("true", required("mainModule"));
+    void mavenDoesNotRequireTheMainModule() {
+        assertEquals("false", required("mainModule"));
         assertEquals("false", required("mainClass"));
     }
 

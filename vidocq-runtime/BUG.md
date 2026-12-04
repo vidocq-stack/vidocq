@@ -163,6 +163,20 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   plugin none when a parent manages it. Without a BOM, the version is the one the project's other Vidocq dependencies have,
   no longer the CLI's.
 
+## BUG-20261205-81 — `vidocq:package` fails with a NullPointerException on a parent that declares the plugin
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-maven-plugin` (`PomModule`)
+- **Symptom**: `vidocq-runtime-maven-plugin` in the `<build><plugins>` of a parent of packaging `pom`: `mvn package` fails on
+  the parent, `Cannot invoke "java.io.File.toPath()"`, and builds no module. `jlink`, `jpackage`, `docker`, `run`, `dev` and
+  `test` failed there too, each in its way, `test-path` wrote a file in `target`, and `generate` said it generated.
+- **Repro**: `PomModuleTest.aPomModuleIsSkippedWithOneLine`, one case per goal.
+- **Cause**: a pom module has no jar, no classes and no main module; four goals alone looked at the packaging.
+- **Fix**: every goal that works on an application skips such a module with one line, `Vidocq package: skipped, shop-parent
+  is a pom module`. `mainModule` is no longer a required parameter of `run` and `dev`, which Maven checks before the goal
+  can skip: the goals ask for it themselves. `doctor`, `list-extensions` and the goals that edit the pom still run there.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04
