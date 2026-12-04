@@ -19,9 +19,11 @@
  */
 package io.vidocq.champollion.jsonb.internal;
 
+import jakarta.json.bind.JsonbException;
 import jakarta.json.bind.config.PropertyNamingStrategy;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.function.UnaryOperator;
@@ -36,6 +38,11 @@ final class PropertyNames {
     /** The default mapping: the JSON name of a property is its Java name. */
     static final PropertyNames UNCHANGED = new PropertyNames(UnaryOperator.identity());
 
+    private static final List<String> PREDEFINED = List.of(PropertyNamingStrategy.IDENTITY,
+            PropertyNamingStrategy.LOWER_CASE_WITH_DASHES, PropertyNamingStrategy.LOWER_CASE_WITH_UNDERSCORES,
+            PropertyNamingStrategy.UPPER_CAMEL_CASE, PropertyNamingStrategy.UPPER_CAMEL_CASE_WITH_SPACES,
+            PropertyNamingStrategy.CASE_INSENSITIVE);
+
     private final UnaryOperator<String> strategy;
     private final boolean ignoringCase;
 
@@ -48,25 +55,36 @@ final class PropertyNames {
         this.ignoringCase = ignoringCase;
     }
 
-    /** The names under {@code configured}, the value of {@code JsonbConfig.PROPERTY_NAMING_STRATEGY}, or {@code null}. */
+    /**
+     * The names under {@code configured}, the value of {@code JsonbConfig.PROPERTY_NAMING_STRATEGY}, or {@code null}.
+     *
+     * @throws JsonbException when it is neither a {@link PropertyNamingStrategy} nor the name of a predefined one
+     */
     static PropertyNames of(Object configured) {
         return switch (configured) {
             case PropertyNamingStrategy custom -> new PropertyNames(custom::translateName);
             case String name -> predefined(name);
-            case null, default -> UNCHANGED;
+            case null -> UNCHANGED;
+            default -> throw unknown(configured);
         };
     }
 
     private static PropertyNames predefined(String strategy) {
         return switch (strategy) {
+            case PropertyNamingStrategy.IDENTITY -> UNCHANGED;
             case PropertyNamingStrategy.LOWER_CASE_WITH_DASHES -> new PropertyNames(name -> lowerCaseWith(name, '-'));
             case PropertyNamingStrategy.LOWER_CASE_WITH_UNDERSCORES -> new PropertyNames(name -> lowerCaseWith(name, '_'));
             case PropertyNamingStrategy.UPPER_CAMEL_CASE -> new PropertyNames(PropertyNames::upperCamelCase);
             case PropertyNamingStrategy.UPPER_CAMEL_CASE_WITH_SPACES ->
                     new PropertyNames(name -> withSpaces(upperCamelCase(name)));
             case PropertyNamingStrategy.CASE_INSENSITIVE -> new PropertyNames(UnaryOperator.identity(), true);
-            default -> UNCHANGED;
+            default -> throw unknown(strategy);
         };
+    }
+
+    private static JsonbException unknown(Object configured) {
+        return new JsonbException("Unknown property naming strategy '" + configured + "': expected a "
+                + PropertyNamingStrategy.class.getName() + ", or one of " + PREDEFINED);
     }
 
     /** The JSON name of the property {@code propertyName}, which no annotation names. */

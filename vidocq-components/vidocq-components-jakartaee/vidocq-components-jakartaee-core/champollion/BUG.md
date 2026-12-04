@@ -35,6 +35,17 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   the constant). Names given by `@JsonbProperty` match whatever their case too, as in Yasson. The other configurations
   keep their `HashMap`.
 
+## BUG-20261204-95 — JSON-B: an unknown naming strategy name is ignored without a message
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-jsonb-config` (Vidocq/vidocq#946)
+- **Module touché** : `champollion-jsonb` (`PropertyNames`)
+- **Symptôme** : `withPropertyNamingStrategy("BOGUS")`, a typing mistake for instance, leaves every name unchanged.
+- **Reproduction minimale** : `UnknownNamingStrategyTest`.
+- **Cause** : the switch on the predefined names answered the Java name by default.
+- **Correction** : `JsonbBuilder.build()` throws a `JsonbException` that names the value and the known strategies, as
+  Yasson does. A value that is neither a string nor a `PropertyNamingStrategy` is refused the same way.
+
 ## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
 
 - **Date** : 2026-12-04

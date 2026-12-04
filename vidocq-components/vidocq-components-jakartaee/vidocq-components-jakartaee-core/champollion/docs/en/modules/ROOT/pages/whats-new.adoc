@@ -8,3 +8,4 @@ New in the `{project-version}` development line — everything listed here lande
 * xref:reference.adoc#protobuf-nesting-limit[Nesting limit of protobuf messages]: a singular message field now counts against the recursion limit of the binary reader (100 levels), and the JSON reader refuses messages nested more than 100 levels deep.
 * xref:reference.adoc[`JsonbConfig`]: a `PropertyNamingStrategy` object of the application is applied, on write and on read; a strategy also names the `@JsonbCreator` parameters without `@JsonbProperty` and the members read into a polymorphic class.
 * xref:reference.adoc[`JsonbConfig`]: `PropertyNamingStrategy.CASE_INSENSITIVE` reads a member whatever the case of its name.
+* xref:reference.adoc[`JsonbConfig`]: an unknown naming strategy name is refused with a `JsonbException` when the `Jsonb` is created; it left the names unchanged without a word.
