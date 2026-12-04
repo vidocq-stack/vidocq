@@ -176,6 +176,24 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   modulus for RSA, a signature checked with the certificate for EC and EdDSA.
 - **Not concerned**: the listeners never read their key material again while they run, so there is no reload to check.
 
+## BUG-20261205-13 — an unknown key of `vidocq.tls.`, `vidocq.https.` or a mount is ignored without a word
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#949)
+- **Module**: `vidocq-runtime-chappe-webserver-extension` (`TlsMaterial`, `TlsConfiguration`,
+  `ChappeMountConfigExtension`, new `MountKeys`)
+- **Symptom**: `vidocq.tls.client-authentication=required` starts a listener that asks for no client certificate,
+  `vidocq.https.prot=9443` one on 8443, `vidocq.http.mount.ui.cache-controls=no-store` a mount without the header.
+- **Repro**: `TlsConfigurationTest.anUnknownTlsKeyFailsNamingItAndTheAcceptedOnes` and its neighbours,
+  `ChappeMountConfigExtensionTest.aKeyNoMountReadsIsNamedAtWarning`. Before the fix: `nothing was thrown`, no warning.
+- **Cause**: the extension claims `vidocq.tls.*`, `vidocq.https.*` and `vidocq.http.mount.*` whole, so the audit of the
+  keys nobody reads leaves them alone, and it did not look at them itself.
+- **Fix**: an unknown key of `vidocq.tls.*`, `vidocq.https.*` or `vidocq.chappe.listener.<name>.tls.*` fails the start
+  with the accepted ones, as one of `vidocq.https.hsts.*` or `vidocq.http.proxy.*` does. A key of a mount nobody asked
+  for while the mount was made is named at WARNING, in the words of the audit. Not a failure there: the provider of a
+  mount type owns its keys, may belong to another project, and may read one later.
+- **Behaviour changes**: an application that starts today with a misspelled TLS key no longer starts.
+
 ## BUG-20261127-09 — `vidocq dev` stops with a `FindException` after `vidocq extension add`
 
 - **Date**: 2026-11-27

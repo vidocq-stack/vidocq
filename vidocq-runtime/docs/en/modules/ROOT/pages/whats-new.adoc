@@ -23,3 +23,4 @@ New in the `{project-version}` development line — everything listed here lande
 == Fixes
 
 * The start stops when `vidocq.tls.key` is not the key of `vidocq.tls.cert`, or a key store entry holds the key of another certificate, and names both. The application started, and every TLS handshake failed (BUG-20261205-12).
+* A key under `vidocq.tls.`, `vidocq.https.` or `vidocq.chappe.listener.<name>.tls.` that does not exist fails the start with the accepted ones, and a key its mount does not read is named at WARNING; both were ignored (BUG-20261205-13).

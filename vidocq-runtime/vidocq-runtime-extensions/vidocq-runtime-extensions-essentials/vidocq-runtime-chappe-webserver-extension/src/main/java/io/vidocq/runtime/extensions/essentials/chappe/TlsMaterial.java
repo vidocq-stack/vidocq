@@ -47,6 +47,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import javax.crypto.EncryptedPrivateKeyInfo;
 import javax.crypto.SecretKeyFactory;
@@ -90,12 +91,17 @@ record TlsMaterial(VidocqConfig config, String prefix) {
     static final String PROTOCOLS = "protocols";
     static final String CIPHER_SUITES = "cipher-suites";
 
+    private static final List<String> KEYS = List.of(CERT, KEY, KEY_PASSWORD, KEY_STORE, KEY_STORE_PASSWORD,
+            KEY_STORE_TYPE, KEY_ALIAS, TRUST_CERT, TRUST_STORE, TRUST_STORE_PASSWORD, TRUST_STORE_TYPE, CLIENT_AUTH,
+            PROTOCOLS, CIPHER_SUITES);
+
     private static final String TLS13 = "TLSv1.3";
     /** The protocols a listener speaks when {@value #PROTOCOLS} is not set, those of them the JDK has not disabled. */
     private static final List<String> DEFAULT_PROTOCOLS = List.of(TLS13, "TLSv1.2");
     private static final String DEFAULT_STORE_TYPE = "PKCS12";
+    private static final String ED_DSA = "EdDSA";
     /** The algorithms a PKCS#8 key may be of, tried in turn: PKCS#8 names it by an OID the JDK does not map back. */
-    private static final List<String> KEY_ALGORITHMS = List.of("RSA", "EC", "EdDSA", "RSASSA-PSS");
+    private static final List<String> KEY_ALGORITHMS = List.of("RSA", "EC", ED_DSA, "RSASSA-PSS");
 
     /**
      * What a listener needs to speak TLS.
@@ -110,7 +116,7 @@ record TlsMaterial(VidocqConfig config, String prefix) {
      * Reads the TLS settings of {@code prefix}.
      *
      * @return the settings, empty when the configuration gives no key material under the prefix
-     * @throws IllegalArgumentException when a key is invalid, a file cannot be read or a password is wrong
+     * @throws IllegalArgumentException when a key is unknown or invalid, a file cannot be read or a password is wrong
      */
     static Optional<Tls> read(VidocqConfig config, String prefix) {
         return new TlsMaterial(config, prefix).read();
@@ -141,7 +147,23 @@ record TlsMaterial(VidocqConfig config, String prefix) {
         return "set " + name(CERT) + " and " + name(KEY) + ", or " + name(KEY_STORE);
     }
 
+    /**
+     * Fails on a key of {@code prefix} that is set and is none of {@code known}: it would do nothing, without a word
+     * (BUG-20261205-13). An entry of {@code known} that ends with {@code .*} stands for every key below it.
+     */
+    static void checkKeys(VidocqConfig config, String prefix, List<String> known) {
+        for (String name : keysSet(config, prefix)) {
+            String key = name.substring(prefix.length());
+            if (known.stream().noneMatch(k -> k.endsWith(".*")
+                    ? key.startsWith(k.substring(0, k.length() - 1)) : k.equals(key))) {
+                throw new IllegalArgumentException(name + " is not a key of " + prefix + "*: "
+                        + known.stream().map(prefix::concat).collect(Collectors.joining(", ")));
+            }
+        }
+    }
+
     private Optional<Tls> read() {
+        checkKeys(config, prefix, KEYS);
         Optional<String> cert = value(CERT);
         Optional<String> key = value(KEY);
         Optional<String> keyStore = value(KEY_STORE);
@@ -383,7 +405,7 @@ record TlsMaterial(VidocqConfig config, String prefix) {
         }
         return switch (key.getAlgorithm()) {
             case "EC" -> signs(key, certified, "SHA256withECDSA");
-            case "EdDSA" -> signs(key, certified, "EdDSA");
+            case ED_DSA -> signs(key, certified, ED_DSA);
             default -> true;
         };
     }

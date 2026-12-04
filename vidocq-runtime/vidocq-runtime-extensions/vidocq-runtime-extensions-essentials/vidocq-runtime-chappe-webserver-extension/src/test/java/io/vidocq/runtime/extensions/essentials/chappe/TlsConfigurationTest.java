@@ -340,6 +340,45 @@ class TlsConfigurationTest {
                 + " does not go with its certificate"), e.getMessage());
     }
 
+    /** Ignored without a word (BUG-20261205-13): {@code client-authentication} left the listener open to everyone. */
+    @Test
+    void anUnknownTlsKeyFailsNamingItAndTheAcceptedOnes() {
+        IllegalArgumentException e = refused(with(pem(), "vidocq.tls.client-authentication", "required"));
+
+        assertTrue(e.getMessage().startsWith("vidocq.tls.client-authentication is not a key of vidocq.tls.*: "),
+                e.getMessage());
+        assertTrue(e.getMessage().contains("vidocq.tls.client-auth, "), e.getMessage());
+    }
+
+    @Test
+    void anUnknownHttpsKeyFailsNamingItAndTheAcceptedOnes() {
+        IllegalArgumentException e = refused(with(pem(), "vidocq.https.prot", "9443"));
+
+        assertEquals("vidocq.https.prot is not a key of vidocq.https.*: vidocq.https.port, vidocq.https.host,"
+                + " vidocq.https.hsts.*", e.getMessage());
+    }
+
+    @Test
+    void aMisspelledKeyMaterialKeyIsNamedAsUnknownRatherThanMissingItsCertificate() {
+        IllegalArgumentException e = refused(Map.of("vidocq.tls.certificate", files.serverCert.toString()));
+
+        assertTrue(e.getMessage().startsWith("vidocq.tls.certificate is not a key of vidocq.tls.*: "), e.getMessage());
+    }
+
+    @Test
+    void anUnknownTlsKeyOfANamedListenerFails() {
+        ChappeListener admin = ChappeListener.http("admin", "127.0.0.1", 9443);
+        TestConfig config = TestConfig.of(Map.of(
+                "vidocq.chappe.listener.admin.tls.cert", files.serverCert.toString(),
+                "vidocq.chappe.listener.admin.tls.key", files.serverKey.toString(),
+                "vidocq.chappe.listener.admin.tls.protocol", "TLSv1.3"));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> TlsConfiguration.ofListener(config, admin));
+        assertTrue(e.getMessage().startsWith("vidocq.chappe.listener.admin.tls.protocol is not a key of "),
+                e.getMessage());
+    }
+
     private static void assertNotAPair(Path cert, Path key) {
         IllegalArgumentException e = refused(pem(cert, key));
         assertTrue(e.getMessage().startsWith("vidocq.tls.key: the key of " + key

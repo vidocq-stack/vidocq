@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.logging.Level;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -71,6 +72,30 @@ class ChappeMountConfigExtensionTest {
         var config = TestConfig.of(Map.of("vidocq.http.port", "0"));
 
         assertDoesNotThrow(() -> new ChappeMountConfigExtension().onStart(new FakeExtensionContext(config)));
+    }
+
+    /** A misspelled key was ignored without a word (BUG-20261205-13). */
+    @Test
+    void aKeyNoMountReadsIsNamedAtWarning() {
+        new ChappeEngineExtension().configure(null);
+        try (LogRecords logs = new LogRecords(ChappeMountConfigExtension.class.getName())) {
+            new ChappeMountConfigExtension().onStart(new FakeExtensionContext(TestConfig.of(Map.of(
+                    "vidocq.http.mount.ui.path", "/",
+                    "vidocq.http.mount.ui.type", "static",
+                    "vidocq.http.mount.ui.classpath", "shared-a",
+                    "vidocq.http.mount.ui.listener", "default",
+                    "vidocq.http.mount.ui.priority", "3",
+                    "vidocq.http.mount.ui.order", "10",
+                    "vidocq.http.mount.ui.strip-prefix", "true",
+                    "vidocq.http.mount.ui.cache-control", "no-cache",
+                    "vidocq.http.mount.ui.cache-controls", "no-store",
+                    "vidocq.http.mount.ui.handler", " "))));
+
+            assertEquals(List.of("Configuration key 'vidocq.http.mount.ui.cache-controls' is read by nothing and has"
+                    + " no effect: the mount 'ui' (type=static) does not know it"), logs.messages(Level.WARNING));
+        } finally {
+            ChappeMountPoint.uninstall();
+        }
     }
 
     /** A quote around a placeholder of a log pattern quotes the placeholder itself: the log said {@code '{0}'}. */

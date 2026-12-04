@@ -114,14 +114,17 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
 
         Map<String, MountHandlerProvider> providers = loadProviders();
         List<MountConfig> mounts = new ArrayList<>();
+        Map<String, MountKeys> keysByMount = new HashMap<>();
 
         for (String name : mountNames) {
-            String prefix = config.getValue(PREFIX + name + SUFFIX_PATH, String.class, "/");
-            String listener = config.getValue(PREFIX + name + ".listener", String.class, ChappeListener.DEFAULT);
+            MountKeys keys = new MountKeys(config);
+            keysByMount.put(name, keys);
+            String prefix = keys.getValue(PREFIX + name + SUFFIX_PATH, String.class, "/");
+            String listener = keys.getValue(PREFIX + name + ".listener", String.class, ChappeListener.DEFAULT);
             String normalizedPrefix = normalizePrefix(prefix);
-            int priority = config.getValue(PREFIX + name + ".priority", Integer.class,
+            int priority = keys.getValue(PREFIX + name + ".priority", Integer.class,
                     defaultPriority(normalizedPrefix));
-            mounts.add(new MountConfig(name, normalizedPrefix, listener, priority, config, context));
+            mounts.add(new MountConfig(name, normalizedPrefix, listener, priority, keys, context));
         }
         mounts.sort(Comparator.comparingInt(MountConfig::priority).reversed());
 
@@ -131,6 +134,7 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
                             MOUNT + m.name() + "' is missing required " + PREFIX + m.name() + ".type"));
             if (TYPE_WEBSOCKET.equals(type)) {
                 mountWebSocket(m);
+                warnUnread(m.name(), type, keysByMount.get(m.name()));
                 continue;
             }
             MountHandlerProvider provider = providers.get(type);
@@ -152,6 +156,18 @@ public final class ChappeMountConfigExtension implements VidocqExtension {
                     "Mounted ''{0}'' (type={1}) on listener={2} prefix={3} priority={4} strip-prefix={5} order={6}",
                     m.name(), type, m.listener(), m.prefix().isEmpty() ? "/" : m.prefix(),
                     m.priority(), stripPrefix, order);
+            warnUnread(m.name(), type, keysByMount.get(m.name()));
+        }
+    }
+
+    /**
+     * Names at WARNING the keys of a mount nobody read, as the runtime names those of a misspelled prefix. Not a
+     * failure: the provider of the type may come from another project and read a key when it serves.
+     */
+    private static void warnUnread(String mount, String type, MountKeys keys) {
+        for (String key : keys.unread(PREFIX + mount + ".")) {
+            LOG.log(System.Logger.Level.WARNING, "Configuration key '" + key + "' is read by nothing and has no"
+                    + " effect: the mount '" + mount + "' (type=" + type + ") does not know it");
         }
     }
 

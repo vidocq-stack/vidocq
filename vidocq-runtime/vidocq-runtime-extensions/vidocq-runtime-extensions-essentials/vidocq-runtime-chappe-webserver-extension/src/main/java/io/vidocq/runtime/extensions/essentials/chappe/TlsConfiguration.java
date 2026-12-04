@@ -56,9 +56,11 @@ final class TlsConfiguration {
     /** The HSTS keys of the {@value ChappeListener#HTTPS} listener ({@link Hsts}). */
     static final String HSTS_PREFIX = HTTPS_PREFIX + "hsts.";
 
+    /** The keys of {@value #HTTPS_PREFIX}, without it; {@link Hsts} checks its own. */
+    private static final List<String> HTTPS_KEYS = List.of("port", "host", "hsts.*");
+
     /** The port of the HTTPS listener when {@value #HTTPS_PORT} is not set. */
     static final int DEFAULT_PORT = 8443;
-
 
     /**
      * The HTTPS listener to start.
@@ -82,20 +84,19 @@ final class TlsConfiguration {
      *
      * @param httpHost the host of the HTTP listener, which the HTTPS one binds when {@value #HTTPS_HOST} is not set
      * @return the listener, empty when the configuration gives no key material
-     * @throws IllegalArgumentException when a key is invalid, a file cannot be read, a password is wrong, or a key
-     *         is set that needs key material the configuration does not give
+     * @throws IllegalArgumentException when a key is unknown or invalid, a file cannot be read, a password is wrong,
+     *         or a key is set that needs key material the configuration does not give
      */
     static Optional<Https> from(VidocqConfig config, String httpHost) {
         InsecureRequests insecure = InsecureRequests.from(config);
         boolean httpEnabled = insecure != InsecureRequests.DISABLED;
-        Optional<String> cert = value(config, CERT);
-        Optional<String> key = value(config, KEY);
-        Optional<String> keyStore = value(config, KEY_STORE);
-        if (cert.isEmpty() && key.isEmpty() && keyStore.isEmpty()) {
+        TlsMaterial.checkKeys(config, HTTPS_PREFIX, HTTPS_KEYS);
+        Optional<TlsMaterial.Tls> material = TlsMaterial.read(config, TLS_PREFIX);
+        if (material.isEmpty()) {
             checkNothingNeedsKeyMaterial(config, insecure);
             return Optional.empty();
         }
-        TlsMaterial.Tls tls = TlsMaterial.read(config, TLS_PREFIX).orElseThrow();
+        TlsMaterial.Tls tls = material.get();
         String host = value(config, HTTPS_HOST).orElse(httpHost);
         Hsts hsts = Hsts.read(config, HSTS_PREFIX).orElse(null);
         return Optional.of(new Https(host, port(config), tls.sslContext(), tls.clientAuth(), httpEnabled, hsts));
