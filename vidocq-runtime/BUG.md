@@ -98,6 +98,24 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   with the dispatch, on the thread it began on, once an asynchronous response is known or an event stream closed.
   Vauban finds out once whether an event has an observer: a request of an application without one pays a lookup.
 
+## BUG-20261204-53 — A named pool whose URL is in an environment variable only is never created
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#941)
+- **Module**: `vidocq-runtime-mansart-pool-extension` (`MansartPoolExtension`, new `DeclaredDataSources`),
+  `vidocq-runtime-mansart-pool-datasources-codegen` (`VidocqDataSourcesProcessor`)
+- **Symptom**: `@VidocqDataSources("audit")` and `VIDOCQ_POOL_AUDIT_URL`, no `vidocq.pool.audit.url` in a file: the
+  application starts, and the first call fails with `No DataSource registered for dataStore 'audit'`, whose message
+  tells to set the URL in the environment. With `-Dvidocq.pool.audit.url` it works.
+- **Repro**: `DeclaredDataSourcesTest.aDeclaredPoolIsOpenedWithTheUrlOfItsEnvironmentVariable`: no pool configured.
+- **Cause**: the extension finds the pools among the names of the configuration keys. The value of
+  `vidocq.pool.audit.url` is read from the variable, but the key is listed as `VIDOCQ_POOL_AUDIT_URL`, which does not
+  say the name (`orderLines` and `order-lines` have variables of their own, `audit` and `Audit` share one).
+- **Fix**: the processor that generates the beans of the named datasources also lists their names in
+  `META-INF/vidocq/datasources.list`; the extension asks the URL of each, and opens the pools that have one. A variable
+  whose name nothing declared still opens nothing: no bean would serve that pool.
+- **To take it**: build the application again, so that its classes carry the list.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28

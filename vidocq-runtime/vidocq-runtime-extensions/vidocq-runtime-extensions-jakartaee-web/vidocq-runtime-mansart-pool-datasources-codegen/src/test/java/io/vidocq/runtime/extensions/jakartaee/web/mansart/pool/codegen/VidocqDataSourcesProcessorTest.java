@@ -217,6 +217,39 @@ class VidocqDataSourcesProcessorTest {
         }
     }
 
+    /**
+     * BUG-20261204-53: the names are written for the pool extension, which cannot tell them from the environment
+     * variables of the process; it opens the pool of each name the configuration has a URL for.
+     */
+    @Test
+    void theNamesAreWrittenForThePoolExtension() throws Exception {
+        Path classes = Files.createDirectories(tempDir.resolve("lclasses"));
+        Path gen = Files.createDirectories(tempDir.resolve("lgen"));
+        Files.writeString(classes.resolve("vidocq.properties"), "vidocq.pool.archive.url=jdbc:h2:mem:archive\n");
+        Path src = tempDir.resolve("Declaring.java");
+        Files.writeString(src, """
+                package app;
+                import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.VidocqDataSources;
+                @VidocqDataSources({"orderLines", "audit"})
+                public class Declaring {}
+                """);
+        assertTrue(compileWithProcessor(src.toFile(), classes.toFile(), gen.toFile()));
+
+        assertEquals(List.of("archive", "audit", "orderLines"),
+                Files.readAllLines(classes.resolve("META-INF/vidocq/datasources.list")));
+    }
+
+    @Test
+    void aModuleWithoutANamedPoolWritesNoList() throws Exception {
+        Path classes = Files.createDirectories(tempDir.resolve("uclasses"));
+        Path gen = Files.createDirectories(tempDir.resolve("ugen"));
+        List<String> messages = new ArrayList<>();
+
+        assertTrue(compileModule(plainModule("com.example.bare"), classes.toFile(), gen.toFile(), messages),
+                messages.toString());
+        assertFalse(Files.exists(classes.resolve("META-INF")));
+    }
+
     /** A module declaration without the annotation, and one class in the package of the module's name. */
     private List<File> plainModule(String name) throws Exception {
         Path root = Files.createDirectories(tempDir.resolve(name));

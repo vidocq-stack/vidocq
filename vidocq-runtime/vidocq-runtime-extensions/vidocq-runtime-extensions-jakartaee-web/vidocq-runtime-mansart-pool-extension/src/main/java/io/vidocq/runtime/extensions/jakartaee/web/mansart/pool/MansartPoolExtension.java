@@ -96,8 +96,9 @@ import java.util.stream.Collectors;
  * </ul>
  *
  * <p><b>Named datasources (multi-datasource).</b> Besides the {@code @Default} pool, every
- * {@code vidocq.pool.<name>.url} key (single {@code <name>} segment, no dots) opens a second pool
- * registered under {@code <name>} in {@link NamedDataSourceRegistry}. The matching
+ * {@code vidocq.pool.<name>.url} key (single {@code <name>} segment, no dots) opens a second pool; so does
+ * the {@code VIDOCQ_POOL_<NAME>_URL} environment variable of a name the application declared at build time
+ * ({@link VidocqDataSources}). It is registered under {@code <name>} in {@link NamedDataSourceRegistry}. The matching
  * {@code @Named("<name>")} {@link javax.sql.DataSource} bean is the compile-time generated holder
  * ({@code vidocq-runtime-mansart-pool-datasources-codegen}); {@code mansart-data} routes
  * {@code @Repository(dataStore = "<name>")} to it. The same {@code vidocq.pool.*} suffixes apply,
@@ -154,6 +155,8 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     private MansartDataSource pool;
     /** Named pool configs keyed by datasource name (from {@code vidocq.pool.<name>.*}). */
     private Map<String, PoolConfig> namedConfigs = Map.of();
+    /** The named datasources the application declared at build time, kept for a restore. */
+    private Set<String> declared = Set.of();
     /** Open named pools, keyed by datasource name. */
     private final Map<String, MansartDataSource> namedPools = new LinkedHashMap<>();
     /** The dev service that provided a pool's URL, keyed by the pool's key prefix, {@code vidocq.pool[.<name>].}. */
@@ -213,8 +216,9 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
     @Override
     public void configure(VidocqConfiguration vidocqConfig) {
         this.configuration = vidocqConfig;
+        this.declared     = DeclaredDataSources.names(Thread.currentThread().getContextClassLoader());
         this.poolConfig   = buildPoolConfig(vidocqConfig, PREFIX);   // @Default (null if no url)
-        this.namedConfigs = discoverNamedConfigs(vidocqConfig);      // vidocq.pool.<name>.*
+        this.namedConfigs = discoverNamedConfigs(vidocqConfig, declared);   // vidocq.pool.<name>.*
         this.devServices  = devServices(vidocqConfig);               // vidocq.dev.provided.vidocq.pool[.<name>].url
         if (poolConfig == null && namedConfigs.isEmpty()) {
             LOG.log(System.Logger.Level.DEBUG,
@@ -332,7 +336,7 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
             MansartPoolHolder.INSTANCE.set(this.pool);
             opened.add(view(DEFAULT_LABEL, true, PREFIX, pool));
         }
-        Map<String, PoolConfig> fresh = discoverNamedConfigs(configuration);
+        Map<String, PoolConfig> fresh = discoverNamedConfigs(configuration, declared);
         Map<String, PoolConfig> reread = new LinkedHashMap<>();
         for (Map.Entry<String, PoolConfig> e : namedConfigs.entrySet()) {
             reread.put(e.getKey(), reread(fresh.get(e.getKey()), e.getValue()));
@@ -442,18 +446,22 @@ public final class MansartPoolExtension implements VidocqExtension, StartupRepor
 
     /**
      * Discovers named datasources by scanning every config key for {@code vidocq.pool.<name>.url}
-     * (single {@code <name>} segment, no dots), excluding the {@code @Default} {@code vidocq.pool.url}.
-     * Names are processed in a stable, sorted order for deterministic startup and logs.
+     * (single {@code <name>} segment, no dots), excluding the {@code @Default} {@code vidocq.pool.url}, and
+     * by asking the URL of each name the application {@linkplain DeclaredDataSources declared} at build time, which
+     * an environment variable may give. Names are processed in a stable, sorted order for deterministic startup and
+     * logs.
      */
-    private static Map<String, PoolConfig> discoverNamedConfigs(VidocqConfiguration cfg) {
-        TreeSet<String> names = new TreeSet<>();
+    private static Map<String, PoolConfig> discoverNamedConfigs(VidocqConfiguration cfg, Set<String> declared) {
+        TreeSet<String> names = new TreeSet<>(declared);
         for (String key : cfg.propertyNames()) {
             namedDatasourceOf(key).ifPresent(names::add);
         }
-        if (names.isEmpty()) return Map.of();
         LinkedHashMap<String, PoolConfig> out = new LinkedHashMap<>();
         for (String name : names) {
-            out.put(name, buildPoolConfig(cfg, PREFIX + name + "."));
+            PoolConfig named = buildPoolConfig(cfg, PREFIX + name + ".");
+            if (named != null) {
+                out.put(name, named);
+            }
         }
         return out;
     }

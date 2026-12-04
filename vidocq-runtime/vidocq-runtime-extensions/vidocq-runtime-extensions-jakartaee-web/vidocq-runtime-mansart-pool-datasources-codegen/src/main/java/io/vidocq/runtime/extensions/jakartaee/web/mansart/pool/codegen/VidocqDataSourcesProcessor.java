@@ -67,7 +67,8 @@ import java.util.TreeSet;
  * MicroProfile Config. The generated holder is a plain Java source emitted through {@code Filer} —
  * no bytecode manipulation. Holders are emitted in the package of the {@code @VidocqDataSources}
  * anchor element, each carrying {@code @Named("X")} plus the {@code @ManagedDataSource} marker
- * qualifier (so a named datasource never pollutes the unqualified {@code @Default} resolution).
+ * qualifier (so a named datasource never pollutes the unqualified {@code @Default} resolution). The names
+ * are also listed in {@code META-INF/vidocq/datasources.list}, for the pool extension.
  *
  * <p>A module whose names are all in its properties needs no annotation: the compilation of its
  * {@code module-info.java} anchors them, in the first package of the module. A compilation without a
@@ -91,6 +92,8 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
 
     private static final String POOL_PREFIX = "vidocq.pool.";
     private static final String URL_SUFFIX  = ".url";
+    /** Read by {@code DeclaredDataSources} of the pool extension. */
+    private static final String NAMES_LIST = "META-INF/vidocq/datasources.list";
     private static final List<String> CONFIG_FILES = List.of("vidocq.properties", "application.properties");
 
     private Filer filer;
@@ -140,7 +143,26 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
         for (String name : names) {
             generateHolder(targetPackage, name, anchor);
         }
+        writeNames(names, anchor);
         return false;
+    }
+
+    /**
+     * Lists the names for the pool extension, which opens the pool of each name the configuration of the process has a
+     * URL for: it cannot tell a name from an environment variable, {@code VIDOCQ_POOL_AUDIT_URL} (BUG-20261204-53).
+     */
+    private void writeNames(Set<String> names, Element origin) {
+        if (names.isEmpty()) {
+            return;
+        }
+        try {
+            FileObject list = filer.createResource(StandardLocation.CLASS_OUTPUT, "", NAMES_LIST, origin);
+            try (PrintWriter pw = new PrintWriter(list.openWriter())) {
+                names.forEach(pw::println);
+            }
+        } catch (IOException e) {
+            messager.printMessage(Diagnostic.Kind.ERROR, "Failed to write " + NAMES_LIST + ": " + e.getMessage());
+        }
     }
 
     /**

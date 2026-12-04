@@ -5,6 +5,7 @@
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
 * xref:modules/vidocq-runtime-extensions.adoc#mansart-transactions-request-end[A transaction a request leaves active]: the transaction a REST resource on Chappe leaves active is now rolled back with a warning, as a servlet's already was, instead of keeping its connection until the pool is empty (BUG-20261204-50). The `@Initialized`, `@BeforeDestroyed` and `@Destroyed(RequestScoped.class)` events are fired for each REST request.
+* xref:modules/vidocq-runtime-extensions.adoc#mansart-pool-002[Named pools and environment variables]: a pool declared with `@VidocqDataSources("audit")` is now opened when its URL is in `VIDOCQ_POOL_AUDIT_URL` only; the application has to be built again (BUG-20261204-53).
 
 == CLI
 
