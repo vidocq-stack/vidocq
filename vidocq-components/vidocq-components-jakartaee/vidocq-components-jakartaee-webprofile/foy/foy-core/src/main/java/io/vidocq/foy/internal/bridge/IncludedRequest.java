@@ -96,8 +96,8 @@ public final class IncludedRequest extends HttpServletRequestWrapper {
     /** Section 9.1: a relative path is resolved against the included path. */
     @Override public RequestDispatcher getRequestDispatcher(String path) {
         if (path == null || path.startsWith("/") || target.named()) return super.getRequestDispatcher(path);
-        return super.getRequestDispatcher(
-                DispatchParameters.resolveRelative(target.servletPath(), target.pathInfo(), path));
+        return DispatchParameters.relativeDispatcher(target.servletPath(), target.pathInfo(), path,
+                getServletContext(), super::getRequestDispatcher);
     }
 
     @Override public String getParameter(String name) { return parameters.first(name); }

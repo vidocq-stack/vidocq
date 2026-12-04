@@ -923,14 +923,10 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         // Section 9.1: the dispatcher path is context-relative; a relative path is resolved
         // against the parent of the current servlet path + path info. The context path is
         // never prepended (ServletContext#getRequestDispatcher takes a context-relative path).
-        String relative = path;
-        if (!path.startsWith("/")) {
-            String current = servletPath + (pathInfo == null ? "" : pathInfo);
-            int slash = current.lastIndexOf('/');
-            String parent = slash <= 0 ? "/" : current.substring(0, slash + 1);
-            relative = parent + path;
-        }
-        return servletContext.getRequestDispatcher(relative);
+        // The current path is decoded: a '?' in it never starts the dispatch query (BUG-20261204-12).
+        if (path.startsWith("/")) return servletContext.getRequestDispatcher(path);
+        return DispatchParameters.relativeDispatcher(servletPath, pathInfo, path, servletContext,
+                servletContext::getRequestDispatcher);
     }
     @Override public HttpServletMapping getHttpServletMapping() {
         HttpServletMapping m = mapping;

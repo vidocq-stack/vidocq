@@ -1,5 +1,34 @@
 # BUG.md — foy
 
+## BUG-20261204-12 — A `%3F` in the request path steers a relative `getRequestDispatcher` past a security constraint
+
+- Date: 2026-12-04.
+- Symptom: a front servlet on `/pages/*` forwards to the relative `view`; `/pages/admin` (exact mapping) requires role
+  `admin`. `GET /pages/admin` answered `401`, `GET /pages/admin%3F/x` answered `200` with the admin servlet's body.
+  The same held for an include, for a relative dispatch from a forward or include target, and after
+  `AsyncContext.dispatch()`. Constraints apply to the client's request only (Servlet 6.1 section 13.8), so a
+  dispatch that lands elsewhere is never checked.
+- Repro: `RelativeDispatchDecodedPathEndToEndTest` (`foy-core`).
+- Cause: the request path is decoded once (section 3.5.2), so `%3F` becomes a `?` of its segment. A relative
+  dispatcher path (section 9.1) was joined to the parent of that decoded path (`HttpServletRequestImpl`, and
+  `DispatchParameters.resolveRelative` for `ForwardedRequest`, `IncludedRequest`, `ErrorDispatchRequest`), then
+  handed to `ServletContext.getRequestDispatcher`, which splits at the first `?` to find the dispatch query. The
+  client's `?` therefore cut the dispatch path where the client chose: `/pages/admin?/view` resolved to
+  `/pages/admin` with the query `/view`.
+- Checked: `%23` (`#`) and `%3B` (`;`) decode to characters no dispatch path splits on; `%2F` and `%5C` are refused
+  with `400` and `%2E` dot segments are resolved before mapping and constraints (`RequestPaths.canonicalize`).
+  `AsyncContext.dispatch()` and welcome files already carried the decoded path apart from the query; error-page
+  locations come from the descriptor.
+- Status: FIXED on `fix/foy-dispatcher-encoded-query`. `DispatchParameters.relativeDispatcher` resolves every
+  relative dispatch: while the parent path holds no `?`, the joined path goes through the same delegation as
+  before; otherwise `VidocqServletContext.requestDispatcher(path, query)` takes the joined path whole and the query
+  only from the application's own `?`. `/pages/admin%3F/x` now forwards to `/pages/admin?/view` (the front servlet,
+  path info `/admin?/view`). `AsyncDispatchRequest` now resolves a relative path against the dispatched path, in the
+  context dispatched to (it used the original request's path). The application-facing contract of
+  `getRequestDispatcher` (a decoded path, the first `?` starts the query) is unchanged.
+- Open: Ibarra's `PageContext.forward`/`include` (`IbarraPageContext.dispatcher`) joins a relative page path to the
+  decoded request path and hands it to `ServletContext.getRequestDispatcher` the same way.
+
 ## BUG-20261203-07 — A servlet whose superclass carries `@ServletSecurity` is deployed unprotected
 
 - Date: 2026-12-03 (found by a security review).

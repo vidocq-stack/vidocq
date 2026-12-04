@@ -717,21 +717,29 @@ public final class VidocqServletContext implements ServletContext {
         // application always resolves (its "/" servlet or the container default servlet, which
         // answers 404 for a missing resource); notFound only serves a bridge built without one.
         if (path == null) return null;
-        if (!path.startsWith("/")) return null; // must be absolute within the context
+        // Section 9.1.1: the first '?' of the application's path starts the dispatch query.
+        int q = path.indexOf('?');
+        return q < 0 ? requestDispatcher(path, null) : requestDispatcher(path.substring(0, q), path.substring(q + 1));
+    }
+
+    /**
+     * The dispatcher of the context-relative {@code path}, taken whole: a {@code '?'} in it is a character of
+     * its segment, not the start of a query. The relative dispatch of a request whose decoded path holds a
+     * {@code '?'} (a client's {@code %3F}) resolves through it, so the client cannot choose where the dispatch
+     * path ends (section 9.1, BUG-20261204-12). {@code queryString} is the dispatch query, or {@code null}.
+     * The path is already decoded: only its dot segments are normalised, and a path climbing above the context
+     * root, or not starting with {@code '/'}, has no dispatcher.
+     */
+    public RequestDispatcher requestDispatcher(String path, String queryString) {
+        if (path == null || !path.startsWith("/")) return null; // must be absolute within the context
         if (dispatchResolver == null || dispatchInvoker == null) return null;
         // The path is context-relative: it is never stripped of a context-path prefix.
-        String tmp = path;
-        // Section 9.1.1: the dispatch path is already decoded; only its dot segments are normalised
-        // (query string split off first). A path climbing above the context root has no dispatcher.
-        String query = "";
-        int q = tmp.indexOf('?');
-        if (q >= 0) { query = tmp.substring(q); tmp = tmp.substring(0, q); }
-        String normalized = io.vidocq.foy.internal.http.RequestPaths.normalize(tmp);
+        String normalized = io.vidocq.foy.internal.http.RequestPaths.normalize(path);
         if (normalized == null) return null;
-        final String resolvePath = normalized + query;
-        return dispatchResolver.resolve(resolvePath)
+        return dispatchResolver.resolve(normalized, queryString)
                 .<RequestDispatcher>map(t -> new RequestDispatcherImpl(t, dispatchInvoker))
-                .orElseGet(() -> RequestDispatcherImpl.notFound(resolvePath));
+                .orElseGet(() -> RequestDispatcherImpl.notFound(
+                        queryString == null ? normalized : normalized + "?" + queryString));
     }
     @Override public RequestDispatcher getNamedDispatcher(String name) {
         if (dispatchResolver == null || dispatchInvoker == null || name == null) return null;

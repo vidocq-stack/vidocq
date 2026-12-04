@@ -63,7 +63,8 @@ public final class ErrorDispatchRequest extends HttpServletRequestWrapper {
         if (path == null || path.startsWith("/") || target.servletPath() == null) {
             return super.getRequestDispatcher(path);
         }
-        return super.getRequestDispatcher(DispatchParameters.resolveRelative(getServletPath(), getPathInfo(), path));
+        return DispatchParameters.relativeDispatcher(getServletPath(), getPathInfo(), path, getServletContext(),
+                super::getRequestDispatcher);
     }
     @Override public HttpServletMapping getHttpServletMapping() {
         return target.mapping() != null ? target.mapping() : super.getHttpServletMapping();

@@ -22,6 +22,7 @@ package io.vidocq.foy.internal.bridge;
 import io.vidocq.foy.internal.dispatcher.DispatchTarget;
 import io.vidocq.foy.internal.http.RequestPaths;
 import jakarta.servlet.DispatcherType;
+import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
@@ -80,6 +81,16 @@ public final class AsyncDispatchRequest extends HttpServletRequestWrapper {
         return ctx.equals("/") ? path : ctx + path;
     }
     @Override public StringBuffer getRequestURL() { return new StringBuffer(RequestUrls.of(this)); }
+    /**
+     * Section 9.1: a relative path is resolved against the dispatched path, in the context the request
+     * was dispatched to.
+     */
+    @Override public RequestDispatcher getRequestDispatcher(String path) {
+        if (path == null || path.startsWith("/")) return super.getRequestDispatcher(path);
+        ServletContext context = getServletContext();
+        return DispatchParameters.relativeDispatcher(target.servletPath(), target.pathInfo(), path, context,
+                context::getRequestDispatcher);
+    }
 
     DispatchTarget target() { return target; }
     // §2.3.3.3: isAsyncStarted stays handled by the original request

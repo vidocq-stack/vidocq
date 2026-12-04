@@ -19,6 +19,10 @@
  */
 package io.vidocq.foy.internal.bridge;
 
+import io.vidocq.foy.internal.container.VidocqServletContext;
+import jakarta.servlet.RequestDispatcher;
+import jakarta.servlet.ServletContext;
+
 import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -26,6 +30,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -106,13 +111,25 @@ final class DispatchParameters {
     }
 
     /**
-     * Section 9.1: a relative dispatcher path is resolved against the current request path
-     * ({@code servletPath + pathInfo}); returns the context-relative absolute path.
+     * Section 9.1: the dispatcher of the relative {@code path}, resolved against the current request
+     * path ({@code servletPath + pathInfo}). That request path is decoded (section 3.5.2), so it may
+     * hold a {@code '?'} the client sent as {@code %3F}: it is a character of its segment, and only
+     * the {@code '?'} of {@code path} itself starts the dispatch query. Joined into one string, the
+     * client's {@code '?'} would cut the dispatch path where the client chose and the dispatch could
+     * land on a resource a security constraint protects (BUG-20261204-12). While the parent path holds
+     * no {@code '?'}, the joined path goes through {@code absolute} as before; otherwise the
+     * {@code context} resolves the path and the query apart, and a foreign context gives no dispatcher.
      */
-    static String resolveRelative(String servletPath, String pathInfo, String path) {
+    static RequestDispatcher relativeDispatcher(String servletPath, String pathInfo, String path,
+                                                ServletContext context,
+                                                Function<String, RequestDispatcher> absolute) {
         String current = (servletPath == null ? "" : servletPath) + (pathInfo == null ? "" : pathInfo);
         int slash = current.lastIndexOf('/');
         String parent = slash <= 0 ? "/" : current.substring(0, slash + 1);
-        return parent + path;
+        if (parent.indexOf('?') < 0) return absolute.apply(parent + path);
+        if (!(context instanceof VidocqServletContext vidocq)) return null;
+        int q = path.indexOf('?');
+        return q < 0 ? vidocq.requestDispatcher(parent + path, null)
+                : vidocq.requestDispatcher(parent + path.substring(0, q), path.substring(q + 1));
     }
 }

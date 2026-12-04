@@ -121,7 +121,8 @@ public final class ForwardedRequest extends HttpServletRequestWrapper {
     /** Section 9.1: a relative path is resolved against the forwarded path. */
     @Override public RequestDispatcher getRequestDispatcher(String path) {
         if (path == null || path.startsWith("/") || target.named()) return super.getRequestDispatcher(path);
-        return super.getRequestDispatcher(DispatchParameters.resolveRelative(getServletPath(), getPathInfo(), path));
+        return DispatchParameters.relativeDispatcher(getServletPath(), getPathInfo(), path, getServletContext(),
+                super::getRequestDispatcher);
     }
 
     @Override public String getParameter(String name) { return parameters.first(name); }
