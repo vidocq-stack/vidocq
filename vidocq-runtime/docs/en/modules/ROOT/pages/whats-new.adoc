@@ -46,3 +46,7 @@ New in the `{project-version}` development line — everything listed here lande
 == Dev services
 
 * *The public URL the Keycloak dev service gives the application* (`vidocq.dev.keycloak.public-url-key`) has the port of `vidocq.http.port`, in `vidocq.properties` too. It was 8080 unless `vidocq.chappe.listener.default.port` was given to the launch (Vidocq/vidocq#950).
+
+== Tests
+
+* *An application `@VidocqTest` starts is in the launch mode `test`*, no longer `dev`: its startup report is the summary, and the dev console is off. `@VidocqTest(properties = "vidocq.launch.mode=dev")` keeps the former launch (Vidocq/vidocq#950).

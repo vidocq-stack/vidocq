@@ -117,6 +117,20 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 - **Fix**: the launch first (`-D`, environment, `vidocq dev --port`), then the files, the key of the listener before its
   alias in each, as the HTTP server reads them.
 
+## BUG-20261205-27 — An application under `@VidocqTest` reports the launch mode `dev`
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-junit` (`ApplicationLaunch`)
+- **Symptom**: the startup report of the application a test starts says `launch dev (target/classes with a pom.xml
+  above)`, prints at the level `detailed`, and starts the dev console when the application has it.
+  `ExtensionContext.launchMode()` answers `DEV`.
+- **Repro**: `ApplicationLaunchTest.theLaunchModeIsTestUnlessTheTestNamesAnother`.
+- **Cause**: the application runs in its own JVM, without the test framework: no JUnit on its stack nor on its class path,
+  the two signals of `test`, and its classes are in `target/classes`, a signal of `dev`.
+- **Fix**: the launcher gives `-Dvidocq.launch.mode=test`, before the properties of the test:
+  `@VidocqTest(properties = "vidocq.launch.mode=dev")` gives the former launch.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04

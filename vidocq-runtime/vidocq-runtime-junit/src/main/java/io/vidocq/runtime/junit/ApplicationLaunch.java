@@ -188,11 +188,14 @@ final class ApplicationLaunch {
     }
 
     /**
-     * {@code java} with the {@code default} Chappe listener on {@code 127.0.0.1}, port {@code 0}, then the properties
-     * of the layout and {@code properties} ({@code key=value}, as {@code -D}), then {@code portFile}, then the
-     * application {@code module} on the paths of {@code layout}. Every module of the module path is resolved, as in
-     * {@code vidocq:dev} and the packaged application, so that a driver or a provider no module requires is still
-     * found through {@link java.util.ServiceLoader}.
+     * {@code java} with the {@code default} Chappe listener on {@code 127.0.0.1}, port {@code 0}, in the launch mode
+     * {@code test}, then the properties of the layout and {@code properties} ({@code key=value}, as {@code -D}), then
+     * {@code portFile}, then the application {@code module} on the paths of {@code layout}. Every module of the module
+     * path is resolved, as in {@code vidocq:dev} and the packaged application, so that a driver or a provider no module
+     * requires is still found through {@link java.util.ServiceLoader}.
+     *
+     * <p>The launch mode is given because the application cannot detect it: JUnit is out of its sight, and the
+     * {@code target/classes} it runs from means {@code dev} (BUG-20261205-27). {@code properties} may name another.</p>
      *
      * <p>Port {@code 0} lets the system pick the port as the listener binds it, and the listener writes the port it
      * got to {@code portFile} ({@value #PORT_FILE_PROPERTY}), where {@link VidocqApplication#start} reads it: a port
@@ -203,7 +206,8 @@ final class ApplicationLaunch {
     static List<String> command(String java, Layout layout, String module, List<String> properties, Path portFile) {
         List<String> command = new ArrayList<>(List.of(java,
                 "-Dvidocq.chappe.listener.default.host=127.0.0.1",
-                "-Dvidocq.chappe.listener.default.port=0"));
+                "-Dvidocq.chappe.listener.default.port=0",
+                "-Dvidocq.launch.mode=test"));
         layout.properties().forEach(property -> command.add("-D" + property));
         for (String property : properties) {
             if (property.indexOf('=') <= 0) {

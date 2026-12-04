@@ -70,6 +70,7 @@ class ApplicationLaunchTest {
         assertEquals(List.of("/jdk/bin/java",
                 "-Dvidocq.chappe.listener.default.host=127.0.0.1",
                 "-Dvidocq.chappe.listener.default.port=0",
+                "-Dvidocq.launch.mode=test",
                 "-Dvidocq.app.layer.pinned=acme.codec=vidocq.app.layer.keep",
                 "-Dgreeting=hi",
                 "-Dvidocq.chappe.listener.default.port-file=" + portFile,
@@ -95,6 +96,20 @@ class ApplicationLaunchTest {
         int zero = command.indexOf("-Dvidocq.chappe.listener.default.port=0");
         assertTrue(zero > 0, command.toString());
         assertTrue(command.indexOf("-Dvidocq.chappe.listener.default.port=9000") > zero, command.toString());
+    }
+
+    /** The application JVM holds no JUnit and runs target/classes: only its launcher knows it is a test (BUG-20261205-27). */
+    @Test
+    void theLaunchModeIsTestUnlessTheTestNamesAnother() {
+        var layout = new ApplicationLaunch.Layout(List.of(Path.of("/p")), List.of(Path.of("/a")), List.of(),
+                "ALL-MODULE-PATH");
+
+        List<String> command = ApplicationLaunch.command("java", layout, "m", List.of("vidocq.launch.mode=dev"),
+                dir.resolve("port"));
+
+        int test = command.indexOf("-Dvidocq.launch.mode=test");
+        assertTrue(test > 0, command.toString());
+        assertTrue(command.indexOf("-Dvidocq.launch.mode=dev") > test, command.toString());
     }
 
     /**
