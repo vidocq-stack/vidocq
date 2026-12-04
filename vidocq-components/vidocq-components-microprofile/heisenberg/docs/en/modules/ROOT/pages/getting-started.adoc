@@ -1,115 +1,233 @@
 = Getting started
-:description: First guarded method with @Retry + @CircuitBreaker + @Fallback, in under five minutes.
+:description: A first guarded method with @Retry and @Fallback: in a Vidocq application, or standalone.
 
 [.lead]
-This page assumes a working CDI 4.1 Lite application running on xref:vauban::index.adoc[Vauban] (or any CDI Lite-compatible container). It walks through adding Heisenberg: Maven dependencies, minimal annotations, expected behaviour.
+A method that fails, retried, then replaced by a fallback: in a Vidocq application, or with Heisenberg and a CDI container alone.
 
 == Prerequisites
 
-* Java 25 (LTS) — Temurin recommended.
-* Maven 3.10.0 — pinned by `.sdkmanrc` at the root of the monorepo, which builds with its wrapper `./mvnw`.
-* A working CDI 4.1 application with at least one `@ApplicationScoped` bean.
+* **Java 25** (Temurin recommended): check with `java -version`
+* for Vidocq, its CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[install it]; for the standalone project, **Maven 3.9+**
+
+[#with-vidocq]
+== With Vidocq
+
+Create an application with REST and Fault Tolerance:
 
 [source,bash]
 ----
-sdk env                              # Java 25 + Maven 3.10.0
-./mvnw -ntp install -DskipTests     # installs heisenberg-api, heisenberg-core, heisenberg-cdi-vauban
+vidocq create --name stock --group-id com.acme --extension cassini-rest --extension heisenberg-fault-tolerance --extension ravel-config
+cd stock
 ----
 
-== Maven dependencies
-
-`heisenberg-cdi-vauban` brings the interceptor and the Vauban BCE; it transitively pulls `heisenberg-core` (the pure engines) and `heisenberg-api` (the SPI). A single dependency entry is enough in the application `pom.xml`.
-
-[source,xml,subs=attributes+]
-----
-<dependencies>
-    <dependency>
-        <groupId>io.vidocq.heisenberg</groupId>
-        <artifactId>heisenberg-cdi-vauban</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-</dependencies>
-----
-
-[NOTE]
-====
-The MicroProfile Fault Tolerance API, which ships the `@Retry`, `@Timeout`, `@CircuitBreaker`, `@Bulkhead`, `@Fallback` and `@Asynchronous` annotations used in application code, comes transitively through `heisenberg-api`, repackaged as the named module `microprofile.fault.tolerance.api` (`heisenberg-mp-ft-api`). Do not add `org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api` as well: that jar has no `module-info` and would put a second `microprofile.fault.tolerance.api` module on the module path.
-====
-
-== First guarded method
-
-Annotate a method on a CDI bean. The Heisenberg interceptor composes policies from the outside in — `@Fallback` wraps `@Retry`, which wraps `@CircuitBreaker`, then `@Timeout`, then `@Bulkhead`, which eventually invokes the actual method (`@Asynchronous`, when present, wraps the whole chain in a virtual thread).
+Add the two classes below in `src/main/java/com/acme/stock/`. The first one stands for a client of another service, which is down:
 
 [source,java]
 ----
-package io.example;
+package com.acme.stock;
 
 import jakarta.enterprise.context.ApplicationScoped;
-import org.eclipse.microprofile.faulttolerance.CircuitBreaker;
 import org.eclipse.microprofile.faulttolerance.Fallback;
 import org.eclipse.microprofile.faulttolerance.Retry;
 
 @ApplicationScoped
-public class InventoryClient {
+public class StockClient {
 
     @Retry(maxRetries = 3, delay = 200)
-    @CircuitBreaker(requestVolumeThreshold = 10, failureRatio = 0.5, delay = 5000)
-    @Fallback(fallbackMethod = "cachedStock")
-    public Stock currentStock(String sku) {
-        // remote call that may fail or hang
-        return remote.fetch(sku);
+    @Fallback(fallbackMethod = "unknown")
+    public String stock(String item) {
+        System.out.println("asking the warehouse for " + item);
+        throw new IllegalStateException("the warehouse does not answer");
     }
 
-    // fallback signature must match the guarded method's return type
-    private Stock cachedStock(String sku) {
-        return Stock.empty(sku);
+    private String unknown(String item) {
+        return item + ": unknown";
     }
 }
 ----
 
-Semantics:
-
-* `@Retry` re-invokes the method up to `maxRetries=3` times with `delay=200` ms between attempts.
-* `@CircuitBreaker` opens as soon as `failureRatio=0.5` is reached over the `requestVolumeThreshold=10` window, short-circuiting subsequent calls for `delay=5000` ms (OPEN state) before transitioning to HALF_OPEN.
-* `@Fallback` provides the alternative result when the guarded call ultimately fails (all attempts failed or the circuit is open).
-
-== Start the container
-
-No additional bootstrap. The Build Compatible Extension `HeisenbergExtension` binds the interceptor to every annotated bean: while the application builds when `heisenberg-cdi-vauban` is on Vauban's processor path, at startup otherwise (xref:internals.adoc#generated-code[Internals]). Launching the application through a `VaubanContainer` (xref:vauban::getting-started.adoc[Vauban]) or through xref:cassini::index.adoc[Cassini] / xref:foy::index.adoc[Foy] is enough.
-
-[source,bash]
+[source,java]
 ----
-# Run the app — the Heisenberg BCE self-registers
-java -p mods -m io.example/io.example.App
+package com.acme.stock;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+
+@ApplicationScoped
+@Path("/stock")
+public class StockResource {
+
+    @Inject
+    StockClient client;
+
+    @GET
+    @Path("/{item}")
+    public String stock(@PathParam("item") String item) {
+        return client.stock(item);
+    }
+}
 ----
 
-== Visual verification
-
-Trigger a failure by shutting down the remote service. Interceptor chain traces are available through the observability recorders — see xref:internals.adoc#observability[`FtMetricsRecorder`].
-
-[source,bash]
+[source,console]
 ----
-curl -i http://localhost:8080/api/stock/SKU-42
-# 200 OK + body { "sku": "SKU-42", "qty": 0 }   <- cachedStock after 3 retries
+$ vidocq dev
+$ curl http://localhost:8080/stock/coffee
+coffee: unknown
 ----
+
+The log says `asking the warehouse for coffee` four times: the call, then three retries. Then the fallback answered, and the caller saw no error.
+
+In an application you already have: xref:integration.adoc#vidocq-add[Integration, Vidocq]. Every setting: xref:configuration.adoc#with-vidocq[Configuration].
+
+[#standalone]
+== Standalone
+
+Heisenberg works on the beans of a CDI container. This project takes xref:{page-component-version}@vauban::index.adoc[Vauban]; Weld, Tomcat, Open Liberty and Quarkus are on xref:integration.adoc[Integration].
+
+[#maven-dependencies]
+=== The project
+
+A single, complete `pom.xml`:
+
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>stock</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- brings the Fault Tolerance annotations -->
+        <dependency>
+            <groupId>io.vidocq.heisenberg</groupId>
+            <artifactId>heisenberg-cdi-vauban</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- the CDI container -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <version>4.1.0</version>
+        </dependency>
+        <!-- MicroProfile Config: without it, only the values of the annotations count -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-core</artifactId>
+            <version>{project-version}</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.heisenberg</groupId>
+                            <artifactId>heisenberg-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.stock.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+
+NOTE: `heisenberg-cdi-vauban` brings the annotations, as the Java module `microprofile.fault.tolerance.api` (`heisenberg-mp-ft-api`). Do not add `org.eclipse.microprofile.fault-tolerance:microprofile-fault-tolerance-api`: that jar has no `module-info` and would put a second module of that name on the module path.
+
+[#first-guarded-method]
+=== First guarded method
+
+The `StockClient` class <<with-vidocq,above>>, in `src/main/java/com/example/stock/` and the package `com.example.stock`. The policies are applied from the outside in: `@Fallback` around `@Retry`, around `@CircuitBreaker`, then `@Timeout`, then `@Bulkhead`, then the method. `@Asynchronous`, when present, runs all of it on a virtual thread.
+
+[#start-the-container]
+=== Start the container
+
+[source,java]
+----
+package com.example.stock;
+
+import io.vidocq.vauban.core.container.VaubanContainer;
+
+public class Main {
+
+    public static void main(String[] args) {
+        try (var container = VaubanContainer.builder().scanClasspath().build()) {
+            System.out.println(container.select(StockClient.class).stock("coffee"));
+        }
+    }
+}
+----
+
+Nothing starts Heisenberg: the container finds its extension and binds the interceptor to the annotated beans.
+
+[#visual-verification]
+=== Run it
+
+[source,console]
+----
+$ mvn -q compile exec:exec
+asking the warehouse for coffee
+asking the warehouse for coffee
+asking the warehouse for coffee
+asking the warehouse for coffee
+coffee: unknown
+----
+
+This project runs on the class path. On the module path, it also needs a `module-info.java`: xref:{page-component-version}@vauban::getting-started.adoc[Vauban, Getting started] for the beans, and xref:internals.adoc#compile-time-policies[Annotations read at compile time] for Heisenberg.
 
 == Override without recompiling
 
-Every annotation parameter is overridable through MicroProfile Config (keys `<FQCN>/<method>/<Annotation>/<param>`). See xref:reference.adoc#mp-config[Reference].
+Every parameter of an annotation has a key of MicroProfile Config. In a Vidocq application, write it in `src/main/resources/vidocq.properties` (the extension `ravel-config`, added above, reads it); standalone, in `src/main/resources/META-INF/microprofile-config.properties`:
 
 [source,properties]
 ----
-# Disable @Retry on this method without touching the code
-io.example.InventoryClient/currentStock/Retry/maxRetries=0
-
-# Lengthen the circuit breaker delay on a slow environment
-io.example.InventoryClient/currentStock/CircuitBreaker/delay=10000
+com.acme.stock.StockClient/stock/Retry/maxRetries=1
 ----
 
-[NOTE]
-====
-The MP FT 4.1 §12 precedence stays classic: *target method* > *class* > *annotation default value*. The unqualified key `<Annotation>/<param>` acts as a global default.
-====
+The warehouse is now asked twice. In the standalone project the class is `com.example.stock.StockClient`. The keys for a class or for the whole application, and which one wins: xref:configuration.adoc#override-keys[Change the value of an annotation].
 
 == Three combinable annotation sources
 
@@ -117,33 +235,33 @@ The MP FT 4.1 §12 precedence stays classic: *target method* > *class* > *annota
 |===
 | Source | Description | Activation
 
-| Direct annotation
-| `@Retry` placed on the method or the class.
+| The method
+| `@Retry` on the method.
 | Automatic.
 
-| Class-level annotation inherited
-| `@Bulkhead` placed on the class, seen by all its methods.
-| Automatic (spec §9.3).
+| The class
+| `@Bulkhead` on the class: it applies to each of its methods that has no `@Bulkhead` of its own, and each method has its own places.
+| Automatic.
 
 | MicroProfile Config
-| `<FQCN>/<method>/<Annotation>/<param>` key read by xref:ravel::index.adoc[Ravel].
-| Presence of the key is enough.
+| A key changes the value of an annotation that is there. It never adds one.
+| The key exists.
 |===
 
 == Disable fault tolerance entirely
 
-For integration tests where retry slowness is a nuisance:
+In a test that must not wait for the retries:
 
 [source,properties]
 ----
 MP_Fault_Tolerance_NonFallback_Enabled=false
-MP_Fault_Tolerance_Metrics_Enabled=false
 ----
 
-`MP_Fault_Tolerance_NonFallback_Enabled=false` (dotted alias: `mp.fault.tolerance.nonFallback.enabled=false`) disables `@Retry`, `@Timeout`, `@CircuitBreaker`, `@Bulkhead` and `@Asynchronous`; `@Fallback` stays active per spec §11. `MP_Fault_Tolerance_Metrics_Enabled=false` silences the §9 / §10 recorders.
+Every policy is off, except `@Fallback`: xref:configuration.adoc#turn-off[Turn policies on and off].
 
 == Next step
 
-* xref:concepts.adoc[Concepts] — composition order, circuit breaker states, `@Asynchronous` semantics.
-* xref:usage.adoc[Usage] — robust REST clients, typed `FallbackHandler`, virtual threads.
-* xref:reference.adoc[Reference] — every annotation, every parameter, every MicroProfile Config key.
+* xref:integration.adoc[Integration]: Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration]: every parameter, its default, and what it does.
+* xref:usage.adoc[Usage]: robust REST clients, typed `FallbackHandler`, `@Asynchronous`, what the caller gets.
+* xref:concepts.adoc[Concepts]: composition order, circuit breaker states.

@@ -1,0 +1,38 @@
+= With Vidocq: what the extension adds
+:description: What the Fault Tolerance extension of Vidocq does at build time and at start, and what it does not have.
+
+[.lead]
+What `vidocq-runtime-heisenberg-fault-tolerance-extension` does beyond its xref:configuration.adoc#with-vidocq[settings].
+
+It re-exports the Java module of the annotations: an application that requires it needs no `requires` of its own for `@Retry` and the others. It opens no port and has no endpoint, so it has no section in the startup report and no panel in the dev console. The log of the start names it:
+
+[source,text]
+----
+  - heisenberg-fault-tolerance (CDI only)
+----
+
+[#codegen]
+== At build time
+
+The extension has a companion, `vidocq-runtime-heisenberg-fault-tolerance-extension-codegen`, which the Maven plugin puts on the annotation processor path. It runs Heisenberg's processor on the application:
+
+* each bean with Fault Tolerance annotations gets a `$$HeisenbergPolicies` class that holds them, and nothing reads them by reflection at run time;
+* a mistake in an annotation is a compile error: xref:configuration.adoc#definition-errors[A mistake in an annotation];
+* the binding of the interceptor to your beans is computed when the application compiles, not at each start.
+
+A class compiled without it works, read by reflection, with one warning per class: `HEISENBERG — Fault Tolerance annotations of ... read by reflection`. `vidocq:checkpom` asks for the companion when a project that lists its processors itself has forgotten it.
+
+[#at-start]
+== At start
+
+One thing is left to the start, since it depends on the configuration: the priority of the interceptor, `mp.fault.tolerance.interceptor.priority`. The detailed startup report says so:
+
+[source,text]
+----
+cdi extensions  4 extensions frozen at build, 1 run at start: InterceptorPriorityExtension
+----
+
+[#metrics]
+== Metrics
+
+With `dirac-metrics` or `humboldt-telemetry` in the application, the `ft.*` metrics are published without a setting: xref:usage.adoc#metrics[Reading the metrics].
