@@ -781,6 +781,14 @@
 - **What the specification says**: OpenTelemetry's `error-handling.md` asks for a suppressed error to be logged, and neither it nor the logs SDK says a word on feedback or on a rate.
 - **Regression tests**: `ExporterLogRecordsTest`, `CollectorDownTest`, `ExportContextTest`, `FailureLogTest` (an hour of failures on a manual clock: 60 lines), `LostItemsLogTest`, `OtlpHttpSenderLogTest`, `OtlpGrpcSenderLogTest`, `PeriodicMetricReaderTest`, `SpanProcessorTest`.
 
+## BUG-20261205-66 — one `@WithSpan` method gives a span to every method of the bean
+- **Date**: 2026-12-04 — **Status**: OPEN, the cause is in Vauban (Vidocq/vidocq#955)
+- **Component**: vauban-core (`EnhancementApplier`); seen through humboldt-cdi
+- **Symptom**: in a bean with one `@WithSpan` method, a call of any other business method makes a span too (`StockService.plain`, kind `INTERNAL`).
+- **Root cause**: `HumboldtBuildCompatibleExtension` adds `@SpanBinding` to the annotated method only. `EnhancementApplier.applyMethodEnhancement` adds an interceptor binding put on a method to the bindings of the bean class (`BeanDescriptor.interceptorBindings()`), and `InterceptorManager.resolveInterceptorDescriptorsForMethod` adds those to the bindings of each method. It does not depend on the freeze: the extension run at start gives the same result. A binding the source declares on a method is right. Jakarta Interceptors 2.2, 3.3 "Binding an Interceptor to a Component": the bindings of a method are those of the class and those applied to that method.
+- **Why the TCK passes**: its span tests call the annotated methods of their beans; none asserts that a method without `@WithSpan` makes no span.
+- **Minimal repro** (Vauban alone): an `@Enhancement` that adds a binding to the method `traced` of a class that also has `plain`; calling both intercepts `[traced, plain]` instead of `[traced]`.
+
 ## BUG-20261205-67 — the default sampler is `always_on` under Vidocq
 - **Date**: 2026-12-04 — **Status**: FIXED (fix/humboldt-export-loop, Vidocq/vidocq#955)
 - **Component**: humboldt-otel-interop, used by the Vidocq Telemetry extension
