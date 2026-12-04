@@ -1,0 +1,373 @@
+= Configuration
+:description: Every setting of Champollion: the JSON of a Vidocq REST application, JsonbConfig, the JSON-P factories, the annotation processor, the Maven plugins and the system properties.
+
+[.lead]
+Every setting of Champollion, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq REST application
+| <<with-vidocq>>: a `ContextResolver`
+
+| creating a `Jsonb` yourself, anywhere
+| <<standalone>>: `JsonbConfig`
+
+| reading or writing with the JSON-P API
+| <<json-p>>: the properties of the factories
+
+| generating code at build
+| <<processor-options>> and <<maven-plugin>>
+
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+Champollion has no Vidocq extension and no key in `vidocq.properties`. The REST extension, `rest-cassini`, brings it, and its resources read and write JSON without any setting.
+
+[#context-resolver]
+=== The JSON of the REST resources
+
+To change it, give Jakarta REST the `Jsonb` to use. One class does it for the whole application:
+
+[source,java]
+----
+package com.acme.my.api;
+
+import jakarta.json.bind.Jsonb;
+import jakarta.json.bind.JsonbBuilder;
+import jakarta.json.bind.JsonbConfig;
+import jakarta.json.bind.config.PropertyNamingStrategy;
+import jakarta.ws.rs.ext.ContextResolver;
+import jakarta.ws.rs.ext.Provider;
+
+@Provider
+public class JsonConfig implements ContextResolver<Jsonb> {
+
+    private final Jsonb jsonb = JsonbBuilder.create(new JsonbConfig()
+            .withPropertyNamingStrategy(PropertyNamingStrategy.LOWER_CASE_WITH_UNDERSCORES)
+            .withNullValues(true));
+
+    @Override
+    public Jsonb getContext(Class<?> type) {
+        return jsonb;
+    }
+}
+----
+
+A resource that returns `new Order("o7", null)`, for `record Order(String orderId, String customerNote)`, then answers:
+
+[source,json]
+----
+{"order_id":"o7","customer_note":null}
+----
+
+Without the class, it answers `{"orderId":"o7"}`. The settings are those of <<jsonb-config,`JsonbConfig`>>. More on this mechanism, one configuration per type for instance: xref:{page-component-version}@cassini::usage.adoc#contextresolver-and-providers[Cassini, ContextResolver and providers].
+
+[WARNING]
+====
+With a setting that changes the mapping, as here, the types are read by reflection, so `module-info.java` must open their package: `opens com.acme.my.api;`. The CLI writes this line for the package of the application. Open the others yourself, or the resource answers 500. <<bindings-explained,Why?>>
+====
+
+A `Jsonb` that your own code creates with `JsonbBuilder.create()` does not see this configuration. Share the instance if both must write the same JSON.
+
+[#vidocq-neighbours]
+=== Neighbouring settings
+
+* A system property of <<system-properties>> is given to the JVM, not in `vidocq.properties`: `JAVA_OPTS="-D…"` with the start script of the packaged application.
+* The annotation processor runs already. To turn off what it does for the REST resources, add its <<processor-options,option>> to the `maven-compiler-plugin`.
+
+[#standalone]
+== Standalone
+
+[#jsonb-config]
+=== `JsonbConfig`
+
+The standard class. Every `with…` method sets one property:
+
+[source,java]
+----
+Jsonb jsonb = JsonbBuilder.create(new JsonbConfig()
+        .withNullValues(true)
+        .withDateFormat("dd/MM/yyyy", Locale.FRANCE));
+----
+
+The last column says whether the <<bindings-explained,generated bindings>> are still used with the setting.
+
+[cols="4,2,5,1"]
+|===
+| Method | Default | Effect | Bindings
+
+| `withFormatting(true)`
+| `false`
+| One property per line, indented with four spaces.
+| yes
+
+| `withNullValues(true)`
+| `false`
+| Writes the properties that are `null`, as `"note":null`, instead of leaving them out.
+| no
+
+| `withPropertyNamingStrategy(…)`
+| `IDENTITY`
+| The names in JSON. <<naming-strategy-explained,The choices>>
+| no
+
+| `withPropertyOrderStrategy(…)`
+| `LEXICOGRAPHICAL`
+| The order of the properties of a class: `LEXICOGRAPHICAL`, `REVERSE`, or `ANY`, the order in which Champollion finds them. A record always keeps the order of its components.
+| no
+
+| `withPropertyVisibilityStrategy(…)`
+| public getters, setters and fields
+| A class of yours that says, for each field and method, whether it is a property. To write private fields for instance.
+| no
+
+| `withDateFormat(pattern, locale)`
+| ISO-8601
+| The format of every date and time without `@JsonbDateFormat`, in writing and in reading.
+| no
+
+| `withLocale(locale)`
+| the locale of the JVM
+| The language of the global date format. <<locale-explained,Not of the annotations>>
+| no
+
+| `withBinaryDataStrategy(…)`
+| `BYTE`
+| A `byte[]`: `BYTE` writes `[-5,-1]`, `BASE_64` writes `"+/8="`, `BASE_64_URL` writes `"-_8="`, safe in a URL.
+| no
+
+| `withStrictIJSON(true)`
+| `false`
+| JSON for exchange between systems (https://www.rfc-editor.org/rfc/rfc7493[RFC 7493]): dates with a time and an offset, `"2026-12-04T00:00:00Z+00:00"`, `byte[]` in Base64. A text that is neither an object nor an array is refused.
+| no
+
+| `withCreatorParametersRequired(true)`
+| `false`
+| Reading fails when the document lacks a parameter of the `@JsonbCreator`: `Missing required @JsonbCreator parameter …`. By default, the parameter is `null`.
+| no
+
+| `withAdapters(…)`, `withSerializers(…)`, `withDeserializers(…)`
+| none
+| Your conversions, for every property of their type. See xref:usage.adoc[Usage].
+| no
+
+| `setProperty("jsonb.fail-on-unknown-properties", true)`
+| `false`
+| Reading fails when the document has a property the class has not. <<unknown-explained,Which classes?>>
+| no
+
+| `withEncoding(…)`
+| `UTF-8`
+| No effect: Champollion reads and writes streams in UTF-8. <<encoding-explained,With another encoding>>
+| yes
+|===
+
+[#bindings-explained%collapsible]
+.Generated bindings: which settings turn them off, and what happens then?
+====
+*Why it exists.* `champollion-codegen-apt` writes, at build, the code that maps a type. That code writes the default JSON: the names of the Java properties, no `null`, ISO dates. A `Jsonb` whose configuration asks for something else cannot use it.
+
+*What you observe.* With one of the settings marked _no_, every type goes through reflection, also those annotated `@JsonbStatic`. The JSON is right. On the module path, the package of the types must then be open, or the first `toJson` fails:
+
+[source,text]
+----
+JsonbException: Failed to read property symbol: module com.example.json does not open package com.example.json to io.vidocq.champollion.jsonb — add `opens com.example.json;` to its module-info.java
+----
+
+*When to change it.* Add the `opens`. Or put the choice on the type, which the generated code follows: `@JsonbProperty("order_id")`, `@JsonbNillable`, `@JsonbDateFormat`.
+
+*What it does not cover.* A GraalVM native image, which also needs the reflection of these types declared.
+====
+
+[#naming-strategy-explained%collapsible]
+.withPropertyNamingStrategy: what does each value write?
+====
+*Why it exists.* Many APIs do not write names as Java does.
+
+*What you observe.* For the property `firstSeenYear`:
+
+[cols="3,3"]
+|===
+| `PropertyNamingStrategy.…` | Name in JSON
+
+| `IDENTITY` | `firstSeenYear`
+| `LOWER_CASE_WITH_DASHES` | `first-seen-year`
+| `LOWER_CASE_WITH_UNDERSCORES` | `first_seen_year`
+| `UPPER_CAMEL_CASE` | `FirstSeenYear`
+| `UPPER_CAMEL_CASE_WITH_SPACES` | `First Seen Year`
+| `CASE_INSENSITIVE` | `firstSeenYear`, as `IDENTITY`
+|===
+
+*When to change it.* For the whole API. For one property, `@JsonbProperty("first_seen")` wins over the strategy.
+
+*What it does not cover.* Three things, without any message:
+
+* `CASE_INSENSITIVE` changes nothing: a document with `FIRSTSEENYEAR` does not fill the property;
+* a `PropertyNamingStrategy` of your own, given as an object, is not called. Use a constant, or `@JsonbProperty`;
+* a misspelled value, `withPropertyNamingStrategy("LOWER_CASE")`, is taken as `IDENTITY`.
+====
+
+[#locale-explained%collapsible]
+.withLocale: why are my numbers still written with a comma and a point?
+====
+*Why it exists.* The name of a month depends on the language.
+
+*What you observe.* `withDateFormat("dd MMMM yyyy", Locale.FRANCE)` writes `04 décembre 2026`. But a property annotated `+@JsonbNumberFormat("#,##0.00")+` is written `1,234.50`, also with `withLocale(Locale.FRANCE)` or on a French machine: without a `locale` of its own, the annotation uses a neutral one.
+
+*When to change it.* Give the locale to the annotation:
+
+[source,java]
+----
+@JsonbNumberFormat(value = "#,##0.00", locale = "fr-FR")
+BigDecimal total;
+----
+
+*What it does not cover.* Yasson, which applies `withLocale` to `@JsonbNumberFormat`: moving from it, add the locale to these annotations.
+====
+
+[#unknown-explained%collapsible]
+.jsonb.fail-on-unknown-properties: who is concerned?
+====
+*Why it exists.* JSON-B ignores a property it does not know, so a misspelled name in a request is lost without a word. This property, which is not in the specification, refuses it.
+
+*What you observe.* `JsonbException: Unknown property: 'nope' on class com.example.json.Order`.
+
+*When to change it.* For a configuration file, or for an API where a client must learn its mistake. An API that evolves is better without it: a client that sends a new property to an old server would be refused.
+
+*What it does not cover.* Records. Their unknown properties are ignored, whatever the setting. Another implementation of JSON-B ignores the property.
+====
+
+[#encoding-explained%collapsible]
+.withEncoding: how do I read a document that is not in UTF-8?
+====
+*Why it exists.* The specification lets a `Jsonb` choose the encoding of the `InputStream` and the `OutputStream` it is given.
+
+*What you observe.* Champollion does not read the setting. An `é` written in ISO-8859-1 is read as `�`, without an error.
+
+*When to change it.* Give a `Reader` or a `Writer`, which knows its encoding:
+
+[source,java]
+----
+Order order = jsonb.fromJson(new InputStreamReader(in, StandardCharsets.ISO_8859_1), Order.class);
+----
+
+*What it does not cover.* Nothing to do for UTF-8, the encoding of JSON between systems.
+====
+
+[#json-p]
+=== JSON-P factories
+
+The settings of JSON-P are given to a factory, in a `Map`:
+
+[source,java]
+----
+JsonWriterFactory writers = Json.createWriterFactory(Map.of(JsonGenerator.PRETTY_PRINTING, true));
+JsonReaderFactory readers = Json.createReaderFactory(
+        Map.of(JsonConfig.KEY_STRATEGY, JsonConfig.KeyStrategy.NONE));
+----
+
+[cols="4,3,5"]
+|===
+| Property | Factory | Effect
+
+| `JsonGenerator.PRETTY_PRINTING`
+| writer, generator
+| `true`: one property per line, indented with four spaces.
+
+| `JsonConfig.KEY_STRATEGY`
+| reader
+| The same key twice in an object, `{"a":1,"a":2}`: `LAST`, the default, keeps `2`; `FIRST` keeps `1`; `NONE` refuses the document, `Duplicate key 'a'`.
+
+|===
+
+A property the factory does not know is ignored; `getConfigInUse()` lists those it keeps.
+
+[#processor-options]
+== Annotation processor
+
+`champollion-codegen-apt` generates the bindings when you compile. It goes on the processor path (xref:getting-started.adoc#maven-dependencies[the pom]); in a Vidocq application, it is there already. It binds two kinds of types: the records annotated `@JsonbStatic`, which must be top-level records, and the types that the Jakarta REST resources of the module take and return.
+
+[cols="3,2,5"]
+|===
+| Option | Default | Description
+
+| `champollion.jsonb.rest`
+| `true`
+| `false`: nothing is generated for the types of the REST resources. They are then read by reflection.
+
+| `champollion.jsonb.types`
+| none
+| Class names, separated by commas, to bind without an annotation. For the types of a library, in a run of the compiler over that library. Vidocq does it by itself.
+|===
+
+[source,xml]
+----
+<compilerArgs>
+    <arg>-Achampollion.jsonb.rest=false</arg>
+</compilerArgs>
+----
+
+Which types can be bound, and what the compiler says of the others: xref:reference.adoc#rest-bindings[Reference].
+
+[#maven-plugin]
+== Maven plugins
+
+[#codegen-plugin]
+=== `champollion-codegen-maven-plugin`
+
+Its goal `generate` writes the binding of records you cannot annotate, because they come from a library. Example: xref:reference.adoc#champollion-codegen-maven-plugin-maven-plugin[Reference].
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| `<targets>`
+| none
+| The full names of the records, one `<target>` each. No package and no wildcard.
+
+| `<outputDirectory>`
+| `target/generated-sources/champollion`
+| Where the sources go. They are compiled with yours.
+|===
+
+[#protobuf-plugin]
+=== `champollion-protobuf-maven-plugin`
+
+Its goal `generate` writes Java records from `.proto` files. What it writes: xref:reference.adoc#proto-oneof[Reference].
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| `<sourceDirectory>`
+| `src/main/proto`
+| Where the `.proto` files are.
+
+| `<outputDirectory>`
+| `target/generated-sources/protobuf`
+| Where the records go.
+
+| `<javaPackage>`
+| the package of each file
+| One Java package for everything.
+
+| `<staticParser>`
+| `false`
+| `true`: also generates the code that reads each message, without reflection.
+|===
+
+[#system-properties]
+== System properties
+
+[cols="4,1,5"]
+|===
+| Property | Default | Description
+
+| `jakarta.json.provider`
+| none
+| The JSON-P implementation, when several are there: `io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider`. A property of the JSON-P API. JSON-B has none: xref:integration.adoc#which-provider[Which implementation wins].
+|===

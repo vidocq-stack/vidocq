@@ -69,10 +69,13 @@ Champollion is a **leaf** module on the JSON side. It depends on nothing in the 
 
 == Quick links
 
-* xref:getting-started.adoc[Getting started] — `Json.createReader`, `JsonbBuilder.create()`
+* xref:getting-started.adoc[Getting started] — a Vidocq resource, `JsonbBuilder.create()`, `Json.createParser`
+* xref:integration.adoc[Integration] — Vidocq, a `main`, Weld, Tomcat, Open Liberty, Quarkus, and which implementation wins
+* xref:configuration.adoc[Configuration] — `JsonbConfig`, the JSON-P factories, the build, the system properties
 * xref:usage.adoc[Usage] — streaming, object model, Patch / Pointer, `JsonbConfig`, adapters
 * xref:concepts.adoc[Concepts] — JSON-P and JSON-B vocabulary
 * xref:internals.adoc[Internals] — APT codegen, Class-File API, parser pipeline
-* xref:tck.adoc[TCK status] — official JSON-P 2.1 + JSON-B 3.0 coverage
 * xref:reference.adoc[Reference] — public API, annotations, Java Modules
+* xref:tck.adoc[TCK status] — official JSON-P 2.1 + JSON-B 3.0 coverage
+* xref:whats-new.adoc[What's new]
 * xref:migration.adoc[Migration] — from Parsson, Yasson or Jackson
