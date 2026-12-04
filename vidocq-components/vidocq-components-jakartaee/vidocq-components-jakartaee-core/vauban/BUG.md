@@ -72,6 +72,23 @@ suspected cause, status. Updated on every investigation.
   Replayed on Open Liberty 26.0.0.10: the WAR fails with 0.5.0 and answers with the fix. The invoker classes of a
   frozen extension have no bean-defining annotation and stay as they are.
 
+## BUG-20261204-51 — A library's producer of a Java platform type does not satisfy an injection point at build
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in Vauban on `fix/vauban-se-initializer` (Vidocq/vidocq#941)
+- **Module**: `vauban-processor` (`VaubanProcessor#resolveDependencyBeans`)
+- **Symptom**: `@Inject DataSource` fails the build with `[Vauban] Unsatisfied dependency`, though a bean of a library
+  produces it and `Instance<DataSource>` gets it at run time. `java.time.Clock`, `java.net.http.HttpClient` and a concrete
+  type such as `java.util.Locale` fail the same way.
+- **Minimal repro**: `BeanArchiveModuleInjectionTest#aPlatformTypeProducedInABeanArchiveResolves`.
+- **Cause**: the bean archives were searched for the types `mayBeSatisfiedElsewhere` accepts only. That method says which
+  types may be left to the container with a warning when no bean is found, and it refuses a platform type, "never anyone's
+  bean" (vauban#23). When VAU-APT-006 added the search of the bean archives, it took the same list.
+- **Fix**: every required type that is no bean itself is searched for in the bean archives, `java.lang.Object` excepted, a
+  type of every bean. `mayBeSatisfiedElsewhere` then decides for what no archive satisfies, as before: a platform type
+  nobody produces is still an error (`aPlatformTypeNobodyProducesIsAnError`). An archive that is neither read by the
+  compilation nor on the processor path is still out of sight.
+
 ## BUG-20261204-80 — `SeContainerInitializer` does not do what the CDI API says
 
 - **Date**: 2026-12-04

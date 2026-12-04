@@ -311,6 +311,91 @@ class BeanArchiveModuleInjectionTest {
                 "nothing the processor can read declares the producer: " + result.messages());
     }
 
+    // ---- A type of the Java platform (BUG-20261204-51) -----------------------------------------
+
+    /** A bean module producing types of the Java platform, as a pool extension produces {@code DataSource}. */
+    private static final Map<String, String> PLATFORM = Map.of(
+            "module-info.java", """
+                    module repro.platform {
+                        requires java.net.http;
+                        requires java.sql;
+                        requires io.vidocq.vauban.api;
+                        requires jakarta.cdi;
+                        provides io.vidocq.vauban.api.VaubanComponentProvider with io.repro.platform._VaubanComponents;
+                    }
+                    """,
+            "io/repro/platform/PlatformBeans.java", """
+                    package io.repro.platform;
+
+                    import jakarta.enterprise.context.ApplicationScoped;
+                    import jakarta.enterprise.inject.Produces;
+                    import java.net.http.HttpClient;
+                    import java.time.Clock;
+                    import java.util.Locale;
+                    import javax.sql.DataSource;
+
+                    @ApplicationScoped
+                    public class PlatformBeans {
+                        @Produces DataSource dataSource() { return null; }
+                        @Produces Clock clock() { return Clock.systemUTC(); }
+                        @Produces HttpClient client() { return HttpClient.newHttpClient(); }
+                        @Produces Locale locale() { return Locale.ROOT; }
+                    }
+                    """);
+
+    private static Map<String, String> platformApp(String requires, String injected) {
+        return Map.of(
+                "module-info.java", """
+                        module repro.app {
+                            %s
+                            requires java.net.http;
+                            requires java.sql;
+                            requires io.vidocq.vauban.api;
+                            requires jakarta.cdi;
+                            provides io.vidocq.vauban.api.VaubanComponentProvider with io.repro.app._VaubanComponents;
+                        }
+                        """.formatted(requires),
+                "io/repro/app/Report.java", """
+                        package io.repro.app;
+
+                        import jakarta.enterprise.context.ApplicationScoped;
+                        import jakarta.inject.Inject;
+
+                        @ApplicationScoped
+                        public class Report {
+                            @Inject
+                            %s injected;
+
+                            public String text() { return String.valueOf(injected); }
+                        }
+                        """.formatted(injected));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"javax.sql.DataSource", "java.time.Clock", "java.net.http.HttpClient", "java.util.Locale"})
+    @DisplayName("a type of the Java platform another module's bean produces resolves")
+    void aPlatformTypeProducedInABeanArchiveResolves(String injected) throws Exception {
+        Path beans = compileModule("beans", PLATFORM, Layout.modules());
+
+        var read = compile("read", platformApp("requires repro.platform;", injected), Layout.modules(beans));
+        var processorPath = compile("app", platformApp("", injected), new Layout(List.of(), List.of(), List.of(beans)));
+
+        assertTrue(read.success(), "a module the application reads: " + read.messages());
+        assertTrue(processorPath.success(), "an archive on the processor path: " + processorPath.messages());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"java.sql.Driver", "java.util.Random"})
+    @DisplayName("a type of the Java platform no bean archive produces is still an error")
+    void aPlatformTypeNobodyProducesIsAnError(String injected) throws Exception {
+        Path beans = compileModule("beans", PLATFORM, Layout.modules());
+
+        var result = compile("app", platformApp("requires repro.platform;", injected), Layout.modules(beans));
+
+        assertFalse(result.success(), "nothing produces it: " + result.messages());
+        assertTrue(result.messages().toString().contains("Unsatisfied dependency"), result.messages().toString());
+    }
+
     // ---- A vetoed package of another module (BUG-20261117-01) ----------------------------------
 
     /**

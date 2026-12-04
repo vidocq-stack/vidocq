@@ -1813,7 +1813,6 @@ public class VaubanProcessor extends AbstractProcessor {
 
         var elements = processingEnv.getElementUtils();
         Set<DotName> added = new LinkedHashSet<>();
-        Set<String> deferred = new LinkedHashSet<>();
         for (var name : required) {
             // A type absent from the compile classpath too is a genuine mistake, left to the validator.
             var typeElement = indexBuilder.contains(name) ? null : elements.getTypeElement(name.value());
@@ -1830,18 +1829,25 @@ public class VaubanProcessor extends AbstractProcessor {
 
         Set<DotName> becameBeans = addDependencyBeans(beans, added, indexBuilder, discoveryResult);
 
+        // Whatever the type, a bean of an archive may produce it: a DataSource, a Clock, a Locale (BUG-20261204-51).
+        // Not Object, a bean type of every bean.
+        Set<String> unresolved = new LinkedHashSet<>();
         for (var name : added) {
-            if (!becameBeans.contains(name) && mayBeSatisfiedElsewhere(elements.getTypeElement(name.value()))) {
-                deferred.add(name.value());
+            if (!becameBeans.contains(name) && !JAVA_LANG_OBJECT.equals(name.value())) {
+                unresolved.add(name.value());
             }
         }
-        Set<String> archiveClasses = Set.of();
-        if (!deferred.isEmpty()) {
-            var archives = resolveFromBeanArchiveModules(deferred, indexBuilder, scanner, discoveryResult);
-            deferred.removeAll(archives.satisfied());
-            archiveClasses = archives.classes();
+        if (unresolved.isEmpty()) {
+            return new DependencyTypes(true, Set.of(), Set.of());
         }
-        return new DependencyTypes(true, deferred, archiveClasses);
+        var archives = resolveFromBeanArchiveModules(unresolved, indexBuilder, scanner, discoveryResult);
+        Set<String> deferred = new LinkedHashSet<>();
+        for (var name : unresolved) {
+            if (!archives.satisfied().contains(name) && mayBeSatisfiedElsewhere(elements.getTypeElement(name))) {
+                deferred.add(name);
+            }
+        }
+        return new DependencyTypes(true, deferred, archives.classes());
     }
 
     /** The classes the required types of {@code points} name, added to {@code required}. */
@@ -1856,7 +1862,7 @@ public class VaubanProcessor extends AbstractProcessor {
     }
 
     /**
-     * Resolves the types still deferred against the beans of the <strong>bean archive modules</strong> on the
+     * Resolves the types still unresolved against the beans of the <strong>bean archive modules</strong> on the
      * module path (VAU-APT-006).
      *
      * <p>{@link #addDependencyBeans} only finds a dependency type that is itself a bean. An interface whose
@@ -1878,7 +1884,7 @@ public class VaubanProcessor extends AbstractProcessor {
      * only (no module directives to read), a bean a Build Compatible Extension adds when it runs at boot only, and a
      * type no archive declares at all.</p>
      */
-    private ArchiveResolution resolveFromBeanArchiveModules(Set<String> deferred, IndexBuilder indexBuilder,
+    private ArchiveResolution resolveFromBeanArchiveModules(Set<String> unresolved, IndexBuilder indexBuilder,
             ElementScanner scanner, BceProcessor.DiscoveryResult discoveryResult) {
         archiveBeans.clear();
         Set<DotName> scanned = scanBeanArchiveModules(indexBuilder, scanner);
@@ -1895,7 +1901,7 @@ public class VaubanProcessor extends AbstractProcessor {
         Set<String> classes = new LinkedHashSet<>();
         for (var candidate : discovery.discoverBeans()) {
             var matched = scanned.contains(candidate.beanClass())
-                    ? deferred.stream().filter(fqn -> hasBeanType(candidate, fqn)).toList()
+                    ? unresolved.stream().filter(fqn -> hasBeanType(candidate, fqn)).toList()
                     : List.<String>of();
             if (!matched.isEmpty()) {
                 archiveBeans.add(candidate);
@@ -2012,14 +2018,14 @@ public class VaubanProcessor extends AbstractProcessor {
     }
 
     /**
-     * Whether an unresolved required type could still be satisfied by a bean this compilation
-     * cannot see — the only case worth deferring to the container instead of failing the build.
+     * Whether a required type no bean archive in sight satisfies could still be satisfied by a bean this
+     * compilation cannot see — the only case worth deferring to the container instead of failing the build.
      *
      * <p>True for an interface or an abstract class outside the Java platform: its implementation
      * may well be a bean of another module, which this compilation has no way of knowing. False for
-     * anything else — a concrete type from a dependency has been indexed above, so if it did not
-     * become a bean it carries no scope and the injection point is genuinely unsatisfied, and a
-     * platform type ({@code java.*}, {@code jdk.*}) is never anyone's bean.
+     * anything else: a concrete type from a dependency has been indexed above, so if it did not
+     * become a bean it carries no scope, and a platform type ({@code java.*}, {@code jdk.*}) is a bean
+     * only when something produces it. With no producer in sight, the injection point is an error.
      */
     private boolean mayBeSatisfiedElsewhere(TypeElement typeElement) {
         if (typeElement == null) {
