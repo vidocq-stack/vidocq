@@ -44,9 +44,11 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Over HTTP/2, a request body cut by a stream reset (RST_STREAM) is a read error: the ReadListener
@@ -66,6 +68,7 @@ class ReadListenerHttp2ResetEndToEndTest {
     private static final int FLAG_ACK = 0x1;
 
     private Server server;
+    private final CountDownLatch listening = new CountDownLatch(1);
 
     @AfterEach
     void tearDown() {
@@ -83,6 +86,9 @@ class ReadListenerHttp2ResetEndToEndTest {
             var out = new DataOutputStream(socket.getOutputStream());
             sendPrefaceAndSettings(in, out);
             writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS, 1, requestHeaders());
+            out.flush();
+            // A stream reset before its servlet ran is never served: reset once the listener is set.
+            assertTrue(listening.await(5, TimeUnit.SECONDS));
             writeFrame(out, TYPE_DATA, 0, 1, "abc".getBytes(StandardCharsets.US_ASCII));
             writeFrame(out, TYPE_RST_STREAM, 0, 1, new byte[] {0, 0, 0, 0x8}); // CANCEL
             out.flush();
@@ -135,6 +141,7 @@ class ReadListenerHttp2ResetEndToEndTest {
                         async.complete();
                     }
                 });
+                listening.countDown();
             }
         };
         var mappings = List.of(new ServletDispatcher.Mapping(UrlPatternMatcher.of("/nio"), servlet, "S"));
