@@ -73,6 +73,13 @@ cause hypothesis, and status.
   of connection window sends 1,000 and keeps 99,000). The chappe-http, chappe-core, chappe-tests,
   chappe-conformance and chappe-grpc-client suites pass, `Http2ResetStreamGuardsTest` included. h2spec 2.6.0
   (h2c, `chappe serve`): every case of 6.5.3, 6.9, 6.9.1 and 6.9.2 passes.
+- **Review of the fix** (read, not reproduced): once a reservation given back credits the stream window
+  concurrently, its overflow checks, a stream `WINDOW_UPDATE` and a change of `SETTINGS_INITIAL_WINDOW_SIZE`, read
+  the window then added to it, so a peer pushing it past 2^31-1 could wrap it negative instead of getting
+  `FLOW_CONTROL_ERROR`. Both now go through `Http2Stream.creditSendWindow`, checked and applied in one
+  compare-and-set, as the connection window's credit is. `Http2StreamSendWindowTest` covers its bounds and a race
+  of credits against reservations given back. `Http2Stream.consumeSendWindow`, public, is kept but no longer
+  called.
 - **Design choice**: the windows stay lock-free (`AtomicInteger`); a lock around read, write and decrement would
   have held the connection window across a write blocked on a slow peer. A `WINDOW_UPDATE` overflow check does not
   count the bytes reserved by a write in progress: a client that keeps its window at 2^31-1 may credit them before
