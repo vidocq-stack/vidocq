@@ -322,8 +322,44 @@ public final class Http2Stream {
         sendWindow.addAndGet(-delta);
     }
 
+    /**
+     * Takes up to {@code max} bytes of the send window, at once, when it holds at least {@code floor}
+     * (at least one byte): what the caller then writes, or gives back with {@link #returnSendWindow}.
+     * Two senders on the stream never take the same bytes (BUG-20261204-06).
+     *
+     * @return the bytes taken; 0 when the window holds less than {@code floor}
+     */
+    int reserveSendWindow(int floor, int max) {
+        int needed = Math.max(1, floor);
+        while (true) {
+            int window = sendWindow.get();
+            if (window < needed) return 0;
+            int taken = Math.min(window, max);
+            if (sendWindow.compareAndSet(window, window - taken)) return taken;
+        }
+    }
+
+    /**
+     * Gives back {@code n} bytes {@link #reserveSendWindow reserved} and not sent, and wakes a sender
+     * waiting for the window. Saturates at 2^31-1: the peer may have credited the window meanwhile.
+     */
+    void returnSendWindow(int n) {
+        if (n <= 0) return;
+        sendWindow.accumulateAndGet(n, Http2Stream::saturatedSum);
+        signalSendWindow();
+    }
+
+    /** {@code a + b}, at most {@link Integer#MAX_VALUE}. */
+    static int saturatedSum(int a, int b) {
+        return (int) Math.min((long) a + b, Integer.MAX_VALUE);
+    }
+
     public void incrementSendWindow(int delta) {
         sendWindow.addAndGet(delta);
+        signalSendWindow();
+    }
+
+    private void signalSendWindow() {
         sendLock.lock();
         try {
             sendWindowAvailable.signalAll();

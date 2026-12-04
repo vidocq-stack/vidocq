@@ -974,13 +974,16 @@ public final class Http2Connection {
 
         int streamId = frame.streamId();
         if (streamId == 0) {
-            // Check overflow: connection send window must not exceed 2^31-1 (RFC 9113 §6.9.1)
-            int current = connectionSendWindow.get();
-            if (current > Integer.MAX_VALUE - increment) {
-                throw new Http2ConnectionException(
-                        Http2ErrorCode.FLOW_CONTROL_ERROR, "Connection send window overflow");
-            }
-            connectionSendWindow.addAndGet(increment);
+            // Check overflow: connection send window must not exceed 2^31-1 (RFC 9113 §6.9.1). Checked
+            // and credited at once: a sender giving back a reservation may add to it meanwhile.
+            int current;
+            do {
+                current = connectionSendWindow.get();
+                if (current > Integer.MAX_VALUE - increment) {
+                    throw new Http2ConnectionException(
+                            Http2ErrorCode.FLOW_CONTROL_ERROR, "Connection send window overflow");
+                }
+            } while (!connectionSendWindow.compareAndSet(current, current + increment));
             connectionWindowCredits.incrementAndGet();
             connectionSendLock.lock();
             try {
@@ -1336,7 +1339,26 @@ public final class Http2Connection {
             byte[] buf = new byte[DATA_CHUNK_SIZE];
             int read;
             while ((read = is.read(buf)) != -1) {
-                writeFlowControlled(stream, buf, read);
+                writeFlowControlled(stream, buf, 0, read, false);
+            }
+        }
+    }
+
+    /**
+     * Writes {@code len} bytes of {@code data} as DATA frames, the last one with {@code endStream},
+     * each frame within the send windows it reserved first, waiting for them as needed.
+     */
+    private void writeFlowControlled(Http2Stream stream, byte[] data, int offset, int len, boolean endStream)
+            throws IOException {
+        int off = offset;
+        int remaining = len;
+        try {
+            while (remaining > 0) {
+                int chunk = reserveSendWindow(stream, remaining);
+                boolean last = chunk == remaining;
+                writeReserved(stream, data, off, chunk, last && endStream);
+                off += chunk;
+                remaining -= chunk;
             }
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
@@ -1344,23 +1366,22 @@ public final class Http2Connection {
         }
     }
 
-    /** Writes {@code len} bytes of {@code buf} as DATA frames, waiting for the send windows as needed. */
-    private void writeFlowControlled(Http2Stream stream, byte[] buf, int len) throws IOException, InterruptedException {
-        int offset = 0;
-        int remaining = len;
-        while (remaining > 0) {
-            // Wait for flow control window availability
-            int allowed = waitForSendWindow(stream, remaining);
-            int chunkSize = Math.min(remaining, allowed);
-
-            frameWriter.writeData(stream, buf, offset, chunkSize, false); // refused on a reset stream
-
-            // Decrement both windows
-            connectionSendWindow.addAndGet(-chunkSize);
-            stream.consumeSendWindow(chunkSize);
-
-            offset += chunkSize;
-            remaining -= chunkSize;
+    /**
+     * Writes {@code len} bytes {@link #reserveSendWindow reserved} on both windows. A write that fails,
+     * refused on a reset stream or cut by the transport, gives them back: the peer did not get them, and
+     * the other streams may send them (BUG-20261204-06).
+     */
+    private void writeReserved(Http2Stream stream, byte[] data, int off, int len, boolean endStream)
+            throws IOException {
+        boolean written = false;
+        try {
+            frameWriter.writeData(stream, data, off, len, endStream); // refused on a reset stream
+            written = true;
+        } finally {
+            if (!written) {
+                stream.returnSendWindow(len);
+                returnConnectionWindow(len);
+            }
         }
     }
 
@@ -1453,23 +1474,7 @@ public final class Http2Connection {
             frameWriter.writeData(stream, new byte[0], 0, 0, endStream);
             return;
         }
-        int off = offset;
-        int remaining = len;
-        try {
-            while (remaining > 0) {
-                int allowed = waitForSendWindow(stream, remaining);
-                int chunk = Math.min(remaining, allowed);
-                boolean last = (remaining - chunk) == 0;
-                frameWriter.writeData(stream, data, off, chunk, last && endStream);
-                connectionSendWindow.addAndGet(-chunk);
-                stream.consumeSendWindow(chunk);
-                off += chunk;
-                remaining -= chunk;
-            }
-        } catch (InterruptedException _) {
-            Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while waiting for flow control window");
-        }
+        writeFlowControlled(stream, data, offset, len, endStream);
     }
 
     // -------------------------------------------------------------------------
@@ -1478,16 +1483,23 @@ public final class Http2Connection {
 
     /**
      * Waits until the connection window is open and the stream window holds
-     * {@link #sendFloor(int) the floor} of the {@code remaining} bytes to write. Returns the maximum
-     * number of bytes that can be sent in one DATA frame, respecting both windows and the remote max
-     * frame size. A stream reset by the peer, or the end of the connection, ends the wait with an
+     * {@link #sendFloor(int) the floor} of the {@code remaining} bytes to write, then takes from both
+     * windows at once what one DATA frame sends: at most {@code remaining}, both windows and the
+     * remote max frame size. The caller writes those bytes or gives them back ({@link #writeReserved}).
+     * A stream reset by the peer, or the end of the connection, ends the wait with an
      * {@link IOException}.
+     *
+     * <p>Reserved before the write, never charged after it: concurrent streams that read the
+     * connection window in between could otherwise spend the same bytes, past the window, which a
+     * client enforcing it answers with GOAWAY(FLOW_CONTROL_ERROR) (BUG-20261204-06). Nothing is held
+     * while waiting: a stream whose share of the connection window was taken first gives its stream
+     * reservation back and waits for the connection window again.
+     *
+     * @return the bytes reserved on both windows, at least one
      */
-    private int waitForSendWindow(Http2Stream stream, int remaining) throws InterruptedException, IOException {
+    private int reserveSendWindow(Http2Stream stream, int remaining) throws InterruptedException, IOException {
         while (true) {
             if (stream.isCancelled()) throw new IOException("stream " + stream.streamId() + " reset");
-            int connWindow = connectionSendWindow.get();
-            int streamWindow = stream.sendWindow();
             int maxFrame = remoteSettings.maxFrameSize();
             // Only a frame size of 0 or less stops a send with both windows open, which no wait
             // would change. Http2Settings refuses such a size (RFC 9113 §6.5.2); this keeps the
@@ -1495,18 +1507,44 @@ public final class Http2Connection {
             if (maxFrame <= 0) {
                 throw new IOException("no DATA frame can be sent: the peer's max frame size is " + maxFrame);
             }
-            if (connWindow > 0 && streamWindow >= sendFloor(remaining)) {
-                return Math.min(Math.min(connWindow, streamWindow), maxFrame);
-            }
             // Wait on the connection-level condition if the connection window is closed, else on
             // the stream-level one. The connection window has no floor: a WINDOW_UPDATE of a few
             // bytes on it feeds one stream, which then takes all of it.
-            if (connWindow <= 0) {
+            if (connectionSendWindow.get() <= 0) {
                 if (!awaitConnectionWindow(stream)) connectionWindowStalled();
-            } else if (!awaitStreamWindow(stream, remaining)) {
-                streamWindowStalled(stream);
+                continue;
             }
+            int streamTaken = stream.reserveSendWindow(sendFloor(remaining), Math.min(remaining, maxFrame));
+            if (streamTaken == 0) {
+                if (!awaitStreamWindow(stream, remaining)) streamWindowStalled(stream);
+                continue;
+            }
+            int taken = reserveConnectionWindow(streamTaken);
+            if (taken < streamTaken) stream.returnSendWindow(streamTaken - taken);
+            if (taken > 0) return taken;
+            // Another stream took the connection window since it was read: wait for it again.
         }
+    }
+
+    /** Takes up to {@code max} bytes of the open connection send window at once; 0 when it is closed. */
+    private int reserveConnectionWindow(int max) {
+        while (true) {
+            int window = connectionSendWindow.get();
+            if (window <= 0) return 0;
+            int taken = Math.min(window, max);
+            if (connectionSendWindow.compareAndSet(window, window - taken)) return taken;
+        }
+    }
+
+    /**
+     * Gives back {@code n} bytes {@link #reserveConnectionWindow reserved} and not sent, and wakes the
+     * senders parked on the connection window. Saturates at 2^31-1: the peer may have credited the
+     * window meanwhile, counting bytes it never got as sent.
+     */
+    private void returnConnectionWindow(int n) {
+        if (n <= 0) return;
+        connectionSendWindow.accumulateAndGet(n, Http2Stream::saturatedSum);
+        wakeConnectionWindowWaiters();
     }
 
     /**

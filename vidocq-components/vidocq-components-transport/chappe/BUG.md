@@ -5,6 +5,54 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261204-06 — HTTP/2 streams sending at once spent the connection send window past its end
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/chappe-h2-connection-window`
+- **Module**: `chappe-http` (`Http2Connection`, `Http2Stream`)
+- **Origin**: noticed while reviewing the HTTP/2 stall timeouts (BUG-20261203-19), first read only; reproduced on
+  `main` with 100 concurrent streams before this fix
+- **Symptom**: the server sent `DATA` past the peer's connection flow-control window whenever several streams
+  sent at once and the connection window was the binding limit. With 100 streams the server sent 3,616 bytes past
+  the 65,535-byte window, and one `WINDOW_UPDATE(0, 1000)` drew up to 5,760 bytes. A client that enforces the
+  window (Go `x/net/http2`, nghttp2) ends the connection with `GOAWAY(FLOW_CONTROL_ERROR)`, so legitimate traffic
+  fails: a page with many resources, a gRPC server with concurrent calls on one connection.
+- **Minimal repro**: `Http2SendWindowReservationTest` (`chappe-http`), on a connection whose wire is a byte
+  array. `aStreamDoesNotSpendTheConnectionWindowAnotherStreamIsWriting`: 1,000 bytes of window left, a first stream
+  writing them held mid-flush, a second stream sending 1,000 bytes; red before the fix, 1,000 bytes past the
+  window. `concurrentStreamsSpendTheConnectionWindowExactly`: 100 streams of 1,000 bytes; red before the fix,
+  100,000 bytes written against 65,535.
+- **Cause**: `waitForSendWindow` read both windows, `sendDataChunked` and `sendResponse` (`writeFlowControlled`)
+  wrote the frame, and only then decremented both windows. Every stream that read the connection window between
+  another's read and its decrement saw the same bytes, and the write lock serialised the writes, not the windows.
+- **Fix**: `reserveSendWindow` takes the bytes of each `DATA` frame from both windows before the write, each with
+  a compare-and-set: first from the stream window, once it holds the send floor of BUG-20261204-03
+  (`Http2Stream.reserveSendWindow`), then from the connection window, which has no floor; what the connection
+  window could not cover goes back to the stream window. A write that fails (a stream reset, checked under the
+  write lock; a transport cut or timed out) gives both reservations back (`writeReserved`) and wakes the senders
+  parked on the connection window. Nothing is reserved while a sender waits: one that finds the connection window
+  taken since it read it gives its stream reservation back and waits again, so no stream holds bytes another could
+  send, and no new lock is taken. The stall timeouts of BUG-20261203-19 and the send floor are unchanged. A
+  connection `WINDOW_UPDATE` now checks the 2^31-1 bound and credits in one compare-and-set, and a reservation
+  given back saturates at 2^31-1.
+- **Guards**: `aWriteRefusedOnAResetStreamGivesTheWindowBack` (a write refused on a stream the peer reset gives its
+  1,000 bytes back: another stream then sends the whole window), and
+  `whatTheConnectionWindowCouldNotTakeGoesBackToTheStreamWindow` (a stream with 100,000 bytes of window and 1,000
+  of connection window sends 1,000 and keeps 99,000). The chappe-http, chappe-core, chappe-tests,
+  chappe-conformance and chappe-grpc-client suites pass, `Http2ResetStreamGuardsTest` included. h2spec 2.6.0
+  (h2c, `chappe serve`): every case of 6.5.3, 6.9, 6.9.1 and 6.9.2 passes.
+- **Design choice**: the windows stay lock-free (`AtomicInteger`); a lock around read, write and decrement would
+  have held the connection window across a write blocked on a slow peer. A `WINDOW_UPDATE` overflow check does not
+  count the bytes reserved by a write in progress: a client that keeps its window at 2^31-1 may credit them before
+  the write returns, and counting them would end its connection wrongly. The cost is that a peer could take the
+  window past 2^31-1 by crediting, during a write that then fails, bytes it never received; the give-back
+  saturates instead of failing the connection.
+- **Left open**: none known. `chappe-grpc-client` (`ClientConnection`) keeps its own send windows and already
+  takes them under one lock before it writes (`acquireSendWindow`); a write that fails there ends the connection,
+  so nothing needs giving back (read, not tested).
+
+---
+
 ## BUG-20261204-03 — HTTP/2 PING, SETTINGS, empty DATA and DATA on forgotten streams had no rate limit
 
 - **Date**: 2026-12-04
