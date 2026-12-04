@@ -293,6 +293,9 @@ public final class ProjectDoctor {
         List<String> missing = new ArrayList<>();
         missingDirectives(facts, extensions).forEach((id, directives) ->
                 directives.forEach(d -> missing.add(id + ": " + d)));
+        if (beansLackTheirApi(facts.moduleInfo(), facts.resources().resolveSibling("java"))) {
+            missing.add(BeanApi.DIRECTIVE + " (the beans of the application)");
+        }
         if (facts.unopenedPackages() != null) {
             facts.unopenedPackages().forEach((pkg, reason) -> missing.add("opens " + pkg + " (" + reason + ")"));
         }
@@ -451,9 +454,30 @@ public final class ProjectDoctor {
             changed |= dropOpensOfOpenModule(projectDir, facts.moduleInfo(), reporter);
             List<String> ids = List.copyOf(missingDirectives(facts, extensions).keySet());
             changed |= !ids.isEmpty() && ExtensionEditor.updateModuleInfo(projectDir, ids, true, reporter);
+            changed |= readBeanApi(projectDir, reporter);
             changed |= openReflectedPackages(projectDir, facts.unopenedPackages(), reporter);
         }
         return changed;
+    }
+
+    /** Adds the {@code requires} the application's beans need (BUG-20261204-74), once the extensions have added theirs. */
+    private static boolean readBeanApi(Path projectDir, Reporter reporter) throws IOException {
+        Path file = projectDir.resolve(MODULE_INFO);
+        String source = Files.readString(file);
+        if (!beansLackTheirApi(source, file.getParent())) {
+            return false;
+        }
+        Files.writeString(file, ModuleInfoEditor.add(source, BeanApi.BEANS, List.of(BeanApi.DIRECTIVE)).source());
+        reporter.success("module-info.java: " + BeanApi.DIRECTIVE, "read by the application's beans");
+        return true;
+    }
+
+    private static boolean beansLackTheirApi(String moduleInfo, Path sources) {
+        try {
+            return BeanApi.missing(moduleInfo, sources);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException("Could not read the sources in " + sources, e);
+        }
     }
 
     /**

@@ -607,6 +607,45 @@ class CreateThenBuildIT {
         }
     }
 
+    /**
+     * BUG-20261204-74: the first bean of a project created without an extension compiles on the {@code
+     * module-info.java} as created, and runs.
+     */
+    @Test
+    void theFirstBeanOfAProjectWithoutExtensionCompilesAndRuns(@TempDir Path dir) throws Exception {
+        String version = System.getProperty("it.version");
+        ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app", Set.of(), null, false),
+                dir, version, SILENT);
+        Path project = dir.resolve("demo-app");
+        useThisBuildsArtifacts(project);
+        Files.writeString(project.resolve("src/main/java/com/acme/demo/app/Greeter.java"), """
+                package com.acme.demo.app;
+
+                import jakarta.enterprise.context.ApplicationScoped;
+                import jakarta.enterprise.event.Observes;
+                import jakarta.enterprise.event.Startup;
+
+                @ApplicationScoped
+                public class Greeter {
+                    void greet(@Observes Startup event) {
+                        System.out.println("greeted by the first bean");
+                    }
+                }
+                """);
+
+        build(project, "first-bean.log", "verify");
+
+        Path launcher = project.resolve("target/demo-app-1.0.0-SNAPSHOT/bin/demo-app.sh");
+        Path log = logs().resolve("first-bean-run.log");
+        Process application = launch(launcher, ON_THE_RECORD).redirectOutput(log.toFile()).start();
+        try {
+            String boot = awaitStarted(application, log);
+            assertTrue(boot.contains("greeted by the first bean"), boot);
+        } finally {
+            stop(launcher, application);
+        }
+    }
+
     /** Writes into the created project the endpoint, the listener that registers it, the bean and the page. */
     private static void addTheEchoEndpointAndTheCartPage(Path project) throws IOException {
         Path sources = Files.createDirectories(project.resolve("src/main/java/com/acme/demo/app"));

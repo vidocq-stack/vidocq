@@ -148,6 +148,23 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   checked. Without any repository the default datasource is checked as before, unless the application has named
   datasources and no `vidocq.pool.url`.
 
+## BUG-20261204-74 — The first bean of a project created without an extension does not compile
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#943)
+- **Module**: `vidocq-runtime-tooling` (`ProjectScaffolder`, `ProjectDoctor`, new `BeanApi`)
+- **Symptom**: `vidocq create` without an extension writes an empty `module-info.java`. An `@ApplicationScoped` class then
+  gives `package jakarta.enterprise.context is not visible` and, with `requires jakarta.cdi`, `package
+  io.vidocq.vauban.api is not visible` in the generated `_VaubanComponents`. `vidocq doctor --fix` finds nothing to
+  repair. The same with `config-ravel`, `pages-ibarra` or another extension whose module does not re-export that API.
+- **Repro**: `BeanApiTest`; before the fix, `module com.acme.demo {}` and a doctor that answers OK. End to end:
+  `CreateThenBuildIT.theFirstBeanOfAProjectWithoutExtensionCompilesAndRuns`.
+- **Cause**: only the directives of the extensions were written. `io.vidocq.vauban.api`, which brings CDI and Inject, came
+  with `io.vidocq.runtime.core` (`--main`) or with an extension that re-exports it, and else not at all.
+- **Fix**: `create` writes `requires io.vidocq.vauban.api` when nothing it writes gives it. The doctor fails when a class
+  imports CDI or Inject and the module surely does not read that API, and `--fix` adds the line. It says nothing of a
+  module that requires another library, which may re-export it.
+
 ## BUG-20261204-75 — `vidocq doctor` takes `vidocq.naming.comp/env/...` for an unrecognized key
 
 - **Date**: 2026-12-04

@@ -492,7 +492,9 @@ public final class ProjectScaffolder {
                         + c.pkg() + "; to module-info.java once it has one.");
             }
         }
-        return source;
+        // Read by the first bean, and by what is generated for it, unless the core or an extension gives it.
+        return BeanApi.unread(source) ? source.replace(declaration, declaration + "    " + BeanApi.DIRECTIVE + ";\n")
+                : source;
     }
 
     private static String moduleName(ProjectSpec c) {
