@@ -19,10 +19,13 @@
  */
 package io.vidocq.cervantes.cdi;
 
+import io.vidocq.cervantes.cdi.internal.ClaimScopeWarning;
 import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.event.Startup;
 import jakarta.enterprise.inject.build.compatible.spi.BeanInfo;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
 import jakarta.enterprise.inject.build.compatible.spi.InjectionPointInfo;
+import jakarta.enterprise.inject.build.compatible.spi.Messages;
 import jakarta.enterprise.inject.build.compatible.spi.Registration;
 import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanBuilder;
@@ -39,6 +42,7 @@ import org.eclipse.microprofile.jwt.Claim;
 import java.lang.reflect.Array;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -62,6 +66,29 @@ public class CervantesClaimExtension implements BuildCompatibleExtension {
 
     /** {@code @Claim} types collected in {@code @Registration}, deduplicated by textual representation. */
     private final Map<String, Type> claimTypes = new LinkedHashMap<>();
+
+    /** The beans of the deployment, to tell which of them keep a claim longer than the request. */
+    private final ClaimHolders claimHolders = new ClaimHolders();
+
+    /**
+     * Collects the claims of a bean that outlives the request, and refuses them where MicroProfile JWT requires it
+     * ({@link ClaimHolders}).
+     */
+    @Registration(types = Object.class)
+    public void collectClaimHolders(BeanInfo beanInfo, Messages messages) {
+        claimHolders.add(beanInfo, messages);
+    }
+
+    /** Registers the warning each start logs about the claims kept longer than the request, if there are any. */
+    @Synthesis
+    public void warnAboutKeptClaims(SyntheticComponents components) {
+        List<String> keptClaims = claimHolders.keptClaims();
+        if (!keptClaims.isEmpty()) {
+            components.addObserver(Startup.class)
+                    .withParam(ClaimScopeWarning.KEPT_CLAIMS, keptClaims.toArray(String[]::new))
+                    .observeWith(ClaimScopeWarning.class);
+        }
+    }
 
     @Registration(types = Object.class)
     public void collectClaimInjectionPoints(BeanInfo beanInfo) {

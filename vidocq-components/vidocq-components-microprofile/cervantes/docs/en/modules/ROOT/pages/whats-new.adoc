@@ -4,4 +4,4 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
-_Nothing documented yet for this cycle. Add entries here (and place [.tag-new]#NEW# badges on the relevant pages) as features land on main._
+* A `@Claim` injected by value in a bean that outlives the request (`@ApplicationScoped`, `@Singleton`, a REST `@Provider`) is named in a warning at each start, and a `@Claim` in a `@SessionScoped` bean stops the start, as MicroProfile JWT requires: until then the bean kept the claim of its first caller in silence (BUG-20261205-55). See xref:usage.adoc[Usage patterns].

@@ -126,6 +126,14 @@
                         <id>default-testCompile</id>
                         <configuration>
                             <proc>none</proc>
+                            <!-- A test reads what ClaimScopeWarning logs through the JDK's own logging, which
+                                 the module has no reason to require. -->
+                            <compilerArgs combine.children="append">
+                                <arg>--add-modules</arg>
+                                <arg>java.logging</arg>
+                                <arg>--add-reads</arg>
+                                <arg>io.vidocq.cervantes.cdi.vauban=java.logging</arg>
+                            </compilerArgs>
                         </configuration>
                     </execution>
                 </executions>
@@ -146,6 +154,7 @@
                         --add-reads io.vidocq.cervantes.cdi.vauban=io.vidocq.vauban.core
                         --add-opens io.vidocq.cervantes.cdi.vauban/io.vidocq.cervantes.cdi=io.vidocq.vauban.core
                         --add-opens io.vidocq.cervantes.cdi.vauban/io.vidocq.cervantes.cdi.internal=io.vidocq.vauban.core
+                        --add-reads io.vidocq.cervantes.cdi.vauban=java.logging
                     </argLine>
                 </configuration>
             </plugin>

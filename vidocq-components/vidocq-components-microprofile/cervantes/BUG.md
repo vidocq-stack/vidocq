@@ -531,3 +531,49 @@ The script predates the workspace rule "never install into `~/.m2` from a branch
 Every Maven call of the script takes `-Dmaven.repo.local=<Cervantes folder>/.tck-repository
 -Dmaven.repo.local.tail=$HOME/.m2/repository` (`TCK_LOCAL_REPOSITORY` moves the first): it installs and resolves there
 first, and only reads `~/.m2`. `.tck-repository/` is git-ignored. Docs: `tck.adoc`.
+
+---
+
+## BUG-20261205-55 — A claim injected by value in an `@ApplicationScoped` bean is the first caller's, for everybody
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (fix/jwt-claim-scope)
+
+### Symptom
+
+`@Inject @Claim("upn") String upn` in an `@ApplicationScoped` or `@Singleton` bean gives every caller the claim of the
+one whose request created the bean. Nothing said so: the application compiled, started, and mixed the identities of its
+users. In a `@SessionScoped` bean the claim was accepted too, where the specification requires a refusal.
+
+### Minimal repro
+
+`ClaimScopeTest`: `anApplicationScopedBeanKeepsTheRawClaimOfItsFirstCallerAndTheClaimValueFollowsTheCaller` shows the
+mix (alice, then bob, reads `alice`); the other tests failed with no warning and no `DeploymentException`.
+
+### Cause
+
+A claim is a `@Dependent` bean (MicroProfile JWT 2.1, "Injection of `JsonWebToken` claims via Raw Type, ..."): CDI
+creates it once, with the bean that holds it. The extension looked at the types of the claims, never at the scope of
+the beans. MicroProfile JWT 2.1 and 2.2, "Handling of Non-RequestScoped Injection of Claim Values":
+
+- "MP-JWT implementations are required to support a claim value injection into @ApplicationScoped scoped beans. A
+  warning may be issued when the injection point is not an `org.eclipse.microprofile.jwt.ClaimValue` or
+  `jakarta.inject.Provider` interface."
+- "MP-JWT implementations are required to generate a `jakarta.enterprise.inject.spi.DeploymentException` for a claim
+  value injection into Passivation capable beans, for example, @SessionScoped."
+- "MP JWT implementations may issue a warning for any other context with a lifetime greater than @RequestScoped."
+
+### Fix
+
+The extension follows the claims to the beans that hold them (`ClaimHolders`):
+
+- **`@SessionScoped`, or another passivating scope**: the deployment is refused, for every form of claim, `ClaimValue`
+  included, but the lookups `Instance<T>` and `Provider<T>`, which the specification allows there.
+- **`@ApplicationScoped`, `@Singleton`, any other scope than `@RequestScoped` and `@Dependent`, a REST `@Provider`**:
+  the application starts, as the specification requires, and one `WARNING` per start (`ClaimScopeWarning`, a `Startup`
+  observer, so a packaged application logs it too) names each claim read once: field, constructor or initializer
+  parameter, producer parameter, `Optional<T>` included, in the bean itself, in a `@Dependent` bean injected in it or
+  in an interceptor of it. `ClaimValue<T>`, `Supplier<T>`, `Provider<T>` and `Instance<T>` read the claim at each call.
+
+A build that finds a claim to refuse prints it and freezes nothing (Vauban's rule for an extension that reports an
+error); the start refuses the deployment.
