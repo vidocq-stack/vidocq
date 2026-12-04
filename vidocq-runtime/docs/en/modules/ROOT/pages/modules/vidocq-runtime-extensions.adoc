@@ -206,94 +206,22 @@ A Vaadin Flow application runs on the Servlet extension. The Vaadin extension, `
 
 == Typical lifecycle — Chappe example
 
-The `vidocq-runtime-chappe-webserver-extension` extension illustrates the pattern. Four hook points:
+The web server opens its ports last, at priority 10000 of `onStart`, once the other extensions have mounted what they serve: xref:{page-component-version}@chappe::vidocq-extension.adoc#chappe-lifecycle[Chappe, When the server starts and stops]. Other extensions follow comparable scheduling logic with their own priorities.
 
-[cols="1,2,1,3"]
-|===
-| Phase | Actor | Priority | Action
+The port, the listeners and the mounts of `vidocq.properties` (`vidocq.http.port`, `vidocq.chappe.*`, `vidocq.http.mount.*`): xref:{page-component-version}@chappe::configuration.adoc#with-vidocq[Chappe, Configuration].
 
-| `configure`
-| `ChappeEngineExtension`
-| 100
-| installs `ChappeMountPoint`
-
-| `onStart`
-| Contributors (REST, Servlet)
-| 500–9999
-| call `mount(...)`
-
-| `onStart`
-| `ChappeServerBootstrap`
-| 10000
-| starts a `Server` per listener
-
-| `onStop`
-| `ChappeServerBootstrap`
-| 10000
-| runs the hooks of `ChappeMountPoint.addBeforeStopHook(Runnable)` while every listener still serves, then shuts servers down cleanly, then runs the `addAfterStopHook` ones
-|===
-
-Every listener logs the address it actually bound, not the one it was given: with `port=0`, the line shows the real port.
-
-----
-Chappe listener 'default' started on http://localhost:43127/
-----
-
-A wildcard host reads `localhost` and an IPv6 address is bracketed, `http://[::1]:8080/`.
-
-`vidocq.chappe.listener.default.port-file` is an internal key of xref:testing.adoc#http-port[`@VidocqTest`], not one for applications: the `default` listener writes the port it bound to that file, in one atomic move, so the test reads it whatever the logging configuration; a file it cannot write is a WARNING, never a failed start.
+Every listener logs the address it bound: xref:{page-component-version}@chappe::vidocq-extension.adoc#listener-log[Chappe, The addresses in the log]. `vidocq.chappe.listener.default.port-file` is an internal key of xref:testing.adoc#http-port[`@VidocqTest`], not one for applications: the `default` listener writes the port it bound to that file, in one atomic move, so the test reads it whatever the logging configuration; a file it cannot write is a WARNING, never a failed start.
 
 [#chappe-http-section]
-The startup report gets the same addresses in its `http` section, one per listener of the configuration. The sections that declare routes, such as `rest`, then print them as absolute URLs, and the `mcp` section finds the URL of `/mcp` there:
-
-----
-http          HTTP (Chappe) | 0 ms
-  default http://127.0.0.1:18090/
-rest          REST (Cassini) | 1 ms
-  1 resource class, 4 routes, 4 providers at /
-  POST    http://127.0.0.1:18090/mcp          McpEndpoint#handlePost
-----
-
-A listener an extension declares for itself is left to that extension's section: the dev console's is in the `devconsole` section. An extension reads the URL a listener really listens on with `ChappeMountPoint.instance().boundUrl(name)`, from its `contribute` onwards.
+The startup report gives the same addresses in its `http` section: xref:{page-component-version}@chappe::vidocq-extension.adoc#chappe-http-section[Chappe, The `http` section of the startup report].
 
 [#chappe-websocket-origins]
-A native Chappe WebSocket mount (`vidocq.http.mount.<name>.type=websocket`), and any other WebSocket route of the mount point (`ChappeMountPoint.webSocket(...)` or a router an extension adds), takes the same origin rule as the Jakarta WebSocket endpoints of Foy: `vidocq.websocket.allowed-origins` lists the origins allowed besides the server's own, `*` allows any, and a malformed entry stops the start. See <<foy-websocket>>.
+`vidocq.websocket.allowed-origins` lists the other sites whose pages may open a WebSocket, native or Jakarta: xref:{page-component-version}@chappe::configuration.adoc#websocket-mounts[Chappe, WebSocket routes]. The Jakarta endpoints: <<foy-websocket>>.
 
 [#extension-listeners]
 === A listener of an extension's own
 
-An extension that serves something apart from the application, as the dev console does, declares its own listener from its `onStart`, between priority 100 and 10000, then mounts on it by name like on any other:
-
-[source,java]
-----
-ChappeMountPoint mp = ChappeMountPoint.instance();
-mp.declareListener(ChappeListener.http("dev", "127.0.0.1", 8888),
-        new ListenerOptions(true, true, Duration.ofSeconds(1), this::bound));
-mp.router("dev").get("/api/snapshot", snapshot);
-----
-
-[cols="1,3"]
-|===
-| `ListenerOptions` | Effect
-
-| `anyPortWhenTaken`
-| When the port is in use, listen on a free port instead of failing the boot, and log a WARNING naming both ports. Chappe first retries the bind with a backoff, as for any listener, so falling back costs about one second.
-
-| `quiet`
-| Log the `Chappe listener '…' started on …` line at DEBUG, for an extension that prints its own.
-
-| `shutdownGracePeriod`
-| How long stopping the server waits for the requests in flight. `null` keeps Chappe's 30 seconds.
-
-| `onBound`
-| Called on the boot thread once the server listens, with the address it bound: the real port when the declared one was `0` or taken. Nothing can be mounted any more, and an exception it throws is logged as a WARNING, never fatal.
-|===
-
-`ListenerOptions.DEFAULTS` starts the listener like one of the configuration. `ChappeListener.httpUrl(address)` turns the address `onBound` receives into the URL the log line shows.
-
-A listener name has one owner. The extensions' listeners start first, then those of `vidocq.chappe.listeners`, which must not list a name an extension declared: the boot fails with `listener 'dev' is declared by an extension (DevConsoleExtension); remove it from vidocq.chappe.listeners`. The listener named `default` is always the application's.
-
-Other extensions follow comparable scheduling logic with their own priorities.
+An extension can declare a listener for itself, as the dev console does: xref:{page-component-version}@chappe::vidocq-extension.adoc#extension-listeners[Chappe, A listener of an extension's own].
 
 [#cassini-rest-report]
 == The `rest` section of the startup report

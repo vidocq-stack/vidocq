@@ -1,125 +1,223 @@
 = Getting started
-:description: Install Chappe, start a server, write the first handler, smoke-test with wrk.
+:description: A first page and a first handler served by Chappe: in a Vidocq application, or standalone.
 
 [.lead]
-This page boots a Chappe HTTP server in under 30 lines of Java, then walks through a typed handler, static file serving, and a minimal `wrk` load test.
+A first answer over HTTP: in a Vidocq application, where Chappe is the server already, or with Chappe alone from a `main`.
 
-== Prerequisites
+[#with-vidocq]
+== With Vidocq
 
-* **Java 25** — Temurin recommended.
-* **Maven 3.10.0** — pinned via `.sdkmanrc` at the root of the monorepo, which builds with its wrapper `./mvnw`.
-* `sdk env` from the root of the monorepo loads the right JDK and Maven. If another Maven version is active in the shell, switch to the pinned one: `sdk use maven 3.10.0`.
-* Optional: `wrk` for the final load test (`brew install wrk` or equivalent).
+Vidocq starts Chappe for you. Create an application that serves a folder:
 
-== Maven coordinates
+[source,bash]
+----
+vidocq create --name my-site --group-id com.acme --extension chappe-webserver
+cd my-site
+----
+
+A page, `src/main/resources/static/index.html`:
+
+[source,html]
+----
+<h1>Hello, Chappe!</h1>
+----
+
+and, at the end of `src/main/resources/vidocq.properties`, where to serve it:
+
+[source,properties]
+----
+vidocq.http.mount.ui.path=/
+vidocq.http.mount.ui.type=static
+vidocq.http.mount.ui.classpath=static
+----
+
+[source,bash]
+----
+vidocq dev
+----
+
+In another terminal:
+
+[source,console]
+----
+$ curl http://localhost:8080/
+<h1>Hello, Chappe!</h1>
+----
+
+An application with REST or Servlet has Chappe already: the three keys are enough there. Installing the CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[Getting started with Vidocq]. The port and the other keys: xref:configuration.adoc#with-vidocq[Configuration]. Adding Chappe to an application you have: xref:integration.adoc#vidocq[Integration].
+
+[#standalone]
+== Standalone
+
+A server in one Maven project and one class, with no framework.
+
+[#prerequisites]
+=== Prerequisites
+
+* **Java 25** (Temurin recommended): check with `java -version`
+* **Maven 3.9+**: check with `mvn -version`
+
+[#maven-coordinates]
+=== The project
+
+The complete `pom.xml`:
 
 [source,xml,subs=attributes+]
 ----
-<dependency>
-    <groupId>io.vidocq.chappe</groupId>
-    <artifactId>chappe-api</artifactId>
-    <version>{project-version}</version>
-</dependency>
-<dependency>
-    <groupId>io.vidocq.chappe</groupId>
-    <artifactId>chappe-core</artifactId>
-    <version>{project-version}</version>
-    <scope>runtime</scope>
-</dependency>
-<dependency>
-    <groupId>io.vidocq.chappe</groupId>
-    <artifactId>chappe-http</artifactId>
-    <version>{project-version}</version>
-    <scope>runtime</scope>
-</dependency>
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>hello-chappe</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- what your code uses -->
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-api</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- the server, found when the program runs; it brings chappe-http -->
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-core</artifactId>
+            <version>{project-version}</version>
+            <scope>runtime</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.hello.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
 ----
 
-`chappe-api` is the public API, compiled at `compile` scope. `chappe-core` (server engine) and `chappe-http` (HTTP/1.1 and HTTP/2 protocols) sit at `runtime` scope, discovered via `ServiceLoader` (`ServerProvider`).
+[#hello-world]
+=== Hello world
 
-== Hello world
+`src/main/java/com/example/hello/Main.java`:
 
 [source,java]
 ----
-import io.vidocq.chappe.api.*;
+package com.example.hello;
 
-void main() {
-    var router = Router.builder()
-        .get("/", _ -> Response.ok("Hello, Chappe!"))
-        .get("/users/{id}", req -> Response.ok("User " + req.pathParams().get("id")))
-        .build();
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Router;
+import io.vidocq.chappe.api.Server;
 
-    try (var server = Server.builder()
-            .port(8080)
-            .handler(router)
-            .build()) {
-        server.start();
-        Thread.currentThread().join();
+public class Main {
+
+    public static void main(String[] args) throws InterruptedException {
+        Router router = Router.builder()
+                .get("/", _ -> Response.ok("Hello, Chappe!"))
+                .get("/users/{id}", req -> Response.ok("User " + req.pathParams().get("id")))
+                .build();
+
+        try (Server server = Server.builder()
+                .port(8080)
+                .handler(router)
+                .build()) {
+            server.start();
+            System.out.println("Listening on http://localhost:" + server.port() + "/");
+            Thread.currentThread().join();
+        }
     }
 }
 ----
 
-`Server` is `AutoCloseable`; `start()` opens the listening socket and spawns the accept loop on a virtual thread.
+`start()` opens the port and returns: `join()` keeps the program running.
 
-[NOTE]
-====
-`void main()` (no `String[] args`) is valid Java 25 thanks to JEP 512 (Compact Source Files). For a standard entry point, write `public static void main(String[] args)`.
-====
+[#build-and-run]
+=== Build and run
 
-== First typed handler
+[source,bash]
+----
+mvn -q compile exec:exec
+----
 
-To read a JSON body, write a POST, and return an explicit status:
+In another terminal:
+
+[source,console]
+----
+$ curl http://localhost:8080/
+Hello, Chappe!
+
+$ curl http://localhost:8080/users/42
+User 42
+----
+
+Stop the server with kbd:[Ctrl+C].
+
+NOTE: To run it as a Java module, add a `module-info.java` with `requires io.vidocq.chappe.api;`, and put the jars of `chappe-api`, `chappe-core` and `chappe-http` on the module path. The server is found there too, with nothing more to declare.
+
+[#first-typed-handler]
+=== A handler that reads a body
+
+A handler receives the request and returns the response. To read a JSON body, and answer with a status of your choice, add these routes to the router of `Main`, before `.build()`:
 
 [source,java]
 ----
-import io.vidocq.chappe.api.*;
-import java.nio.charset.StandardCharsets;
-
-Router api = Router.builder()
-    .post("/users", req -> {
-        var body = new String(
-            req.body().asInputStream().readAllBytes(),
-            StandardCharsets.UTF_8
-        );
-        return Response.builder()
+.post("/users", req -> {
+    var body = new String(req.body().asInputStream().readAllBytes(), StandardCharsets.UTF_8);
+    return Response.builder()
             .status(StatusCode.CREATED)
             .header("Content-Type", "application/json")
             .body("{\"received\": " + body + "}")
             .build();
-    })
-    .delete("/users/{id}", req -> Response.of(StatusCode.NO_CONTENT))
-    .build();
+})
+.delete("/users/{id}", _ -> Response.of(StatusCode.NO_CONTENT))
 ----
 
-== Serving a static directory
+with two imports, `io.vidocq.chappe.api.StatusCode` and `java.nio.charset.StandardCharsets`.
+
+[source,console]
+----
+$ curl -X POST http://localhost:8080/users -d '{"name":"Ada"}'
+{"received": {"name":"Ada"}}
+----
+
+[#serving-a-static-directory]
+=== Serving a folder
+
+`StaticFileHandler` is a handler too. Mount it on a prefix of the same router, with the imports `io.vidocq.chappe.api.StaticFileHandler` and `java.nio.file.Path`:
 
 [source,java]
 ----
-var staticHandler = StaticFileHandler.builder()
-    .addPath(java.nio.file.Path.of("./public"))
-    .addClasspath("static")
-    .cacheInMemory(true)
-    .cacheControl("max-age=3600, public")
-    .build();
-
-Server.builder().port(8080).handler(staticHandler).build().start();
+.mount("/files", StaticFileHandler.builder()
+        .addPath(Path.of("./public"))
+        .cacheControl("max-age=3600, public")
+        .build())
 ----
 
-`StaticFileHandler` auto-detects MIME (26+ types), answers `304 Not Modified` on `If-Modified-Since` or `If-None-Match`, and blocks path traversal.
+`GET /files/logo.png` sends `public/logo.png`, with its type. A browser that has the file already gets a `304 Not Modified`, and a path that leaves the folder a `403`. Its other settings, and how to serve the files on `/`: xref:configuration.adoc#static-file-handler[Configuration, static files].
 
-== Build and run
+[#smoke-test-with-wrk]
+=== Smoke test with `wrk`
 
-[source,bash]
-----
-sdk env                        # loads JDK 25 + Maven 3.10.0
-./mvnw -ntp install -DskipTests
-java \
-     --module-path target/lib:target/myapp.jar \
-     --module myapp/io.example.Main
-----
-
-== Smoke test with `wrk`
-
-Once the server is listening on 8080, confirm it sustains a minimal load:
+With https://github.com/wg/wrk[`wrk`] installed and the server running, a minimal load:
 
 [source,bash]
 ----
@@ -128,6 +226,7 @@ wrk -t4 -c100 -d10s http://localhost:8080/
 
 For measured figures, with their hardware and exact commands, see link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-transport/chappe/BENCH.md[BENCH.md].
 
+[#diagram-starting-a-server]
 == Diagram: starting a server
 
 [mermaid]
@@ -150,8 +249,11 @@ sequenceDiagram
     Server->>OS: close()
 ....
 
+[#next-steps]
 == Next steps
 
-* xref:usage.adoc[Usage] — TLS, HTTP/2, content negotiation, virtual hosts, CLI.
-* xref:concepts.adoc[Concepts] — `RequestContext`, `Filter`, `Body`, mount.
-* xref:internals.adoc[Internals] — HTTP/1.1, HTTP/2, HTTP/3 pipelines.
+* xref:integration.adoc[Integration]: Chappe in a Vidocq application, in a test, or with the `chappe serve` command.
+* xref:configuration.adoc[Configuration]: every setting, and xref:configuration.adoc#https[HTTPS].
+* xref:usage.adoc[Usage]: client certificates, HTTP/2, virtual hosts, compression, mounts.
+* xref:concepts.adoc[Concepts]: `RequestContext`, `Filter`, `Body`, mount.
+* xref:internals.adoc[Internals]: HTTP/1.1, HTTP/2, HTTP/3 pipelines.

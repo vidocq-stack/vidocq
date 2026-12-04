@@ -1,0 +1,176 @@
+= Integration
+:description: Put Chappe in your stack: Vidocq with the CLI or Maven, a main, a server embedded in a program or a test, or the chappe serve command.
+
+[.lead]
+How to add Chappe to what you have. Each recipe ends with a request that answers.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq>>: REST and Servlet bring it; add it yourself in two cases
+| Tests of every build, and by hand with Vidocq 0.4.0
+
+| A `main`
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Chappe 0.4.0, on the class path and on the module path
+
+| A program or a test that needs an HTTP port
+| <<embedding>>
+| By hand with Chappe 0.4.0
+
+| A folder of files to serve, without Java code
+| <<chappe-serve>>
+| By hand with Chappe 0.4.0
+
+| Jakarta REST or Servlet on Chappe, without Vidocq
+| xref:{page-component-version}@cassini::integration.adoc[Cassini, Integration] and xref:{page-component-version}@foy::index.adoc[Foy]
+| On their pages
+|===
+
+*Tomcat, Open Liberty, WildFly, Quarkus*: nothing to integrate. Chappe is an HTTP server, as they are, and does not replace the one they have. To run REST resources there with the engine of Vidocq, take xref:{page-component-version}@cassini::integration.adoc[Cassini], without Chappe.
+
+[#vidocq]
+== Vidocq
+
+Chappe is the HTTP server of Vidocq. The extension `chappe-webserver` starts it, and the REST extension (`cassini-rest`) and the Servlet one (`foy-servlet`) bring that extension with them. An application that has one of them serves static files and WebSocket routes with no more than xref:configuration.adoc#with-vidocq[keys in `vidocq.properties`].
+
+Add `chappe-webserver` yourself when:
+
+* the application has neither REST nor Servlet: a site of static files, or WebSocket only;
+* its code calls the server, to add xref:configuration.adoc#http-filters[compression or an access log], or xref:configuration.adoc#single-page-app[a single-page application]: its `module-info.java` then requires the module of the extension.
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application that serves a folder:
+
+[source,bash]
+----
+vidocq create --name my-site --group-id com.acme --extension chappe-webserver
+cd my-site
+----
+
+Put a page in `src/main/resources/static/index.html`, and a mount in `src/main/resources/vidocq.properties`:
+
+[source,properties]
+----
+vidocq.http.mount.ui.path=/
+vidocq.http.mount.ui.type=static
+vidocq.http.mount.ui.classpath=static
+----
+
+[source,bash]
+----
+vidocq dev
+----
+
+`http://localhost:8080/` shows the page.
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add chappe-webserver
+----
+
+It adds the dependency to the `pom.xml`, with its version when the project does not import `vidocq-runtime-bom`:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.essentials</groupId>
+    <artifactId>vidocq-runtime-chappe-webserver-extension</artifactId>
+</dependency>
+----
+
+and one line to `module-info.java`:
+
+[source,java]
+----
+requires io.vidocq.runtime.extensions.essentials.chappe; // vidocq:chappe-webserver
+----
+
+`vidocq extension remove chappe-webserver` does the reverse.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project], with `chappe-webserver` as the name of the extension.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The dependency above goes next to `vidocq-runtime-core`, under the BOM, with the plugin of the runtime. The complete `pom.xml`, its `module-info.java` and the `vidocq.mainModule` property are in xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[Getting started with Vidocq, without the CLI]: replace its REST dependency by this one. Then:
+
+[source,bash]
+----
+./mvnw vidocq:dev
+----
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:configuration.adoc#https[HTTPS], xref:vidocq-extension.adoc[the startup report and what an extension can do with the server].
+
+[#embedding]
+== In a program or a test
+
+A program that needs an HTTP port for a status page, a callback or a fake service starts a server on a free port of the machine, and asks which one it got:
+
+[source,java]
+----
+Router router = Router.builder()
+        .get("/status", _ -> Response.ok("UP"))
+        .build();
+
+Server server = Server.builder()
+        .host("127.0.0.1")
+        .port(0)                // <1>
+        .handler(router)
+        .build();
+server.start();                 // <2>
+System.out.println("http://127.0.0.1:" + server.port() + "/status");
+// ...
+server.stop();                  // <3>
+----
+<1> Any free port.
+<2> Returns once the port is open. `server.port()` is the real one.
+<3> Waits for the requests in progress, 30 seconds at most. `Server` is `AutoCloseable` too: a test can write `try (Server server = ...)`.
+
+[source,console]
+----
+$ curl http://127.0.0.1:53211/status
+UP
+----
+
+Two things to know:
+
+* *The server does not keep the program alive.* It runs on virtual threads: when `main` returns and nothing else runs, the JVM ends, and the server with it. A program that is only a server ends its `main` with `Thread.currentThread().join()`.
+* *`chappe-core` must be there when the program runs*, next to `chappe-api`, which is all the code needs to compile. Without it: `No ServerProvider found — add chappe-core to the module path`. The dependencies are in xref:getting-started.adoc#maven-coordinates[Getting started].
+
+Each server has its own port, limits and TLS: start as many as you need. The settings: xref:configuration.adoc#standalone[Configuration, Standalone].
+
+[#chappe-serve]
+== A folder, without Java code: `chappe serve`
+
+`chappe-cli` is one jar that holds everything. It needs Java 25 and nothing else. Let Maven fetch it:
+
+[source,bash,subs=attributes+]
+----
+mvn dependency:copy -Dartifact=io.vidocq.chappe:chappe-cli:{project-version}:jar:shaded -DoutputDirectory=.
+java -jar chappe-cli-{project-version}-shaded.jar serve --root /var/www/site --gzip --access-log
+----
+
+Open `http://localhost:8080/`:
+
+[source,subs=attributes+]
+----
+Chappe/{project-version}+... listening on /[0:0:0:0:0:0:0:0]:8080 (root=/var/www/site, access-log=true)
+127.0.0.1 - - [04/Dec/2026:18:50:54 +0000] "GET / HTTP/1.1" 200 14 15ms
+----
+
+With a configuration file: `serve --config /etc/chappe/config.yml`. The flags and the file: xref:configuration.adoc#cli[Configuration, the `chappe serve` command]. It speaks plain HTTP: put a proxy in front for HTTPS.
+
+A `chappe` script for the `PATH`, and two container images, are described in the link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-transport/chappe/chappe-cli/README.md[README of `chappe-cli`]. The images were not tried for this page.
