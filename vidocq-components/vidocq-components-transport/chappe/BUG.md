@@ -5,6 +5,146 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261204-03 — HTTP/2 PING, SETTINGS, empty DATA and DATA on forgotten streams had no rate limit
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/chappe-h2-abuse-limits`
+- **Module**: `chappe-http` (`Http2Connection`, `Http2FrameWriter`, new `PeerBudget`)
+- **Origin**: found while reviewing BUG-20261203-19
+- **Symptom**: the CVE-2019-9512 to 9518 class, CPU only. A peer could send without end, each frame costing the
+  server work and serving no request: `PING` and `SETTINGS`, each acknowledged with a frame and a flush (a
+  `SETTINGS` may also walk every stream); `DATA` frames of no flow-controlled byte, which no window bounds; `DATA`
+  on a closed stream the server no longer remembers (it remembers the last 256 it reset), each answered with
+  `RST_STREAM(STREAM_CLOSED)`, so a peer cycling over 300 closed streams made every `DATA` frame cost a frame;
+  `WINDOW_UPDATE` frames of a few bytes: with `SETTINGS_INITIAL_WINDOW_SIZE` 1 and a `WINDOW_UPDATE(1)` per byte,
+  a response of 30,000 bytes went out as 30,000 `DATA` frames, each written and flushed by its handler. The
+  writes are synchronous and bounded by `writeTimeout`, so no queue grew: the cost is CPU and syscalls.
+- **Minimal repro**: `Http2ControlFrameFloodTest` (`chappe-tests`), each case while the client reads what the server
+  sends: 20,000 `PING`, 20,000 `SETTINGS`, 20,000 empty `DATA` on an open stream, 20,000 one-byte `DATA` cycling
+  over 300 completed streams (each red before the fix, "20000 frames, and the connection lives on"), and a window
+  opened one byte at a time (red, "the whole response came, in 30000 DATA frames").
+- **Cause**: only resets of running streams (BUG-20261203-19), empty `CONTINUATION` frames and header blocks were
+  bounded; nothing counted the other frames that serve no request.
+- **Fix**: a second token bucket per connection, next to the reset one, both now a `PeerBudget`: 1,000 frames,
+  refilled at 100 per second, and nothing else; an empty bucket ends the connection with
+  `GOAWAY(ENHANCE_YOUR_CALM)`. It counts:
+  - a `SETTINGS` that is not an ACK;
+  - a `PING` that is not an ACK, unless the server wrote `DATA` since it answered the previous `PING`
+    (`Http2FrameWriter` counts the `DATA` frames it writes). A gRPC client measures its bandwidth-delay product with
+    a `PING` each time it receives `DATA` with none outstanding, up to one per round trip on a fast link; gRPC's own
+    servers let such pings through the same way;
+  - a `DATA` frame of no flow-controlled byte that does not end its request, or any on a reset stream (ignored,
+    yet bounded by no window), and a `DATA` frame on a closed stream answered with `RST_STREAM`;
+  - a stream opened past `SETTINGS_MAX_CONCURRENT_STREAMS` open streams, refused. A stream refused while the
+    client is within that limit, for handlers that run on after their stream was reset or their connection ended
+    (BUG-20261204-02), is a client retrying: it counts against a third bucket, of 10,000 refilled at 1,000 per second.
+
+  A window opened a few bytes at a time is not counted but floored: a stream sends what is left of a write only
+  once its window holds that much, 1 KiB, or half the peer's `SETTINGS_INITIAL_WINDOW_SIZE` (at least one byte),
+  whichever is least (`Http2Connection.sendFloor`). The connection window has no floor: a few bytes of it feed one
+  stream, which takes them all.
+- **Review of the first fix** (all three reproduced): it did not count `WINDOW_UPDATE` (the one-byte window above
+  went through, 20,001 `DATA` frames and no `GOAWAY`); each `DATA` frame the server wrote added a token for good,
+  so the one-byte window banked a token per byte (15,000 `PING` answered after a 20 KB response); and a client
+  retrying streams refused for its peer's orphaned handlers got `GOAWAY(ENHANCE_YOUR_CALM)` after about 1,000 of
+  them. Red before the second fix: `aWindowOpenedOneByteAtATimeEndsTheConnection` (replaced in the third fix),
+  `dataReceivedEarlierDoesNotPayForAFloodOfPingsLater` (15,000 messages, then 12,000 `PING` all answered), and
+  `Http2HandlersOutliveConnectionTest.aClientRetryingStreamsRefusedForItsPeerIsNotCut`.
+- **Second review** (findings reproduced): raising `SETTINGS_INITIAL_WINDOW_SIZE` one byte at a time opened every
+  stalled stream by a byte for one counted `SETTINGS`, the connection window kept open by large, uncounted
+  `WINDOW_UPDATE(0)` (112,111 one-byte `DATA` frames for 1,122 `SETTINGS`); counting `WINDOW_UPDATE` under 1 KiB
+  cut slow readers that credit each read (Go once its window is full, h2load `-w 10`); streams refused for orphaned
+  handlers were free and unbounded (30,000 answered with `RST_STREAM`); a client that cancelled its 100 calls and
+  retried one at a time was cut after about 1,000 refusals, the running handlers counting as its limit. Red before
+  the third fix: `aWindowRaisedOneByteAtATimeBySettingsMakesNoOneByteFrames` (7,084 `DATA` frames for 900
+  `SETTINGS` on 10 streams; about 11 per stream after), `aWindowOfOneByteOpenedAByteAtATimeIsServed` and
+  `aReaderCreditingEachSmallReadIsServed` (`GOAWAY`), and in `Http2HandlersOutliveConnectionTest`
+  `aFloodOfStreamsRefusedForItsPeerEndsTheConnection` and
+  `aClientRetryingOneCallAtATimeAfterCancellingItsCallsIsNotCut` (cut at retry 1,001).
+- **Guards**, green before and after: 3,000 messages on a bidi gRPC stream with a `PING` after each echo (more than
+  the budget allows by time alone), a burst of 500 `PING`, a body in 5,000 one-byte `DATA` frames, a reader with a
+  4 KiB window it opens 2 KiB at a time for a 256 KiB response, h2spec 6.9.2/2 (a window made negative by
+  `SETTINGS_INITIAL_WINDOW_SIZE` 3 then 2, reopened by 2: one byte goes out), and a 1,023-byte window credited at
+  half, as nghttp2 does, under writes of 300 then 900 bytes. The last two deadlock (read timeout) with a floor of
+  the whole initial window instead of half of it, tried while fixing.
+- **Design choice**: non-empty `DATA` is not counted (flow control bounds it), nor any `WINDOW_UPDATE`: the floor
+  makes a window opened a byte at a time send nothing until it holds 1 KiB, whatever opened it, a stream
+  `WINDOW_UPDATE`, a `WINDOW_UPDATE(0)` or a `SETTINGS` for every stream. Half the initial window, not all of it:
+  a client that credits what it read once half its window is consumed (nghttp2, Netty, OkHttp, browsers; Go once
+  the credit doubles the server's window) leaves the server more than half of it whenever it waits for `DATA`, so
+  no stream waits on a client that waits on it. A peer that lowers its initial window to lower the floor lowers
+  every window it holds by as much: from there, a stream sends under 1 KiB only after its own `WINDOW_UPDATE`, or
+  after a `SETTINGS` raise that doubles what it sent since (about log2(2 KiB) frames). The wait for a stream window
+  restarts whenever the window grows, so a slow reader is not cut by `writeTimeout`. `PRIORITY` and unknown frames
+  are not counted: the server skips them at the cost of reading them, as any frame. The budgets are per
+  connection, like the other HTTP/2 limits.
+- **Left open**: free, one `DATA` frame per stream `WINDOW_UPDATE`, as small as the update when the peer's initial
+  window is 1 (h2spec requires it), and one frame of a few bytes per `WINDOW_UPDATE(0)` of a few bytes: one frame
+  out per frame in, never more. A `WINDOW_UPDATE(0)` wakes the senders parked on the connection window (at most
+  100 per connection), which park again unless they can send. Per counted `SETTINGS`, each stalled stream wakes and
+  sends at most one frame, of 1 KiB or more past the first few. A free `PING` needs one new `DATA` frame, whatever
+  its size. Connections are not limited, so a peer can spread a flood over many of them, at 100 frames per second
+  each once their burst is spent.
+
+---
+
+## BUG-20261204-02 — HTTP/2 handlers outlived their connection, so closing it escaped the handler limit
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/chappe-h2-abuse-limits`
+- **Module**: `chappe-http` (`Http2Connection`, new `internal.OrphanedHandlers`), `chappe-core` (`ChappeServer`)
+- **Origin**: found while reviewing BUG-20261203-19
+- **Symptom**: the handler limit of BUG-20261203-19 (`SETTINGS_MAX_CONCURRENT_STREAMS`, 100, running handlers per
+  connection) counted per connection only. The end of a connection cancels its streams, but a handler that does
+  not read its body nor write (a slow query, a lock, a sleep) runs to its end. A peer that opened 100 streams on
+  such a handler, closed the connection and opened another started again from zero: ten connections in a row left
+  1,000 handlers running, each holding what the application gave it (a pooled database connection, memory).
+- **Minimal repro**: `Http2HandlersOutliveConnectionTest` (`chappe-tests`): five connections in a row, one at a
+  time, each opens 100 streams on a blocking handler then closes (FIN, and the test waits for the server's close).
+  Before the fix the third connection had none of its 100 streams refused, and the five ran 500 handlers.
+- **Cause**: `Http2Connection.runningHandlers` lived and died with its connection; nothing tied the handlers of an
+  ended connection to the peer's next one.
+- **Fix**: `OrphanedHandlers`, one per server (`ChappeServer`), shared by its HTTP/2 connections. A connection that
+  ends charges the handlers it still runs to its peer, an IPv4 address or an IPv6 /64 prefix, and each one releases
+  its charge when it returns (one lock orders the charge against a handler that returns at the same time). A new
+  stream is refused (`REFUSED_STREAM`) once the connection runs `max - excess` handlers, where `excess` is the
+  peer's charge beyond `max` (`SETTINGS_MAX_CONCURRENT_STREAMS`). In the repro the first two connections are served
+  in full and every stream of the next three is refused, so the peer holds 200 handlers at most; once they return
+  it is served again. Such a refusal does not count against the connection's budget of frames that serve no
+  request (BUG-20261204-03): the client is within its limit, and retries. It counts against a generous budget of
+  its own, 10,000 refusals refilled at 1,000 per second, as does a refusal for the handlers of the connection's own
+  reset streams: a peer that sends streams it knows are refused is cut with `GOAWAY(ENHANCE_YOUR_CALM)`.
+  - The system property `io.vidocq.chappe.http2.orphanedHandlersPerPeer` sets how many such handlers a peer may
+    leave running for free (a number, default `SETTINGS_MAX_CONCURRENT_STREAMS`), or turns the charge off (`off`).
+    It is read when the server is built, at run time, never frozen into an ahead-of-time image, by
+    `System.getProperty`, which needs no module access; an invalid value is logged and leaves the default.
+  - `OrphanedHandlers` lives in `io.vidocq.chappe.http.internal`, exported to `io.vidocq.chappe.core` alone. What
+    stays public: one more `Http2Connection` constructor, taking an `OrphanedHandlers`, which no module but
+    chappe-core can name. The other constructors are unchanged and keep a ledger of their own.
+- **Review of the first fix**: the charge could not be raised or turned off (clients behind one proxy share it,
+  and quiet gRPC streams may hold it long), the ledger was a public class of an exported package, and the test
+  depended on a 30 s hold of its handlers; `Http2HandlersOutliveConnectionTest.theChargeCanBeTurnedOff` (red before:
+  the third connection was refused) covers the property, and the handlers now block until the test releases them.
+  The second review found those refusals free and unbounded (30,000 `HEADERS`, each answered with `RST_STREAM`):
+  `aFloodOfStreamsRefusedForItsPeerEndsTheConnection` was red before the refusal budget.
+- **Design choice**: options weighed against what each breaks:
+  - a server-wide bound on running handlers would refuse the streams of every client, legitimate ones included,
+    once enough long gRPC calls run on many connections;
+  - interrupting the handlers of an ended connection would stop application code in the middle of its work (a
+    transaction, a write), which Chappe never does elsewhere, HTTP/1.1 included; cancelling them is what the end of
+    the connection already does, and a handler that neither reads nor writes does not see it;
+  - a charge to the peer touches only a peer that left handlers behind, and the first `max` of them are free: a
+    client that loses a connection full of running calls (a network blip) and reconnects is served at once. A peer
+    that keeps doing it is refused until its handlers return.
+- **Left open**: a peer with many addresses (distinct IPv4 addresses, several IPv6 /64) is charged per address. All
+  clients behind one proxy or NAT share one charge: they are refused only while more than 100 handlers left by
+  their ended connections still run (raise the allowance, or turn it off, with the property above). A peer can still run 100 handlers per connection it keeps open, on as many
+  connections as it opens: Chappe has no limit on connections. HTTP/1.1 has the same shape at one handler per
+  connection (a handler runs on after its client left), not changed here. Read, not reproduced: the stream handler
+  threads are started outside the server's executor, so `Server.stop()` neither interrupts nor waits for them.
+
+---
+
 ## BUG-20261204-04 — small gzip gRPC messages still cost 4 MiB each on the heap, with no bound per connection
 
 - **Date**: 2026-12-04

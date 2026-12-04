@@ -24,6 +24,7 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.WritableByteChannel;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
 
 import io.vidocq.chappe.http.BoundedWrites;
@@ -55,6 +56,10 @@ public final class Http2FrameWriter {
     private final int maxFrameSize;
     private final Duration writeTimeout;
     private final Closeable closeable;
+
+    // The DATA frames written, read by the connection thread: a PING that follows new DATA is free,
+    // as a gRPC client pings as it receives DATA (BUG-20261204-03).
+    private final AtomicLong dataFramesWritten = new AtomicLong();
 
     public Http2FrameWriter(ByteBuffer writeBuffer, WritableByteChannel channel) {
         this(writeBuffer, channel, DEFAULT_MAX_FRAME_SIZE);
@@ -253,10 +258,12 @@ public final class Http2FrameWriter {
             }
             int remaining = len;
             int offset = off;
+            int frames = 0;
 
             if (remaining == 0) {
                 int flags = endStream ? Http2Frame.FLAG_END_STREAM : 0;
                 writeFrameHeader(0, Http2Frame.TYPE_DATA, flags, streamId);
+                frames++;
             } else {
                 while (remaining > 0) {
                     int chunkLen = Math.min(maxFrameSize, remaining);
@@ -266,13 +273,20 @@ public final class Http2FrameWriter {
                     writeBytes(data, offset, chunkLen);
                     offset += chunkLen;
                     remaining -= chunkLen;
+                    frames++;
                 }
             }
 
             flush();
+            dataFramesWritten.addAndGet(frames);
         } finally {
             writeLock.unlock();
         }
+    }
+
+    /** How many DATA frames this writer has written so far. */
+    long dataFramesWritten() {
+        return dataFramesWritten.get();
     }
 
     // -------------------------------------------------------------------------

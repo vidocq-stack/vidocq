@@ -27,4 +27,8 @@ module io.vidocq.chappe.http {
     exports io.vidocq.chappe.http.grpc;
     exports io.vidocq.chappe.http.h2;
     exports io.vidocq.chappe.http.ws;
+
+    // What the server of chappe-core shares between its connections, for it alone.
+    exports io.vidocq.chappe.http.internal to
+            io.vidocq.chappe.core;
 }

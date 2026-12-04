@@ -48,6 +48,7 @@ import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpConnection;
 import io.vidocq.chappe.http.SslHandler;
 import io.vidocq.chappe.http.h2.Http2Connection;
+import io.vidocq.chappe.http.internal.OrphanedHandlers;
 
 /**
  * Chappe HTTP server implementation — virtual threads, TLS, buffer pooling.
@@ -85,6 +86,13 @@ final class ChappeServer implements Server {
      * CHAPPE-004.
      */
     private final Set<SocketChannel> activeConnections = ConcurrentHashMap.newKeySet();
+
+    /**
+     * The HTTP/2 stream handlers still running after their connection ended, by peer, shared by
+     * every HTTP/2 connection of this server: a peer cannot escape its handler limit by closing its
+     * connection and opening another (BUG-20261204-02).
+     */
+    private final OrphanedHandlers orphanedHandlers = new OrphanedHandlers();
 
     ChappeServer(ServerConfig config, Handler handler) {
         this.config = config;
@@ -455,7 +463,8 @@ final class ChappeServer implements Server {
             // HTTP/2 via ALPN — no pre-read, Http2Connection handles the preface
             readBuffer.clear();
             readBuffer.flip(); // empty
-            new Http2Connection(sslHandler, sslHandler, connectionInfo, handler, config, readBuffer).run();
+            new Http2Connection(sslHandler, sslHandler, connectionInfo, handler, config, readBuffer, orphanedHandlers)
+                    .run();
         } else {
             // HTTP/1.1 — no pre-read: the connection waits for the first request itself, bounded
             // by idleTimeout like every next one (BUG-20261203-24). Bytes that came with the
@@ -506,7 +515,15 @@ final class ChappeServer implements Server {
         readBuffer.flip();
 
         if (isHttp2Preface(readBuffer)) {
-            new Http2Connection(channel, handler, config, readBuffer).run();
+            new Http2Connection(
+                            channel,
+                            channel,
+                            ConnectionInfo.of(channel, null),
+                            handler,
+                            config,
+                            readBuffer,
+                            orphanedHandlers)
+                    .run();
         } else {
             new HttpConnection(
                             HttpConnection.Channels.of(channel),

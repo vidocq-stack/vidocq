@@ -45,6 +45,7 @@ import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
+import io.vidocq.chappe.http.internal.OrphanedHandlers;
 
 /**
  * HTTP/2 connection handler — one instance per connection,
@@ -77,6 +78,39 @@ public final class Http2Connection {
 
     /** The resets of running streams the peer may cause per second, once its burst is spent. */
     static final int PEER_RESETS_PER_SECOND = 100;
+
+    /**
+     * The frames the peer may send at once that make the server work and serve no request
+     * (BUG-20261204-03, the CVE-2019-9512 to 9518 class): PING and SETTINGS, each acknowledged; a
+     * DATA frame of no flow-controlled byte, which no window bounds; DATA on a closed stream this
+     * endpoint no longer remembers, answered with RST_STREAM; a stream opened past
+     * SETTINGS_MAX_CONCURRENT_STREAMS. Far above what a client sends at the start of a connection,
+     * or in a burst of keep-alive PINGs.
+     */
+    static final int CONTROL_FRAME_BURST = 1_000;
+
+    /** Those frames per second, once the burst is spent. */
+    static final int CONTROL_FRAMES_PER_SECOND = 100;
+
+    /**
+     * The streams the peer may open within its limit and get refused at once: the handlers of its
+     * reset streams, or of its ended connections, still hold their places (BUG-20261204-02). A client
+     * retries them, so the bound is generous; a peer that sends streams it knows are refused, each
+     * answered with RST_STREAM, still meets it.
+     */
+    static final int REFUSED_STREAM_BURST = 10_000;
+
+    /** Those refusals per second, once the burst is spent. */
+    static final int REFUSED_STREAMS_PER_SECOND = 1_000;
+
+    /**
+     * The DATA frame a stream waits for before it sends less than it has to: unless what is left
+     * to write is smaller, a stream sends once its window holds this, or half the peer's
+     * SETTINGS_INITIAL_WINDOW_SIZE when that is less (see {@link #sendFloor}). Opened a byte at a
+     * time, by WINDOW_UPDATE or by SETTINGS for every stream at once, a window would otherwise make
+     * each stream write and flush a DATA frame per byte (BUG-20261204-03).
+     */
+    static final int MIN_DATA_FRAME = 1_024;
 
     /** Longest wait applied, about 73 years: the saturation the other timeouts apply (CHAPPE-022). */
     private static final long MAX_WAIT_NANOS = Long.MAX_VALUE / 4;
@@ -143,9 +177,28 @@ public final class Http2Connection {
     // map, not its handler, so they count against SETTINGS_MAX_CONCURRENT_STREAMS (BUG-20261203-19).
     private final AtomicInteger runningHandlers = new AtomicInteger();
 
+    // The handlers of the server's ended connections, by peer, and this connection's peer: the handlers
+    // still running when the connection ends are charged to it until they return (BUG-20261204-02).
+    private final OrphanedHandlers orphanedHandlers;
+    private final Object peer;
+
+    // Guards the move of the running handlers to the ledger at the end of the connection against
+    // a handler returning at the same time: each is charged and released once, or neither.
+    private final ReentrantLock handlersLock = new ReentrantLock();
+    private boolean handlersOrphaned; // guarded by handlersLock
+
     // The token bucket of the resets of running streams the peer causes (connection thread only).
-    private double peerResetTokens = PEER_RESET_BURST;
-    private long peerResetRefilledAt = System.nanoTime();
+    private final PeerBudget peerResets = new PeerBudget(PEER_RESET_BURST, PEER_RESETS_PER_SECOND);
+
+    // The token bucket of the frames that serve no request (connection thread only, BUG-20261204-03).
+    private final PeerBudget controlFrames = new PeerBudget(CONTROL_FRAME_BURST, CONTROL_FRAMES_PER_SECOND);
+
+    // The token bucket of the streams refused within the peer's limit (connection thread only).
+    private final PeerBudget refusedStreams = new PeerBudget(REFUSED_STREAM_BURST, REFUSED_STREAMS_PER_SECOND);
+
+    // The DATA frames the server had written when it answered the last PING: a PING that follows
+    // new DATA is free (connection thread only).
+    private long dataFramesAtLastPing;
 
     // How long a response waits for a closed send window, from writeTimeout; 0: no bound.
     private final long windowWaitNanos;
@@ -195,7 +248,9 @@ public final class Http2Connection {
 
     /**
      * Constructor accepting separate channels (for TLS via SslHandler) and the connection
-     * metadata every stream's request reports.
+     * metadata every stream's request reports. The handlers this connection leaves running when it
+     * ends are counted by no other connection: Chappe's own server shares one ledger of them between
+     * its connections, through a constructor only {@code io.vidocq.chappe.core} can call.
      */
     public Http2Connection(
             ReadableByteChannel readChannel,
@@ -204,6 +259,26 @@ public final class Http2Connection {
             Handler handler,
             ServerConfig config,
             ByteBuffer readBuffer) {
+        this(readChannel, writeChannel, connectionInfo, handler, config, readBuffer, new OrphanedHandlers());
+    }
+
+    /**
+     * Constructor of a server's connection: the handlers it leaves running when it ends are charged
+     * to its peer in {@code orphanedHandlers}, shared by every connection of the server, and its
+     * peer's charge bounds the streams it admits (BUG-20261204-02). The type of
+     * {@code orphanedHandlers} is exported to {@code io.vidocq.chappe.core} alone, so no other module
+     * can call this constructor.
+     */
+    public Http2Connection(
+            ReadableByteChannel readChannel,
+            WritableByteChannel writeChannel,
+            ConnectionInfo connectionInfo,
+            Handler handler,
+            ServerConfig config,
+            ByteBuffer readBuffer,
+            OrphanedHandlers orphanedHandlers) {
+        this.orphanedHandlers = java.util.Objects.requireNonNull(orphanedHandlers, "orphanedHandlers");
+        this.peer = connectionInfo == null ? null : OrphanedHandlers.peerOf(connectionInfo.remoteAddress());
         this.readChannel = readChannel;
         this.writeChannel = writeChannel;
         this.connectionInfo = connectionInfo;
@@ -370,6 +445,7 @@ public final class Http2Connection {
             throw new Http2ConnectionException(
                     Http2ErrorCode.PROTOCOL_ERROR, "SETTINGS frame on non-zero stream " + frame.streamId());
         }
+        countControlFrame(); // acknowledged, and may walk every stream (CVE-2019-9515)
 
         var payload = frame.payload();
         Http2Settings oldSettings = remoteSettings;
@@ -408,6 +484,12 @@ public final class Http2Connection {
             throw new Http2ConnectionException(
                     Http2ErrorCode.PROTOCOL_ERROR, "PING frame on non-zero stream " + frame.streamId());
         }
+        // Acknowledged (CVE-2019-9512). Free when the server wrote DATA since it answered the last
+        // one, as gRPC servers allow: a gRPC client pings as it receives DATA, to measure the
+        // bandwidth-delay product, one PING outstanding at a time.
+        long dataFrames = frameWriter.dataFramesWritten();
+        if (dataFrames == dataFramesAtLastPing) countControlFrame();
+        dataFramesAtLastPing = dataFrames;
 
         frameWriter.writePingAck(frame.opaqueData());
     }
@@ -418,28 +500,7 @@ public final class Http2Connection {
         // Existing stream -> trailers (RFC 9113 §8.1); END_STREAM must be set.
         var existing = streams.get(streamId);
         if (existing != null) {
-            if (remoteEnded(existing)) {
-                // The request already ended: the stream is half-closed (remote), and HEADERS on it is
-                // a stream error STREAM_CLOSED (RFC 9113 §5.1), as DATA is. Taken as trailers again,
-                // each one queued an end marker for as long as the handler ran (BUG-20261203-19).
-                // The block is still decoded: it may update the HPACK dynamic table (§4.3).
-                discardHeaderBlock(streamId, frame);
-                resetForPeerError(existing, Http2ErrorCode.STREAM_CLOSED);
-                return;
-            }
-            if (!frame.endStream()) {
-                throw new Http2ConnectionException(
-                        Http2ErrorCode.PROTOCOL_ERROR,
-                        "Trailers HEADERS frame without END_STREAM on stream " + streamId);
-            }
-            boundHeaderBlock(0, frame.headerBlock().remaining());
-            existing.markTrailers();
-            existing.beginHeaders(frame.headerBlock(), true);
-            if (frame.endHeaders()) {
-                completeHeaders(existing);
-            } else {
-                awaitContinuation(existing);
-            }
+            handleTrailers(existing, frame);
             return;
         }
 
@@ -460,12 +521,12 @@ public final class Http2Connection {
         // Check max concurrent streams (our limit, not the client's). A stream reset by the peer
         // (Rapid Reset, CVE-2023-44487) or by this endpoint for the peer's error (MadeYouReset,
         // CVE-2025-8671) has left the map, but its handler may still run: it keeps its place until
-        // the handler ends (BUG-20261203-19).
+        // the handler ends (BUG-20261203-19). The handlers the peer left running on its ended
+        // connections take places too, past one connection's worth (BUG-20261204-02).
         int max = localSettings.maxConcurrentStreams();
-        if (streams.size() >= max || runningHandlers.get() >= max) {
-            resetStreams.add(streamId); // the DATA the client already sent on it is ignored
-            frameWriter.writeRstStream(streamId, Http2ErrorCode.REFUSED_STREAM);
-            discardHeaderBlock(streamId, frame); // still decoded: it may update the HPACK dynamic table
+        boolean overLimit = streams.size() >= max;
+        if (overLimit || runningHandlers.get() >= handlerPlaces(max)) {
+            refuseStream(frame, overLimit);
             return;
         }
 
@@ -492,6 +553,46 @@ public final class Http2Connection {
         } else {
             awaitContinuation(stream);
         }
+    }
+
+    /** HEADERS on a stream still known: trailers (RFC 9113 §8.1), END_STREAM must be set. */
+    private void handleTrailers(Http2Stream existing, Http2Frame.HeadersFrame frame) throws IOException {
+        int streamId = frame.streamId();
+        if (remoteEnded(existing)) {
+            // The request already ended: the stream is half-closed (remote), and HEADERS on it is
+            // a stream error STREAM_CLOSED (RFC 9113 §5.1), as DATA is. Taken as trailers again,
+            // each one queued an end marker for as long as the handler ran (BUG-20261203-19).
+            // The block is still decoded: it may update the HPACK dynamic table (§4.3).
+            discardHeaderBlock(streamId, frame);
+            resetForPeerError(existing, Http2ErrorCode.STREAM_CLOSED);
+            return;
+        }
+        if (!frame.endStream()) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.PROTOCOL_ERROR, "Trailers HEADERS frame without END_STREAM on stream " + streamId);
+        }
+        boundHeaderBlock(0, frame.headerBlock().remaining());
+        existing.markTrailers();
+        existing.beginHeaders(frame.headerBlock(), true);
+        if (frame.endHeaders()) {
+            completeHeaders(existing);
+        } else {
+            awaitContinuation(existing);
+        }
+    }
+
+    /**
+     * Refuses the stream of {@code frame}. It costs a RST_STREAM and serves nothing. One past the
+     * streams the peer was allowed open ({@code overLimit}) is its doing, and a frame of the budget;
+     * one refused for handlers that run on after their stream was reset, or after their connection
+     * ended, is a client retrying, and counts against a far larger budget.
+     */
+    private void refuseStream(Http2Frame.HeadersFrame frame, boolean overLimit) throws IOException {
+        if (overLimit) countControlFrame();
+        else countRefusal();
+        resetStreams.add(frame.streamId()); // the DATA the client already sent on it is ignored
+        frameWriter.writeRstStream(frame.streamId(), Http2ErrorCode.REFUSED_STREAM);
+        discardHeaderBlock(frame.streamId(), frame); // still decoded: it may update the HPACK dynamic table
     }
 
     /**
@@ -650,10 +751,45 @@ public final class Http2Connection {
         }
     }
 
+    /**
+     * How many handlers this connection may run: {@code max}, less the handlers its peer left
+     * running on ended connections beyond {@code max} of them, or beyond the allowance the system
+     * property {@value OrphanedHandlers#ALLOWANCE_PROPERTY} sets (BUG-20261204-02). A client that loses
+     * a connection full of running calls and reconnects is served at once; a peer that keeps closing
+     * its connections soon finds no place, until its handlers return. A stream past it is refused
+     * (REFUSED_STREAM), which a client may retry.
+     */
+    private int handlerPlaces(int max) {
+        return max - orphanedHandlers.placesTaken(peer, max);
+    }
+
     /** A stream's handler ended, or never started: it leaves the running handlers and the streams served. */
     private void handlerEnded() {
-        runningHandlers.decrementAndGet();
+        handlersLock.lock();
+        try {
+            runningHandlers.decrementAndGet();
+            if (handlersOrphaned) orphanedHandlers.release(peer);
+        } finally {
+            handlersLock.unlock();
+        }
         deadlines.streamEnded();
+    }
+
+    /**
+     * The connection ended: the handlers still running are charged to its peer until each returns
+     * (BUG-20261204-02). They are neither interrupted nor waited for: a handler is application code,
+     * in the middle of work an interrupt could leave half done. Their streams are cancelled, so a
+     * handler that reads its body or writes its response stops there. No handler starts after this:
+     * only the frame loop, which has ended, starts them.
+     */
+    private void orphanRunningHandlers() {
+        handlersLock.lock();
+        try {
+            handlersOrphaned = true;
+            orphanedHandlers.charge(peer, runningHandlers.get());
+        } finally {
+            handlersLock.unlock();
+        }
     }
 
     private void handleData(Http2Frame.DataFrame frame) throws IOException {
@@ -664,6 +800,9 @@ public final class Http2Connection {
             discardData(streamId, flowLength);
             return;
         }
+        // A DATA frame of no flow-controlled byte that does not end the request: no window bounds a
+        // run of them (CVE-2019-9518). One that ends it comes once per stream.
+        if (flowLength == 0 && !frame.endStream()) countControlFrame();
         // Every DATA frame counts against the connection window, whatever its stream (§6.9).
         consumeConnectionWindow(flowLength);
         if (remoteEnded(stream)) {
@@ -797,8 +936,13 @@ public final class Http2Connection {
         }
         consumeConnectionWindow(flowLength);
         if (!resetStreams.contains(streamId)) {
+            // A stream forgotten since, or closed without a reset: answered with a frame. A peer
+            // that cycles over more closed streams than are remembered gets one for each DATA.
+            countControlFrame();
             resetStreams.add(streamId);
             frameWriter.writeRstStream(streamId, Http2ErrorCode.STREAM_CLOSED);
+        } else if (flowLength == 0) {
+            countControlFrame(); // an empty frame on a reset stream: ignored, but bounded by no window
         }
         replenishConnectionWindow();
     }
@@ -824,6 +968,9 @@ public final class Http2Connection {
         if (increment == 0) {
             throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE with zero increment");
         }
+        // Not counted, whatever its increment: a slow reader opens its window as it reads. A stream
+        // waits for a window of MIN_DATA_FRAME (or less: see sendFloor) before it sends, so a few
+        // bytes of window make no DATA frame of a few bytes but on a window that small (BUG-20261204-03).
 
         int streamId = frame.streamId();
         if (streamId == 0) {
@@ -887,15 +1034,36 @@ public final class Http2Connection {
      * handler and the peer nothing. Connection thread only.
      */
     private void countPeerReset() throws Http2ConnectionException {
-        long now = System.nanoTime();
-        double refill = (now - peerResetRefilledAt) * (PEER_RESETS_PER_SECOND / 1e9);
-        peerResetTokens = Math.min(PEER_RESET_BURST, peerResetTokens + refill);
-        peerResetRefilledAt = now;
-        if (peerResetTokens < 1) {
+        if (!peerResets.take()) {
             throw new Http2ConnectionException(
                     Http2ErrorCode.ENHANCE_YOUR_CALM, "Too many streams reset while their handlers ran");
         }
-        peerResetTokens -= 1;
+    }
+
+    /**
+     * Takes one frame that serves no request from the peer's budget, a token bucket of
+     * {@link #CONTROL_FRAME_BURST} refilled at {@link #CONTROL_FRAMES_PER_SECOND}. A peer past it
+     * ends the connection, GOAWAY(ENHANCE_YOUR_CALM) (RFC 9113 §10.5, BUG-20261204-03). Nothing the
+     * server sent earlier adds to it: a peer cannot bank tokens with one response and spend them
+     * later. Connection thread only.
+     */
+    private void countControlFrame() throws Http2ConnectionException {
+        if (!controlFrames.take()) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.ENHANCE_YOUR_CALM, "Too many frames that serve no request");
+        }
+    }
+
+    /**
+     * Takes one stream refused while the peer is within its limit from a token bucket of
+     * {@link #REFUSED_STREAM_BURST} refilled at {@link #REFUSED_STREAMS_PER_SECOND}. A peer past it
+     * ends the connection, GOAWAY(ENHANCE_YOUR_CALM). Connection thread only.
+     */
+    private void countRefusal() throws Http2ConnectionException {
+        if (!refusedStreams.take()) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.ENHANCE_YOUR_CALM, "Too many streams refused while handlers ran on");
+        }
     }
 
     /** Wakes the senders parked on the connection window, so cancelled streams stop waiting. */
@@ -1182,7 +1350,7 @@ public final class Http2Connection {
         int remaining = len;
         while (remaining > 0) {
             // Wait for flow control window availability
-            int allowed = waitForSendWindow(stream);
+            int allowed = waitForSendWindow(stream, remaining);
             int chunkSize = Math.min(remaining, allowed);
 
             frameWriter.writeData(stream, buf, offset, chunkSize, false); // refused on a reset stream
@@ -1289,7 +1457,7 @@ public final class Http2Connection {
         int remaining = len;
         try {
             while (remaining > 0) {
-                int allowed = waitForSendWindow(stream);
+                int allowed = waitForSendWindow(stream, remaining);
                 int chunk = Math.min(remaining, allowed);
                 boolean last = (remaining - chunk) == 0;
                 frameWriter.writeData(stream, data, off, chunk, last && endStream);
@@ -1309,36 +1477,54 @@ public final class Http2Connection {
     // -------------------------------------------------------------------------
 
     /**
-     * Waits until both the connection and stream send windows allow sending data.
-     * Returns the maximum number of bytes that can be sent in one DATA frame,
-     * respecting both windows and the remote max frame size. A stream reset by the peer, or the
-     * end of the connection, ends the wait with an {@link IOException}.
+     * Waits until the connection window is open and the stream window holds
+     * {@link #sendFloor(int) the floor} of the {@code remaining} bytes to write. Returns the maximum
+     * number of bytes that can be sent in one DATA frame, respecting both windows and the remote max
+     * frame size. A stream reset by the peer, or the end of the connection, ends the wait with an
+     * {@link IOException}.
      */
-    private int waitForSendWindow(Http2Stream stream) throws InterruptedException, IOException {
+    private int waitForSendWindow(Http2Stream stream, int remaining) throws InterruptedException, IOException {
         while (true) {
             if (stream.isCancelled()) throw new IOException("stream " + stream.streamId() + " reset");
             int connWindow = connectionSendWindow.get();
             int streamWindow = stream.sendWindow();
             int maxFrame = remoteSettings.maxFrameSize();
-            int allowed = Math.min(Math.min(connWindow, streamWindow), maxFrame);
-
-            if (allowed > 0) {
-                return allowed;
-            }
-
-            // Wait on the connection-level condition if the connection window is the bottleneck,
-            // else on the stream-level one if the stream window is. Every turn sends, parks or
-            // fails: with both windows open, only a frame size of 0 or less stops the send, which
-            // no wait would change. Http2Settings refuses such a size (RFC 9113 §6.5.2); this
-            // keeps the loop from spinning if one ever got through (BUG-20261203-15).
-            if (connWindow <= 0) {
-                if (!awaitConnectionWindow(stream)) connectionWindowStalled();
-            } else if (streamWindow <= 0) {
-                if (!awaitStreamWindow(stream)) streamWindowStalled(stream);
-            } else {
+            // Only a frame size of 0 or less stops a send with both windows open, which no wait
+            // would change. Http2Settings refuses such a size (RFC 9113 §6.5.2); this keeps the
+            // loop from spinning if one ever got through (BUG-20261203-15).
+            if (maxFrame <= 0) {
                 throw new IOException("no DATA frame can be sent: the peer's max frame size is " + maxFrame);
             }
+            if (connWindow > 0 && streamWindow >= sendFloor(remaining)) {
+                return Math.min(Math.min(connWindow, streamWindow), maxFrame);
+            }
+            // Wait on the connection-level condition if the connection window is closed, else on
+            // the stream-level one. The connection window has no floor: a WINDOW_UPDATE of a few
+            // bytes on it feeds one stream, which then takes all of it.
+            if (connWindow <= 0) {
+                if (!awaitConnectionWindow(stream)) connectionWindowStalled();
+            } else if (!awaitStreamWindow(stream, remaining)) {
+                streamWindowStalled(stream);
+            }
         }
+    }
+
+    /**
+     * The stream window a stream waits for before it sends what is left of a write: the
+     * {@code remaining} bytes, {@link #MIN_DATA_FRAME}, or half the peer's
+     * SETTINGS_INITIAL_WINDOW_SIZE (at least one byte), whichever is least (BUG-20261204-03).
+     *
+     * <p>A window opened a byte at a time, by WINDOW_UPDATE or by a SETTINGS that raises every
+     * stream's window, then makes no DATA frame of a byte. Half the initial window, not all of it:
+     * a client that credits back what it reads once half its window is consumed (nghttp2, Netty,
+     * OkHttp; Go once the credit doubles the peer's window) leaves the server more than half of it
+     * whenever it waits for more DATA, so no stream waits on a client waiting on it. A peer that
+     * lowers its initial window to shrink the floor also shrinks every window it holds; it makes a
+     * stream send under 1 KiB only by opening that stream's own window, one WINDOW_UPDATE per frame.
+     */
+    private int sendFloor(int remaining) {
+        int halfInitialWindow = Math.max(1, remoteSettings.initialWindowSize() / 2);
+        return Math.min(remaining, Math.min(MIN_DATA_FRAME, halfInitialWindow));
     }
 
     /**
@@ -1377,12 +1563,20 @@ public final class Http2Connection {
         }
     }
 
-    /** {@link #awaitConnectionWindow} for the send window of {@code stream}. */
-    private boolean awaitStreamWindow(Http2Stream stream) throws InterruptedException {
+    /**
+     * {@link #awaitConnectionWindow} for the send window of {@code stream}, until it holds the
+     * {@link #sendFloor floor} of the {@code remaining} bytes. Progress, which starts a new wait, is
+     * the window growing: a slow reader that opens it a little at a time is not cut.
+     */
+    private boolean awaitStreamWindow(Http2Stream stream, int remaining) throws InterruptedException {
         stream.sendLock().lock();
         try {
             long left = windowWaitNanos;
-            while (stream.sendWindow() <= 0 && !stream.isCancelled()) {
+            int seenWindow = stream.sendWindow();
+            while (stream.sendWindow() < sendFloor(remaining) && !stream.isCancelled()) {
+                int window = stream.sendWindow();
+                if (window > seenWindow) left = windowWaitNanos; // the peer opened it some more
+                seenWindow = window;
                 if (windowWaitNanos == 0) {
                     stream.sendWindowAvailable().await();
                 } else if (left <= 0) {
@@ -1634,6 +1828,8 @@ public final class Http2Connection {
         }
         streams.clear();
         wakeConnectionWindowWaiters();
+        // Before the channels close: once the peer sees the connection end, its handlers are charged.
+        orphanRunningHandlers();
         closeChannels();
     }
 

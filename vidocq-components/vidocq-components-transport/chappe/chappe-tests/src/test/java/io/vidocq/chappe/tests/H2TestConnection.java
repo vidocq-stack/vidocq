@@ -364,6 +364,20 @@ final class H2TestConnection implements AutoCloseable {
         out.write(bytes, 0, bytes.length);
     }
 
+    /**
+     * Ends the client's side (FIN), then reads, skipping frames, until the server closes its side:
+     * once it returns, the server has run its end of the connection. A read past the 5 s socket
+     * timeout fails.
+     */
+    void endAndAwaitServerClose() throws IOException {
+        socket.shutdownOutput();
+        try {
+            while (true) read();
+        } catch (java.io.EOFException | java.net.SocketException _) {
+            // the server closed the connection (FIN, or a reset)
+        }
+    }
+
     @Override
     public void close() throws IOException {
         socket.close();
