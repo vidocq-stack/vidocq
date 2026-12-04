@@ -126,6 +126,20 @@ class KnownExtensionsTest {
                 KnownExtensions.moduleDirectives("servlet-foy", "consumer"));
     }
 
+    /** BUG-20261204-72: an endpoint and a {@code @WebListener} go together, so the Servlet extension comes along. */
+    @Test
+    void foyWebsocketComesWithTheServletExtension() {
+        assertEquals(List.of("servlet-foy", "websocket-foy"), KnownExtensions.withRequired(List.of("websocket-foy")));
+    }
+
+    /** BUG-20261204-72, -76: the tag library brings the pages, which bring servlets and the Expression Language. */
+    @Test
+    void anExtensionBringsOthersTransitively() {
+        assertEquals(Set.of("servlet-foy"), KnownExtensions.brought(List.of("websocket-foy")));
+        assertEquals(Set.of("pages-ibarra", "servlet-foy", "el-peano"), KnownExtensions.brought(List.of("jstl-bodoni")));
+        assertEquals(Set.of(), KnownExtensions.brought(List.of("rest-cassini", "com.acme:acme-extension")));
+    }
+
     /** vidocq#232: the module compiles its pages into itself, so it requires the Ibarra and Peano APIs directly. */
     @Test
     void ibarraPagesRequiresTheApisItsCompiledPagesUse() {

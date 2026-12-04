@@ -337,6 +337,21 @@ class ProjectDoctorTest {
         assertEquals(Diagnostic.Status.OK, check(project).get("Codegen bundles").status());
     }
 
+    /** BUG-20261204-72: the WebSocket extension brings the Servlet one, whose bundle is then no leftover. */
+    @Test
+    void theBundleOfAnExtensionADeclaredOneBringsIsKept(@TempDir Path dir) throws IOException {
+        Path project = create(dir, Set.of("servlet-foy", "websocket-foy"), false, OLD_PARENT);
+        Path pom = project.resolve("pom.xml");
+        removeDependency(pom, "vidocq-runtime-foy-servlet-extension");
+
+        assertEquals(Diagnostic.Status.OK, check(project).get("Codegen bundles").status());
+
+        ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
+
+        assertTrue(Files.readString(pom).contains("vidocq-runtime-foy-servlet-extension-codegen"),
+                Files.readString(pom));
+    }
+
     // -------------------------------------------------------------------------
     // Vauban indexer
     // -------------------------------------------------------------------------

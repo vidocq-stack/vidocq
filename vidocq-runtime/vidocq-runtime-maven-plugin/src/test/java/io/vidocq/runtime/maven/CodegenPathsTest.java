@@ -26,6 +26,8 @@ import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,6 +45,10 @@ class CodegenPathsTest {
     private static final String VERSION = "0.4.0";
     private static final String CASSINI_GROUP = "io.vidocq.runtime.extensions.jakartaee.core";
     private static final String MICROPROFILE_GROUP = "io.vidocq.runtime.extensions.microprofile";
+    private static final String WEB_GROUP = "io.vidocq.runtime.extensions.jakartaee.web";
+    private static final String CORE_CODEGEN = "vidocq-runtime-core-codegen";
+    private static final String SERVLET_CODEGEN = "vidocq-runtime-foy-servlet-extension-codegen";
+    private static final String EL_CODEGEN = "vidocq-runtime-peano-el-extension-codegen";
 
     @Test
     void anExtensionGetsItsCodegenBundleAndTheIndexerInTheConfigurationAndEveryExecution() {
@@ -74,6 +80,44 @@ class CodegenPathsTest {
         assertEquals(List.of("io.vidocq.runtime:vidocq-runtime-core-codegen:" + VERSION,
                 MICROPROFILE_GROUP + ":vidocq-runtime-humboldt-telemetry-extension-codegen:" + VERSION),
                 paths((Xpp3Dom) compiler(model).getConfiguration()));
+    }
+
+    /**
+     * BUG-20261204-72: the WebSocket extension brings the Servlet one, and the {@code @WebListener} and the endpoints of
+     * the application need Foy's processor as if the pom declared it.
+     */
+    @Test
+    void theWebSocketExtensionGetsTheBundleOfTheServletOneItBrings() {
+        Model model = application(dependency(WEB_GROUP, "vidocq-runtime-foy-websocket-extension", null));
+
+        assertEquals(List.of(CORE_CODEGEN, SERVLET_CODEGEN), CodegenPaths.wire(model));
+        assertEquals(List.of("io.vidocq.runtime:" + CORE_CODEGEN + ":" + VERSION,
+                WEB_GROUP + ":" + SERVLET_CODEGEN + ":" + VERSION), paths((Xpp3Dom) compiler(model).getConfiguration()));
+    }
+
+    /**
+     * BUG-20261204-76: a page reads a bean of the application through the property accessors Peano generates for it.
+     * The tag library brings the pages, which bring the Servlet and the Expression Language extensions.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"vidocq-runtime-ibarra-pages-extension", "vidocq-runtime-bodoni-jstl-extension"})
+    void thePagesGetTheBundlesOfTheServletAndExpressionLanguageExtensionsTheyBring(String extension) {
+        Model model = application(dependency(WEB_GROUP, extension, null));
+
+        assertEquals(List.of(CORE_CODEGEN, SERVLET_CODEGEN, EL_CODEGEN), CodegenPaths.wire(model));
+    }
+
+    /** A bundle keeps the version of the extension the pom declares, wherever it stands among the dependencies. */
+    @Test
+    void aDeclaredExtensionGivesTheVersionOfItsBundleRatherThanTheOneThatBringsIt() {
+        Dependency servlet = dependency(WEB_GROUP, "vidocq-runtime-foy-servlet-extension", null);
+        servlet.setVersion("0.4.1");
+        Model model = application(dependency(WEB_GROUP, "vidocq-runtime-foy-websocket-extension", null), servlet);
+
+        CodegenPaths.wire(model);
+
+        assertEquals(List.of("io.vidocq.runtime:" + CORE_CODEGEN + ":" + VERSION,
+                WEB_GROUP + ":" + SERVLET_CODEGEN + ":0.4.1"), paths((Xpp3Dom) compiler(model).getConfiguration()));
     }
 
     /** A pom written before 0.4.0, or by hand, keeps its paths: nothing is declared twice. */

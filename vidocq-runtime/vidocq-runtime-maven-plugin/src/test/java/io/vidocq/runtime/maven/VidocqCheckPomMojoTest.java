@@ -423,6 +423,29 @@ class VidocqCheckPomMojoTest {
         assertDoesNotThrow(() -> strictCheckpom(new MavenProject(model), plain).execute());
     }
 
+    /**
+     * BUG-20261204-72: the plugin wires the bundle of the Servlet extension for the WebSocket one, which brings it, and
+     * the check runs on what the plugin wired.
+     */
+    @Test
+    void theBundleOfAnExtensionADeclaredOneBringsIsNoOrphan(@TempDir Path dir) throws Exception {
+        Path websocket = jarWithDescriptor(dir, "id = websocket-foy\n");
+        Model model = new Model();
+        model.setPackaging("jar");
+        model.addDependency(dep("io.vidocq.runtime.extensions.jakartaee.web", "vidocq-runtime-foy-websocket-extension",
+                "0.4.0"));
+        model.setBuild(compilerWith(CORE_CODEGEN_PATH + """
+                <path>
+                    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                    <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
+                    <version>0.4.0</version>
+                </path>
+                """));
+        VidocqCheckPomMojo mojo = strictCheckpom(new MavenProject(model), websocket);
+
+        assertDoesNotThrow(mojo::execute);
+    }
+
     /** A module that turns annotation processing off runs no processor at all: no indexer to miss. */
     @Test
     void aModuleWithoutAnnotationProcessingNeedsNoCoreCodegen(@TempDir Path dir) throws Exception {

@@ -113,6 +113,14 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- The plugin wires it for the JSP fixture, with the Servlet one: the Pages extension brings both
+             (BUG-20261204-76). -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <artifactId>vidocq-runtime-peano-el-extension-codegen</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- A jar, as the fixture's annotationProcessorPaths entry: a pom-typed dependency stages the pom only,
              and the fixture's compiler then misses the jar in a build that installs nothing. -->
         <dependency>

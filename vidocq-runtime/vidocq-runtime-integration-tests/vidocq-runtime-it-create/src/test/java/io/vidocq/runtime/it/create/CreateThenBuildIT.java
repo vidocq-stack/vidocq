@@ -20,6 +20,8 @@
 package io.vidocq.runtime.it.create;
 
 import io.vidocq.runtime.tooling.ExtensionEditor;
+import io.vidocq.runtime.tooling.KnownExtensions;
+import io.vidocq.runtime.tooling.PomEditor;
 import io.vidocq.runtime.tooling.ProjectDoctor;
 import io.vidocq.runtime.tooling.ProjectScaffolder;
 import io.vidocq.runtime.tooling.ProjectSpec;
@@ -42,6 +44,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.WebSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -54,6 +57,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -556,6 +561,116 @@ class CreateThenBuildIT {
         }
         String run = read(log);
         assertFalse(run.contains(RUNTIME_GENERATION), "the container generated classes at run time:\n" + run);
+    }
+
+    /**
+     * BUG-20261204-72, -76: a pom that declares the WebSocket and Pages extensions, and neither the Servlet nor the
+     * Expression Language one they bring. The {@code @WebListener} still registers the endpoint, and a page reads a
+     * property of an {@code @ApplicationScoped} bean, whose client proxy only the generated accessors can read.
+     */
+    @Test
+    void whatTheDeclaredExtensionsBringIsGeneratedForToo(@TempDir Path dir) throws Exception {
+        String version = System.getProperty("it.version");
+        ProjectScaffolder.scaffold(new ProjectSpec("demo-app", "com.acme", "com.acme.demo.app",
+                Set.of("servlet-foy", "websocket-foy", "pages-ibarra"), null, false), dir, version, SILENT);
+        Path project = dir.resolve("demo-app");
+        useThisBuildsArtifacts(project);
+        Path pom = project.resolve("pom.xml");
+        PomEditor.Result edited = PomEditor.remove(Files.readString(pom), KnownExtensions.resolve("servlet-foy"));
+        assertTrue(edited.changed(), edited.pom());
+        Files.writeString(pom, edited.pom());
+        addTheEchoEndpointAndTheCartPage(project);
+
+        build(project, "brought-extensions.log", "verify");
+
+        Path launcher = project.resolve("target/demo-app-1.0.0-SNAPSHOT/bin/demo-app.sh");
+        Path log = logs().resolve("brought-extensions-run.log");
+        Process application = launch(launcher, "-Dvidocq.http.host=127.0.0.1 -Dvidocq.http.port=0 " + ON_THE_RECORD)
+                .redirectOutput(log.toFile()).start();
+        try (HttpClient client = HttpClient.newHttpClient()) {
+            String authority = "127.0.0.1:" + boundPort(awaitStarted(application, log));
+            assertEquals("total=42", get(client, URI.create("http://" + authority + "/cart.jsp"), "nobody").strip());
+            CompletableFuture<String> echoed = new CompletableFuture<>();
+            WebSocket socket = client.newWebSocketBuilder().buildAsync(URI.create("ws://" + authority + "/echo"),
+                    new WebSocket.Listener() {
+                        @Override
+                        public CompletionStage<?> onText(WebSocket from, CharSequence data, boolean last) {
+                            echoed.complete(data.toString());
+                            return null;
+                        }
+                    }).get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+            socket.sendText("hi", true).get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+            assertEquals("echo hi", echoed.get(START_TIMEOUT.toSeconds(), TimeUnit.SECONDS));
+            socket.abort();
+        } finally {
+            stop(launcher, application);
+        }
+    }
+
+    /** Writes into the created project the endpoint, the listener that registers it, the bean and the page. */
+    private static void addTheEchoEndpointAndTheCartPage(Path project) throws IOException {
+        Path sources = Files.createDirectories(project.resolve("src/main/java/com/acme/demo/app"));
+        Files.writeString(sources.resolve("EchoEndpoint.java"), """
+                package com.acme.demo.app;
+
+                import jakarta.websocket.Endpoint;
+                import jakarta.websocket.EndpointConfig;
+                import jakarta.websocket.MessageHandler;
+                import jakarta.websocket.Session;
+
+                public class EchoEndpoint extends Endpoint {
+                    @Override
+                    public void onOpen(Session session, EndpointConfig config) {
+                        session.addMessageHandler(String.class, (MessageHandler.Whole<String>) text ->
+                                session.getAsyncRemote().sendText("echo " + text));
+                    }
+                }
+                """);
+        Files.writeString(sources.resolve("Endpoints.java"), """
+                package com.acme.demo.app;
+
+                import jakarta.servlet.ServletContextEvent;
+                import jakarta.servlet.ServletContextListener;
+                import jakarta.servlet.annotation.WebListener;
+                import jakarta.websocket.DeploymentException;
+                import jakarta.websocket.server.ServerContainer;
+                import jakarta.websocket.server.ServerEndpointConfig;
+
+                @WebListener
+                public class Endpoints implements ServletContextListener {
+                    @Override
+                    public void contextInitialized(ServletContextEvent event) {
+                        ServerContainer container = (ServerContainer) event.getServletContext()
+                                .getAttribute(ServerContainer.class.getName());
+                        try {
+                            container.addEndpoint(ServerEndpointConfig.Builder.create(EchoEndpoint.class, "/echo").build());
+                        } catch (DeploymentException e) {
+                            throw new IllegalStateException(e);
+                        }
+                    }
+                }
+                """);
+        Files.writeString(sources.resolve("Cart.java"), """
+                package com.acme.demo.app;
+
+                import jakarta.enterprise.context.ApplicationScoped;
+                import jakarta.inject.Named;
+
+                @Named
+                @ApplicationScoped
+                public class Cart {
+                    public int getTotal() {
+                        return 42;
+                    }
+                }
+                """);
+        Path pages = Files.createDirectories(project.resolve("src/main/resources/META-INF/resources"));
+        Files.writeString(pages.resolve("cart.jsp"), "<%@ page contentType=\"text/plain\" %>total=${cart.total}\n");
+        // Foy creates the endpoint, a class no processor generates a factory for.
+        Path moduleInfo = project.resolve("src/main/java/module-info.java");
+        String source = Files.readString(moduleInfo);
+        Files.writeString(moduleInfo, source.substring(0, source.lastIndexOf('}'))
+                + "    opens com.acme.demo.app to io.vidocq.foy.core;\n}\n");
     }
 
     /**

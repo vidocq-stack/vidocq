@@ -99,6 +99,24 @@
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>
+        <!-- The application that declares the WebSocket and Pages extensions alone, and uses what they bring
+             (BUG-20261204-72, -76). -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-foy-websocket-extension</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-ibarra-pages-extension</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <artifactId>vidocq-runtime-peano-el-extension-codegen</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
         <!-- The created security application: Jakarta Security on the extensions frozen at build. -->
         <dependency>
             <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>

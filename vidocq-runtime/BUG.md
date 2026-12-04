@@ -148,6 +148,42 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   checked. Without any repository the default datasource is checked as before, unless the application has named
   datasources and no `vidocq.pool.url`.
 
+## BUG-20261204-76 — `${cart.total}` answers 500 when only `pages-ibarra` or `jstl-bodoni` is in the pom
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#943)
+- **Module**: `vidocq-runtime-maven-plugin` (`CodegenPaths`), the descriptors of `pages-ibarra` and `jstl-bodoni`
+- **Symptom**: a page that reads a property of a `@Named` bean of a normal scope answers 500: `The class
+  'com.acme.Cart_ClientProxy' does not have a readable property 'total'`. With `el-peano` in the pom too, it works.
+- **Repro**: `CreateThenBuildIT.whatTheDeclaredExtensionsBringIsGeneratedForToo`; before the fix, `expected: <200> but
+  was: <500>`. Unit test:
+  `CodegenPathsTest.thePagesGetTheBundlesOfTheServletAndExpressionLanguageExtensionsTheyBring`.
+- **Cause**: BUG-20261204-72. The property accessors of the bean come from the codegen bundle of `el-peano`, which the
+  Pages extension brings and the pom does not declare.
+- **Fix**: the one of BUG-20261204-72: `pages-ibarra` brings `servlet-foy` and `el-peano`, `jstl-bodoni` brings
+  `pages-ibarra`.
+
+## BUG-20261204-72 — The codegen bundle of an extension another one brings is not wired
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#943)
+- **Module**: `vidocq-runtime-maven-plugin` (`CodegenPaths`, `VidocqCheckPomMojo`), `vidocq-runtime-tooling`
+  (`KnownExtensions`, `ProjectDoctor`), the descriptors of `websocket-foy` and `security-kerckhoffs`
+- **Symptom**: with `websocket-foy` and no `servlet-foy` in the pom, the `@WebListener` that registers the endpoints is
+  never called, the handshake answers 404 and the startup report says `anomalies none`. A `@WebServlet` next to
+  `pages-ibarra` alone answers 404 too.
+- **Repro**: `CodegenPathsTest.theWebSocketExtensionGetsTheBundleOfTheServletOneItBrings`; before the fix, the processor
+  path held `vidocq-runtime-core-codegen` alone. End to end:
+  `CreateThenBuildIT.whatTheDeclaredExtensionsBringIsGeneratedForToo`.
+- **Cause**: the WebSocket extension depends on the Servlet one, so servlets run, but the plugin put on the processor
+  path the bundles of the extensions the pom declares itself. Foy's processor did not run: no component, no class index.
+- **Fix**: a descriptor names in `brings-extensions` the extensions it brings and the application uses as if it declared
+  them. The plugin wires their bundles too, transitively, at the version of the extension that brings them unless the pom
+  declares them; `vidocq:checkpom` and the doctor no longer take such a bundle for a leftover. `websocket-foy` also
+  requires `servlet-foy`, as `security-kerckhoffs` does, so `create` and `extension add` write both, with the `requires`
+  a listener needs. `ExtensionCatalogTest.anExtensionWithABundleComesAlongWithIt` fails when an extension depends on one
+  with a bundle and its descriptor does not say so; the dependencies left out are there, each with its reason.
+
 ## BUG-20261204-70 — The first servlet of a created application does not compile
 
 - **Date**: 2026-12-04

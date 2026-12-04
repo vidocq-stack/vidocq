@@ -30,16 +30,19 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.function.Consumer;
 
 /**
  * Puts on maven-compiler-plugin's {@code annotationProcessorPaths}, in the effective model, the Vauban indexer
  * ({@code vidocq-runtime-core-codegen}) and the codegen bundle of each catalog extension the project depends on
- * outside the test scope (Vidocq/vidocq#339, evolution 2). A path the project already declares is kept as it is.
+ * outside the test scope (Vidocq/vidocq#339, evolution 2), and of each one such an extension brings, which the
+ * application uses without declaring it (BUG-20261204-72). A path the project already declares is kept as it is.
  *
  * <p>The paths go into the plugin's configuration and into each of its executions, as Maven has already copied the
  * plugin's configuration into them when it built the model. Only a project that declares this plugin is touched:
@@ -59,8 +62,10 @@ final class CodegenPaths {
     private static final String PATHS = "annotationProcessorPaths";
     /** Generated from the extensions' descriptors; read by {@code KnownExtensions} too. */
     static final String CATALOG = "META-INF/vidocq/extension-catalog.properties";
-    /** {@code groupId:artifactId} of a catalog extension → {groupId, artifactId} of its codegen bundle. */
-    private static final Map<String, String[]> BUNDLES = bundles();
+    private static final String ARTIFACT_ID = ".artifactId";
+    private static final Properties EXTENSIONS = catalog();
+    /** {@code groupId:artifactId} of a catalog extension → its id. */
+    private static final Map<String, String> IDS = ids();
 
     private CodegenPaths() {}
 
@@ -88,9 +93,14 @@ final class CodegenPaths {
                 .anyMatch(p -> RUNTIME_GROUP.equals(p.getGroupId()) && PLUGIN.equals(p.getArtifactId()));
     }
 
-    /** artifactId → {groupId, artifactId, version}: the indexer first, then one bundle per extension. */
+    /**
+     * artifactId → {groupId, artifactId, version}: the indexer first, then one bundle per extension, then those of the
+     * extensions they bring. A bundle takes the version of its extension when the project declares it, else of the one
+     * that brings it.
+     */
     private static Map<String, String[]> wanted(Model model) {
         Map<String, String[]> wanted = new LinkedHashMap<>();
+        Map<String, String[]> brought = new LinkedHashMap<>();
         String runtimeVersion = null;
         for (Dependency d : model.getDependencies()) {
             if ("test".equals(d.getScope())) {
@@ -99,11 +109,12 @@ final class CodegenPaths {
             if (RUNTIME_GROUP.equals(d.getGroupId()) && CORE.equals(d.getArtifactId())) {
                 runtimeVersion = d.getVersion();
             }
-            String[] bundle = BUNDLES.get(d.getGroupId() + ":" + d.getArtifactId());
-            if (bundle != null) {
-                wanted.put(bundle[1], new String[] {bundle[0], bundle[1], d.getVersion()});
+            String id = IDS.get(d.getGroupId() + ":" + d.getArtifactId());
+            if (id != null) {
+                addBundle(id, d.getVersion(), wanted);
+                addBrought(id, d.getVersion(), brought, new HashSet<>());
             }
-            if (runtimeVersion == null && !wanted.isEmpty()) {
+            if (runtimeVersion == null && !(wanted.isEmpty() && brought.isEmpty())) {
                 runtimeVersion = d.getVersion();
             }
         }
@@ -113,7 +124,27 @@ final class CodegenPaths {
         Map<String, String[]> ordered = new LinkedHashMap<>();
         ordered.put(CORE_CODEGEN, new String[] {RUNTIME_GROUP, CORE_CODEGEN, runtimeVersion});
         ordered.putAll(wanted);
+        brought.forEach(ordered::putIfAbsent);
         return ordered;
+    }
+
+    /** Adds the bundle of the extension {@code id} to {@code bundles}, when it ships one. */
+    private static void addBundle(String id, String version, Map<String, String[]> bundles) {
+        String codegen = property(id, ".codegen");
+        if (!codegen.isEmpty()) {
+            bundles.putIfAbsent(codegen, new String[] {property(id, ".groupId"), codegen, version});
+        }
+    }
+
+    /** Adds the bundles of the extensions {@code id} brings, transitively; {@code seen} ends a cycle. */
+    private static void addBrought(String id, String version, Map<String, String[]> bundles, Set<String> seen) {
+        for (String brought : property(id, ".brings-extensions").split(",", -1)) {
+            String other = brought.strip();
+            if (!other.isEmpty() && seen.add(other)) {
+                addBundle(other, version, bundles);
+                addBrought(other, version, bundles, seen);
+            }
+        }
     }
 
     private static void addTo(Object configuration, Consumer<Object> setter, Map<String, String[]> wanted,
@@ -150,7 +181,7 @@ final class CodegenPaths {
         }
     }
 
-    private static Map<String, String[]> bundles() {
+    private static Properties catalog() {
         Properties catalog = new Properties();
         try (InputStream in = CodegenPaths.class.getClassLoader().getResourceAsStream(CATALOG)) {
             if (in == null) {
@@ -160,19 +191,23 @@ final class CodegenPaths {
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
-        Map<String, String[]> bundles = new HashMap<>();
-        for (String key : catalog.stringPropertyNames()) {
-            if (!key.endsWith(".artifactId")) {
-                continue;
-            }
-            String id = key.substring(0, key.length() - ".artifactId".length());
-            String groupId = catalog.getProperty(id + ".groupId", "").strip();
-            String codegen = catalog.getProperty(id + ".codegen", "").strip();
-            if (!groupId.isEmpty() && !codegen.isEmpty()) {
-                bundles.put(groupId + ":" + catalog.getProperty(key).strip(), new String[] {groupId, codegen});
+        return catalog;
+    }
+
+    private static Map<String, String> ids() {
+        Map<String, String> ids = new HashMap<>();
+        for (String key : EXTENSIONS.stringPropertyNames()) {
+            if (key.endsWith(ARTIFACT_ID)) {
+                String id = key.substring(0, key.length() - ARTIFACT_ID.length());
+                ids.put(property(id, ".groupId") + ":" + property(id, ARTIFACT_ID), id);
             }
         }
-        return bundles;
+        return ids;
+    }
+
+    /** The {@code key} of the extension {@code id} in the catalog, empty when its descriptor has none. */
+    private static String property(String id, String key) {
+        return EXTENSIONS.getProperty(id + key, "").strip();
     }
 
     private static Xpp3Dom element(String name, String value) {

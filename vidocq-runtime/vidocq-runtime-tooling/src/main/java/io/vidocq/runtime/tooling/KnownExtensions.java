@@ -22,10 +22,12 @@ package io.vidocq.runtime.tooling;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.EnumMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -310,6 +312,24 @@ public final class KnownExtensions {
             addWithRequired(required, ordered);
         }
         ordered.add(id);
+    }
+
+    /**
+     * The extensions {@code ids} bring as part of what the application writes for them, transitively, from the
+     * descriptors' {@code brings-extensions}: the WebSocket extension brings servlets. The codegen bundle of each is on
+     * the processor path as if the application declared it (BUG-20261204-72).
+     */
+    public static Set<String> brought(Collection<String> ids) {
+        Set<String> brought = new LinkedHashSet<>();
+        Deque<String> following = new ArrayDeque<>(ids);
+        while (!following.isEmpty()) {
+            for (String id : csv(property(canonicalId(following.pop()), "brings-extensions"))) {
+                if (brought.add(id)) {
+                    following.add(id);
+                }
+            }
+        }
+        return brought;
     }
 
     /** The extensions {@code id} goes with, from its descriptor's {@code companion-of}; empty for most. */

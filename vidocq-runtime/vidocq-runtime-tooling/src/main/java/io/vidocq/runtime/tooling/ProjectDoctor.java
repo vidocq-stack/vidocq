@@ -570,11 +570,12 @@ public final class ProjectDoctor {
         return extensions;
     }
 
-    /** The catalog codegen bundles on the processor path whose extension the pom does not declare. */
+    /** The catalog codegen bundles on the processor path whose extension the pom does not declare, nor another brings. */
     private static List<ExtensionCoordinate> orphanCodegens(List<ExtensionCoordinate> paths,
                                                            Map<String, ExtensionCoordinate> extensions) {
+        Set<String> brought = KnownExtensions.brought(extensions.keySet());
         return KnownExtensions.catalog().stream()
-                .filter(e -> !extensions.containsKey(e.id()))
+                .filter(e -> !extensions.containsKey(e.id()) && !brought.contains(e.id()))
                 .flatMap(e -> KnownExtensions.codegenBundle(e.id()).stream())
                 .filter(paths::contains)
                 .toList();

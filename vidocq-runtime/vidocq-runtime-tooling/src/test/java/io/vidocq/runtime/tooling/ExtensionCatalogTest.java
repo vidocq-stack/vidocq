@@ -36,7 +36,9 @@ import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -87,6 +89,58 @@ class ExtensionCatalogTest {
                             key + " names " + bundle + ", which is no module of " + EXTENSIONS);
                 }
             }
+        }
+    }
+
+    /**
+     * The extensions another one depends on for its own work only, though they have a bundle: what the application
+     * writes for them needs the application to declare them.
+     */
+    private static final Map<String, Set<String>> INTERNAL = Map.of(
+            // Their endpoints are theirs. A resource of the application needs `requires` the two do not write.
+            "health-knock", Set.of("rest-cassini", "config-ravel"),
+            "metrics-dirac", Set.of("rest-cassini", "config-ravel"),
+            // The expressions of the annotations. The accessors of a @Named bean need `requires io.vidocq.peano.api`.
+            "security-kerckhoffs", Set.of("el-peano"),
+            // The bundle of each runs Ravel's extension itself.
+            "fault-tolerance-heisenberg", Set.of("config-ravel"),
+            "jwt-cervantes", Set.of("config-ravel"),
+            "openapi-grimm", Set.of("config-ravel"),
+            "rest-client-cyrano", Set.of("config-ravel"),
+            "telemetry-humboldt", Set.of("config-ravel"));
+
+    /**
+     * BUG-20261204-72, -76: an extension whose pom depends on one with a codegen bundle says whether the application uses
+     * it too, with {@code brings-extensions}: the plugin then wires that bundle. Nothing else would, as the application
+     * need not declare what comes along.
+     */
+    @Test
+    void anExtensionWithABundleComesAlongWithIt() throws IOException {
+        Map<String, String> bundled = new TreeMap<>();
+        for (RegistryEntry e : KnownExtensions.catalog()) {
+            if (KnownExtensions.codegenBundle(e.id()).isPresent()) {
+                bundled.put(e.artifactId(), e.id());
+            }
+        }
+        for (RegistryEntry e : KnownExtensions.catalog()) {
+            Set<String> silent = new TreeSet<>();
+            for (Map.Entry<String, String> dependency : texts(pomOf(e.artifactId()),
+                    at -> at.equals("project/dependencies/dependency/artifactId"))) {
+                if (bundled.containsKey(dependency.getValue())) {
+                    silent.add(bundled.get(dependency.getValue()));
+                }
+            }
+            silent.removeAll(KnownExtensions.brought(List.of(e.id())));
+            silent.removeAll(INTERNAL.getOrDefault(e.id(), Set.of()));
+            assertEquals(Set.of(), silent, e.id() + " depends on these extensions, which have a codegen bundle: name them"
+                    + " in brings-extensions of its " + KnownExtensions.DESCRIPTOR + ", or in INTERNAL with the reason");
+        }
+    }
+
+    private static Path pomOf(String artifactId) throws IOException {
+        try (var modules = Files.walk(EXTENSIONS, 2)) {
+            return modules.filter(p -> p.getFileName().toString().equals(artifactId)).findFirst().orElseThrow()
+                    .resolve("pom.xml");
         }
     }
 
