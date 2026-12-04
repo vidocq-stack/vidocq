@@ -1444,3 +1444,19 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   method keeps working.
 - **Open**: on the dynamic path (a locator that returns `Object`), the route keeps the annotated method, because the
   returned instance may be a CDI client proxy whose overrides carry no annotation (`20261203-F26`).
+
+## BUG-20261205-80 — The interface of a REST client is served as a resource of the application
+
+- **Date**: 2026-12-04
+- **Status**: FIXED (`fix/cassini-client-interfaces`)
+- **Module**: `cassini-cdi` (`BeansByClass`), used by `VaubanBeanProvider` and `CdiBeanProvider`
+- **Symptom**: an application that injects a REST client (`@RegisterRestClient`) has the paths of its interface among
+  its own routes (`GET /{x} LabClient#get`). When the package of the interface is not exported to Cassini, it does not
+  start (`InaccessibleObjectException`).
+- **Minimal repro**: `ClientInterfaceIsNoResourceTest` (Vauban), `WeldClientInterfaceTest` (Weld): a synthetic bean
+  whose bean class is an interface with `@Path`.
+- **Cause**: a class with `@Path` among the bean classes was a resource. The extension of a REST client registers
+  `addBean(<the interface>)` where the extensions run at start. In a packaged application it registers
+  `addBean(Object.class).type(<the interface>)`, which hid the bug there.
+- **Fix**: an interface is no resource class: `BeansByClass.beanClasses()` leaves it out. A class that implements an
+  interface with `@Path` is a resource as before.

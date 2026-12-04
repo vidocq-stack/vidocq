@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -102,9 +103,15 @@ public final class BeansByClass {
         this.beans = Collections.unmodifiableMap(byClass);
     }
 
-    /** The bean classes, in the order the container lists its beans, whatever their qualifiers. */
+    /**
+     * The bean classes among which Cassini looks for resources and providers, in the order the container lists its
+     * beans, whatever their qualifiers. An interface is none of them: it is the class of a synthetic bean, as the one
+     * a REST client registers for its interface, whose {@code @Path} describes another server (BUG-20261205-80).
+     */
     public Set<Class<?>> beanClasses() {
-        return beans.keySet();
+        Set<Class<?>> classes = new LinkedHashSet<>(beans.keySet());
+        classes.removeIf(Class::isInterface);
+        return classes;
     }
 
     /**
