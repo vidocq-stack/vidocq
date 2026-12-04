@@ -2,7 +2,7 @@
 :description: TLS, HTTP/2, HTTP/3 (planned), gzip, virtual hosts, static files, standalone CLI.
 
 [.lead]
-This page collects the operational recipes: terminating TLS, negotiating HTTP/2 via ALPN, mounting several sub-applications, serving static files with zero-copy, negotiating compression, and running the `chappe serve` CLI to ship a site without a Java launcher.
+Recipes for the Java API of Chappe: TLS and client certificates, HTTP/2, several hosts or sub-applications on one server, static files, compression. The settings, with their defaults, are on xref:configuration.adoc[Configuration]; a Vidocq application sets most of them xref:configuration.adoc#with-vidocq[in `vidocq.properties`], xref:https.adoc[HTTPS] included.
 
 == TLS / HTTPS
 
@@ -130,7 +130,7 @@ Chappe does not ship a named "VirtualHost" abstraction — prefer a `Router` tha
 Handler hostA = Router.builder().get("/", _ -> Response.ok("site A")).build();
 Handler hostB = Router.builder().get("/", _ -> Response.ok("site B")).build();
 
-Handler dispatcher = req -> switch (req.header("Host").orElse("")) {
+Handler dispatcher = req -> switch (req.header("Host").orElse("").replaceFirst(":\\d+$", "")) {   // the host without its port
     case "a.example.com" -> hostA.handle(req);
     case "b.example.com" -> hostB.handle(req);
     default -> Response.of(StatusCode.NOT_FOUND);
@@ -180,7 +180,9 @@ Auto-skip rules:
 * the body is below 1 KiB (default threshold);
 * the response already carries a `Content-Encoding`;
 * `Cache-Control: no-transform` is present;
-* the `Content-Type` is not text-like (text/* + application/json + application/xml + application/javascript + +xml + +json).
+* the `Content-Type` is not a kind of text: `text/*`, JSON, XML, JavaScript, SVG and WebAssembly are compressed, images, archives and the other types are not.
+
+WARNING: Keep the filter away from a stream of events. It compresses a response once it is whole: a `text/event-stream` (Server-Sent Events) sent through it reaches the client only when it ends. Put the filter on a `group` that holds the other routes, or set `Cache-Control: no-transform` on the stream.
 
 `AcceptEncoding.parse(header)` and `AcceptEncoding.accepts(header, coding)` expose the RFC 9110 §12.5.3 algorithm (q-values, wildcard, implicit `identity`) — handy for handlers that want to negotiate themselves.
 
@@ -207,39 +209,7 @@ Inside the mounted handler:
 
 == Standalone CLI
 
-To serve a static site without an application launcher (typical Docker case):
-
-[source,bash]
-----
-./mvnw -ntp -pl vidocq-components/vidocq-components-transport/chappe/chappe-cli -am package
-java \
-     -jar vidocq-components/vidocq-components-transport/chappe/chappe-cli/target/chappe-cli-*-shaded.jar \
-     serve --root /var/www/site --port 8080 --gzip
-----
-
-Configuration through a YAML file (documented subset: nested maps, lists, scalars, `#` comments; no anchors, no multilines):
-
-[source,yaml]
-----
-server:
-  port: 8080
-  bind: 0.0.0.0
-
-static:
-  root: /var/www/site
-  spa-fallback: /index.html
-  cache-control: "max-age=3600, public"
-  gzip: true
-
-headers:
-  always:
-    X-Content-Type-Options: "nosniff"
-    Referrer-Policy: "strict-origin-when-cross-origin"
-  staging:                       # active when env var STAGING=true
-    X-Robots-Tag: "noindex, nofollow"
-----
-
-CLI flags override YAML values. See xref:reference.adoc#_chappe_serve_cli[Reference — `chappe serve` CLI] for the full flag list.
+`chappe serve` serves a folder without a Java launcher, the usual case of a container that holds a static site. How to get it and start it: xref:integration.adoc#chappe-serve[Integration, `chappe serve`]. Its flags, environment variables and YAML file: xref:configuration.adoc#cli[Configuration, the `chappe serve` command].
 
 == Diagram: per-connection pipeline decision
 
