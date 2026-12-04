@@ -2,7 +2,7 @@
 
 ## BUG-20261203-07 — A servlet whose superclass carries `@ServletSecurity` is deployed unprotected
 
-- Date: 2026-12-03 (security scan 20261201-F7, F8, F10).
+- Date: 2026-12-03 (found by a security review).
 - Symptom: with `@ServletSecurity(@HttpConstraint(rolesAllowed = "admin"))` on an abstract base servlet and an
   unannotated subclass mapped by `@WebServlet`, `web.xml` or `addServlet`, an anonymous `GET` answered `200`. The
   annotation is `@Inherited` (Servlet 6.1 section 13.4.1).

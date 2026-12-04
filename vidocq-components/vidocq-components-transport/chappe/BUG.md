@@ -360,7 +360,7 @@ cause hypothesis, and status.
 - **Date**: 2026-12-03
 - **Status**: FIXED on `fix/chappe-h2-idle-timeout`
 - **Module**: `chappe-http` (`Http2Connection`, `Http2FrameReader`, new `Http2Deadlines`)
-- **Origin**: security scan 20261201, the defect BUG-20261203-16 left open
+- **Origin**: found by a security review, the defect BUG-20261203-16 left open
 - **Symptom**: `idleTimeout` never applied to an HTTP/2 connection. The preface and the frame loop read with no
   deadline, over h2c (prior knowledge) and TLS (ALPN `h2`) alike, so each of these held a connection, its virtual
   thread and two pooled 16 KiB buffers until the client closed it:
@@ -472,7 +472,7 @@ cause hypothesis, and status.
 - **Date**: 2026-12-03
 - **Status**: FIXED on `fix/chappe-grpc-gzip-limit`
 - **Module**: `chappe-http` (`GrpcCallImpl`, `GrpcWebCallImpl`, `GrpcFrameReader`)
-- **Origin**: security scan 20261201-F4 (`Vidocq/vidocq-security-scans#7`)
+- **Origin**: found by a security review
 - **Symptom**: the 4 MiB receive limit applied to the length on the wire only. A `grpc-encoding: gzip` message
   was inflated with `GZIPInputStream.readAllBytes()`, so a few KiB could expand to any size on the heap, on each
   of the 100 streams of a connection. It reached every `Router.grpc` route and `Router.grpcWeb` over HTTP/2,
@@ -503,7 +503,7 @@ cause hypothesis, and status.
 - **Date**: 2026-12-03
 - **Status**: FIXED on `fix/chappe-h2-body-eof`
 - **Module**: `chappe-http` (`Http2BodyInputStream`)
-- **Origin**: `Vidocq/vidocq-security-scans#36`; `OtlpGrpcTlsTest` (humboldt) failed once on CI, a unary gRPC call
+- **Origin**: `OtlpGrpcTlsTest` (humboldt) failed once on CI, a unary gRPC call
   reaching its handler with no message
 - **Symptom**: now and then, a handler read a request body that ended cleanly and was missing its last DATA frames:
   `GrpcCall.receive()` returned `null`, a form or an upload was cut short, and nothing failed.
@@ -525,7 +525,7 @@ cause hypothesis, and status.
 - **Status**: FIXED on `fix/chappe-websocket-allocation`
 - **Module**: `chappe-http` (`WebSocketFrameReader`, `WebSocketConnection`, `HttpConnection`), `chappe-api`
   (`WebSocket`); Foy (`WebSocketPeer`, `WebSocketTakeover`, `FoySession`) passes its session limits down
-- **Origin**: security scan 20261201-F3 (`Vidocq/vidocq-security-scans#6`)
+- **Origin**: found by a security review
 - **Symptom**: any client that completes a WebSocket handshake, on a native route or a Foy endpoint, sends a
   14-byte frame header declaring a payload of up to 64 MiB and nothing more: the server allocates the whole
   declared length at once, then waits for the payload with no deadline. About 16 silent connections per GiB of
@@ -585,18 +585,18 @@ cause hypothesis, and status.
 - **Date**: 2026-12-03
 - **Status**: FIXED on `fix/chappe-h2-stream-limits`
 - **Module**: `chappe-http` (`Http2Connection`)
-- **Origin**: security scan 20261202-F28 (`Vidocq/vidocq-security-scans#5`); `#15` and `#16`, noticed while
+- **Origin**: found by a security review; the send window and reset defects were noticed while
   fixing BUG-20261203-15 and only read until this entry reproduced them
 - **Symptom**: three denials of service open to any client that reaches an HTTP/2 listener, h2c or TLS, in the
   default configuration:
-  - **trailers on an ended stream (#5)** — a second `HEADERS` with `END_STREAM` on a stream whose request already
+  - **trailers on an ended stream** — a second `HEADERS` with `END_STREAM` on a stream whose request already
     ended was taken as trailers again, and each one added an end marker to the stream's unbounded body queue for as
     long as the handler ran: 9-byte frames (an empty header block) grow the heap without bound.
-  - **a send window that never opens (#15)** — a client that sets `SETTINGS_INITIAL_WINDOW_SIZE` to 0, or never
+  - **a send window that never opens** — a client that sets `SETTINGS_INITIAL_WINDOW_SIZE` to 0, or never
     credits the connection window, gets the response `HEADERS`, then each response thread waits forever in
     `awaitStreamWindow` / `awaitConnectionWindow`, holding its body; 100 streams per connection, any number of
     connections, and `writeTimeout` never fires since nothing is written.
-  - **Rapid Reset (CVE-2023-44487) and MadeYouReset (CVE-2025-8671) (#16)** — `handleRstStream` and `resetStream`
+  - **Rapid Reset (CVE-2023-44487) and MadeYouReset (CVE-2025-8671)** — `handleRstStream` and `resetStream`
     drop the stream from the map, so `SETTINGS_MAX_CONCURRENT_STREAMS` stops counting it, while its handler runs
     on: a loop of `HEADERS` + `RST_STREAM`, or of `HEADERS` + a frame the server must reset (here `DATA` on a
     half-closed stream), starts any number of handlers at once. Nothing counted resets.
@@ -609,7 +609,7 @@ cause hypothesis, and status.
   "300 handlers ran at once, past SETTINGS_MAX_CONCURRENT_STREAMS" (100 advertised);
   `aSustainedFloodOfResetsEndsTheConnection`, "50 rounds of 100 resets, and the connection lives on". The guards:
   trailers that end a request are served, a window opened 500 bytes every 150 ms is not cut, a streamed response
-  with 1.2 s gaps is not cut, three rounds of 100 cancelled streams keep the connection. The heap growth of #5 was
+  with 1.2 s gaps is not cut, three rounds of 100 cancelled streams keep the connection. The heap growth of the trailers was
   not measured: it follows from `Http2Stream.signalEndStream`, which queues one buffer per call.
 - **Cause**:
   - `handleHeaders` applied the trailers path to any stream still in the map, without the `remoteEnded` check that
@@ -669,7 +669,7 @@ cause hypothesis, and status.
 - **Date**: 2026-12-03
 - **Status**: FIXED on `fix/chappe-tls-handshake-spin`
 - **Module**: `chappe-http` (`SslHandler`)
-- **Origin**: security scan 20261201-F13 (Vidocq/vidocq-security-scans#4); the review of the fix found the
+- **Origin**: found by a security review; the review of the fix found the
   renegotiation case, which `main` has too
 - **Symptom**: two spins of a connection's thread at 100 % of a carrier thread. Enough of them hold every carrier
   thread, the deadline watchdogs included.
@@ -733,7 +733,7 @@ cause hypothesis, and status.
 - **Status**: FIXED on `fix/chappe-h2-settings-limits`
 - **Module**: `chappe-http` (`Http2Connection`, `Http2FrameReader`, `Http2Settings`); `chappe-grpc-client`
   (`ClientConnection.onSettings`, which now relies on `Http2Settings`)
-- **Origin**: security scan 20261201-F2, F5, F6, F9, F11
+- **Origin**: found by a security review
 - **Symptom**: three denials of service open to any client that reaches an HTTP/2 listener, h2c or TLS:
   - **frame size** — a client sends `SETTINGS_MAX_FRAME_SIZE` 1 MiB, then any frame longer than 16,384 bytes:
     the connection's thread spins at 100 % of a core forever and the connection is never served nor closed.
@@ -776,7 +776,7 @@ cause hypothesis, and status.
 - **Status**: FIXED by BUG-20261203-23 on `fix/chappe-h2-idle-timeout`, for HTTP/2; the TLS HTTP/1.1 wait it
   names below stays open, outside this entry
 - **Module**: `chappe-http` (`Http2Connection`), `chappe-core` (`ChappeServer`)
-- **Origin**: security scan 20261201 (reported with F2, F5, F6, F9, F11)
+- **Origin**: found by a security review (reported with the defects of BUG-20261203-15)
 - **Symptom**: a client that opens an HTTP/2 connection (h2c: `PRI * ` and nothing more; TLS: the handshake with
   ALPN `h2`, then nothing) holds the connection, its virtual thread and two pooled 16 KiB buffers until it closes
   it. `ServerConfig.idleTimeout` bounds only the first read of a cleartext connection and the TLS handshake; the

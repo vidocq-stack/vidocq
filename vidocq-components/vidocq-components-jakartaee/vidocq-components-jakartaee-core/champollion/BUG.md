@@ -9,7 +9,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 ## BUG-20261203-18 — Numbers of an untrusted document cost unbounded CPU and heap
 
 - **Date** : 2026-12-03
-- **Statut** : FIXED. Vidocq/vidocq-security-scans#8 and #9.
+- **Statut** : FIXED.
 - **Module touché** : `champollion-jsonp` (`JsonReaderTokenizer`, `JsonStringTokenizer`, `ChampollionJsonNumber`,
   the parser and reader factories), `champollion-jsonb` (`RuntimeReadRegistry`, the formatted number writer),
   `champollion-protobuf` (`ProtobufJsonRuntime`).

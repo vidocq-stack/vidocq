@@ -123,7 +123,7 @@ class Http2StreamLimitsTest {
         }
     }
 
-    // --- A: frames on a stream whose request ended (#5) --------------------------------------------
+    // --- A: frames on a stream whose request ended -------------------------------------------------
 
     /**
      * A second HEADERS with END_STREAM on a stream whose request already ended is a stream error
@@ -185,7 +185,7 @@ class Http2StreamLimitsTest {
         }
     }
 
-    // --- B: a send window the peer never opens (#15) -----------------------------------------------
+    // --- B: a send window the peer never opens -----------------------------------------------------
 
     /**
      * A client that sets SETTINGS_INITIAL_WINDOW_SIZE to 0 and never sends a WINDOW_UPDATE: the
@@ -418,7 +418,7 @@ class Http2StreamLimitsTest {
         }
     }
 
-    // --- C: Rapid Reset and MadeYouReset (#16) -----------------------------------------------------
+    // --- C: Rapid Reset and MadeYouReset -----------------------------------------------------------
 
     /**
      * Rapid Reset (CVE-2023-44487): HEADERS then RST_STREAM, over and over. The reset frees the
