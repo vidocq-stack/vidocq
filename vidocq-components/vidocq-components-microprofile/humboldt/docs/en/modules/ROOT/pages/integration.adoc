@@ -1,0 +1,439 @@
+= Integration
+:description: Put Humboldt in your stack: Vidocq with the CLI or Maven, plain Java, a main with Weld, Tomcat, Open Liberty, Quarkus.
+
+[.lead]
+How to add Humboldt to the stack you have. Each recipe starts from an existing project and ends with a span that a collector receives.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the Telemetry extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| Plain Java, without CDI
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Humboldt 0.4.0
+
+| A `main`, with Weld or another CDI container
+| <<cdi-se>>
+| Tests of every build, with Weld 6.0
+
+| Tomcat, or another Servlet container
+| <<servlet-container>>: spans of your methods, not of the requests
+| By hand with Humboldt 0.4.0, Tomcat 11.0.26 and Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| By hand with Humboldt 0.4.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| Use the telemetry of the server when it has one
+| Not tried
+|===
+
+*Should you?* Open Liberty (`mpTelemetry`) and Quarkus (`quarkus-opentelemetry`) have their own, which also sees what their other parts do: their HTTP server, their database pool. Your code, written against the OpenTelemetry API, is the same with both. Take Humboldt there to have no OpenTelemetry SDK, no gRPC nor protobuf library in the application. Never keep both.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with REST and telemetry:
+
+[source,bash]
+----
+vidocq create --name shop --group-id com.acme --extension cassini-rest --extension humboldt-telemetry
+cd shop
+----
+
+xref:getting-started.adoc#with-vidocq[Getting started] makes it show its first trace. With Docker, `vidocq dev` starts a collector and Grafana for you: xref:vidocq-extension.adoc#dev-service[The collector of `vidocq dev`].
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add humboldt-telemetry
+vidocq dev
+----
+
+`extension add` writes in these files:
+
+.pom.xml
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-humboldt-telemetry-extension</artifactId>
+</dependency>
+----
+
+.module-info.java
+[source,java]
+----
+requires io.vidocq.runtime.extensions.microprofile.humboldt; // vidocq:humboldt-telemetry
+----
+
+.vidocq.properties
+[source,properties]
+----
+otel.sdk.disabled=false
+otel.service.name=shop
+otel.exporter.otlp.endpoint=http://localhost:4318
+otel.exporter.otlp.protocol=http/protobuf
+----
+
+The last key has no effect in {project-version}: xref:configuration.adoc#not-read[keys that are not read].
+
+It also declares the collector of `vidocq dev` on the Maven plugin. When the project has `mansart-pool` too, it adds xref:vidocq-extension.adoc#jdbc-telemetry[a span for each SQL statement].
+
+No collector on this machine? xref:configuration.adoc#no-collector[Set this first], or the log fills with errors.
+
+`vidocq extension remove humboldt-telemetry` does the reverse, and `./mvnw vidocq:add-extension -Dextensions=humboldt-telemetry` is the same command without the CLI.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+`extension add` adds the extension only. What makes a Maven project a Vidocq application is the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project], with `humboldt-telemetry` as the extension to add.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The CLI is not required. In a project that has the BOM, the runtime and its plugin (xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[the complete files]), write yourself the dependency, the `requires` and the keys above. The plugin gives the annotation processor of the extension to the compiler.
+
+[source,bash]
+----
+./mvnw vidocq:dev
+----
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[what the extension adds].
+
+[#sample]
+== The application used below
+
+One method whose calls you want to see. It names the OpenTelemetry annotations only:
+
+[source,java]
+----
+@ApplicationScoped
+public class StockService {
+
+    @WithSpan("stock.reserve")
+    public int reserve(@SpanAttribute("item") String item) {
+        return 3;
+    }
+}
+----
+
+[#start-the-sdk]
+=== Start the SDK once
+
+Vidocq starts it for you. Elsewhere nobody does, and then nothing is recorded, without an error: `@WithSpan` runs and makes no span. In a server, this bean does it:
+
+[source,java]
+----
+import io.opentelemetry.api.GlobalOpenTelemetry;
+import io.vidocq.humboldt.runtime.AutoConfiguredHumboldt;
+import io.vidocq.humboldt.runtime.HumboldtAutoConfigure;
+import jakarta.annotation.PreDestroy;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.Initialized;
+import jakarta.enterprise.event.Observes;
+import java.util.concurrent.TimeUnit;
+
+@ApplicationScoped
+public class Telemetry {
+
+    private AutoConfiguredHumboldt sdk;
+
+    void start(@Observes @Initialized(ApplicationScoped.class) Object started) {
+        sdk = HumboldtAutoConfigure.configure();
+        GlobalOpenTelemetry.set(sdk);
+    }
+
+    @PreDestroy
+    void stop() {
+        sdk.flush().join(5, TimeUnit.SECONDS);
+        sdk.close();
+    }
+}
+----
+
+The settings come from the environment or from `-D`, not from a file: xref:configuration.adoc#standalone[Configuration, Standalone].
+
+[source,bash]
+----
+export OTEL_SDK_DISABLED=false
+export OTEL_SERVICE_NAME=shop
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+----
+
+[#cdi-se]
+== A `main` with a CDI container
+
+`humboldt-cdi` runs on any CDI container, and brings none.
+
+[source,xml,subs=attributes+]
+----
+<dependencies>
+    <!-- @WithSpan, and the injection of Tracer, Meter, Logger and Span -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-cdi</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <!-- the OpenTelemetry SDK and the sending -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-runtime</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>org.jboss.weld.se</groupId>
+        <artifactId>weld-se-core</artifactId>
+        <version>6.0.3.Final</version>
+    </dependency>
+</dependencies>
+----
+
+[source,java]
+----
+public static void main(String[] args) {
+    try (var sdk = HumboldtAutoConfigure.configure()) {
+        GlobalOpenTelemetry.set(sdk);
+        try (var container = SeContainerInitializer.newInstance().initialize()) {
+            System.out.println(container.select(StockService.class).get().reserve("coffee") + " left");
+        }
+        sdk.flush().join(5, TimeUnit.SECONDS);
+    }
+}
+----
+
+The project needs a `META-INF/beans.xml`. The collector receives one span, `stock.reserve`, with the attribute `item=coffee`.
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <!-- @WithSpan, and the injection of Tracer, Meter, Logger and Span -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-cdi</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <!-- the OpenTelemetry SDK and the sending -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-runtime</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>org.jboss.weld.servlet</groupId>
+        <artifactId>weld-servlet-core</artifactId>
+        <version>6.0.3.Final</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.servlet</groupId>
+        <artifactId>jakarta.servlet-api</artifactId>
+        <version>6.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+Add the bean above, an empty `WEB-INF/beans.xml`, and call the method from a servlet:
+
+[source,java]
+----
+@WebServlet("/order")
+public class OrderServlet extends HttpServlet {
+
+    @Inject
+    StockService stock;
+
+    @Override
+    protected void doGet(HttpServletRequest request, HttpServletResponse response) throws IOException {
+        String item = request.getParameter("item");
+        response.setContentType("text/plain");
+        response.getWriter().println("one " + item + ", " + stock.reserve(item) + " left");
+    }
+}
+----
+
+With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl 'http://localhost:8080/shop/order?item=coffee'
+one coffee, 3 left
+----
+
+Five seconds later at most, the collector receives `stock.reserve`. *The request itself has no span*, and the `traceparent` header of the caller is not read: Humboldt looks at the requests of Jakarta REST, not at servlets. With a Jakarta REST implementation in the WAR, add `humboldt-rest`, as below (not tried on Tomcat).
+
+[#open-liberty]
+== Open Liberty
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <!-- @WithSpan, and the injection of Tracer, Meter, Logger and Span -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-cdi</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <!-- the OpenTelemetry SDK and the sending -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-runtime</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <!-- a span for each request of a Jakarta REST resource -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-rest</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.ws.rs</groupId>
+        <artifactId>jakarta.ws.rs-api</artifactId>
+        <version>4.0.0</version>
+        <scope>provided</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.annotation</groupId>
+        <artifactId>jakarta.annotation-api</artifactId>
+        <version>3.0.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+The sample, the bean that starts the SDK, an empty `WEB-INF/beans.xml`, a class `@ApplicationPath("/")`, and a resource:
+
+[source,java]
+----
+@ApplicationScoped
+@Path("/orders")
+public class OrderResource {
+
+    @Inject
+    StockService stock;
+
+    @GET
+    @Path("/{item}")
+    public String order(@PathParam("item") String item) {
+        return "one " + item + ", " + stock.reserve(item) + " left";
+    }
+}
+----
+
+.src/main/liberty/config/server.xml
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>cdi-4.1</feature>
+        <feature>restfulWS-4.0</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="app.war" contextRoot="/shop"/>
+</server>
+----
+
+.src/main/liberty/config/server.env
+[source,properties]
+----
+OTEL_SDK_DISABLED=false
+OTEL_SERVICE_NAME=shop
+OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
+----
+
+[source,console]
+----
+$ curl http://localhost:9080/shop/orders/coffee
+one coffee, 3 left
+----
+
+The collector receives two spans of one trace: `GET /shop/orders/\{item}`, and `stock.reserve` under it.
+
+Those versions are Jakarta EE 11, tried by hand on the Web Profile 11 distribution. The tests of every build (`humboldt-it-openliberty`) use the MicroProfile 7 distribution, with `cdi-4.0`, `restfulWS-3.1`, `mpRestClient-4.0` and the Jakarta REST 3.1 API; they also check that a call of a MicroProfile REST client carries the trace.
+
+[WARNING]
+.Deploying on an application server
+====
+* **Keep the server's own telemetry off** — `mpTelemetry` on Open Liberty, the OpenTelemetry subsystem elsewhere. The WAR carries Humboldt's repackaged OpenTelemetry API (`humboldt-otel-api`, `humboldt-otel-context`); a server that also exposes its own `io.opentelemetry` API to applications gives you two copies and two SDKs.
+* **The MicroProfile Rest Client API is `provided`** in `humboldt-rest`: enable the server's Rest Client feature (`mpRestClient-4.0` on Open Liberty) for client spans. Without the feature, MicroProfile REST clients have no span, and the rest works.
+* **Nothing else to exclude** — the Jakarta APIs are `provided`. `humboldt-it-openliberty` builds its WAR with exactly these dependencies.
+====
+
+[#quarkus]
+== Quarkus
+
+Take Humboldt, and not `quarkus-opentelemetry`.
+
+[source,xml,subs=attributes+]
+----
+<dependencies>
+    <dependency>
+        <groupId>io.quarkus</groupId>
+        <artifactId>quarkus-rest</artifactId>
+    </dependency>
+    <!-- @WithSpan, and the injection of Tracer, Meter, Logger and Span -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-cdi</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <!-- the OpenTelemetry SDK and the sending -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-runtime</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <!-- a span for each request of a Jakarta REST resource -->
+    <dependency>
+        <groupId>io.vidocq.humboldt</groupId>
+        <artifactId>humboldt-rest</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+</dependencies>
+----
+
+The sample, the bean that starts the SDK and the resource above, with an empty `src/main/resources/META-INF/beans.xml`:
+
+[source,console]
+----
+$ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
+$ curl http://localhost:8080/orders/coffee
+one coffee, 3 left
+----
+
+The collector receives `GET /orders/\{item}`, and `stock.reserve` under it. The keys `quarkus.otel.*` do nothing here, and the keys `otel.*` of `application.properties` are not read either: use the environment or `-D`. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.

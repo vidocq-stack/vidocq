@@ -1,0 +1,53 @@
+= With Vidocq: what the extension adds
+:description: What the Telemetry extension of Vidocq does at build time and at start, the spans of SQL statements, and the collector of vidocq dev.
+
+[.lead]
+What `vidocq-runtime-humboldt-telemetry-extension` does beyond its xref:configuration.adoc#with-vidocq[settings].
+
+It starts the SDK before the application and stops it after, sending what still waits, for five seconds at most. Under Vidocq you write neither `HumboldtAutoConfigure` nor `GlobalOpenTelemetry.set`. It opens no port, and has no section in the startup report nor panel in the dev console: one line of the log says what is in use.
+
+[source,text]
+----
+Humboldt autoconfig : service.name=shop, traces=otlp, metrics=otlp, logs=otlp, sampler=AlwaysOnSampler
+----
+
+[#codegen]
+== At build time
+
+The extension has a companion, `vidocq-runtime-humboldt-telemetry-extension-codegen`, which the Maven plugin puts on the annotation processor path. Humboldt looks for `@WithSpan` when the application compiles, and the result is written into the build: the start has nothing to look for. `vidocq:checkpom` asks for it when a project that lists its processors itself has forgotten it.
+
+[#apis]
+== What it brings
+
+* The OpenTelemetry API and its annotations: an application that requires the extension uses `Span`, `Tracer` and `@WithSpan` without a dependency or a `requires` of its own.
+* The Jakarta REST API, which the spans of the requests need: an application with telemetry and no REST endpoint starts.
+
+[#jdbc-telemetry]
+== A span for each SQL statement
+
+With the extensions `humboldt-telemetry` and `mansart-pool`, the CLI adds a third one, `jdbc-telemetry`, as soon as both are there, and removes it with either. Each statement run on a pool of Vidocq becomes a span under the one of the request, with nothing to write in the code:
+
+[source,text]
+----
+GET /hello
+  INSERT books       insert into books values (?, ?)
+  SELECT books       select title from books where id = ?
+----
+
+What a span carries, and what it leaves out: xref:{page-component-version}@mansart::vidocq-extension.adoc#jdbc-telemetry[Mansart, Database spans].
+
+[#dev-service]
+== The collector of `vidocq dev`
+
+`vidocq extension add humboldt-telemetry` also declares `vidocq-runtime-devservice-otel` on the Maven plugin. Under `vidocq dev`, with Docker, it starts a container with a collector, its storage and Grafana, sends the application to it, and prints where Grafana is:
+
+[source,text]
+----
+OpenTelemetry dev service ready: OTLP http://localhost:..., Grafana http://localhost:...
+----
+
+*When it does not start.* The address is in the environment, `OTEL_EXPORTER_OTLP_ENDPOINT`, or given by `-Dotel.exporter.otlp.endpoint`: yours is used. The one in `vidocq.properties` does not count: it is for everywhere else.
+
+*What it changes.* The address, and `otel.sdk.disabled=false` unless you set that key. Your `otel.traces.exporter` stays: with `logging`, nothing reaches Grafana.
+
+*Without Docker*, set `vidocq.dev.devServices=false`, and send the spans xref:configuration.adoc#no-collector[to the log]. The image is `vidocq.dev.otel.image`. All the rest: xref:{page-component-version}@vidocq::dev-services.adoc[Dev services].

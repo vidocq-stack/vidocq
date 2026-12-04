@@ -1,134 +1,212 @@
 = Getting started
-:description: Add Humboldt to a Vidocq project, configure an OTLP exporter, emit a first trace in five minutes.
+:description: A first trace with Humboldt, in a Vidocq application or in plain Java, without a collector, then with one.
 
 [.lead]
-This page walks through a first integration: declare the artifacts, configure the OTLP exporter, boot the auto-configured runtime, and observe a span in the Collector. The target is a Java 25 + Maven project that already consumes Cassini (JAX-RS) and Vauban (CDI) — HTTP and CDI integration is then automatic.
+A request that shows its own trace: the request, and under it the method it called. First in the log, with nothing to install, then in a collector. In a Vidocq application, then in plain Java.
 
 == Prerequisites
 
-* Java 25 (Temurin) — `sdk env` at the root of the monorepo (`.sdkmanrc` provided).
-* Maven 3.10.0 — pinned by the same `.sdkmanrc`; the monorepo builds with its wrapper `./mvnw`.
-* An OpenTelemetry Collector reachable over HTTP (or any OTLP/HTTP-JSON receiver). For trials: `docker run --rm -p 4318:4318 otel/opentelemetry-collector:latest`.
+* **Java 25** (Temurin recommended): check with `java -version`
+* for Vidocq, its CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[install it]; for the standalone project, **Maven 3.9+**
 
-== Declare the artifacts
+[#with-vidocq]
+== With Vidocq
 
-Add to the consumer `pom.xml`:
-
-[source,xml]
-----
-<dependency>
-    <groupId>io.vidocq.humboldt</groupId>
-    <artifactId>humboldt-runtime</artifactId>
-    <version>${humboldt.version}</version>
-</dependency>
-
-<!-- Optional — automatic JAX-RS instrumentation through Cassini -->
-<dependency>
-    <groupId>io.vidocq.humboldt</groupId>
-    <artifactId>humboldt-rest</artifactId>
-    <version>${humboldt.version}</version>
-</dependency>
-
-<!-- Optional — @WithSpan interceptor through CDI Vauban -->
-<dependency>
-    <groupId>io.vidocq.humboldt</groupId>
-    <artifactId>humboldt-cdi</artifactId>
-    <version>${humboldt.version}</version>
-</dependency>
-----
-
-The `humboldt-runtime` module transitively aggregates the trace, metric, log SDK, the OTLP HTTP exporter, the W3C propagator and the env-var auto-configuration.
-
-== Declare the module in `module-info.java`
-
-[source,java]
-----
-module my.application {
-    requires io.vidocq.humboldt.api;
-    requires io.vidocq.humboldt.runtime;
-
-    // Optional depending on integration choice
-    requires io.vidocq.humboldt.cdi;
-    requires io.vidocq.humboldt.rest;
-
-    requires io.opentelemetry.api;
-    requires io.opentelemetry.context;
-
-    exports my.application;
-}
-----
-
-== Configure via OTel environment variables
-
-Humboldt reads the standard OpenTelemetry env vars (`OTEL_*`), with fallback to equivalent system properties (`otel.*`). See xref:reference.adoc[Reference] for the full table.
-
-[IMPORTANT]
-====
-Per the MicroProfile Telemetry 2.2 specification, the SDK is **disabled by default**: `OTEL_SDK_DISABLED` defaults to `true`. You MUST export `OTEL_SDK_DISABLED=false`, otherwise Humboldt boots as a no-op and nothing is ever exported.
-====
+Create an application with REST and telemetry:
 
 [source,bash]
 ----
-export OTEL_SDK_DISABLED=false
-export OTEL_SERVICE_NAME=my-service
-export OTEL_RESOURCE_ATTRIBUTES=service.namespace=billing,deployment.environment=prod
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318
-export OTEL_TRACES_EXPORTER=otlp
-export OTEL_METRICS_EXPORTER=otlp
-export OTEL_LOGS_EXPORTER=otlp
-export OTEL_TRACES_SAMPLER=parentbased_traceidratio
-export OTEL_TRACES_SAMPLER_ARG=1.0
+vidocq create --name shop --group-id com.acme --extension cassini-rest --extension humboldt-telemetry
+cd shop
 ----
 
-== Auto-configure the runtime
-
-At application startup:
+Add two classes in `src/main/java/com/acme/shop/`:
 
 [source,java]
 ----
-import io.opentelemetry.api.GlobalOpenTelemetry;
-import io.vidocq.humboldt.runtime.AutoConfiguredHumboldt;
-import io.vidocq.humboldt.runtime.HumboldtAutoConfigure;
+package com.acme.shop;
 
-public final class Main {
-    public static void main(String[] args) throws Exception {
-        try (AutoConfiguredHumboldt sdk = HumboldtAutoConfigure.configure()) {
-            GlobalOpenTelemetry.set(sdk);
-            // Start Chappe + Cassini + Vauban — HTTP instrumentation
-            // and the @WithSpan interceptor will automatically use this SDK.
-            runApplication();
-            sdk.flush().join(10, java.util.concurrent.TimeUnit.SECONDS);
-        }
+import io.opentelemetry.instrumentation.annotations.SpanAttribute;
+import io.opentelemetry.instrumentation.annotations.WithSpan;
+import jakarta.enterprise.context.ApplicationScoped;
+
+@ApplicationScoped
+public class StockService {
+
+    @WithSpan("stock.reserve")
+    public int reserve(@SpanAttribute("item") String item) {
+        return 3;
     }
 }
 ----
 
-`AutoConfiguredHumboldt` implements `io.opentelemetry.api.OpenTelemetry` (standard OTel interface) and `AutoCloseable`: it exposes `getTracerProvider()`, `getMeterProvider()`, `getLogsBridge()`, `getPropagators()` and cleanly shuts down batch processors on `close()`.
+[source,java]
+----
+package com.acme.shop;
 
-== Emit a first trace
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.inject.Inject;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import jakarta.ws.rs.core.MediaType;
+
+@ApplicationScoped
+@Path("/orders")
+@Produces(MediaType.TEXT_PLAIN)
+public class OrderResource {
+
+    @Inject
+    StockService stock;
+
+    @GET
+    @Path("/{item}")
+    public String order(@PathParam("item") String item) {
+        return "one " + item + ", " + stock.reserve(item) + " left";
+    }
+}
+----
+
+`@WithSpan` asks for a span around the method. The resource needs nothing: each request has one.
+
+[[configure-via-otel-environment-variables]]The CLI has turned telemetry on and named the service in `src/main/resources/vidocq.properties`. At the end of that file, write the spans in the log instead of sending them, and start no container:
+
+[source,properties]
+----
+otel.traces.exporter=logging
+otel.metrics.exporter=none
+otel.logs.exporter=none
+vidocq.dev.devServices=false
+----
+
+[#emit-a-first-trace]
+=== See a first trace
+
+[source,console]
+----
+$ vidocq dev
+$ curl http://localhost:8080/orders/coffee
+one coffee, 3 left
+----
+
+Five seconds later at most, the log of the application has two lines (shortened here):
+
+[source,text]
+----
+Span name=stock.reserve kind=INTERNAL traceId=e0030275fb0e6f824ce501e16003a805 parentSpanId=af16dc561be80ea9 ... attrs={code.function.name="com.acme.shop.StockService.reserve", item="coffee"}
+Span name=GET /orders/{item} kind=SERVER traceId=e0030275fb0e6f824ce501e16003a805 spanId=af16dc561be80ea9 parentSpanId=(root) ... attrs={http.request.method="GET", http.response.status_code=200, ...}
+----
+
+One `traceId` for both: one trace. The `parentSpanId` of the first is the `spanId` of the second: the method ran inside the request.
+
+[#run-a-local-collector]
+=== Send it to a collector
+
+With Docker, remove the four lines above and start `vidocq dev` again: it starts a collector with Grafana, and prints its address in the line `OpenTelemetry dev service ready`. Traces, metrics and logs go there.
+
+Everywhere else, give the address of yours: xref:configuration.adoc#collector[Send to a collector].
+
+In an application you already have: xref:integration.adoc#vidocq-add[Integration, Vidocq]. Every setting: xref:configuration.adoc#with-vidocq[Configuration].
+
+[#standalone]
+== Standalone
+
+Humboldt needs no CDI container and no server. With a container, Weld, Tomcat, Open Liberty and Quarkus are on xref:integration.adoc[Integration].
+
+[#declare-the-artifacts]
+=== The project
+
+A single, complete `pom.xml`:
+
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>shop</artifactId>
+    <version>1.0.0</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.humboldt</groupId>
+            <artifactId>humboldt-runtime</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-Dotel.sdk.disabled=false</argument>
+                        <argument>-Dotel.service.name=shop</argument>
+                        <argument>-Dotel.traces.exporter=logging</argument>
+                        <argument>-Dotel.metrics.exporter=none</argument>
+                        <argument>-Dotel.logs.exporter=none</argument>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.shop.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+
+`humboldt-runtime` brings the SDK and the OpenTelemetry API, as named Java modules. Do not add `io.opentelemetry:opentelemetry-api`.
+
+[#auto-configure-the-runtime]
+=== The class
+
+`src/main/java/com/example/shop/Main.java`:
 
 [source,java]
 ----
+package com.example.shop;
+
 import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.api.trace.Span;
 import io.opentelemetry.api.trace.Tracer;
-import io.opentelemetry.context.Scope;
+import io.vidocq.humboldt.runtime.HumboldtAutoConfigure;
+import java.util.concurrent.TimeUnit;
 
-public final class CheckoutService {
+public class Main {
 
-    private static final Tracer TRACER =
-        GlobalOpenTelemetry.getTracer("my.application", "1.0.0");
+    public static void main(String[] args) {
+        try (var sdk = HumboldtAutoConfigure.configure()) {
+            GlobalOpenTelemetry.set(sdk);
 
-    public Receipt checkout(Cart cart) {
-        Span span = TRACER.spanBuilder("checkout")
-            .setAttribute("cart.size", cart.size())
-            .startSpan();
-        try (Scope ignored = span.makeCurrent()) {
-            return doCheckout(cart);
-        } catch (RuntimeException ex) {
-            span.recordException(ex);
-            span.setStatus(io.opentelemetry.api.trace.StatusCode.ERROR);
-            throw ex;
+            System.out.println(order("coffee"));
+
+            // what is still waiting to be sent
+            sdk.flush().join(5, TimeUnit.SECONDS);
+        }
+    }
+
+    static String order(String item) {
+        Tracer tracer = GlobalOpenTelemetry.getTracer("com.example.shop");
+        Span span = tracer.spanBuilder("order").setAttribute("item", item).startSpan();
+        try (var scope = span.makeCurrent()) {
+            // a span started here, or in a method called from here, is a child of "order"
+            Span reserve = tracer.spanBuilder("stock.reserve").startSpan();
+            reserve.end();
+            return "one " + item;
         } finally {
             span.end();
         }
@@ -136,65 +214,36 @@ public final class CheckoutService {
 }
 ----
 
-CDI variant (with `humboldt-cdi`):
+[#build-and-verify]
+=== Run it
+
+[source,console]
+----
+$ mvn -q compile exec:exec
+one coffee
+Span name=stock.reserve kind=INTERNAL traceId=53dfa84e41c19f2d4121fae44e0ede7e parentSpanId=ef6da6d1ea43546d ...
+Span name=order kind=INTERNAL traceId=53dfa84e41c19f2d4121fae44e0ede7e spanId=ef6da6d1ea43546d parentSpanId=(root) ... attrs={item="coffee"}
+----
+
+The settings are in the `pom.xml`, as `-D`. Without `otel.sdk.disabled=false`, nothing is recorded. To send to a collector, replace the three `...exporter` lines by `-Dotel.exporter.otlp.endpoint=http://localhost:4318`.
+
+[#declare-the-module-in-module-info-java]
+=== On the module path
+
+This project runs on the class path. On the module path, add a `module-info.java`:
 
 [source,java]
 ----
-import io.opentelemetry.instrumentation.annotations.WithSpan;
-import jakarta.enterprise.context.ApplicationScoped;
-
-@ApplicationScoped
-public class CheckoutService {
-
-    @WithSpan("checkout")
-    public Receipt checkout(Cart cart) {
-        return doCheckout(cart);
-    }
+module com.example.shop {
+    requires io.vidocq.humboldt.runtime;
+    requires io.opentelemetry.api;
+    requires io.opentelemetry.context;
 }
 ----
 
-== Run a local Collector
-
-[source,bash]
-----
-docker run --rm \
-  -p 4318:4318 \
-  -v $(pwd)/otel-collector.yaml:/etc/otelcol/config.yaml \
-  otel/opentelemetry-collector:latest
-----
-
-A minimal `otel-collector.yaml`:
-
-[source,yaml]
-----
-receivers:
-  otlp:
-    protocols:
-      http:
-exporters:
-  logging:
-    loglevel: debug
-service:
-  pipelines:
-    traces:  { receivers: [otlp], exporters: [logging] }
-    metrics: { receivers: [otlp], exporters: [logging] }
-    logs:    { receivers: [otlp], exporters: [logging] }
-----
-
-At runtime, `checkout` spans will appear in the Collector console with the right `service.name` and the `cart.size` attribute.
-
-== Build and verify
-
-[source,bash]
-----
-./mvnw -ntp install -DskipTests
-./mvnw test
-----
-
-The invariant to observe in logs: exporter threads are virtual threads (`humboldt-batch-span-processor`, `humboldt-batch-log-processor`, `humboldt-periodic-metric-reader`). No `io.opentelemetry.sdk.*` class should appear in the application classpath — only `io.opentelemetry.api.*` is consumed.
-
 == What next?
 
-* To understand OTel vocabulary (Span, Resource, Scope, baggage), see xref:concepts.adoc[Concepts].
-* For manual instrumentation patterns, metrics and logs: xref:usage.adoc[Usage].
-* For the full table of `OTEL_*` keys: xref:reference.adoc[Reference].
+* xref:integration.adoc[Integration]: Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration]: the collector, sampling, propagation, logs and metrics.
+* xref:usage.adoc[Usage]: spans by hand, counters, baggage, logs.
+* xref:concepts.adoc[Concepts]: the vocabulary of OpenTelemetry.

@@ -1,0 +1,346 @@
+= Configuration
+:description: Every setting of Humboldt, with the Vidocq extension and without it: turning it on, the collector, sampling, the service name, propagation, logs and metrics.
+
+[.lead]
+The settings have the standard names of OpenTelemetry. This page says which ones Humboldt reads, with their real defaults, and what you see when one is wrong.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing an application with Vidocq
+| <<with-vidocq>>
+
+| using Humboldt in plain Java, or in another server
+| <<standalone>>: the same keys, from fewer places
+
+| looking for a key OpenTelemetry has
+| <<not-read>>
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+In `vidocq.properties`, in lower case: `otel.service.name=shop`. Or in the environment, in upper case: `OTEL_SERVICE_NAME=shop`. When a key is in several places, the environment wins, then `-D`, then `vidocq.properties`. All are read once, at start.
+
+`vidocq extension add humboldt-telemetry` writes these four keys:
+
+[source,properties]
+----
+otel.sdk.disabled=false
+otel.service.name=shop
+otel.exporter.otlp.endpoint=http://localhost:4318
+otel.exporter.otlp.protocol=http/protobuf
+----
+
+The last one has no effect in {project-version}: the data always leave as JSON over HTTP, which every collector accepts on its HTTP port.
+
+[#on-off]
+=== Turn it on, and name the service
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `otel.sdk.disabled`
+| `true`
+| `false` turns telemetry on. Without the key, *nothing is exported*: MicroProfile Telemetry decides so. <<on-off-explained,What is still done when it is off?>>
+
+| `otel.service.name`
+| `humboldt`
+| The name of your application in the tools. Always set it: with the default, all your services are one.
+
+| `otel.resource.attributes`
+| none
+| What else describes this application, as `key=value` pairs: `deployment.environment.name=prod,service.version=1.4`. It goes with every trace, metric and log. Under Vidocq, `service.instance.id`, a random identifier of the process, is added.
+
+| `MP_TELEMETRY_SDK_DISABLED`
+| `false`
+| `true` removes telemetry altogether, the identifiers included. In upper case everywhere, in `vidocq.properties` too. With Vidocq only.
+|===
+
+[#on-off-explained%collapsible]
+.otel.sdk.disabled: what is still done when it is off?
+====
+*Why it exists.* The specification wants telemetry to be asked for: an application does not start sending data because a library is there.
+
+*What you observe.* At start, `Humboldt: SDK disabled (OTEL_SDK_DISABLED=true or unset, MP Telemetry 2.2 default)`. The line `Humboldt ready: traces/metrics/logs pipeline active`, further down, is printed all the same: the first one is right. Nothing is sent. Spans still have identifiers, and calls still carry the `traceparent` header, marked as sampled: a service behind yours records its part of a trace whose beginning is nowhere.
+
+*When to change it.* Set `otel.sdk.disabled=false` as soon as you have a collector. To have no identifier and no header either, `MP_TELEMETRY_SDK_DISABLED=true`.
+====
+
+[#collector]
+=== Send to a collector
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `otel.exporter.otlp.endpoint`
+| `http://localhost:4318`
+| The address of the HTTP port of the collector, without a path and without a final `/`. <<endpoint-explained,Which port, which path?>>
+
+| `otel.exporter.otlp.headers`
+| none
+| Headers of each request, for a collector that wants a key: `authorization=Bearer abc,x-tenant=acme`. Values are sent as written: `%20` stays `%20`. A value cannot hold a comma.
+
+| `otel.exporter.otlp.traces.endpoint`, `.metrics.endpoint`, `.logs.endpoint`
+| the general endpoint
+| A different address for one signal. Used as written, so give the path: `http://traces:4318/v1/traces`.
+
+| `otel.traces.exporter`, `otel.metrics.exporter`, `otel.logs.exporter`
+| `otlp`
+| Where each signal goes: `otlp`, `none`, `logging` (written in the log of the application) or `in-memory` (for tests). A name it does not know, `console` for example, means `otlp`. <<no-collector,What if there is no collector?>>
+|===
+
+[#endpoint-explained%collapsible]
+.otel.exporter.otlp.endpoint: which port, which path?
+====
+*Why it exists.* A collector usually listens on two ports: 4318 for HTTP, 4317 for gRPC. Humboldt {project-version} speaks HTTP only: give the first one.
+
+*What you observe.* Humboldt adds `/v1/traces`, `/v1/metrics` and `/v1/logs` to the address. `http://collector:4318/` asks for `//v1/traces`, which many collectors refuse: no final `/`. The log says what the collector answered: `OTLP traces HTTP permanent rejection: 404`.
+
+*What to write.*
+
+[source,properties]
+----
+otel.exporter.otlp.endpoint=http://collector:4318
+----
+
+*HTTPS.* `https://` works, with the trust store of the JVM (`-Djavax.net.ssl.trustStore`). There is no key for a certificate.
+
+*What it does not cover.* Requests are never compressed.
+====
+
+[#no-collector%collapsible]
+.What happens when the collector is not there?
+====
+*What you observe.* The application starts and answers, at its usual speed: sending is done aside. Each batch is tried four times in less than a second, then lost. The log shows it:
+
+[source,text]
+----
+[WARN ] OTLP traces send failed (attempt 1/3): null — retrying in 100ms
+[WARN ] OTLP traces send failed (attempt 2/3): null — retrying in 200ms
+[WARN ] OTLP traces send failed (attempt 3/3): null — retrying in 400ms
+[ERROR] OTLP traces send permanently failed
+java.net.ConnectException ...
+----
+
+*It repeats every second.* These lines are logs, so Humboldt tries to send them too, which fails, which writes lines. {project-version} does not stop by itself: 25 seconds without a collector gave 880 lines. With `otel.logs.exporter=none` there are four lines for each batch of spans, and for the metrics every minute.
+
+*What to do.* On a machine without a collector, turn telemetry off, `otel.sdk.disabled=true`, or write the spans in the log:
+
+[source,properties]
+----
+otel.traces.exporter=logging
+otel.metrics.exporter=none
+otel.logs.exporter=none
+----
+
+*What is kept.* At most 2048 spans and 2048 logs wait to be sent. Nothing is written on disk: what could not be sent is lost. A normal stop sends what waits, for five seconds at most.
+====
+
+[#sampling]
+=== Keep only some of the traces
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `otel.traces.sampler`
+| `always_on` with Vidocq, `parentbased_always_on` elsewhere
+| Which requests are recorded: `always_on`, `always_off`, `traceidratio`, and the same three after `parentbased_`. <<sampling-explained,Which one?>>
+
+| `otel.traces.sampler.arg`
+| `1.0`
+| The part kept by the two `traceidratio` samplers, from `0.0` to `1.0`. Something that is not a number, such as `5%`, means `1.0`: everything.
+|===
+
+[#sampling-explained%collapsible]
+.otel.traces.sampler: which one?
+====
+*Why it exists.* Each request gives several spans. With a lot of traffic, all of them cost more to keep than they teach.
+
+*What you observe.* A request that is not kept has no span in the tool. Its identifier still exists and is still passed on, marked as not sampled. Metrics count every request, kept or not.
+
+*Which one.* In a system of several services, `parentbased_...`: the first service decides, the others follow, and a trace is whole or absent.
+
+[source,properties]
+----
+otel.traces.sampler=parentbased_traceidratio
+otel.traces.sampler.arg=0.05
+----
+
+*The default with Vidocq* is `always_on`: a request that arrives marked as not sampled is recorded all the same. Set `parentbased_always_on` to follow the caller.
+
+*What to watch.* A name it does not know means `parentbased_always_on`, without a message. The sampler in use is in the line `Humboldt autoconfig` of the start.
+====
+
+[#propagation]
+=== Follow a request from service to service
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `otel.propagators`
+| `tracecontext,baggage`
+| The headers that carry the trace: `tracecontext` (`traceparent`), `baggage`, `b3` (`b3`), `b3multi` (`X-B3-...`), `jaeger` (`uber-trace-id`), separated by commas. `mp.telemetry.propagators` is another name of the key. With Vidocq only. <<propagation-explained,When to change it?>>
+|===
+
+[#propagation-explained%collapsible]
+.otel.propagators: when to change it?
+====
+*Why it exists.* A trace crosses services because each call carries its identifier in a header. Both sides must use the same one. `traceparent` is the standard of the W3C; older systems use B3 (Zipkin) or Jaeger.
+
+*What you observe when they differ.* Each service has its own traces, and none is linked to the other.
+
+*What to write.* During a migration, both:
+
+[source,properties]
+----
+otel.propagators=tracecontext,baggage,b3
+----
+
+*Who passes it on.* The REST resources read the header; the clients of xref:{page-component-version}@cyrano::index.adoc[Cyrano] and the Jakarta REST client of Cassini write it. With another HTTP client, xref:usage.adoc#manual-http-propagation-outbound[you write it].
+
+*What it does not cover.* A call that gets no response, because the service is down for example, has no span of its own in {project-version}: the failure is on the span of the request that made it.
+
+*What to watch.* A name it does not know is left out, with a warning that does not say which: `Propagator \{0} requested but unavailable`.
+====
+
+[#logs-and-metrics]
+=== Logs and metrics
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `otel.metric.export.interval`
+| `60000`
+| Milliseconds between two sendings of the metrics. Lower it to try: a new counter is otherwise seen after a minute. Not used with `in-memory`.
+
+| `otel.logs.exporter`
+| `otlp`
+| `none` keeps the logs where they are. <<logs-explained,Which logs are sent?>>
+|===
+
+Without a line of code, the metrics are those of the JVM (`jvm.memory.used`, `jvm.gc.duration`, `jvm.thread.count`, ...), the duration of the HTTP requests (`http.server.request.duration`) and, with xref:{page-component-version}@heisenberg::index.adoc[Heisenberg], those of fault tolerance (`ft.*`).
+
+[#logs-explained%collapsible]
+.otel.logs.exporter: which logs are sent?
+====
+*What you observe.* With the default, everything your application writes through `System.Logger` or `java.util.logging`, at the levels you already see, goes to the collector, and also stays in the console. A line written during a request carries the identifier of its trace: from a slow trace, your tool shows the lines of that request.
+
+*What it does not cover.* The lines written before Humboldt starts. Another logging library, Logback or Log4j, unless it goes through `java.util.logging`.
+
+*When to change it.* When a tool already collects the console, `otel.logs.exporter=none` avoids having each line twice.
+====
+
+[#standalone]
+== Standalone
+
+Without Vidocq, `HumboldtAutoConfigure.configure()` reads the same keys, with these differences:
+
+* it reads the environment, then the system properties (`-D`), and *no file*: neither `vidocq.properties` nor `microprofile-config.properties`;
+* `otel.traces.sampler` is `parentbased_always_on` by default;
+* `otel.propagators` and `MP_TELEMETRY_SDK_DISABLED` are not read: the headers are `traceparent`, `tracestate` and `baggage`.
+
+[source,bash]
+----
+export OTEL_SDK_DISABLED=false
+export OTEL_SERVICE_NAME=shop
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector:4318
+----
+
+[#from-microprofile-config]
+=== Read them from MicroProfile Config
+
+To have the keys in `microprofile-config.properties`, give them yourself:
+
+[source,java]
+----
+Map<String, String> settings = new HashMap<>();
+var config = ConfigProvider.getConfig();
+for (String name : config.getPropertyNames()) {
+    if (name.startsWith("otel.")) {
+        config.getOptionalValue(name, String.class).ifPresent(value -> settings.put(name, value));
+    }
+}
+var sdk = HumboldtAutoConfigure.configure(EnvConfig.of(Map.of(), settings));
+----
+
+[#by-code]
+=== By code
+
+Other forms of `configure` take what no key can give:
+
+[cols="2,3"]
+|===
+| Argument | What it does
+
+| `List<SpanExporter>`
+| Exporters of your own, beside the one of the key. Each span is given to them as soon as it ends.
+
+| `Sampler`
+| Your sampler, in place of the one of the key. `null` keeps the key.
+
+| `ContextPropagators`
+| The headers that carry the trace, in place of the default ones.
+
+| `List<MetricExporter>`
+| Metric exporters of your own, called every 200 ms.
+|===
+
+When the application stops, flush what `configure` returned, then close it: xref:getting-started.adoc#auto-configure-the-runtime[Getting started] does both. Otherwise the last seconds are lost.
+
+[#not-read]
+== Keys of OpenTelemetry that Humboldt does not read
+
+No message says so: the key does nothing.
+
+[cols="2,3"]
+|===
+| Key | What happens instead
+
+| `otel.bsp.*`, `otel.blrp.*`
+| A batch leaves after 5 seconds (1 second for logs), or as soon as it has 512 elements.
+
+| `otel.exporter.otlp.protocol`, and the one of each signal
+| JSON over HTTP, always.
+
+| `otel.exporter.otlp.timeout`, and the one of each signal
+| 10 seconds for each attempt.
+
+| `otel.exporter.otlp.compression`
+| No compression.
+
+| `otel.exporter.otlp.certificate`, `.client.key`, `.client.certificate`
+| The stores of the JVM.
+
+| `otel.exporter.otlp.traces.headers` and the same for `metrics` and `logs`
+| `otel.exporter.otlp.headers`, for the three signals.
+
+| `otel.metric.export.timeout`
+| 10 seconds for each attempt.
+
+| `otel.exporter.otlp.metrics.temporality.preference`
+| Cumulative values.
+
+| `otel.attribute.*.limit`, `otel.span.*.limit`
+| No limit.
+|===
+
+[#system-properties]
+== System properties
+
+`-D` on the command line, or in `JAVA_OPTS`. Every `otel.*` key is also one.
+
+[cols="3,1,5"]
+|===
+| Property | Default | Description
+
+| `humboldt.context.debug`
+| `false`
+| Adds to the warning `Context attach/detach order mismatch` the two places of the code to look at. It costs an exception for each span: not in production. xref:reference.adoc#context-debug[What the warning means].
+|===

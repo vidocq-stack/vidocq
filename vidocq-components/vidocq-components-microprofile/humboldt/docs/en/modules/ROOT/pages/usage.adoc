@@ -2,7 +2,7 @@
 :description: Humboldt instrumentation patterns — @WithSpan, CDI injection, OTLP exporter, sampling, baggage, metrics, logs.
 
 [.lead]
-This page gathers common patterns: instrumenting a business method, exposing an application metric, propagating baggage across an outbound call, tuning sampling, configuring an OTLP exporter to a Collector. All examples assume a runtime auto-configured through `HumboldtAutoConfigure.configure()` (cf. xref:getting-started.adoc[Getting started]).
+This page gathers common patterns: instrumenting a business method, exposing an application metric, propagating baggage across an outbound call, tuning sampling, configuring an OTLP exporter to a Collector. They assume that the SDK is started: Vidocq does it, and elsewhere you do (xref:integration.adoc#start-the-sdk[Start the SDK once]).
 
 [#with-span]
 == Instrument a method with `@WithSpan`
@@ -25,6 +25,11 @@ public class PaymentService {
     }
 }
 ----
+
+[WARNING]
+====
+In a Vidocq application of {project-version}, one method with `@WithSpan` gives a span to *every* method of its bean that another bean calls, named `Class.method`. Put the methods you want to see in a bean of their own. With Weld, Open Liberty and Quarkus, only the annotated methods have one.
+====
 
 Behavior of `WithSpanInterceptor`:
 
@@ -68,6 +73,8 @@ public class CheckoutMetrics {
     }
 }
 ----
+
+Build an instrument once, in the constructor as above, and keep it. Building it at each call, with the same name, gives the collector one more series each time.
 
 == Manual instrumentation of a child span
 
@@ -174,7 +181,7 @@ requests.add(1, Attributes.of(
 latency.record(durationMs);
 ----
 
-`PeriodicMetricReader` collects every 60 s (configurable via `OTEL_METRIC_EXPORT_INTERVAL`).
+The metrics leave every 60 seconds: xref:configuration.adoc#logs-and-metrics[`otel.metric.export.interval`].
 
 [#otel-logs]
 == OTel logs
@@ -210,38 +217,11 @@ The builder keeps everything the OpenTelemetry 1.66 log API lets you set:
 
 == Sampling — tuning throughput
 
-Samplers are configured through env vars:
-
-[source,bash]
-----
-# Trace everything (dev)
-export OTEL_TRACES_SAMPLER=always_on
-
-# Deterministic 5 % sample (typical production)
-export OTEL_TRACES_SAMPLER=parentbased_traceidratio
-export OTEL_TRACES_SAMPLER_ARG=0.05
-
-# Drop all traces (perf incident, isolation debug)
-export OTEL_TRACES_SAMPLER=always_off
-----
-
-`ParentBased` is recommended in production: follow the upstream service's decision when present (per-trace consistency), otherwise apply the ratio.
+Which requests are recorded is a setting, not code: xref:configuration.adoc#sampling[Keep only some of the traces].
 
 == OTLP exporter — endpoint and headers
 
-[source,bash]
-----
-# Common endpoint (suffix /v1/traces, /v1/metrics, /v1/logs added automatically)
-export OTEL_EXPORTER_OTLP_ENDPOINT=http://collector.observability:4318
-
-# Per-signal override
-export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=http://traces.example/v1/traces
-
-# Auth (API key, basic, etc.)
-export OTEL_EXPORTER_OTLP_HEADERS="authorization=Bearer abcdef123,x-tenant=acme"
-----
-
-The `humboldt-exporter-otlp-http` exporter uses `java.net.http.HttpClient` with a virtual-thread executor, bounded exponential retry (`100ms × 2^attempt`, capped at 5 s) on 5xx and network errors, up to 3 retries by default (`setMaxRetries`). The payload is always OTLP/HTTP **JSON** — there is no protobuf encoding.
+xref:configuration.adoc#collector[The address, the headers], and xref:configuration.adoc#no-collector[what happens when the collector is not there].
 
 == Batching and flush
 
