@@ -280,7 +280,8 @@ public class VaubanProcessor extends AbstractProcessor {
      * annotation that is a stereotype or a scope (CDI 4.1 §2.5.1: those are bean-defining).
      */
     private boolean isIndexTrigger(TypeElement annotation) {
-        var name = annotation.getQualifiedName().toString();
+        // By binary name, that of the Class the extension names: a member annotation type has a '$' (BUG-20261205-77)
+        var name = processingEnv.getElementUtils().getBinaryName(annotation).toString();
         if (CDI_ANNOTATIONS.contains(name) || bceAnnotationTypes.contains(name)) {
             return true;
         }
@@ -294,7 +295,7 @@ public class VaubanProcessor extends AbstractProcessor {
     }
 
     /**
-     * Extracts annotation class names from BCE @Enhancement(withAnnotations=...) declarations.
+     * Extracts annotation binary names from BCE @Enhancement(withAnnotations=...) declarations.
      * These must be in getSupportedAnnotationTypes() so the APT roundEnv includes the annotated classes.
      */
     private static Set<String> extractBceAnnotationTypes(List<Class<?>> bceClasses) {

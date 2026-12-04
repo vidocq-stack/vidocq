@@ -87,6 +87,19 @@ suspected cause, status. Updated on every investigation.
   already named the method and kept the members, so an application built before the fix gets it with the new container.
 - **Behaviour change**: an application that relied on the whole bean being bound binds its class.
 
+## BUG-20261205-77 — The processor does not see a type whose only trigger is a member annotation type
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-synthetic-components` (Vidocq/vidocq#954)
+- **Module**: `vauban-processor` (`VaubanProcessor`)
+- **Symptom**: an extension declares `@Enhancement(withAnnotations = Outer.Nested.class)`. At compile its method is not called
+  on a type that carries `@Outer.Nested` and no CDI annotation, so what it registers for that type is missing in the
+  application: `Unsatisfied dependency` at start.
+- **Minimal repro**: `PackagedSyntheticComponentsTest#aMemberAnnotationTypeTriggersAnExtension`.
+- **Cause**: `isIndexTrigger` compared the canonical name of the annotation, `Outer.Nested`, with the binary name the
+  extension's `Class` gives, `Outer$Nested`. The type did not enter the index.
+- **Fix**: the binary name on both sides.
+
 ## BUG-20261205-72 — An extension that asks `isBuildTime()` in `@Enhancement` does not run again at start on a type that is no bean
 
 - **Date**: 2026-12-04

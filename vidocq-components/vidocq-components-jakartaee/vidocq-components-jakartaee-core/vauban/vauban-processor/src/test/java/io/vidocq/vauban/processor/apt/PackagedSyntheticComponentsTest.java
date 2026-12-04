@@ -139,6 +139,19 @@ class PackagedSyntheticComponentsTest {
         }
     }
 
+    /** Its trigger is a member annotation type. */
+    public static class NestedTriggerExtension extends RemoteExtension {
+        @Enhancement(types = Object.class, withAnnotations = Remote.Nested.class)
+        public void find(ClassConfig type) {
+            found(type.info());
+        }
+
+        @Synthesis
+        public void synthesize(SyntheticComponents components, Types types) {
+            register(components, types);
+        }
+    }
+
     /** Registers the classes annotated {@link Remote}, each created by its constructor. */
     public static class ApplicationScopedClassExtension extends RemoteExtension {
         @Enhancement(types = Object.class, withAnnotations = Remote.class)
@@ -217,6 +230,10 @@ class PackagedSyntheticComponentsTest {
     public static class StartRecorder implements SyntheticObserver<Startup> {
         static final String NAMES = "names";
         static final List<String> NOTIFIED = new CopyOnWriteArrayList<>();
+
+        static List<String> notified() {
+            return List.copyOf(NOTIFIED);
+        }
 
         @Override
         public void observe(EventContext<Startup> event, Parameters params) {
@@ -414,7 +431,7 @@ class PackagedSyntheticComponentsTest {
             assertAnswers(shop);
             assertNotSame(shop[0], shop[1], "@Dependent without a key");
         }, ConfiguredScopeExtension.class);
-        assertEquals(List.of("[app.Client]"), StartRecorder.NOTIFIED, "the observer of the start, and it alone");
+        assertEquals(List.of("[app.Client]"), StartRecorder.notified(), "the observer of the start, and it alone");
 
         System.setProperty(SCOPE_KEY, NORMAL_SCOPE);
         start(output, container -> {
@@ -437,7 +454,7 @@ class PackagedSyntheticComponentsTest {
             assertAnswers(shop);
             assertSame(shop[0], shop[1]);
         }, ConfiguredScopeExtension.class);
-        assertEquals(List.of("[app.Client]"), StartRecorder.NOTIFIED);
+        assertEquals(List.of("[app.Client]"), StartRecorder.notified());
     }
 
     @Test
@@ -448,7 +465,26 @@ class PackagedSyntheticComponentsTest {
                 "app/Shop.java", SHOP));
 
         start(output, container -> assertAnswers(shop(container)));
-        assertEquals(List.of("[app.Client]"), StartRecorder.NOTIFIED);
+        assertEquals(List.of("[app.Client]"), StartRecorder.notified());
+    }
+
+    // ---- BUG-20261205-77: a trigger that is a member annotation type ----
+
+    @Test
+    @DisplayName("an extension sees at compile the types that carry its member annotation type, on the type or on a method"
+            + " (BUG-20261205-77)")
+    void aMemberAnnotationTypeTriggersAnExtension() throws IOException {
+        var output = compiled(NestedTriggerExtension.class, Map.of("app/Client.java",
+                REMOTE_CLIENT.replace("@Remote", "@Remote.Nested"), "app/Marked.java", """
+                package app;
+                import io.vidocq.vauban.processor.apt.testfixtures.Remote;
+                public interface Marked {
+                    @Remote.Nested
+                    String call();
+                }
+                """, "app/Shop.java", SHOP.replace("@Inject Client second;", "@Inject Client second; @Inject Marked m;")));
+
+        start(output, container -> assertAnswers(shop(container)), NestedTriggerExtension.class);
     }
 
     // ---- BUG-20261205-73: the same observer in the archive and in the record ----
