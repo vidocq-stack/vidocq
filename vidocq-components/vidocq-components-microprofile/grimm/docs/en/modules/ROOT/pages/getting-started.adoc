@@ -1,53 +1,187 @@
 = Getting started
-:description: First annotated JAX-RS resource, first document served on /openapi, in under five minutes.
+:description: A first REST resource described on /openapi, and its Swagger UI: in a Vidocq application, or with Grimm alone.
 
 [.lead]
-This page assumes a Jakarta REST 4.0 application already running on xref:cassini::index.adoc[Cassini] (or any other compatible JAX-RS runtime). It walks through adding Grimm: dependencies, minimal annotation, first `GET /openapi` call.
+A first REST resource described on `/openapi`: in a Vidocq application, or with Grimm alone.
 
-== Prerequisites
+[#with-vidocq]
+== With Vidocq
 
-* Java 25 (LTS) — Temurin recommended.
-* Maven 3.10.0 — pinned by `.sdkmanrc` at the root of the monorepo, which builds with its wrapper `./mvnw`.
-* A JAX-RS 4.0 application already deployed, with at least one `@Path` resource.
+Create an application with REST, the OpenAPI extension and its Swagger UI:
 
 [source,bash]
 ----
-sdk env
-./mvnw -ntp install -DskipTests
+vidocq create --name my-openapi --group-id com.acme --extension rest-cassini,openapi-grimm,openapi-ui-grimm
+cd my-openapi
 ----
 
-== Maven dependencies
+In an existing application, `vidocq extension add openapi-grimm,openapi-ui-grimm` does it: xref:integration.adoc#vidocq-add[what it writes].
 
-`grimm-core` carries the scanner and the serializer. `grimm-cdi-vauban` adds the BCE and the `/openapi` endpoint. A standard application declares both and lets the runtime wire the rest.
+The project has a first resource, `GET /hello`: nothing more is needed to have a document. Start it with `vidocq dev`, and open http://localhost:8080/openapi/ui/[^], with its last slash, or ask for the document:
+
+[source,console]
+----
+$ curl http://localhost:8080/openapi
+openapi: "3.1.0"
+info:
+  title: "Generated API"
+  version: "1.0"
+paths:
+  /hello:
+    get:
+      responses:
+        200:
+          description: "OK"
+          content:
+            text/plain:
+              schema:
+                type: "string"
+----
+
+The title, the summaries and the schemas come from annotations, as in <<root-annotation-on-the-application-class,the example below>>, which works in this project too. The settings: xref:configuration.adoc#with-vidocq[Configuration].
+
+[#standalone]
+== Standalone
+
+A described resource without Vidocq, in a `main`: Vauban runs the beans, Cassini serves them.
+
+=== Prerequisites
+
+* *Java 25*: check with `java -version`
+* *Maven 3.9 or later*: check with `mvn -version`
+
+=== Maven dependencies
+
+A complete `pom.xml`:
 
 [source,xml,subs=attributes+]
 ----
-<dependencies>
-    <dependency>
-        <groupId>io.vidocq.grimm</groupId>
-        <artifactId>grimm-core</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-    <dependency>
-        <groupId>io.vidocq.grimm</groupId>
-        <artifactId>grimm-cdi-vauban</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-</dependencies>
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>hello-grimm</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- The document and /openapi; brings grimm-core and the MicroProfile OpenAPI API -->
+        <dependency>
+            <groupId>io.vidocq.grimm</groupId>
+            <artifactId>grimm-cdi-vauban</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- MicroProfile Config: Grimm reads its mp.openapi.* keys through it -->
+        <dependency>
+            <groupId>io.vidocq.ravel</groupId>
+            <artifactId>ravel-core</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The CDI container -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The REST server -->
+        <dependency>
+            <groupId>io.vidocq.cassini</groupId>
+            <artifactId>cassini-cdi-vauban</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.cassini</groupId>
+            <artifactId>cassini-chappe</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- JSON, for your resources -->
+        <dependency>
+            <groupId>io.vidocq.champollion</groupId>
+            <artifactId>champollion-jsonb</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The CDI API: Vauban implements it and leaves it to the application -->
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <version>4.1.0</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The annotation processors write the code of the beans at compilation -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.cassini</groupId>
+                            <artifactId>cassini-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.grimm</groupId>
+                            <artifactId>grimm-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.grimm</groupId>
+                            <artifactId>grimm-cdi-vauban</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>jakarta.enterprise</groupId>
+                            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+                            <version>4.1.0</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
 ----
 
 [NOTE]
 ====
-The MicroProfile OpenAPI API, which ships the annotations, is a `compile`-scope dependency of `grimm-core`: it reaches the application transitively, at the version Grimm was built against. The application does not declare it.
+Without a MicroProfile Config implementation, `ravel-core` here, `/openapi` answers `500`. The MicroProfile OpenAPI API, which ships the annotations, comes with Grimm: do not declare it.
 ====
 
-== Root annotation on the `Application` class
+=== Root annotation on the `Application` class
 
-The `@OpenAPIDefinition` annotation on the JAX-RS Application class supplies the document's title, version, and license.
+`@OpenAPIDefinition` gives the document its title, version and license. `src/main/java/com/example/PetStoreApp.java`:
 
 [source,java]
 ----
-package io.example;
+package com.example;
 
 import jakarta.ws.rs.ApplicationPath;
 import jakarta.ws.rs.core.Application;
@@ -66,13 +200,13 @@ import org.eclipse.microprofile.openapi.annotations.info.License;
 public class PetStoreApp extends Application { }
 ----
 
-== Annotated JAX-RS resource
+=== Annotated JAX-RS resource
 
-A minimal JAX-RS resource, enriched with `@Operation` and `@Schema` to describe the operation.
+`src/main/java/com/example/PetResource.java`, with `@Operation`, `@Parameter` and `@Schema` to say more than the code does:
 
 [source,java]
 ----
-package io.example;
+package com.example;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.ws.rs.GET;
@@ -103,60 +237,92 @@ public class PetResource {
 }
 ----
 
-== Calling `/openapi`
+`src/main/java/com/example/Main.java`:
 
-At startup, the `GrimmExtension` BCE scans the classpath, merges sources, and publishes the document. No additional application code is required.
+[source,java]
+----
+package com.example;
+
+import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.ws.rs.SeBootstrap;
+import jakarta.ws.rs.core.Application;
+
+public class Main {
+
+    public static void main(String[] args) throws Exception {
+        // The container first: Cassini looks for its beans when it starts
+        VaubanContainer container = VaubanContainer.builder().scanClasspath().build();
+
+        SeBootstrap.start(PetStoreApp.class,
+                SeBootstrap.Configuration.builder().host("localhost").port(8080).build())
+            .toCompletableFuture().join();
+
+        System.out.println("Started on http://localhost:8080");
+        Thread.currentThread().join();
+    }
+}
+----
+
+=== Calling `/openapi`
 
 [source,bash]
 ----
-# YAML — default format, MP OpenAPI 4.2 §2.2
-curl http://localhost:8080/openapi
-
-# JSON via Accept
-curl -H "Accept: application/json" http://localhost:8080/openapi
-
-# JSON via query override (spec §2.3, prioritized over Accept)
-curl http://localhost:8080/openapi?format=json
+mvn -q compile exec:exec
 ----
 
-The YAML output looks like:
+Grimm's own resource is in the application too, so it is under its `@ApplicationPath`. In another terminal:
 
-[source,yaml]
+[source,console]
 ----
-openapi: 3.1.0
+$ curl http://localhost:8080/api/openapi
+openapi: "3.1.0"
 info:
-  title: Pet Store API
-  version: 1.0.0
+  title: "Pet Store API"
   license:
-    name: Apache 2.0
-    url: https://www.apache.org/licenses/LICENSE-2.0
+    url: "https://www.apache.org/licenses/LICENSE-2.0"
+    name: "Apache 2.0"
+  version: "1.0.0"
 paths:
-  /api/pets/{id}:
+  "/api/pets/{id}":
     get:
-      summary: Find a pet by identifier
-      parameters:
-        - name: id
-          in: path
-          required: true
-          description: Unique identifier
-          schema:
-            type: integer
-            format: int64
+      summary: "Find a pet by identifier"
       responses:
-        "200":
-          description: OK
+        200:
+          description: "OK"
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Pet"
+      parameters:
+        -
+          description: "Unique identifier"
+          required: true
+          schema:
+            type: "integer"
+            format: "int64"
+          in: "path"
+          name: "id"
 components:
   schemas:
     Pet:
-      type: object
-      description: A pet in the registry
+      description: "A pet in the registry"
       properties:
         id:
-          type: integer
-          format: int64
+          type: "integer"
+          format: "int64"
         name:
-          type: string
+          type: "string"
+      type: "object"
 ----
+
+[source,bash]
+----
+# JSON, with Accept or in the address, which wins
+curl -H "Accept: application/json" http://localhost:8080/api/openapi
+curl "http://localhost:8080/api/openapi?format=json"
+----
+
+Stop the program with kbd:[Ctrl+C].
 
 == Three combinable sources
 
@@ -176,13 +342,15 @@ Grimm merges up to three sources of truth:
 
 | `OASModelReader`
 | Java class building an `OpenAPI` programmatically.
-| `mp.openapi.model.reader=fqn.ModelReader`.
+| `mp.openapi.model.reader=fqn.ModelReader`. xref:configuration.adoc#sources-explained[An example]
 |===
 
 Priority order is defined by the MP OpenAPI 4.2 spec: `OASModelReader` < static file < annotations — annotations win on conflict. The `OASFilter` then transforms the merged document. See xref:concepts.adoc[Concepts] for the detailed mechanics.
 
 == Next step
 
+* xref:integration.adoc[Integration] — Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration] — what enters the document, its servers, the static file, the filter.
 * xref:usage.adoc[Usage patterns] — pagination, polymorphism, security, callbacks.
 * xref:concepts.adoc[Concepts] — OpenAPI model, merge, filters.
-* xref:reference.adoc[Reference] — supported annotations, `mp.openapi.*` keys.
+* xref:reference.adoc[Reference] — supported annotations.

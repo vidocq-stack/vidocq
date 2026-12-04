@@ -99,19 +99,19 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 
 | `vidocq-runtime-ravel-config-extension`
 | `microprofile`
-| {spec-mp-config} via xref:ravel::index.adoc[Ravel] — external sources, profiles, typed conversion. [[ravel-config-codegen]]Companion `-codegen` artefact: it runs Ravel's extension in the compiler, so `@Inject @ConfigProperty` points are satisfied when Vauban validates the application at build time; the values themselves are checked when the application starts. [[ravel-config-release]]The configuration of the application layer is released when the layer stops: Ravel keeps one `Config` per class loader for the life of the JVM, so each `vidocq dev` hot reload used to keep the stopped layer reachable; the extension now takes the layer's configurations out of that registry at stop.
+| {spec-mp-config} via xref:{page-component-version}@ravel::index.adoc[Ravel]: the files, the environment, profiles, typed conversion, `@ConfigProperty`. How it meets `vidocq.properties`: xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[Ravel, Configuration]. [[ravel-config-codegen]]What it does at compilation: xref:{page-component-version}@ravel::vidocq-extension.adoc#ravel-config-codegen[injection points checked by the build]. [[ravel-config-release]]What it does at a reload: xref:{page-component-version}@ravel::vidocq-extension.adoc#ravel-config-release[a configuration released with its application].
 
 | `vidocq-runtime-knock-health-extension`
 | `microprofile`
-| {spec-mp-health} via xref:knock::index.adoc[Knock] — `/health`, `/health/live`, `/health/ready`, `/health/started` endpoints. Its `health` section of the startup report, the checks by probe and the last answer of each, is a live dev console panel(<<knock-health-panel>>).
+| {spec-mp-health} via xref:{page-component-version}@knock::index.adoc[Knock]: `/health`, `/health/live`, `/health/ready`, `/health/started`. xref:{page-component-version}@knock::configuration.adoc#with-vidocq[Its settings], xref:{page-component-version}@knock::vidocq-extension.adoc#knock-health-panel[its report section and dev console panel].
 
 | `vidocq-runtime-dirac-metrics-extension`
 | `microprofile`
-| {spec-mp-metrics} via xref:dirac::index.adoc[Dirac] — Prometheus endpoint. [[dirac-metrics-codegen]]Companion `-codegen` artefact: it runs Dirac's processor on the application, so each bean with `@Counted` or `@Timed` gets a `$$DiracMetrics` companion listing its metrics, and the runtime registers them without scanning the bean's methods by reflection at start-up. `vidocq:checkpom` asks for it. Its `metrics` section of the startup report, what the registries hold, is a live dev console panel(<<dirac-metrics-panel>>).
+| {spec-mp-metrics} via xref:{page-component-version}@dirac::index.adoc[Dirac]: `/metrics`, for Prometheus. [[dirac-metrics-codegen]]What it does at compilation: xref:{page-component-version}@dirac::vidocq-extension.adoc#dirac-metrics-codegen[metrics registered without a scan]. xref:{page-component-version}@dirac::configuration.adoc#with-vidocq[Its settings], xref:{page-component-version}@dirac::vidocq-extension.adoc#dirac-metrics-panel[its report section and dev console panel].
 
 | `vidocq-runtime-grimm-openapi-extension`
 | `microprofile`
-| {spec-mp-openapi} via Grimm — document generated at compile time (`-ui` companion serves the viewer). [[grimm-openapi-codegen]]Companion `-codegen` artefact: it runs Grimm's processor on the application, so each JAX-RS resource gets a `$$GrimmModel` fragment of the document, and the runtime does not scan the resource by reflection. A resource outside the processor's subset (request bodies, MicroProfile OpenAPI annotations) is still scanned. `vidocq:checkpom` asks for it. Its `openapi` section counts the operations and offers to open the document and the Swagger UI; the `rest` panel of the dev console shows the same buttons. [[grimm-named-module]]The extension requires Grimm's named module, `io.vidocq.grimm.cdi.vauban`: with the automatic module it used to require, a packaged application whose `cassini:generate` sealed its modules lost every Grimm bean, and `/openapi` answered 404 (Vidocq/grimm#15). [[grimm-openapi-apis]]The extension brings the Jakarta REST API, which `grimm-cdi-vauban` leaves to the runtime, so an application with OpenAPI and no Cassini starts.
+| {spec-mp-openapi} via xref:{page-component-version}@grimm::index.adoc[Grimm]: the document at `/openapi`, and Swagger UI with `vidocq-runtime-grimm-openapi-ui-extension`. [[grimm-openapi-codegen]]What it does at compilation: xref:{page-component-version}@grimm::vidocq-extension.adoc#grimm-openapi-codegen[the document prepared by the build]. [[grimm-named-module]][[grimm-openapi-apis]]What it brings: xref:{page-component-version}@grimm::vidocq-extension.adoc#grimm-openapi-apis[the modules of the extension]. xref:{page-component-version}@grimm::configuration.adoc#with-vidocq[Its settings].
 
 | `vidocq-runtime-cervantes-jwt-extension`
 | `microprofile`
@@ -320,118 +320,32 @@ See xref:{page-component-version}@cassini::vidocq-extension.adoc#cassini-rest-li
 [#dirac-metrics-panel]
 == Dirac metrics in the startup report and the dev console
 
-`vidocq-runtime-dirac-metrics-extension` writes the `metrics` section, titled *Metrics (Dirac)*: what the three MicroProfile Metrics registries of xref:dirac::index.adoc[Dirac] hold. The dev console shows it as the `metrics` panel. Dirac itself needs no Vidocq code; the extension, `DiracMetricsExtension`, only reads what Dirac publishes.
+`vidocq-runtime-dirac-metrics-extension` writes the `metrics` section of the report and the `metrics` panel of the console: xref:{page-component-version}@dirac::vidocq-extension.adoc#dirac-metrics-panel[Dirac, with Vidocq].
 
 [#dirac-metrics-report]
 === Boot facts
 
-The summary line counts the metrics of each registry, gauges included: `3 application metrics, 13 base, 0 vendor`. The base registry holds the gauges Dirac reads from the JVM. The detailed report then writes:
-
-* one row per registry, `application`, `base` and `vendor`: its counters, timers, histograms and gauges, such as `1 counter, 1 timer, 0 histograms, 1 gauge`;
-* a list `<registry> metrics` for each registry that holds a counter, a timer or a histogram: the key each one has in the panel, its kind, then its name and tags, such as `checkout.shop-eu, checkout.shop-eu.mean = timer checkout{shop=eu}`. This is where a key the panel shortened or numbered reads back as the metric it stands for;
-* a list `<registry> gauges`: each gauge by its name and tags.
-
-A metric name is not a valid key of the console, so the panel derives one, always the same for the same registry: the name, then each tag in the order of the tag names as `.name-value`; lowercased, every character other than a letter, a digit, a dot or a hyphen replaced with a hyphen, and `m-` in front when it does not start with a letter; cut to 40 characters, less 5 for a timer, whose mean needs `.mean`; and when two metrics end up with the same key, the second gets `-2`, the third `-3`. `com.acme.Shop.placeOrder` with the tag `shop=EU` is `com.acme.shop.placeorder.shop-eu`.
+See xref:{page-component-version}@dirac::vidocq-extension.adoc#dirac-metrics-report[the metrics section, boot facts].
 
 [#dirac-metrics-live]
 === The `metrics` panel in the dev console
 
-One card per registry, `application` first, then `base` and `vendor`, sampled about once a second:
-
-[cols="1,1,3"]
-|===
-| Key | Kind | What it is
-
-| `counters`, `timers`, `histograms`, `gauges`
-| gauge
-| How many metrics of that kind the registry holds.
-
-| `<key>` of a counter
-| counter
-| Its count. The page shows how much it grew since the previous poll.
-
-| `<key>` of a timer
-| counter
-| How many times it was timed.
-
-| `<key>.mean` of a timer
-| duration
-| Its mean: the time it recorded, added up, divided by its count; absent, `no call yet`, before the first.
-
-| `<key>` of a histogram
-| counter
-| How many values it recorded.
-
-| `omitted`
-| text
-| How many metrics of the card did not fit, such as `11 metrics left out: the console shows 64 values per group`. Written only when some did not.
-|===
-
-What is never shown:
-
-* **A gauge's value.** A gauge's `getValue()` runs application code, which may do I/O or wait on a lock. A gauge is counted and named in the boot facts, and never called, by the report or by the panel.
-* **A timer's longest time, or any percentile.** Dirac's `Timer.getSnapshot()` copies and sorts every value its reservoir holds, too much for a poll that should take well under a millisecond. The panel reads `getCount()` and `getElapsedTime()` only. A histogram shows its count for the same reason.
-* **More than 64 values per card.** The four counts and `omitted` leave 59 values for the metrics: counters first, then timers, two values each, then histograms, each kind in the order of its name and tags. Past them, the rest of the card is left out — a timer whole or not at all — and `omitted` says how many metrics were. The application's metrics have a card of their own, so the JVM gauges of the base registry never push them out.
-
-The section and the panel read the registries of the `MetricRegistryProducerBean` instance the application already has: the bean is resolved once when the extension starts, and each sample asks its context for the existing instance, which never creates one. Before anything asked Dirac for a registry or a metric, the section's summary is `registries not created yet` and the panel shows a single `registries` value, absent, `not created yet`. A container with no Dirac producer, or with a second copy of Dirac loaded by the application layer, which the extension cannot read, shows `no Dirac registry in this container`.
+See xref:{page-component-version}@dirac::vidocq-extension.adoc#dirac-metrics-live[the metrics panel in the dev console].
 
 [#knock-health-panel]
 == Knock health checks in the startup report and the dev console
 
-`vidocq-runtime-knock-health-extension` writes the `health` section, titled *Health (Knock)*: the health checks xref:knock::index.adoc[Knock] registered, by probe, and the last answer of each. The dev console shows it as the `health` panel. Knock itself needs no Vidocq code; the extension, `KnockHealthExtension`, only reads what Knock keeps in memory.
-
-A health check is application code, and may do I/O: neither the section nor the panel ever calls one. Knock remembers the last answer of each check as a probe request ran it, `GET /health`, `/health/live`, `/health/ready` or `/health/started`, and the panel shows that answer. A check that turns DOWN shows DOWN once the next probe request has run it, not before.
+`vidocq-runtime-knock-health-extension` writes the `health` section of the report and the `health` panel of the console: xref:{page-component-version}@knock::vidocq-extension.adoc#knock-health-panel[Knock, with Vidocq].
 
 [#knock-health-report]
 === Boot facts
 
-The summary line counts the checks of each probe: `3 checks: 1 liveness, 2 readiness, 0 startup`. Then:
-
-* a `Health` link to `GET /health`, at the path the `rest` section declared for Knock's resource: `/api/health` when the application mounts its resources under `/api`, `/health` by default. The console shows it as a button that opens the endpoint, which runs every check;
-* in the detailed report, a list per probe that has checks, `liveness`, `readiness` and `startup`: each check by the name the panel shows it under, its simple class name, without the `_ClientProxy` suffix of a scoped bean's proxy: `AppLivenessCheck`.
+See xref:{page-component-version}@knock::vidocq-extension.adoc#knock-health-report[the health section, boot facts].
 
 [#knock-health-live]
 === The `health` panel in the dev console
 
-One card per probe that has at least one check, `liveness`, then `readiness` and `startup`, sampled about once a second. A check with two probe qualifiers is in both cards: Knock runs it, and records its answer, for each.
-
-[cols="1,1,3"]
-|===
-| Key | Kind | What it is
-
-| `status`
-| text
-| `UP` when every check of the probe that answered last answered UP, `DOWN` when one did; absent, `never called`, until a probe request runs one.
-
-| `up`, `down`
-| gauge
-| How many checks of the probe last answered UP and DOWN, out of its checks. The *Checks UP / DOWN* chart plots them over time. Written once a check has answered.
-
-| `<key>` of a check
-| gauge
-| 1 when the check last answered UP, 0 when DOWN; absent, `never called`, until a probe request runs it.
-
-| `<key>.at` of a check
-| text
-| When it last answered, in the server's time zone: `2026-09-23 17:22:35`.
-
-| `checks`
-| table
-| Every check of the probe: the name it is shown under, the name its response carries, its last status, when it answered, and its data, `pool=8, ok=true`.
-
-| `omitted`
-| text
-| How many checks of the card have no `<key>` value, such as `11 checks omitted`: the console shows 64 values per card, which leaves room for 29 checks. The counts and the table still cover every check. Written only when some did not fit.
-|===
-
-The key of a check is derived from its name, always the same for the same checks: its words hyphenated and lowercased, `AppLivenessCheck` is `app-liveness-check`; every character other than a letter, a digit, a dot or a hyphen replaced with a hyphen, and `c-` in front when it does not start with a letter; cut to 37 characters, to leave room for `.at`; and when two checks end up with the same key, the second gets `-2`, the third `-3`.
-
-What is never shown:
-
-* **A check called by the console.** Sampling reads Knock's last results, in memory: a check that no probe request has run is `never called`, and a check that changed since the last request still shows its last answer.
-* **An exception's message.** A check that throws answers DOWN under the simple name of the exception's class, as `/health` serves it; the message, which may carry a secret, is never kept.
-
-The section and the panel read Knock's `HealthCheckRegistry` bean, resolved once when the extension starts: each sample asks its context for the existing instance, which never creates one. Knock creates the registry when it registers the first check; a container whose registry was never created has no check, and the section's summary is `no health check (registry not created yet)`, the panel a single `checks` value, absent, `registry not created yet`. A container without Knock shows `no Knock registry in this container`.
+See xref:{page-component-version}@knock::vidocq-extension.adoc#knock-health-live[the health panel in the dev console].
 
 [#mansart-pool-panel]
 == Mansart pools in the startup report and the dev console

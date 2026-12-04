@@ -1,0 +1,49 @@
+= With Vidocq: report and dev console
+:description: What the Grimm extensions of Vidocq add: resources described by the build, the openapi section of the startup report, the Swagger UI.
+
+[.lead]
+What `vidocq-runtime-grimm-openapi-extension` and its Swagger UI companion add to Grimm. Their settings are on xref:configuration.adoc#with-vidocq[Configuration].
+
+[#grimm-openapi-codegen]
+== Resources described by the build
+
+The extension runs Grimm's annotation processor when the application compiles. Each simple resource gets a `$$GrimmModel` class, its part of the document, and Grimm does not read the resource by reflection when the document is asked for. There is nothing to configure: the Vidocq Maven plugin brings the processor, and `vidocq:checkpom` says when it is missing.
+
+A resource with a request body or with a MicroProfile OpenAPI annotation is read by reflection, as before: the result is the same. To know which ones, and why: xref:configuration.adoc#processor-options[the `verbose` option of the processor].
+
+The difference shows in one place: xref:configuration.adoc#scan-explained[the `mp.openapi.scan.*` keys] do not remove a resource the build has described.
+
+[#grimm-report]
+== The `openapi` section
+
+The startup report counts what the document describes, and gives its two addresses:
+
+[source,text]
+----
+openapi  OpenAPI (Grimm) | 45 ms
+  4 operations on 4 paths
+  Swagger UI        http://localhost:8080/openapi/ui/
+  OpenAPI document  http://localhost:8080/openapi
+----
+
+The dev console shows the section with a button for each address, and the `rest` panel has the same buttons. The other sections and the levels of detail: xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#startup-report[Startup report].
+
+A document that cannot be built does not stop the application: the report then has a `VIDOCQ-RPT-001` line with the cause, `Filter class not found: com.acme.TitleFilter` for instance, and `/openapi` answers `500`.
+
+[#grimm-ui]
+== The Swagger UI
+
+`vidocq-runtime-grimm-openapi-ui-extension` serves the Swagger UI at `/openapi/ui/`, from its own files: the page asks nothing of another site.
+
+The last slash counts. `/openapi/ui` gives the page without its styles and its scripts: it stays blank.
+
+To leave the Swagger UI out of production, do not add the extension: no key turns it off.
+
+[#grimm-openapi-apis]
+== What the extension brings
+
+* *The MicroProfile OpenAPI API*, for your code: do not declare it.
+* *The Jakarta REST API*, which Grimm leaves to the runtime: an application with OpenAPI and without Cassini starts.
+* [[grimm-named-module]]*Grimm as a named Java module*, `io.vidocq.grimm.cdi.vauban`, which a packaged application needs to find Grimm's beans.
+
+The MicroProfile Config implementation is the Config extension, `config-ravel`, which `vidocq extension add` writes too.

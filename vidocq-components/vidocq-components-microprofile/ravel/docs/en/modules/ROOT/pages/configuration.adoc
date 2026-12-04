@@ -1,0 +1,284 @@
+= Configuration
+:description: Where Ravel reads your settings, which value wins, and the keys Ravel itself obeys: in a Vidocq application, and standalone.
+
+[.lead]
+Ravel reads the configuration of your application. This page says where it looks, which value wins, and the few settings Ravel itself obeys.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: `vidocq.properties` and the other files
+
+| using Ravel in a `main`, on Weld, Tomcat or Open Liberty
+| <<standalone>>: `META-INF/microprofile-config.properties`
+
+| setting a key from Docker, Kubernetes or a shell
+| <<environment-names-explained,The name of the environment variable>>
+
+| giving `dev` and `prod` different values
+| <<profile-explained,One value per environment>>
+
+| keeping settings in a database or a vault
+| <<own-sources>>
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-ravel-config-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no key of its own, and nothing is required: put your settings in `src/main/resources/vidocq.properties`, read them with `@ConfigProperty`.
+
+[#vidocq-sources]
+=== Where a value comes from
+
+With the extension, the keys of Vidocq (`vidocq.http.port`) and yours (`greeting.message`) are read from the same places. The highest number wins:
+
+[cols="1,3,4"]
+|===
+| Ordinal | Where | Example
+
+| `400`
+| JVM system properties
+| `-Dgreeting.message=Hi`
+
+| `300`
+| Environment variables
+| `GREETING_MESSAGE=Hi`. <<environment-names-explained,Which name?>>
+
+| `110`
+| `META-INF/microprofile-config-<profile>.properties`, when a profile is active
+| `microprofile-config-dev.properties`. <<profile-explained,Which profile?>>
+
+| `105`
+| `vidocq.properties`
+| `greeting.message=Hi`. <<vidocq-properties-explained,With or without Ravel?>>
+
+| `100`
+| `application.properties`
+| The file an application coming from another framework already has
+
+| `100`
+| `META-INF/microprofile-config.properties`
+| The file of the specification, in the application and in each of its jars. <<ordinal-explained,Change its place>>
+|===
+
+All the files are in `src/main/resources`. They are read once, when the application starts: an edit is seen at the next start, and `vidocq dev` restarts the application for you. With the same key in two sources of the same ordinal, write it in one of them only.
+
+[#vidocq-properties-explained%collapsible]
+.vidocq.properties: what does the extension change?
+====
+*Why it exists.* Without the Config extension, Vidocq reads its own files with its own code, and the application has neither `ConfigProvider` nor `@ConfigProperty`. With it, Ravel answers everybody: the runtime, the other extensions and your beans get the same value for a key.
+
+*What you observe.* `@ConfigProperty(name = "greeting.message")` reads `vidocq.properties`. `vidocq.http.port=9000` works in `META-INF/microprofile-config.properties`, which is not read at all without the extension. The startup report says who answers:
+
+[source,text]
+----
+configuration
+  sources     VidocqProfileConfigSource 1000, SystemPropertiesConfigSource 400,
+              EnvironmentVariablesConfigSource 300, VidocqPropertiesConfigSource 105,
+              ApplicationPropertiesConfigSource 100
+  provider    io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigSourceProvider (replaces the
+              native sources)
+----
+
+*When it matters.* Every MicroProfile extension of Vidocq brings this one (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[Ravel comes with each one]): an application with Health or Metrics is in this case even if it never asked for Config.
+
+*What it does not cover.* The external `vidocq.properties` of a packaged application, in its `conf` folder or in the one `VIDOCQ_CONFIG_DIR` names, is *not* read with the extension, and nothing says so. To change a packaged application without rebuilding it, use environment variables or `-D`.
+====
+
+[#profile-explained%collapsible]
+.vidocq.profile: one value per environment
+====
+*Why it exists.* To keep the settings of `dev`, `test` and `prod` in the same files.
+
+*What you observe.* With `greeting.message` and `%dev.greeting.message` in the same file, the profile `dev` reads the second one. `vidocq dev` activates `dev` by itself. A packaged application has no profile until you give one: `VIDOCQ_PROFILE=prod`, or `-Dvidocq.profile=prod`.
+
+[source,properties]
+----
+greeting.message=Hello
+%dev.greeting.message=Hello from my machine
+----
+
+A profiled value only wins over the plain value *of its own source*. With `%dev.greeting.message` in `vidocq.properties` and `GREETING_MESSAGE` in the environment, the environment wins, profile or not. To set a profiled value from the environment, write the `%` and the dots as underscores: `_DEV_GREETING_MESSAGE`.
+
+*When to change it.* Use the prefix for a few keys, and the file `META-INF/microprofile-config-dev.properties`, without any prefix, for many. The file wins over `%dev.` keys of the other files.
+
+*What it does not cover.* One profile at a time: `vidocq.profile=dev,local` is one profile, named `dev,local`. The profile is read once, at start. `mp.config.profile`, the name of the specification, works too, and `vidocq.profile` wins when both are there. More: xref:config-profiles.adoc[Config Profiles].
+====
+
+[#environment-names-explained%collapsible]
+.Environment variables: which name for my key?
+====
+*Why it exists.* A shell does not accept dots or dashes in the name of a variable.
+
+*What you observe.* For the key `app.db-url`, Ravel looks for three variables and takes the first one that exists: `app.db-url`, then `app_db_url`, then `APP_DB_URL`. Every character that is not a letter or a digit becomes an underscore, then everything goes to upper case.
+
+[cols="2,2"]
+|===
+| Key | Variable
+
+| `greeting.message` | `GREETING_MESSAGE`
+| `vidocq.http.port` | `VIDOCQ_HTTP_PORT`
+| `%prod.greeting.message` | `_PROD_GREETING_MESSAGE`
+| `mp.openapi.servers` | `MP_OPENAPI_SERVERS`
+|===
+
+*What it does not cover.* The reverse is not possible: from `GREETING_MESSAGE`, nothing says whether the key is `greeting.message` or `greeting-message`. A feature that lists the keys instead of asking for one, such as `Config.getPropertyNames()` or the `mp.openapi.schema.` keys of Grimm, sees the variable under its raw name. Write those keys in a file.
+
+An empty variable is a value: see <<empty-value-explained,an empty value>>.
+====
+
+[#vidocq-related-keys]
+=== Settings that belong to another layer
+
+[cols="3,5"]
+|===
+| Key | What it does
+
+| `vidocq.profile`
+| The active profile, above. xref:{page-component-version}@vidocq::usage.adoc#profiles[Profiles]
+
+| `vidocq.startup.report=detailed`
+| Prints the sources and the extensions at start. xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#startup-report[Startup report]
+
+| `vidocq.*`
+| xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[The keys of the runtime]; a misspelt one is reported at start
+|===
+
+The two keys of <<mp-keys>> work in a Vidocq application too.
+
+[#standalone]
+== Standalone
+
+Without Vidocq, put the settings in `META-INF/microprofile-config.properties`. `ConfigProvider.getConfig()` and `@ConfigProperty` then read, the highest number first:
+
+[cols="1,3,4"]
+|===
+| Ordinal | Where | Example
+
+| `400`
+| JVM system properties
+| `-Dapp.name=Shop`
+
+| `300`
+| Environment variables
+| `APP_NAME=Shop`. <<environment-names-explained,Which name?>>
+
+| `110`
+| `META-INF/microprofile-config-<profile>.properties`, when `mp.config.profile` is set
+| `microprofile-config-prod.properties`
+
+| `100`
+| `META-INF/microprofile-config.properties`, in the application and in each of its jars
+| `app.name=Shop`. <<ordinal-explained,Change its place>>
+|===
+
+`vidocq.properties` and `application.properties` are files of Vidocq: they are not read here. The files are read once, at the first `getConfig()`.
+
+[#mp-keys]
+=== The keys Ravel obeys
+
+Ravel has no key of its own. It obeys the three of the MicroProfile Config specification:
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `mp.config.profile`
+| none
+| The active profile. It can come from any source: `-Dmp.config.profile=prod`, `MP_CONFIG_PROFILE=prod`, or a file. <<profile-explained,What a profile does>>
+
+| `mp.config.property.expressions.enabled`
+| `true`
+| `false` leaves `${...}` in the values as written. <<expressions-explained,What an expression does>>
+
+| `config_ordinal`
+| the numbers above
+| Inside a source, its place among the others. <<ordinal-explained,Example>>
+|===
+
+[#expressions-explained%collapsible]
+.Property expressions: what happens when the other key is missing?
+====
+*Why it exists.* `+${key}+` in a value is replaced with the value of another key, whatever source it comes from.
+
+[source,properties]
+----
+orders.url=https://${orders.host:localhost}:${orders.port}/api
+----
+
+*What you observe.* `orders.host` has a default, after the colon: `localhost`. `orders.port` has none: as long as no source gives it, `orders.url` itself has no value, and a bean that injects it stops the start with `Missing required config property 'orders.url'`, not `orders.port`. Set `ORDERS_PORT=8443`, and the value is `https://localhost:8443/api`.
+
+*When to change it.* Turn the expressions off when your values contain `${` for another tool, a template for instance. To keep a single one as written, put a backslash before it: `+\${host}+`, which a properties file spells `+\\${host}+`.
+
+*What it does not cover.* A key that refers to itself is refused, even with a default: `port=${port:8080}` fails with `Circular property expression detected`. More: xref:property-expressions.adoc[Property Expressions].
+====
+
+[#ordinal-explained%collapsible]
+.config_ordinal: how do I make a file win?
+====
+*Why it exists.* The order of the sources is a number on each of them, its ordinal. Two files of the same ordinal have no order you can rely on, for instance the `microprofile-config.properties` of your application and the one of a library.
+
+*What you observe.* A `config_ordinal` in a `microprofile-config.properties` moves that file, and only that one. With `config_ordinal=200`, it wins over `vidocq.properties` (105) in a Vidocq application, and still loses to the environment (300).
+
+[source,properties]
+----
+config_ordinal=200
+greeting.message=This file wins over vidocq.properties
+----
+
+`ConfigProvider.getConfig().getConfigValue("greeting.message")` tells where a value comes from: `getSourceName()`, `getSourceOrdinal()`.
+
+*When to change it.* When a library ships defaults in its own `microprofile-config.properties`: give it an ordinal under 100, so that the application always wins.
+
+*What it does not cover.* `vidocq.properties` and `application.properties` keep their numbers whatever they contain. `config_ordinal` given as a system property or as an environment variable moves that whole source.
+====
+
+[#empty-value-explained%collapsible]
+.An empty value: why is my default ignored?
+====
+*Why it exists.* The specification says that an empty value means "this property has no value".
+
+*What you observe.* With `greeting.message=Hello` in a file and `GREETING_MESSAGE=` (empty) in the environment, the property is *missing*. Ravel does not go down to the file: the environment answered. `getOptionalValue` is empty, `defaultValue` of `@ConfigProperty` applies, and a required injection point stops the start.
+
+*When to use it.* To erase, for one deployment, a value a file sets.
+
+*What it does not cover.* Docker Compose and Kubernetes create empty variables easily, `+GREETING_MESSAGE=${UNDEFINED}+` for instance. When a value of a file seems ignored, look at the environment first.
+====
+
+[#required-values]
+=== Values that are required
+
+A bean that injects `@ConfigProperty(name = "orders.max") int max`, without a default, needs the key. Ravel checks every injection point when the container starts, and reports all the problems at once:
+
+[source,text]
+----
+DeploymentException: Invalid MicroProfile Config deployment (2 problems):
+ - Missing required config property 'orders.currency' for type java.lang.String [at com.acme.Limits#currency]
+ - Invalid @ConfigProperty for key 'orders.max': Cannot convert 'many' to int [at com.acme.Limits#max]
+----
+
+Give a `defaultValue`, or inject an `Optional`, when the key may be absent. The whole rule: xref:cdi-integration.adoc#validation-at-deployment-time[Validation at deployment time]. The types you can inject, and how to add yours: xref:type-converters.adoc[Type Converters].
+
+[#own-sources]
+== Your own sources
+
+A class that implements `ConfigSource` adds a place to read from, such as a vault or a database. Its `getOrdinal()` says where it stands: between 110 and 300, it wins over the files and loses to the environment.
+
+[source,java]
+----
+public class VaultSource implements ConfigSource {
+
+    private final Map<String, String> secrets = Map.of("db.password", "from the vault");
+
+    @Override public Set<String> getPropertyNames() { return secrets.keySet(); }
+    @Override public String getValue(String key) { return secrets.get(key); }
+    @Override public String getName() { return "vault"; }
+    @Override public int getOrdinal() { return 250; }
+}
+----
+
+Declare it in `META-INF/services/org.eclipse.microprofile.config.spi.ConfigSource`, one class name per line. That file is enough, in a Vidocq application too. Ravel calls `getValue` at each lookup and keeps nothing: cache in the source what is slow to read. More: xref:config-sources.adoc[Config Sources].
+
+Without a file nor a service, build a `Config` in code: xref:usage.adoc#configbuilder-api[ConfigBuilder].

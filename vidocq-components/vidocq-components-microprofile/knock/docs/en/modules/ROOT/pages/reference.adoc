@@ -89,6 +89,8 @@ Standalone instances come from the exported factory `HealthCheckRegistries.newRe
 | `GET /health/started` | `ProbeType.STARTUP`   | 200 UP / 503 DOWN
 |===
 
+Another prefix or another port, and the `mp.health.*` keys Knock does not read: xref:configuration.adoc[Configuration].
+
 == Dependency versions
 
 [cols="2,1"]
@@ -158,6 +160,8 @@ The application provides Jakarta REST, JSON-P and CDI, as any server does. With 
 * **Enable the server's CDI, Jakarta REST and JSON-P** — `cdi-4.0`, `restfulWS-3.1` and `jsonp-2.1` on Open Liberty. Knock leaves them `provided` (vidocq-workspace#17); under Vidocq, the Health extension brings them, with Champollion for JSON-P.
 * **Nothing to exclude** — the WAR carries the Knock jars, the MicroProfile Health API and `vauban-api` (API types only). `knock-it-openliberty` builds its WAR with exactly these dependencies.
 ====
+
+The complete recipes, with Weld, Tomcat, Open Liberty and Quarkus: xref:integration.adoc[Integration].
 
 == See also
 

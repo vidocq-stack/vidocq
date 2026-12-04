@@ -1,131 +1,296 @@
 = Getting started
-:description: First annotated metric, first call to GET /metrics, in under five minutes.
+:description: A first counter and a first timer, read on GET /metrics: in a Vidocq application, or with Dirac alone.
 
 [.lead]
-This page assumes a working Jakarta CDI 4.1 application running on xref:vauban::index.adoc[Vauban]. It walks through adding Dirac: dependencies, the first `@Counted`, the first `GET /metrics` call in OpenMetrics format.
+A first counter and a first timer on `/metrics`: in a Vidocq application, or with Dirac alone.
 
-== Prerequisites
+[#with-vidocq]
+== With Vidocq
 
-* Java 25 (LTS) — Temurin recommended.
-* Maven 3.10.0 — pinned by `.sdkmanrc` at the root of the monorepo, which builds with its wrapper `./mvnw`.
-* A CDI 4.1 application already started by Vauban (or any Lite-compatible container). For the `/metrics` endpoint, also add xref:cassini::index.adoc[Cassini].
+Create an application with REST and the Metrics extension:
 
 [source,bash]
 ----
-sdk env
-./mvnw -ntp install -DskipTests
+vidocq create --name my-metrics --group-id com.acme --extension rest-cassini,metrics-dirac
+cd my-metrics
 ----
 
-== Maven dependencies
+In an existing application, `vidocq extension add metrics-dirac` does it: xref:integration.adoc#vidocq-add[what it writes].
 
-`dirac-core` contains the pure-Java implementations (Counter, Gauge, Histogram, Timer, registry, formatters). `dirac-cdi-vauban` adds the interceptors and the `DiracExtension` BCE. `dirac-rest` exposes the optional `GET /metrics` endpoint. For a standard application, declare all three and let the runtime wire the rest.
-
-[source,xml,subs=attributes+]
-----
-<dependencies>
-    <dependency>
-        <groupId>io.vidocq.dirac</groupId>
-        <artifactId>dirac-core</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-    <dependency>
-        <groupId>io.vidocq.dirac</groupId>
-        <artifactId>dirac-cdi-vauban</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-    <dependency>
-        <groupId>io.vidocq.dirac</groupId>
-        <artifactId>dirac-rest</artifactId>
-        <version>{project-version}</version>
-    </dependency>
-</dependencies>
-----
-
-[NOTE]
-====
-The MicroProfile Metrics API, which ships the annotations the application code uses (`@Counted`, `@Timed`, `@Gauge`), comes transitively through `dirac-api`, repackaged as the named module `microprofile.metrics.api` (`dirac-mp-metrics-api`). Do not add `org.eclipse.microprofile.metrics:microprofile-metrics-api` as well: that jar has no `module-info` and would put a second `microprofile.metrics.api` module on the module path.
-====
-
-== Annotate a bean
-
-The example below exposes three metrics from a single CDI bean. `@Counted` records a monotonic counter (`LongAdder`), `@Timed` records a duration histogram (`System.nanoTime()`), and `@Gauge` exposes an instantaneous value resolved by `MethodHandle` at startup. `absolute = true` keeps each name as written, without the class-name prefix.
+Then a resource that counts and times its calls, `src/main/java/com/acme/my/metrics/OrderResource.java`:
 
 [source,java]
 ----
-package io.example;
+package com.acme.my.metrics;
 
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
 import org.eclipse.microprofile.metrics.annotation.Counted;
-import org.eclipse.microprofile.metrics.annotation.Gauge;
 import org.eclipse.microprofile.metrics.annotation.Timed;
 
-import java.util.Queue;
-import java.util.concurrent.ConcurrentLinkedQueue;
-
 @ApplicationScoped
-public class OrderService {
+@Path("/orders")
+public class OrderResource {
 
-    private final Queue<String> pending = new ConcurrentLinkedQueue<>();
-
-    @Counted(name = "orders_placed_total", absolute = true, description = "Total orders placed")
-    public void placeOrder(String id) {
-        pending.add(id);
-    }
-
-    @Timed(name = "order_checkout", absolute = true, description = "Checkout duration")
-    public void checkout(String id) {
-        pending.remove(id);
-    }
-
-    @Gauge(name = "orders_pending", absolute = true, unit = "none", description = "Orders awaiting checkout")
-    public int pendingOrders() {
-        return pending.size();
+    @GET
+    @Path("/{id}")
+    @Produces("text/plain")
+    @Counted(name = "orders_read", absolute = true, description = "Orders read")
+    @Timed(name = "orders_read_time", absolute = true, description = "Time to read an order")
+    public String order(@PathParam("id") long id) {
+        return "order " + id;
     }
 }
 ----
 
-The `@Counted` and `@Timed` interceptors, as well as `@Gauge` resolution, are wired by `DiracExtension` — the Vauban BCE executed at Build Compatible Extension time. No dynamic proxy is used, and no reflection on the hot path.
+Start it with `vidocq dev`, and ask:
 
-== Run and verify
-
-Once the container is started, the metrics are reachable over HTTP via the `GET /metrics` endpoint exposed by `dirac-rest` through xref:cassini::index.adoc[Cassini].
-
-[source,bash]
+[source,console]
 ----
-# OpenMetrics / Prometheus text (default)
-curl -H 'Accept: text/plain' http://localhost:8080/metrics
-
-# JSON (MP Metrics §3.2)
-curl -H 'Accept: application/json' http://localhost:8080/metrics
-
-# A single scope (application | base | vendor) — 404 if unknown
-curl http://localhost:8080/metrics/application
-
-# A single metric — 404 if not found
-curl http://localhost:8080/metrics/application/orders_pending
-----
-
-The OpenMetrics output looks like — counters carry a `_total` sample suffix, timer samples a `_seconds` one, labels are only the tags declared on the metric (no `mp_scope` label), and the exposition ends with the `# EOF` marker:
-
-[source,text]
-----
-# HELP orders_placed_total Total orders placed
-# TYPE orders_placed_total counter
-orders_placed_total 7
-# HELP order_checkout Checkout duration
-# TYPE order_checkout summary
-order_checkout_seconds{quantile="0.5"} 0.024
-order_checkout_seconds{quantile="0.95"} 0.061
-order_checkout_seconds{quantile="0.99"} 0.072
-order_checkout_seconds_count 7
-order_checkout_seconds_sum 0.180
-# HELP orders_pending Orders awaiting checkout
-# TYPE orders_pending gauge
-orders_pending 3
+$ curl http://localhost:8080/orders/1
+order 1
+$ curl http://localhost:8080/metrics/application/orders_read
+# HELP orders_read Orders read
+# TYPE orders_read counter
+orders_read_total 1
 # EOF
 ----
 
-The Content-Type of this exposition is `text/plain;version=0.0.4;charset=utf-8`.
+`/metrics` gives everything, the figures of the JVM included: that is the address to give to Prometheus. Another address or another port, the percentiles of the timer: xref:configuration.adoc[Configuration].
+
+[#standalone]
+== Standalone
+
+The same resource without Vidocq, in a `main`: Vauban runs the beans, Cassini serves them.
+
+=== Prerequisites
+
+* *Java 25*: check with `java -version`
+* *Maven 3.9 or later*: check with `mvn -version`
+
+=== Maven dependencies
+
+A complete `pom.xml`:
+
+[source,xml,subs=attributes+]
+----
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>com.example</groupId>
+    <artifactId>hello-dirac</artifactId>
+    <version>1.0.0-SNAPSHOT</version>
+
+    <properties>
+        <maven.compiler.release>25</maven.compiler.release>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    </properties>
+
+    <dependencies>
+        <!-- Counts and times the calls; brings dirac-core and the MicroProfile Metrics API -->
+        <dependency>
+            <groupId>io.vidocq.dirac</groupId>
+            <artifactId>dirac-cdi-vauban</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The REST resource /metrics -->
+        <dependency>
+            <groupId>io.vidocq.dirac</groupId>
+            <artifactId>dirac-rest</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The CDI container -->
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>vauban-core</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The REST server -->
+        <dependency>
+            <groupId>io.vidocq.cassini</groupId>
+            <artifactId>cassini-cdi-vauban</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.cassini</groupId>
+            <artifactId>cassini-chappe</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- JSON, for your resources -->
+        <dependency>
+            <groupId>io.vidocq.champollion</groupId>
+            <artifactId>champollion-jsonb</artifactId>
+            <version>{project-version}</version>
+        </dependency>
+        <!-- The CDI API: Vauban implements it and leaves it to the application -->
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+            <version>4.1.0</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <!-- The annotation processors write the code of the beans at compilation -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.vauban</groupId>
+                            <artifactId>vauban-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.cassini</groupId>
+                            <artifactId>cassini-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.dirac</groupId>
+                            <artifactId>dirac-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.dirac</groupId>
+                            <artifactId>dirac-cdi-vauban</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                        <path>
+                            <groupId>jakarta.enterprise</groupId>
+                            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+                            <version>4.1.0</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>3.5.0</version>
+                <configuration>
+                    <executable>java</executable>
+                    <arguments>
+                        <argument>-classpath</argument>
+                        <classpath/>
+                        <argument>com.example.Main</argument>
+                    </arguments>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+----
+
+[NOTE]
+====
+The MicroProfile Metrics API, which ships the annotations the application code uses (`@Counted`, `@Timed`, `@Gauge`), comes transitively, repackaged as the named module `microprofile.metrics.api` (`dirac-mp-metrics-api`). Do not add `org.eclipse.microprofile.metrics:microprofile-metrics-api` as well: that jar has no `module-info` and would put a second `microprofile.metrics.api` module on the module path.
+====
+
+=== Annotate a bean
+
+`src/main/java/com/example/OrderResource.java`. `@Counted` counts the calls, `@Timed` measures them. `absolute = true` keeps each name as written; without it, the name of the class comes in front, `com.example.OrderResource.orders_read`:
+
+[source,java]
+----
+package com.example;
+
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.ws.rs.GET;
+import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
+import jakarta.ws.rs.Produces;
+import org.eclipse.microprofile.metrics.annotation.Counted;
+import org.eclipse.microprofile.metrics.annotation.Timed;
+
+@ApplicationScoped
+@Path("/orders")
+public class OrderResource {
+
+    @GET
+    @Path("/{id}")
+    @Produces("text/plain")
+    @Counted(name = "orders_read", absolute = true, description = "Orders read")
+    @Timed(name = "orders_read_time", absolute = true, description = "Time to read an order")
+    public String order(@PathParam("id") long id) {
+        return "order " + id;
+    }
+}
+----
+
+`src/main/java/com/example/Main.java`:
+
+[source,java]
+----
+package com.example;
+
+import io.vidocq.vauban.core.container.VaubanContainer;
+import jakarta.ws.rs.SeBootstrap;
+import jakarta.ws.rs.core.Application;
+
+public class Main {
+
+    public static void main(String[] args) throws Exception {
+        // The container first: Cassini looks for its beans when it starts
+        VaubanContainer container = VaubanContainer.builder().scanClasspath().build();
+
+        SeBootstrap.start(new Application() { },
+                SeBootstrap.Configuration.builder().host("localhost").port(8080).build())
+            .toCompletableFuture().join();
+
+        System.out.println("Started on http://localhost:8080");
+        Thread.currentThread().join();
+    }
+}
+----
+
+=== Run and verify
+
+[source,bash]
+----
+mvn -q compile exec:exec
+----
+
+In another terminal, the text Prometheus reads. A counter has a `_total` suffix, a timer a `_seconds` one, and the last line is `# EOF`:
+
+[source,console]
+----
+$ curl http://localhost:8080/orders/1
+order 1
+$ curl http://localhost:8080/metrics/application
+# HELP orders_read Orders read
+# TYPE orders_read counter
+orders_read_total 1
+# HELP orders_read_time Time to read an order
+# TYPE orders_read_time summary
+orders_read_time_seconds{quantile="0.5"} 2.17083E-4
+orders_read_time_seconds{quantile="0.75"} 2.17083E-4
+orders_read_time_seconds{quantile="0.95"} 2.17083E-4
+orders_read_time_seconds{quantile="0.98"} 2.17083E-4
+orders_read_time_seconds{quantile="0.99"} 2.17083E-4
+orders_read_time_seconds{quantile="0.999"} 2.17083E-4
+orders_read_time_seconds_count 1
+orders_read_time_seconds_sum 2.17083E-4
+# EOF
+----
+
+[source,bash]
+----
+curl http://localhost:8080/metrics                                 # everything, the JVM included
+curl http://localhost:8080/metrics/application/orders_read         # one metric, 404 if there is none
+curl -H 'Accept: application/json' http://localhost:8080/metrics   # the same as JSON
+----
+
+Stop the program with kbd:[Ctrl+C]. A bean that is not a REST resource is measured the same way, as long as it is called through injection: xref:usage.adoc[Usage patterns], `@Gauge` included.
 
 == Three mandatory scopes
 
@@ -152,6 +317,8 @@ See xref:concepts.adoc[Concepts] for the full model.
 
 == Next step
 
+* xref:integration.adoc[Integration] — Weld, Tomcat, Open Liberty, Quarkus.
+* xref:configuration.adoc[Configuration] — percentiles, buckets, the address, who may read it.
 * xref:usage.adoc[Usage patterns] — `@Counted`, `@Timed`, `@Gauge`, tags, percentiles, JSON format.
 * xref:concepts.adoc[Concepts] — metric types, scopes, tags, formats.
-* xref:reference.adoc[Reference] — supported annotations and `mp.metrics.*` keys.
+* xref:reference.adoc[Reference] — supported annotations.

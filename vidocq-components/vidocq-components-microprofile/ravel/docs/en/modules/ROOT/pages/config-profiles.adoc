@@ -39,6 +39,20 @@ Now:
 - `app.debug` → returns `true` (from `%dev.app.debug`)
 - `app.port` → returns `9000` (from `%dev.app.port`)
 
+[#profile-files]
+== One file per profile
+
+With `mp.config.profile=dev`, Ravel also reads `META-INF/microprofile-config-dev.properties`, at ordinal 110. Its keys have no prefix, and they win over `META-INF/microprofile-config.properties`, its `%dev.` keys included:
+
+[source,properties]
+----
+# META-INF/microprofile-config-dev.properties
+app.debug=true
+app.port=9000
+----
+
+In a Vidocq application, `vidocq.profile` activates the profile: xref:configuration.adoc#profile-explained[One value per environment].
+
 == Fallback behavior
 
 If a profile-specific key doesn't exist, Ravel falls back to the base key:
@@ -122,7 +136,7 @@ Without profile, same precedence applies:
 
 1. Check `-Dapp.name` → found: `CliOverride` → **return**
 
-Profile prefixes are **transparent** to ordinal logic — only ordinal matters for priority between sources.
+A profiled key wins over the plain key of its own source only: between two sources, the ordinal decides.
 
 == With property expressions
 

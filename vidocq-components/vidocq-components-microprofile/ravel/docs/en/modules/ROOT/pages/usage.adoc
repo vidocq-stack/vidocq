@@ -2,7 +2,7 @@
 :description: Programmatic configuration, custom converters, and builder patterns.
 
 [.lead]
-Beyond property files, Ravel exposes the full programmatic surface of MicroProfile Config: building a `Config` by hand, registering custom `ConfigSource` and `Converter` instances, and driving resolution from application code. For the configuration model itself, see xref:concepts.adoc[Concepts].
+Beyond property files, Ravel exposes the full programmatic surface of MicroProfile Config: building a `Config` by hand, registering custom `ConfigSource` and `Converter` instances, and driving resolution from application code. For the configuration model itself, see xref:concepts.adoc[Concepts]; for the files and the variables to write, with and without Vidocq, see xref:configuration.adoc[Configuration].
 
 == ConfigBuilder API
 

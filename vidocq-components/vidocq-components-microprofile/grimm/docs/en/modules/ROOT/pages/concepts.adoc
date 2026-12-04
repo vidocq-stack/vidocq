@@ -67,39 +67,7 @@ The filter runs once, at document build time, not per request. It therefore has 
 
 MP OpenAPI 4.2 §4 defines a set of `mp.openapi.*` keys read through MicroProfile Config — supplied by xref:ravel::index.adoc[Ravel] in the Vidocq ecosystem.
 
-[cols="2,3"]
-|===
-| Key | Effect
-
-| `mp.openapi.scan.disable`
-| Disables annotation scanning altogether.
-
-| `mp.openapi.scan.packages`
-| Whitelist of packages to scan (comma-separated).
-
-| `mp.openapi.scan.classes`
-| Whitelist of specific classes.
-
-| `mp.openapi.scan.exclude.packages`
-| Packages excluded from the scan.
-
-| `mp.openapi.scan.exclude.classes`
-| Classes excluded.
-
-| `mp.openapi.model.reader`
-| FQCN of the `OASModelReader`.
-
-| `mp.openapi.filter`
-| FQCN of the `OASFilter`.
-
-| `mp.openapi.servers`
-| List of server URLs to enforce on the document.
-
-| `mp.openapi.schema.<FQCN>`
-| JSON snippet defining a schema for a given class (override).
-|===
-
-See xref:reference.adoc[Reference] for the exhaustive list and the `mp.openapi.servers.path.<path>` / `mp.openapi.servers.operation.<operationId>` variants.
+They choose what enters the document, the servers it names, and the classes that change it. Each key, its default and an example: xref:configuration.adoc#document-keys[Configuration].
 
 == Differences from OpenAPI 3.0 (reminder)
 
@@ -108,5 +76,6 @@ OpenAPI 3.1 (served by MP OpenAPI 4.2) fully aligns with JSON Schema 2020-12: `t
 == Further reading
 
 * xref:internals.adoc[Internals] — detailed pipeline, Vauban BCE, threading.
-* xref:reference.adoc[Reference] — annotations, `mp.openapi.*` keys, artefacts.
+* xref:configuration.adoc[Configuration] — the `mp.openapi.*` keys.
+* xref:reference.adoc[Reference] — annotations, artefacts.
 * xref:usage.adoc[Usage patterns] — full examples.

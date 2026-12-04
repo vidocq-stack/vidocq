@@ -1,0 +1,404 @@
+= Integration
+:description: Put Grimm in your stack: Vidocq with the CLI or Maven, a main with Vauban or Weld, Tomcat, Open Liberty, Quarkus.
+
+[.lead]
+How to add Grimm to the stack you have. Each recipe starts from an existing project and ends with the document of its REST resources.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the OpenAPI extension>>, and the Swagger UI if you want it
+| Tests of every build
+
+| A `main`
+| xref:getting-started.adoc#standalone[Getting started, Standalone] with Vauban, <<cdi-se,here>> with Weld
+| The document with Weld 6.0: tests of every build. Over HTTP: by hand with Grimm 0.5.0 and Weld 6.0.3
+
+| Tomcat, or another Servlet 6.1 container
+| <<servlet-container>>
+| By hand with Grimm 0.5.0, Tomcat 11.0.26 and Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| By hand with Grimm 0.5.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| Use the MicroProfile OpenAPI of the server, when it has one
+| Not tried
+|===
+
+*Should you?* Open Liberty and Quarkus have their own MicroProfile OpenAPI, with a Swagger UI. Your annotations are standard and work there without Grimm. Take Grimm there only when you want the same document as on Vidocq.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+[source,bash]
+----
+vidocq create --name my-openapi --group-id com.acme --extension rest-cassini,openapi-grimm,openapi-ui-grimm
+cd my-openapi
+vidocq dev
+----
+
+The document is at http://localhost:8080/openapi, the Swagger UI at http://localhost:8080/openapi/ui/, with its last slash. Leave `openapi-ui-grimm` out when you only want the document.
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add openapi-grimm,openapi-ui-grimm
+vidocq dev
+----
+
+`extension add` writes the dependencies in the `pom.xml`, with the Config extension they need (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[why]):
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-grimm-openapi-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-grimm-openapi-ui-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+</dependency>
+----
+
+and the modules in `module-info.java`. The second also gives your code the MicroProfile OpenAPI annotations:
+
+[source,java]
+----
+requires io.vidocq.runtime.extensions.microprofile.ravel;
+requires io.vidocq.runtime.extensions.microprofile.grimm.openapi;
+requires io.vidocq.runtime.extensions.microprofile.grimm.openapi.ui;
+----
+
+Without the CLI, `./mvnw vidocq:add-extension -Dextensions=openapi-grimm,openapi-ui-grimm` does the same.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+The steps are the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[an existing Maven project], with `rest-cassini,openapi-grimm,openapi-ui-grimm` in place of `rest-cassini`.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+Add the first two dependencies above to a Vidocq `pom.xml`; they bring the Config extension. The complete file: xref:{page-component-version}@cassini::integration.adoc#vidocq-maven[With Maven alone].
+
+Then: xref:configuration.adoc#with-vidocq[where the document is, what enters it], xref:vidocq-extension.adoc[the startup report and the dev console].
+
+[#sample]
+== The resource used below
+
+The other recipes deploy this resource. It names no class of Grimm:
+
+[source,java]
+----
+@ApplicationScoped
+@Path("/pets")
+public class PetResource {
+
+    public record Pet(long id, String name) { }
+
+    @GET
+    @Path("/{id}")
+    @Produces("application/json")
+    @Operation(summary = "Find a pet")
+    public Pet find(@PathParam("id") long id) {
+        return new Pet(id, "Rex");
+    }
+}
+----
+
+One artifact does the work everywhere: `grimm-cdi-vauban` builds the document and serves `/openapi`, on any CDI 4 container whatever its name says. It brings the MicroProfile OpenAPI API, and leaves CDI, Jakarta REST and MicroProfile Config to the stack.
+
+IMPORTANT: Grimm needs a MicroProfile Config implementation. Without one, `/openapi` answers `500`. Open Liberty and Quarkus have theirs; elsewhere add `io.vidocq.ravel:ravel-core`, as below.
+
+[#processor]
+=== The processor, recommended everywhere
+
+`grimm-processor` describes the simple resources when they are compiled. In a container that only looks at annotated beans, it is also what puts a resource that is not a CDI bean in the document. Every recipe below was run with it:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.grimm</groupId>
+                <artifactId>grimm-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+[#cdi-se]
+== A `main` with Weld
+
+Cassini serves the resources, Weld runs the beans:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.grimm</groupId>
+    <artifactId>grimm-cdi-vauban</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.ravel</groupId>
+    <artifactId>ravel-core</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-chappe</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>org.jboss.weld.se</groupId>
+    <artifactId>weld-se-core</artifactId>
+    <version>6.0.3.Final</version>
+</dependency>
+----
+
+Add `io.vidocq.cassini:cassini-processor` next to <<processor,`grimm-processor`>>, add a `META-INF/beans.xml`, and start the container before Cassini:
+
+[source,java]
+----
+SeContainer container = SeContainerInitializer.newInstance().initialize();
+
+SeBootstrap.start(new Application() { },
+        SeBootstrap.Configuration.builder().host("localhost").port(8080).build())
+    .toCompletableFuture().join();
+
+Thread.currentThread().join();
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/openapi
+openapi: "3.1.0"
+info:
+  title: "Generated API"
+  version: "1.0"
+paths:
+  "/pets/{id}":
+    get:
+      summary: "Find a pet"
+...
+----
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+Tomcat has neither CDI nor REST: the WAR brings Weld, and Cassini as a servlet.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.grimm</groupId>
+        <artifactId>grimm-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.ravel</groupId>
+        <artifactId>ravel-core</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.cassini</groupId>
+        <artifactId>cassini-servlet</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.cassini</groupId>
+        <artifactId>cassini-cdi</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.champollion</groupId>
+        <artifactId>champollion-jsonb</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>org.jboss.weld.servlet</groupId>
+        <artifactId>weld-servlet-core</artifactId>
+        <version>6.0.3.Final</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+    </dependency>
+</dependencies>
+----
+
+Add `io.vidocq.cassini:cassini-processor` next to <<processor,`grimm-processor`>>, a `WEB-INF/beans.xml`, and an empty application class, which gives the address:
+
+[source,java]
+----
+@ApplicationPath("/")
+public class OpsApplication extends Application {
+}
+----
+
+With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl http://localhost:8080/shop/openapi
+openapi: "3.1.0"
+info:
+  title: "Generated API"
+  version: "1.0"
+paths:
+  "/pets/{id}":
+    get:
+      summary: "Find a pet"
+...
+----
+
+[[war-servers]]The document says `/pets/\{id}`, not `/shop/pets/\{id}`: Grimm does not know the name of the WAR. Tell the clients with a server, in `META-INF/microprofile-config.properties`: `mp.openapi.servers=/shop`. xref:configuration.adoc#servers-explained[More on servers].
+
+If your application already has a Jakarta REST implementation, Jersey for instance, keep it and leave Cassini out: not tried.
+
+[#open-liberty]
+== Open Liberty
+
+Liberty has CDI, REST, JSON and MicroProfile Config: the WAR holds your resource, the same `OpsApplication`, one artifact of Grimm, and <<processor,the processor>>.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.grimm</groupId>
+        <artifactId>grimm-cdi-vauban</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.ws.rs</groupId>
+        <artifactId>jakarta.ws.rs-api</artifactId>
+        <version>4.0.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+The point that matters is `server.xml`: the Jakarta features and `mpConfig`, *not* `mpOpenAPI`. `jsonb` is there for the `Pet` that the resource returns, not for Grimm.
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>cdi-4.0</feature>
+        <feature>restfulWS-3.1</feature>
+        <feature>jsonb-3.0</feature>
+        <feature>mpConfig-3.1</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="shop.war" contextRoot="/shop"/>
+</server>
+----
+
+[source,console]
+----
+$ curl http://localhost:9080/shop/openapi
+openapi: "3.1.0"
+info:
+  title: "Generated API"
+  version: "1.0"
+paths:
+  "/pets/{id}":
+    get:
+      summary: "Find a pet"
+...
+----
+
+The name of the WAR is missing from the paths here too: <<war-servers,set `mp.openapi.servers`>>.
+
+WARNING: Deploying on an application server: leave `mpOpenAPI` out of `server.xml`, and `microProfile-7.0`, which contains it. With it, Liberty answers `/openapi` at the root of the server with its own document, and Grimm's `/shop/openapi` is a `500`. Nothing is to be excluded from the WAR. More: xref:reference.adoc#other-containers[Other CDI containers].
+
+[#quarkus]
+== Quarkus
+
+Grimm runs on the REST layer of Quarkus. Take `quarkus-rest-jackson`, and *not* `quarkus-smallrye-openapi`, which brings the OpenAPI of Quarkus:
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-rest-jackson</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.grimm</groupId>
+    <artifactId>grimm-cdi-vauban</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+Quarkus looks for beans in the jars it indexes. Name Grimm's in `application.properties`, which is also where the `mp.openapi.*` keys go:
+
+[source,properties]
+----
+quarkus.index-dependency.grimm-cdi.group-id=io.vidocq.grimm
+quarkus.index-dependency.grimm-cdi.artifact-id=grimm-cdi-vauban
+
+mp.openapi.servers=https://api.example.com
+----
+
+[source,console]
+----
+$ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
+$ curl http://localhost:8080/openapi
+openapi: "3.1.0"
+info:
+  title: "Generated API"
+  version: "1.0"
+servers:
+...
+----
+
+Quarkus has its MicroProfile Config: do not add Ravel. The Swagger UI of Vidocq is a Vidocq extension and does not run here. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.

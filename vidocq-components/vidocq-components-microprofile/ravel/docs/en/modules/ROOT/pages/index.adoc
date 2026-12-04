@@ -75,7 +75,7 @@ Supports primitives, boxes, `String`, `URL`, `URI`, `InetAddress`, `Duration`, `
 Support for property references with pass:[${key}] and default values via pass:[${key:default}]. Cycle detection prevents infinite loops.
 
 === Configuration profiles
-Environment-specific configuration via `%dev.`, `%prod.`, `%test.` prefixes. Profiles are resolved at lookup time, not build time.
+Environment-specific configuration via `%dev.`, `%prod.`, `%test.` prefixes. The active profile is read once, when the configuration is created.
 
 === CDI integration (optional)
 Inject configuration values directly into beans via `@ConfigProperty(name = "key")`, including on `Optional<T>` fields. Powered by xref:vauban::index.adoc[Vauban] Build-Compatible Extension.
@@ -106,4 +106,15 @@ public class MyApplication {
 }
 ----
 
-Next: xref:getting-started.adoc[Getting started].
+== Quick links
+
+* xref:getting-started.adoc[Getting started] — a first value, with Vidocq or in a `main`
+* xref:integration.adoc[Integration] — Vidocq, Weld, Tomcat, Open Liberty, Quarkus
+* xref:configuration.adoc[Configuration] — where the values come from, which one wins
+* xref:usage.adoc[Usage] — the API, your own sources, profiles, converters
+* xref:concepts.adoc[Concepts]
+* xref:internals.adoc[Internals]
+* xref:reference.adoc[Reference]
+* xref:tck.adoc[TCK status]
+* xref:whats-new.adoc[What's new]
+* xref:migration.adoc[Migration]

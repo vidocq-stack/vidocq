@@ -2,7 +2,7 @@
 :description: Pagination, polymorphism, security, multiple servers, callbacks, examples, HATEOAS links, versions.
 
 [.lead]
-This page walks through OpenAPI 3.1 patterns commonly met in real-world JAX-RS APIs, and shows how to express them with the MicroProfile OpenAPI 4.2 annotations supported by Grimm.
+This page walks through OpenAPI 3.1 patterns commonly met in real-world JAX-RS APIs, and shows how to express them with the MicroProfile OpenAPI 4.2 annotations supported by Grimm. The keys that change the document without touching the code: xref:configuration.adoc[Configuration].
 
 == Pagination via query parameters
 
@@ -87,7 +87,7 @@ Several target servers: repeatable `@Server` at Application or operation level.
 public class PetStoreApp extends Application { }
 ----
 
-The list can be overridden without recompiling via `mp.openapi.servers=https://api.example.com,https://staging.api.example.com`. See xref:reference.adoc[Reference].
+The list can be overridden without recompiling via `mp.openapi.servers=https://api.example.com,https://staging.api.example.com`. See xref:configuration.adoc#servers-explained[Configuration].
 
 == Callbacks
 
