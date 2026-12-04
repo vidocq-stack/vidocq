@@ -61,7 +61,7 @@ class GrpcInflateBudgetTest {
 
     @Test
     void theDefaultBudgetHoldsEightMessagesOfTheMaximumSize() {
-        assertEquals(8L * MAX, GrpcInflateBudget.DEFAULT_LIMIT);
+        assertEquals(GrpcInflateBudget.DEFAULT_LIMIT, 8L * MAX);
         assertEquals(GrpcInflateBudget.DEFAULT_LIMIT, GrpcInflateBudget.limitFrom(null));
     }
 
@@ -316,7 +316,7 @@ class GrpcInflateBudgetTest {
      * then goes on with {@code rest}. The call holds the message's share while it runs, and nothing once
      * {@code run} returned.
      */
-    private static void assertGivenBackOnceTheHandlerEnds(Http2Stream stream, GrpcHandler rest) throws IOException {
+    private static void assertGivenBackOnceTheHandlerEnds(Http2Stream stream, GrpcHandler rest) {
         var connection = connection();
         var call = new GrpcCallImpl(stream, stream.request(), connection);
         var during = new AtomicLong(-1);

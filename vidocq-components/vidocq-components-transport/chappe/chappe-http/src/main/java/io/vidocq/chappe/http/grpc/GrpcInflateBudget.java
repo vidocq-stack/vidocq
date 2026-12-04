@@ -134,7 +134,8 @@ public final class GrpcInflateBudget {
         inflating.lock();
         try (var gz = new GzipMessageInputStream(new ByteArrayInputStream(compressed))) {
             long room = Math.max(0L, limit - held.get());
-            int cap = (int) Math.min(maxMessageSize, Math.max(room, SMALL_MESSAGE));
+            // The room left, and a small message at least, never more than the message size limit.
+            int cap = Math.clamp(room, Math.min(SMALL_MESSAGE, maxMessageSize), maxMessageSize);
             byte[] message = gz.readNBytes(cap);
             if (gz.read() != -1) {
                 throw cap == maxMessageSize
