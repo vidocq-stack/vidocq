@@ -992,12 +992,10 @@ public final class Http2Connection {
             }
         } else {
             var stream = streams.get(streamId);
-            if (stream != null) {
-                // Check overflow: stream send window must not exceed 2^31-1 (RFC 9113 §6.9.1). Checked
-                // and credited at once: a sender giving back a reservation may add to it meanwhile.
-                if (!stream.creditSendWindow(increment)) {
-                    resetForPeerError(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
-                }
+            // Check overflow: stream send window must not exceed 2^31-1 (RFC 9113 §6.9.1). Checked
+            // and credited at once: a sender giving back a reservation may add to it meanwhile.
+            if (stream != null && !stream.creditSendWindow(increment)) {
+                resetForPeerError(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
             }
             // Ignore WINDOW_UPDATE for unknown/closed streams (RFC 9113 §6.9)
         }
@@ -1512,23 +1510,33 @@ public final class Http2Connection {
             if (maxFrame <= 0) {
                 throw new IOException("no DATA frame can be sent: the peer's max frame size is " + maxFrame);
             }
-            // Wait on the connection-level condition if the connection window is closed, else on
-            // the stream-level one. The connection window has no floor: a WINDOW_UPDATE of a few
-            // bytes on it feeds one stream, which then takes all of it.
-            if (connectionSendWindow.get() <= 0) {
-                if (!awaitConnectionWindow(stream)) connectionWindowStalled();
-                continue;
-            }
-            int streamTaken = stream.reserveSendWindow(sendFloor(remaining), Math.min(remaining, maxFrame));
-            if (streamTaken == 0) {
-                if (!awaitStreamWindow(stream, remaining)) streamWindowStalled(stream);
-                continue;
-            }
-            int taken = reserveConnectionWindow(streamTaken);
-            if (taken < streamTaken) stream.returnSendWindow(streamTaken - taken);
+            int taken = tryReserveSendWindow(stream, remaining, maxFrame);
             if (taken > 0) return taken;
-            // Another stream took the connection window since it was read: wait for it again.
         }
+    }
+
+    /**
+     * One attempt of {@link #reserveSendWindow}: waits for a closed window, or reserves on both.
+     *
+     * @return the bytes reserved, or 0 when it waited, or another stream took the connection window
+     */
+    private int tryReserveSendWindow(Http2Stream stream, int remaining, int maxFrame)
+            throws InterruptedException, IOException {
+        // Wait on the connection-level condition if the connection window is closed, else on
+        // the stream-level one. The connection window has no floor: a WINDOW_UPDATE of a few
+        // bytes on it feeds one stream, which then takes all of it.
+        if (connectionSendWindow.get() <= 0) {
+            if (!awaitConnectionWindow(stream)) connectionWindowStalled();
+            return 0;
+        }
+        int streamTaken = stream.reserveSendWindow(sendFloor(remaining), Math.min(remaining, maxFrame));
+        if (streamTaken == 0) {
+            if (!awaitStreamWindow(stream, remaining)) streamWindowStalled(stream);
+            return 0;
+        }
+        int taken = reserveConnectionWindow(streamTaken);
+        if (taken < streamTaken) stream.returnSendWindow(streamTaken - taken);
+        return taken;
     }
 
     /** Takes up to {@code max} bytes of the open connection send window at once; 0 when it is closed. */
