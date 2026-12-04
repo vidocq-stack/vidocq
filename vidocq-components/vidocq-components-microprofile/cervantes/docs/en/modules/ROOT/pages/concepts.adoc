@@ -145,7 +145,7 @@ MP JWT 2.2 §4 allows the carried token to be encrypted (JWE) rather than only s
 * **Detection**: a JWE has 5 segments. `DefaultJwtValidator` distinguishes JWS (3 segments) from JWE (5 segments) and decrypts before validating.
 * **Spec conformance**: the JWE header must carry `cty: JWT` when the content is itself a JWT (nested).
 
-See xref:reference.adoc[Reference] for the list of `mp.jwt.decrypt.*` keys.
+The `mp.jwt.decrypt.*` keys: xref:configuration.adoc#encrypted-tokens[Encrypted tokens].
 
 == Trust model — why offline verification works
 
@@ -162,5 +162,6 @@ The trust service boils down to: _I verify a signature with a known public key, 
 == Further reading
 
 * xref:internals.adoc[Internals] — detailed pipeline, Vauban BCE, JWKS cache, threading.
-* xref:reference.adoc[Reference] — annotations, `mp.jwt.*` keys, artefacts.
+* xref:configuration.adoc[Configuration] — every `mp.jwt.*` key.
+* xref:reference.adoc[Reference] — annotations, artefacts.
 * xref:usage.adoc[Usage patterns] — full examples.

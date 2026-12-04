@@ -1,0 +1,303 @@
+= Configuration
+:description: Every setting of Cervantes: the public key or the JWKS of the issuer, the issuer and the audiences, the cookie, the encrypted tokens, and how to find why a token gets a 401.
+
+[.lead]
+Every setting of Cervantes, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: the keys go in `vidocq.properties`
+
+| running Cervantes elsewhere: a `main`, Tomcat, Open Liberty, Quarkus
+| <<standalone>>: the same keys, in another file
+
+| looking at a `401` you do not understand
+| <<why-401>>
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-cervantes-jwt-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key of its own: the settings are the keys of the MicroProfile JWT specification, in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source.
+
+An application needs two of them, and should have the third:
+
+[source,properties]
+----
+mp.jwt.verify.publickey.location=https://login.acme.com/realms/shop/protocol/openid-connect/certs
+mp.jwt.verify.issuer=https://login.acme.com/realms/shop
+mp.jwt.verify.audiences=orders-api
+----
+
+[#key-of-the-issuer]
+=== The key of the issuer
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `mp.jwt.verify.publickey.location`
+| none
+| Where the public key is: the JWKS address of your identity provider, or a PEM file. <<location-explained,What can I write here?>>
+
+| `mp.jwt.verify.publickey`
+| none
+| The key itself, instead of its location. It wins when both are set. PEM, the same without its first and last lines, or a JWKS.
+
+| `mp.jwt.verify.publickey.algorithm`
+| RSA and EC both accepted
+| `RS256`, `RS384`, `RS512`, `ES256`, `ES384` or `ES512`. It sets the family: with `RS256`, a token signed with `RS512` is accepted and one signed with `ES256` is not.
+
+| `io.vidocq.cervantes.jwks.allowHttp`
+| `false`
+| A system property: accept a key served over `http://` by another machine. <<system-properties,See below>>
+|===
+
+WARNING: *Without a key, MicroProfile JWT is off*, and nothing says so. The application starts, no token is read, not even a false one, and every caller is anonymous: a `@RolesAllowed` method answers `401` to everybody, and a method without an annotation answers everybody.
+
+[#location-explained%collapsible]
+.mp.jwt.verify.publickey.location: what can I write here, and when is it read?
+====
+*Why it exists.* A token is signed with the private key of the issuer. Cervantes needs the public one to check it; that key is not a secret.
+
+*What you can write.*
+
+[cols="3,4,3"]
+|===
+| Value | What it is | Read
+
+| `https://.../certs`
+| The address your identity provider publishes: a JWKS, or a PEM file. OpenID Connect providers give it as `jwks_uri`, in `<issuer>/.well-known/openid-configuration`.
+| At the first token
+
+| `/keys/issuer.pem`
+| A resource of the application, `src/main/resources/keys/issuer.pem`. When there is none, a file of the machine at that path. No `classpath:` prefix.
+| At start
+
+| `file:/etc/shop/issuer.pem`
+| A file of the machine.
+| At start
+|===
+
+*What you observe.* A file that is missing, or that holds no key, stops the start:
+
+[source,text]
+----
+DeploymentException: invalid MicroProfile JWT configuration (mp.jwt.verify.* / mp.jwt.decrypt.*):
+  JWKS file unreadable: /keys/issuer.pem
+----
+
+An address is not called at start, so the application starts while the provider is down. The tokens that arrive meanwhile get a `401`, and the first one after it is back is accepted.
+
+*When the issuer changes its key.* With a JWKS, nothing to do: Cervantes keeps the keys, reads them again after 5 minutes, and earlier when a token names a key (`kid`) it does not know, at most every 15 seconds. When the provider does not answer, the keys already known stay in use. A PEM file is read once: a new key needs a restart, even behind an `https://` address.
+
+*What it does not cover.* Several issuers in one application. A proxy and a private certificate authority are settings of the JVM: `-Dhttps.proxyHost` and `-Djavax.net.ssl.trustStore`. Cervantes waits 5 seconds for the connection and for the answer, does not follow a redirection, and refuses a document over 1 MiB; none of it is configurable.
+====
+
+[#accepted-tokens]
+=== Which tokens are accepted
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `mp.jwt.verify.issuer`
+| any issuer
+| The exact value of the `iss` claim. A `/` at the end counts. <<issuer-explained,Why set it?>>
+
+| `mp.jwt.verify.audiences`
+| any audience
+| The names your application answers to, separated by commas. One of them must be in the `aud` claim. <<issuer-explained,Why set it?>>
+
+| `mp.jwt.verify.token.age`
+| no limit
+| How old a token may be, in seconds since its `iat` claim, whatever its `exp` says. A token without `iat` is not concerned.
+|===
+
+Always checked, without a setting: the signature, `exp`, which is required, `nbf` when it is there, and one of the claims `upn`, `preferred_username` or `sub`, which gives the caller's name.
+
+[#issuer-explained%collapsible]
+.mp.jwt.verify.issuer, mp.jwt.verify.audiences: why set them, if the signature is checked?
+====
+*Why they exist.* The signature says that your identity provider wrote the token. It does not say for whom. The same provider signs the tokens of all the applications of the company: without `mp.jwt.verify.audiences`, a token made for the canteen's menu opens the order API too.
+
+*What you observe.* With a wrong issuer or audience, every token gets a `401`. The most common causes: a `/` at the end of the issuer, `http` for `https`, or the address of the provider inside the cluster where the token has the public one.
+
+*What to write.* Copy the values from a real token. Its second part is JSON in Base64 (the last characters may be missing here):
+
+[source,bash]
+----
+echo "$TOKEN" | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null
+----
+
+[source,json]
+----
+{"iss":"https://login.acme.com/realms/shop","aud":["orders-api","account"],"upn":"ada@example.com","groups":["manager"],"exp":1797000000}
+----
+
+*What it does not cover.* The roles. `@RolesAllowed("manager")` looks in the claim `groups`, and nowhere else: no key names another claim. If your provider writes its roles elsewhere, as Keycloak does in `realm_access`, configure the provider to add `groups`; in Keycloak, the client scope `microprofile-jwt` does it.
+====
+
+[#clock-skew]
+==== When the clocks differ
+
+Cervantes accepts a token up to 60 seconds after its `exp`, and 60 seconds before its `nbf`, for the machines whose clocks differ. This is fixed: `mp.jwt.verify.clock.skew`, a key of the specification, *is not read* by {project-version}. `mp.jwt.verify.token.age` has no such margin.
+
+[#token-transport]
+=== Where the token is
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `mp.jwt.token.header`
+| `Authorization`
+| `Cookie` to read the token from a cookie. Then `Authorization` is not read any more. Any other value means `Authorization`.
+
+| `mp.jwt.token.cookie`
+| `Bearer`
+| The name of that cookie.
+|===
+
+With `Authorization`, the header is `Authorization: Bearer <token>`. A header of another kind, `Basic` for instance, is ignored, and the caller is anonymous.
+
+WARNING: A browser sends a cookie by itself, for a request started from another site too. If your tokens are in a cookie, give it `SameSite`, `HttpOnly` and `Secure`, or protect the requests that change data in another way. Cervantes does neither.
+
+[#encrypted-tokens]
+=== Encrypted tokens
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `mp.jwt.decrypt.key.location`
+| none
+| Where *your* private key is, in PEM (PKCS#8) or as a JWKS: a resource or a file, as above. <<encrypted-explained,Do I need this?>>
+
+| `mp.jwt.decrypt.key`
+| none
+| The key itself, instead of its location.
+
+| `mp.jwt.decrypt.key.algorithm`
+| both accepted
+| `RSA-OAEP` or `RSA-OAEP-256`: refuse the tokens that use the other one.
+|===
+
+[#encrypted-explained%collapsible]
+.mp.jwt.decrypt.*: do I need this?
+====
+*Why it exists.* A token is signed, not hidden: whoever sees it reads the name and the roles in it. Some issuers also encrypt it, with the public key of your application. Such a token has five parts separated by dots, instead of three.
+
+*What you observe.* As soon as a decryption key is set, a token that is *not* encrypted gets a `401`. Without one, an encrypted token does.
+
+*When to set it.* Only when your issuer encrypts its tokens, which most do not. The key is a secret: do not put it in the resources of the application. Give its location with an environment variable, `MP_JWT_DECRYPT_KEY_LOCATION=file:/run/secrets/orders.pem`.
+
+*What it does not cover.* Contents encrypted with something else than `A256GCM`. The signature is still checked, with the key of the issuer.
+====
+
+The keys of the Keycloak that `vidocq dev` starts for you, `vidocq.dev.keycloak.*`: xref:{page-component-version}@vidocq::dev-services.adoc[Dev services].
+
+[#standalone]
+== Standalone
+
+Every key above applies. Cervantes reads them through MicroProfile Config, whatever runs it:
+
+[cols="3,4"]
+|===
+| Where Cervantes runs | Where the keys go
+
+| A `main`, or Tomcat
+| `META-INF/microprofile-config.properties` on the class path, a system property or an environment variable. Add an implementation of MicroProfile Config, such as `io.vidocq.ravel:ravel-core`.
+
+| Open Liberty
+| The same file in the WAR, with the `mpConfig` feature of the server.
+
+| Quarkus
+| The same file, or `application.properties`.
+|===
+
+Except for the two keys of <<token-transport>>, they are read when the application starts: a source that changes later changes nothing.
+
+[#why-401]
+== Why does my token get a 401?
+
+The answer is a `401` with an empty body and no `WWW-Authenticate` header, and *the log says nothing*, at any level: an attacker learns nothing, and neither do you. The reason exists, though. Ask the object that checks the tokens, with a resource you add for the time of the search and never deploy:
+
+[source,java]
+----
+import io.vidocq.cervantes.api.JwtValidationException;
+import io.vidocq.cervantes.api.JwtValidator;
+
+@ApplicationScoped
+@Path("/dev/token-check")
+public class TokenCheck {
+
+    @Inject
+    JwtValidator validator;
+
+    @POST
+    public String check(String token) {
+        try {
+            return "accepted: " + validator.validate(token.strip()).getName();
+        } catch (JwtValidationException e) {
+            return "refused: " + e.getMessage();
+        }
+    }
+}
+----
+
+[source,console]
+----
+$ curl -d "$TOKEN" -H 'Content-Type: text/plain' http://localhost:8080/dev/token-check
+refused: issuer mismatch (expected 'https://login.acme.com/realms/shop')
+----
+
+Post the token in the body, as here: in the `Authorization` header it would be refused before it reaches the resource.
+
+[cols="3,4"]
+|===
+| It says | Look at
+
+| `issuer mismatch`, `audience mismatch`
+| <<issuer-explained,The issuer and the audiences>>
+
+| `token has expired`, `token age 402s exceeds ...`
+| The lifetime of the token, the clock of the machine
+
+| `invalid signature`
+| The key: it is not the one of this issuer, or an old one in a PEM file
+
+| `no verification key found (kid=k2)`
+| The JWKS has no key of that name. With `kid=null`, the token names none and the JWKS has several.
+
+| `JWKS fetch returned HTTP 503 from ...`
+| The identity provider, or the way to it
+
+| `unsupported or missing 'alg' header: HS256`
+| The issuer signs with a shared secret, which Cervantes refuses: make it sign with RSA or EC.
+
+| `token must have at least one of 'upn', ...`
+| The claims the issuer puts in the token
+
+| `500`, with a `NullPointerException` in the log
+| No key is configured: MicroProfile JWT is off
+|===
+
+When the validator accepts the token and the request is a `401` all the same, the token did not arrive: look at the header, at the proxy in front, and at `mp.jwt.token.header`. A `403` is something else: the token is good, and the role is not in its `groups`.
+
+[#system-properties]
+== System properties
+
+[cols="4,2,5"]
+|===
+| Property | Default | Description
+
+| `io.vidocq.cervantes.jwks.allowHttp`
+| `false`
+| Accept `http://` in `mp.jwt.verify.publickey.location`, for a machine other than this one. Without it, such an address stops the start: somebody on the network could answer with a key of their own, and sign any token. `localhost` is always accepted. A key of MicroProfile Config does not work here: it is read as a system property only.
+|===
+
+The keys `mp.jwt.*` can all be system properties too, as MicroProfile Config reads them first.

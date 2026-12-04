@@ -108,6 +108,7 @@ SmallRye JWT is the reference implementation in Quarkus and in several Jakarta E
 == Further reading
 
 * xref:concepts.adoc[Concepts] — JWT model, claims, signature, JWK Set.
-* xref:reference.adoc[Reference] — annotations and `mp.jwt.*` keys.
+* xref:configuration.adoc[Configuration] — the `mp.jwt.*` keys.
+* xref:reference.adoc[Reference] — annotations.
 * link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-microprofile/cervantes/BUG.md[BUG.md] — known gotchas.
 * link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-microprofile/cervantes/BENCH.md[BENCH.md] — throughput comparison with SmallRye JWT 4.6.

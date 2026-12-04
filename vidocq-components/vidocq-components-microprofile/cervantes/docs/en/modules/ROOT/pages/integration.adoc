@@ -1,0 +1,285 @@
+= Integration
+:description: Put Cervantes in your stack: Vidocq with the CLI or Maven, a main with Vauban or Weld, Tomcat, Open Liberty, Quarkus.
+
+[.lead]
+How to add Cervantes to the stack you have. Each recipe starts from an existing project and ends with requests that answer.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the JWT extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| A `main`, with Vauban
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| By hand with Cervantes, Cassini and Vauban 0.4.0
+
+| A `main`, with Weld or another CDI container
+| <<cdi-se>>
+| By hand with Cervantes and Cassini 0.4.0, Weld 6.0.3. The CDI part is in the tests of every build (`cervantes-it-weld`)
+
+| Tomcat, or another Servlet container
+| <<servlet-container>>
+| By hand with Cervantes and Cassini 0.4.0, Tomcat 11.0.26, Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>
+| Tests of every build, with Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| By hand with Cervantes 0.4.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| Use the JWT support of the server when it has one
+| Not tried
+|===
+
+*Should you?* Open Liberty (`mpJwt`) and Quarkus (`quarkus-smallrye-jwt`) have their own implementation, and your annotations and keys are standard: they run there without Cervantes. Take Cervantes there for an application that must also run on Vidocq, with one implementation to know. Never keep both.
+
+Cervantes checks the requests of *Jakarta REST* resources. It does not see a servlet, a static file or a WebSocket: on those, the token is not read.
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with REST and JWT:
+
+[source,bash]
+----
+vidocq create --name orders --group-id com.acme --extension cassini-rest --extension cervantes-jwt
+cd orders
+----
+
+xref:getting-started.adoc#with-vidocq[Getting started] gives it a first protected resource, with a key of your own. Without one, `vidocq dev` starts a Keycloak in Docker for you: xref:vidocq-extension.adoc#dev-service[The Keycloak of `vidocq dev`].
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add cervantes-jwt
+vidocq dev
+----
+
+The extension brings the Config extension, which reads the keys. `extension add` writes in these files:
+
+.pom.xml
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+    <artifactId>vidocq-runtime-cervantes-jwt-extension</artifactId>
+</dependency>
+----
+
+.module-info.java
+[source,java]
+----
+requires io.vidocq.runtime.extensions.microprofile.cervantes; // vidocq:cervantes-jwt
+----
+
+It also declares the Keycloak dev service, on the Maven plugin and for the tests, and leaves commented keys in `vidocq.properties`, for you to fill: without a key, xref:configuration.adoc#key-of-the-issuer[no token is read].
+
+`vidocq extension remove cervantes-jwt` does the reverse, and `./mvnw vidocq:add-extension -Dextensions=cervantes-jwt` is the same command without the CLI.
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+`extension add` adds the extension only. What makes a Maven project a Vidocq application is the same for every extension: xref:{page-component-version}@cassini::integration.adoc#vidocq-existing-maven[Make a Vidocq application of an existing Maven project], with `cervantes-jwt` as the extension to add.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The CLI is not required. In a project that has the BOM, the runtime and its plugin (xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[the complete files]), write yourself the dependency and the `requires` above. The plugin gives the annotation processor of the extension to the compiler.
+
+[source,bash]
+----
+./mvnw vidocq:dev
+----
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[what the extension adds].
+
+[#sample]
+== The application used below
+
+The recipes for the other stacks use the same resource, which does not name Cervantes:
+
+[source,java]
+----
+@ApplicationPath("/api")
+public class OrdersApplication extends Application {
+}
+
+@RequestScoped
+@Path("/orders")
+public class OrderResource {
+
+    @Inject
+    JsonWebToken caller;
+
+    @GET
+    public String all() {
+        return "hello " + caller.getName();
+    }
+
+    @GET
+    @Path("/late")
+    @RolesAllowed("manager")
+    public String late() {
+        return "late orders, for " + caller.getName();
+    }
+}
+----
+
+The three keys, in `META-INF/microprofile-config.properties`, and the public key in the resource `keys/public.pem`:
+
+[source,properties]
+----
+mp.jwt.verify.publickey.location=/keys/public.pem
+mp.jwt.verify.issuer=https://issuer.example.com
+mp.jwt.verify.audiences=orders-api
+----
+
+How to make the key and a token for a test: xref:getting-started.adoc#prepare-the-verification-public-key[Getting started]. With the application under `/shop`, all the stacks below answer the same:
+
+[source,console]
+----
+$ curl -i http://localhost:8080/shop/api/orders/late
+HTTP/1.1 401
+
+$ curl http://localhost:8080/shop/api/orders/late -H "Authorization: Bearer $TOKEN"
+late orders, for ada@example.com
+----
+
+and a valid token without the role `manager` gets a `403`.
+
+[#cdi-se]
+== A `main` with a CDI container
+
+Cervantes needs an implementation of Jakarta REST. With Cassini, take the project of xref:{page-component-version}@cassini::integration.adoc#cdi-se[Cassini, A `main` with a CDI container], processor included, and add:
+
+[source,xml,subs=attributes+]
+----
+<!-- brings cervantes-cdi-vauban, which runs on any CDI container, and the MicroProfile JWT API -->
+<dependency>
+    <groupId>io.vidocq.cervantes</groupId>
+    <artifactId>cervantes-jaxrs</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<!-- MicroProfile Config, which reads the keys -->
+<dependency>
+    <groupId>io.vidocq.ravel</groupId>
+    <artifactId>ravel-core</artifactId>
+    <version>{project-version}</version>
+    <scope>runtime</scope>
+</dependency>
+----
+
+Nothing to register: Cassini finds the filters among the beans, provided `OrdersApplication` lists no class itself. The CDI container must be started before Cassini, as on that page.
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+The same two dependencies, in the WAR of xref:{page-component-version}@cassini::integration.adoc#servlet-container[Cassini, Tomcat], with its Weld and its empty `WEB-INF/beans.xml`.
+
+[#open-liberty]
+== Open Liberty
+
+Cervantes runs on the Jakarta REST of Liberty: one dependency, no Cassini.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.cervantes</groupId>
+        <artifactId>cervantes-jaxrs</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.ws.rs</groupId>
+        <artifactId>jakarta.ws.rs-api</artifactId>
+        <version>4.0.0</version>
+        <scope>provided</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+        <scope>provided</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.annotation</groupId>
+        <artifactId>jakarta.annotation-api</artifactId>
+        <version>3.0.0</version>
+        <scope>provided</scope>
+    </dependency>
+</dependencies>
+----
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>restfulWS-4.0</feature>
+        <feature>cdi-4.1</feature>
+        <feature>jsonp-2.1</feature>
+        <feature>mpConfig-3.1</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="app.war" contextRoot="/shop"/>
+</server>
+----
+
+Those versions are Jakarta EE 11, tried by hand on the Web Profile 11 distribution. The tests of every build (`cervantes-it-openliberty`) use the MicroProfile 7 distribution, with `restfulWS-3.1`, `cdi-4.0`, `jsonp-2.1`, `mpConfig-3.1` and the Jakarta REST 3.1 API.
+
+[WARNING]
+.Deploying on an application server
+====
+* **Keep the server's own JWT and security off** — `mpJwt` and `appSecurity` on Open Liberty, and the features that bring them, such as `microProfile-7.0` and `webProfile-11.0`. Otherwise the server authenticates the requests and enforces `@RolesAllowed` itself, before Cervantes sees them.
+* **Enable the server's CDI, Jakarta REST, JSON-P and MicroProfile Config**, as above. Cervantes reads `mp.jwt.verify.*` through the MicroProfile Config API and parses tokens with the JSON-P API.
+* **Nothing to exclude** — the WAR carries the Cervantes jars, the MicroProfile JWT and Config APIs, the JSON-P and JSON-B APIs (through `champollion-api`) and `vauban-api` (API types only); with the features above, the server's copies are loaded first.
+====
+
+An invalid setting stops the application, not the server: the log has `SRVE0283E` with the `DeploymentException`, then `CWWKZ0012I`.
+
+[#quarkus]
+== Quarkus
+
+Cervantes runs on Quarkus REST, with the MicroProfile Config of Quarkus and its JSON-P. Do not add `quarkus-smallrye-jwt`.
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-rest</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-jsonp</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cervantes</groupId>
+    <artifactId>cervantes-jaxrs</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+In `application.properties`, beside the `mp.jwt.*` keys:
+
+[source,properties]
+----
+# Quarkus reads the annotations of the jars it indexes: without this, @Inject @Claim does not build.
+quarkus.index-dependency.mp-jwt-api.group-id=io.vidocq.cervantes
+quarkus.index-dependency.mp-jwt-api.artifact-id=cervantes-mp-jwt-api
+----
+
+Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image. The features of Quarkus that build on its own security, such as `quarkus.http.auth.*` and `SecurityIdentity`, do not know the caller Cervantes has authenticated.

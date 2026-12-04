@@ -1,8 +1,8 @@
 = Reference
-:description: Maven artefacts, exported Java modules, supported annotations, `mp.jwt.*` MicroProfile Config keys, supported JOSE algorithms.
+:description: Maven artefacts, exported Java modules, supported annotations, supported JOSE algorithms.
 
 [.lead]
-This page consolidates the public surface of Cervantes: artefacts to declare, exported Java modules, recognised security annotations, every `mp.jwt.*` key read by `JwtAuthConfigProducer`, and every JOSE algorithm supported by the signature and encryption engine.
+This page consolidates the public surface of Cervantes: artefacts to declare, exported Java modules, recognised security annotations, and every JOSE algorithm supported by the signature and encryption engine. The settings are on xref:configuration.adoc[Configuration].
 
 == Maven artefacts
 
@@ -97,13 +97,7 @@ Neither module is published. `vauban-api` is a runtime dependency of `cervantes-
 
 `JwtValidator` stays `@Dependent` on purpose: with no verification key configured, the producer returns `null`, which only a `@Dependent` bean may do.
 
-[WARNING]
-.Deploying on an application server
-====
-* **Keep the server's own JWT and security off** — `mpJwt` and `appSecurity` on Open Liberty. Otherwise the server authenticates the requests and enforces `@RolesAllowed` itself, before Cervantes sees them.
-* **Enable the server's CDI, Jakarta REST, JSON-P and MicroProfile Config** — `cdi-4.0`, `restfulWS-3.1`, `jsonp-2.1` and `mpConfig-3.1` on Open Liberty. Cervantes reads `mp.jwt.verify.*` through the MicroProfile Config API and parses tokens with the JSON-P API.
-* **Nothing to exclude** — the WAR carries the Cervantes jars, the MicroProfile JWT and Config APIs, the JSON-P and JSON-B APIs (through `champollion-api`) and `vauban-api` (API types only); with the features above, the server's copies are loaded first. `cervantes-it-openliberty` builds its WAR with exactly these dependencies.
-====
+[[deploying-on-an-application-server]]Deploying on an application server: the features to keep off, what the WAR carries and the `server.xml` are in xref:integration.adoc#open-liberty[Integration, Open Liberty].
 
 == Recognised security annotations
 
@@ -184,38 +178,12 @@ Neither module is published. `vauban-api` is a runtime dependency of `cervantes-
 
 == `mp.jwt.*` MicroProfile Config keys
 
-All keys are read through `ConfigProvider.getConfig()` — provided by xref:ravel::index.adoc[Ravel] in the Vidocq ecosystem.
+Every key, its default and what it does: xref:configuration.adoc[Configuration].
 
 [#signature-verification]
 === Signature verification
 
-[cols="2,3"]
-|===
-| Key | Effect
-
-| `mp.jwt.verify.publickey`
-| Inline public key. Accepts X.509 PEM (`-----BEGIN PUBLIC KEY-----`) or raw base64. A PEM key may be RSA or EC: with `mp.jwt.verify.publickey.algorithm` unset, the key type is detected from the key itself (RSA is tried first, then EC); when the property is set, the key must belong to that family, or loading fails with `not a valid RSA key` / `not a valid EC key`.
-
-| `mp.jwt.verify.publickey.location`
-| Public-key location: a class-path resource path (`/META-INF/…`, no `classpath:` prefix; read as a file-system path when no such resource exists), `file:/…`, `http://…`, `https://…`. PEM-vs-JWKS auto-detection (from the content). A cleartext `http://` location is accepted only for a loopback host (`localhost`, `127.0.0.1`, `::1`): a remote one could be answered by a man in the middle with keys of their own. The system property `io.vidocq.cervantes.jwks.allowHttp=true` lifts that refusal; without it, such a location fails the application at container start.
-
-| `mp.jwt.verify.publickey.algorithm`
-| Expected algorithm family (`RS256`, `ES256`, …). **Unset: both RS256 and ES256 are accepted (MP JWT 2.2)**. When set, tokens announcing another family are rejected.
-
-| `mp.jwt.verify.issuer`
-| Expected issuer — string. Strictly compared to the token's `iss` claim.
-
-| `mp.jwt.verify.audiences`
-| Accepted audiences — comma-separated list. At least one intersection with `aud` required (unless empty).
-
-| `mp.jwt.verify.token.age`
-| Maximum token age, in seconds since `iat`. Optional — and applied only when the `iat` claim is present.
-|===
-
-[NOTE]
-====
-The standard `mp.jwt.verify.clock.skew` key is **not read** by this release: the clock-skew tolerance applied to `exp` and `nbf` is fixed at 60 seconds (`JwtConfig.DEFAULT_CLOCK_SKEW`). Embedders building a `JwtConfig` directly through `cervantes-api` can pass any `clockSkew` duration.
-====
+`mp.jwt.verify.publickey`, `mp.jwt.verify.publickey.location`, `mp.jwt.verify.publickey.algorithm`: xref:configuration.adoc#key-of-the-issuer[The key of the issuer]. `mp.jwt.verify.issuer`, `mp.jwt.verify.audiences`, `mp.jwt.verify.token.age`: xref:configuration.adoc#accepted-tokens[Which tokens are accepted]. `mp.jwt.verify.clock.skew` is *not read*: xref:configuration.adoc#clock-skew[When the clocks differ].
 
 [#config-validated-at-start]
 [NOTE]
@@ -227,32 +195,11 @@ An unrecognised `mp.jwt.verify.publickey.algorithm`, an unrecognised `mp.jwt.dec
 
 === Token transport
 
-[cols="2,3"]
-|===
-| Key | Effect
-
-| `mp.jwt.token.header`
-| `Authorization` (default, `Bearer` scheme) or `Cookie` (extraction from a cookie named by `mp.jwt.token.cookie`).
-
-| `mp.jwt.token.cookie`
-| Cookie name carrying the token when `mp.jwt.token.header=Cookie`. Default `Bearer`.
-|===
+`mp.jwt.token.header` and `mp.jwt.token.cookie`: xref:configuration.adoc#token-transport[Where the token is].
 
 === JWE decryption (optional)
 
-[cols="2,3"]
-|===
-| Key | Effect
-
-| `mp.jwt.decrypt.key`
-| Inline decryption private key. PKCS#8 PEM.
-
-| `mp.jwt.decrypt.key.location`
-| Decryption private-key location.
-
-| `mp.jwt.decrypt.key.algorithm`
-| Expected key-wrapping algorithm: `RSA-OAEP` or `RSA-OAEP-256` (exact names; any other value fails at container start). If set, rejects JWEs announcing anything else; if unset, either algorithm is accepted.
-|===
+`mp.jwt.decrypt.key`, `mp.jwt.decrypt.key.location` and `mp.jwt.decrypt.key.algorithm`: xref:configuration.adoc#encrypted-tokens[Encrypted tokens].
 
 == Supported signature algorithms
 
