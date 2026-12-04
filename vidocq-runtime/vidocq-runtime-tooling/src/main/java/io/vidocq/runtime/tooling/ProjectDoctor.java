@@ -536,7 +536,8 @@ public final class ProjectDoctor {
             Optional<ExtensionCoordinate> bundle = KnownExtensions.codegenBundle(id)
                     .filter(b -> !poms.processorPaths().contains(b));
             if (bundle.isPresent()) {
-                fixed = PomEditor.addAnnotationProcessorPath(fixed, bundle.get(), version).pom();
+                fixed = PomEditor.addAnnotationProcessorPath(fixed, bundle.get(), version,
+                        poms.compilerPluginVersion()).pom();
                 reporter.success("Wired " + bundle.get().artifactId(), "annotationProcessorPaths");
             }
         }
@@ -548,7 +549,7 @@ public final class ProjectDoctor {
                         "keeps the Vauban indexer, " + INDEXER.artifactId());
             }
         } else if (!poms.processorPaths().contains(INDEXER)) {
-            fixed = PomEditor.addAnnotationProcessorPath(fixed, INDEXER, version).pom();
+            fixed = PomEditor.addAnnotationProcessorPath(fixed, INDEXER, version, poms.compilerPluginVersion()).pom();
             reporter.success("Wired " + INDEXER.artifactId(), "the Vauban indexer");
         }
         return fixed;

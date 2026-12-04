@@ -58,6 +58,15 @@ public final class ExtensionEditor {
     }
 
     /**
+     * How the pom gets an extension.
+     *
+     * @param runtimeVersion  the version of its dependency and of its codegen path, none when {@code null}
+     * @param byPlugin        whether the plugin puts the codegen bundle on the processor path itself
+     * @param compilerVersion the version of a compiler plugin the edit declares, none when {@code null}
+     */
+    private record Wiring(String runtimeVersion, boolean byPlugin, String compilerVersion) {}
+
+    /**
      * Adds ({@code add}) or removes {@code ids} on the project in {@code projectDir}. The dependency and the codegen
      * path carry no version when {@code vidocq-runtime-bom} versions them (a parent from 0.4.0, or an import of the
      * BOM). Otherwise they carry the runtime version the pom's parent gives, else {@code defaultRuntimeVersion}: a
@@ -73,8 +82,10 @@ public final class ExtensionEditor {
         }
         String pom;
         String runtimeVersion;
+        PomChain poms;
         try {
             pom = Files.readString(pomPath);
+            poms = PomChain.read(projectDir, PomChain.localRepository());
             runtimeVersion = PomDependencies.versionsManaged(pom)
                     ? null
                     : PomDependencies.runtimeVersion(pom).orElse(defaultRuntimeVersion);
@@ -86,7 +97,8 @@ public final class ExtensionEditor {
             return Outcome.FAILED;
         }
         // The plugin then wires the codegen bundles at build time, the indexer included (#339).
-        boolean wiredByPlugin = PomDependencies.codegenWiredByPlugin(pom);
+        boolean wiredByPlugin = PomDependencies.codegenWiredByPlugin(pom) || poms.codegenWired();
+        Wiring wiring = new Wiring(runtimeVersion, wiredByPlugin, poms.compilerPluginVersion());
         boolean droppedInheritedPaths = !wiredByPlugin && PomEditor.dropsInheritedProcessorPaths(pom);
         boolean pomChanged = false;
         ids = withCompanions(pom, canonical(ids, reporter), add, reporter);
@@ -98,7 +110,7 @@ public final class ExtensionEditor {
                 reporter.error("Invalid extension id '" + id + "': " + e.getMessage());
                 return Outcome.FAILED;
             }
-            PomEditor.Result result = editPomFor(pom, id, coordinate, runtimeVersion, add, wiredByPlugin, reporter);
+            PomEditor.Result result = editPomFor(pom, id, coordinate, wiring, add, reporter);
             pom = result.pom();
             pomChanged |= result.changed();
         }
@@ -452,17 +464,16 @@ public final class ExtensionEditor {
 
     /**
      * Adds or removes one extension's dependency, with its codegen bundle's processor path unless the plugin wires
-     * it ({@code wiredByPlugin}); a removal takes a path written before that away all the same.
+     * it; a removal takes a path written before that away all the same.
      */
-    private static PomEditor.Result editPomFor(String pom, String id, ExtensionCoordinate coordinate,
-                                               String runtimeVersion, boolean add, boolean wiredByPlugin,
-                                               Reporter reporter) {
+    private static PomEditor.Result editPomFor(String pom, String id, ExtensionCoordinate coordinate, Wiring wiring,
+                                               boolean add, Reporter reporter) {
         PomEditor.Result result = add
-                ? PomEditor.add(pom, coordinate, runtimeVersion)
+                ? PomEditor.add(pom, coordinate, wiring.runtimeVersion())
                 : PomEditor.remove(pom, coordinate);
-        PomEditor.Result apt = add && wiredByPlugin
+        PomEditor.Result apt = add && wiring.byPlugin()
                 ? new PomEditor.Result(result.pom(), false)
-                : editProcessorPath(result.pom(), id, runtimeVersion, add, reporter);
+                : editProcessorPath(result.pom(), id, wiring, add, reporter);
         if (result.changed()) {
             reporter.success((add ? "Added " : "Removed ") + id, coordinate.toString());
             if (add && !KnownExtensions.isKnown(id)) {
@@ -480,14 +491,15 @@ public final class ExtensionEditor {
      * Extensions shipping an APT codegen bundle need it on the compiler's annotationProcessorPaths, or
      * vidocq:checkpom fails the next build; removing the extension removes it too.
      */
-    private static PomEditor.Result editProcessorPath(String pom, String id, String runtimeVersion, boolean add,
+    private static PomEditor.Result editProcessorPath(String pom, String id, Wiring wiring, boolean add,
                                                       Reporter reporter) {
         var codegen = KnownExtensions.codegenBundle(id);
         if (codegen.isEmpty()) {
             return new PomEditor.Result(pom, false);
         }
         PomEditor.Result apt = add
-                ? PomEditor.addAnnotationProcessorPath(pom, codegen.get(), runtimeVersion)
+                ? PomEditor.addAnnotationProcessorPath(pom, codegen.get(), wiring.runtimeVersion(),
+                        wiring.compilerVersion())
                 : PomEditor.removeAnnotationProcessorPath(pom, codegen.get());
         if (apt.changed()) {
             reporter.success((add ? "Wired " : "Unwired ") + codegen.get().artifactId(), "annotationProcessorPaths");

@@ -54,6 +54,8 @@ public final class PomChain {
     private static final String EXTENSIONS = "extensions";
     private static final String GROUP_ID = "groupId";
     private static final String ARTIFACT_ID = "artifactId";
+    /** The one {@code vidocq-runtime-parent} and the plugin give an application. */
+    static final String COMPILER_PLUGIN_VERSION = "3.15.0";
     private static final String RUNTIME_GROUP = "io.vidocq.runtime";
     /** The scopes whose artifacts the application has when it runs. */
     private static final Set<String> RUN_TIME_SCOPES = Set.of("compile", "runtime");
@@ -333,6 +335,22 @@ public final class PomChain {
     /** {@link PomDependencies#codegenWiredByPlugin} of the chain. */
     boolean codegenWiredByPlugin() {
         return poms.stream().anyMatch(PomDependencies::codegenWiredByPlugin);
+    }
+
+    /** Whether the plugin is declared and wires the codegen bundles: a {@code <pluginManagement>} alone wires none. */
+    boolean codegenWired() {
+        return runtimeVersion().isPresent() ? codegenWiredByPlugin() : declaresPlugin() && codegenWiredByPlugin();
+    }
+
+    /**
+     * The version to write on a {@code maven-compiler-plugin} the project does not declare yet, which Maven warns about
+     * without one (BUG-20261205-25); {@code null} when a pom gives it, or a parent that could not be read may.
+     */
+    String compilerPluginVersion() {
+        boolean given = unread != null || runtimeVersion().isPresent()
+                || Stream.concat(declared(BUILD, PLUGINS, PLUGIN), declared(BUILD, "pluginManagement", PLUGINS, PLUGIN))
+                        .anyMatch(p -> "maven-compiler-plugin".equals(p.text(ARTIFACT_ID)) && p.text(VERSION) != null);
+        return given ? null : COMPILER_PLUGIN_VERSION;
     }
 
     /** {@link PomDependencies#processorPaths} of the chain. */

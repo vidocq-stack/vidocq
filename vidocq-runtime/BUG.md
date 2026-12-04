@@ -53,6 +53,24 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   removal deletes the README the extension wrote when nobody changed it, and the folders that leaves empty. Every other
   file stays, and the output says so; so does the README when a hand-written `opens db.migration;` needs a file there.
 
+## BUG-20261205-25 — `vidocq extension add` writes a `maven-compiler-plugin` without a version
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-tooling` (`ExtensionEditor`, `PomEditor`, `PomChain`, `ProjectDoctor`)
+- **Symptom**: the parent has `vidocq-runtime-maven-plugin` in its `pluginManagement` only. In a module, `vidocq extension
+  add rest-cassini` writes the codegen path on a `maven-compiler-plugin` that has no version, and each build warns:
+  `'build.plugins.plugin.version' for org.apache.maven.plugins:maven-compiler-plugin is missing`. The same in a project
+  that has nothing of Vidocq yet. When the module declares the plugin, or the parent does, the path is written too,
+  though the plugin wires it.
+- **Repro**: `ExtensionEditorTest.theCompilerPluginGetsAVersionWhenNoPomGivesOne`,
+  `noProcessorPathIsWrittenWhenTheParentMakesThePluginWireThem`.
+- **Cause**: the edit read the module's own pom alone, unlike the doctor since Vidocq/vidocq#938, and the compiler plugin
+  it wrote never had a version: that relied on `vidocq-runtime-parent`, which gives one.
+- **Fix**: the edit reads the parents too. No path when the plugin is declared and a parent makes it a build extension.
+  Otherwise the compiler plugin gets 3.15.0, the version of the Vidocq parent, unless a pom gives one or a parent cannot
+  be read. A comment marks that version as the CLI's, so that a removal takes it back and never a version of the project.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04

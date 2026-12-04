@@ -26,6 +26,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -108,7 +109,7 @@ class ExtensionEditorTest {
         String pom = pom();
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom);
         assertTrue(pom.contains("<artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>"), pom);
-        assertEquals(1, pom.split("<version>").length - 1, "the parent's version only, the BOM gives the rest:\n" + pom);
+        assertEquals(List.of("9.9.9", "3.15.0"), versions(pom), "the BOM's and the compiler plugin's:\n" + pom);
         assertTrue(Files.readString(moduleInfo()).contains("requires jakarta.ws.rs;"));
         assertTrue(reporter.lines.contains(
                 "success: Added rest-cassini (io.vidocq.runtime.extensions.jakartaee.core:vidocq-runtime-cassini-rest-extension)"),
@@ -395,7 +396,7 @@ class ExtensionEditorTest {
 
         edit(List.of("health-knock"), true);
 
-        assertEquals(1, pom().split("<version>").length - 1, pom());
+        assertEquals(List.of("0.4.0", "3.15.0"), versions(pom()), pom());
     }
 
     @Test
@@ -660,6 +661,107 @@ class ExtensionEditorTest {
 
         assertTrue(Files.readString(moduleInfo()).contains("opens db.migration;"), Files.readString(moduleInfo()));
         assertTrue(Files.isRegularFile(project.resolve("src/main/resources/db/migration/README.md")));
+    }
+
+    /** The plugin in the {@code pluginManagement} of the parent, as a multi-module build keeps its versions. */
+    private static final String MANAGING_PARENT = """
+            <project>
+              <groupId>com.acme</groupId>
+              <artifactId>shop-parent</artifactId>
+              <version>1</version>
+              <packaging>pom</packaging>
+              <build>
+                <pluginManagement>
+                  <plugins>
+                    <plugin>
+                      <groupId>io.vidocq.runtime</groupId>
+                      <artifactId>vidocq-runtime-maven-plugin</artifactId>
+                      <version>9.9.9</version>
+                      <extensions>true</extensions>
+                    </plugin>
+                  </plugins>
+                </pluginManagement>
+              </build>
+            </project>
+            """;
+
+    private static final String CHILD = """
+            <project>
+              <parent>
+                <groupId>com.acme</groupId>
+                <artifactId>shop-parent</artifactId>
+                <version>1</version>
+              </parent>
+              <artifactId>shop</artifactId>
+            %s</project>
+            """;
+
+    private void writeChild(String parent, String build) throws IOException {
+        Files.writeString(project.resolve("pom.xml"), parent);
+        project = Files.createDirectories(project.resolve("shop"));
+        Files.writeString(project.resolve("pom.xml"), CHILD.formatted(build));
+    }
+
+    /** Maven warns of a plugin without a version, which no pom gives here (BUG-20261205-25). */
+    @Test
+    void theCompilerPluginGetsAVersionWhenNoPomGivesOne() throws IOException {
+        writeChild(MANAGING_PARENT, "");
+        String before = pom();
+
+        edit(List.of("rest-cassini"), true);
+
+        assertTrue(pom().contains("<version>3.15.0</version> <!-- written by the Vidocq CLI -->"), pom());
+        assertTrue(pom().contains("vidocq-runtime-cassini-rest-extension-codegen"), pom());
+
+        edit(List.of("rest-cassini"), false);
+
+        assertEquals(before, pom());
+    }
+
+    @Test
+    void theCompilerPluginKeepsTheVersionOfTheParent() throws IOException {
+        writeChild(MANAGING_PARENT.replace("</pluginManagement>", "</pluginManagement><plugins><plugin>"
+                + "<artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version></plugin></plugins>"), "");
+
+        edit(List.of("rest-cassini"), true);
+
+        assertTrue(pom().contains("<artifactId>maven-compiler-plugin</artifactId>"), pom());
+        assertFalse(pom().contains("3.15.0"), pom());
+    }
+
+    /** A parent that is neither on the disk nor in the local repository may manage it. */
+    @Test
+    void theCompilerPluginGetsNoVersionWhenAParentIsUnknown() throws IOException {
+        Files.writeString(project.resolve("pom.xml"), CHILD.formatted("").replace("com.acme", "com.acme.nowhere"));
+
+        edit(List.of("rest-cassini"), true);
+
+        assertTrue(pom().contains("<artifactId>maven-compiler-plugin</artifactId>"), pom());
+        assertFalse(pom().contains("3.15.0"), pom());
+    }
+
+    /** The parent makes the plugin a build extension: declared without saying it, it wires the bundles itself. */
+    @Test
+    void noProcessorPathIsWrittenWhenTheParentMakesThePluginWireThem() throws IOException {
+        writeChild(MANAGING_PARENT, """
+                  <build>
+                    <plugins>
+                      <plugin>
+                        <groupId>io.vidocq.runtime</groupId>
+                        <artifactId>vidocq-runtime-maven-plugin</artifactId>
+                      </plugin>
+                    </plugins>
+                  </build>
+                """);
+
+        edit(List.of("rest-cassini"), true);
+
+        assertTrue(pom().contains("<artifactId>vidocq-runtime-cassini-rest-extension</artifactId>"), pom());
+        assertFalse(pom().contains("maven-compiler-plugin"), pom());
+    }
+
+    private static List<String> versions(String pom) {
+        return Pattern.compile("<version>(.*?)</version>").matcher(pom).results().map(m -> m.group(1)).toList();
     }
 
     private ExtensionEditor.Outcome edit(List<String> ids, boolean add) {

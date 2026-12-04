@@ -367,6 +367,15 @@ public final class PomEditor {
      */
     public static Result addAnnotationProcessorPath(String pom, ExtensionCoordinate codegen,
                                                     String version) {
+        return addAnnotationProcessorPath(pom, codegen, version, null);
+    }
+
+    /**
+     * {@link #addAnnotationProcessorPath(String, ExtensionCoordinate, String)}, where a compiler plugin the pom did not
+     * declare gets {@code compilerVersion}: {@link PomChain#compilerPluginVersion}, none when {@code null}.
+     */
+    static Result addAnnotationProcessorPath(String pom, ExtensionCoordinate codegen, String version,
+                                             String compilerVersion) {
         List<int[]> skipped = outsideProjectBuild(pom);
         Span plugin = compilerPlugin(pom, skipped);
         if (plugin != null) {
@@ -376,14 +385,14 @@ public final class PomEditor {
         int pluginsClose = indexOutside(pom, PLUGINS_CLOSE, 0, skipped);
         if (pluginsClose >= 0) {
             return new Result(insertBeforeLine(pom, pluginsClose,
-                    compilerPluginXml(codegen, version, childIndent(pom, pluginsClose))), true);
+                    compilerPluginXml(codegen, version, compilerVersion, childIndent(pom, pluginsClose))), true);
         }
 
         int buildClose = indexOutside(pom, BUILD_CLOSE, 0, skipped);
         if (buildClose >= 0) {
             String indent = childIndent(pom, buildClose);
             return new Result(insertBeforeLine(pom, buildClose, indent + PLUGINS_OPEN + "\n"
-                    + compilerPluginXml(codegen, version, indent + "    ")
+                    + compilerPluginXml(codegen, version, compilerVersion, indent + "    ")
                     + indent + PLUGINS_CLOSE + "\n"), true);
         }
 
@@ -394,7 +403,7 @@ public final class PomEditor {
         String base = childIndent(pom, proj);
         String block = base + BUILD_OPEN + "\n"
                 + base + "    <plugins>\n"
-                + compilerPluginXml(codegen, version, base + TWO_INDENTS)
+                + compilerPluginXml(codegen, version, compilerVersion, base + TWO_INDENTS)
                 + base + "    </plugins>\n"
                 + base + BUILD_CLOSE + "\n";
         return new Result(insertBeforeLine(pom, proj, block), true);
@@ -565,10 +574,16 @@ public final class PomEditor {
         return cleaned;
     }
 
-    /** The pom without its compiler plugin when only its coordinates are left, else null. */
+    /** The version this class gives the compiler plugin, marked: a version without the mark is the project's own. */
+    private static String compilerVersion(String version) {
+        return "<version>" + version + "</version> <!-- written by the Vidocq CLI -->";
+    }
+
+    /** The pom without its compiler plugin when only the coordinates this class writes are left, else null. */
     private static String withoutBareCompilerPlugin(String pom) {
         Span plugin = compilerPlugin(pom, outsideProjectBuild(pom));
         boolean bare = plugin != null && pom.substring(plugin.start(), plugin.end())
+                .replaceAll(compilerVersion("[^<]*"), "")
                 .replaceAll("\\s+", "")
                 .equals("<plugin><groupId>org.apache.maven.plugins</groupId>" + COMPILER_ARTIFACT + PLUGIN_CLOSE);
         return bare ? withoutLines(pom, plugin.start(), plugin.end()) : null;
@@ -615,10 +630,12 @@ public final class PomEditor {
                 + indent + APT_CLOSE + "\n";
     }
 
-    private static String compilerPluginXml(ExtensionCoordinate codegen, String version, String indent) {
+    private static String compilerPluginXml(ExtensionCoordinate codegen, String version, String compilerVersion,
+                                            String indent) {
         return indent + "<plugin>\n"
                 + indent + "    <groupId>org.apache.maven.plugins</groupId>\n"
                 + indent + "    " + COMPILER_ARTIFACT + "\n"
+                + (compilerVersion == null ? "" : indent + INDENT + compilerVersion(compilerVersion) + "\n")
                 + indent + INDENT + CONFIGURATION_OPEN + "\n"
                 + processorPathsXml(codegen, version, indent + TWO_INDENTS)
                 + indent + INDENT + CONFIGURATION_CLOSE + "\n"
