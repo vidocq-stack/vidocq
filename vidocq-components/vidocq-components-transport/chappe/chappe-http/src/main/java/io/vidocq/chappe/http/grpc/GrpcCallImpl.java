@@ -19,7 +19,6 @@
  */
 package io.vidocq.chappe.http.grpc;
 
-import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -50,6 +49,7 @@ public final class GrpcCallImpl implements GrpcCall {
     private final Http2Stream stream;
     private final HttpRequestImpl request;
     private final Http2Connection connection;
+    private final GrpcInflation inflation;
     private final GrpcFrameReader frameReader;
     private final InputStream bodyStream;
     private final String contentType;
@@ -92,8 +92,14 @@ public final class GrpcCallImpl implements GrpcCall {
         // the normal pipeline (trailers-only response).
         var clientEncoding = request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
         this.requestEncodingUnsupported = unsupportedEncoding(clientEncoding);
-        this.frameReader = frameReader(clientEncoding);
+        this.inflation = inflation(connection);
+        this.frameReader = frameReader(clientEncoding, inflation);
         this.bodyStream = stream.createBody().asInputStream();
+    }
+
+    /** The gzip decompressor of a call, charging the inflated messages to {@code connection}'s budget. */
+    static GrpcInflation inflation(Http2Connection connection) {
+        return new GrpcInflation(connection.grpcInflateBudget(), GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE);
     }
 
     /** Whether the client's {@code grpc-encoding} names a codec this server cannot read (neither identity nor gzip). */
@@ -105,18 +111,17 @@ public final class GrpcCallImpl implements GrpcCall {
     }
 
     /**
-     * The reader of a call's messages, for the client's {@code grpc-encoding}: gunzip for gzip, no
+     * The reader of a call's messages, for the client's {@code grpc-encoding}: {@code inflation} for gzip, no
      * decompressor otherwise. The size limit holds for a message on the wire and once inflated.
      */
-    static GrpcFrameReader frameReader(String clientEncoding) {
-        int max = GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE;
+    static GrpcFrameReader frameReader(String clientEncoding, GrpcInflation inflation) {
         return new GrpcFrameReader(
-                max, "gzip".equalsIgnoreCase(clientEncoding) ? compressed -> gunzip(compressed, max) : null);
+                GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE, "gzip".equalsIgnoreCase(clientEncoding) ? inflation : null);
     }
 
     @Override
     public byte[] receive() throws IOException {
-        return GrpcCallRunner.receive(this, frameReader, bodyStream);
+        return GrpcCallRunner.receive(this, inflation, frameReader, bodyStream);
     }
 
     @Override
@@ -322,23 +327,6 @@ public final class GrpcCallImpl implements GrpcCall {
     }
 
     /**
-     * Gzip-decompresses {@code compressed}, inflating no further than one byte past {@code maxSize}:
-     * the input is the peer's, and a few KiB of it can expand to gigabytes.
-     *
-     * @throws GrpcMessageTooLargeException if the inflated message exceeds {@code maxSize}
-     * @throws GrpcFrameException           if it holds too long a run of empty gzip members
-     */
-    private static byte[] gunzip(byte[] compressed, int maxSize) throws IOException {
-        try (var gz = new GzipMessageInputStream(new ByteArrayInputStream(compressed))) {
-            byte[] message = gz.readNBytes(maxSize);
-            if (gz.read() != -1) {
-                throw new GrpcMessageTooLargeException(maxSize);
-            }
-            return message;
-        }
-    }
-
-    /**
      * Handler execution loop with error handling: if the handler exits without
      * calling complete, INTERNAL is sent with the exception message.
      * <p>
@@ -357,6 +345,13 @@ public final class GrpcCallImpl implements GrpcCall {
                     call, GrpcStatus.UNIMPLEMENTED, GrpcCallRunner.unsupportedEncodingMessage(clientEnc));
             return;
         }
-        GrpcCallRunner.run(call, call.completed, call.stream, call.deadlineNanoTime, "chappe-grpc-deadline-", handler);
+        GrpcCallRunner.run(
+                call,
+                call.completed,
+                call.stream,
+                call.deadlineNanoTime,
+                "chappe-grpc-deadline-",
+                handler,
+                call.inflation);
     }
 }

@@ -22,8 +22,9 @@ package io.vidocq.chappe.http.grpc;
 import java.io.Serial;
 
 /**
- * A received message past the size limit, as declared by its prefix or once inflated. The server
- * ends such a call with {@code RESOURCE_EXHAUSTED}; to a caller it is a {@link GrpcFrameException}.
+ * A received message past the size limit, as declared by its prefix or once inflated, or past what its
+ * connection's {@link GrpcInflateBudget} has left. The server ends such a call with
+ * {@code RESOURCE_EXHAUSTED}; to a caller it is a {@link GrpcFrameException}.
  */
 final class GrpcMessageTooLargeException extends GrpcFrameException {
 
@@ -31,6 +32,10 @@ final class GrpcMessageTooLargeException extends GrpcFrameException {
     private static final long serialVersionUID = 1L;
 
     GrpcMessageTooLargeException(int maxMessageSize) {
-        super("gRPC message exceeds the max size of " + maxMessageSize + " bytes");
+        this("gRPC message exceeds the max size of " + maxMessageSize + " bytes");
+    }
+
+    GrpcMessageTooLargeException(String message) {
+        super(message);
     }
 }

@@ -5,6 +5,53 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261204-04 — small gzip gRPC messages still cost 4 MiB each on the heap, with no bound per connection
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/chappe-grpc-memory-budget`
+- **Module**: `chappe-http` (`GrpcCallImpl`, `GrpcWebCallImpl`, `GrpcCallRunner`, new `GrpcInflateBudget` and
+  `GrpcInflation`; one field and its accessor in `Http2Connection`)
+- **Origin**: noticed while fixing and reviewing BUG-20261203-21
+- **Symptom**: BUG-20261203-21 bounded each inflated message at 4 MiB, but nothing bounded them together. A gzip
+  message of about 4 KiB inflates to the limit, so the handlers of one connection could hold about 1000 times what
+  the client sent: 100 streams, 410 KB on the wire, kept 419 MB on the heap while the handlers held their messages.
+  It reached every `Router.grpc` route and `Router.grpcWeb` over HTTP/2.
+- **Minimal repro**: `Http2GrpcTransportTest.theMessagesHeldAtOnceOnAConnectionShareABudget` (`chappe-tests`): 9
+  calls on one connection, each a 4 KiB gzip message of 4 MiB inflated, each handler holding it until all 9 have read.
+  Before the fix all 9 got their message (36 MiB held for 37 KB sent); the test wants 8 delivered and 1
+  `RESOURCE_EXHAUSTED`, then two more rounds of 8 on the same connection all delivered.
+- **Cause**: the decompressor of a call knew only the per-message limit; no state was shared by the calls of a
+  connection.
+- **Fix**: each `Http2Connection` owns a `GrpcInflateBudget` of 32 MiB (8 messages of the maximum size, not
+  configurable). A call is charged the inflated size of the last message it received (`GrpcInflation`). The charge is
+  given back when the handler asks for the next message, and in a `finally` once the handler is done, before the
+  runner sends its status, however it ended: it returned, threw, saw its stream reset or its deadline pass, or had
+  a message refused. A message inflated on a thread the handler left behind is charged only while it is inflated. A
+  message that does not fit in what is left is refused with `RESOURCE_EXHAUSTED`, as a message past the size limit
+  is, and charges nothing.
+  - Nothing waits for room, so the calls of a connection never wait on one another, and flow control is untouched:
+    the compressed bytes are read off the stream before inflation.
+  - The messages of one connection are inflated one at a time, each stopping at `min(4 MiB, room left)`, so the
+    inflation itself never allocates past the budget, whatever the number of streams, and no two inflations starve
+    each other with partial reservations. The lock is held only while bytes already in memory are inflated (at most
+    4 MiB of output), never across I/O.
+- **Tests**: `GrpcInflateBudgetTest` (`chappe-http`, 14 cases: exhaustion and release between calls, a budget filled
+  exactly, size limit, corrupt input, a read after the handler ended, the charge held until the next read, given back
+  when the handler returns, throws, is reset while reading or while holding its message, passes its deadline, and for
+  gRPC-Web). Taking out the release at the end of the handler turns 4 of them red, and the repro above.
+  `aCallStreamingMoreThanTheBudgetIsServed` (`chappe-tests`) streams 12 messages of 4 MiB inflated on one call: it is
+  served, since each read gives back the share of the message before.
+- **Design choice**: the budget counts the last message of each call, not everything a call received, so a
+  long-lived stream is never refused for its total. A handler that keeps every message it reads is holding them by
+  its own choice, as it would uncompressed messages. Uncompressed messages are not charged: their size is what the
+  client sends.
+- **Left open**: the budget is a constant; making it configurable needs a new `ServerConfig` component, a public API
+  change left for a release that changes `ServerConfig` anyway. A connection still holds up to 100 uncompressed
+  messages of 4 MiB if the client sends them. The HTTP/1.1 gRPC-Web fallback refuses compressed messages and is not
+  affected; `chappe-grpc-client` inflates nothing.
+
+---
+
 ## BUG-20261204-05 — HTTP/1.1: the drain of an unread body, and chunked framing, were bounded per read only
 
 - **Date**: 2026-12-04

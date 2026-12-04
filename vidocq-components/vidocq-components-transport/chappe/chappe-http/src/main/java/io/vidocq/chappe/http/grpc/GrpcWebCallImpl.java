@@ -58,6 +58,7 @@ public final class GrpcWebCallImpl implements GrpcCall {
     private final HttpRequestImpl request;
     private final Http2Connection connection;
     private final GrpcWebDispatch.Mode mode;
+    private final GrpcInflation inflation;
     private final GrpcFrameReader frameReader;
     private final InputStream bodyStream;
     private final String contentType;
@@ -101,7 +102,8 @@ public final class GrpcWebCallImpl implements GrpcCall {
         // Inbound grpc-encoding negotiation (same logic as GrpcCallImpl).
         var clientEncoding = request.headers().firstOrNull(GrpcCallRunner.GRPC_ENCODING);
         this.requestEncodingUnsupported = GrpcCallImpl.unsupportedEncoding(clientEncoding);
-        this.frameReader = GrpcCallImpl.frameReader(clientEncoding);
+        this.inflation = GrpcCallImpl.inflation(connection);
+        this.frameReader = GrpcCallImpl.frameReader(clientEncoding, inflation);
 
         // TEXT mode body: read all then Base64-decode. V1 assumes a single
         // unary call (or short client-streaming). Chunk-by-chunk streaming is
@@ -131,7 +133,7 @@ public final class GrpcWebCallImpl implements GrpcCall {
 
     @Override
     public byte[] receive() throws IOException {
-        return GrpcCallRunner.receive(this, frameReader, bodyStream);
+        return GrpcCallRunner.receive(this, inflation, frameReader, bodyStream);
     }
 
     @Override
@@ -290,7 +292,13 @@ public final class GrpcWebCallImpl implements GrpcCall {
             return;
         }
         GrpcCallRunner.run(
-                call, call.completed, call.stream, call.deadlineNanoTime, "chappe-grpcweb-deadline-", handler);
+                call,
+                call.completed,
+                call.stream,
+                call.deadlineNanoTime,
+                "chappe-grpcweb-deadline-",
+                handler,
+                call.inflation);
     }
 
     /** The content type of a request that sent none: that of its gRPC-Web mode. */

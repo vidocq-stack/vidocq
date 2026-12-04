@@ -35,12 +35,17 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import io.vidocq.chappe.api.GrpcCall;
@@ -74,7 +79,12 @@ class Http2GrpcTransportTest {
     private static final int FLAG_END_HEADERS = 0x4;
     private static final int FLAG_ACK = 0x1;
 
+    private static final int TYPE_RST_STREAM = 0x3;
+
     private static final int MAX_MESSAGE = GrpcFrameReader.DEFAULT_MAX_MESSAGE_SIZE;
+
+    /** Messages of the maximum size the handlers of one connection may hold inflated at once: 32 MiB. */
+    private static final int HELD_AT_ONCE = 8;
 
     private Server server;
     private int port;
@@ -653,6 +663,143 @@ class Http2GrpcTransportTest {
         assertTrue(
                 String.valueOf(status.get("grpc-message")).contains("empty gzip members"),
                 "got " + status.get("grpc-message"));
+    }
+
+    // ------------------------------------------------------------------
+    // 7i. Inflated bytes per connection (BUG-20261204-04): the messages
+    //     the handlers of one connection hold at once share a budget.
+    // ------------------------------------------------------------------
+
+    /**
+     * Each call of a round reads one gzip message of 4 KiB that inflates to the maximum size, and holds it
+     * until every call of the round has read: past the budget of the connection, a message is refused with
+     * {@code RESOURCE_EXHAUSTED}. Each later round on the same connection finds the whole budget again,
+     * whether the handlers of the round before threw, returned, or had their message refused.
+     */
+    @Test
+    void theMessagesHeldAtOnceOnAConnectionShareABudget() throws Exception {
+        var round = new AtomicReference<CountDownLatch>();
+        startServer("/hold", call -> {
+            var allRead = round.get();
+            byte[] held;
+            try {
+                held = call.receive();
+            } finally {
+                allRead.countDown();
+            }
+            if (!allRead.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("a call of the round never read its message");
+            }
+            if ("throw".equals(call.metadata().firstOrNull("x-then"))) {
+                throw new IllegalStateException("dropped a message of " + held.length + " bytes");
+            }
+        });
+        byte[] message = GrpcFrameWriter.encode(gzipBytes(new byte[MAX_MESSAGE]), true);
+
+        try (var socket = new Socket()) {
+            connectAndHandshake(socket);
+            var calls = new CallsOnOneConnection(socket);
+
+            round.set(new CountDownLatch(HELD_AT_ONCE + 1));
+            var first = calls.send(HELD_AT_ONCE + 1, "throw", message);
+            assertEquals(HELD_AT_ONCE, Collections.frequency(first.values(), "13"), "grpc-status by stream " + first);
+            assertEquals(1, Collections.frequency(first.values(), "8"), "grpc-status by stream " + first);
+
+            for (int i = 0; i < 2; i++) {
+                round.set(new CountDownLatch(HELD_AT_ONCE));
+                var next = calls.send(HELD_AT_ONCE, "return", message);
+                assertEquals(
+                        HELD_AT_ONCE,
+                        Collections.frequency(next.values(), "0"),
+                        "round " + (i + 2) + ", grpc-status by stream " + next);
+            }
+        }
+    }
+
+    /** One call streams far more than the budget: each read gives back the share of the message before. */
+    @Test
+    void aCallStreamingMoreThanTheBudgetIsServed() throws Exception {
+        int messages = HELD_AT_ONCE + 4;
+        var received = new AtomicInteger();
+        startServer("/gz-stream", call -> {
+            while (call.receive() != null) received.incrementAndGet();
+        });
+        byte[] message = GrpcFrameWriter.encode(gzipBytes(new byte[MAX_MESSAGE]), true);
+
+        try (var socket = new Socket()) {
+            connectAndHandshake(socket);
+            var out = new DataOutputStream(socket.getOutputStream());
+            sendGrpcRequestHeadersWithEncoding(out, 1, "/gz-stream", false, "gzip");
+            for (int i = 1; i <= messages; i++) {
+                writeFrame(out, TYPE_DATA, i == messages ? FLAG_END_STREAM : 0, 1, message);
+            }
+            out.flush();
+            var trailers = readUntilEndStream(new DataInputStream(socket.getInputStream()), 1)
+                    .trailers();
+
+            assertEquals("0", trailers.get("grpc-status"), "got " + trailers.get("grpc-message"));
+            assertEquals(messages, received.get());
+        }
+    }
+
+    /**
+     * Rounds of gzip calls on one connection, each call a single message; one HPACK decoder follows every
+     * header block of the connection, in order.
+     */
+    private static final class CallsOnOneConnection {
+
+        private final DataOutputStream out;
+        private final DataInputStream in;
+        private final HpackDecoder decoder = new HpackDecoder(4096, 64 * 1024);
+        private int nextStreamId = 1;
+
+        CallsOnOneConnection(Socket socket) throws IOException {
+            this.out = new DataOutputStream(socket.getOutputStream());
+            this.in = new DataInputStream(socket.getInputStream());
+        }
+
+        /**
+         * Sends {@code calls} calls to {@code /hold} with {@code x-then: then}, and returns the final
+         * {@code grpc-status} of each, by stream id ({@code RST_STREAM} for a stream the server reset).
+         */
+        Map<Integer, String> send(int calls, String then, byte[] body) throws IOException {
+            var open = new HashSet<Integer>();
+            for (int i = 0; i < calls; i++) {
+                int streamId = nextStreamId;
+                nextStreamId += 2;
+                var block = new ByteArrayOutputStream();
+                writeLiteral(block, ":method", "POST");
+                writeLiteral(block, ":scheme", "http");
+                writeLiteral(block, ":authority", "127.0.0.1");
+                writeLiteral(block, ":path", "/hold");
+                writeLiteral(block, "content-type", "application/grpc");
+                writeLiteral(block, "te", "trailers");
+                writeLiteral(block, "grpc-encoding", "gzip");
+                writeLiteral(block, "x-then", then);
+                writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS, streamId, block.toByteArray());
+                writeFrame(out, TYPE_DATA, FLAG_END_STREAM, streamId, body);
+                open.add(streamId);
+            }
+            out.flush();
+            var statuses = new TreeMap<Integer, String>();
+            while (!open.isEmpty()) {
+                var frame = readFrame(in);
+                if (frame.type == TYPE_HEADERS) {
+                    var fields = new LinkedHashMap<String, String>();
+                    try {
+                        decoder.decode(ByteBuffer.wrap(frame.payload), fields::put);
+                    } catch (Exception e) {
+                        throw new IOException("HPACK decode failed", e);
+                    }
+                    if ((frame.flags & FLAG_END_STREAM) != 0 && open.remove(frame.streamId)) {
+                        statuses.put(frame.streamId, fields.get("grpc-status"));
+                    }
+                } else if (frame.type == TYPE_RST_STREAM && open.remove(frame.streamId)) {
+                    statuses.put(frame.streamId, "RST_STREAM");
+                }
+            }
+            return statuses;
+        }
     }
 
     /**

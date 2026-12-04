@@ -107,6 +107,10 @@ public final class Http2Connection {
     /** Connection metadata copied into every stream's request. */
     private final ConnectionInfo connectionInfo;
 
+    /** What the gRPC calls of this connection may hold inflated at once (BUG-20261204-04). */
+    private final io.vidocq.chappe.http.grpc.GrpcInflateBudget grpcInflateBudget =
+            new io.vidocq.chappe.http.grpc.GrpcInflateBudget();
+
     // --- Buffers ---
     private final ByteBuffer readBuffer;
     private final ByteBuffer writeBuffer;
@@ -239,6 +243,11 @@ public final class Http2Connection {
         } catch (ArithmeticException _) {
             return MAX_WAIT_NANOS;
         }
+    }
+
+    /** The inflated bytes the gRPC calls of this connection share (BUG-20261204-04). */
+    public io.vidocq.chappe.http.grpc.GrpcInflateBudget grpcInflateBudget() {
+        return grpcInflateBudget;
     }
 
     /**

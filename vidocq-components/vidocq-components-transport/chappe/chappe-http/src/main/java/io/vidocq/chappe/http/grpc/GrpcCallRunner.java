@@ -60,11 +60,14 @@ final class GrpcCallRunner {
     }
 
     /**
-     * Reads the next message of {@code call}. One past the size limit ends the call with
-     * {@link GrpcStatus#RESOURCE_EXHAUSTED} before the handler sees the exception, so that whatever
-     * the handler does with it, the status stands.
+     * Reads the next message of {@code call}. The handler asks for it, so the one before is no longer
+     * charged to the connection's {@link GrpcInflateBudget}. One past the size limit, or past what the
+     * budget has left, ends the call with {@link GrpcStatus#RESOURCE_EXHAUSTED} before the handler sees
+     * the exception, so that whatever the handler does with it, the status stands.
      */
-    static byte[] receive(GrpcCall call, GrpcFrameReader reader, InputStream body) throws IOException {
+    static byte[] receive(GrpcCall call, GrpcInflation inflation, GrpcFrameReader reader, InputStream body)
+            throws IOException {
+        inflation.releaseHeld();
         try {
             return reader.readMessage(body);
         } catch (GrpcMessageTooLargeException e) {
@@ -80,8 +83,12 @@ final class GrpcCallRunner {
      * With a deadline ({@code deadlineNanoTime >= 0}), a watchdog virtual thread runs in parallel:
      * on expiry it cancels the stream (unblocking {@link GrpcCall#receive()}) and then attempts
      * {@link GrpcCall#complete} with {@link GrpcStatus#DEADLINE_EXCEEDED}.
+     * <p>
+     * Once the handler is done, however it ended, the call's share of the connection's
+     * {@link GrpcInflateBudget} is given back, before the status this method sends.
      *
      * @param watchdogName the name prefix of the watchdog thread, followed by the stream id
+     * @param inflation    the call's share of the connection's inflate budget
      */
     static void run(
             GrpcCall call,
@@ -89,11 +96,12 @@ final class GrpcCallRunner {
             Http2Stream stream,
             long deadlineNanoTime,
             String watchdogName,
-            GrpcHandler handler) {
+            GrpcHandler handler,
+            GrpcInflation inflation) {
         Thread watchdog =
                 deadlineNanoTime >= 0L ? startWatchdog(call, completed, stream, deadlineNanoTime, watchdogName) : null;
         try {
-            handler.handle(call);
+            handle(handler, call, inflation);
             if (!completed.get()) {
                 call.complete(GrpcStatus.OK, "");
             }
@@ -110,6 +118,15 @@ final class GrpcCallRunner {
             }
         } finally {
             if (watchdog != null) watchdog.interrupt();
+        }
+    }
+
+    /** Runs the handler, then gives back what the call holds of the budget, whether it returned or threw. */
+    private static void handle(GrpcHandler handler, GrpcCall call, GrpcInflation inflation) throws Exception {
+        try {
+            handler.handle(call);
+        } finally {
+            inflation.end();
         }
     }
 
