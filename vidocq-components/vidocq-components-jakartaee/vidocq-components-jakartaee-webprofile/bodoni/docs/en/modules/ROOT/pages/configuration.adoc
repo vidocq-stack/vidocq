@@ -66,7 +66,7 @@ vidocq.naming.comp/env/jdbc/shop=java:comp/DefaultDataSource
 </context-param>
 ----
 
-Write `jdbc/shop`, the part of the name after `java:comp/env/`. A whole name, `java:comp/DefaultDataSource` for instance, is not found: <<data-source-explained,why>>. The other keys: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#naming[JNDI names in the runtime's documentation].
+Write `jdbc/shop`, the part of the name after `java:comp/env/`. The whole name, `java:comp/env/jdbc/shop`, is not found: <<data-source-explained,why>>. The other keys: xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#naming[JNDI names in the runtime's documentation].
 
 [#standalone]
 == Standalone

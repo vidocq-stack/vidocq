@@ -54,9 +54,9 @@ The summary has one line, `pages       Jakarta Pages 4.0`. The detailed report (
 
 [source,text]
 ----
-pages         Jakarta Pages 4.0
-  pages  2
-  paths  /WEB-INF/views/order.jsp, /index.jsp
+pages         Jakarta Pages (Ibarra) | 0 ms
+  pages       2
+  paths       /WEB-INF/views/order.jsp, /index.jsp
 ----
 
 When no page was compiled, the report has an anomaly, `ibarra-no-pages`, with the three things to check: the pages under `src/main/resources/META-INF/resources/`, the `requires io.vidocq.ibarra.api`, and a build with `vidocq:generate`.
