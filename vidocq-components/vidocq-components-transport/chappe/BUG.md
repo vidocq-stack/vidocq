@@ -388,6 +388,27 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261205-10 — the index of a sub-folder of class path files was the folder itself
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#949)
+- **Module**: `chappe-api` (`StaticFileHandler`)
+- **Origin**: a Vidocq application with `vidocq.http.mount.ui.classpath=static`, on 0.5.0
+- **Symptom**: `GET /docs/` with `static/docs/index.html`: an empty `200` when the files are in a jar, and no answer
+  under `vidocq dev`, where they are on disk: `200` with `Content-Length: 96` and 11 bytes, the names of the files.
+- **Minimal repro**: `StaticFileHandlerFolderIndexTest` (`chappe-tests`), a jar and a folder behind a mount. Before
+  the fix: `expected: <<h1>docs</h1>> but was: <>`, and `fixed content-length: 96, bytes received: 11`.
+- **Cause**: the router strips the trailing slash of a mounted path, so the handler is asked for `docs`. A class loader
+  has a resource of that name, the folder: an empty entry of the jar, or on disk a listing read from a URL that
+  announces the size of the folder on disk. It was served as a file.
+- **Fix**: a resource that is a folder is no file, and its index is looked up, as for a folder of `addPath`. A folder
+  without an index is a `404`: on disk, the names of its files were sent.
+- **Left open**: any body whose stream ends before its announced length leaves the client waiting on a kept-alive
+  HTTP/1.1 connection, until `idleTimeout`: `HttpResponseWriter.writeBody` does not compare the two, as
+  `transferFile` does since BUG-20261204-08.
+
+---
+
 ## BUG-20261203-23 — an idle or silent HTTP/2 client held its connection and its thread forever
 
 - **Date**: 2026-12-03

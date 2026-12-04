@@ -22,6 +22,8 @@ package io.vidocq.chappe.api;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.JarURLConnection;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.nio.file.Files;
@@ -447,30 +449,30 @@ public final class StaticFileHandler implements Handler {
 
         /** Slow path: classic lookup via URL.openConnection (outside index). */
         private ResolvedResource resolveByUrl(String resourcePath, String indexFile) {
-            String path = resourcePath;
-            URL url = loader.getResource(path);
-            if (url == null) {
-                path = indexOf(resourcePath, indexFile);
-                url = loader.getResource(path);
-                if (url == null) return null;
-            }
+            ResolvedResource file = fileByUrl(resourcePath);
+            return file != null ? file : fileByUrl(indexOf(resourcePath, indexFile));
+        }
 
+        /** The file of a resource name, {@code null} when there is none or when it names a folder. */
+        private ResolvedResource fileByUrl(String path) {
+            URL url = loader.getResource(path);
+            if (url == null) return null;
             try {
                 URLConnection conn = url.openConnection();
                 conn.setUseCaches(false); // avoids lock contention on jar files
+                if (isFolder(url, conn)) return null;
                 long size = conn.getContentLengthLong();
                 long lastMod = conn.getLastModified();
                 Instant lastModified =
                         lastMod > 0 ? Instant.ofEpochMilli(lastMod).truncatedTo(ChronoUnit.SECONDS) : null;
 
-                URL finalUrl = url;
                 return new ResolvedResource(
                         lastSegment(path),
                         size,
                         lastModified,
                         () -> {
                             try {
-                                return finalUrl.openStream();
+                                return url.openStream();
                             } catch (IOException e) {
                                 throw new UncheckedIOException(e);
                             }
@@ -478,6 +480,25 @@ public final class StaticFileHandler implements Handler {
                         null); // no filePath for classpath (no zero-copy)
             } catch (IOException _) {
                 return null;
+            }
+        }
+
+        /**
+         * Whether a class loader answered with a folder: an empty entry in a jar, a listing on disk, of another
+         * length than the connection announces. The URL ends with a slash when the folder is in a named module,
+         * not when it is on the class path (BUG-20261205-10).
+         */
+        private static boolean isFolder(URL url, URLConnection conn) throws IOException {
+            if (url.getPath().endsWith(SEPARATOR)) return true;
+            if (conn instanceof JarURLConnection jar) {
+                var entry = jar.getJarEntry();
+                return entry != null && entry.isDirectory();
+            }
+            if (!"file".equals(url.getProtocol())) return false;
+            try {
+                return Files.isDirectory(Path.of(url.toURI()));
+            } catch (URISyntaxException | IllegalArgumentException _) {
+                return false; // a URL that is no path of this file system: served as it was found
             }
         }
 
