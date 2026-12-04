@@ -25,8 +25,9 @@ provider.
   `<provider>io.vidocq.noether.jpa.core.NoetherPersistenceProvider</provider>`.
 . On the module path, add the `provides … with …._NoetherJpaAccess;` line the processor prints for each entity
   package, and remove the `opens` you had for the previous provider.
-. Replace provider-specific properties by the standard ones (tables below). Noether ignores the `hibernate.*` and
-  `eclipselink.*` properties.
+. Replace provider-specific properties by the standard ones (tables below; what each one does is in
+  xref:configuration.adoc#unit-properties[Configuration]). Noether ignores the `hibernate.*` and `eclipselink.*`
+  properties.
 . Check the `AUTO` identifiers and the lazy to-one references, as described for your provider.
 
 == From Hibernate ORM
@@ -123,7 +124,8 @@ Noether was extracted from Mansart on 2026-10-11, with the filtered history of M
   the service resource names and the generated-access declarations (`_NoetherJpaAccess`) to `io.vidocq.noether`.
   Leave Mansart Data, Pool and Transactions as they are: they stay in Mansart.
 * *Vidocq.* The runtime adapters are `vidocq-runtime-noether-persistence-extension` and
-  `vidocq-runtime-noether-persistence-extension-codegen`; the extension name is `noether-persistence`.
+  `vidocq-runtime-noether-persistence-extension-codegen`; the name for `vidocq extension add`
+  is `persistence-noether`.
 
 The extraction changed no persistence behaviour. Historical traceability files keep their old names and revisions,
 and are not presented as new Noether results.

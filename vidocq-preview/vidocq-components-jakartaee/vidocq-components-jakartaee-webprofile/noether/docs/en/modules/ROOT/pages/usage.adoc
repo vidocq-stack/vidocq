@@ -1,12 +1,12 @@
 = Usage
-:description: Configuring and using Noether: persistence units, connections, entities, queries, loading, CDI, Vidocq and application servers.
+:description: Using Noether: persistence units, connections, entities, queries, loading, CDI, Vidocq and application servers.
 :page-aliases: modules/noether-persistence.adoc
 
 [.lead]
 Noether is used through the standard Jakarta Persistence API: nothing in your code names Noether except the
 `<provider>` of a unit. This page goes through the tasks of an application, from declaring a unit to deploying it
-on a server. xref:getting-started.adoc[Getting started] builds a complete application first; the properties are
-listed in xref:reference.adoc#properties[Reference].
+on a server. xref:getting-started.adoc[Getting started] builds a complete application first; the settings are
+explained in xref:configuration.adoc[Configuration], the recipe of each stack in xref:integration.adoc[Integration].
 
 [#units]
 == Declaring persistence units
@@ -113,17 +113,8 @@ no naming context binds the name: use the JDBC properties, or pass the `DataSour
 
 *Pooling JDBC-property units.* Add `noether-jpa-pool-mansart` at run time and Noether pools the connections of a unit
 configured by `jakarta.persistence.jdbc.*`; the pool closes with the factory. Without it, each transaction opens its
-own connection, and the factory says so in one `INFO` line.
-
-[cols="2,1,3"]
-|===
-| Property | Default | Meaning
-
-| `io.vidocq.noether.jpa.pool.max-size` | `10` | Most connections open at once.
-| `io.vidocq.noether.jpa.pool.min-idle` | `0` | Connections kept open while idle.
-| `io.vidocq.noether.jpa.pool.acquire-timeout` | `PT5S` | How long a caller waits for a connection (ISO-8601).
-| `io.vidocq.noether.jpa.pool` | | `false` turns the pool off for this unit.
-|===
+own connection, and the factory says so in one `INFO` line. Its size and its waiting time:
+xref:configuration.adoc#pool[Configuration, The connection pool].
 
 A `DataSource` passed to Noether is used as it is: Noether neither pools it nor sizes it.
 
@@ -191,8 +182,9 @@ specification says. Optimistic locking uses `@Version`; pessimistic locks (`PESS
 `FOR SHARE` for `PESSIMISTIC_READ` on PostgreSQL (H2 has no shared row lock and takes `FOR UPDATE`).
 
 `jakarta.persistence.lock.timeout` and `jakarta.persistence.query.timeout` can be set in `persistence.xml`, on the
-factory, on the entity manager, or on one operation: a hint of `find`, `lock`, `refresh` or a query, or
-`setTimeout`. The narrowest wins. A query takes the timeouts of its entity manager when it is created.
+factory, on the entity manager, or on one operation: a hint of a query, or `setTimeout`, for both; a hint of `find`,
+`lock` or `refresh` for the lock timeout alone. The narrowest wins. A query takes the timeouts of its entity manager
+when it is created. What they do on each database: xref:configuration.adoc#timeouts[Configuration, Locks and timeouts].
 
 [#queries]
 == Queries
@@ -321,7 +313,8 @@ xref:reference.adoc#boundaries[Mapping and loading boundaries]:
 
 The standard `jakarta.persistence.schema-generation.*` properties create, drop or script the schema from the
 mapping, a script, or both. `drop-and-create` suits tests; production databases are usually managed by migration
-scripts, with `none` (the default).
+scripts, with `none` (the default). Each property, and what happens next to Flyway or Liquibase:
+xref:configuration.adoc#schema[Configuration, The schema].
 
 [source,xml]
 ----
@@ -517,16 +510,18 @@ are not read.
 [#vidocq]
 == On Vidocq
 
-The Vidocq runtime assembles Noether for you. The `noether-persistence` extension brings `noether-jpa-core`,
+The Vidocq runtime assembles Noether for you. The `persistence-noether` extension brings `noether-jpa-core`,
 `noether-jpa-cdi`, the H2 and PostgreSQL dialects and Mansart Transactions; the units run on the data sources
 declared in the Vidocq configuration. Every factory an injection point names is created when the application starts,
-so a unit that cannot start fails the boot rather than the first request. See
-xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#noether-persistence[the `noether-persistence` extension].
+so a unit that cannot start fails the boot rather than the first request. How to add it:
+xref:integration.adoc#vidocq[Integration]; its keys: xref:configuration.adoc#with-vidocq[Configuration]; its behaviour,
+its startup report and its dev console panel: xref:vidocq-extension.adoc[With Vidocq].
 
 [#servers]
 == Application servers
 
-Noether runs unchanged where a container owns the transactions and the data sources:
+Noether runs unchanged where a container owns the transactions and the data sources. The complete recipes, with the
+requests to send, are in xref:integration.adoc[Integration]:
 
 * *Jakarta EE servers* (tested on Open Liberty). The server bootstraps the unit and injects `@PersistenceContext`
   itself. Turn on the server's persistence container without its own provider (on Open Liberty,
@@ -536,6 +531,8 @@ Noether runs unchanged where a container owns the transactions and the data sour
 * *Quarkus.* Leave Quarkus' Hibernate ORM extension out, declare `noether-jpa-cdi`, a dialect, `quarkus-arc`,
   `quarkus-narayana-jta` and `quarkus-agroal`, configure the data source in `application.properties`, and declare
   the unit in `META-INF/persistence.xml`. See xref:reference.adoc#quarkus[Running on Quarkus].
+* *Tomcat* has neither: the application creates the factory, on a data source of Tomcat
+  (xref:integration.adoc#tomcat[recipe]).
 
-In both, a JTA unit with `TABLE` identifiers (or `AUTO` resolved to a table generator) needs a
+On a Jakarta EE server and on Quarkus, a JTA unit with `TABLE` identifiers (or `AUTO` resolved to a table generator) needs a
 `<non-jta-data-source>` whose connections take part in no transaction.
