@@ -55,7 +55,7 @@ final class RuntimeBindingRegistry {
     private final String defaultDateFormat;
     private final boolean writeNullValues;
     private final String binaryDataStrategy;
-    private final String propertyNamingStrategy;
+    private final PropertyNames propertyNames;
     private final String propertyOrderStrategy;
     private final jakarta.json.bind.config.PropertyVisibilityStrategy propertyVisibilityStrategy;
     private final java.util.Locale configLocale;
@@ -114,19 +114,19 @@ final class RuntimeBindingRegistry {
     }
 
     RuntimeBindingRegistry(String defaultDateFormat, boolean writeNullValues, String binaryDataStrategy,
-                           String propertyNamingStrategy, String propertyOrderStrategy,
+                           PropertyNames propertyNames, String propertyOrderStrategy,
                            jakarta.json.bind.config.PropertyVisibilityStrategy propertyVisibilityStrategy) {
-        this(defaultDateFormat, writeNullValues, binaryDataStrategy, propertyNamingStrategy, propertyOrderStrategy, propertyVisibilityStrategy, null);
+        this(defaultDateFormat, writeNullValues, binaryDataStrategy, propertyNames, propertyOrderStrategy, propertyVisibilityStrategy, null);
     }
 
     RuntimeBindingRegistry(String defaultDateFormat, boolean writeNullValues, String binaryDataStrategy,
-                           String propertyNamingStrategy, String propertyOrderStrategy,
+                           PropertyNames propertyNames, String propertyOrderStrategy,
                            jakarta.json.bind.config.PropertyVisibilityStrategy propertyVisibilityStrategy,
                            java.util.Locale configLocale) {
         this.defaultDateFormat = defaultDateFormat;
         this.writeNullValues = writeNullValues;
         this.binaryDataStrategy = binaryDataStrategy;
-        this.propertyNamingStrategy = propertyNamingStrategy;
+        this.propertyNames = propertyNames == null ? PropertyNames.UNCHANGED : propertyNames;
         this.propertyOrderStrategy = propertyOrderStrategy;
         this.propertyVisibilityStrategy = propertyVisibilityStrategy;
         this.configLocale = configLocale;
@@ -1293,42 +1293,7 @@ final class RuntimeBindingRegistry {
      * no transformation is applied — the annotation has absolute priority.</p>
      */
     String applyNamingStrategy(String name, boolean annotated) {
-        if (annotated || propertyNamingStrategy == null) return name;
-        return transformName(name, propertyNamingStrategy);
-    }
-
-    static String transformName(String name, String strategy) {
-        return switch (strategy) {
-            case "IDENTITY", "CASE_INSENSITIVE" -> name;
-            case "LOWER_CASE_WITH_DASHES" -> camelToDelimited(name, '-');
-            case "LOWER_CASE_WITH_UNDERSCORES" -> camelToDelimited(name, '_');
-            case "UPPER_CAMEL_CASE" -> name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
-            case "UPPER_CAMEL_CASE_WITH_SPACES" -> {
-                String upper = name.isEmpty() ? name : Character.toUpperCase(name.charAt(0)) + name.substring(1);
-                yield insertSpaces(upper);
-            }
-            default -> name;
-        };
-    }
-
-    private static String camelToDelimited(String s, char delim) {
-        var sb = new StringBuilder(s.length() + 4);
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (Character.isUpperCase(c) && i > 0) sb.append(delim);
-            sb.append(Character.toLowerCase(c));
-        }
-        return sb.toString();
-    }
-
-    private static String insertSpaces(String s) {
-        var sb = new StringBuilder(s.length() + 4);
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            if (Character.isUpperCase(c) && i > 0) sb.append(' ');
-            sb.append(c);
-        }
-        return sb.toString();
+        return annotated ? name : propertyNames.jsonName(name);
     }
 
     String propertyOrderStrategy() { return propertyOrderStrategy; }

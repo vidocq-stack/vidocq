@@ -6,6 +6,22 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261204-90 — JSON-B: a `PropertyNamingStrategy` object is ignored
+
+- **Date** : 2026-12-04
+- **Statut** : FIXED on `fix/champollion-jsonb-config` (Vidocq/vidocq#946)
+- **Module touché** : `champollion-jsonb` (`ChampollionJsonb`, `RuntimeBindingRegistry`, `RuntimeReadRegistry`)
+- **Symptôme** : `new JsonbConfig().withPropertyNamingStrategy(String::toUpperCase)` still writes and reads
+  `firstSeenYear`. Seen on 0.5.0 and 0.4.0.
+- **Reproduction minimale** : `NamingStrategyObjectTest`; `RestBindingsConfigTest` with a generated binding.
+- **Cause** : the configured value was kept as its `toString()`, then compared with the predefined names: an object
+  matched none of them and fell to "unchanged". Two places did not apply a predefined strategy either: the name of a
+  `@JsonbCreator` parameter without `@JsonbProperty`, and the members of a polymorphic class on read (which ignored
+  `@JsonbProperty` too), so what the strategy had written was not read back.
+- **Correction** : `PropertyNames` holds the names of a configuration, from a predefined strategy or from the
+  application's object (JSON-B 3.0 §4.1.3), and every property gets its name there. A name is still computed once, when
+  the writer or the reader of its class is built; a `Jsonb` with a strategy does not use the generated bindings, as before.
+
 ## BUG-20261204-09 — JSON-B: every level of nested arrays wraps the parser again, so a token costs its depth
 
 - **Date** : 2026-12-04

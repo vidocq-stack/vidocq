@@ -102,7 +102,7 @@ public final class ChampollionJsonb implements Jsonb {
         String binaryStrategy = this.strictIJson
                 ? jakarta.json.bind.config.BinaryDataStrategy.BASE_64
                 : stringProp(config, JsonbConfig.BINARY_DATA_STRATEGY);
-        String namingStrategy = stringProp(config, JsonbConfig.PROPERTY_NAMING_STRATEGY);
+        PropertyNames names = PropertyNames.of(config.getProperty(JsonbConfig.PROPERTY_NAMING_STRATEGY).orElse(null));
         String orderStrategy = stringProp(config, JsonbConfig.PROPERTY_ORDER_STRATEGY);
         var visibilityStrategy = (jakarta.json.bind.config.PropertyVisibilityStrategy)
                 config.getProperty(JsonbConfig.PROPERTY_VISIBILITY_STRATEGY).orElse(null);
@@ -117,9 +117,9 @@ public final class ChampollionJsonb implements Jsonb {
                 : defaultDateFormat;
         var adapterMap = collectAdapters(config);
         this.writeRegistry = new RuntimeBindingRegistry(effectiveDateFormat, this.writeNullValues, binaryStrategy,
-                namingStrategy, orderStrategy, visibilityStrategy, configLocale);
+                names, orderStrategy, visibilityStrategy, configLocale);
         this.writeRegistry.setGlobalAdapters(adapterMap);
-        this.readRegistry = new RuntimeReadRegistry(defaultDateFormat, binaryStrategy, namingStrategy, visibilityStrategy, configLocale, failOnUnknown, creatorParametersRequired);
+        this.readRegistry = new RuntimeReadRegistry(defaultDateFormat, binaryStrategy, names, visibilityStrategy, configLocale, failOnUnknown, creatorParametersRequired);
         this.readRegistry.setGlobalAdapters(adapterMap);
         var serializers = collectSerializers(config);
         var deserializers = collectDeserializers(config);
@@ -127,7 +127,7 @@ public final class ChampollionJsonb implements Jsonb {
         this.readRegistry.setGlobalDeserializers(deserializers);
         // A generated binding implements the default mapping of its type: under a configuration that changes the
         // mapping, the runtime registries serve every type, the generated bindings are not consulted.
-        List<String> customised = mappingSettings(config, !adapterMap.isEmpty(), !serializers.isEmpty(),
+        List<String> customised = mappingSettings(config, names, !adapterMap.isEmpty(), !serializers.isEmpty(),
                 !deserializers.isEmpty());
         StaticBindings generated = staticBindings == null ? StaticBindings.EMPTY : staticBindings;
         if (!customised.isEmpty() && !generated.view().isEmpty()) {
@@ -144,8 +144,8 @@ public final class ChampollionJsonb implements Jsonb {
      * The settings of {@code config} that change the default mapping, which generated bindings implement: empty when
      * they may serve their types. Formatting and encoding act on the generator and are not listed.
      */
-    private static List<String> mappingSettings(JsonbConfig config, boolean adapters, boolean serializers,
-                                                boolean deserializers) {
+    private static List<String> mappingSettings(JsonbConfig config, PropertyNames names, boolean adapters,
+                                                boolean serializers, boolean deserializers) {
         List<String> settings = new ArrayList<>();
         for (String key : List.of(JsonbConfig.NULL_VALUES, JsonbConfig.STRICT_IJSON,
                 JsonbConfig.CREATOR_PARAMETERS_REQUIRED, "jsonb.fail-on-unknown-properties")) {
@@ -155,10 +155,7 @@ public final class ChampollionJsonb implements Jsonb {
                 JsonbConfig.PROPERTY_VISIBILITY_STRATEGY)) {
             if (config != null && config.getProperty(key).isPresent()) settings.add(key);
         }
-        String naming = stringProp(config, JsonbConfig.PROPERTY_NAMING_STRATEGY);
-        if (naming != null && !jakarta.json.bind.config.PropertyNamingStrategy.IDENTITY.equals(naming)) {
-            settings.add(JsonbConfig.PROPERTY_NAMING_STRATEGY);
-        }
+        if (names != PropertyNames.UNCHANGED) settings.add(JsonbConfig.PROPERTY_NAMING_STRATEGY);
         String order = stringProp(config, JsonbConfig.PROPERTY_ORDER_STRATEGY);
         if (order != null && !jakarta.json.bind.config.PropertyOrderStrategy.LEXICOGRAPHICAL.equals(order)) {
             settings.add(JsonbConfig.PROPERTY_ORDER_STRATEGY);

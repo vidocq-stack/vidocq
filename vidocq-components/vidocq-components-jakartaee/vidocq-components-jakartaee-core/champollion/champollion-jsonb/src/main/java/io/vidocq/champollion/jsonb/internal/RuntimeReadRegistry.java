@@ -58,7 +58,7 @@ final class RuntimeReadRegistry {
 
     private final String defaultDateFormat;
     private final String binaryDataStrategy;
-    private final String propertyNamingStrategy;
+    private final PropertyNames propertyNames;
     private final jakarta.json.bind.config.PropertyVisibilityStrategy propertyVisibilityStrategy;
     private final java.util.Locale configLocale;
     private final boolean failOnUnknownProperties;
@@ -96,35 +96,35 @@ final class RuntimeReadRegistry {
     }
 
     RuntimeReadRegistry(String defaultDateFormat, String binaryDataStrategy,
-                        String propertyNamingStrategy,
+                        PropertyNames propertyNames,
                         jakarta.json.bind.config.PropertyVisibilityStrategy propertyVisibilityStrategy) {
-        this(defaultDateFormat, binaryDataStrategy, propertyNamingStrategy, propertyVisibilityStrategy, null, false, false);
+        this(defaultDateFormat, binaryDataStrategy, propertyNames, propertyVisibilityStrategy, null, false, false);
     }
 
     RuntimeReadRegistry(String defaultDateFormat, String binaryDataStrategy,
-                        String propertyNamingStrategy,
+                        PropertyNames propertyNames,
                         jakarta.json.bind.config.PropertyVisibilityStrategy propertyVisibilityStrategy,
                         java.util.Locale configLocale) {
-        this(defaultDateFormat, binaryDataStrategy, propertyNamingStrategy, propertyVisibilityStrategy, configLocale, false, false);
+        this(defaultDateFormat, binaryDataStrategy, propertyNames, propertyVisibilityStrategy, configLocale, false, false);
     }
 
     RuntimeReadRegistry(String defaultDateFormat, String binaryDataStrategy,
-                        String propertyNamingStrategy,
+                        PropertyNames propertyNames,
                         jakarta.json.bind.config.PropertyVisibilityStrategy propertyVisibilityStrategy,
                         java.util.Locale configLocale,
                         boolean failOnUnknownProperties) {
-        this(defaultDateFormat, binaryDataStrategy, propertyNamingStrategy, propertyVisibilityStrategy, configLocale, failOnUnknownProperties, false);
+        this(defaultDateFormat, binaryDataStrategy, propertyNames, propertyVisibilityStrategy, configLocale, failOnUnknownProperties, false);
     }
 
     RuntimeReadRegistry(String defaultDateFormat, String binaryDataStrategy,
-                        String propertyNamingStrategy,
+                        PropertyNames propertyNames,
                         jakarta.json.bind.config.PropertyVisibilityStrategy propertyVisibilityStrategy,
                         java.util.Locale configLocale,
                         boolean failOnUnknownProperties,
                         boolean creatorParametersRequired) {
         this.defaultDateFormat = defaultDateFormat;
         this.binaryDataStrategy = binaryDataStrategy;
-        this.propertyNamingStrategy = propertyNamingStrategy;
+        this.propertyNames = propertyNames == null ? PropertyNames.UNCHANGED : propertyNames;
         this.propertyVisibilityStrategy = propertyVisibilityStrategy;
         this.configLocale = configLocale;
         this.failOnUnknownProperties = failOnUnknownProperties;
@@ -1108,8 +1108,7 @@ final class RuntimeReadRegistry {
     }
 
     private String applyNaming(String name, boolean annotated) {
-        if (annotated || propertyNamingStrategy == null) return name;
-        return RuntimeBindingRegistry.transformName(name, propertyNamingStrategy);
+        return annotated ? name : propertyNames.jsonName(name);
     }
 
     /** Polymorphic setter: receives the instance + parser and applies the read value. */
@@ -1462,10 +1461,10 @@ final class RuntimeReadRegistry {
         return transientField ? null : prop;
     }
 
-    private static String paramJsonbName(java.lang.reflect.Parameter p) {
+    private String paramJsonbName(java.lang.reflect.Parameter p) {
         var prop = p.getAnnotation(jakarta.json.bind.annotation.JsonbProperty.class);
         if (prop != null && !prop.value().isEmpty()) return prop.value();
-        return p.getName();
+        return applyNaming(p.getName(), false);
     }
 
     @SuppressWarnings("unchecked")
@@ -1977,16 +1976,17 @@ final class RuntimeReadRegistry {
             String prop = sm.getParameterCount() == 1 ? setterProperty(sm) : null;
             if (prop != null) {
                 makeAccessible(sm);
-                writers.put(prop, new MethodSetter(sm,
+                writers.put(methodJsonbName(sm, findGetter(concrete, prop), prop), new MethodSetter(sm,
                         memberReader(GenericTypes.resolve(sm.getGenericParameterTypes()[0], concrete))));
             }
         }
         // Public fields not covered by a setter (case Dog.isDog).
         for (Field f : concrete.getFields()) {
-            if (isBindableField(f) && !writers.containsKey(f.getName())) {
-                makeAccessible(f);
-                writers.put(f.getName(),
-                        new FieldSetter(f, memberReader(GenericTypes.resolve(f.getGenericType(), concrete))));
+            if (isBindableField(f)) {
+                writers.computeIfAbsent(jsonbName(f), _ -> {
+                    makeAccessible(f);
+                    return new FieldSetter(f, memberReader(GenericTypes.resolve(f.getGenericType(), concrete)));
+                });
             }
         }
         return writers;
