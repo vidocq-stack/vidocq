@@ -237,7 +237,12 @@ public final class CommandRunner {
     }
 
     /** {@code vidocq run}, or {@code vidocq start}, its deprecated name. */
-    private static int runStart(Command.Start start) {
+    static int runStart(Command.Start start) {
+        // The application would refuse to start on it too, after a build.
+        if (start.configFile() != null && !Files.isRegularFile(start.configFile())) {
+            CliOutput.error("--config: no such file: " + start.configFile().toAbsolutePath().normalize());
+            return 1;
+        }
         return runMaven(goals(start),
                 MavenInvocation.Options.withProfiles(start.mavenProfiles()), false,
                 "Starting the application" + (start.portExplicit() ? " on port " + start.port() : "") + "…");
@@ -604,9 +609,12 @@ public final class CommandRunner {
 
     /** On the error output: a script reads the other one. */
     private static void warnUnreadConfig(Path cwd) {
-        ConfigFile.unread(cwd, Files::isRegularFile).ifPresent(file -> System.err.println(CliOutput.yellow("⚠ ")
-                + file.getFileName() + " at the root of the project is a file the application does not read: move its"
-                + " keys to " + cwd.relativize(ConfigFile.target(cwd)) + ", then delete it."));
+        ConfigFile.unread(cwd, Files::isRegularFile).ifPresent(file -> {
+            String warning = CliOutput.yellow("⚠ ") + file.getFileName() + " at the root of the project is a file the"
+                    + " application does not read: move its keys to " + cwd.relativize(ConfigFile.target(cwd))
+                    + ", then delete it.";
+            System.err.println(warning); // NOSONAR java:S106 - the messages of a command go to its error output
+        });
     }
 
     private static String readConfig(Path file) {

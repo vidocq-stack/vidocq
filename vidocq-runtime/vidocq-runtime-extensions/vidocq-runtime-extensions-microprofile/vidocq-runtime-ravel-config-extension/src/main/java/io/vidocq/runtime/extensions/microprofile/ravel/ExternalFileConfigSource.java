@@ -36,7 +36,8 @@ import java.util.stream.Collectors;
  * an operator overrides the files of the application with it, without a rebuild (BUG-20261204-30).
  *
  * <p>It reads the file the runtime's native {@code ExternalFileConfigSource} reads when Ravel is absent, under the same
- * name and ordinal. The directory is {@code -Dvidocq.config.dir}, else {@code VIDOCQ_CONFIG_DIR}; when neither is set,
+ * name and ordinal. It is the file {@code -Dvidocq.config.file} names ({@code vidocq run --config}), which the runtime
+ * requires to exist, else the {@code vidocq.properties} of a directory. The directory is {@code -Dvidocq.config.dir}, else {@code VIDOCQ_CONFIG_DIR}; when neither is set,
  * {@code ${java.home}/conf} (a jlink image), then {@code ./conf}. A directory that is set and holds no
  * {@code vidocq.properties} gives no file: the next ones are not tried.</p>
  *
@@ -86,6 +87,10 @@ public final class ExternalFileConfigSource implements ConfigSource {
      * @param workingDir  the directory {@code ./conf} is in
      */
     static Path locate(UnaryOperator<String> system, UnaryOperator<String> environment, Path workingDir) {
+        String file = system.apply("vidocq.config.file");
+        if (file != null && !file.isBlank()) {
+            return existing(Path.of(file));
+        }
         String named = system.apply("vidocq.config.dir");
         if (named == null || named.isBlank()) {
             named = environment.apply("VIDOCQ_CONFIG_DIR");
@@ -99,7 +104,10 @@ public final class ExternalFileConfigSource implements ConfigSource {
     }
 
     private static Path fileIn(Path directory) {
-        Path file = directory.resolve(FILE_NAME);
+        return existing(directory.resolve(FILE_NAME));
+    }
+
+    private static Path existing(Path file) {
         return Files.isRegularFile(file) ? file : null;
     }
 

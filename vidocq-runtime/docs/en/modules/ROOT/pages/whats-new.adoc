@@ -19,6 +19,7 @@ New in the `{project-version}` development line — everything listed here lande
 * *`vidocq config get`, `set` and `list` work on `src/main/resources/vidocq.properties`, the file the application reads.* They preferred a `vidocq.properties` at the root of the project, which nothing reads, and could create it. Such a file is now named, by these commands and by `vidocq doctor`, and left alone: move its keys (Vidocq/vidocq#950).
 * *`vidocq extension remove migration-flyway` takes back the folder it made*, and replacing Flyway by Liquibase no longer fails the next build on `opens db.migration;`. A migration you wrote is never deleted: the command says that the folder stays. `migration-liquibase` and `vidocq:remove-extension` do the same (Vidocq/vidocq#950).
 * *`vidocq extension add` reads the parent poms.* It writes no processor path when a parent already makes `vidocq-runtime-maven-plugin` wire them, and gives the `maven-compiler-plugin` it declares a version when no pom does: each build warned (Vidocq/vidocq#950).
+* *`vidocq run --config <file>` applies.* The file had no effect. It now overrides the files of the application, with or without MicroProfile Config, instead of the `vidocq.properties` of `VIDOCQ_CONFIG_DIR` or `conf/`; environment variables and system properties still win. A file that does not exist is an error. Without the CLI: `-Dvidocq.config.file=<file>` (Vidocq/vidocq#950).
 
 == Configuration
 

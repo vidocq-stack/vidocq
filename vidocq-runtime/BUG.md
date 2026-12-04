@@ -71,6 +71,24 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   Otherwise the compiler plugin gets 3.15.0, the version of the Vidocq parent, unless a pom gives one or a parent cannot
   be read. A comment marks that version as the CLI's, so that a removal takes it back and never a version of the project.
 
+## BUG-20261205-20 — `vidocq run --config <file>` has no effect
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-core` and `vidocq-runtime-ravel-config-extension` (`ExternalFileConfigSource`),
+  `vidocq-runtime-cli`, `vidocq-runtime-devservices-host` (`ApplicationFiles`)
+- **Symptom**: `vidocq run --config ../staging.properties` starts the application on its own settings, whatever the file
+  holds and even when it does not exist. No error, no log line.
+- **Repro**: `ExternalFileConfigSourceTest` of the core and of the Ravel extension, `ExternalConfigFileTest`
+  (`vidocq-runtime-it-ravel-config`), with and without Ravel.
+- **Cause**: the command hands the file to the application as the system property `vidocq.config.file`, which nothing has
+  ever read. The external file is looked for in a directory only (`vidocq.config.dir`, `VIDOCQ_CONFIG_DIR`, `conf/`).
+- **Fix**: `vidocq.config.file` is the first place of that search, in both sources, at the same ordinal 250: it wins over
+  the files of the application, below the environment and the system properties, and the directories are not searched.
+  It must exist: the CLI refuses a missing file before it runs Maven, and the runtime refuses to start on one
+  (`ExternalFileConfigSource.requireNamedFile`, once, for both sources). `vidocq:run` reads it too before it decides on a
+  dev service.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04

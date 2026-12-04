@@ -24,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 
@@ -76,5 +77,20 @@ class ApplicationFilesTest {
     @Test
     void aClassesDirectoryWithoutFilesAnswersNothing(@TempDir Path classes) {
         assertEquals(Optional.empty(), ApplicationFiles.allOf(classes).apply("vidocq.pool.url"));
+    }
+
+    /** {@code vidocq run --config}: a service must not start for a database that file already names (BUG-20261205-20). */
+    @Test
+    void theFileTheApplicationIsGivenWinsOverItsOwn(@TempDir Path dir) throws Exception {
+        Path classes = Files.createDirectories(dir.resolve("classes"));
+        Files.writeString(classes.resolve("vidocq.properties"), "vidocq.pool.url=jdbc:h2:mem:own\n");
+        Path named = Files.writeString(dir.resolve("staging.properties"),
+                "vidocq.pool.url=jdbc:postgresql://staging/shop\nvidocq.dev.postgres.port=55432\n");
+        Map<String, String> properties = Map.of("vidocq.config.file", named.toString());
+
+        assertEquals(Optional.of("jdbc:postgresql://staging/shop"),
+                ApplicationFiles.allOf(classes, properties).apply("vidocq.pool.url"));
+        assertEquals(Optional.of("55432"), ApplicationFiles.of(classes, properties).apply("vidocq.dev.postgres.port"));
+        assertEquals(Optional.empty(), ApplicationFiles.of(classes, properties).apply("vidocq.pool.url"));
     }
 }

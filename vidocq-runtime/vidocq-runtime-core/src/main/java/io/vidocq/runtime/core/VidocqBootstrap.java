@@ -26,6 +26,7 @@ import io.vidocq.runtime.core.banner.LaunchModeResolver;
 import io.vidocq.runtime.core.banner.StartupBanner;
 import io.vidocq.runtime.core.banner.StartupIdentity;
 import io.vidocq.runtime.core.config.ConfigKeyAudit;
+import io.vidocq.runtime.core.config.ExternalFileConfigSource;
 import io.vidocq.runtime.core.config.VidocqConfigImpl;
 import io.vidocq.runtime.core.console.ConsoleLogging;
 import io.vidocq.runtime.core.console.ConsoleSupport;
@@ -234,6 +235,7 @@ public final class VidocqBootstrap {
         // checks cannot look: the logged failure then names the opens line (BUG-20261031-15).
         ModuleAccessDiagnostics.install();
 
+        ExternalFileConfigSource.requireNamedFile();
         this.config = new VidocqConfigImpl();
         // vidocq.properties is visible from here: vidocq.log.console and vidocq.console.color.
         ConsoleLogging.applyConfiguration(config);

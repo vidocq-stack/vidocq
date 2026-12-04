@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ExternalConfigFileTest {
 
     private static final String CONFIG_DIR = "vidocq.config.dir";
+    private static final String CONFIG_FILE = "vidocq.config.file";
     private static final String SHOP_NAME = "shop.name";
 
     @TempDir
@@ -59,6 +60,7 @@ class ExternalConfigFileTest {
     @AfterEach
     void clearProperties() {
         System.clearProperty(CONFIG_DIR);
+        System.clearProperty(CONFIG_FILE);
         System.clearProperty(SHOP_NAME);
     }
 
@@ -66,6 +68,15 @@ class ExternalConfigFileTest {
     void theExternalFileWinsOverTheFilesOfTheApplication() throws IOException {
         external("shop.name=From outside");
         assertShopName("From outside");
+    }
+
+    /** {@code vidocq run --config}: a file of any name (BUG-20261205-20). */
+    @Test
+    void theFileNamedByItselfWinsOverTheOneOfTheDirectory() throws IOException {
+        external("shop.name=From the directory");
+        System.setProperty(CONFIG_FILE,
+                Files.writeString(dir.resolve("staging.properties"), "shop.name=From --config").toString());
+        assertShopName("From --config");
     }
 
     @Test

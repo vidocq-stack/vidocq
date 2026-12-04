@@ -138,6 +138,17 @@ class CommandRunnerSaysLessTest {
         assertFalse(out.contains("No Vidocq module reads"), out);
     }
 
+    /** The file is the person's: a typing error is said at once, not after a build (BUG-20261205-20). */
+    @Test
+    void runRefusesAConfigFileThatDoesNotExist(@TempDir Path dir) {
+        Path missing = dir.resolve("staging.properties");
+
+        captured(() -> assertEquals(1, CommandRunner.run(
+                CliParser.parse(new String[] {"run", "--config", missing.toString()}))));
+
+        assertTrue(err.contains("--config: no such file: " + missing), err);
+    }
+
     @Test
     void theCatalogIsListedByFamilyWithoutTheWordOffline() {
         String out = captured(() -> assertEquals(0,

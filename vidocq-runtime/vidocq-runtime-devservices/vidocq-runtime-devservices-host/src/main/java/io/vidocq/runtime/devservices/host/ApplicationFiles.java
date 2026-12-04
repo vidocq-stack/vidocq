@@ -46,12 +46,20 @@ public final class ApplicationFiles {
 
     /**
      * The {@code vidocq.dev.*} keys of the application's files, as the application will read them: the
-     * external file when {@code vidocq.config.dir} or {@code VIDOCQ_CONFIG_DIR} names one, over
-     * {@code vidocq.properties} and {@code application.properties} of {@code classesDir}. Other keys are
+     * external file when {@code vidocq.config.file}, {@code vidocq.config.dir} or {@code VIDOCQ_CONFIG_DIR} names one,
+     * over {@code vidocq.properties} and {@code application.properties} of {@code classesDir}. Other keys are
      * never answered (spec §5).
      */
     public static Function<String, Optional<String>> of(Path classesDir) {
-        return read(classesDir, key -> key.startsWith("vidocq.dev."));
+        return of(classesDir, Map.of());
+    }
+
+    /**
+     * {@link #of(Path)} for an application started with {@code systemProperties}, which win over the ones of this JVM
+     * to name the external file.
+     */
+    public static Function<String, Optional<String>> of(Path classesDir, Map<String, String> systemProperties) {
+        return read(classesDir, systemProperties, key -> key.startsWith("vidocq.dev."));
     }
 
     /**
@@ -60,7 +68,12 @@ public final class ApplicationFiles {
      * configured for (spec 2026-09-29-devservice-postgres-kind §3). Never a source of {@code property(key)}.
      */
     public static Function<String, Optional<String>> allOf(Path classesDir) {
-        return read(classesDir, key -> true);
+        return allOf(classesDir, Map.of());
+    }
+
+    /** {@link #allOf(Path)} for an application started with {@code systemProperties}, as {@link #of(Path, Map)}. */
+    public static Function<String, Optional<String>> allOf(Path classesDir, Map<String, String> systemProperties) {
+        return read(classesDir, systemProperties, key -> true);
     }
 
     /**
@@ -77,13 +90,13 @@ public final class ApplicationFiles {
         return allOf(built || resourcesDir == null ? classesDir : resourcesDir);
     }
 
-    private static Function<String, Optional<String>> read(Path classesDir, Predicate<String> keys) {
+    private static Function<String, Optional<String>> read(Path classesDir, Map<String, String> systemProperties,
+                                                          Predicate<String> keys) {
         Map<String, String> values = new HashMap<>();
         // Lowest precedence first: a later source overwrites.
         copy(classpathSource(classesDir), keys, values);
-        if (System.getProperty("vidocq.config.dir") != null || System.getenv("VIDOCQ_CONFIG_DIR") != null) {
-            copy(new ExternalFileConfigSource(), keys, values);
-        }
+        ExternalFileConfigSource.named(key -> Optional.ofNullable(systemProperties.get(key))
+                .orElseGet(() -> System.getProperty(key))).ifPresent(external -> copy(external, keys, values));
         Map<String, String> frozen = Map.copyOf(values);
         return key -> Optional.ofNullable(frozen.get(key));
     }

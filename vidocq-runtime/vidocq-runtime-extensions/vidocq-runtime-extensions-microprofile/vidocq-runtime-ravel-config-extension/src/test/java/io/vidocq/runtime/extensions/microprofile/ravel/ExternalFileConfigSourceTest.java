@@ -60,6 +60,17 @@ class ExternalFileConfigSourceTest {
         Path fromSystem = file("sys");
         system.put("vidocq.config.dir", fromSystem.getParent().toString());
         assertEquals(fromSystem, locate());
+        Path named = Files.writeString(root.resolve("staging.properties"), "k=v");
+        system.put("vidocq.config.file", named.toString());
+        assertEquals(named, locate());
+    }
+
+    /** The runtime refuses to start on it (BUG-20261205-20): the other places are not searched either way. */
+    @Test
+    void aNamedFileThatDoesNotExistGivesNone() throws IOException {
+        file("conf");
+        system.put("vidocq.config.file", root.resolve("missing.properties").toString());
+        assertNull(locate());
     }
 
     @Test
