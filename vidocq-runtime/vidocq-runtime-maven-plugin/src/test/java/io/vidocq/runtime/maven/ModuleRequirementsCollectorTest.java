@@ -94,6 +94,31 @@ class ModuleRequirementsCollectorTest {
                 && "db.changelog".equals(r.name())), collected::toString);
     }
 
+    /**
+     * The folder each backend reads is asked for by that backend alone: an application that replaced Flyway by
+     * Liquibase keeps its scripts without opening them (BUG-20261205-24).
+     */
+    @Test
+    void onlyFlywayAsksForTheFolderFlywayReads() {
+        Artifact migration = extension("vidocq-runtime-migration-extension");
+        Artifact flyway = extension("vidocq-runtime-flyway-migration-extension");
+        Artifact liquibase = extension("vidocq-runtime-liquibase-migration-extension");
+
+        assertEquals(List.of("db.migration"), opens(Set.of(migration, flyway)));
+        assertEquals(List.of("db.changelog"), opens(Set.of(migration, liquibase)));
+    }
+
+    private static List<String> opens(Set<Artifact> artifacts) {
+        return ModuleRequirementsCollector.collect(artifacts, new SystemStreamLog()).stream()
+                .filter(r -> r.kind() == Requirement.Kind.OPENS).map(Requirement::name).sorted().toList();
+    }
+
+    /** An extension of this reactor, with the resources it ships. */
+    private static Artifact extension(String artifactId) {
+        return artifact("io.vidocq.runtime.extensions.essentials", artifactId, Path.of(
+                "../vidocq-runtime-extensions/vidocq-runtime-extensions-essentials", artifactId, "src/main/resources"));
+    }
+
     @Test
     void requiresAlwaysApplies(@TempDir Path out) {
         Set<Requirement> applicable = ModuleRequirementsCollector.applicableTo(
@@ -109,7 +134,7 @@ class ModuleRequirementsCollectorTest {
 
     /**
      * An extension that ships no {@link io.vidocq.runtime.codegen.commons.ModuleRequirementsDescriptor#RESOURCE}
-     * descriptor -- which is all but two of them -- still states its {@code requires} in the extension catalog,
+     * descriptor -- which is all of ours -- still states its {@code requires} in the extension catalog,
      * and the check has to see them: Cassini does not re-export Jakarta REST, so an application that uses it
      * has to require {@code jakarta.ws.rs} itself.
      */

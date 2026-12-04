@@ -69,10 +69,9 @@ final class ModuleRequirementsCollector {
 
     /**
      * The {@code requires} the extension catalog states an application needs besides the extension's own
-     * module. Only two of the first-party extensions ship a
-     * {@link ModuleRequirementsDescriptor#RESOURCE} descriptor, while the catalog carries the same
-     * information for the rest under {@code module-info.requires} -- so without this the check could not
-     * see, for instance, that an application using {@code rest-cassini} has to require
+     * module, and the {@code opens} of the resource packages it reads. No first-party extension ships a
+     * {@link ModuleRequirementsDescriptor#RESOURCE} descriptor: the catalog carries the same
+     * information -- so without this the check could not see, for instance, that an application using {@code rest-cassini} has to require
      * {@code jakarta.ws.rs} itself.
      *
      * <p>A {@code requires static} is not reported: it is a separate catalog key and

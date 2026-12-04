@@ -35,6 +35,24 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   root is left alone: the `config` commands name it on the error output, and the **Config** line of the doctor warns.
   `config set` in a folder that is not a project is an error; it wrote a file there.
 
+## BUG-20261205-24 — `vidocq extension remove migration-flyway` leaves `db/migration`, and the next build asks to open it
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#950)
+- **Module**: `vidocq-runtime-tooling` (`ExtensionEditor`), `vidocq-runtime-migration-extension`
+- **Symptom**: an application goes from Flyway to Liquibase: `vidocq extension add migration-liquibase`, then
+  `vidocq extension remove migration-flyway`. The next build fails: `module-info of 'com.acme.books' is missing 1
+  directive(s) ... opens db.migration;`. The folder `src/main/resources/db/migration` is still there, with the README the
+  extension had written.
+- **Repro**: `ExtensionEditorTest.removingFlywayRemovesTheFolderItMade`,
+  `ModuleRequirementsCollectorTest.onlyFlywayAsksForTheFolderFlywayReads`.
+- **Cause**: two. The removal took back the `opens` and not the folder. And `vidocq-runtime-migration-extension`, which
+  Liquibase brings too, shipped a `module-requirements.properties` with `opens = db.migration`, from before the extension
+  catalog gave each backend its own folder: whatever the backend, a module that holds that package had to open it.
+- **Fix**: the descriptor is gone; the catalog asks for `db.migration` with Flyway and `db.changelog` with Liquibase. The
+  removal deletes the README the extension wrote when nobody changed it, and the folders that leaves empty. Every other
+  file stays, and the output says so; so does the README when a hand-written `opens db.migration;` needs a file there.
+
 ## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
 
 - **Date**: 2026-12-04

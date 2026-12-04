@@ -17,6 +17,7 @@ New in the `{project-version}` development line — everything listed here lande
 * xref:modules/vidocq-runtime-cli.adoc#doctor-existing[An existing Maven project becomes an application with `vidocq doctor --fix`] [.tag-new]#NEW# — `vidocq doctor` and `vidocq:doctor` fail on what an application cannot start without: `vidocq-runtime-maven-plugin`, `vidocq.mainModule`, `vidocq-runtime-core` and `module-info.java` (Vidocq/vidocq#938). They used to pass on such a project, or only warn of the `module-info.java`. `--fix` writes the four, and `vidocq extension add` names what is missing. What a parent pom, a profile or another dependency gives is not reported.
 * *`vidocq doctor` no longer reports the HTTP port as used just after the application stopped.* A connection the application had closed was enough (Vidocq/vidocq#950).
 * *`vidocq config get`, `set` and `list` work on `src/main/resources/vidocq.properties`, the file the application reads.* They preferred a `vidocq.properties` at the root of the project, which nothing reads, and could create it. Such a file is now named, by these commands and by `vidocq doctor`, and left alone: move its keys (Vidocq/vidocq#950).
+* *`vidocq extension remove migration-flyway` takes back the folder it made*, and replacing Flyway by Liquibase no longer fails the next build on `opens db.migration;`. A migration you wrote is never deleted: the command says that the folder stays. `migration-liquibase` and `vidocq:remove-extension` do the same (Vidocq/vidocq#950).
 
 == Configuration
 

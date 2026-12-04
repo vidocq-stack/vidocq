@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Adds or removes extensions on a project: the dependency, the codegen bundle's processor path, the
@@ -38,6 +39,8 @@ import java.util.regex.Pattern;
 public final class ExtensionEditor {
 
     private static final String POM_XML = "pom.xml";
+    private static final String README = "README.md";
+    private static final String RESOURCES = "src/main/resources/";
     private static final Pattern MODULE = Pattern.compile("\\bmodule\\s+([A-Za-z0-9_.]+)\\s*\\{");
 
     private ExtensionEditor() {}
@@ -110,6 +113,8 @@ public final class ExtensionEditor {
         if (add) {
             // The settings each extension needs, once; a removal leaves the application's configuration alone.
             ExtensionConfig.update(projectDir, ids, appName(pom, projectDir), reporter);
+        } else {
+            ids.forEach(id -> releaseResourcePackages(projectDir, id, reporter));
         }
         if (pomChanged) {
             try {
@@ -230,7 +235,7 @@ public final class ExtensionEditor {
      * @return whether the file changed
      */
     public static boolean updateModuleInfo(Path projectDir, List<String> ids, boolean add, Reporter reporter) {
-        Path file = projectDir.resolve("src").resolve("main").resolve("java").resolve("module-info.java");
+        Path file = moduleInfo(projectDir);
         if (!Files.isRegularFile(file)) {
             return false;
         }
@@ -292,36 +297,111 @@ public final class ExtensionEditor {
      */
     static void keepResourcePackage(Path projectDir, String resourcePackage, String id, Reporter reporter)
             throws IOException {
-        String relative = "src/main/resources/" + resourcePackage.replace('.', '/');
+        String relative = RESOURCES + resourcePackage.replace('.', '/');
         Path dir = projectDir.resolve(relative);
         if (holdsAFile(dir)) {
             return;
         }
         Files.createDirectories(dir);
-        String folder = relative.substring("src/main/resources/".length());
-        if (openModule(projectDir)) {
-            Files.writeString(dir.resolve("README.md"), """
+        boolean open = openModule(projectDir);
+        Files.writeString(dir.resolve(README), readme(resourcePackage, id, open));
+        reporter.success("Created " + relative, "where " + id + " reads its files"
+                + (open ? "" : "; opened in module-info.java"));
+    }
+
+    /** The {@code README.md} of a resource package of {@code id}, in an open module or not. */
+    private static String readme(String resourcePackage, String id, boolean open) {
+        String folder = resourcePackage.replace('.', '/');
+        if (open) {
+            return """
                     # %s
 
                     `%s` reads the files of this folder. The application's module is an open module, so it reaches \
                     them without any directive. Delete this README once the folder holds a script, if you like.
-                    """.formatted(folder, id));
-            reporter.success("Created " + relative, "where " + id + " reads its files");
-            return;
+                    """.formatted(folder, id);
         }
-        Files.writeString(dir.resolve("README.md"), """
+        return """
                 # %s
 
                 `%s` reads the files of this folder. This README keeps the folder a package of the application's \
                 module, which `module-info.java` opens (`opens %s;`): the JVM refuses a module that opens a package \
                 without a file. Delete it once the folder holds a script, if you like.
-                """.formatted(folder, id, resourcePackage));
-        reporter.success("Created " + relative, "where " + id + " reads its files; opened in module-info.java");
+                """.formatted(folder, id, resourcePackage);
+    }
+
+    /**
+     * Takes back what {@link #keepResourcePackage} made for {@code id}, which was removed (BUG-20261205-24): a README
+     * nobody changed, and the folders that leaves empty. Every other file is the application's: it stays, and the
+     * output says so.
+     */
+    private static void releaseResourcePackages(Path projectDir, String id, Reporter reporter) {
+        for (String resourcePackage : KnownExtensions.resourcePackagesToOpen(id)) {
+            String relative = RESOURCES + resourcePackage.replace('.', '/');
+            Path dir = projectDir.resolve(relative);
+            try {
+                boolean opened = opens(projectDir, resourcePackage);
+                if (generatedReadme(dir.resolve(README), resourcePackage, id) && (!opened || holdsAnotherFile(dir))) {
+                    Files.delete(dir.resolve(README));
+                    removeEmptyFolders(dir, projectDir.resolve(RESOURCES));
+                    if (!Files.exists(dir)) {
+                        reporter.success("Removed " + relative, "it held nothing but the README of " + id);
+                    }
+                }
+                if (Files.exists(dir)) {
+                    reporter.note(relative + " stays, with the files of the application"
+                            + (opened || openModule(projectDir) ? "" : "; an extension that reads them needs `opens "
+                            + resourcePackage + ";` in module-info.java"));
+                }
+            } catch (IOException e) {
+                reporter.warning("Could not clean " + relative + ": " + e.getMessage());
+            }
+        }
+    }
+
+    /** Whether {@code readme} is one {@link #readme} wrote for {@code id}, or for a former id of it. */
+    private static boolean generatedReadme(Path readme, String resourcePackage, String id) throws IOException {
+        if (!Files.isRegularFile(readme)) {
+            return false;
+        }
+        String text = Files.readString(readme).replace("\r\n", "\n");
+        return Stream.concat(Stream.of(id), KnownExtensions.formerIds(id).stream())
+                .anyMatch(name -> text.equals(readme(resourcePackage, name, true))
+                        || text.equals(readme(resourcePackage, name, false)));
+    }
+
+    private static boolean holdsAnotherFile(Path dir) throws IOException {
+        try (var entries = Files.list(dir)) {
+            return entries.anyMatch(f -> Files.isRegularFile(f) && !f.endsWith(README)
+                    && !f.getFileName().toString().startsWith("."));
+        }
+    }
+
+    /** Deletes {@code dir} and its parents below {@code root}, up to the first that is not empty. */
+    private static void removeEmptyFolders(Path dir, Path root) throws IOException {
+        for (Path folder = dir; !folder.equals(root); folder = folder.getParent()) {
+            try (var entries = Files.list(folder)) {
+                if (entries.findAny().isPresent()) {
+                    return;
+                }
+            }
+            Files.delete(folder);
+        }
+    }
+
+    /** Whether the project's {@code module-info.java} has an {@code opens} of {@code resourcePackage}. */
+    private static boolean opens(Path projectDir, String resourcePackage) throws IOException {
+        Path file = moduleInfo(projectDir);
+        return Files.isRegularFile(file) && Pattern.compile("\\bopens\\s+" + Pattern.quote(resourcePackage)
+                + "\\s*(;|to\\b)").matcher(Files.readString(file)).find();
+    }
+
+    private static Path moduleInfo(Path projectDir) {
+        return projectDir.resolve("src").resolve("main").resolve("java").resolve("module-info.java");
     }
 
     /** Whether the project's {@code module-info.java} declares an open module. */
     private static boolean openModule(Path projectDir) throws IOException {
-        Path file = projectDir.resolve("src").resolve("main").resolve("java").resolve("module-info.java");
+        Path file = moduleInfo(projectDir);
         return Files.isRegularFile(file) && ModuleInfoEditor.isOpenModule(Files.readString(file));
     }
 

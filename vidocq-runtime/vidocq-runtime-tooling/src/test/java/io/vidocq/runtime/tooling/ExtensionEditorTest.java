@@ -587,6 +587,81 @@ class ExtensionEditorTest {
         assertFalse(Files.exists(migration.resolveSibling("README.md")));
     }
 
+    /** What adding Flyway made goes with it: the README nobody changed, and the folders it leaves empty. */
+    @Test
+    void removingFlywayRemovesTheFolderItMade() throws IOException {
+        writePom("");
+        writeModuleInfo();
+        edit(List.of("migration-flyway"), true);
+
+        edit(List.of("migration-flyway"), false);
+
+        assertFalse(Files.exists(project.resolve("src/main/resources/db")));
+        assertTrue(reporter.lines.stream().anyMatch(l -> l.startsWith("success: Removed src/main/resources/db/migration")),
+                reporter.lines.toString());
+    }
+
+    /** The README of a project made before the extension had its present id, or whose module is open. */
+    @Test
+    void removingFlywayKnowsEachReadmeItWrote() throws IOException {
+        writePom("");
+        Files.createDirectories(moduleInfo().getParent());
+        Files.writeString(moduleInfo(), "open module com.acme.demo {\n}\n");
+        edit(List.of("migration-flyway"), true);
+        Path readme = project.resolve("src/main/resources/db/migration/README.md");
+        Files.writeString(readme, Files.readString(readme).replace("`migration-flyway`", "`flyway-migration`"));
+
+        edit(List.of("migration-flyway"), false);
+
+        assertFalse(Files.exists(readme.getParent()));
+    }
+
+    /** A script is the application's: it stays, and the output says that nothing reads it any more. */
+    @Test
+    void removingFlywayKeepsTheMigrationsOfTheApplication() throws IOException {
+        writePom("");
+        writeModuleInfo();
+        edit(List.of("migration-flyway"), true);
+        Path folder = project.resolve("src/main/resources/db/migration");
+        Files.writeString(folder.resolve("V1__init.sql"), "create table book (id bigint primary key);\n");
+
+        edit(List.of("migration-flyway"), false);
+
+        assertTrue(Files.isRegularFile(folder.resolve("V1__init.sql")));
+        assertFalse(Files.exists(folder.resolve("README.md")), "the one the extension wrote");
+        assertFalse(Files.readString(moduleInfo()).contains("opens db.migration"));
+        assertTrue(reporter.lines.stream().anyMatch(l -> l.startsWith("note: ")
+                && l.contains("src/main/resources/db/migration stays") && l.contains("opens db.migration;")),
+                reporter.lines.toString());
+    }
+
+    @Test
+    void removingFlywayKeepsAReadmeThatWasChanged() throws IOException {
+        writePom("");
+        writeModuleInfo();
+        edit(List.of("migration-flyway"), true);
+        Path readme = project.resolve("src/main/resources/db/migration/README.md");
+        Files.writeString(readme, "# Our conventions\n");
+
+        edit(List.of("migration-flyway"), false);
+
+        assertEquals("# Our conventions\n", Files.readString(readme));
+    }
+
+    /** The JVM refuses a module that opens a package without a file: a hand-written {@code opens} keeps the README. */
+    @Test
+    void removingFlywayKeepsThePackageTheModuleStillOpens() throws IOException {
+        writePom("");
+        Files.createDirectories(moduleInfo().getParent());
+        Files.writeString(moduleInfo(), "module com.acme.demo {\n    opens db.migration;\n}\n");
+        edit(List.of("migration-flyway"), true);
+
+        edit(List.of("migration-flyway"), false);
+
+        assertTrue(Files.readString(moduleInfo()).contains("opens db.migration;"), Files.readString(moduleInfo()));
+        assertTrue(Files.isRegularFile(project.resolve("src/main/resources/db/migration/README.md")));
+    }
+
     private ExtensionEditor.Outcome edit(List<String> ids, boolean add) {
         return ExtensionEditor.edit(project, ids, add, "1.2.3", reporter);
     }
