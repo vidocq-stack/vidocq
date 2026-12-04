@@ -164,7 +164,7 @@ The pool itself is another extension, Mansart Pool. The keys you need most:
 | The same for a named pool.
 
 | `vidocq.pool.maxSize`, `vidocq.pool.acquireTimeout`, ...
-| Its size and its waiting time: the named data sources of xref:{page-component-version}@mansart::usage.adoc[Mansart's usage page].
+| Its size and its waiting time: xref:{page-component-version}@mansart::configuration.adoc#with-vidocq[Mansart's Configuration].
 |===
 
 A unit never uses its own `jakarta.persistence.jdbc.*` properties when the application has a pool: they are ignored without a message.
