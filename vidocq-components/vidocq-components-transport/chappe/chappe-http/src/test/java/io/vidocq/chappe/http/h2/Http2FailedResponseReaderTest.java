@@ -84,12 +84,18 @@ class Http2FailedResponseReaderTest {
         return stream;
     }
 
-    /** A response body whose first read throws {@code failure}. */
-    private static InputStream failingWith(RuntimeException failure) {
+    /** A response body whose reads run {@code fail}, which throws. */
+    private static InputStream failingWith(Runnable fail) {
         return new InputStream() {
             @Override
             public int read() {
-                throw failure;
+                fail.run();
+                return -1;
+            }
+
+            @Override
+            public int read(byte[] buffer, int offset, int length) {
+                return read();
             }
         };
     }
@@ -123,7 +129,9 @@ class Http2FailedResponseReaderTest {
     /** A response body that fails mid-send: RST_STREAM(INTERNAL_ERROR), and the reader fails at once. */
     @Test
     void aResponseThatFailsWakesTheBodyReaderOfItsStream() throws InterruptedException {
-        responseBody = () -> failingWith(new IllegalStateException("the application aborted its body"));
+        responseBody = () -> failingWith(() -> {
+            throw new IllegalStateException("the application aborted its body");
+        });
         var stream = streamWithOpenBody(1);
 
         connection.dispatchStream(stream, true);
@@ -139,12 +147,9 @@ class Http2FailedResponseReaderTest {
     @Test
     void anErrorOutOfTheResponseResetsTheStreamAndWakesTheReader() throws InterruptedException {
         var error = new Error("not an exception");
-        responseBody = () -> new InputStream() {
-            @Override
-            public int read() {
-                throw error;
-            }
-        };
+        responseBody = () -> failingWith(() -> {
+            throw error;
+        });
         var stream = streamWithOpenBody(3);
 
         assertSame(error, assertThrows(Error.class, () -> connection.dispatchStream(stream, true)));
