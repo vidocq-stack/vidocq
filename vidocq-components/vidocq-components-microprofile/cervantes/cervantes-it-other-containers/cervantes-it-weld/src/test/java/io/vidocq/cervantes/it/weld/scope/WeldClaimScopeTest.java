@@ -38,6 +38,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import org.eclipse.microprofile.jwt.Claim;
 import org.eclipse.microprofile.jwt.ClaimValue;
+import org.eclipse.microprofile.jwt.Claims;
 import org.jboss.weld.environment.se.Weld;
 import org.junit.jupiter.api.Test;
 
@@ -114,6 +115,35 @@ class WeldClaimScopeTest {
         var refused = assertThrows(DeploymentException.class, weld::initialize);
 
         assertTrue(refused.getMessage().contains("SessionBean#upn"), refused.getMessage());
+    }
+
+    /** BUG-20261205-62. */
+    @Test
+    void aClaimWithTwoNamesStopsTheStart() {
+        Weld weld = weld(TwoNamesBean.class);
+
+        var refused = assertThrows(DeploymentException.class, weld::initialize);
+
+        assertTrue(refused.getMessage().contains("TwoNamesBean#time"), refused.getMessage());
+    }
+
+    @Test
+    void aClaimNamedTwiceTheSameIsAccepted() {
+        try (var container = weld(OneNameBean.class).initialize()) {
+            assertTrue(container.isRunning());
+        }
+    }
+
+    @RequestScoped
+    public static class TwoNamesBean {
+        @Inject @Claim(value = "exp", standard = Claims.iat) Long time;
+    }
+
+    @RequestScoped
+    public static class OneNameBean {
+        @Inject @Claim("exp") Long byValue;
+        @Inject @Claim(standard = Claims.exp) Long byStandard;
+        @Inject @Claim(value = "exp", standard = Claims.exp) Long byBoth;
     }
 
     @ApplicationScoped

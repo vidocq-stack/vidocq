@@ -38,6 +38,7 @@ import jakarta.enterprise.lang.model.types.ParameterizedType;
 import jakarta.enterprise.lang.model.types.PrimitiveType;
 import jakarta.enterprise.lang.model.types.Type;
 import org.eclipse.microprofile.jwt.Claim;
+import org.eclipse.microprofile.jwt.Claims;
 
 import java.lang.reflect.Array;
 import java.util.HashSet;
@@ -90,13 +91,31 @@ public class CervantesClaimExtension implements BuildCompatibleExtension {
         }
     }
 
+    /** Collects the types of the claims, and refuses a claim that has two names. */
     @Registration(types = Object.class)
-    public void collectClaimInjectionPoints(BeanInfo beanInfo) {
+    public void collectClaimInjectionPoints(BeanInfo beanInfo, Messages messages) {
         for (InjectionPointInfo injectionPoint : beanInfo.injectionPoints()) {
-            if (hasClaimQualifier(injectionPoint)) {
+            AnnotationInfo claim = claimQualifier(injectionPoint);
+            if (claim != null) {
+                requireOneName(claim, injectionPoint, messages);
                 Type type = injectionPoint.type();
                 claimTypes.putIfAbsent(type.toString(), type);
             }
+        }
+    }
+
+    /**
+     * MicroProfile JWT 2.1, "Injection of JsonWebToken claims via Raw Type, ...": a {@code DeploymentException} is
+     * required for "inconsistent non-default values for both the value and standard elements" (BUG-20261205-62).
+     */
+    private static void requireOneName(AnnotationInfo claim, InjectionPointInfo injectionPoint, Messages messages) {
+        String value = claim.hasMember("value") ? claim.member("value").asString() : "";
+        String standard = claim.hasMember("standard")
+                ? claim.member("standard").asEnumConstant() : Claims.UNKNOWN.name();
+        if (!value.isEmpty() && !Claims.UNKNOWN.name().equals(standard) && !value.equals(standard)) {
+            messages.error("@Claim(value = \"" + value + "\", standard = " + standard + ") at "
+                    + ClaimHolders.site(injectionPoint.declaration())
+                    + " names two claims. Keep one of the two members", injectionPoint.declaration());
         }
     }
 
@@ -182,13 +201,14 @@ public class CervantesClaimExtension implements BuildCompatibleExtension {
                 .createWith(ClaimSyntheticCreator.class);
     }
 
-    private static boolean hasClaimQualifier(InjectionPointInfo injectionPoint) {
+    /** The {@code @Claim} of an injection point, or {@code null}. */
+    private static AnnotationInfo claimQualifier(InjectionPointInfo injectionPoint) {
         for (AnnotationInfo qualifier : injectionPoint.qualifiers()) {
             if (Claim.class.getName().equals(qualifier.name())) {
-                return true;
+                return qualifier;
             }
         }
-        return false;
+        return null;
     }
 
     private static Class<?> boxPrimitive(PrimitiveType.PrimitiveKind kind) {

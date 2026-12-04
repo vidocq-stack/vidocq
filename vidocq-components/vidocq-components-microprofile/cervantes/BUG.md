@@ -654,3 +654,31 @@ of BUG-20261205-56.
 
 Checked and already refused: a header that is no JSON object or names no supported `alg` or `enc`, deeply nested JSON,
 an unknown `kid`, and every malformed signed token.
+
+---
+
+## BUG-20261205-62 — A `@Claim` whose `value` and `standard` name two claims is accepted
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (fix/jwt-claim-scope)
+
+### Symptom
+
+`@Inject @Claim(value = "exp", standard = Claims.iat) Long time` starts and injects `iat`, without a word.
+
+### Minimal repro
+
+`ClaimNameTest`: 6 of its 7 tests failed, no `DeploymentException` and a build that froze the application.
+
+### Cause
+
+`ClaimResolver.claimName` prefers `standard` over `value`, and nothing compared them. MicroProfile JWT 2.1 and 2.2,
+"CDI Injection Requirements", "Injection of `JsonWebToken` claims via Raw Type, ...": "MP-JWT implementations are
+required to throw a `DeploymentException` when detecting the ambiguous use of a `@Claim` qualifier that includes
+inconsistent non-default values for both the value and standard elements".
+
+### Fix
+
+`CervantesClaimExtension` reports an error for such an injection point, with its place and both names. Where Vauban's
+processor runs, the compilation fails; elsewhere the start throws the `DeploymentException`. The same name in both
+members is accepted, as is either one alone.

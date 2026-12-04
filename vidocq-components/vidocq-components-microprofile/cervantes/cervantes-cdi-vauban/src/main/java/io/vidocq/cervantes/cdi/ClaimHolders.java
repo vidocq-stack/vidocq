@@ -245,7 +245,7 @@ final class ClaimHolders {
     }
 
     /** {@code Class#field}, or {@code Class#method(parameter)}. */
-    private static String site(DeclarationInfo declaration) {
+    static String site(DeclarationInfo declaration) {
         return switch (declaration.kind()) {
             case FIELD -> declaration.asField().declaringClass().name() + "#" + declaration.asField().name();
             case PARAMETER -> {
