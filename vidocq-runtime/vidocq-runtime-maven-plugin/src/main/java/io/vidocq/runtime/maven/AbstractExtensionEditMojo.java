@@ -21,6 +21,7 @@ package io.vidocq.runtime.maven;
 
 import io.vidocq.runtime.tooling.ExtensionEditor;
 import io.vidocq.runtime.tooling.KnownExtensions;
+import io.vidocq.runtime.tooling.ProjectDoctor;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Parameter;
@@ -72,6 +73,12 @@ abstract class AbstractExtensionEditMojo extends AbstractMojo {
             getLog().info("pom.xml updated.");
         } else {
             getLog().info(outcome.moduleInfoChanged() ? "pom.xml left untouched." : "No changes — pom.xml left untouched.");
+        }
+        if (add()) {
+            ProjectDoctor.notAnApplicationYet(basedir.toPath()).ifPresent(lacking -> {
+                getLog().warn(lacking);
+                getLog().warn("Write what is missing: " + ProjectDoctor.fixCommand(basedir.toPath(), runtimeVersion));
+            });
         }
     }
 }

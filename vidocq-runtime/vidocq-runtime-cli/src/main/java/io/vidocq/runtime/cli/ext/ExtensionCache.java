@@ -64,6 +64,7 @@ public final class ExtensionCache {
     private static final String RUNTIME_GROUP = "io.vidocq.runtime";
     private static final String APPLICATION_PARENT = "vidocq-runtime-parent";
     private static final String RUNTIME_BOM = "vidocq-runtime-bom";
+    private static final String RUNTIME_CORE = "runtimeCore";
     private static final String KEY_FILES = "keyFiles";
     private static final String KEY_FILE = "keyFile";
 
@@ -77,9 +78,11 @@ public final class ExtensionCache {
      * What was resolved for a given {@code pom.xml}, and what it depends on.
      *
      * @param described the files of the resolved artifacts that describe configuration keys, in resolution order
+     * @param runtimeCore whether {@code vidocq-runtime-core} is among the resolved artifacts
      */
     public record Entry(String pomHash, List<Fingerprint> snapshots,
-                        List<ProjectExtensions.Installed> extensions, List<Path> described) {
+                        List<ProjectExtensions.Installed> extensions, List<Path> described,
+                        boolean runtimeCore) {
         public Entry {
             Objects.requireNonNull(pomHash, "pomHash");
             snapshots = List.copyOf(snapshots);
@@ -166,6 +169,7 @@ public final class ExtensionCache {
                     .append('|').append(a.groupId()).append('|').append(a.artifactId())
                     .append('|').append(a.version()).append('|').append(a.file()).append('\n');
         }
+        out.append(RUNTIME_CORE).append('=').append(entry.runtimeCore()).append('\n');
         out.append(KEY_FILES).append('=').append(entry.described().size()).append('\n');
         for (Path jar : entry.described()) {
             out.append(KEY_FILE).append('=').append(jar).append('\n');
@@ -178,6 +182,7 @@ public final class ExtensionCache {
         String pomHash = null;
         List<Fingerprint> snapshots = new ArrayList<>();
         List<ProjectExtensions.Installed> extensions = new ArrayList<>();
+        Boolean runtimeCore = null;
         int keyFiles = -1;
         List<Path> described = new ArrayList<>();
         try {
@@ -205,6 +210,7 @@ public final class ExtensionCache {
                                 new ResolvedArtifact(f[2], f[3], f[4], Path.of(f[5])),
                                 Boolean.parseBoolean(f[1])));
                     }
+                    case RUNTIME_CORE -> runtimeCore = Boolean.valueOf(value);
                     case KEY_FILES -> keyFiles = Integer.parseInt(value);
                     case KEY_FILE -> described.add(Path.of(value));
                     default -> { return Optional.empty(); }
@@ -213,9 +219,9 @@ public final class ExtensionCache {
         } catch (RuntimeException _) {
             return Optional.empty();
         }
-        // Without the count of the jars that describe keys, the text is of an earlier version, or was cut.
-        return pomHash == null || keyFiles != described.size() ? Optional.empty()
-                : Optional.of(new Entry(pomHash, snapshots, extensions, described));
+        // Without the runtime, or the count of the jars that describe keys, the text is of an earlier version, or was cut.
+        return pomHash == null || runtimeCore == null || keyFiles != described.size() ? Optional.empty()
+                : Optional.of(new Entry(pomHash, snapshots, extensions, described, runtimeCore));
     }
 
     private static boolean isSnapshot(String version) {

@@ -20,6 +20,7 @@
 package io.vidocq.runtime.cli.ext;
 
 import io.vidocq.runtime.config.keys.KeyFiles;
+import io.vidocq.runtime.tooling.DoctorFacts;
 import io.vidocq.runtime.tooling.ExtensionCoordinate;
 import io.vidocq.runtime.tooling.ExtensionJars;
 import io.vidocq.runtime.tooling.KnownExtensions;
@@ -59,9 +60,11 @@ public final class ProjectExtensions {
          * @param extensions the extensions on the runtime class path
          * @param described  the files of the resolved artifacts that describe configuration keys, in resolution
          *                   order: what {@code vidocq doctor} reads the descriptions from
+         * @param runtimeCore whether {@code vidocq-runtime-core} is on the runtime class path
          * @param cached     served by {@link #fromCache} without running Maven
          */
-        record Resolved(List<Installed> extensions, List<Path> described, boolean cached) implements Resolution {
+        record Resolved(List<Installed> extensions, List<Path> described, boolean runtimeCore, boolean cached)
+                implements Resolution {
             public Resolved {
                 extensions = List.copyOf(extensions);
                 described = List.copyOf(described);
@@ -89,7 +92,7 @@ public final class ProjectExtensions {
             String pomHash = ExtensionCache.hash(Files.readString(projectDir.resolve(POM_XML)));
             return ExtensionCache.read(Files.readString(cacheFile))
                     .filter(e -> ExtensionCache.isValid(e, pomHash, ExtensionCache::fingerprint))
-                    .map(e -> new Resolution.Resolved(e.extensions(), e.described(), true));
+                    .map(e -> new Resolution.Resolved(e.extensions(), e.described(), e.runtimeCore(), true));
         } catch (IOException _) {
             return Optional.empty();
         }
@@ -115,7 +118,7 @@ public final class ProjectExtensions {
                 }
                 Files.createDirectories(cacheFile.getParent());
                 Files.writeString(cacheFile, ExtensionCache.write(new ExtensionCache.Entry(
-                        ExtensionCache.hash(pomXml), snapshots, r.extensions(), r.described())));
+                        ExtensionCache.hash(pomXml), snapshots, r.extensions(), r.described(), r.runtimeCore())));
             } catch (IOException | IllegalArgumentException _) {
                 // best effort: the next run resolves again
             }
@@ -151,7 +154,8 @@ public final class ProjectExtensions {
             List<ResolvedArtifact> resolved = DependencyList.parse(Files.readString(output));
             List<ExtensionCoordinate> declared = PomDependencies.parse(Files.readString(pom));
             resolvedOut.addAll(resolved);
-            return new Resolution.Resolved(detect(resolved, declared), described(resolved), false);
+            return new Resolution.Resolved(detect(resolved, declared), described(resolved),
+                    resolved.stream().anyMatch(a -> DoctorFacts.RUNTIME_CORE.equals(a.coordinate())), false);
         } catch (IOException | IllegalArgumentException e) {
             return new Resolution.Failed(String.valueOf(e.getMessage()), "");
         } catch (InterruptedException _) {

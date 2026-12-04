@@ -56,6 +56,7 @@ class VidocqExtensionEditMojoTest {
     private static final String MODULE_INFO = "module com.acme.demo {\n}\n";
 
     private final List<String> infos = new ArrayList<>();
+    private final List<String> warnings = new ArrayList<>();
     private final List<String> errors = new ArrayList<>();
 
     /** The goal makes the edit the CLI makes: the one ExtensionEditor makes on the same project. */
@@ -121,6 +122,25 @@ class VidocqExtensionEditMojoTest {
         assertTrue(Files.readString(dir.resolve("pom.xml")).contains("<version>1.2.3</version>"));
     }
 
+    /**
+     * Vidocq/vidocq#938: adding an extension does not make an application of a project, and the prefix {@code vidocq:}
+     * does not resolve while its pom lacks the plugin.
+     */
+    @Test
+    void aProjectThatIsNoApplicationYetIsPointedToTheDoctor(@TempDir Path dir) throws Exception {
+        Files.writeString(dir.resolve("pom.xml"), "<project>\n  <artifactId>demo</artifactId>\n</project>\n");
+
+        mojo(new VidocqAddExtensionMojo(), dir, "health-knock").execute();
+
+        assertTrue(warnings.getFirst().startsWith("This project is not a Vidocq application yet"), warnings.toString());
+        assertTrue(warnings.getLast().contains(
+                "mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:1.2.3:doctor -Dvidocq.doctor.fix"), warnings.toString());
+
+        warnings.clear();
+        mojo(new VidocqRemoveExtensionMojo(), dir, "health-knock").execute();
+        assertEquals(List.of(), warnings);
+    }
+
     @Test
     void withoutExtensionsTheGoalSaysHowToNameThem(@TempDir Path dir) throws Exception {
         Path project = project(dir);
@@ -160,6 +180,11 @@ class VidocqExtensionEditMojoTest {
             @Override
             public void info(CharSequence content) {
                 infos.add(content.toString());
+            }
+
+            @Override
+            public void warn(CharSequence content) {
+                warnings.add(content.toString());
             }
 
             @Override

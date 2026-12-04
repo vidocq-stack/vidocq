@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.it.create;
 
+import io.vidocq.runtime.tooling.ExtensionEditor;
+import io.vidocq.runtime.tooling.ProjectDoctor;
 import io.vidocq.runtime.tooling.ProjectScaffolder;
 import io.vidocq.runtime.tooling.ProjectSpec;
 import io.vidocq.runtime.tooling.Reporter;
@@ -283,6 +285,67 @@ class CreateThenBuildIT {
 
         assertTheBuildFrozeItsExtensions(project, output);
         assertStartsOnTheFrozenExtensions(project.resolve("target/demo-app-1.0.0-SNAPSHOT/bin/demo-app.sh"));
+    }
+
+    /**
+     * BUG-20261204-43 (Vidocq/vidocq#938): a Maven project with one resource and nothing of Vidocq in its pom, then
+     * {@code vidocq extension add rest-cassini} and {@code vidocq doctor --fix}, through the code both tools run. It
+     * builds, starts and answers.
+     */
+    @Test
+    void anExistingMavenProjectStartsAndAnswersOnceFixed(@TempDir Path dir) throws Exception {
+        String version = System.getProperty("it.version");
+        Path project = dir.resolve("plain");
+        Path sources = Files.createDirectories(project.resolve("src/main/java/com/acme"));
+        Files.writeString(project.resolve("pom.xml"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <project xmlns="http://maven.apache.org/POM/4.0.0">
+                    <modelVersion>4.0.0</modelVersion>
+                    <groupId>com.acme</groupId>
+                    <artifactId>plain</artifactId>
+                    <version>1.0.0-SNAPSHOT</version>
+                    <properties>
+                        <maven.compiler.release>25</maven.compiler.release>
+                    </properties>
+                </project>
+                """);
+        Files.writeString(sources.resolve("HelloResource.java"), """
+                package com.acme;
+
+                import jakarta.ws.rs.GET;
+                import jakarta.ws.rs.Path;
+                import jakarta.ws.rs.Produces;
+
+                @Path("/hello")
+                public class HelloResource {
+
+                    @GET
+                    @Produces("text/plain")
+                    public String hello() {
+                        return "hello";
+                    }
+                }
+                """);
+
+        assertTrue(ExtensionEditor.edit(project, List.of("rest-cassini"), true, version, SILENT).succeeded());
+        assertTrue(ProjectDoctor.fix(project, version, SILENT));
+        useThisBuildsArtifacts(project);
+
+        build(project, "existing-project.log", "verify");
+        Path launcher = project.resolve("target/plain-1.0.0-SNAPSHOT/bin/plain.sh");
+        assertTrue(Files.isRegularFile(launcher), "the build wrote no distribution: the pom does not run the plugin\n"
+                + Files.readString(project.resolve("pom.xml")));
+        Path log = logs().resolve("existing-project-run.log");
+        Process application = launch(launcher, "-Dvidocq.http.host=127.0.0.1 -Dvidocq.http.port=0 " + ON_THE_RECORD)
+                .redirectOutput(log.toFile()).start();
+        try {
+            URI hello = URI.create("http://127.0.0.1:" + boundPort(awaitStarted(application, log)) + "/hello");
+            try (HttpClient client = HttpClient.newHttpClient()) {
+                assertEquals("hello", get(client, hello, "nobody"));
+            }
+        } finally {
+            stop(launcher, application);
+        }
     }
 
     /**

@@ -34,6 +34,9 @@ import java.util.function.Supplier;
  */
 public final class DoctorFacts {
 
+    /** The runtime, which starts an application: an application without it on its class path does not start. */
+    public static final ExtensionCoordinate RUNTIME_CORE = ApplicationDoctor.CORE;
+
     private DoctorFacts() {}
 
     /**
@@ -44,8 +47,10 @@ public final class DoctorFacts {
      * @param classPath the jars, or directories of classes, the count came from, as far as the tool knows them;
      *                  {@link KeyDoctor#read} looks there for the descriptions of the configuration keys. Empty
      *                  when it is not known
+     * @param runtimeCore whether {@code vidocq-runtime-core} is on the runtime class path, through another dependency
+     *                  for one; false when it is not known
      */
-    public record Extensions(int count, String error, List<Path> classPath) {
+    public record Extensions(int count, String error, List<Path> classPath, boolean runtimeCore) {
 
         public Extensions {
             classPath = List.copyOf(classPath);
@@ -56,11 +61,15 @@ public final class DoctorFacts {
         }
 
         public static Extensions found(int count, List<Path> classPath) {
-            return new Extensions(count, null, classPath);
+            return found(count, classPath, false);
+        }
+
+        public static Extensions found(int count, List<Path> classPath, boolean runtimeCore) {
+            return new Extensions(count, null, classPath, runtimeCore);
         }
 
         public static Extensions failed(String error) {
-            return new Extensions(0, error, List.of());
+            return new Extensions(0, error, List.of(), false);
         }
     }
 

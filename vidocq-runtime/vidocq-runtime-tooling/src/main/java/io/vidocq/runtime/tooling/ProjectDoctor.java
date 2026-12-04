@@ -29,14 +29,16 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.IntPredicate;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
  * The health of a Vidocq project, read from its sources so it works before a compile: the codegen bundle of each
  * extension, the Vauban indexer, the {@code module-info.java} directives the extensions need, the Maven the wrapper
- * runs and the HTTP port (Vidocq/vidocq#339). {@code vidocq doctor} and {@code vidocq:doctor} both run it after the
- * environment checks of {@link Diagnostics}, and {@link #fix} repairs what it can: the edits of
+ * runs and the HTTP port (Vidocq/vidocq#339), and what the project needs to start at all, which a project
+ * {@code vidocq create} did not write lacks ({@link ApplicationDoctor}). {@code vidocq doctor} and
+ * {@code vidocq:doctor} both run it after the environment checks of {@link Diagnostics}, and {@link #fix} repairs what it can: the edits of
  * {@code vidocq extension add}, made for the extensions already there. Where the plugin wires the codegen bundles
  * itself ({@link PomDependencies#codegenWiredByPlugin}), a missing path is not one to add.
  *
@@ -72,10 +74,10 @@ public final class ProjectDoctor {
 
     private static final String POM_XML = "pom.xml";
     private static final String WRAPPER_PROPERTIES = ".mvn/wrapper/maven-wrapper.properties";
-    private static final String MODULE_INFO = "src/main/java/module-info.java";
+    private static final String MODULE_INFO = ApplicationDoctor.MODULE_INFO;
     private static final String RESOURCES = "src/main/resources";
     private static final String CLASSES = "target/classes";
-    private static final ExtensionCoordinate INDEXER =
+    static final ExtensionCoordinate INDEXER =
             new ExtensionCoordinate("io.vidocq.runtime", "vidocq-runtime-core-codegen");
     private static final String PORT_KEY = "vidocq.http.port";
     private static final String LISTENER_PORT_KEY = "vidocq.chappe.listener.default.port";
@@ -97,10 +99,12 @@ public final class ProjectDoctor {
      * @param config             the entries of the project's {@code vidocq.properties}, empty without one
      * @param resources          the project's {@code src/main/resources}, whose folders below a resource package an
      *                           extension reads need their own {@code opens} (BUG-20261115-10)
+     * @param poms               the {@code pom.xml} and those it inherits from
+     * @param sources            the classes of {@code src/main/java}
      */
     public record Facts(String pom, String moduleInfo, String applicationPackage, String mavenVersion, int httpPort,
                         boolean httpPortFree, Map<String, String> unopenedPackages, Map<String, String> config,
-                        Path resources) {}
+                        Path resources, PomChain poms, JavaSources sources) {}
 
     /**
      * The facts of the project in {@code projectDir}, {@code portFree} telling whether a port is free; {@code null}
@@ -126,44 +130,77 @@ public final class ProjectDoctor {
             Map<String, String> unopened = moduleInfo == null ? null
                     : ReflectedPackages.unopened(projectDir.resolve(CLASSES), moduleInfo).orElse(null);
             return new Facts(pom, moduleInfo, pkg, maven, port, portFree.test(port), unopened, config(projectDir),
-                    projectDir.resolve(RESOURCES));
+                    projectDir.resolve(RESOURCES), PomChain.read(projectDir, PomChain.localRepository()),
+                    JavaSources.read(moduleInfoFile.getParent()));
         } catch (IOException e) {
             throw new java.io.UncheckedIOException("Could not read the project in " + projectDir, e);
         }
     }
 
-    /** The checks of {@code facts}, in display order; none for {@code null} facts (no Vidocq project). */
+    /** The checks of {@code facts} for a project whose dependencies were not resolved, what it declares counting. */
     public static List<Diagnostic> check(Facts facts) {
+        return check(facts, DoctorFacts.Extensions.found(0));
+    }
+
+    /**
+     * The checks of {@code facts}, in display order; none for {@code null} facts (no Vidocq project).
+     * {@code extensions} is what the resolution of the project's dependencies found.
+     */
+    public static List<Diagnostic> check(Facts facts, DoctorFacts.Extensions extensions) {
         if (facts == null) {
             return List.of();
         }
         List<Diagnostic> diagnostics = new ArrayList<>();
-        Map<String, ExtensionCoordinate> extensions = catalogExtensions(facts.pom());
-        diagnostics.add(checkCodegen(facts.pom(), extensions));
-        diagnostics.add(checkIndexer(facts.pom(), !extensions.isEmpty()));
-        diagnostics.add(checkGenerate(facts.pom()));
-        diagnostics.add(checkModuleDirectives(facts, extensions));
-        diagnostics.add(checkDevServices(facts.pom(), extensions));
+        Map<String, ExtensionCoordinate> declared = catalogExtensions(facts.pom());
+        diagnostics.addAll(ApplicationDoctor.check(facts.poms(), extensions));
+        diagnostics.add(checkCodegen(facts, declared));
+        diagnostics.add(checkIndexer(facts, !declared.isEmpty()));
+        diagnostics.add(checkGenerate(facts.poms()));
+        diagnostics.add(checkModuleDirectives(facts, declared));
+        diagnostics.add(checkDevServices(facts.pom(), declared));
         if (facts.mavenVersion() != null) {
             diagnostics.add(checkMaven(facts.mavenVersion()));
         }
         diagnostics.add(checkPort(facts));
-        if (extensions.containsKey(JWT)) {
+        if (declared.containsKey(JWT)) {
             diagnostics.add(checkJwtVerification(facts.config()));
         }
-        checkCrac(extensions.keySet(), ModuleLayer.boot().findModule("jdk.crac").isPresent(),
+        checkCrac(declared.keySet(), ModuleLayer.boot().findModule("jdk.crac").isPresent(),
                 System.getProperty("os.name", "")).ifPresent(diagnostics::add);
-        checkRequiredExtensions(extensions.keySet()).ifPresent(diagnostics::add);
+        checkRequiredExtensions(declared.keySet()).ifPresent(diagnostics::add);
         return diagnostics;
+    }
+
+    /**
+     * What to tell after {@code vidocq extension add} in {@code projectDir} when the project is not an application
+     * yet: the extension alone does not make it start (Vidocq/vidocq#938). The tool adds its own command to fix it.
+     */
+    public static Optional<String> notAnApplicationYet(Path projectDir) {
+        Facts facts = read(projectDir, port -> true);
+        List<String> lacking = facts == null ? List.of() : ApplicationDoctor.lacking(facts);
+        return lacking.isEmpty() ? Optional.empty() : Optional.of(
+                "This project is not a Vidocq application yet and does not start: it lacks "
+                        + String.join(", ", lacking) + ".");
+    }
+
+    /**
+     * The Maven command that fixes the project in {@code projectDir}: {@code mvn vidocq:doctor}, or the full name of the
+     * plugin at {@code pluginVersion} while the pom does not declare it, as the prefix does not resolve then.
+     */
+    public static String fixCommand(Path projectDir, String pluginVersion) {
+        Facts facts = read(projectDir, port -> true);
+        String goal = facts == null || facts.poms().declaresPlugin() || facts.poms().unread().isPresent()
+                ? "vidocq:doctor" : DevServiceWiring.PLUGIN + ":" + pluginVersion + ":doctor";
+        return "mvn " + goal + " -Dvidocq.doctor.fix";
     }
 
     // -------------------------------------------------------------------------
     // Checks
     // -------------------------------------------------------------------------
 
-    private static Diagnostic checkCodegen(String pom, Map<String, ExtensionCoordinate> extensions) {
-        List<ExtensionCoordinate> paths = PomDependencies.processorPaths(pom);
-        boolean byPlugin = PomDependencies.codegenWiredByPlugin(pom);
+    private static Diagnostic checkCodegen(Facts facts, Map<String, ExtensionCoordinate> extensions) {
+        List<ExtensionCoordinate> paths = facts.poms().processorPaths();
+        boolean byPlugin = facts.poms().codegenWiredByPlugin();
         List<String> missing = new ArrayList<>();
         extensions.keySet().forEach(id -> KnownExtensions.codegenBundle(id)
                 .filter(bundle -> !byPlugin && !paths.contains(bundle))
@@ -174,7 +211,7 @@ public final class ProjectDoctor {
                     "Without its bundle an extension's compile-time processing does not run, and vidocq:checkpom"
                             + " fails the build.").asFixable();
         }
-        List<String> orphans = orphanCodegens(paths, extensions).stream()
+        List<String> orphans = orphanCodegens(PomDependencies.processorPaths(facts.pom()), extensions).stream()
                 .map(c -> c.artifactId() + " without its extension").toList();
         if (!orphans.isEmpty()) {
             return Diagnostic.warn(CODEGEN_CHECK, String.join(", ", orphans),
@@ -189,12 +226,12 @@ public final class ProjectDoctor {
                 : wired + " wired, one per extension that ships one");
     }
 
-    private static Diagnostic checkIndexer(String pom, boolean hasExtensions) {
-        if (PomDependencies.codegenWiredByPlugin(pom)) {
+    private static Diagnostic checkIndexer(Facts facts, boolean hasExtensions) {
+        if (facts.poms().codegenWiredByPlugin()) {
             return Diagnostic.ok(INDEXER_CHECK, "wired by vidocq-runtime-maven-plugin");
         }
-        if (PomDependencies.runtimeVersion(pom).isPresent()) {
-            if (PomEditor.dropsInheritedProcessorPaths(pom)) {
+        if (facts.poms().runtimeVersion().isPresent()) {
+            if (PomEditor.dropsInheritedProcessorPaths(facts.pom())) {
                 return Diagnostic.fail(INDEXER_CHECK,
                         "annotationProcessorPaths replaces the parent's, which hold the indexer",
                         "The application's beans get no generated factory: declare"
@@ -202,7 +239,7 @@ public final class ProjectDoctor {
             }
             return Diagnostic.ok(INDEXER_CHECK, "wired by vidocq-runtime-parent");
         }
-        if (!PomDependencies.processorPaths(pom).contains(INDEXER)) {
+        if (!facts.poms().processorPaths().contains(INDEXER)) {
             // A failure where vidocq:checkpom fails the build: once the project has an extension.
             String detail = INDEXER.artifactId() + " missing from annotationProcessorPaths";
             String hint = "Without vidocq-runtime-parent, the project declares the indexer itself, or its beans get"
@@ -217,18 +254,18 @@ public final class ProjectDoctor {
      * Whether {@code vidocq:generate} runs on the build, which gives the dependency jars the code the bricks generate
      * for them — repositories, JSON-B bindings, beans — as for the application's own classes.
      */
-    private static Diagnostic checkGenerate(String pom) {
-        String compact = pom.replaceAll("\\s", "");
+    private static Diagnostic checkGenerate(PomChain poms) {
+        String compact = String.join("", poms.poms()).replaceAll("\\s", "");
         if (compact.contains("<vidocq.generate.skip>true</vidocq.generate.skip>")) {
             return Diagnostic.warn(GENERATE_CHECK, "off (vidocq.generate.skip)",
                     "The dependency jars get no generated code: a repository or a bean a library ships falls back to"
                             + " reflection at run time, or is not found.");
         }
-        if (PomDependencies.runtimeVersion(pom).filter(ProjectScaffolder::parentRunsGenerate).isPresent()) {
+        if (poms.runtimeVersion().filter(ProjectScaffolder::parentRunsGenerate).isPresent()) {
             return Diagnostic.ok(GENERATE_CHECK, "vidocq:generate runs on every build (vidocq-runtime-parent)");
         }
         // Without the parent, the plugin declared as a build extension binds the goal itself (Vidocq/vidocq#380).
-        if (PomDependencies.runtimeVersion(pom).isEmpty() && PomDependencies.codegenWiredByPlugin(pom)) {
+        if (poms.runtimeVersion().isEmpty() && poms.codegenWiredByPlugin()) {
             return Diagnostic.ok(GENERATE_CHECK,
                     "vidocq:generate runs on every build (vidocq-runtime-maven-plugin, a build extension)");
         }
@@ -243,8 +280,7 @@ public final class ProjectDoctor {
 
     private static Diagnostic checkModuleDirectives(Facts facts, Map<String, ExtensionCoordinate> extensions) {
         if (facts.moduleInfo() == null) {
-            return Diagnostic.warn(MODULE_CHECK, "no " + MODULE_INFO,
-                    "Vidocq runs an application as a Java module: declare one, as vidocq create does.");
+            return ApplicationDoctor.checkNoModuleInfo(MODULE_CHECK, facts);
         }
         if (ModuleInfoEditor.isOpenModule(facts.moduleInfo())) {
             List<String> opens = ModuleInfoEditor.toOpenModule(facts.moduleInfo()).removed();
@@ -369,23 +405,44 @@ public final class ProjectDoctor {
     // -------------------------------------------------------------------------
 
     /**
-     * Repairs what the checks report as fixable in the project in {@code projectDir}: wires the missing codegen
-     * bundles and drops the orphans, makes the processor paths append to the parent's or declares the indexer,
-     * declares what the dev services of the extensions need, adds the missing {@code module-info.java} directives,
-     * writes a missing Maven wrapper and upgrades an older
-     * one. Paths carry no version when {@code vidocq-runtime-bom} versions them, else the runtime version of the
-     * pom's parent, else {@code defaultRuntimeVersion}.
+     * Repairs what the checks report as fixable in the project in {@code projectDir}: writes what the application
+     * needs to start (the plugin, {@code vidocq.mainModule}, {@code vidocq-runtime-core}, {@code module-info.java}),
+     * wires the missing codegen bundles and drops the orphans, makes the processor paths append to the parent's or
+     * declares the indexer, declares what the dev services of the extensions need, adds the missing
+     * {@code module-info.java} directives, writes a missing Maven wrapper and upgrades an older one. What it adds
+     * carries no version when {@code vidocq-runtime-bom} versions it, else the runtime version of the pom's parent,
+     * else the one of the Vidocq dependencies there, else {@code defaultRuntimeVersion}.
      *
      * @return whether it changed a file
      */
     public static boolean fix(Path projectDir, String defaultRuntimeVersion, Reporter reporter) throws IOException {
+        return fix(projectDir, defaultRuntimeVersion, () -> DoctorFacts.Extensions.found(0), reporter);
+    }
+
+    /**
+     * {@link #fix(Path, String, Reporter)}, {@code extensions} telling what the dependencies resolve to: the runtime
+     * another dependency brings is not added. Asked once at most, as it may run Maven.
+     */
+    public static boolean fix(Path projectDir, String defaultRuntimeVersion, Supplier<DoctorFacts.Extensions> extensions,
+                              Reporter reporter) throws IOException {
         boolean changed = fixWrapper(projectDir, reporter);
         Facts facts = read(projectDir, port -> true);
         if (facts == null) {
             return changed;
         }
+        if (ApplicationDoctor.fix(projectDir, facts, defaultRuntimeVersion, extensions, reporter)) {
+            changed = true;
+            facts = read(projectDir, port -> true);
+        }
+        return (facts != null && fixWiring(projectDir, facts, defaultRuntimeVersion, reporter)) || changed;
+    }
+
+    /** The repairs of the extensions' wiring: processor paths, dev services, {@code module-info.java} directives. */
+    private static boolean fixWiring(Path projectDir, Facts facts, String defaultRuntimeVersion, Reporter reporter)
+            throws IOException {
+        boolean changed = false;
         Map<String, ExtensionCoordinate> extensions = catalogExtensions(facts.pom());
-        String pom = fixPom(facts.pom(), extensions, defaultRuntimeVersion, reporter);
+        String pom = fixPom(facts, extensions, defaultRuntimeVersion, reporter);
         if (!pom.equals(facts.pom())) {
             Files.writeString(projectDir.resolve(POM_XML), pom);
             changed = true;
@@ -436,36 +493,37 @@ public final class ProjectDoctor {
         return true;
     }
 
-    private static String fixPom(String pom, Map<String, ExtensionCoordinate> extensions,
+    private static String fixPom(Facts facts, Map<String, ExtensionCoordinate> extensions,
                                  String defaultRuntimeVersion, Reporter reporter) {
-        String version = PomDependencies.versionsManaged(pom)
-                ? null
-                : PomDependencies.runtimeVersion(pom).orElse(defaultRuntimeVersion);
+        String pom = facts.pom();
+        PomChain poms = facts.poms();
+        String version = ApplicationDoctor.dependencyVersion(poms, defaultRuntimeVersion);
         String fixed = DevServiceWiring.wire(pom, extensions.keySet(), version, reporter).pom();
         List<ExtensionCoordinate> paths = PomDependencies.processorPaths(pom);
         for (ExtensionCoordinate orphan : orphanCodegens(paths, extensions)) {
             fixed = PomEditor.removeAnnotationProcessorPath(fixed, orphan).pom();
             reporter.success("Unwired " + orphan.artifactId(), "its extension is not a dependency");
         }
-        if (PomDependencies.codegenWiredByPlugin(fixed)) {
+        if (poms.codegenWiredByPlugin()) {
             // The plugin adds the indexer and the bundles to the processor path itself.
             return fixed;
         }
         for (String id : extensions.keySet()) {
-            Optional<ExtensionCoordinate> bundle = KnownExtensions.codegenBundle(id).filter(b -> !paths.contains(b));
+            Optional<ExtensionCoordinate> bundle = KnownExtensions.codegenBundle(id)
+                    .filter(b -> !poms.processorPaths().contains(b));
             if (bundle.isPresent()) {
                 fixed = PomEditor.addAnnotationProcessorPath(fixed, bundle.get(), version).pom();
                 reporter.success("Wired " + bundle.get().artifactId(), "annotationProcessorPaths");
             }
         }
-        if (PomDependencies.runtimeVersion(fixed).isPresent()) {
+        if (poms.runtimeVersion().isPresent()) {
             PomEditor.Result appended = PomEditor.appendToInheritedProcessorPaths(fixed);
             if (appended.changed()) {
                 fixed = appended.pom();
                 reporter.success("annotationProcessorPaths now appends to the parent's",
                         "keeps the Vauban indexer, " + INDEXER.artifactId());
             }
-        } else if (!PomDependencies.processorPaths(fixed).contains(INDEXER)) {
+        } else if (!poms.processorPaths().contains(INDEXER)) {
             fixed = PomEditor.addAnnotationProcessorPath(fixed, INDEXER, version).pom();
             reporter.success("Wired " + INDEXER.artifactId(), "the Vauban indexer");
         }

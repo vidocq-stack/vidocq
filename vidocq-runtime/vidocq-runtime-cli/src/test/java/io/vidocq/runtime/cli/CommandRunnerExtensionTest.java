@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.cli;
 
+import io.vidocq.runtime.tooling.DoctorFacts;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -194,6 +195,28 @@ class CommandRunnerExtensionTest {
 
         assertEquals(1, run.exit());
         assertTrue(run.out().contains("No pom.xml"), run.out());
+    }
+
+    /** Vidocq/vidocq#938: on a project without the rest of an application, adding an extension is not enough. */
+    @Test
+    void aProjectThatIsNoApplicationYetIsPointedToTheDoctor() throws IOException {
+        Files.writeString(project.resolve("pom.xml"), """
+                <project>
+                  <groupId>com.acme</groupId>
+                  <artifactId>plain</artifactId>
+                </project>
+                """);
+
+        Run added = run(List.of("rest-cassini"), true);
+
+        assertEquals(0, added.exit());
+        assertTrue(added.out().contains("not a Vidocq application yet"), added.out());
+        assertTrue(added.out().contains("vidocq doctor --fix"), added.out());
+
+        CommandRunner.runDoctor(new Command.Doctor(false, true), project, () -> DoctorFacts.Extensions.found(1));
+
+        assertFalse(run(List.of("health-knock"), true).out().contains("vidocq doctor --fix"), "it is one now");
+        assertFalse(run(List.of("rest-cassini"), false).out().contains("vidocq doctor --fix"));
     }
 
     private record Run(int exit, String out) {}

@@ -52,7 +52,7 @@ class ExtensionCacheTest {
 
     @Test
     void entrySurvivesARoundTrip() {
-        var entry = new ExtensionCache.Entry("abc", List.of(FP), List.of(CASSINI), List.of());
+        var entry = new ExtensionCache.Entry("abc", List.of(FP), List.of(CASSINI), List.of(), true);
 
         assertEquals(Optional.of(entry), ExtensionCache.read(ExtensionCache.write(entry)));
     }
@@ -60,7 +60,7 @@ class ExtensionCacheTest {
     @Test
     void theJarsThatDescribeKeysSurviveARoundTripInTheirOrder() {
         var entry = new ExtensionCache.Entry("abc", List.of(FP), List.of(CASSINI),
-                List.of(Path.of("/m2/b-1.0.jar"), Path.of("/m2/a=1|0.jar")));
+                List.of(Path.of("/m2/b-1.0.jar"), Path.of("/m2/a=1|0.jar")), true);
 
         String text = ExtensionCache.write(entry);
 
@@ -70,7 +70,7 @@ class ExtensionCacheTest {
 
     @Test
     void anEntryWithNoSuchJarSaysSo() {
-        var entry = new ExtensionCache.Entry("abc", List.of(), List.of(CASSINI), List.of());
+        var entry = new ExtensionCache.Entry("abc", List.of(), List.of(CASSINI), List.of(), true);
 
         assertTrue(ExtensionCache.write(entry).endsWith("keyFiles=0\n"), ExtensionCache.write(entry));
         assertEquals(Optional.of(entry), ExtensionCache.read(ExtensionCache.write(entry)));
@@ -86,7 +86,8 @@ class ExtensionCacheTest {
                 """;
 
         assertTrue(ExtensionCache.read(earlier).isEmpty());
-        assertTrue(ExtensionCache.read(earlier + "keyFiles=0\n").isPresent());
+        assertTrue(ExtensionCache.read(earlier + "keyFiles=0\n").isEmpty(), "up to 0.5.0: without the runtime");
+        assertTrue(ExtensionCache.read(earlier + "runtimeCore=false\nkeyFiles=0\n").isPresent());
     }
 
     /** Vidocq/vidocq#809: a cache a CLI up to 0.4.0 wrote names the extensions by their former ids. */
@@ -96,6 +97,7 @@ class ExtensionCacheTest {
                 pomHash=abc
                 extension=knock-health|true|g|a|0.4.0|/m2/knock-0.4.0.jar
                 extension=acme-extension|true|com.acme|acme-extension|1.0|/m2/acme-1.0.jar
+                runtimeCore=true
                 keyFiles=0
                 """).orElseThrow();
 
@@ -105,12 +107,12 @@ class ExtensionCacheTest {
 
     @Test
     void aCountThatDoesNotMatchTheJarsIsAMiss() {
-        assertTrue(ExtensionCache.read("pomHash=abc\nkeyFiles=2\nkeyFile=/m2/a.jar\n").isEmpty());
-        assertTrue(ExtensionCache.read("pomHash=abc\nkeyFiles=0\nkeyFile=/m2/a.jar\n").isEmpty());
-        assertTrue(ExtensionCache.read("pomHash=abc\nkeyFiles=two\n").isEmpty());
-        assertTrue(ExtensionCache.read("pomHash=abc\nkeyFile=/m2/a.jar\n").isEmpty());
-        assertEquals(Optional.of(new ExtensionCache.Entry("abc", List.of(), List.of(), List.of(Path.of("/m2/a.jar")))),
-                ExtensionCache.read("pomHash=abc\nkeyFiles=1\nkeyFile=/m2/a.jar\n"));
+        assertTrue(ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFiles=2\nkeyFile=/m2/a.jar\n").isEmpty());
+        assertTrue(ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFiles=0\nkeyFile=/m2/a.jar\n").isEmpty());
+        assertTrue(ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFiles=two\n").isEmpty());
+        assertTrue(ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFile=/m2/a.jar\n").isEmpty());
+        assertEquals(Optional.of(new ExtensionCache.Entry("abc", List.of(), List.of(), List.of(Path.of("/m2/a.jar")), true)),
+                ExtensionCache.read("pomHash=abc\nruntimeCore=true\nkeyFiles=1\nkeyFile=/m2/a.jar\n"));
     }
 
     @Test
@@ -121,21 +123,21 @@ class ExtensionCacheTest {
 
     @Test
     void releaseOnlyEntryIsDefinitive() {
-        var entry = new ExtensionCache.Entry("abc", List.of(), List.of(CASSINI), List.of());
+        var entry = new ExtensionCache.Entry("abc", List.of(), List.of(CASSINI), List.of(), true);
 
         assertTrue(ExtensionCache.isValid(entry, "abc", file -> null));
     }
 
     @Test
     void changedPomInvalidates() {
-        var entry = new ExtensionCache.Entry("abc", List.of(), List.of(CASSINI), List.of());
+        var entry = new ExtensionCache.Entry("abc", List.of(), List.of(CASSINI), List.of(), true);
 
         assertFalse(ExtensionCache.isValid(entry, "def", file -> null));
     }
 
     @Test
     void snapshotIsValidOnlyWhileItsLocalFileIsUnchanged() {
-        var entry = new ExtensionCache.Entry("abc", List.of(FP), List.of(CASSINI), List.of());
+        var entry = new ExtensionCache.Entry("abc", List.of(FP), List.of(CASSINI), List.of(), true);
 
         assertTrue(ExtensionCache.isValid(entry, "abc", file -> FP));
         assertFalse(ExtensionCache.isValid(entry, "abc",

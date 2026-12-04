@@ -88,10 +88,10 @@ class ProjectExtensionsTest {
         Files.writeString(cacheFile, ExtensionCache.write(new ExtensionCache.Entry(
                 ExtensionCache.hash("<project/>"),
                 List.of(ExtensionCache.fingerprint(snapshotJar)),
-                List.of(installed), List.of(dir.resolve("described.jar")))));
+                List.of(installed), List.of(dir.resolve("described.jar")), true)));
 
         assertEquals(java.util.Optional.of(new ProjectExtensions.Resolution.Resolved(
-                        List.of(installed), List.of(dir.resolve("described.jar")), true)),
+                        List.of(installed), List.of(dir.resolve("described.jar")), true, true)),
                 ProjectExtensions.fromCache(project, cacheFile));
 
         Files.writeString(snapshotJar, "v2, re-downloaded");

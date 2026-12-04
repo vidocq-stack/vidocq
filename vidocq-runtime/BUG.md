@@ -5,6 +5,28 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261204-43 — `vidocq doctor` passes on an existing Maven project that cannot start, and `--fix` does not repair it
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#938)
+- **Module**: `vidocq-runtime-tooling` (`ProjectDoctor`, `PomEditor`, new `ApplicationDoctor`, `PomChain`, `JavaSources`),
+  `vidocq-runtime-cli`, `vidocq-runtime-maven-plugin`
+- **Symptom**: a Maven project `vidocq create` did not write, after `vidocq extension add rest-cassini` and `vidocq
+  doctor --fix`: the report has no ✘, and `vidocq dev` fails with `No plugin found for prefix 'vidocq'`. Once the
+  plugin is declared, it fails on the missing `mainModule`, then with `Module io.vidocq.runtime.core not found`. The
+  missing `module-info.java` was a warning without a fix.
+- **Repro**: `CreateThenBuildIT.anExistingMavenProjectStartsAndAnswersOnceFixed` (`vidocq-runtime-it-create`, `-Pit`): a
+  pom with nothing of Vidocq and one resource, the two commands, then a real `mvn verify`, a start and a request. It
+  failed with "the build wrote no distribution". `ExistingProjectDoctorTest` has each check and each repair.
+- **Cause**: the checks of the project covered the wiring of the extensions only. What every application needs was
+  written by `vidocq create` and assumed to be there. The doctor also read the project's own pom alone, so a check of
+  the plugin would have failed on each multi-module build whose parent declares it.
+- **Fix**: three checks, **Maven plugin**, **Main module** and **Runtime core**, and a missing `module-info.java` is a
+  failure; `--fix` writes the four. The pom is read with those it inherits from, and its profiles (`PomChain`); a parent
+  that cannot be read makes a warning, not a failure. `vidocq-runtime-core` through another dependency counts. A `pom`
+  project and a library of a multi-module build are not checked as applications. `vidocq extension add` and
+  `vidocq:add-extension` say what the project lacks and name the command that writes it.
+
 ## BUG-20261128-03 — `vidocq dev` does not watch a file whose extension is in capitals under a Turkish locale
 
 - **Date**: 2026-11-28

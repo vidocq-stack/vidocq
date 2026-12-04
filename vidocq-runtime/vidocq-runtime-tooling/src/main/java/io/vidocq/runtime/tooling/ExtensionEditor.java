@@ -357,7 +357,7 @@ public final class ExtensionEditor {
     }
 
     /** The name a {@code module-info.java} declares, else null. */
-    private static String moduleName(String moduleInfo) {
+    static String moduleName(String moduleInfo) {
         Matcher m = MODULE.matcher(moduleInfo);
         return m.find() ? m.group(1) : null;
     }

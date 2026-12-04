@@ -212,4 +212,62 @@ class PomEditorTest {
         assertTrue(added.substring(0, added.indexOf("</dependency>")).contains("<version>0.4.0</version>"),
                 "pom was:\n" + r.pom());
     }
+
+    // -------------------------------------------------------------------------
+    // The plugin and the properties (Vidocq/vidocq#938)
+    // -------------------------------------------------------------------------
+
+    private static final String SMALL = "<project>\n  <artifactId>a</artifactId>\n%s</project>\n";
+
+    @Test
+    void aPropertyGoesAfterTheOthersWithTheirIndentation() {
+        String pom = SMALL.formatted("  <properties>\n      <a>1</a>\n  </properties>\n");
+
+        assertEquals(SMALL.formatted("  <properties>\n      <a>1</a>\n      <b>2</b>\n  </properties>\n"),
+                PomEditor.addProperty(pom, "b", "2").pom());
+        assertFalse(PomEditor.addProperty(pom, "a", "2").changed(), "the pom sets it: its value stays");
+    }
+
+    /** The comment at the end of the line stays with the property it is about. */
+    @Test
+    void aPropertyKeepsTheCommentOfTheOneBefore() {
+        String pom = SMALL.formatted("  <properties>\n    <a>1</a> <!-- one -->\n  </properties>\n");
+
+        assertEquals(SMALL.formatted("  <properties>\n    <a>1</a> <!-- one -->\n    <b>2</b>\n  </properties>\n"),
+                PomEditor.addProperty(pom, "b", "2").pom());
+    }
+
+    /** A pom on one line stays one: what is added starts a line of its own, inside {@code <project>}. */
+    @Test
+    void aPomOnOneLineStaysWellFormed() {
+        String pom = PomEditor.add("<project><artifactId>a</artifactId></project>", KNOCK, null).pom();
+        pom = PomEditor.addPlugin(pom, DevServiceWiring.PLUGIN, null, true).pom();
+        pom = PomEditor.addProperty(pom, "b", "2").pom();
+
+        assertTrue(PomDependencies.contains(pom, KNOCK), pom);
+        assertTrue(PomDependencies.codegenWiredByPlugin(pom), pom);
+    }
+
+    @Test
+    void emptyPropertiesAreFilled() {
+        for (String empty : new String[] {"  <properties/>\n", "  <properties>\n  </properties>\n"}) {
+            assertEquals(SMALL.formatted("  <properties>\n    <b>2</b>\n  </properties>\n").replaceAll("\\s+", ""),
+                    PomEditor.addProperty(SMALL.formatted(empty), "b", "2").pom().replaceAll("\\s+", ""), empty);
+        }
+    }
+
+    @Test
+    void thePropertiesAreCreatedAfterTheCoordinates() {
+        assertEquals(SMALL.formatted("  <properties>\n    <b>2</b>\n  </properties>\n").replaceAll("\\s+", ""),
+                PomEditor.addProperty(SMALL.formatted(""), "b", "2").pom().replaceAll("\\s+", ""));
+        assertThrows(IllegalArgumentException.class, () -> PomEditor.addProperty("<project/>", "b", "2"));
+    }
+
+    @Test
+    void aPluginThePomDeclaresIsNotDeclaredTwice() {
+        String declared = PomEditor.addPlugin(SMALL.formatted(""), DevServiceWiring.PLUGIN, "0.4.0", true).pom();
+
+        assertTrue(declared.contains("<extensions>true</extensions>"), declared);
+        assertFalse(PomEditor.addPlugin(declared, DevServiceWiring.PLUGIN, "0.5.0", true).changed());
+    }
 }

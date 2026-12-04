@@ -191,6 +191,20 @@ class ExtensionEditorTest {
         assertFalse(pom().contains("codegen"), pom());
     }
 
+    /**
+     * Vidocq/vidocq#938: the dev service of the extension makes this pom declare the plugin for the first time. Without
+     * {@code <extensions>}, it would be there for {@code vidocq doctor} and run none of its goals.
+     */
+    @Test
+    void aPluginDeclaredForADevServiceIsABuildExtension() throws IOException {
+        writeUnwiredPom("");
+
+        edit(List.of("pool-mansart"), true);
+
+        String plugin = pom().substring(pom().indexOf("<artifactId>vidocq-runtime-maven-plugin</artifactId>"));
+        assertTrue(plugin.substring(0, plugin.indexOf("<dependencies>")).contains("<extensions>true</extensions>"), pom());
+    }
+
     @Test
     void removeUndoesAdd() throws IOException {
         writeUnwiredPom("");

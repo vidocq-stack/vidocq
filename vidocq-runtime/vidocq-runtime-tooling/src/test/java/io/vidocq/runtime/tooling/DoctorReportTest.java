@@ -106,7 +106,7 @@ class DoctorReportTest {
     void theFixSaysWhenThereIsNothingToFix() throws Exception {
         RecordingReporter reporter = new RecordingReporter();
 
-        assertFalse(DoctorReport.fix(dir, "1.2.3", reporter));
+        assertFalse(DoctorReport.fix(dir, "1.2.3", () -> DoctorFacts.Extensions.found(0), reporter));
 
         assertEquals(List.of("note: Nothing to fix."), reporter.lines);
     }
@@ -116,9 +116,22 @@ class DoctorReportTest {
         Files.writeString(dir.resolve("pom.xml"), "<project><parent><groupId>io.vidocq.runtime</groupId></parent></project>");
         RecordingReporter reporter = new RecordingReporter();
 
-        assertTrue(DoctorReport.fix(dir, "1.2.3", reporter));
+        assertTrue(DoctorReport.fix(dir, "1.2.3", () -> DoctorFacts.Extensions.found(0), reporter));
 
         assertTrue(Files.isRegularFile(dir.resolve("mvnw")));
+        assertTrue(Files.readString(dir.resolve("pom.xml")).contains("vidocq-runtime-core"));
         assertTrue(reporter.lines.stream().noneMatch(l -> l.contains("Nothing to fix")), reporter.lines.toString());
+    }
+
+    /** The resolution reaches the checks of the project: another dependency brings the runtime (Vidocq/vidocq#938). */
+    @Test
+    void theRuntimeTheResolutionFoundIsNotMissing() throws Exception {
+        Files.writeString(dir.resolve("pom.xml"), "<project><parent><groupId>io.vidocq.runtime</groupId></parent></project>");
+
+        DoctorReport report = DoctorReport.of(dir, null, () -> DoctorFacts.Extensions.found(2, List.of(), true));
+
+        Diagnostic core = report.diagnostics().stream().filter(d -> d.name().equals("Runtime core")).findFirst()
+                .orElseThrow();
+        assertEquals(Diagnostic.Status.OK, core.status(), core.toString());
     }
 }

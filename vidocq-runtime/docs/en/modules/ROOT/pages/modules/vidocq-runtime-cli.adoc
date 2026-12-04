@@ -886,16 +886,24 @@ read what the pom and `module-info.java` declare.
 |===
 | Check | Meaning
 
+| **Maven plugin** | ✔ `vidocq-runtime-maven-plugin` is in the `<build><plugins>` of the pom or of a parent; ✘ it is not, or only in `<pluginManagement>`: `vidocq dev` and `vidocq run` fail with `No plugin found for prefix 'vidocq'`, and the build generates no code.
+| **Main module** | ✔ the module the application starts: `vidocq.mainModule`, or `<mainModule>` in the configuration of the plugin; ✘ neither is set.
+| **Runtime core** | ✔ `vidocq-runtime-core` is in the runtime dependencies, declared or through another one; ✘ it is not, and the start fails with `Module io.vidocq.runtime.core not found`; ⚠ it is not declared, and Maven could not resolve the dependencies.
+| **Application** | Shown instead of the three above, always ✔, in a `pom` project and in a library, which another module of the build depends on: run `doctor` in the module of the application.
 | **Codegen bundles** | ✔ every catalog extension the pom declares has its `-codegen` bundle on `annotationProcessorPaths`, or the plugin puts it there (a `vidocq-runtime-parent` from 0.4.0, or the plugin declared with `<extensions>true</extensions>`); ✘ a bundle is missing; ⚠ a bundle whose extension is gone.
 | **Vauban indexer** | ✔ the indexer, `vidocq-runtime-core-codegen`, is on the processor path; ✘ `annotationProcessorPaths` replace the parent's, which hold it, instead of appending (`combine.children="append"`), or, without the Vidocq parent, the pom does not declare it.
 | **Dependency codegen** |✔ `vidocq:generate` runs on the build: `vidocq-runtime-parent` from 0.4.0 binds it (0.4.0-RC1 aside), or the pom names `<goal>generate</goal>`; ⚠ it does not run, or `vidocq.generate.skip` turns it off — the dependency jars then get no generated code (see xref:modules/vidocq-runtime-maven-plugin.adoc#generate[the `vidocq:generate` goal]).
-| **Module directives** | ✔ `module-info.java` declares the `requires` (and `opens`) of each extension, the `opens` of the resource packages it reads included, such as Flyway's `opens db.migration`, and, once the application is compiled, the `opens` of the packages the runtime reaches by reflection, read from `target/classes` as `vidocq:check-module-info` reads them (entities (Jakarta Data) without a model generated at build time, the types a REST resource returns, interceptors with a private method); before a compile it says to compile for those; ✘ one is missing, which `vidocq:check-module-info` would fail the build on; ⚠ no `module-info.java`.
+| **Module directives** | ✔ `module-info.java` declares the `requires` (and `opens`) of each extension, the `opens` of the resource packages it reads included, such as Flyway's `opens db.migration`, and, once the application is compiled, the `opens` of the packages the runtime reaches by reflection, read from `target/classes` as `vidocq:check-module-info` reads them (entities (Jakarta Data) without a model generated at build time, the types a REST resource returns, interceptors with a private method); before a compile it says to compile for those; ✘ one is missing, which `vidocq:check-module-info` would fail the build on; ✘ no `module-info.java`, which an application needs to start (⚠ in a library).
 | **Required extensions**| Shown only when a declared extension lacks one it requires: ⚠ `data-mansart needs pool-mansart`. Not fixable: the application may provide it itself, its own `@Produces DataSource` for Mansart Data.
 | **JWT verification**| Shown with `jwt-cervantes`. ✔ `vidocq.properties` sets `mp.jwt.verify.publickey.location` or `mp.jwt.verify.publickey`, in any profile; ⚠ none: the Keycloak dev service sets it under `vidocq dev` and the tests, and production would reject every token. Not fixable: only the application knows its identity provider.
 | **Dev services**| ✔ each extension with a dev service (`pool-mansart`, `jwt-cervantes`, `telemetry-humboldt`) has its provider on `vidocq-runtime-maven-plugin`, the provider and `vidocq-runtime-devservices-junit` in test scope (not for the collector), and, for the pool, a JDBC driver; ⚠ one is missing (xref:dev-services.adoc#declared-for-you[Declared for you]).
 | **Maven version** | ✔ the wrapper runs the Maven Vidocq is built with, or a newer one; ⚠ an older one. Shown when the project has a wrapper.
 | **HTTP port** | ✔ the port of `vidocq.chappe.listener.default.port`, else `vidocq.http.port`, else 8080, is free; ⚠ something listens there.
 |===
+
+The pom counts with those it inherits from, read at their `<relativePath>` or in the local Maven repository, and with
+its profiles. When a parent is in neither place, **Maven plugin** and **Main module** are ⚠ instead of ✘, and not
+fixable, as that parent may give them: build the project once, then run `doctor` again.
 
 [#doctor-keys]
 Last, `doctor` reads the xref:reference.adoc#configuration-key-descriptions[descriptions of configuration keys] the
@@ -913,6 +921,7 @@ compared with, and what is not checked.
 
 A fixable ✘ or ⚠ is followed by `↳ Fix: vidocq doctor --fix`. `--fix` first repairs, then reports:
 
+* it writes what the project needs to start (<<doctor-existing>>);
 * it wires the missing codegen bundles and removes those whose extension is gone, without a `<version>` when the BOM
   versions them; under a parent that wires them, it adds none;
 * it makes `annotationProcessorPaths` append to the parent's, or declares the indexer without the Vidocq parent;
@@ -942,6 +951,37 @@ report needs the compiled classes.
 
 `--verbose, -v` appends a per-status summary footer and the minimum Java version. Warnings
 never fail the command; only ✘ checks set a non-zero exit code.
+
+[#doctor-existing]
+==== An existing Maven project [.tag-new]#NEW#
+
+`vidocq create` writes a project that starts. A Maven project that existed before becomes an application with two
+commands (Vidocq/vidocq#938):
+
+[source,bash]
+----
+vidocq extension add rest-cassini
+vidocq doctor --fix
+----
+
+The first one adds the extension, and says that the project is not an application yet. The second one writes what is
+missing, and only that:
+
+* `vidocq-runtime-maven-plugin`, with `<extensions>true</extensions>`; the codegen paths of the extensions leave
+  `annotationProcessorPaths`, as the plugin wires them. Under `vidocq-runtime-parent`, neither the version nor
+  `<extensions>` is written;
+* `src/main/java/module-info.java`, for the module `vidocq.mainModule` names, else the package all the classes share,
+  else the groupId and the artifactId (`com.acme`, `my-shop`: `com.acme.my.shop`), then the directives of the
+  extensions. The modules your own code uses are yours to add: `javac` names each `requires` it misses;
+* the property `vidocq.mainModule`, with the name `module-info.java` declares;
+* `vidocq-runtime-core`, unless another dependency brings it.
+
+The versions are the BOM's, else the one of the Vidocq dependencies already there, else the CLI's. A class without a
+package cannot be in a Java module: `--fix` then writes neither `module-info.java` nor `vidocq.mainModule`, and names
+the file to move. The project needs Java 25: `--fix` does not change the release it compiles for.
+
+Without the CLI, name the plugin in full the first time, as the prefix `vidocq:` resolves through the pom:
+`mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:<version>:doctor -Dvidocq.doctor.fix`.
 
 [#completion]
 === `vidocq completion`

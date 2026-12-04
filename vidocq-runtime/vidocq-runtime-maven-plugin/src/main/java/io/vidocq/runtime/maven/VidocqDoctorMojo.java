@@ -24,6 +24,7 @@ import io.vidocq.runtime.tooling.Diagnostics;
 import io.vidocq.runtime.tooling.DoctorContext;
 import io.vidocq.runtime.tooling.DoctorFacts;
 import io.vidocq.runtime.tooling.DoctorReport;
+import io.vidocq.runtime.tooling.ExtensionCoordinate;
 import io.vidocq.runtime.tooling.KeyDoctor;
 import io.vidocq.runtime.tooling.ProjectDoctor;
 import org.apache.maven.artifact.Artifact;
@@ -68,8 +69,9 @@ public class VidocqDoctorMojo extends AbstractMojo {
     private boolean verbose;
 
     /**
-     * First repair what the project checks report as fixable: the codegen paths, {@code module-info.java}, the
-     * Maven wrapper.
+     * First repair what the project checks report as fixable: what the application needs to start (this plugin,
+     * {@code vidocq.mainModule}, {@code vidocq-runtime-core}, {@code module-info.java}), the codegen paths, the
+     * directives of {@code module-info.java}, the Maven wrapper.
      */
     @Parameter(property = "vidocq.doctor.fix", defaultValue = "false")
     private boolean fix;
@@ -81,7 +83,16 @@ public class VidocqDoctorMojo extends AbstractMojo {
     // package-private: a test feeds its own facts.
     DoctorContext context() {
         return DoctorFacts.gather(project.getBasedir().toPath(), System.getenv("JAVA_HOME"),
-                () -> DoctorFacts.Extensions.found(ProjectExtensionArtifacts.of(project).size(), classPath()));
+                this::extensions);
+    }
+
+    private DoctorFacts.Extensions extensions() {
+        return DoctorFacts.Extensions.found(ProjectExtensionArtifacts.of(project).size(), classPath(),
+                project.getArtifacts().stream().anyMatch(VidocqDoctorMojo::runtimeCore));
+    }
+
+    private static boolean runtimeCore(Artifact artifact) {
+        return DoctorFacts.RUNTIME_CORE.equals(new ExtensionCoordinate(artifact.getGroupId(), artifact.getArtifactId()));
     }
 
     /**
@@ -101,14 +112,14 @@ public class VidocqDoctorMojo extends AbstractMojo {
         Path basedir = project.getBasedir().toPath();
         if (fix) {
             try {
-                DoctorReport.fix(basedir, runtimeVersion, new LogReporter(getLog()));
+                DoctorReport.fix(basedir, runtimeVersion, this::extensions, new LogReporter(getLog()));
             } catch (IOException e) {
                 throw new MojoFailureException("vidocq:doctor could not fix the project: " + e.getMessage(), e);
             }
         }
         // The diagnosis of vidocq doctor too (#779); only the log levels and the way to fix are the goal's.
-        DoctorReport report = DoctorReport.of(basedir, context(),
-                DoctorFacts.Extensions.found(ProjectExtensionArtifacts.of(project).size(), classPath()));
+        DoctorReport report = DoctorReport.of(basedir, context(), extensions());
+        String fixCommand = ProjectDoctor.fixCommand(basedir, runtimeVersion);
         for (Diagnostic d : report.diagnostics()) {
             Consumer<CharSequence> log = level(getLog(), d.status());
             log.accept(DoctorReport.line(d));
@@ -116,7 +127,7 @@ public class VidocqDoctorMojo extends AbstractMojo {
                 log.accept("    ↳ " + d.hint());
             }
             if (DoctorReport.showsFix(d)) {
-                log.accept("    ↳ Fix: mvn vidocq:doctor -Dvidocq.doctor.fix");
+                log.accept("    ↳ Fix: " + fixCommand);
             }
         }
         Consumer<CharSequence> verdict = report.exitCode() == 0 ? getLog()::info : getLog()::error;

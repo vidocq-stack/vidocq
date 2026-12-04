@@ -62,7 +62,7 @@ public record DoctorReport(List<Diagnostic> diagnostics) {
     /** The diagnosis of the project in {@code dir} from facts already gathered, and its extensions. */
     public static DoctorReport of(Path dir, DoctorContext context, DoctorFacts.Extensions extensions) {
         List<Diagnostic> diagnostics = new ArrayList<>(Diagnostics.run(context));
-        diagnostics.addAll(ProjectDoctor.check(ProjectDoctor.read(dir, DoctorFacts::portFree)));
+        diagnostics.addAll(ProjectDoctor.check(ProjectDoctor.read(dir, DoctorFacts::portFree), extensions));
         diagnostics.addAll(KeyDoctor.check(KeyDoctor.read(dir, extensions)));
         return new DoctorReport(diagnostics);
     }
@@ -70,12 +70,13 @@ public record DoctorReport(List<Diagnostic> diagnostics) {
     /**
      * {@code --fix} / {@code -Dvidocq.doctor.fix}: repairs what the checks report as fixable in the project in
      * {@code dir}, before the diagnosis, through {@link ProjectDoctor#fix}, and says {@link #NOTHING_TO_FIX} when it
-     * changed nothing.
+     * changed nothing. {@code extensions} is asked once at most, as it may run Maven.
      *
      * @return whether it changed a file
      */
-    public static boolean fix(Path dir, String defaultRuntimeVersion, Reporter reporter) throws IOException {
-        boolean changed = ProjectDoctor.fix(dir, defaultRuntimeVersion, reporter);
+    public static boolean fix(Path dir, String defaultRuntimeVersion, Supplier<DoctorFacts.Extensions> extensions,
+                              Reporter reporter) throws IOException {
+        boolean changed = ProjectDoctor.fix(dir, defaultRuntimeVersion, extensions, reporter);
         if (!changed) {
             reporter.note(NOTHING_TO_FIX);
         }

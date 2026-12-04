@@ -47,6 +47,7 @@ import io.vidocq.runtime.tooling.DoctorReport;
 import io.vidocq.runtime.tooling.ExtensionEditor;
 import io.vidocq.runtime.tooling.KnownExtensions;
 import io.vidocq.runtime.tooling.PropertiesText;
+import io.vidocq.runtime.tooling.ProjectDoctor;
 import io.vidocq.runtime.tooling.ProjectScaffolder;
 import io.vidocq.runtime.tooling.ProjectSummary;
 import io.vidocq.runtime.tooling.RegistryEntry;
@@ -210,7 +211,7 @@ public final class CommandRunner {
                 }
                 yield 1;
             }
-            case ProjectExtensions.Resolution.Resolved(var extensions, _, var cached) -> {
+            case ProjectExtensions.Resolution.Resolved(var extensions, _, _, var cached) -> {
                 if (extensions.isEmpty()) {
                     CliOutput.println(CliOutput.dim(
                             "  (none — add one with 'vidocq extension add <id>')"));
@@ -252,21 +253,21 @@ public final class CommandRunner {
         Path cwd = Path.of("").toAbsolutePath();
         return runDoctor(doctor, cwd, () -> switch (resolveProjectExtensions(cwd, false)) {
             case ProjectExtensions.Resolution.Resolved r ->
-                    DoctorFacts.Extensions.found(r.extensions().size(), r.described());
+                    DoctorFacts.Extensions.found(r.extensions().size(), r.described(), r.runtimeCore());
             case ProjectExtensions.Resolution.Failed f   -> DoctorFacts.Extensions.failed(f.reason());
         });
     }
 
     /**
      * {@code vidocq doctor} on the project in {@code dir}. {@code extensions} counts its extensions and gives the
-     * jars to read the descriptions of the configuration keys from: it is asked once at most, and only for a
-     * Vidocq project, as it may run Maven.
+     * jars to read the descriptions of the configuration keys from: it is asked for a Vidocq project only, as it may
+     * run Maven, once for the report, and once for the fix of a pom that does not declare the runtime.
      */
     static int runDoctor(Command.Doctor doctor, Path dir, Supplier<DoctorFacts.Extensions> extensions) {
         CliOutput.println(CliOutput.bold("Vidocq doctor — environment & project checks"));
         CliOutput.println();
         if (doctor.fix()) {
-            fixProject(dir);
+            fixProject(dir, extensions);
         }
 
         // The diagnosis of vidocq:doctor too (#779); only the styling and the way to fix are the CLI's.
@@ -288,9 +289,9 @@ public final class CommandRunner {
     }
 
     /** {@code vidocq doctor --fix}: the repairs, before the report. */
-    private static void fixProject(Path dir) {
+    private static void fixProject(Path dir, Supplier<DoctorFacts.Extensions> extensions) {
         try {
-            DoctorReport.fix(dir, Version.runtime(), CLI_REPORTER);
+            DoctorReport.fix(dir, Version.runtime(), extensions, CLI_REPORTER);
         } catch (IOException e) {
             CliOutput.error("Could not fix the project: " + e.getMessage());
         }
@@ -917,12 +918,19 @@ public final class CommandRunner {
             return 1;
         }
         CliOutput.println();
-        if (!outcome.pomChanged()) {
+        if (outcome.pomChanged()) {
+            CliOutput.success("pom.xml updated.");
+            CliOutput.println(CliOutput.dim(
+                    "  Run 'mvn package' (or './mvnw package' if present) to fetch the new dependencies."));
+        } else {
             CliOutput.info(outcome.moduleInfoChanged() ? "pom.xml left untouched." : "No changes — pom.xml left untouched.");
-            return 0;
         }
-        CliOutput.success("pom.xml updated.");
-        CliOutput.println(CliOutput.dim("  Run 'mvn package' (or './mvnw package' if present) to fetch the new dependencies."));
+        if (add) {
+            ProjectDoctor.notAnApplicationYet(projectDir).ifPresent(lacking -> {
+                CliOutput.warning(lacking);
+                CliOutput.println(CliOutput.dim("  Run 'vidocq doctor --fix' to write what is missing."));
+            });
+        }
         return 0;
     }
 

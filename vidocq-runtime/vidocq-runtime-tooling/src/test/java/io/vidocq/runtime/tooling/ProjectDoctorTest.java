@@ -117,8 +117,9 @@ class ProjectDoctorTest {
 
     @Test
     void theProjectChecksAreNamed(@TempDir Path dir) throws IOException {
-        assertEquals(Set.of("Codegen bundles", "Vauban indexer", "Dependency codegen", "Module directives",
-                "Dev services", "Maven version", "HTTP port"), check(create(dir, Set.of("rest-cassini"), false)).keySet());
+        assertEquals(Set.of("Maven plugin", "Main module", "Runtime core", "Codegen bundles", "Vauban indexer",
+                "Dependency codegen", "Module directives", "Dev services", "Maven version", "HTTP port"),
+                check(create(dir, Set.of("rest-cassini"), false)).keySet());
     }
 
     // -------------------------------------------------------------------------
@@ -536,13 +537,18 @@ class ProjectDoctorTest {
     }
 
     @Test
-    void aProjectWithoutModuleInfoIsWarned(@TempDir Path dir) throws IOException {
+    void aProjectWithoutModuleInfoFailsAndGetsTheModuleItsPomNames(@TempDir Path dir) throws IOException {
         Path project = create(dir, Set.of(), true);
-        Files.delete(project.resolve("src/main/java/module-info.java"));
+        Path moduleInfo = project.resolve("src/main/java/module-info.java");
+        Files.delete(moduleInfo);
 
         Diagnostic directives = check(project).get("Module directives");
-        assertEquals(Diagnostic.Status.WARN, directives.status());
-        assertFalse(directives.fixable());
+        assertEquals(Diagnostic.Status.FAIL, directives.status());
+        assertTrue(directives.fixable());
+
+        String name = check(project).get("Main module").detail();
+        ProjectDoctor.fix(project, RUNTIME, new RecordingReporter());
+        assertEquals("module " + name + " {\n}\n", Files.readString(moduleInfo));
     }
 
     // -------------------------------------------------------------------------

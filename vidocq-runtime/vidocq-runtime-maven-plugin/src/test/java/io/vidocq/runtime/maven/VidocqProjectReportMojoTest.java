@@ -46,6 +46,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
+import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -106,7 +107,7 @@ class VidocqProjectReportMojoTest {
     @Test
     void doctorCountsTheExtensionsOfTheProject() throws Exception {
         MavenProject project = project();
-        Files.writeString(dir.resolve("pom.xml"), "<project><parent><groupId>io.vidocq.runtime</groupId></parent></project>");
+        startable();
         project.setFile(dir.resolve("pom.xml").toFile());
 
         mojo(new VidocqDoctorMojo(), project).execute();
@@ -155,23 +156,17 @@ class VidocqProjectReportMojoTest {
     @Test
     void aFixableCheckNamesTheGoalThatFixesIt() throws Exception {
         MavenProject project = project();
-        Files.writeString(dir.resolve("pom.xml"), """
-                <project>
-                    <parent>
-                        <groupId>io.vidocq.runtime</groupId>
-                        <artifactId>vidocq-runtime-parent</artifactId>
-                        <version>0.4.0</version>
-                    </parent>
+        startable();
+        Path pom = dir.resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("    <build>\n", """
                     <dependencies>
                         <dependency>
                             <groupId>%s</groupId>
                             <artifactId>%s</artifactId>
                         </dependency>
                     </dependencies>
-                </project>
-                """.formatted(CASSINI_GROUP, CASSINI));
-        Files.writeString(Files.createDirectories(dir.resolve("src/main/java")).resolve("module-info.java"),
-                "module com.acme.demo {\n}\n");
+                    <build>
+                """.formatted(CASSINI_GROUP, CASSINI)));
 
         assertThrows(MojoFailureException.class, () -> mojo(new VidocqDoctorMojo(), project).execute());
 
@@ -182,14 +177,14 @@ class VidocqProjectReportMojoTest {
     @Test
     void doctorPrintsTheLinesOfTheSharedReport() throws Exception {
         MavenProject project = project();
-        Files.writeString(dir.resolve("pom.xml"), "<project><parent><groupId>io.vidocq.runtime</groupId></parent></project>");
+        startable();
         VidocqDoctorMojo mojo = mojo(new VidocqDoctorMojo(), project);
         set(mojo, "verbose", true);
 
         mojo.execute();
 
         DoctorReport report = DoctorReport.of(dir, System.getenv("JAVA_HOME"),
-                () -> DoctorFacts.Extensions.found(2, List.of()));
+                () -> DoctorFacts.Extensions.found(2, List.of(), true));
         List<String> expected = report.diagnostics().stream().map(DoctorReport::line).toList();
         List<String> printed = lines.stream().map(l -> l.substring(l.indexOf(": ") + 2))
                 .filter(l -> !l.startsWith(" ")).toList();
@@ -264,8 +259,7 @@ class VidocqProjectReportMojoTest {
     @Test
     void doctorChecksTheKeyDescriptionsAfterTheProject() throws Exception {
         MavenProject project = project();
-        Files.writeString(dir.resolve("pom.xml"),
-                "<project><parent><groupId>io.vidocq.runtime</groupId></parent></project>");
+        startable();
 
         mojo(new VidocqDoctorMojo(), project).execute();
 
@@ -275,11 +269,73 @@ class VidocqProjectReportMojoTest {
         assertEquals("info:   No blocking issues found.", lines.get(lines.size() - 2), lines.toString());
     }
 
+    /**
+     * An application that has what it needs to start, the runtime through its extension: only the artifacts Maven
+     * resolved tell that it is there (Vidocq/vidocq#938).
+     */
+    private void startable() throws IOException {
+        Files.writeString(dir.resolve("pom.xml"), """
+                <project>
+                    <parent>
+                        <groupId>io.vidocq.runtime</groupId>
+                        <artifactId>vidocq-runtime-parent</artifactId>
+                        <version>0.4.0</version>
+                    </parent>
+                    <artifactId>demo</artifactId>
+                    <properties>
+                        <vidocq.mainModule>com.acme.demo</vidocq.mainModule>
+                    </properties>
+                    <build>
+                        <plugins>
+                            <plugin>
+                                <groupId>io.vidocq.runtime</groupId>
+                                <artifactId>vidocq-runtime-maven-plugin</artifactId>
+                            </plugin>
+                        </plugins>
+                    </build>
+                </project>
+                """);
+        Files.writeString(Files.createDirectories(dir.resolve("src/main/java")).resolve("module-info.java"),
+                "module com.acme.demo {\n}\n");
+    }
+
+    /** Vidocq/vidocq#938: the runtime is neither declared nor brought by an extension. */
+    @Test
+    void doctorFailsWithoutTheRuntimeOnTheClassPath() throws Exception {
+        MavenProject project = project();
+        startable();
+        project.setArtifacts(project.getArtifacts().stream()
+                .filter(a -> !a.getArtifactId().equals("vidocq-runtime-core")).collect(Collectors.toSet()));
+
+        assertThrows(MojoFailureException.class, () -> mojo(new VidocqDoctorMojo(), project).execute());
+
+        assertTrue(lines.contains("error: ✘ Runtime core      vidocq-runtime-core is not in the runtime dependencies"),
+                lines.toString());
+    }
+
+    /** The prefix {@code vidocq:} resolves through the plugin of the pom: without it, the fix has its full name. */
+    @Test
+    void theFixOfAProjectWithoutThePluginHasItsFullName() throws Exception {
+        MavenProject project = project();
+        Files.writeString(dir.resolve("pom.xml"), """
+                <project>
+                <groupId>io.vidocq.runtime.acme</groupId>
+                <artifactId>plain</artifactId>
+                </project>
+                """);
+        VidocqDoctorMojo mojo = mojo(new VidocqDoctorMojo(), project);
+        set(mojo, "runtimeVersion", "1.2.3");
+
+        assertThrows(MojoFailureException.class, mojo::execute);
+
+        assertTrue(lines.contains("error:     ↳ Fix: mvn io.vidocq.runtime:vidocq-runtime-maven-plugin:1.2.3:doctor"
+                + " -Dvidocq.doctor.fix"), lines.toString());
+    }
+
     /** The project of {@link #project()}, one of whose jars describes a key, with this {@code vidocq.properties}. */
     private MavenProject describedProject(String config) throws IOException {
         MavenProject project = project();
-        Files.writeString(dir.resolve("pom.xml"),
-                "<project><parent><groupId>io.vidocq.runtime</groupId></parent></project>");
+        startable();
         Files.writeString(dir.resolve("vidocq.properties"), config);
         Path jar = dir.resolve("sample.jar");
         try (OutputStream out = Files.newOutputStream(jar); var zip = new JarOutputStream(out)) {

@@ -19,11 +19,16 @@
  */
 package io.vidocq.runtime.tooling;
 
+import io.vidocq.runtime.tooling.PomConverter.Element;
+
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Adds or removes a project-level {@code <dependency>} block in a Maven POM,
@@ -88,26 +93,26 @@ public final class PomEditor {
         Span region = projectDependenciesRegion(pom);
         if (region != null) {
             int close = region.end() - DEPENDENCIES_CLOSE.length();
-            int lineStart = pom.lastIndexOf('\n', close) + 1;
-            String baseIndent = pom.substring(lineStart, close);
+            String baseIndent = lineBefore(pom, close);
             String childIndent = isBlank(baseIndent) ? baseIndent + "    " : TWO_INDENTS;
             String block = coordinate.dependencyXml(childIndent, version, scope) + "\n";
-            return new Result(pom.substring(0, lineStart) + block + pom.substring(lineStart), true);
+            return new Result(insertBeforeLine(pom, close, block), true);
         }
         // No <dependencies> element — create one before </project>.
         int proj = pom.indexOf(PROJECT_CLOSE);
         if (proj < 0) {
             throw new IllegalArgumentException("Not a valid pom.xml: missing </project>.");
         }
-        int lineStart = pom.lastIndexOf('\n', proj) + 1;
-        String projIndent = pom.substring(lineStart, proj);
+        String projIndent = lineBefore(pom, proj);
         String depsIndent = isBlank(projIndent) ? projIndent + "    " : "    ";
         String block = depsIndent + "<dependencies>\n"
                 + coordinate.dependencyXml(depsIndent + "    ", version, scope) + "\n"
                 + depsIndent + "</dependencies>\n";
-        return new Result(pom.substring(0, lineStart) + block + pom.substring(lineStart), true);
+        return new Result(insertBeforeLine(pom, proj, block), true);
     }
 
+    private static final String PROPERTIES_OPEN = "<properties>";
+    private static final String PROPERTIES_CLOSE = "</properties>";
     private static final String PLUGIN_OPEN = "<plugin>";
 
     /**
@@ -123,7 +128,12 @@ public final class PomEditor {
         List<int[]> skipped = outsideProjectBuild(pom);
         Span declared = pluginElement(pom, plugin, skipped);
         if (declared == null) {
-            return addPlugin(pom, plugin, dependency, version, pluginVersion, skipped);
+            // As a build extension where the pom names the version itself: without vidocq-runtime-parent, which
+            // manages both, a plugin that is no extension would run none of its goals (Vidocq/vidocq#380).
+            return addPlugin(pom, plugin, pluginVersion, pluginVersion != null,
+                    indent -> indent + DEPENDENCIES_OPEN + "\n"
+                            + dependency.dependencyXml(indent + INDENT, version) + "\n"
+                            + indent + DEPENDENCIES_CLOSE + "\n", skipped);
         }
         int deps = indexWithin(pom, DEPENDENCIES_OPEN, declared, skipped);
         if (deps >= 0) {
@@ -140,9 +150,23 @@ public final class PomEditor {
         return new Result(insertBeforeLine(pom, pluginClose, block), true);
     }
 
-    /** Declares {@code plugin} with {@code dependency} in the project build's {@code <plugins>}, created if needed. */
-    private static Result addPlugin(String pom, ExtensionCoordinate plugin, ExtensionCoordinate dependency,
-                                    String version, String pluginVersion, List<int[]> skipped) {
+    /**
+     * Declares {@code plugin} in the project build's {@code <plugins>}, created if needed, at {@code version} (none
+     * when {@code null}: a parent manages it), and as a build extension when {@code extensions}. Unchanged when the
+     * project build declares it.
+     */
+    public static Result addPlugin(String pom, ExtensionCoordinate plugin, String version, boolean extensions) {
+        List<int[]> skipped = outsideProjectBuild(pom);
+        return pluginElement(pom, plugin, skipped) != null ? new Result(pom, false)
+                : addPlugin(pom, plugin, version, extensions, _ -> "", skipped);
+    }
+
+    /**
+     * {@link #addPlugin(String, ExtensionCoordinate, String, boolean)} with {@code content} after the coordinates,
+     * written for the indentation it is given.
+     */
+    private static Result addPlugin(String pom, ExtensionCoordinate plugin, String version, boolean extensions,
+                                    UnaryOperator<String> content, List<int[]> skipped) {
         int plugins = indexOutside(pom, PLUGINS_OPEN, 0, skipped);
         String pluginIndent;
         String prefix;
@@ -177,10 +201,9 @@ public final class PomEditor {
                 + pluginIndent + PLUGIN_OPEN + "\n"
                 + child + "<groupId>" + plugin.groupId() + "</groupId>\n"
                 + child + ARTIFACT_ID_OPEN + plugin.artifactId() + ARTIFACT_ID_CLOSE + "\n"
-                + (pluginVersion == null ? "" : child + "<version>" + pluginVersion + "</version>\n")
-                + child + DEPENDENCIES_OPEN + "\n"
-                + dependency.dependencyXml(child + INDENT, version) + "\n"
-                + child + DEPENDENCIES_CLOSE + "\n"
+                + (version == null ? "" : child + "<version>" + version + "</version>\n")
+                + (extensions ? child + "<extensions>true</extensions>\n" : "")
+                + content.apply(child)
                 + pluginIndent + PLUGIN_CLOSE + "\n"
                 + suffix;
         return new Result(insertBeforeLine(pom, at, block), true);
@@ -228,6 +251,42 @@ public final class PomEditor {
             }
         }
         return null;
+    }
+
+    /**
+     * Sets the project property {@code name}, after the others; {@code <properties>} is created after the coordinates
+     * when the pom has none. Unchanged when the pom sets it.
+     */
+    public static Result addProperty(String pom, String name, String value) {
+        String line = "<" + name + ">" + value + "</" + name + ">";
+        Optional<Element> properties = PomConverter.topLevel(pom, "properties");
+        if (properties.isEmpty()) {
+            Element after = Stream.of("name", "packaging", "version", "artifactId", "parent")
+                    .flatMap(e -> PomConverter.topLevel(pom, e).stream())
+                    .max(Comparator.comparingInt(Element::end))
+                    .orElseThrow(() -> new IllegalArgumentException("Not a valid pom.xml: no coordinates."));
+            String own = lineBefore(pom, after.start());
+            String indent = isBlank(own) ? own : INDENT;
+            // A blank line before, where the pom leaves one between its sections.
+            String separator = pom.startsWith("\n\n", after.end()) ? "\n\n" : "\n";
+            return new Result(PomConverter.insert(pom, after.end(), separator + indent + PROPERTIES_OPEN + "\n"
+                    + indent + INDENT + line + "\n" + indent + PROPERTIES_CLOSE), true);
+        }
+        Element element = properties.get();
+        if (PomConverter.child(pom, element, name).isPresent()) {
+            return new Result(pom, false);
+        }
+        int close = element.end() - PROPERTIES_CLOSE.length();
+        if (!pom.startsWith(PROPERTIES_CLOSE, close)) { // <properties/>
+            String own = lineBefore(pom, element.start());
+            return new Result(pom.substring(0, element.start()) + PROPERTIES_OPEN + "\n"
+                    + childIndent(pom, element.start()) + line + "\n" + (isBlank(own) ? own : "") + PROPERTIES_CLOSE
+                    + pom.substring(element.end()), true);
+        }
+        List<Element> set = PomConverter.children(pom, element);
+        String own = set.isEmpty() ? null : lineBefore(pom, set.getLast().start());
+        String indent = own != null && isBlank(own) ? own : childIndent(pom, element.start());
+        return new Result(insertBeforeLine(pom, close, indent + line + "\n"), true);
     }
 
     /**
@@ -635,6 +694,9 @@ public final class PomEditor {
     /** Inserts {@code block} at the start of the line holding {@code index}. */
     private static String insertBeforeLine(String pom, int index, String block) {
         int lineStart = pom.lastIndexOf('\n', index) + 1;
+        if (!isBlank(pom.substring(lineStart, index))) { // the element at index shares its line: it gets its own
+            return pom.substring(0, index) + "\n" + block + pom.substring(index);
+        }
         return pom.substring(0, lineStart) + block + pom.substring(lineStart);
     }
 
