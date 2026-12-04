@@ -100,9 +100,12 @@ Vauban provides the CDI bootstrap (BCE) that discovers `@Repository` interfaces 
 == Quick links
 
 * xref:getting-started.adoc[Getting started]
+* xref:integration.adoc[Integration]: Vidocq, a `main`, Tomcat, Open Liberty, Quarkus
+* xref:configuration.adoc[Configuration]: the pool, the transactions and the repositories, with the messages you get when something is wrong
 * xref:usage.adoc[Usage]
+* xref:vidocq-extension.adoc[With Vidocq: report and dev console]
 * xref:concepts.adoc[Concepts]
 * xref:internals.adoc[Internals]
-* xref:tck.adoc[TCK status]
 * xref:reference.adoc[Reference]
+* xref:tck.adoc[TCK status]
 * xref:migration.adoc[Migration from Spring Data / HikariCP]

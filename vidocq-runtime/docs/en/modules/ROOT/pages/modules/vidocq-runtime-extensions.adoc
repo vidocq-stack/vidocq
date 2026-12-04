@@ -73,19 +73,19 @@
 
 | `vidocq-runtime-mansart-pool-extension`
 | `jakartaee-web`
-| JDBC connection pooling via xref:mansart::index.adoc[Mansart] Pool (companion `-datasources-codegen` artefact for multi-datasource holders). [[mansart-pool-connection-decorators]]Each connection the application gets, from the `@Default` pool and from each `@Named` one, goes through the `JdbcConnectionDecorator` services on the module path, with the datasource's name: the hook a telemetry glue module uses to trace SQL. Without any, the pool's own connection is returned. Its section of the startup report is a live dev console panel(<<mansart-pool-panel>>).
+| JDBC connection pooling via xref:mansart::index.adoc[Mansart] Pool (companion `-datasources-codegen` artefact for multi-datasource holders). [[mansart-pool-connection-decorators]]A `JdbcConnectionDecorator` service can wrap each connection the application gets: xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-connection-decorators[Put your own code around the connections]. Its section of the startup report is a live dev console panel (<<mansart-pool-panel>>). Its keys: xref:{page-component-version}@mansart::configuration.adoc#with-vidocq[Mansart, Configuration].
 
 | `vidocq-runtime-mansart-pool-telemetry-extension`
 | `jakartaee-web`
-| [[jdbc-telemetry]]Database spans: with the Telemetry and Mansart Pool extensions, each statement the application runs on a Vidocq DataSource becomes an OpenTelemetry CLIENT span, child of the current one: the request's span under Humboldt. The span is named `<operation> <table>` (`SELECT books`), else after the operation, else after the database, and carries `db.system.name`, `db.namespace`, `db.operation.name`, `db.collection.name`, `db.query.text`, `server.address` and `server.port`, as the OpenTelemetry database conventions name them, plus `vidocq.datasource.name`. A plain `Statement`'s text has its literals replaced by `?`; a prepared statement's is kept as is, with its `?`. A failing statement records the exception, sets the status to ERROR and adds `db.response.status_code` (the SQLSTATE). A batch is one span. Its catalog id is `jdbc-telemetry`: `vidocq extension add` and `vidocq create` add it as soon as the project declares both `telemetry-humboldt` and `pool-mansart`, and `extension remove` takes it away with either. It plugs into the pool through `JdbcConnectionDecorator` (<<mansart-pool-connection-decorators>>) and depends on the OpenTelemetry API only, which Telemetry already brings; the wrappers it puts around connections and statements are generated from the `java.sql` interfaces, with no dynamic proxy.
+| [[jdbc-telemetry]]Database spans: with the Telemetry and Mansart Pool extensions, each statement the application runs on a Vidocq DataSource becomes an OpenTelemetry CLIENT span, child of the one of the request. Its catalog id is `jdbc-telemetry`, added by the CLI as soon as the project declares both. See xref:{page-component-version}@mansart::vidocq-extension.adoc#jdbc-telemetry[Database spans].
 
 | `vidocq-runtime-mansart-data-extension`
 | `jakartaee-web`
-| Jakarta Data 1.0 via Mansart — scans `@Repository`, implementations generated via APT (companion `-codegen` artefact). Its section of the startup report is the application's entities and repositories, a dev console panel(<<mansart-data-catalogue>>). [[mansart-data-dialects]]The SQL dialects come with it: H2's and PostgreSQL's, without their JDBC drivers, so the application declares its driver only. At start-up, the connectivity check (`vidocq.data.checkOnStart`, on by default) also asks the dialects whether one supports the database, and fails the boot naming what is missing, instead of the first query. [[mansart-data-apis]]The extension brings the Jakarta Persistence API and `requires transitive jakarta.persistence` and `jakarta.data`: an application that requires it compiles its `@Entity`, `@Id` and `@Column` and its repositories without a dependency or a `requires` of its own.
+| Jakarta Data 1.0 via Mansart — scans `@Repository`, implementations generated via APT (companion `-codegen` artefact). Its section of the startup report is the application's entities and repositories, a dev console panel (<<mansart-data-catalogue>>). [[mansart-data-dialects]]The SQL dialects come with it: H2's and PostgreSQL's, without their JDBC drivers, so the application declares its driver only. At start-up, the connectivity check (`vidocq.data.checkOnStart`, on by default) also asks the dialects whether one supports the database, and fails the boot naming what is missing, instead of the first query. [[mansart-data-apis]]The extension brings the Jakarta Persistence API and `requires transitive jakarta.persistence` and `jakarta.data`: an application that requires it compiles its `@Entity`, `@Id` and `@Column` and its repositories without a dependency or a `requires` of its own.
 
 | `vidocq-runtime-mansart-transactions-extension`
 | `jakartaee-web`
-| Handles `@Transactional` via `transactions-mansart` (companion `-codegen` artefact). One dependency is enough: it also brings the JDBC-to-JTA bridge, so Mansart Data writes actually join the transaction (<<mansart-transactions-jdbc-bridge>>). A transaction a request leaves active is rolled back when the request ends (<<mansart-transactions-request-end>>).
+| Handles `@Transactional` via `transactions-mansart` (companion `-codegen` artefact). One dependency is enough: it also brings the JDBC-to-JTA bridge, so Mansart Data writes actually join the transaction (<<mansart-transactions-jdbc-bridge>>). A transaction a servlet leaves active is rolled back when the request ends (<<mansart-transactions-request-end>>).
 
 | `vidocq-runtime-noether-persistence-extension`
 | `jakartaee-web`
@@ -1269,360 +1269,67 @@ The section and the panel read Knock's `HealthCheckRegistry` bean, resolved once
 [#mansart-pool-panel]
 == Mansart pools in the startup report and the dev console
 
-`vidocq-runtime-mansart-pool-extension` writes the section `mansart-pool`, *Mansart pools*, of the xref:modules/vidocq-runtime-core.adoc#startup-report[startup report], and the xref:dev-console.adoc[dev console] shows it live, one card per pool. The pools open in `beforeStart`, before the container, so that the extensions after this one find them.
-
-The unnamed pool, the one of `vidocq.pool.url` injected as `@Default`, is labelled `@Default`; named pools, `vidocq.pool.<name>.url`, follow under their name, in name order. A pool named `default` is never mistaken for the unnamed one.
+`vidocq-runtime-mansart-pool-extension` writes the section `mansart-pool` of the startup report, and the dev console shows it live. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-panel[Mansart pools in the startup report and the dev console].
 
 [#mansart-pool-boot-facts]
 === Boot facts
 
-The summary names the pools and their total size: `2 pools (@Default, audit), 12 connections max`, or `idle: no vidocq.pool[.<name>].url` when no pool is configured. The detailed report, which the console always has, adds for each pool:
-
-[cols="1,3"]
-|===
-| Row | Value
-
-| `<label>`
-| In a `dev` launch, the JDBC URL without its credentials; otherwise, the database kind only: `h2 mem`, `postgresql`.
-
-| `<label> user`
-| The user name, in a `dev` launch only.
-
-| `<label> size`
-| `min idle 0 (boot only), max 8`: `minIdle` is only honoured when the pool opens.
-
-| `<label> timeouts`
-| `acquire PT5S, idle PT10M, lifetime PT30M`.
-
-| `<label> checks`
-| The validation mode and timeout, and leak detection: `validation PERIODIC PT1S, leaks off`.
-
-| `<label> xa`
-| The `XADataSource` class, when XA is on.
-
-| `<label> source`
-| The dev service that provided the pool, and where it listens: `dev service postgres, localhost:54213`. In a `dev` launch only, when `vidocq:dev` marked the pool's URL with `vidocq.dev.provided.<key>=<provider id>`.
-
-| `<label> password`
-| `configured` or `not configured`, never the password.
-
-| `<label> url credentials`
-| `configured`, when the URL itself carried credentials, which the URL row no longer shows.
-
-| `<label> driver properties`
-| The keys of the driver properties, never their values.
-|===
-
-.The H2 example launched in dev (the second pool shortened)
-[source,text]
-----
-mansart-pool  Mansart pools | 1 ms
-  2 pools (@Default, audit), 12 connections max
-  @Default           jdbc:h2:mem:mansart-vidocq-demo;DB_CLOSE_DELAY=-1
-  @Default user      sa
-  @Default size      min idle 0 (boot only), max 8
-  @Default timeouts  acquire PT5S, idle PT10M, lifetime PT30M
-  @Default checks    validation PERIODIC PT1S, leaks off
-  @Default xa        org.h2.jdbcx.JdbcDataSource
-  @Default password  not configured
-  audit              jdbc:h2:mem:mansart-vidocq-audit;DB_CLOSE_DELAY=-1
-  ...
-----
-
-A URL loses its user info (`//user:password@`, Oracle's `user/password@`) and every parameter or setting whose key holds `password`, `passwd`, `pwd`, `secret`, `token` or `credential`: `jdbc:postgresql://audit:s3cret@db.example:5432/audit?sslpassword=k3y&ssl=true` shows as `jdbc:postgresql://db.example:5432/audit?ssl=true`. The user info runs to the last `@` before the first `?` or `;`, whatever the password holds, a `/`, a `//`, a `+`, an `=` or an `@`: `jdbc:oracle:thin:scott/Xy7+//Qp4==@db:1521:orcl` shows as `jdbc:oracle:thin:@db:1521:orcl`. A URL that cannot be read shows as `jdbc:<sub-protocol>:…`, and so does one whose password holds a `?` or a `;` — with one known exception: when what follows that `?` or `;` reads as a parameter whose key names a user, a mail or a secret (`pa;pwd=x@host`), the redactor takes it for a parameter and the first part of the password stays visible. Failing closed there would also hide ordinary URLs such as `;password=P@ss`, so it is left as it is and documented. The error of `xa=true` for a URL whose `XADataSource` cannot be guessed quotes the URL the same way.
+See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-boot-facts[Boot facts].
 
 [#mansart-pool-live]
 === Live values
 
-One group per pool, read from the pool's own counters, without a lock and without I/O:
-
-[cols="1,1,3"]
-|===
-| Key | Kind | Value
-
-| `active`, `idle`
-| gauge, max `maxSize`
-| The connections lent, and those ready to lend.
-
-| `waiting`
-| gauge
-| The borrowers waiting for a connection, an estimate.
-
-| `borrows`, `timeouts`
-| counter
-| The borrows so far, and those that gave up after `acquireTimeout`.
-
-| `leaks`
-| counter
-| The connections held beyond `leakDetectionThreshold`; `leak detection off` while the threshold is `PT0S`, the default.
-
-| `mean-borrow`
-| duration
-| The mean borrow time over the pool's whole life, waiting and opening a connection included; `no borrow yet` before the first. Shown as a number, never plotted.
-|===
-
-Two charts per pool: *Connections* — active, idle stacked on it, waiting, under the dashed `maxSize` — and *Throughput* — borrows and timeouts per second.
-
-Two readings of the gauges would be wrong:
-
-* `maxSize - active - idle` is not free capacity: a borrower that is still opening its connection counts in none of them.
-* The figures are not read at one instant: each is read on its own, so `active + idle` can dip, or briefly exceed what the pool holds, while a connection moves from one to the other.
+See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-live[Live values].
 
 [#mansart-pool-sql]
 === Tables and a SQL editor
 
-Under `mvn vidocq:dev`, each pool also has a tab of the *Mansart pools* panel, named after it — `@Default` first, then the named pools in name order — whose list offers five actions. They answer in the dev console's xref:dev-console.adoc#rows-table[table of rows].
-
-* *Tables* lists the tables and views of the pool's catalog and its schemas, the system ones (`information_schema`, `pg_catalog`…) left out, in schema then name order: schema, name, kind (`TABLE`, `BASE TABLE`, `VIEW`…) and number of columns, with a *Describe* and a *Preview* button that fill those forms with the table. The line says `12 tables, 2 views`.
-* *Describe* takes one of the tables listed at boot: each column's name, SQL type with its size (`varchar(200)`, `numeric(10,2)`), whether it is nullable, its default, its place in the primary key, and the `table.column` a foreign key refers to; the line names its indexes, `9 columns · indexes: tasks_pkey (id), tasks_status_due_idx (status, due_date)`.
-* *Preview* shows the first rows of one, 100 unless you say from 1 to 1000: `SELECT * FROM "public"."tasks"`, the table quoted as the database quotes a name, read in a transaction rolled back.
-* *Query* runs a statement that only reads — its first word, comments skipped, is `SELECT`, `WITH`, `VALUES`, `SHOW`, `EXPLAIN` or `TABLE`, anything else refused before it runs: `Query only reads: use Execute` — on a read-only connection, in a transaction always rolled back. It shows 100 rows at most; the line says `3 rows in 12 ms`, or `first 100 rows in 40 ms` when there are more, or when the body had to leave rows out to stay within 256 KiB: the line then counts the rows the table shows (`first 25 rows`), never the rows read.
-* *Execute* runs any one statement, asked first (`Runs this SQL on @Default. A DDL statement (CREATE, ALTER, DROP, TRUNCATE…) may be committed by the database itself whatever is chosen.`), in a transaction that its *Transaction* list says to roll back, the default, or to commit; it is always rolled back when the statement fails. It answers the rows the statement returns, an `UPDATE … RETURNING` included, or how many it changed: `3 rows · rolled back`. PostgreSQL rolls a `CREATE TABLE` back; most databases commit a DDL statement whatever is asked.
-
-The form has two fields: `sql`, the statement, in the dev console's query editor with the pool's language (xref:dev-console.adoc#query-sql[SQL]), and `params`, its named parameters as a JSON object, whose schema follows the statement. A `:name` outside a string, a quoted name and a comment is bound with the member `name` of `params`, as `setObject`: a string, a number (an integer as a `long`), a boolean or `null`, and a list as a SQL array where the driver makes one (`WHERE id = ANY(:ids)`); a cast such as `due::text` is no parameter. On PostgreSQL a string is bound untyped, so that the database types it from where it is: `{"day": "2026-10-01"}` is a date in `due_date < :day`, and a time with its offset, a UUID or an enum constant work the same way; a parameter PostgreSQL cannot type, such as `:p` in `:p IS NULL`, makes the statement run again with its strings and its nulls bound as text. A `$$…$$` or `E'…'` string is read as a string, as `'…'` is. A parameter with no member is refused before anything runs, `missing parameter id`, and so is a text of two statements, `one statement at a time`; a last `;` is fine.
-
-[source,text]
-----
-SELECT t.title, p.name FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.status = :status
-                                                                            params: {"status": "OPEN"}
-UPDATE tasks SET priority = 'HIGH' WHERE id = :id RETURNING id, priority      params: {"id": 3}
-----
-
-*Values.* A long text and binary are read through their stream, up to what is shown (10 000 characters, 64 bytes) and no further, where the driver streams them; a number is shown as a number, but a `numeric` and an integer past 2^53 as their text, so that nothing is rounded; a date, a time or a timestamp as ISO text, with its offset when it has a zone (`2026-10-01T12:00+02:00`); binary as `0x` and the hex of its first 64 bytes, `…` after when there are more; an array as the JSON of its elements, an array of arrays as nested JSON; a text past 10 000 characters cut with `…`; anything else, a `json`, an `interval`, as the driver writes it.
-
-*Failures.* A statement runs at most 30 seconds, then is cancelled: `the statement ran past 30 s and was cancelled`. A failing statement shows the database's message, on one line, with the pool's URL, its password, its user and the URL's host and port or the path of a file database masked (the user after the word `user`, and wherever it is quoted, `role "app" does not exist`); *Exchange* holds the statement, its parameters, the transaction, the `SQLState` and the vendor code. A pool with no connection to lend answers once its `acquireTimeout` has passed. Every call takes a connection from the pool and gives it back as it was, its auto-commit, read-only flag, schema, catalog and transaction isolation restored (a `SET SCHEMA` or a `SET search_path` through *Execute* does not reach the application). Any other session state a statement sets, such as PostgreSQL's `SET ROLE`, is left to the database's own rollback, which does not undo it once committed.
-
-*A database that does not answer.* The console runs one action at a time per panel, and every pool shares the one `mansart-pool` panel: a call that waits on a database that stopped answering keeps the actions of every pool refused (`409`) until it ends, and a slow *Query* holds the others for up to its 30 seconds. `setQueryTimeout` cannot cancel through a dead socket, and *Tables* and *Describe* read the database's metadata with no timeout of their own: a socket timeout (`socketTimeout` on the PostgreSQL URL, `NETWORK_TIMEOUT` on H2's) is the pool configuration's job, and ends the wait. The boot's own read of foreign keys is the exception: it is bounded to 10 seconds.
-
-*The `sql` language.* What the editor knows of the pool is read once per boot from `DatabaseMetaData` and offered as the language `sql-<pool>` — `sql-default` for `@Default`, a named pool's name in lower case: SQL-92's keywords and the product's (`getSQLKeywords()`), the common functions, the database's identifier quote and how it stores a name written without quotes; each table and view, bare in the current schema and `schema.name` in another, with its columns, their JSON type and `<SQL type> · column`, and a column of a single-column foreign key leading to the table it refers to. On PostgreSQL its `reserved` words, the `R` and `T` words of `pg_get_keywords()`, are the only ones a name is quoted for, and the keywords the editor colours are those and the words of a query's structure: `position`, `comments`, `text`, `date` or `owner` are plain names, as `getSQLKeywords()` alone would make them keywords. The foreign keys are read once per schema, `getImportedKeys(catalog, schema, null)`, where the driver accepts it, one call per table otherwise, on a read-only connection and within 10 seconds, a WARNING saying so when some were left. Past 1 MiB it is written without the details, then without the types, then with the dialect alone, no table at all; past it still, the pool has no language, which a WARNING says. A pool whose tables cannot be read at boot gets that dialect alone too, with `"` as its identifier quote, so that the editor reads SQL as SQL and never falls back to JDQL's words; it has no *Describe* and no *Preview*, which a WARNING says without its URL; *Tables*, *Query* and *Execute* still work. A table created later is listed by *Tables* but known to the editor, *Describe* and *Preview* after the next dev reload only.
+See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-sql[Tables and a SQL editor].
 
 [#mansart-pool-001]
 === MANSART-POOL-001 — pre-fill opened nothing
 
-A pool whose `minIdle` asks for connections at boot opened none of them. The pool gives up its pre-fill at the first failure, without a word, and opens connections on demand only, so the first requests pay for them, and fail if the cause is still there:
-
-[source,text]
-----
-[MANSART-POOL-001] Pool 'ghost' opened none of the 1 connection its minIdle asks for at boot: the pool gave up at the first failure and opens connections on demand only Check vidocq.pool.ghost.url, the credentials and the JDBC driver on the module path
-----
-
-Check the URL, the credentials and the JDBC driver of that pool.
+A pool whose `minIdle` asks for connections at start opened none of them. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-001[MANSART-POOL-001 — pre-fill opened nothing].
 
 [#mansart-pool-002]
 === MANSART-POOL-002 — named pool without its bean
 
-A named pool is open, but no `@Named("<name>") DataSource` bean serves it: the bean is generated at compile time by `vidocq-runtime-mansart-pool-datasources-codegen`, which the application's annotation processor paths lack, or which never saw the name. The processor takes a name from a `vidocq.pool.<name>.url` of the `vidocq.properties` it compiles with, or from `@VidocqDataSources("<name>")`; a name set only in an environment variable or a system property is invisible to it. An injection or a repository routed to that pool fails on its first use:
-
-[source,text]
-----
-[MANSART-POOL-002] Named pool 'ghost' is open, but no @Named("ghost") DataSource bean serves it: an injection or a repository routed to it fails on first use Add vidocq-runtime-mansart-pool-datasources-codegen to the annotationProcessorPaths of the application, and declare 'ghost' where the build sees it: vidocq.pool.ghost.url in vidocq.properties, or @VidocqDataSources("ghost")
-----
-
-When the container cannot say which beans it has, no pool is flagged: the report never guesses.
+A named pool is open, but the application was compiled without the bean that serves it. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-pool-002[MANSART-POOL-002 — named pool without its bean].
 
 [#mansart-data-catalogue]
 == The Mansart Data catalogue in the startup report and the dev console
 
-`vidocq-runtime-mansart-data-extension` writes the section `mansart-data`, *Mansart Data*, of the xref:modules/vidocq-runtime-core.adoc#startup-report[startup report]: what Mansart Data knows about the application, read once per boot from the CDI container and by reflection.That reading is done only when something asks for it: the dev console, or a startup report in dev or at `detailed`. A production boot never reads the repositories' methods nor the entities' models; its summary is the number of repositories, `2 repositories`, and xref:#mansart-data-001[MANSART-DATA-001] is not raised there. Under `mvn vidocq:dev`, its companion `vidocq-runtime-mansart-data-extension-dev` shows it in the xref:dev-console.adoc[dev console] as the *Mansart Data* tab, one card per entity with its repositories inside. Nothing here opens a connection or runs a query.
-
-*Repositories.* Every `@Repository` interface a bean implements, once: the implementation `mansart-data-processor` generates and its interface count as one. The primary entity and the id type come from the type arguments of `BasicRepository`, `CrudRepository` or `DataRepository`, however deep in the super-interfaces; a repository without one is listed under *Other repositories*. Its declared methods, in name order:
-
-[cols="1,3"]
-|===
-| Column | Value
-
-| `method`
-| The method name.
-
-| `kind`
-| `JDQL` for `@Query`; `@Find`, `@Insert`, `@Update`, `@Delete` or `@Save`; `derived` for a name that starts with `find`, `count`, `exists` or `delete` and holds `By`; `other` otherwise.
-
-| `query`
-| The `@Query` text as written, cut after 1,000 characters; empty for the other kinds. The console shows the first 200.
-
-| `parameters`
-| `name: Type`, comma-separated. The name comes from `@Param`, else from the class file when the application is compiled with `-parameters`, else it is `arg0`, `arg1`…
-
-| `returns`
-| The generic return type in simple names: `List<Task>`, `Optional<Task>`, `long`, `void`.
-|===
-
-The methods inherited from Jakarta Data are a value next to the table, `task-repository.inherits`: `BasicRepository: delete, deleteAll, deleteById, findAll, findById, save, saveAll`.
-
-*Entities.* The primary entities of the repositories, each with the model Mansart itself uses, `EntityModels.of`: the generated `_Entity.$MODEL`, or the one Mansart builds at run time. The card shows its table, `schema.table` when it has a schema, and its columns, the id first, then the version, then the others in model order:
-
-[cols="1,3"]
-|===
-| Column | Value
-
-| `field`, `column`, `type`
-| The attribute, its column, the simple name of its Java type.
-
-| `key`
-| `id`, or `id, generated`; `version`; `enum`; `→ <Entity>` for a reference; `joined` for an attribute reached through a relation; empty otherwise.
-
-| `nullable`, `unique`
-| `yes`, or empty.
-|===
-
-The summary counts the entities, the repositories and the methods they declare: `2 entities, 2 repositories, 7 methods`. The detailed report, which the console always has, adds a row per entity, its table and column count, then a row per repository, its entity and method count, the repositories without a primary entity last:
-
-.A tasks application (shape of the section)
-[source,text]
-----
-mansart-data  Mansart Data
-  2 entities, 2 repositories, 7 methods
-  Task                 tasks, 10 columns
-  TaskEvent            task_events, 5 columns
-  TaskEventRepository  TaskEvent, 1 method
-  TaskRepository       Task, 6 methods
-----
-
-Two entities, or two repositories, with the same simple name are shown under their full names. The catalogue lists at most 200 entities, 200 repositories and 200 methods per repository; the rest is counted, not listed: `more entities  and 3 more`. The console keeps 64 cards and 100 rows per table.
-
-The panel does not show the SQL of a derived method, which Mansart does not keep at run time, nor any statistic, nor Mansart persistence.
+`vidocq-runtime-mansart-data-extension` writes the section `mansart-data`: what Mansart Data knows about the application. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-data-catalogue[The Mansart Data catalogue in the startup report and the dev console].
 
 [#mansart-data-001]
 === MANSART-DATA-001 — the model of an entity cannot be read
 
-Mansart could not build the model of a repository's primary entity: its generated metamodel failed, or the entity has no id field, no no-arg constructor, or a package Mansart cannot open. The entity keeps its place in the catalogue, without its columns, and its card says `unavailable:` with the class of the exception. The exception's message is never shown. The boot goes on, but the repositories of that entity will likely fail on their first call:
-
-[source,text]
-----
-[MANSART-DATA-001] The model of entity com.acme.Invoice could not be read (io.vidocq.mansart.data.core.MansartDataException) Check its mapping annotations; Mansart could not build its model, so its repositories may fail too.
-----
-
-Check the entity's `jakarta.persistence` annotations, its id and its constructor. An entity Mansart has a generated model for needs no `opens` (xref:java-modules.adoc#entities[Entities and repositories]).
+Mansart could not read the model of a repository's entity. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-data-001[MANSART-DATA-001 — the model of an entity cannot be read].
 
 [#mansart-data-run-method]
 == Running a repository method from the dev console
 
-Under `mvn vidocq:dev`, the *Mansart Data* tab of the xref:dev-console.adoc[dev console] also runs the application's repository methods against its database: a query to see what it returns, a write to try it, then roll it back or keep it. The tab keeps the catalogue (<<mansart-data-catalogue>>) under *Monitoring*, then shows one tab per repository, titled with its name, whose list offers its methods by name: every method it declares, plus the `findById`, `findAll`, `save`, `deleteById` and `delete` it inherits from Jakarta Data.
-
-*Arguments.* A method's arguments are one JSON object, one property per parameter, named as the catalogue names it (`@Param`, else the real name when the application is compiled with `-parameters`, else `arg0`, `arg1`…), all required. The page shows a form, an entity as a group of fields in it: one per column, a column that cannot be null starred as required, the generated id and the version marked `(generated)`, each field's tooltip naming its column (xref:dev-console.adoc#json-form[The generated form]). Its *JSON* switch shows the same arguments in the xref:dev-console.adoc#json-editor[JSON editor], which completes an entity's attributes and checks their types.
-
-[cols="2,3"]
-|===
-| Java type | JSON
-
-| `String`, `char`, `Character`
-| A string; one character for a `char`.
-
-| `int`, `long`, `short`, `byte`, their boxes, `BigInteger`
-| An integer; a fraction, or a value out of the type's range, is refused.
-
-| `double`, `float`, their boxes, `BigDecimal`
-| A number; a `BigDecimal` keeps the digits as written.
-
-| `boolean`, `Boolean`
-| `true` or `false`.
-
-| An `enum`
-| The name of one of its constants.
-
-| `LocalDate`; `LocalDateTime`, `Instant`, `OffsetDateTime`, `ZonedDateTime`; `LocalTime`
-| ISO text: `2026-09-28`; `2026-09-28T10:15:30` for a `LocalDateTime`, which has no zone, and `2026-09-28T10:15:30Z` or `2026-09-28T10:15:30+02:00` for the three others; `10:15`.
-
-| `UUID`
-| Its text.
-
-| An entity of a repository
-| An object, one property per column. Its schemasays `required` for a column that cannot be null and whose field is not a primitive, `readOnly` for the generated id and the version, and names each column in `description` (`id of Gizmo, column gizmo_id` for a reference); the console does not enforce it: an absent property keeps what the entity's no-arg constructor sets, so that an absent generated `id` is generated. A reference to another entity takes that entity's id. The entity is built through Mansart's own model, as Mansart builds it from a row.
-|===
-
-A boxed type takes `null`, a primitive does not. A value that does not convert fails the call before anything runs, with the parameter and why: `dueDate: not an ISO date`. A method with any other parameter type, such as `PageRequest`, `Sort`, `Limit` or a `List`, is listed under *Monitoring* in `not-runnable`, with the reason, and is not offered.
-
-*Writes.* `save`, `saveAll`, a method whose name starts with `insert`, `update` or `delete`, one annotated `@Insert`, `@Update`, `@Delete` or `@Save`, and a `@Query` that starts with `UPDATE` or `DELETE` are writes. The page asks before running one (`Runs TaskRepository.save against the database.`), and its *Transaction* list offers `rollback`, the default, then `commit`. The console runs the call in a transaction of the application's `jakarta.transaction.TransactionManager`, then rolls it back or commits it; an exception from the method always rolls it back. A rollback undoes only what was done on a connection enlisted in that transaction, which `vidocq-runtime-mansart-transactions-extension` sets up. An application without a `TransactionManager` bean gets `commit` only, and the call then runs as it would outside a transaction. Reads run as they are.
-
-*Results.* The answer is JSON, shown by the page's JSON viewer: an entity as an object, one property per column (a referenced entity as its id, a joined attribute left out), a `List`, `Collection`, `Stream` or array as an array of at most 100 elements, an `Optional` as its value or `null`. The line under the form says what came back and, for a write, what became of the transaction: `3 rows in 12 ms`, `first 100 rows in 40 ms`, `1 row · rolled back`, `42 · committed`, `done`. *Exchange* holds the method, each argument with its type and value, and the transaction asked. A method that throws shows the class of its exception and its message, cut after 500 characters, with a `user:password@` in it masked.
-
-*History.* Each repository tab lists its last 20 calls of the boot, newest first, each with *Replay*, which fills the form again; nothing is sent until you run it. A dev reload starts a new history, and builds the tabs again from the new boot.
-
-*Limits.* The console keeps 128 actions per panel: past them, *Monitoring* says `and N more methods`. A call longer than the console's 60 seconds keeps running, and its outcome shows on a later poll. The repository's package must be open to Vidocq — a Vidocq application is an `open module` by convention, or `opens` the package; otherwise its methods are listed as `package <p> not open to Vidocq`.
+The *Mansart Data* tab of the dev console runs the repository methods against the database of the application. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-data-run-method[Running a repository method from the dev console].
 
 [#mansart-data-jdql]
 == A JDQL console for Mansart Data
 
-Under `mvn vidocq:dev`, the *Mansart Data* tab of the xref:dev-console.adoc[dev console] ends with a *JDQL* tab, which runs a JDQL statement you type against the application's database: a query to look at data, an `UPDATE` or a `DELETE` to try a change, then roll it back or keep it. Its list offers two actions.
-
-* *Query* runs a `FROM …`, a projection `SELECT a, b FROM …`, a `SELECT COUNT(this) FROM …` or an aggregate such as `SELECT MAX(price) FROM …`, without asking first. An `UPDATE` or a `DELETE` is refused there: `an UPDATE or DELETE: use Update / Delete`; and when the application has a transaction manager, a query runs in a transaction that is always rolled back, so that nothing it could hold is kept.
-* *Update / Delete* runs an `UPDATE … SET …` or a `DELETE FROM …`, and nothing else (`not an UPDATE or DELETE: use Query`). The page asks first (`Runs this JDQL statement against the database.`), and its *Transaction* list offers `rollback`, the default, then `commit`, as a repository method's write does (<<mansart-data-run-method>>): the statement runs in a transaction of the application's `TransactionManager`, rolled back unless `commit` is asked, and always rolled back when it fails. Without a `TransactionManager`, `commit` only.
-
-The form has two fields of several lines: `query`, the statement, and `params`, its named parameters as a JSON object. The statement is typed in the dev console's query editor, which colours it, completes the entities after `FROM` and their attributes elsewhere, and underlines an unknown entity or attribute before anything runs (xref:dev-console.adoc#query-editor[Query editor]); `params` in a JSON editor whose schema follows the statement: after `WHERE status = :status`, it offers `status` with the values of its enum, and flags it while it is missing (xref:dev-console.adoc#query-parameters[Its parameters]).
-
-[source,text]
-----
-FROM Task WHERE status = :status ORDER BY dueDate           params: {"status": "OPEN"}
-SELECT title, priority FROM Task WHERE project = :project   params: {"project": "vidocq"}
-SELECT COUNT(this) FROM Task WHERE dueDate < :day           params: {"day": "2026-10-01"}
-UPDATE Task SET priority = :priority WHERE project = :p     params: {"priority": "HIGH", "p": "vidocq"}
-DELETE FROM TaskEvent WHERE type = 'REOPENED'
-----
-
-*The entity.* A statement names its entity after `FROM`, `UPDATE` or `DELETE FROM`, by its simple name, or by its full class name when two entities share a simple name, as the catalogue then shows them. A name the catalogue does not know is refused, with the names it knows: `unknown entity Nope; entities: Task, TaskEvent`.
-
-*The `jdql` language*. What the query editor knows comes from the panel, built once per boot from the catalogue and Mansart's models (xref:dev-console.adoc#query-language[A query language for a panel]): the words of Mansart's JDQL, then one entity per entity of the catalogue whose model could be read, under its simple name, with its table, and every attribute of its model but the joined ones, with the JSON type of its Java type and a detail such as `Long · id, generated`, `String · column title` or `→ Project · column project_id`; a reference leads to its entity, so that `project.` completes a project's attributes. An entity whose simple name another shares, which the tab refuses as ambiguous, is left out. *Export CSV*'s statement is typed in the same editor.
-
-*Parameters.* A named parameter `:name` takes the member `name` of `params`; a parameter with no value, or a member no parameter uses, is refused (`:status: no value given`), and so is a positional `?1`. A value compared to an attribute — a parameter, a literal such as `'OPEN'` or `'2026-09-29'`, a value of `SET` — is converted to the attribute's Java type: an enum by the name of a constant, a date or a time as ISO text, a number exactly (`2.5` for an `int` is refused), a `Boolean` from `true` or `false`, a `UUID` from its text. A JSON array feeds an `IN :names`. A value that does not convert fails the statement before it runs: `:status: not a TaskStatus`.
-
-*Results.* The entities as rows of a table, one column per attribute as a repository method returns them (<<mansart-data-run-method>>), each typed from its attribute (`integer`, `string`, `date`…); a projection's columns, a column of entities typed `object` and each written as its JSON; at most 100 rows, fewer when the body would pass 256 KiB, the line saying `3 rows in 12 ms` or `first 100 rows in 40 ms` (`first 25 rows` when the body was cut; xref:dev-console.adoc#rows-table[A table of rows], with *JSON* and *Copy as CSV*). A count is its number, `42`; an aggregate its value, `null` when there is no row; a write the rows it changed, `4 rows · rolled back`. *Exchange* holds the entity, the statement, its parameters and the transaction asked. A statement that does not parse, or fails, shows the class of the exception and its message, cut after 500 characters and with a `user:password@` masked.
-
-*History.* The *JDQL* tab lists its last 20 statements, *Query* or *Update / Delete*, newest first, each with *Replay*, which fills the form again without sending it.
-
-*Limits.* JDQL has no `INSERT`: insert with a repository's `save`, or an `@Insert` method (<<mansart-data-run-method>>). A statement runs on the default data store, the `RepositoryRuntime` bean of the `@Default` datasource: a repository routed elsewhere with `@Repository(dataStore = …)` is not reached. Paths such as `author.name` go as far as Mansart's JDQL does. The whole result is read before the first 100 rows are shown: narrow a large table with a `WHERE`. The console runs Mansart's own `JdqlExecutor.run(jdql, parameters, model, runtime)`, which a tool of yours may call too.
+The *Mansart Data* tab also runs a JDQL statement you type. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-data-jdql[A JDQL console for Mansart Data].
 
 [#mansart-data-csv]
 == CSV export and import for Mansart Data
 
-The *JDQL* tab of the *Mansart Data* panel (<<mansart-data-jdql>>) has two more actions, which move rows between the application's database and a CSV file in your browser: *Export CSV* downloads the result of a query, *Import CSV* saves the rows of a file you paste or pick. Nothing is read from, or written to, the project's directory.
-
-*Export CSV* runs a JDQL query as *Query* does and answers its whole result as CSV, shown as text with a *Download* button, which saves it as `jdql.export-20260929-143012.csv`. `FROM Task` exports every attribute of every task; `SELECT title, priority FROM Task WHERE project = :p` some columns of some. An `UPDATE` or a `DELETE` is refused (`an UPDATE or DELETE: export a query`), and the query runs in a transaction that is always rolled back. The header is the entity's attributes in model order, a joined attribute left out, or the columns of a projection; a count is one column `count`, an aggregate one column `value`. The line says `42 rows · 3.1 KiB in 12 ms`. Every row is exported, but the file is at most 256 KiB in UTF-8: a larger one is refused, `larger than 256 KiB: narrow the query`, never cut. No more rows are read from the database than could fit, a SQL `LIMIT`, so a large table is never loaded whole to be refused; *Query* likewise reads one row more than the 100 it shows.
-
-*Import CSV* takes an entity, picked in the list of the catalogue's, and the CSV text: paste it, or *Choose file* to load a file of at most 60 KiB, read as UTF-8 or, when it is not, as Windows-1252 (the line under the input says so), its line ends kept while you leave it unedited. The page asks first (`Saves these CSV rows against the database.`). Its *Transaction* list offers `rollback`, the default, then `commit`: with `rollback` an import is a dry run, every row saved then the transaction rolled back, so that what goes through `rollback` goes through `commit`.
-
-. The file is read completely before anything is saved. Its first line is the header: each name an attribute of the entity, once. A joined attribute, or a name the entity does not have, is refused with the attributes it has (`header: unknown attribute colour; attributes: id, title, priority, dueDate`), and so is an attribute of a type the console does not convert (`header: attachment cannot be imported; …`). Then at least one row, at most 5000 (blank lines at the end of the file do not count), each with as many fields as the header (`line 9: 3 fields, the header has 4`).
-. Each row becomes an entity: its no-arg constructor, then each column set, its text converted by the attribute's type as a repository method's argument is (<<mansart-data-run-method>>) — an enum by its constant's name, a date or a time as ISO text, a number exactly, `true` or `false`, a `UUID` as its text, a reference by the referenced entity's id. An attribute without a column keeps the constructor's value; an empty field for a primitive is refused. The first row that does not convert stops the import, nothing saved: `line 7, priority: no constant URGENT in Priority`, the line counted in the text, the header being line 1.
-. Every entity is then saved with Mansart's `RepositoryRuntime.save`, in order, in one transaction. A row whose id is empty is inserted, its id generated; a row with an id updates that row, or inserts one with that id. An id of a primitive type, such as `long`, is never generated: the header must then name it (`header: id is a long, which is never generated: give each row its id`). Re-importing an edited export therefore updates the rows it holds; empty its ids to add copies. A save that fails rolls everything back: `line 12: io.vidocq.mansart.data.core.MansartDataException: …`, the message cut and a `user:password@` masked. Without a `TransactionManager`, `commit` only, each row committed as it is saved: a failing row leaves the rows before it, and the line says so (`· 11 rows before it stay committed`).
-
-The result says `42 rows saved · rolled back` or `· committed`; *Exchange* holds the entity, the number of rows, the separator and the transaction, never the file.
-
-*The format* is RFC 4180, written and read by the console itself:
-
-* fields separated by `,`, or by `;` as a spreadsheet of a decimal-comma locale expects: the *separator* of both actions; records ended by `\r\n` when written, by `\r\n` or `\n` when read, the last one with or without; a UTF-8 byte order mark at the start ignored;
-* a field holding the separator, a `"`, a line end, or nothing at all is quoted, a `"` doubled;
-* `null` is an empty field, `a,,b`, and the empty text `""`, `a,"",b`: an export and an import keep them apart;
-* a number as Java writes it, `2.50` whatever the separator (a decimal comma is refused: `line 2, price: not a number`), `true` or `false`, an enum by its name, a date or a time in ISO, a `UUID` as its text, a reference as the referenced entity's id: the text an import reads back. An attribute of another type is exported as its `toString()`, and refused at import.
-
-*History.* Both actions join the *JDQL* tab's history, *Export CSV* and *Import CSV*; an export's *Replay* fills its form again, an import's is empty as soon as its call passes 4 KiB.
-
-*Limits.* A file picked with *Choose file* is at most 60 KiB, and the whole request at most the console's 64 KiB, which a CSV fills a little more than its size once sent as JSON: split a larger file. At most 5000 rows per import, 256 KiB per export: export a large table in slices, `FROM Task WHERE id <= 2000 ORDER BY id`. The default data store only, and no joined attribute, as in the JDQL console.
+The *JDQL* tab moves rows between the database and a CSV file in your browser. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-data-csv[CSV export and import for Mansart Data].
 
 [#mansart-transactions-jdbc-bridge]
 == Mansart Data writes join the transaction
 
-`vidocq-runtime-mansart-transactions-extension` now brings `mansart-transactions-jdbc` itself, as a compile dependency and a `requires` of its module descriptor, alongside `mansart-transactions-cdi`. Adding the extension is enough for `@Transactional` to cover Mansart Data writes — no second dependency to remember.
-
-Mansart Data's JDBC-to-JTA bridge (`io.vidocq.mansart.transactions.jdbc.ConnectionXAResource`) only enlists a repository's JDBC connection in the active JTA transaction when that class can be loaded; `mansart-data-cdi` declares it an optional dependency. Before this fix, an application that depended on this extension alone did not have it on the module path: every repository call still took its own autocommit connection, so a `@Transactional` method began and rolled back a real JTA transaction, but no connection was ever enlisted in it — a write made before a thrown exception stayed committed, silently, with no anomaly in the startup report (Vidocq/vidocq#97).
-
-[source,xml,subs=attributes+]
-----
-<dependency>
-    <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
-    <artifactId>vidocq-runtime-mansart-transactions-extension</artifactId>
-    <version>{project-version}</version>
-</dependency>
-----
+`vidocq-runtime-mansart-transactions-extension` is enough for `@Transactional` to cover the writes of the repositories. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-transactions-jdbc-bridge[Mansart Data writes join the transaction].
 
 [#mansart-transactions-request-end]
 == A transaction a request leaves active is rolled back
 
-A servlet, a filter or a REST resource that begins a transaction completes it before the response: Jakarta EE 11 Platform §4.2.2 calls returning to the client with an active transaction an error, which the web container detects and aborts. With `vidocq-runtime-mansart-transactions-extension`, a request that ends with the transaction it began still active has that transaction rolled back, and the log says so:
-
-----
-WARNING: A request ended with the transaction it began still active: rolled back (Jakarta EE Platform §4.2.2). Commit or roll back a transaction before the response.
-----
-
-The check runs when the CDI request context of the request ends, on the thread that served it: Foy and Cassini end it there. A transaction that was already active when the request context started, as one an `@ActivateRequestContext` method runs in, belongs to the code that began it and is left alone. Before this, the transaction stayed associated with a thread that no longer ran, and kept its connection and the locks it held until the process stopped (BUG-20261118-80).
+With `vidocq-runtime-mansart-transactions-extension`, a transaction a servlet leaves active is rolled back at the end of the request. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-transactions-request-end[A transaction a request leaves active is rolled back].
 
 [#kerckhoffs-security]
 == Jakarta Security (Kerckhoffs)

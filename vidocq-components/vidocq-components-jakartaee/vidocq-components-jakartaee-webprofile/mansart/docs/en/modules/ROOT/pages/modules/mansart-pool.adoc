@@ -55,7 +55,7 @@ DataSource ds = MansartDataSource.of(config);
 PoolMetrics metrics = ((MansartDataSource) ds).snapshot();
 ----
 
-See xref:reference.adoc[Reference] for the full property table.
+Every setting, its default and its effect: xref:configuration.adoc#pool-config[Configuration, the pool].
 
 [#finding-the-driver]
 == Finding the JDBC driver
@@ -170,7 +170,7 @@ Micrometer / Prometheus bridge on the backlog (MP3).
 
 == Leak detection
 
-`leakDetectionThreshold(Duration)` records, on acquire, a stack trace inside the `PooledConnection`. If the connection stays borrowed longer than the threshold, the housekeeper logs a `WARNING` with the stack — immediate diagnosis of the offending code path. Enable in staging, disable in production if the overhead is measured.
+`leakDetectionThreshold(Duration)` records, on acquire, a stack trace inside the `PooledConnection`. If the connection stays borrowed longer than the threshold, the housekeeper logs a `WARNING` with the stack, once per borrow. The connection is not taken back. An example, and how to read it: xref:configuration.adoc#leak-explained[`leakDetectionThreshold`].
 
 == Comparison vs HikariCP
 
