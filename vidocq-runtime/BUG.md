@@ -194,6 +194,27 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   mount type owns its keys, may belong to another project, and may read one later.
 - **Behaviour changes**: an application that starts today with a misspelled TLS key no longer starts.
 
+## BUG-20261205-14 — a configuration value of the wrong type fails the start without its key
+
+- **Date**: 2026-12-04
+- **Status**: FIXED in the pull request that adds this entry (Vidocq/vidocq#949)
+- **Module**: `vidocq-runtime-core` (`VidocqConfigImpl`), `vidocq-runtime-chappe-webserver-extension`
+  (`ChappeServerBootstrap`)
+- **Symptom**: `vidocq.http.port=abc` stops the start with `NumberFormatException: For input string: "abc"`, and
+  `vidocq.http.port=70000` with `invalid port: 70000`: neither names the key. `vidocq.http.port=-1` says that
+  `vidocq.chappe.listener.default.port`, which nobody set, is missing.
+- **Repro**: `VidocqConfigImplTest.aValueThatDoesNotConvertNamesItsKey`,
+  `ChappeServerBootstrapTest.aPortOutOfRangeFailsNamingTheKeyThatHoldsIt`.
+- **Cause**: a converter is given the value alone, and its exception went out as it was; the range of a port was checked
+  by Chappe, which has no key to name.
+- **Fix**: a value or a list that does not convert is an `IllegalArgumentException`,
+  `vidocq.http.port=abc is not a valid Integer: ...`, for every typed key read through `VidocqConfig`, the exception of
+  the converter as its cause. The port of a listener is checked where its key is known, the alias or the explicit one.
+- **Not concerned**: `vidocq.rest.order=first` already fails with `vidocq.rest.order=first is not an integer`, on 0.5.0
+  too (`RestOrderTest`).
+- **Behaviour changes**: a `Duration` that does not parse is an `IllegalArgumentException`, no longer a
+  `DateTimeParseException`; a `NumberFormatException` was one already.
+
 ## BUG-20261127-09 — `vidocq dev` stops with a `FindException` after `vidocq extension add`
 
 - **Date**: 2026-11-27

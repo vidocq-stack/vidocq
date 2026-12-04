@@ -124,6 +124,38 @@ class VidocqConfigImplTest {
         assertEquals(List.of("high", "mid", "low"), names);
     }
 
+    /** {@code For input string: "abc"}, with no word of the key (BUG-20261205-14). */
+    @Test
+    void aValueThatDoesNotConvertNamesItsKey() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("vidocq.http.port", "abc"))));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> cfg.getValue("vidocq.http.port", Integer.class, 8080));
+
+        assertEquals("vidocq.http.port=abc is not a valid Integer: For input string: \"abc\"", e.getMessage());
+        assertInstanceOf(NumberFormatException.class, e.getCause());
+    }
+
+    @Test
+    void anItemOfAListThatDoesNotConvertNamesItsKey() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("ports", "1,x"))));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> cfg.getValues("ports", Integer.class));
+
+        assertTrue(e.getMessage().startsWith("ports=1,x is not a valid list of Integer: "), e.getMessage());
+    }
+
+    @Test
+    void aDurationThatDoesNotParseNamesItsKey() {
+        VidocqConfig cfg = new VidocqConfigImpl(List.of(source("s", 100, Map.of("timeout", "soon"))));
+
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class,
+                () -> cfg.getValue("timeout", Duration.class));
+
+        assertTrue(e.getMessage().startsWith("timeout=soon is not a valid Duration: "), e.getMessage());
+    }
+
     @Test
     void throwsWhenConverterUnknown() {
         ConfigSource s = source("s", 100, Map.of("k", "v"));

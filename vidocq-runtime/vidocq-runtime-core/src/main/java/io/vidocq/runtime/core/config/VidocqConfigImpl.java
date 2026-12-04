@@ -129,22 +129,41 @@ public final class VidocqConfigImpl implements VidocqConfig {
         return raw == null ? Optional.empty() : expressions.expand(key, raw);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalArgumentException when no converter is registered for {@code type}, or the value is not of it:
+     *         the message names the key and the value
+     */
     @Override
     public <T> Optional<T> getValue(String key, Class<T> type) {
         return getValue(key).map(raw -> {
             Converter<T> c = Converters.forType(type);
-            return c.convert(raw);
+            try {
+                return c.convert(raw);
+            } catch (RuntimeException e) {
+                throw invalid(key, raw, type.getSimpleName(), e);
+            }
         });
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalArgumentException as {@link #getValue(String, Class)}, for any item of the list
+     */
     @Override
     public <T> List<T> getValues(String key, Class<T> elementType) {
         return getValue(key)
                 .map(raw -> {
                     Converter<T> c = Converters.forType(elementType);
                     List<T> out = new ArrayList<>();
-                    for (String item : splitList(raw)) {
-                        out.add(c.convert(item));
+                    try {
+                        for (String item : splitList(raw)) {
+                            out.add(c.convert(item));
+                        }
+                    } catch (RuntimeException e) {
+                        throw invalid(key, raw, "list of " + elementType.getSimpleName(), e);
                     }
                     return out;
                 })
@@ -180,6 +199,12 @@ public final class VidocqConfigImpl implements VidocqConfig {
     }
 
     // ---------- helpers ----------
+
+    /** A converter knows the value alone, and says "For input string" of it (BUG-20261205-14). */
+    private static IllegalArgumentException invalid(String key, String raw, String expected, RuntimeException cause) {
+        return new IllegalArgumentException(key + "=" + raw + " is not a valid " + expected + ": "
+                + cause.getMessage(), cause);
+    }
 
     /**
      * The value of the first source that has {@code key}, as that source holds it; {@code null} when none has it.

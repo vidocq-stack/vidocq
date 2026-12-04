@@ -109,6 +109,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
 
     /** The host a listener binds when the configuration names none. */
     private static final String DEFAULT_HOST = "0.0.0.0";
+    /** The port of the {@value ChappeListener#DEFAULT} listener when the configuration names none. */
+    private static final int DEFAULT_PORT = 8080;
 
     private final List<Server> servers = new ArrayList<>();
     /** The value of {@link #PORT_FILE}, or {@code null}. */
@@ -488,33 +490,40 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
             boolean isDefault = ChappeListener.DEFAULT.equals(name);
             String hostKey = "vidocq.chappe.listener." + name + ".host";
             String portKey = "vidocq.chappe.listener." + name + ".port";
+            if (isDefault) {
+                hostKey = keyOrAlias(config, hostKey, HTTP_HOST_ALIAS);
+                portKey = keyOrAlias(config, portKey, HTTP_PORT_ALIAS);
+            }
 
-            String host = (isDefault ? valueOrAlias(config, hostKey, HTTP_HOST_ALIAS, String.class)
-                    : config.getValue(hostKey, String.class))
-                    .orElse(DEFAULT_HOST);
-            int port = (isDefault ? valueOrAlias(config, portKey, HTTP_PORT_ALIAS, Integer.class)
-                    : config.getValue(portKey, Integer.class))
-                    .orElse(isDefault ? 8080 : -1);
-            if (port < 0) {
+            String host = config.getValue(hostKey, String.class).orElse(DEFAULT_HOST);
+            Optional<Integer> port = config.getValue(portKey, Integer.class);
+            if (port.isEmpty() && !isDefault) {
                 throw new IllegalStateException(
                         "Missing port configuration for listener '" + name + "' (" + portKey + ")");
             }
-            out.add(ChappeListener.http(name, host, port));
+            out.add(ChappeListener.http(name, host, checkedPort(portKey, port.orElse(DEFAULT_PORT))));
         }
         return out;
     }
 
+    private static int checkedPort(String key, int port) {
+        if (port < 0 || port > 65_535) {
+            throw new IllegalArgumentException(key + " must be a port, 0 to 65535, got '" + port + "'");
+        }
+        return port;
+    }
+
     /**
-     * The value of {@code key}, or of its {@code alias}, whichever the source of highest ordinal sets: the alias
+     * {@code key}, or its {@code alias}, whichever the source of highest ordinal sets: the alias
      * of the system properties outranks the key of the application's {@code vidocq.properties}, as any other key
      * would. Within one source the key wins, being the more specific. A configuration that lists no source keeps
      * the key first (BUG-20261105-02).
      */
-    private static <T> Optional<T> valueOrAlias(VidocqConfig config, String key, String alias, Class<T> type) {
+    private static String keyOrAlias(VidocqConfig config, String key, String alias) {
         boolean aliasFirst = aliasSetHigher(config, key, alias);
         String first = aliasFirst ? alias : key;
         String second = aliasFirst ? key : alias;
-        return config.getValue(first, type).or(() -> config.getValue(second, type));
+        return config.getValue(first).isPresent() ? first : second;
     }
 
     /** Whether the source of highest ordinal that sets {@code key} or {@code alias} sets the alias and not the key. */

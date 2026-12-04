@@ -20,6 +20,8 @@
 package io.vidocq.runtime.extensions.essentials.chappe;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.List;
 import java.util.Map;
@@ -67,6 +69,22 @@ class ChappeServerBootstrapTest {
         var bootstrap = new ChappeServerBootstrap();
         var ex = assertThrows(IllegalStateException.class, () -> bootstrap.resolveListeners(cfg));
         assertTrue(ex.getMessage().contains("admin"));
+    }
+
+    /** The message named the listener and the key that was not set (BUG-20261205-14). */
+    @ParameterizedTest
+    @CsvSource({
+        "vidocq.http.port, -1",
+        "vidocq.http.port, 70000",
+        "vidocq.chappe.listener.default.port, 65536"
+    })
+    void aPortOutOfRangeFailsNamingTheKeyThatHoldsIt(String key, String port) {
+        var cfg = TestConfig.of(Map.of(key, port));
+        var bootstrap = new ChappeServerBootstrap();
+
+        var e = assertThrows(IllegalArgumentException.class, () -> bootstrap.resolveListeners(cfg));
+
+        assertEquals(key + " must be a port, 0 to 65535, got '" + port + "'", e.getMessage());
     }
 
     @Test
