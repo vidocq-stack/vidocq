@@ -246,28 +246,37 @@ class ServletMultipartEndToEndTest {
         assertEquals(0, tempFiles(), "the partial part is deleted");
     }
 
-    @Test
-    void anUncaughtMultipartLimitAnswers413() throws Exception {
-        HttpServlet throwing = new HttpServlet() {
+    /** A servlet that leaves the failure of {@code getParts()} to the container. */
+    private static HttpServlet partCounter() {
+        return new HttpServlet() {
             @Override
             protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException, ServletException {
                 resp.getWriter().write(Integer.toString(req.getParts().size()));
             }
         };
-        start(throwing, new MultipartConfigElement("", 4, -1, 0));
+    }
+
+    @Test
+    void anUncaughtMultipartLimitAnswers413() throws Exception {
+        start(partCounter(), new MultipartConfigElement("", 4, -1, 0));
         assertEquals(413, postMultipart(field("a", "too long") + end()).statusCode());
     }
 
     @Test
     void anUncaughtBodyCapAnswers413() throws Exception {
-        HttpServlet throwing = new HttpServlet() {
-            @Override
-            protected void doPost(HttpServletRequest req, HttpServletResponse resp) throws IOException, ServletException {
-                resp.getWriter().write(Integer.toString(req.getParts().size()));
-            }
-        };
-        start(throwing, new MultipartConfigElement(""), RequestLimits.DEFAULTS.withMaxChunkedRequestBodySize(256));
+        start(partCounter(), new MultipartConfigElement(""), RequestLimits.DEFAULTS.withMaxChunkedRequestBodySize(256));
         assertEquals(413, postChunkedMultipart(field("a", "x".repeat(1024)) + end()).statusCode());
+    }
+
+    /**
+     * BUG-20261204-73: by default Chappe bounds a chunked body at the same 10 MiB as Foy, and counts the chunk
+     * framing too, so its own exception is the one the read fails with.
+     */
+    @Test
+    void aChunkedBodyAboveTheDefaultLimitAnswers413() throws Exception {
+        start(partCounter(), new MultipartConfigElement(""));
+        String body = field("a", "x".repeat(Math.toIntExact(RequestLimits.DEFAULTS.maxChunkedRequestBodySize()))) + end();
+        assertEquals(413, postChunkedMultipart(body).statusCode());
     }
 
     @Test

@@ -1,5 +1,19 @@
 # BUG.md — foy
 
+## BUG-20261204-73 — A chunked multipart body above the default limit answers 500 instead of 413
+
+- Date: 2026-12-04 (Vidocq/vidocq#943).
+- Symptom: with the default limits (10 MiB), a `multipart/form-data` body sent chunked and larger than 10 MiB
+  answered `500` when the servlet let the failure of `getParts()` out; the same body with a `Content-Length`
+  answered `413`, and so did a chunked one under a lower `maxChunkedRequestBodySize`.
+- Repro: `ServletMultipartEndToEndTest.aChunkedBodyAboveTheDefaultLimitAnswers413` (`foy-core`).
+- Cause: Chappe bounds chunked bodies too, by default at the same 10 MiB, and counts the chunk framing, so its read
+  fails before Foy's `BoundedInputStream`. `ChappeServletBridge.bodyTooLarge` recognised Foy's
+  `RequestBodyTooLargeException` only, not `io.vidocq.chappe.api.RequestBodyTooLargeException`, and answered the
+  generic `500`.
+- Status: FIXED on `fix/servlet-websocket-settings`: both exceptions are a body limit, answered with `413`. A servlet
+  that catches the exception itself still keeps its own response.
+
 ## BUG-20261204-12 — A `%3F` in the request path steers a relative `getRequestDispatcher` past a security constraint
 
 - Date: 2026-12-04.

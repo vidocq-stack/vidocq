@@ -1120,13 +1120,15 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     }
 
     /**
-     * Whether {@code thrown} (or one of its causes) is a request body or multipart limit: the
-     * container's body cap, or a multipart-config / container multipart limit (answered with 413).
+     * Whether {@code thrown} (or one of its causes) is a request body or multipart limit: the body
+     * cap of the container or of Chappe, whichever the read meets first, or a multipart-config /
+     * container multipart limit (answered with 413).
      */
     private static boolean bodyTooLarge(Throwable thrown) {
         int depth = 0;
         for (Throwable t = thrown; t != null && depth++ < 16; t = t.getCause()) {
-            if (t instanceof RequestBodyTooLargeException || t instanceof MultipartLimitException) {
+            if (t instanceof RequestBodyTooLargeException || t instanceof MultipartLimitException
+                    || t instanceof io.vidocq.chappe.api.RequestBodyTooLargeException) {
                 return true;
             }
         }
