@@ -1,0 +1,80 @@
+= With Vidocq: report and dev console
+:description: What the Cassini extension of Vidocq adds: REST as a Servlet, the rest section of the startup report and its dev console panel.
+
+[.lead]
+What `vidocq-runtime-cassini-rest-extension` does beyond its xref:configuration.adoc#with-vidocq[settings].
+
+[#rest-as-servlet]
+== REST as a Servlet
+
+By default, servlet filters and the `HttpSession` do not apply to REST resources. To run the application's REST resources inside Foy instead (https://codefloe.com/Vidocq/vidocq/issues/215[vidocq#215]), add `cassini-servlet` next to the two extensions: the resources are then served by a servlet that Foy registers at the `@ApplicationPath`, so the context path, the filters and the authentication (Jakarta Security included) apply to them like to any servlet, and `SecurityContext` and `jakarta.ws.rs.core.SecurityContext` answer with the caller Foy authenticated. `vidocq.rest.mode` chooses: `auto` (the default) serves the resources as a servlet when the Foy extension and `cassini-servlet` are both there, and on Chappe otherwise; `chappe` mounts them on Chappe whatever is there; `servlet` fails the start when Foy or `cassini-servlet` is missing. In servlet mode the automatic Chappe mount is not made; the declarative `vidocq.http.mount.<name>.type=restful` mounts stay on Chappe, which is where MicroProfile Health and the other operations endpoints are served, outside the application's security. `cassini-servlet` is not a dependency of the REST extension, so an application without Foy needs no Servlet API.
+
+[source,properties]
+----
+vidocq.rest.mode=servlet
+----
+
+[#cassini-rest-report]
+== The `rest` section of the startup report
+
+`vidocq-runtime-cassini-rest-extension` writes the `rest` section: what the Jakarta REST application exposes, as Cassini resolved it. It covers every Cassini stack mounted during the boot — the automatic mount configured by `vidocq.rest.*`, reported as `vidocq.rest`, and each declarative `vidocq.http.mount.<name>.type=restful` mount, reported by its name.
+
+The summary line counts the resource classes, the routes and the providers, and says where they are mounted. The detailed report then lists the routes **in match order** — when two routes match a request, the one listed first wins — each with the resource class and method that handles it; then each mount, the resource classes, and the `@Provider` classes grouped by the contract they implement. A provider that is both a filter and an exception mapper is listed under both.
+
+.An application serving a langchain4j-cdi MCP server (xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#langchain4j-cdi-mcp[langchain4j-cdi MCP server]), `-Dvidocq.startup.report=detailed`
+[source,text]
+----
+rest          REST (Cassini) | 0 ms
+  1 resource class, 4 routes, 4 providers at /
+  POST    /mcp/_listen  McpEndpoint#handleListen
+  POST    /mcp          McpEndpoint#handlePost
+  GET     /mcp          McpEndpoint#handleGet
+  DELETE  /mcp          McpEndpoint#handleDelete
+  mount vidocq.rest  listener default, prefix /, 4 routes
+  resources          dev.langchain4j.cdi.mcp.server.transport.McpEndpoint
+  request filters    dev.langchain4j.cdi.mcp.server.transport.McpListenRoutingFilter,
+                     io.vidocq.cassini.cdi.vauban.VaubanRequestScopeFilter
+  response filters   dev.langchain4j.cdi.mcp.server.transport.McpSseStreamHeadersFilter,
+                     io.vidocq.cassini.cdi.vauban.VaubanRequestScopeFilter
+  exception mappers  dev.langchain4j.cdi.mcp.server.transport.McpExceptionMapper
+----
+
+A route's path is the one a client requests on the listener: the mount prefix, then the path Cassini matches. A mount declared with `strip-prefix=false` hands Cassini the full path, so its routes are printed as Cassini matches them, and its row says `(not stripped)`. A sub-resource locator whose target class is only known when a request reaches it is printed with `*` as its method and names the locator itself.
+
+The route table names handler classes, as every routing section of the report does; it is printed in the detailed report only, the summary keeps its one line. Every route is declared to the report at every level, so a later section finds the URL of its own resource: the `mcp` section's `endpoint` row reads its URL there. The routes are printed as absolute URLs, joined with the listener the xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#chappe-http-section[`http` section] declares.
+
+The section reads what Cassini computed when each stack was built, through `CassiniStack.routes()` (xref:usage.adoc#route-table[Reading the route table]): it creates no resource or provider instance, and it keeps names only, never a class of the application, so a dev reload releases the previous application.
+
+[#cassini-rest-live]
+=== The `rest` panel in the dev console
+
+The dev console shows the section as the `rest` panel, with the boot facts above, and one card per mount below it, sampled about once a second from the counters each Cassini stack keeps (xref:usage.adoc#request-statistics[Reading live request figures]):
+
+[cols="1,1,3"]
+|===
+| Key | Kind | What it is
+
+| `requests`
+| counter
+| The requests the mount answered since the boot, whatever their status. Plotted as requests per second.
+
+| `status.1xx` to `status.5xx`
+| counter
+| The same, by status class. The *Responses by status* chart plots `2xx` to `5xx` per second.
+
+| `in-flight`
+| gauge
+| The requests handed to Cassini and not answered yet.
+
+| `handler-time`
+| counter, nanoseconds
+| The time spent answering, added up. Its rate is the share of wall time spent in handlers, added up over concurrent requests: 200 % reads as two requests being served at every instant, on average.
+
+| `mean`, `max`
+| duration
+| The mean and the longest time to answer one request since the boot; absent, `no request served yet`, before the first.
+|===
+
+A request is timed from the moment Chappe hands it to Cassini to the moment Cassini has written its response: filters, the resource method, exception mappers and serialisation, not the network. A request no resource matches counts as the `404` it gets. The figures are totals for the whole mount: there is no breakdown per route.
+
+Sampling sums a few counters and creates nothing. The counters are on in every stack Vidocq builds; they cost about 25 ns per request and allocate nothing, as Cassini's `BENCH.md` measures. A stack built without them shows `requests` absent, `counters off`, never a zero.

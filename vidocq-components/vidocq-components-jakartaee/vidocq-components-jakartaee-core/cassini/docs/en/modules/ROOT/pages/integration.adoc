@@ -1,0 +1,381 @@
+= Integration
+:description: Put Cassini in your stack: Vidocq with the CLI or Maven, Tomcat, Open Liberty, Quarkus, Weld, or a plain main.
+
+[.lead]
+How to add Cassini to the stack you have. Each recipe starts from an existing project and ends with a request that answers.
+
+[cols="2,3,3"]
+|===
+| Your stack | What to do | Checked how
+
+| Vidocq
+| <<vidocq,Add the REST extension>>, with the CLI or by hand in Maven
+| Tests of every build
+
+| A `main`, without CDI
+| xref:getting-started.adoc#standalone[Getting started, Standalone]
+| Tests of every build
+
+| A `main`, with Weld or another CDI container
+| <<cdi-se>>
+| Tests of every build, with Weld 6.0
+
+| Tomcat, or another Servlet 6.1 container
+| <<servlet-container>>
+| By hand with Cassini 0.4.0, Tomcat 11.0.26 and Weld 6.0.3
+
+| Open Liberty
+| <<open-liberty>>
+| By hand with Cassini 0.4.0, Open Liberty 26.0.0.10
+
+| Quarkus
+| <<quarkus>>
+| By hand with Cassini 0.4.0, Quarkus 3.40.2 on the JVM
+
+| WildFly, GlassFish, Payara
+| Use the Jakarta REST of the server
+| Not tried
+|===
+
+*Should you?* Open Liberty and Quarkus have their own Jakarta REST, integrated with the rest of the server: its security, its metrics, its OpenAPI. Your resources are standard and run there without Cassini. Take Cassini there when you want the same engine in every environment, for instance a library of resources that also runs on Vidocq. Coming from one of these servers and going to Vidocq is another subject: xref:0.5.0@vidocq::migrating-from/jakarta-ee-server.adoc[Migrating from a Jakarta EE server], xref:0.5.0@vidocq::migrating-from-quarkus.adoc[from Quarkus].
+
+[#vidocq]
+== Vidocq
+
+[#vidocq-cli]
+=== With the Vidocq CLI
+
+A new application, with REST, JSON, CDI and the HTTP server:
+
+[source,bash]
+----
+vidocq create --name my-api --group-id com.acme --extension cassini-rest
+cd my-api
+vidocq dev
+----
+
+[#vidocq-add]
+=== Add it to an existing Vidocq application
+
+From the folder of the application:
+
+[source,bash]
+----
+vidocq extension add cassini-rest
+vidocq dev
+----
+
+`extension add` writes in your files, and shows what it did:
+
+* in the `pom.xml`, the dependency of the extension, with the extensions it needs; without `vidocq-runtime-bom`, with its version too, and its annotation processor in the `maven-compiler-plugin`;
+* in `module-info.java`, the `requires` and `opens` the extension needs.
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+</dependency>
+----
+
+`vidocq extension list --available` lists the names, `vidocq extension remove cassini-rest` does the reverse, and `./mvnw vidocq:add-extension -Dextensions=cassini-rest` is the same command without the CLI. `vidocq dev` starts the application, and starts it again when you save a file. Installing the CLI: xref:{page-component-version}@vidocq::getting-started.adoc#step-1-install-the-cli[Getting started with Vidocq].
+
+[#vidocq-existing-maven]
+=== Make a Vidocq application of an existing Maven project
+
+`extension add` works on any Maven project, but it adds the extension only. Give the project what makes it a Vidocq application first:
+
+. an empty module in `src/main/java/module-info.java`: `module com.acme.orders { }`;
+. its name in the `pom.xml`, as the property `vidocq.mainModule`;
+. the dependency `vidocq-runtime-core` and the plugin `vidocq-runtime-maven-plugin`, as in <<vidocq-maven>>.
+
+Then let the CLI do the rest:
+
+[source,bash]
+----
+vidocq extension add cassini-rest
+vidocq doctor --fix     # <1>
+vidocq dev
+----
+<1> Adds the Maven wrapper, the annotation processors and the module directives that are missing, then lists what is left.
+
+[#vidocq-maven]
+=== With Maven alone, without the CLI
+
+The CLI is not required. A Vidocq application is a Maven project with the BOM, the runtime, its plugin, and one dependency per extension:
+
+[source,xml,subs=attributes+]
+----
+<dependencyManagement>
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-bom</artifactId>
+            <version>{project-version}</version>
+            <type>pom</type>
+            <scope>import</scope>
+        </dependency>
+    </dependencies>
+</dependencyManagement>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.runtime</groupId>
+        <artifactId>vidocq-runtime-core</artifactId>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+        <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+    </dependency>
+</dependencies>
+
+<build>
+    <plugins>
+        <plugin>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-maven-plugin</artifactId>
+            <version>{project-version}</version>
+            <extensions>true</extensions>
+        </plugin>
+    </plugins>
+</build>
+----
+
+[source,bash]
+----
+./mvnw vidocq:dev
+----
+
+The project also needs a `module-info.java` and the `vidocq.mainModule` property: the complete files are in xref:{page-component-version}@vidocq::getting-started.adoc#without-the-cli[Getting started, without the CLI]. The extension brings `cassini-processor` to the compiler itself.
+
+Then: xref:configuration.adoc#with-vidocq[the settings], xref:vidocq-extension.adoc[the startup report and the dev console].
+
+[#sample]
+== The application used below
+
+The recipes for the other stacks deploy the same three classes, none of which names Cassini:
+
+[source,java]
+----
+@ApplicationPath("/api")
+public class OrdersApplication extends Application {
+}
+
+@ApplicationScoped
+public class Prices {
+    public BigDecimal of(String item) {
+        return new BigDecimal("12.50");
+    }
+}
+
+@RequestScoped
+@Path("/orders")
+public class OrderResource {
+
+    @Inject
+    Prices prices;
+
+    @GET
+    @Path("/{item}")
+    @Produces(MediaType.APPLICATION_JSON)
+    public Order order(@PathParam("item") String item) {
+        return new Order(item, prices.of(item));    // record Order(String item, BigDecimal price)
+    }
+}
+----
+
+They all compile with `cassini-processor`, which generates the code that calls the resources. Without it, that code is generated at each start, and the log says _CASSINI — RUNTIME CODE GENERATION FALLBACK_:
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <version>3.14.1</version>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.cassini</groupId>
+                <artifactId>cassini-processor</artifactId>
+                <version>{project-version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+Give each bean a scope, as here: in `annotated` discovery mode, a container does not look at a class that has none.
+
+[#cdi-se]
+== A `main` with a CDI container
+
+`cassini-chappe` brings the HTTP server, `cassini-cdi` finds the beans of the running container, `champollion-jsonb` writes JSON.
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-chappe</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>org.jboss.weld.se</groupId>
+    <artifactId>weld-se-core</artifactId>
+    <version>6.0.3.Final</version>
+</dependency>
+----
+
+Start the container *before* Cassini, which looks for it when it starts:
+
+[source,java]
+----
+SeContainer container = SeContainerInitializer.newInstance().initialize();
+
+SeBootstrap.start(OrdersApplication.class,
+        SeBootstrap.Configuration.builder().host("localhost").port(8080).build())
+    .toCompletableFuture().join();
+----
+
+[source,console]
+----
+$ curl http://localhost:8080/api/orders/coffee
+{"item":"coffee","price":12.50}
+----
+
+The project needs a `META-INF/beans.xml`. The settings: xref:configuration.adoc#standalone[Standalone].
+
+[#servlet-container]
+== Tomcat, or another Servlet container
+
+`cassini-servlet` runs the application as a servlet of the container: its context path, filters and security apply to the resources. The WAR brings Cassini; Tomcat has no CDI, so it brings Weld too.
+
+[source,xml,subs=attributes+]
+----
+<packaging>war</packaging>
+
+<dependencies>
+    <dependency>
+        <groupId>io.vidocq.cassini</groupId>
+        <artifactId>cassini-servlet</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.cassini</groupId>
+        <artifactId>cassini-cdi</artifactId>
+        <version>{project-version}</version>
+    </dependency>
+    <dependency>
+        <groupId>io.vidocq.champollion</groupId>
+        <artifactId>champollion-jsonb</artifactId>
+        <version>{project-version}</version>
+        <scope>runtime</scope>
+    </dependency>
+    <!-- Tomcat only: a server with CDI brings its own. -->
+    <dependency>
+        <groupId>org.jboss.weld.servlet</groupId>
+        <artifactId>weld-servlet-core</artifactId>
+        <version>6.0.3.Final</version>
+        <scope>runtime</scope>
+    </dependency>
+    <dependency>
+        <groupId>jakarta.enterprise</groupId>
+        <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        <version>4.1.0</version>
+    </dependency>
+</dependencies>
+----
+
+Add an empty `WEB-INF/beans.xml`. No `web.xml` is needed: Cassini registers a servlet for each `Application` class that carries `@ApplicationPath`. With the WAR deployed as `/shop`:
+
+[source,console]
+----
+$ curl http://localhost:8080/shop/api/orders/coffee
+{"item":"coffee","price":12.50}
+----
+
+Without injection in your resources, leave out `cassini-cdi`, Weld and `beans.xml`, and return the resource classes from `OrdersApplication.getClasses()`. How the servlet is registered, and how to give it another source of beans: xref:usage.adoc#running-as-a-servlet[Running as a Servlet].
+
+[#open-liberty]
+== Open Liberty
+
+The same WAR, without Weld: Liberty has CDI. The CDI API becomes `provided`.
+
+The point that matters is `server.xml`: enable Servlet and CDI, *not* the Jakarta REST of Liberty.
+
+[source,xml]
+----
+<server>
+    <featureManager>
+        <feature>servlet-6.1</feature>
+        <feature>cdi-4.1</feature>
+    </featureManager>
+    <httpEndpoint id="defaultHttpEndpoint" host="localhost" httpPort="9080"/>
+    <webApplication location="orders.war" contextRoot="/shop"/>
+</server>
+----
+
+[source,console]
+----
+$ curl http://localhost:9080/shop/api/orders/coffee
+{"item":"coffee","price":12.50}
+----
+
+WARNING: Deploying on an application server: `webProfile-11.0`, `jakartaee-11.0` and `restfulWS-4.0` turn on the RESTEasy of Liberty, which takes the application before Cassini. With `webProfile-11.0`, the request above is answered `500`, and the log says `RESTEASY002375: Error processing request`. List the features one by one, as here.
+
+[#quarkus]
+== Quarkus
+
+Quarkus runs Cassini through its Servlet support. Take `quarkus-undertow`, and none of the `quarkus-rest` or `quarkus-resteasy` extensions.
+
+[source,xml,subs=attributes+]
+----
+<dependency>
+    <groupId>io.quarkus</groupId>
+    <artifactId>quarkus-undertow</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-servlet</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-cdi</artifactId>
+    <version>{project-version}</version>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.champollion</groupId>
+    <artifactId>champollion-jsonb</artifactId>
+    <version>{project-version}</version>
+</dependency>
+----
+
+Two settings in `application.properties`:
+
+[source,properties]
+----
+# Quarkus looks for servlets in the jars it indexes: without this, every resource is a 404.
+quarkus.index-dependency.cassini-servlet.group-id=io.vidocq.cassini
+quarkus.index-dependency.cassini-servlet.artifact-id=cassini-servlet
+# Quarkus removes the beans nothing injects, the resources among them: without this, they answer 500.
+quarkus.arc.remove-unused-beans=false
+----
+
+[source,console]
+----
+$ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
+$ curl http://localhost:8080/api/orders/coffee
+{"item":"coffee","price":12.50}
+----
+
+Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image. The features of Quarkus that build on its own REST layer do not see these resources.

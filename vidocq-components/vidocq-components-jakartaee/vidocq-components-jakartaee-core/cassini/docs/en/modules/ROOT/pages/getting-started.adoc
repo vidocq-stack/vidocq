@@ -1,20 +1,65 @@
 = Getting started
-:description: First JAX-RS resource served by Cassini standalone — one complete project, one bootstrap, three minutes.
+:description: A first JAX-RS resource served by Cassini: in a Vidocq application, or standalone.
 
 [.lead]
-Three minutes to serve a `@Path` resource over HTTP with Cassini standalone. One complete Maven project, one bootstrap — the standard `SeBootstrap` of the REST 4.0 spec. Every snippet below is copy-pasteable, at version `{project-version}`.
+A first `@Path` resource over HTTP: in a Vidocq application, or with Cassini alone.
 
-[TIP]
-====
-Looking for the batteries-included experience (CDI, config, packaging, dev mode)? Use the **Vidocq runtime**: `vidocq create --name my-api -x cassini-rest` — see the https://doc.vidocq.dev/vidocq/getting-started[runtime getting-started guide]. This page covers Cassini **standalone**, without the runtime.
-====
+[#with-vidocq]
+== With Vidocq
 
-== Prerequisites
+The Vidocq runtime wires CDI, configuration, the annotation processors and the packaging. Create a project with the REST extension:
+
+[source,bash]
+----
+vidocq create --name my-api -x cassini-rest
+----
+
+In an existing application, add the extension; the CLI writes it in the `pom.xml` and in `module-info.java`:
+
+[source,bash]
+----
+vidocq extension add cassini-rest
+----
+
+What it adds to the `pom.xml`, to write yourself without the CLI:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+</dependency>
+----
+
+An existing Maven project that is not a Vidocq application yet: xref:integration.adoc#vidocq-existing-maven[Integration]. Then a resource, a CDI bean:
+
+[source,java]
+----
+@ApplicationScoped
+@Path("/hello")
+@Produces(MediaType.TEXT_PLAIN)
+public class HelloResource {
+
+    @GET
+    public String hello() {
+        return "Hello from Vidocq!";
+    }
+}
+----
+
+The whole walkthrough, from installing the CLI to `GET /hello`: xref:{page-component-version}@vidocq::getting-started.adoc[Getting started with Vidocq]. Its settings: xref:configuration.adoc#with-vidocq[Configuration].
+
+[#standalone]
+== Standalone
+
+Three minutes to serve a `@Path` resource over HTTP with Cassini alone. One complete Maven project, one bootstrap: the standard `SeBootstrap` of the REST specification.
+
+=== Prerequisites
 
 * **Java 25** (Temurin recommended) — check with `java -version`
 * **Maven 3.9+** — check with `mvn -version`
 
-== The project
+=== The project
 
 A single, complete `pom.xml` — nothing else to configure:
 
@@ -60,6 +105,21 @@ A single, complete `pom.xml` — nothing else to configure:
 
     <build>
         <plugins>
+            <!-- generates, at compilation, the code that calls the resources -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.cassini</groupId>
+                            <artifactId>cassini-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
@@ -78,9 +138,9 @@ A single, complete `pom.xml` — nothing else to configure:
 </project>
 ----
 
-NOTE: For a zero-external-dependency deployment, swap `cassini-chappe` for `cassini-jdk-http`: it relies solely on the JDK's `com.sun.net.httpserver`.
+NOTE: Do not replace `cassini-chappe` by `cassini-jdk-http` in this project: it runs Java on the class path, and the JDK transport is found on the module path only. The start fails with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found`. When that transport fits: xref:configuration.adoc#transports-explained[which transport?].
 
-== First resource
+=== First resource
 
 `src/main/java/com/example/hello/HelloResource.java`:
 
@@ -129,7 +189,7 @@ public class HelloResource {
 [#json-implementation]
 JSON marshalling of the `Item` record works with the `champollion-jsonb` dependency above. `cassini-core` depends on the JSON-P and JSON-B APIs only and no longer embeds Champollion: any JSON-B implementation found by `JsonbBuilder` will do. Without one, the application still starts, and only a JSON entity fails. The Vidocq runtime brings Champollion for you.
 
-== Bootstrap
+=== Bootstrap
 
 `src/main/java/com/example/hello/Main.java` — the standard `SeBootstrap` of the REST 4.0 spec. The transport (`ChappeRuntimeDelegate`) is discovered via `ServiceLoader`: application code references no transport-specific symbol.
 
@@ -168,7 +228,7 @@ public class Main {
 }
 ----
 
-== Build and run
+=== Build and run
 
 [source,bash]
 ----
@@ -197,6 +257,7 @@ Stop the server with kbd:[Ctrl+C].
 
 == Going further
 
+* *Another stack* (Vidocq, Weld, Tomcat, Open Liberty, Quarkus): xref:integration.adoc[Integration].
 * **CDI-managed resources** (`@Inject`, scopes): the streamlined path is the https://doc.vidocq.dev/vidocq/getting-started[Vidocq runtime] — it wires Vauban, the annotation processors and the packaging for you. The standalone wiring (Vauban container, `cassini-cdi-vauban`, build-time bean index) is demonstrated in the https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/cassini/cassini-examples/cassini-examples-vauban[`cassini-examples-vauban`] module.
 * **Embedding Cassini** in an existing Chappe server (composite handlers, static files + API): see the `CassiniStack` SPI in xref:usage.adoc[Usage] and the https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/cassini/cassini-examples[`cassini-examples`] modules.
 * xref:usage.adoc[Usage] — sub-resources, providers, async, SSE · xref:concepts.adoc[Concepts] · xref:tck.adoc[TCK status]

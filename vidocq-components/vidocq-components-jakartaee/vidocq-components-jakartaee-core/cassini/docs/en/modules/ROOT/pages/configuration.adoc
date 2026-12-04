@@ -1,0 +1,494 @@
+= Configuration
+:description: Every setting of Cassini: in a Vidocq application, standalone, the REST client, the Maven plugin and the system properties.
+
+[.lead]
+Every setting of Cassini, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: `vidocq.properties`
+
+| running Cassini alone, from a `main`
+| <<standalone>>: the Java API
+
+| calling another service with the REST client
+| <<client>>: the Java API
+
+| building adapters for a jar you did not compile
+| <<maven-plugin>>: the plugin's parameters
+
+| running Cassini on Tomcat, Open Liberty or Quarkus
+| The server's own configuration, on xref:integration.adoc[Integration], and the <<system-properties>> below
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+The extension is `vidocq-runtime-cassini-rest-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the resources answer on `http://localhost:8080/`.
+
+[#vidocq-rest-keys]
+=== The REST resources
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.rest.context-path`
+| `/`
+| The prefix of every REST resource, `/api` for instance. <<context-path-explained,With @ApplicationPath?>>
+
+| `vidocq.rest.mode`
+| `auto`
+| Who serves the resources: `chappe` (the HTTP server), `servlet` (the Servlet container), or `auto`. <<rest-mode-explained,Which one?>>
+
+| `vidocq.rest.listener`
+| `default`
+| The listener (host and port) that serves the resources. <<listener-explained,When to change it>>
+|===
+
+[#context-path-explained%collapsible]
+.vidocq.rest.context-path: what is the address of my resource?
+====
+*Why it exists.* To put all the resources under a prefix without touching their `@Path`.
+
+*What you observe.* The address is the prefix, then the `@Path` of the class, then the one of the method. For a class `@Path("/orders")`:
+
+[cols="3,3,3"]
+|===
+| `vidocq.rest.context-path` | `@ApplicationPath` | Address
+
+| not set, or `/` | none | `/orders`
+| not set, or `/` | `/api` | `/api/orders`
+| `/v2` | none | `/v2/orders`
+| `/v2` | `/api` | `/v2/orders`: the key replaces the annotation
+|===
+
+*When to change it.* When static files or pages take `/`, or behind a proxy that forwards a prefix.
+
+[source,properties]
+----
+vidocq.rest.context-path=/api
+----
+
+*What it does not cover.* With a <<restful-mounts,`restful` mount>>, or in `servlet` mode, this key is not read: the mount has its own `path`, and Foy its own context path.
+====
+
+[#rest-mode-explained%collapsible]
+.vidocq.rest.mode: which mode do I need?
+====
+*Why it exists.* REST resources can be served in two ways. Mounted on Chappe, a request does not go through the context path, the filters or the authentication of Foy. Served as a Servlet of the Foy deployment, it does, and `SecurityContext` answers with the caller Foy authenticated.
+
+*What you observe.* `auto` serves the resources as a Servlet when both the Foy Servlet extension and `cassini-servlet` are there, and on Chappe otherwise. In Servlet mode the log says `The REST resources are served as a Servlet of the Foy deployment (cassini-servlet)`. A mode that cannot run stops the start, for instance `vidocq.rest.mode=servlet, but cassini-servlet is not there: add it, or leave the mode to auto`, and so does any other value.
+
+*When to change it.* Set `servlet` when the resources must be protected like servlets and a missing piece must stop the start rather than fall back to Chappe. Set `chappe` to keep the resources off Servlet in an application that has both. The REST extension does not bring `cassini-servlet`: add `io.vidocq.cassini:cassini-servlet` yourself.
+
+[source,properties]
+----
+vidocq.rest.mode=servlet
+----
+
+*What it does not cover.* The declarative `vidocq.http.mount.<name>.type=restful` mounts stay on Chappe, outside the application's security. More: xref:vidocq-extension.adoc#rest-as-servlet[REST as a Servlet].
+====
+
+[#listener-explained%collapsible]
+.vidocq.rest.listener: when do I need another listener?
+====
+*Why it exists.* A listener is a host and a port. A second one separates, for instance, what the outside reaches from what only the internal network does.
+
+*What you observe.* The resources answer on that listener only: on the port of the others, the same address is a `404`.
+
+*When to change it.* Declare the listener, then name it:
+
+[source,properties]
+----
+vidocq.chappe.listeners=default,internal
+vidocq.chappe.listener.internal.host=127.0.0.1
+vidocq.chappe.listener.internal.port=9000
+vidocq.rest.listener=internal
+----
+
+*What it does not cover.* All the resources move together. To put only some of them on another listener, declare two <<restful-mounts,`restful` mounts>>, each with its packages and its `listener`.
+====
+
+[#shared-prefix-explained%collapsible]
+.Why does the start fail with "prefix '/' is mounted twice"?
+====
+*Why it exists.* In 0.4.0, one prefix serves one thing. REST resources, static files and servlets that all ask for `/` cannot share it.
+
+*What you observe.* The start stops, and names the two mounts: `listener 'default': prefix '/' is mounted twice, by ...CassiniExtension and by vidocq.http.mount.ui`.
+
+*What to do.* Give each its prefix, for instance the files on `/` and the resources on `/api`:
+
+[source,properties]
+----
+vidocq.rest.context-path=/api
+----
+
+*What it does not cover.* Two different prefixes never conflict: the longest one wins. Since 0.5.0, several mounts can share a prefix.
+====
+
+[#restful-mounts]
+=== Declarative mounts: several REST prefixes
+
+One application can serve its resources under several prefixes, each with its own packages. Each mount has a name of your choice, `<name>`, without a dot. As soon as one is declared, the automatic mount goes away, and with it `context-path` and `listener` above: every REST mount is then declared.
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.mount.<name>.type`
+| —
+| *Required.* `restful` routes the mount to Cassini.
+
+| `vidocq.http.mount.<name>.path`
+| —
+| *Required.* The prefix of the mount, `/api` for instance.
+
+| `vidocq.http.mount.<name>.include-packages`
+| all
+| Comma-separated packages: the mount serves only their resources, sub-packages included.
+
+| `vidocq.http.mount.<name>.exclude-packages`
+| none
+| Comma-separated packages whose resources the mount does not serve.
+
+| `vidocq.http.mount.<name>.strip-prefix`
+| `true`
+| Whether Cassini sees the path without the prefix. <<strip-prefix-explained,When to set it to false>>
+
+| `vidocq.http.mount.<name>.listener`
+| `default`
+| The listener of the mount.
+
+| `vidocq.http.mount.<name>.priority`
+| the length of the prefix
+| Which mount is tried first when the prefixes of two of them match a request: the highest first.
+|===
+
+The startup report lists the REST mounts in its xref:vidocq-extension.adoc#cassini-rest-report[`rest` section].
+
+[#strip-prefix-explained%collapsible]
+.strip-prefix: why do my health checks answer at /health/health?
+====
+*Why it exists.* A mount on `/api` removes `/api` before Cassini looks for a resource, so that `@Path("/orders")` answers at `/api/orders`. A resource that already declares the whole path must not lose its beginning.
+
+*What you observe.* MicroProfile Health declares `@Path("/health")`. Mounted on `/health` with the default, it answers at `/health/health`, and `/health` is a `404`.
+
+*When to change it.* Set it to `false` when the `@Path` already starts with the prefix of the mount:
+
+.Two mounts: the application's resources on `/api`, MicroProfile Health on `/health`
+[source,properties]
+----
+vidocq.http.mount.api.type=restful
+vidocq.http.mount.api.path=/api
+vidocq.http.mount.api.include-packages=com.example.api
+
+vidocq.http.mount.ops.type=restful
+vidocq.http.mount.ops.path=/health
+vidocq.http.mount.ops.strip-prefix=false
+vidocq.http.mount.ops.exclude-packages=com.example.api
+----
+
+*What it does not cover.* The `@ApplicationPath` of the application: a declarative mount does not read it.
+====
+
+[#vidocq-related-keys]
+=== Settings a REST application often needs, and that belong to another layer
+
+[cols="3,2,4"]
+|===
+| You want to change | Key | Where it is explained
+
+| the port
+| `vidocq.http.port` (default `8080`)
+| xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[The keys of the runtime]
+
+| the address the server listens on
+| `vidocq.http.host` (default `0.0.0.0`)
+| xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[The keys of the runtime]
+
+| HTTPS
+| no key in 0.4.0
+| Put a proxy that ends TLS in front of the application. Vidocq serves HTTPS itself since 0.5.0.
+
+| the maximum size of a request body
+| no key: 10 MiB, beyond it `413`
+| xref:{page-component-version}@chappe::reference.adoc#request-body-limits[Chappe, request body limits]
+
+| how JSON is written and read
+| no key: a `ContextResolver<Jsonb>`
+| xref:usage.adoc#contextresolver-and-providers[`ContextResolver` and `Providers`]
+|===
+
+[#standalone]
+== Standalone
+
+Without Vidocq there is no configuration file: the settings are given in Java.
+
+[#se-bootstrap]
+=== `SeBootstrap.Configuration`: the standard way
+
+[source,java]
+----
+SeBootstrap.start(MyApplication.class, SeBootstrap.Configuration.builder()
+        .host("0.0.0.0").port(8080).rootPath("/shop").build());
+----
+
+[cols="2,2,5"]
+|===
+| Method | Default | Description
+
+| `host`
+| `localhost`
+| The address the server listens on: `localhost` is `127.0.0.1`, reachable from the same machine only; `0.0.0.0` is every address.
+
+| `port`
+| a free port
+| The HTTP port. `0` (`FREE_PORT`) or no port: <<free-port,the server picks a free one>>.
+
+| `rootPath`
+| `/`
+| A prefix before the `@ApplicationPath`. Read by `cassini-chappe` only. <<transports-explained,Which transport?>>
+
+| `protocol`, `sslContext`, `sslClientAuthentication`
+| `HTTP`
+| *Not applied*: both transports serve plain HTTP. <<standalone-https-explained,HTTPS without Vidocq>>
+|===
+
+Behaviour change:: Up to 0.4.0-RC2, the Chappe transport listened on `127.0.0.1` whatever the host, and the JDK transport on every address for a port it was given.
+
+[#transports-explained%collapsible]
+.cassini-chappe or cassini-jdk-http: what does the transport change?
+====
+*Why there are two.* `cassini-chappe` embeds the Chappe HTTP server (HTTP/1.1 and HTTP/2) and is the one Cassini passes the TCK on. `cassini-jdk-http` uses the small server of the JDK and adds no other library.
+
+*What you observe.* With `cassini-jdk-http`, neither `rootPath` nor `@ApplicationPath` is applied: a resource `@Path("/hello")` answers at `/hello`. It is also found on the module path only; on a class path, the start fails with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found`.
+
+*When to choose it.* For a tool or a test on the module path that must not bring anything else. Otherwise take `cassini-chappe`.
+
+*What it does not cover.* With a Servlet container, neither: the transport is `cassini-servlet`, see xref:integration.adoc#servlet-container[Integration].
+====
+
+[#standalone-https-explained%collapsible]
+.HTTPS without Vidocq: why is my server answering in plain HTTP?
+====
+*What you observe.* `protocol("HTTPS")` and `sslContext(...)` are accepted and reported, `instance.configuration().baseUri()` even starts with `https://`, but the server speaks plain HTTP.
+
+*What to do.* Build the Chappe server yourself, with `Server.builder().tls(sslContext)`, and give it the Cassini stack (<<cassini-stack>>); or put a proxy that ends TLS in front.
+====
+
+[#free-port]
+=== A free port
+
+With `port(SeBootstrap.Configuration.FREE_PORT)`, or no port, the transport's server binds a free port of `127.0.0.1` itself, and `instance.configuration().port()` gives the port it listens on (Jakarta REST §5.2):
+
+[source,java]
+----
+SeBootstrap.Instance instance = SeBootstrap.start(MyApplication.class,
+        SeBootstrap.Configuration.builder().port(SeBootstrap.Configuration.FREE_PORT).build())
+    .toCompletableFuture().get();
+int port = instance.configuration().port();
+----
+
+Behaviour change:: Up to 0.4.0-RC2, the transport picked a free port, built the application, then bound that port: another process could take it in between. The Chappe transport then failed to start; the JDK transport, which listened on every address, started, and on macOS the clients of `127.0.0.1` reached the other process (CASSINI-049).
+
+[#cassini-stack]
+=== `CassiniStack.builder()`: Cassini in a server you build
+
+The stack turns an `Application` into a handler, which you mount where you want in your own server:
+
+[source,java]
+----
+CassiniStack stack = CassiniStack.builder().application(new MyApplication()).build();
+Server server = Server.builder()          // Chappe
+        .host("0.0.0.0").port(8080)
+        .handler(new ChappeHttpAdapter(stack.adapter()))
+        .build();
+server.start();
+----
+
+[cols="2,2,5"]
+|===
+| Method | Default | Description
+
+| `application(Application)`
+| none
+| The application: its resource and provider classes, its singletons, its properties.
+
+| `beanProvider(BeanProvider)`
+| the one found
+| Where the resources and providers come from. With `cassini-cdi` or `cassini-cdi-vauban` present, the running CDI container; `null` turns CDI off, and Cassini creates the classes itself.
+
+| `resourceFactory(ResourceFactory)`
+| `new`
+| How a resource that is no bean is created.
+
+| `provider(Object)`
+| none
+| Adds an instance of a `@Provider`. Give the instance itself, not a proxy: its annotations are read on its class.
+
+| `statistics(boolean)`
+| `true`
+| Counts the requests served, for xref:usage.adoc#request-statistics[live figures]. The cost is about 25 ns per request.
+|===
+
+[#client]
+== The REST client
+
+`cassini-client` is configured through the standard `ClientBuilder`. The settings are those of one `Client`, not of the whole application.
+
+[source,java]
+----
+Client client = ClientBuilder.newBuilder()
+        .connectTimeout(2, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .build();
+----
+
+[cols="2,2,5"]
+|===
+| Method | Default | Description
+
+| `connectTimeout`
+| none
+| The longest wait for the connection. <<client-timeouts-explained,Why set both>>
+
+| `readTimeout`
+| none
+| The longest wait for the answer of one request. <<client-timeouts-explained,Why set both>>
+
+| `trustStore`
+| the JDK's
+| The certificates the client trusts: a private certificate authority, for instance.
+
+| `keyStore`
+| none
+| The certificate the client presents, when the server asks for one (mutual TLS).
+
+| `sslContext`
+| the JDK's
+| A whole TLS context, instead of the two stores. The last one set wins.
+
+| `hostnameVerifier`
+| the JDK's check
+| Replaces the check that the certificate is the one of the host called. <<hostname-verifier-explained,Read this first>>
+
+| `executorService`
+| virtual threads
+| Runs the `async()` and `rx()` calls.
+
+| `scheduledExecutorService`
+| —
+| *Not used.*
+
+| `register`, `property`
+| none
+| Filters, interceptors, entity providers and features, and the properties they read.
+|===
+
+[#client-timeouts-explained%collapsible]
+.connectTimeout and readTimeout: what happens without them?
+====
+*Why they exist.* Without a limit, a call to a service that accepts the connection and never answers does not return, and neither does the request that made it.
+
+*What you observe.* Past `readTimeout`, the call throws a `ProcessingException` whose cause is `java.net.http.HttpTimeoutException: request timed out`.
+
+*When to change them.* Set both on every client that calls the network, a little above the slowest answer you accept.
+
+*What they do not cover.* They do not retry. For retries, a circuit breaker or a fallback, see xref:{page-component-version}@heisenberg::index.adoc[Heisenberg].
+====
+
+[#hostname-verifier-explained%collapsible]
+.hostnameVerifier: what do I lose?
+====
+*Why it exists.* To call a server whose certificate does not carry the name you call it by, an internal address for instance.
+
+*What you observe.* Your verifier is called right after the TLS handshake, before any byte of the request: when it answers `false`, nothing is sent.
+
+*When to change it.* Rarely. Prefer a certificate with the right name, and `trustStore` for a private authority. A verifier that always answers `true` lets anyone with a certificate the client trusts pose as the server.
+
+*What it does not cover.* Whether the certificate is trusted: that is `trustStore`.
+====
+
+[#maven-plugin]
+== The Maven plugin
+
+`cassini-maven-plugin` generates, during the build, the code that calls the resources of a jar you did not compile. You do not need it for your own classes: `cassini-processor` handles them at compilation, and a Vidocq application has it already.
+
+[source,xml,subs=attributes+]
+----
+<plugin>
+    <groupId>io.vidocq.cassini</groupId>
+    <artifactId>cassini-maven-plugin</artifactId>
+    <version>{project-version}</version>
+    <executions>
+        <execution>
+            <goals><goal>generate</goal></goals>
+            <configuration>
+                <scope>dependencies</scope>
+                <includeArtifacts>
+                    <includeArtifact>com.acme:shared-resources</includeArtifact>
+                </includeArtifacts>
+            </configuration>
+        </execution>
+    </executions>
+</plugin>
+----
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| `scope` (`cassini.scope`)
+| `project`
+| `project` looks at the classes of the project only, `dependencies` at its jars too.
+
+| `includeArtifacts`
+| all
+| The jars to look at, as `groupId:artifactId`. Read with `dependencies` only.
+
+| `excludeArtifacts`
+| none
+| The jars to leave out, as `groupId:artifactId`. Read with `dependencies` only.
+
+| `repackageModularDependencies` (`cassini.repackageModularDependencies`)
+| `false`
+| What to do with a jar that is a Java module: fail the build, or write a copy that holds the generated code. <<repackage-explained,Why>>
+
+| `sealModules` (`cassini.sealModules`)
+| `false`
+| With the previous one: the copy no longer exports its resource packages.
+
+| `outputDirectory` (`cassini.outputDirectory`)
+| `target/classes`
+| Where the generated classes go.
+|===
+
+[#repackage-explained%collapsible]
+.repackageModularDependencies: why does the build fail on a modular jar?
+====
+*Why it exists.* The generated class must be in the package of the resource. When the resource is in a Java module, that package belongs to its jar: writing the class into your project would split the package between two modules, which Java refuses.
+
+*What you observe.* The build stops with `Resource class ... is in named Java module ...`, and names the jar.
+
+*When to change it.* Set it to `true` to get a copy of the jar, with the generated code inside, in `target/cassini-repackaged/`. Put that copy on the module path instead of the original.
+
+*What it does not cover.* The plugin does not replace the jar in your dependencies. Leave a jar out with `excludeArtifacts` when Cassini does not serve it.
+====
+
+[#system-properties]
+== System properties
+
+They apply however Cassini runs: with Vidocq, standalone, or on another server.
+
+[cols="3,2,5"]
+|===
+| System property | Default | Description
+
+| `jakarta.ws.rs.ext.RuntimeDelegate`
+| found by `ServiceLoader`
+| A property of Jakarta REST: the class of the transport to use when several are present, `io.vidocq.cassini.servlet.ServletRuntimeDelegate` for instance.
+|===
