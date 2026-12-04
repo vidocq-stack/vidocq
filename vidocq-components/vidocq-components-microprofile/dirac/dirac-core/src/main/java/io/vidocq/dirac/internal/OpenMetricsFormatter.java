@@ -37,6 +37,7 @@ import java.util.TreeMap;
  * Formatte un registre en exposition texte OpenMetrics/Prometheus.
  */
 public final class OpenMetricsFormatter {
+    private static final String BUCKET_SUFFIX = "_bucket";
 
     public String format(MetricRegistry registry) {
         return format(
@@ -71,8 +72,9 @@ public final class OpenMetricsFormatter {
         var description = metadata != null && metadata.getDescription() != null && !metadata.getDescription().isBlank()
                 ? metadata.getDescription()
                 : normalizedName;
-        builder.append("# HELP ").append(normalizedName).append(' ').append(escapeHelp(description)).append('\n');
-        builder.append("# TYPE ").append(normalizedName).append(' ').append(prometheusType(metric)).append('\n');
+        var family = metric instanceof Timer ? timerFamily(normalizedName) : normalizedName;
+        builder.append("# HELP ").append(family).append(' ').append(escapeHelp(description)).append('\n');
+        builder.append("# TYPE ").append(family).append(' ').append(prometheusType(metric)).append('\n');
     }
 
     private static void appendMetricValue(StringBuilder builder, String normalizedName, MetricID metricId, Metric metric) {
@@ -99,20 +101,28 @@ public final class OpenMetricsFormatter {
     private static void appendHistogram(StringBuilder builder, String normalizedName, MetricID metricId, Histogram histogram) {
         var snapshot = histogram.getSnapshot();
         for (Snapshot.HistogramBucket bucket : snapshot.bucketValues()) {
-            appendSample(builder, normalizedName + "_bucket", metricId,
+            appendSample(builder, normalizedName + BUCKET_SUFFIX, metricId,
                     Map.of("le", formatNumber(bucket.getBucket())), bucket.getCount());
         }
-        appendSample(builder, normalizedName + "_bucket", metricId, Map.of("le", "+Inf"), histogram.getCount());
+        appendSample(builder, normalizedName + BUCKET_SUFFIX, metricId, Map.of("le", "+Inf"), histogram.getCount());
         appendSample(builder, normalizedName + "_count", metricId, Map.of(), histogram.getCount());
         appendSample(builder, normalizedName + "_sum", metricId, Map.of(), histogram.getSum());
     }
 
     private static void appendTimer(StringBuilder builder, String normalizedName, MetricID metricId, Timer timer) {
-        var secondsName = normalizedName + "_seconds";
+        var secondsName = timerFamily(normalizedName);
         var snapshot = timer.getSnapshot();
         for (Snapshot.PercentileValue percentile : snapshot.percentileValues()) {
             appendSample(builder, secondsName, metricId,
                     Map.of("quantile", formatNumber(percentile.getPercentile())), nanosToSeconds(percentile.getValue()));
+        }
+        var buckets = snapshot.bucketValues();
+        for (Snapshot.HistogramBucket bucket : buckets) {
+            appendSample(builder, secondsName + BUCKET_SUFFIX, metricId,
+                    Map.of("le", formatNumber(nanosToSeconds(bucket.getBucket()))), bucket.getCount());
+        }
+        if (buckets.length > 0) {
+            appendSample(builder, secondsName + BUCKET_SUFFIX, metricId, Map.of("le", "+Inf"), timer.getCount());
         }
         appendSample(builder, secondsName + "_count", metricId, Map.of(), timer.getCount());
         appendSample(builder, secondsName + "_sum", metricId, Map.of(), nanosToSeconds(timer.getElapsedTime().toNanos()));
@@ -192,10 +202,16 @@ public final class OpenMetricsFormatter {
         if (metric instanceof Histogram) {
             return "histogram";
         }
-        if (metric instanceof Timer) {
-            return "summary";
+        if (metric instanceof Timer timer) {
+            // MicroProfile Metrics 5.1, "Defining histogram-buckets for histograms and timers".
+            return timer.getSnapshot().bucketValues().length > 0 ? "histogram" : "summary";
         }
         return "untyped";
+    }
+
+    /** The name of the samples of a timer, and of its HELP and TYPE lines: a timer is written in seconds. */
+    private static String timerFamily(String normalizedName) {
+        return normalizedName + "_seconds";
     }
 
     private static String counterSampleName(String normalizedName) {

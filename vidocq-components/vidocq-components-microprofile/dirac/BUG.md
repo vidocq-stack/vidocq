@@ -6,6 +6,38 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261205-31 — `mp.metrics.distribution.timer.buckets` has no effect
+
+- **Opening date**: 2026-12-04
+- **Status**: FIXED (Vidocq/vidocq#951)
+
+### Symptom
+
+With `mp.metrics.distribution.timer.buckets=order_checkout=10ms,1s`, `GET /metrics` gives no
+`order_checkout_seconds_bucket` sample and keeps the timer a `summary`. Seen on 0.4.0 and 0.5.0.
+
+### Minimal repro
+
+`OpenMetricsFormatterTest.writesTheConfiguredBucketsOfATimerInSeconds`: the output held the quantiles, `_count` and
+`_sum` only.
+
+### Cause
+
+The key is read and the buckets are in the timer's `Snapshot`, but `OpenMetricsFormatter.appendTimer` never wrote
+`bucketValues()`.
+
+### Fix
+
+MicroProfile Metrics 5.1, "Defining histogram-buckets for histograms and timers": the buckets are written in seconds,
+with a `+Inf` bucket, and the type becomes `histogram`; the percentiles stay. A timer without buckets is still a
+`summary`.
+
+The `# HELP` and `# TYPE` lines of a timer named `<name>` while its samples are `<name>_seconds...`: Prometheus reads
+that as a family without samples and samples without a type, so the new type would have had no effect either. They are
+now `# TYPE <name>_seconds`, as in the specification's example.
+
+---
+
 ## BUG-20261205-30 — A histogram or a timer keeps every value it ever recorded
 
 - **Opening date**: 2026-12-04
