@@ -1,0 +1,766 @@
+= Configuration
+:description: Every setting of Mansart: the connection pool, the transactions and the repositories, in a Vidocq application or standalone, the annotation processor, the Maven plugin and the system properties.
+
+[.lead]
+Every setting of Mansart, by the way you use it. A setting that needs more than one line has an explanation to unfold under its table, with the messages you get when it is wrong.
+
+[cols="2,3"]
+|===
+| You are | Read
+
+| writing a Vidocq application
+| <<with-vidocq>>: `vidocq.properties`
+
+| using the pool, the transactions or the repositories without Vidocq
+| <<standalone>>: the Java API
+
+| looking at an error or a warning of the compiler about a repository
+| <<processor-options>>: the options of the annotation processor
+
+| using a library whose repositories were compiled without Mansart
+| <<maven-plugin>>: the plugin's parameters
+
+| running Mansart on Open Liberty or Quarkus
+| The data source and the transactions of the server, in its own configuration: xref:integration.adoc[Integration]
+|===
+
+[#with-vidocq]
+== With Vidocq
+
+Three extensions: the pool (`vidocq.pool.*`), the transactions (`vidocq.tx.*`) and the repositories (`vidocq.data.*`). How to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. Their keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source: an environment variable (`VIDOCQ_POOL_PASSWORD`), or `-Dvidocq.pool.password=...`.
+
+One key is required, the URL of the database. Everything else has a default:
+
+[source,properties]
+----
+vidocq.pool.url=jdbc:postgresql://db.local:5432/shop
+vidocq.pool.username=shop
+vidocq.pool.password=...
+----
+
+In the tables below, `[<name>]` is optional. Without it, the key is the one of the application's main data source: `vidocq.pool.maxSize`. With it, the key is the one of a <<several-data-sources,named data source>>: `vidocq.pool.audit.maxSize`.
+
+A duration is written in the ISO-8601 form: `PT0.5S` (half a second), `PT5S`, `PT10M` (10 minutes), `PT1H`. `5s` or `5000` stops the start with `DateTimeParseException: Text cannot be parsed to a Duration`.
+
+[#one-data-source]
+=== The database
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.pool.[<name>].url`
+| none
+| The JDBC URL. It creates the pool: without it, the pool extension does nothing. <<pool-url-explained,Where do the driver's own settings go?>>
+
+| `vidocq.pool.[<name>].username`
+| none
+| The user of the database.
+
+| `vidocq.pool.[<name>].password`
+| none
+| Its password. Give it from outside the jar: `VIDOCQ_POOL_PASSWORD`, or `VIDOCQ_POOL_AUDIT_PASSWORD` for the data source `audit`.
+|===
+
+[#pool-url-explained%collapsible]
+.url: which driver, and where do the driver's own settings go?
+====
+*Which driver.* The one on the application's module path that accepts the URL. Your `pom.xml` declares it, the extension brings none. Without it, the start fails and names the URL:
+
+[source,text]
+----
+No JDBC driver accepts jdbc:mariadb://localhost/shop: searched the java.sql.Driver providers visible to ...
+----
+
+*The driver's own settings* (TLS, socket timeouts, application name) have no key of their own: write them in the URL, as the driver's documentation says.
+
+[source,properties]
+----
+vidocq.pool.url=jdbc:postgresql://db.local:5432/shop?ssl=true&connectTimeout=3&socketTimeout=60
+----
+
+*When to do it.* At least for the socket timeouts. The pool's timeouts bound the wait for a place in the pool, not the database: if the database accepts the connection and then says nothing, the request waits as long as the driver does. `connectTimeout` (10 seconds by default in the PostgreSQL driver) and `socketTimeout` (none by default) bound that.
+
+*Which databases.* The pool takes any JDBC driver. Repositories need a SQL dialect, and Mansart has two: H2 and PostgreSQL. See <<data-keys>>.
+
+*What you observe.* With the PostgreSQL dev service, the URL is not needed under `vidocq dev` and in the tests: it starts a container and gives its URL to the pool (xref:{page-component-version}@vidocq::dev-services.adoc[Dev services]).
+====
+
+[#several-data-sources]
+=== Several databases
+
+Give each other database a name, and its keys under that name:
+
+[source,properties]
+----
+# the main data source
+vidocq.pool.url=jdbc:postgresql://db.local:5432/shop
+vidocq.pool.username=shop
+
+# the data source named "audit"
+vidocq.pool.audit.url=jdbc:postgresql://db.local:5432/audit
+vidocq.pool.audit.username=audit
+vidocq.pool.audit.maxSize=4
+----
+
+A repository picks its data source with `@Repository(dataStore = "audit")`, and plain JDBC code with `@Inject @Named("audit") DataSource`. Each name is a pool of its own, with its own size and timeouts; nothing is inherited from the main one.
+
+[#named-explained%collapsible]
+.A name: what must the build know?
+====
+*Why the build is involved.* The bean behind `@Named("audit") DataSource` is generated when the application is compiled. The compiler therefore needs two things.
+
+*1. The generator*, on the annotation processor path:
+
+[source,xml]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <configuration>
+        <annotationProcessorPaths>
+            <path>
+                <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                <artifactId>vidocq-runtime-mansart-pool-datasources-codegen</artifactId>
+                <version>${vidocq.version}</version>
+            </path>
+        </annotationProcessorPaths>
+    </configuration>
+</plugin>
+----
+
+The Vidocq Maven plugin adds the other processors itself, this one is yours to add.
+
+*2. The name*, in one of two places:
+
+* a key `vidocq.pool.audit.url` in the `vidocq.properties` (or `application.properties`) of the project. This is enough in most cases;
+* `@VidocqDataSources({"audit"})` on a class or on a `package-info.java`, when the URL is not in the project.
+
+*What you observe when one is missing.* An injection does not compile: `[Vauban] Unsatisfied dependency: ... of type ClassType[name=javax.sql.DataSource]`. A repository compiles, the start logs xref:vidocq-extension.adoc#mansart-pool-002[`MANSART-POOL-002`], and its first call fails with `No DataSource bean found with @Named("audit") for @Repository(dataStore="audit")`.
+
+*Values change without a build.* The name is fixed at build time, its values are not. An environment variable replaces the URL of the file:
+
+[source,bash]
+----
+VIDOCQ_POOL_AUDIT_URL=jdbc:postgresql://prod.local:5432/audit java -jar ...
+----
+
+*What it does not cover.*
+
+* An environment variable does not create a named pool by itself. Keep a `vidocq.pool.audit.url` in `vidocq.properties`, or pass it with `-D`. Otherwise the first call fails with `No DataSource registered for dataStore 'audit'`.
+* A name is one word, without a dot.
+* An application with named data sources only, and no `vidocq.pool.url`, needs `vidocq.data.checkOnStart=false` when it has the repositories extension: <<check-on-start-explained>>.
+====
+
+[#pool-size-keys]
+=== Size of the pool, and how long to wait
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.pool.[<name>].maxSize`
+| `10`
+| The largest number of connections open at the same time, at least 1. <<max-size-explained,How many? What happens when they are all taken?>>
+
+| `vidocq.pool.[<name>].minIdle`
+| `0`
+| How many connections stay open when nobody uses them. With `0`, a pool that is not used ends up empty. Not above `maxSize`. <<min-idle-explained,When is it useful?>>
+
+| `vidocq.pool.[<name>].acquireTimeout`
+| `PT5S`
+| How long a caller waits for a free connection when all of them are taken. <<max-size-explained,What happens then>>
+
+| `vidocq.pool.[<name>].idleTimeout`
+| `PT10M`
+| A connection nobody used for that long is closed. Not above `maxLifetime`. It also sets <<restart-explained,how often the pool looks at its idle connections>>.
+
+| `vidocq.pool.[<name>].maxLifetime`
+| `PT30M`
+| A connection older than that is closed, even a busy one, once it is given back. Keep it below what a firewall or the database allows.
+|===
+
+[#max-size-explained%collapsible]
+.maxSize and acquireTimeout: how many connections, and what happens when they are all taken?
+====
+*Why it exists.* A database serves a limited number of statements at once. The pool keeps the rest of the requests in line, instead of sending them all to the database.
+
+*What you observe when all are taken.* With `maxSize=1` and `acquireTimeout=PT1S`, a request that comes while another one holds the connection waits one second, then fails:
+
+[source,text]
+----
+io.vidocq.mansart.pool.PoolException: no connection available within PT1S
+----
+
+Through a repository called by a REST resource, the client gets a `500` with an empty body, and the exception is in the log. In the report and the dev console, `waiting` grows, then `timeouts`.
+
+*Which value.* The application's threads do not matter: Vidocq serves a request on a virtual thread, and there can be thousands. Count what the database can do: 2 to 4 connections per processor of the database server is a good start. Divide it by the number of instances of the application: the database serves all of them.
+
+[source,properties]
+----
+vidocq.pool.maxSize=20
+vidocq.pool.acquireTimeout=PT2S
+----
+
+*The trap: a transaction inside another.* A `@Transactional(REQUIRES_NEW)` method called from a transaction takes a *second* connection while the first one waits. With `maxSize=1` it always fails; with 10, it fails when ten requests do it together:
+
+[source,text]
+----
+MansartDataException: Failed to enlist a connection in the active transaction
+Caused by: PoolException: no connection available within PT1S
+----
+
+Raise `maxSize` above the number of these requests, or avoid the nested transaction.
+
+*What it does not cover.* `acquireTimeout` is the wait for a free *place*. Opening the connection comes after, and is bounded by the driver only: <<pool-url-explained>>. A pool that is always full may also have a leak: <<leak-explained>>.
+
+*Wrong values stop the start*: `minIdle (20) must be <= maxSize (10)`.
+====
+
+[#min-idle-explained%collapsible]
+.minIdle: when is it worth keeping connections open?
+====
+*Why it exists.* Opening a connection costs a few milliseconds to a few hundred, with TLS and authentication. With `minIdle=0`, the first request after a quiet period pays for it.
+
+*What you observe.* With `minIdle=2`, two connections are open before the first request. If they are lost (the database restarts, or they reach `maxLifetime`), the pool opens them again at its next pass, without waiting for a request. The passes are every `idleTimeout / 4`: 2 minutes 30 with the default values.
+
+*When to change it.* For an application that must answer fast at any time:
+
+[source,properties]
+----
+vidocq.pool.minIdle=2
+----
+
+*What it does not cover.* It does not make the database required at start: if it does not answer, the pool starts empty, and the log says xref:vidocq-extension.adoc#mansart-pool-001[`MANSART-POOL-001`].
+====
+
+[#pool-validation-keys]
+=== Dead connections and leaks
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.pool.[<name>].validation`
+| `periodic`, or `on_borrow` with a `validationQuery`
+| When the pool checks that a connection still works: `never`, `on_borrow` (each time one is taken) or `periodic` (in the background). <<restart-explained,What happens when the database restarts?>>
+
+| `vidocq.pool.[<name>].validationQuery`
+| none
+| The SQL of that check, `SELECT 1` for instance. Without it, the driver's own check, `Connection.isValid`, which every modern driver has.
+
+| `vidocq.pool.[<name>].validationTimeout`
+| `PT1S`
+| How long the check may take. JDBC counts in whole seconds: less than one second means one second.
+
+| `vidocq.pool.[<name>].leakDetectionThreshold`
+| `PT0S` (off)
+| A connection held for longer is reported in the log, with the code that took it. <<leak-explained,How to read it>>
+|===
+
+[#restart-explained%collapsible]
+.validation: what happens when the database restarts?
+====
+*What happens.* The connections the pool kept are dead, and nothing tells it. What the application sees depends on `validation`. These are the results of a database stopped, then started again:
+
+[cols="2,3,3"]
+|===
+| `validation` | While the database is down | The first request after it is back
+
+| `periodic` (default)
+| The driver's error once per dead connection, then `PoolException: failed to open new connection: ...`
+| *May fail once* per dead connection, with the driver's error (`Connection is broken: "session closed"` with H2). The next ones work. No failure if the pool had the time to make its pass.
+
+| `on_borrow`
+| `PoolException: failed to open new connection: ...`
+| Works: the dead connection is found, closed and replaced.
+
+| `never`
+| The same
+| Fails once per dead connection.
+|===
+
+The application itself does not have to be restarted in any of these cases.
+
+*When to change it.* Choose `on_borrow` when no request may fail after a restart or a network cut. Each borrow then costs one round trip to the database:
+
+[source,properties]
+----
+vidocq.pool.validation=on_borrow
+----
+
+Or keep `periodic` and make the passes more frequent. A pass is every quarter of `idleTimeout`, so 2 minutes 30 with the default `PT10M`, and 15 seconds here:
+
+[source,properties]
+----
+vidocq.pool.idleTimeout=PT1M
+----
+
+*What it does not cover.* A statement that runs while the database stops fails, whatever the setting: only the application knows if it can run it again. A wrong value stops the start: `No enum constant io.vidocq.mansart.pool.ValidationMode.ALWAYS`.
+====
+
+[#leak-explained%collapsible]
+.leakDetectionThreshold: who does not give its connection back?
+====
+*Why it exists.* A `getConnection()` without its `close()` keeps a connection for ever. After `maxSize` of them, every request fails with `no connection available within PT5S`, far from the code that is wrong.
+
+*What you observe.* With a threshold of 2 seconds, a connection held for longer is written once in the log, with the stack of the code that took it. The line to look for is the first one of your application:
+
+[source,text]
+----
+WARN ... Pool connection leak suspected: held for over PT2S. Borrow stack:
+java.lang.Throwable: borrow trace
+	...
+	at com.acme.shop.LabResource.hold(LabResource.java:19)
+----
+
+*When to change it.* Turn it on when the pool runs out of connections for no visible reason, or all the time in test. Take a threshold longer than your longest normal transaction:
+
+[source,properties]
+----
+vidocq.pool.leakDetectionThreshold=PT30S
+----
+
+Then close the connection in a `try (Connection c = dataSource.getConnection()) { ... }`.
+
+*What it does not cover.* It reports, it does not repair: the connection stays taken. A slow request that does close its connection is reported too. Repositories close their own connections, so a leak comes from plain JDBC code or from a transaction that nobody completes (xref:vidocq-extension.adoc#mansart-transactions-request-end[at the end of a request]). Recording the stack has a cost at each borrow.
+====
+
+[#tx-keys]
+=== Transactions
+
+`@Transactional` needs no setting. Add the transactions extension next to the repositories: without it, each repository call is committed on its own.
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.pool.[<name>].xa`
+| `false`; `true` with an `xaDataSourceClass`
+| The pool's connections can take part in a two-phase commit. <<xa-explained,When do I need it?>>
+
+| `vidocq.pool.[<name>].xaDataSourceClass`
+| found for H2 and PostgreSQL
+| The driver's `XADataSource` class, for another database.
+
+| `vidocq.tx.recovery.log`
+| none
+| The path of the journal that lets the application finish, at its next start, the two-phase commits a crash interrupted. <<recovery-log-explained,Explanation>>
+|===
+
+[#xa-explained%collapsible]
+.xa: do I need it for a transaction on two databases?
+====
+*Why it exists.* A transaction that writes in two databases must commit in both or in none. This takes a protocol, XA, that both databases and their drivers implement.
+
+*One database: leave it off.* `@Transactional` commits and rolls back without it.
+
+*Two databases without `xa`.* It works, until a failure between the two commits: the first one stays, the second one is lost. The log warns:
+
+[source,text]
+----
+Two non-XA data sources enlisted in the same transaction: their commits are last-resource best-effort (a failure
+between them cannot be rolled back). Use XA-capable data sources for atomic multi-store commits.
+----
+
+*With `xa` on both*, both commit or neither does, and the warning is gone:
+
+[source,properties]
+----
+vidocq.pool.xa=true
+vidocq.pool.audit.xa=true
+vidocq.tx.recovery.log=/var/lib/shop/tx.log
+----
+
+With `xa` on one of the two only, the transaction is safe too: the other one commits first, and its failure rolls back the XA one.
+
+*What you need.* For PostgreSQL, `max_prepared_transactions` above 0 on the server (its default is 0). For a database other than H2 and PostgreSQL, the class of the driver. Without it the start fails:
+
+[source,text]
+----
+Property 'vidocq.pool.xa=true' but the XADataSource class cannot be derived from the URL 'jdbc:mariadb://...' — set
+'vidocq.pool.xaDataSourceClass' explicitly
+----
+
+*What it does not cover.* A crash in the middle of the commit: that is the <<recovery-log-explained,journal>>.
+====
+
+[#recovery-log-explained%collapsible]
+.vidocq.tx.recovery.log: what if the application dies during a commit?
+====
+*Why it exists.* With XA, each database first promises to commit (*prepare*), then commits. If the application stops between the two, the databases wait for a decision, and keep their locks. The journal is where the decision is written.
+
+*What you observe.* The start says where the journal is and what it found:
+
+[source,text]
+----
+Mansart Transactions: durable recovery journal at /var/lib/shop/tx.log
+Mansart Transactions: recovery scan clean (no in-doubt branch)
+----
+
+After a crash, the second line is a warning instead: `recovery scan — committed=... rolledBack=... stillInDoubt=...`. `stillInDoubt` are the ones a database did not let it finish: the next start tries again.
+
+*When to change it.* As soon as a transaction uses two data sources with `xa=true`. Give a path that survives the restart: in a container, a volume. Missing folders are created. One file per running instance, never shared.
+
+*What it does not cover.* Without `xa`, there is nothing to recover, and the key is useless. Without the key, the journal is in memory: after a crash, the administrator finishes the waiting transactions in each database. Two instances on one database: <<system-properties,`mansart.tx.node-id`>>.
+====
+
+[#tx-timeout]
+==== What has no key
+
+[cols="2,5"]
+|===
+| You want to change | How
+
+| the timeout of a transaction
+| No timeout by default. `UserTransaction.setTransactionTimeout(30)`, before `begin()`, on the same thread. When the time is up, the log says `Transaction ... timed out after 30 s: marked rollback-only`, and `commit()` throws `RollbackException: Transaction timed out after 30 s and was rolled back`. The statement that runs is not interrupted: xref:modules/mansart-transactions.adoc#timeout[Transaction timeout].
+
+| the isolation level
+| The database decides: `default_transaction_isolation` for PostgreSQL, for instance. In JDBC code, `connection.setTransactionIsolation(...)`: the pool puts the first value back before it lends the connection again (xref:modules/mansart-pool.adoc#session-reset[what is put back]).
+
+| which exceptions roll back
+| `@Transactional(rollbackOn = Exception.class)`. By default, as the specification says, a `RuntimeException` rolls back and a *checked* exception commits.
+|===
+
+[IMPORTANT]
+.Plain JDBC does not join the transaction by itself
+====
+Repositories and persistence units use the connection of the transaction. The injected pool does not: in a `@Transactional` method, what `dataSource.getConnection()` writes is committed at once, and stays after a rollback. To write with JDBC inside the transaction, take the data source through `JtaDataSource`, from `io.vidocq.mansart.transactions.jdbc`:
+
+[source,java]
+----
+@Inject Instance<DataSource> pool;
+@Inject TransactionManager transactions;
+@Inject TransactionSynchronizationRegistry registry;
+
+@Transactional
+public void rename(long id, String title) throws SQLException {
+    DataSource joined = new JtaDataSource(pool.get(), transactions, registry);
+    try (Connection connection = joined.getConnection(); ...) { ... }
+}
+----
+
+`module-info.java` needs `requires io.vidocq.mansart.transactions.jdbc;`. See xref:modules/mansart-transactions.adoc#jta-datasource[One connection per transaction and data source].
+====
+
+[#data-keys]
+=== Repositories
+
+[cols="4,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.data.checkOnStart`
+| `true`
+| Opens a connection at start, and stops the start when the database does not answer or has no SQL dialect. <<check-on-start-explained,When to turn it off>>
+|===
+
+The SQL dialect has no key: Mansart asks the database its name and picks H2 or PostgreSQL. The tables have none either: their names come from the classes (xref:reference.adoc#table-names[Table and column names]), their schema from `@Table(schema = "...")`, and Mansart does not create them: see <<other-layers>>.
+
+[#check-on-start-explained%collapsible]
+.vidocq.data.checkOnStart: must the database be there at start?
+====
+*Why it exists.* A wrong URL or password is better known at start than at the first request.
+
+*What you observe.* The database does not answer, the application does not start:
+
+[source,text]
+----
+java.lang.IllegalStateException: Mansart Data: cannot reach the configured DataSource on boot
+Caused by: io.vidocq.mansart.pool.PoolException: failed to open new connection: ...
+----
+
+A database that is neither H2 nor PostgreSQL: `Mansart Data: no SQL dialect for the database '...'`.
+
+*When to change it.*
+
+* The application must start before its database, and answer something else meanwhile.
+* The application has *named* data sources only. The check looks at the main one, and the start fails with `MansartPoolExtension did not publish a DataSource: set vidocq.pool.url ...`.
+
+[source,properties]
+----
+vidocq.data.checkOnStart=false
+----
+
+Until the database is there, a repository call answers `Failed to detect dialect from DataSource`; as soon as it is, the same call works, without a restart.
+
+*What it does not cover.* Schema migrations also need the database at start, and stop the application when it is missing. Their key is `vidocq.migration.enabled`.
+====
+
+[#jdbc-telemetry-keys]
+=== Database spans
+
+Nothing to set. When the application has both Telemetry (`humboldt-telemetry`) and the pool, the CLI adds `jdbc-telemetry`, and each statement becomes a span under the one of the request:
+
+[source,text]
+----
+POST /books/{title}
+  INSERT books       db.query.text = INSERT INTO books (title) VALUES (?)
+                     db.system.name = h2, vidocq.datasource.name = default
+----
+
+Where the spans go is the `otel.*` configuration of xref:{page-component-version}@humboldt::index.adoc[Humboldt]. The names of the spans and their attributes: xref:vidocq-extension.adoc#jdbc-telemetry[Database spans].
+
+[#other-layers]
+=== Settings a database application often needs, and that belong to another layer
+
+[cols="3,2,4"]
+|===
+| You want to change | Key | Where it is explained
+
+| the creation of the tables
+| `vidocq.migration.*`, Flyway or Liquibase
+| xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#schema-migration[Schema migration]
+
+| the database of `vidocq dev` and of the tests
+| `vidocq.dev.postgres.*`
+| xref:{page-component-version}@vidocq::dev-services.adoc[Dev services]
+
+| a JNDI name for the data source
+| `vidocq.naming.*`
+| xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#naming[Naming]
+
+| the JPA persistence units on these data sources
+| `vidocq.persistence.*`
+| xref:{page-component-version}@noether::index.adoc[Noether]
+|===
+
+TIP: A mistyped key, `vidocq.pool.maxsize` for instance, is ignored without a word, and the default applies. What each pool really uses is in the xref:vidocq-extension.adoc#mansart-pool-boot-facts[startup report], with `vidocq.startup.report=detailed`.
+
+[#standalone]
+== Standalone
+
+Without Vidocq there is no configuration file: the settings are given in Java.
+
+[#pool-config]
+=== The pool: `PoolConfig`
+
+[source,java]
+----
+MansartDataSource pool = MansartDataSource.of(PoolConfig.builder()
+        .jdbcUrl("jdbc:postgresql://db.local:5432/shop")
+        .username("shop")
+        .password(System.getenv("SHOP_PASSWORD"))
+        .maxSize(20)
+        .validation(ValidationMode.ON_BORROW)
+        .leakDetectionThreshold(Duration.ofSeconds(30))
+        .driverProperty("ApplicationName", "shop")
+        .build());
+----
+
+`MansartDataSource` is a `javax.sql.DataSource`. Close it with the application: `close()` closes its connections. Its state at any time: `pool.snapshot()`.
+
+[cols="2,2,5"]
+|===
+| Method | Default | Description
+
+| `jdbcUrl`
+| required
+| The JDBC URL. The driver is looked for when the first connection opens: xref:modules/mansart-pool.adoc#finding-the-driver[Finding the JDBC driver].
+
+| `username`, `password`
+| none
+| The user of the database.
+
+| `driverProperty(key, value)`
+| none
+| A setting of the driver itself, as many times as needed. Only here: with Vidocq, these go in the URL.
+
+| `maxSize`
+| `10`
+| The largest number of connections. <<max-size-explained,How many? What happens when they are all taken?>>
+
+| `minIdle`
+| `0`
+| How many connections stay open when nobody uses them. <<min-idle-explained,When is it useful?>>
+
+| `acquireTimeout`
+| 5 s
+| How long `getConnection()` waits for a free place, then `PoolException`.
+
+| `idleTimeout`
+| 10 min
+| A connection nobody used for that long is closed. Not above `maxLifetime`.
+
+| `maxLifetime`
+| 30 min
+| A connection older than that is closed once it is given back.
+
+| `validation`
+| `PERIODIC`; `ON_BORROW` with a `validationQuery`
+| `ValidationMode.NEVER`, `ON_BORROW` or `PERIODIC`. <<restart-explained,What happens when the database restarts?>>
+
+| `validationQuery`
+| none
+| The SQL of the check; without it, `Connection.isValid`.
+
+| `validationTimeout`
+| 1 s
+| How long the check may take, in whole seconds.
+
+| `leakDetectionThreshold`
+| off
+| A connection held for longer is reported in the log, by the JDK logger `io.vidocq.mansart.pool`. <<leak-explained,How to read it>>
+
+| `xaDataSourceClassName`
+| none
+| The driver's `XADataSource`, `org.postgresql.xa.PGXADataSource` for instance: the connections can take part in a two-phase commit. Never guessed here. xref:modules/mansart-pool.adoc#xa-connections[XA connections are pooled]
+|===
+
+[#pool-exception-explained%collapsible]
+.PoolException: which failure is it?
+====
+`PoolException` is an `SQLException`. Its `reason()` says what failed, without reading the message:
+
+[cols="2,5"]
+|===
+| `reason()` | What happened
+
+| `ACQUIRE_TIMEOUT`
+| All the connections were taken during `acquireTimeout`.
+
+| `CONNECT_FAILED`
+| The driver could not open a connection: database down, wrong password, no driver for the URL.
+
+| `POOL_CLOSED`
+| `getConnection()` after `close()`.
+|===
+
+The two other values, `VALIDATION_FAILED` and `MISCONFIGURED`, are not used by the pool today: a connection that fails its check is replaced, and a wrong setting is an `IllegalArgumentException` of `build()`.
+====
+
+[#data-builder]
+=== The repositories: `MansartData`
+
+[source,java]
+----
+Books books = MansartData.builder()
+        .dataSource(pool)
+        .build()
+        .repository(Books.class);
+----
+
+[cols="2,2,5"]
+|===
+| Method | Default | Description
+
+| `dataSource`
+| required
+| Any `javax.sql.DataSource`, Mansart's pool or another one.
+
+| `dialect`
+| found by asking the database
+| The SQL of the database. Set it to build the repositories before the database answers: otherwise `build()` opens a connection.
+
+| `transactionBridge`
+| none
+| How the repositories find the connection of a transaction begun elsewhere. With `mansart-data-cdi` and `mansart-transactions-jdbc`, nothing to do. Without CDI, group calls with `ConnectionScope.inTransaction`: xref:getting-started.adoc#standalone-transaction[Getting started].
+|===
+
+With a CDI container, `mansart-data-cdi` builds all this from the `DataSource` bean of the application: xref:integration.adoc#cdi-se[A `main` with a CDI container].
+
+[#tx-manager]
+=== The transactions: `MansartTransactionManager`
+
+[source,java]
+----
+var journal = new FileRecoveryLog(Path.of("/var/lib/shop/tx.log"));
+var transactions = new MansartTransactionManager(journal, "shop-1");
+transactions.recover(xaResources);      // once, at start
+----
+
+[cols="3,2,5"]
+|===
+| Parameter | Default | Description
+
+| the journal
+| in memory
+| Where the two-phase commits in progress are written. <<recovery-log-explained,What is it for?>> Call `recover(...)` at start with an `XAResource` of each database: Vidocq does it for you, nobody does here.
+
+| the node id
+| `mansart.tx.node-id`, else random
+| The name of this transaction manager among those that share a database: 1 to 32 bytes, different on each instance.
+|===
+
+With `mansart-transactions-cdi`, the container builds the transaction manager: use the <<system-properties>>.
+
+[#processor-options]
+== Annotation processor options
+
+`mansart-data-processor` writes the implementation of the repositories during the compilation. Vidocq adds it to the compiler; elsewhere you do (xref:getting-started.adoc#maven-dependencies[the pom]). Its options go to the compiler, with or without Vidocq:
+
+[source,xml]
+----
+<plugin>
+    <groupId>org.apache.maven.plugins</groupId>
+    <artifactId>maven-compiler-plugin</artifactId>
+    <configuration>
+        <compilerArgs>
+            <arg>-Amansart.migrationCheck=off</arg>
+        </compilerArgs>
+    </configuration>
+</plugin>
+----
+
+[cols="3,2,5"]
+|===
+| Option | Default | Description
+
+| `-Amansart.unresolvedMethods`
+| `error`
+| `warn`: a repository method whose name gives no query is a warning instead of an error. Calling it then throws `UnsupportedOperationException`. xref:usage.adoc#unresolved-methods[The error it turns off]
+
+| `-Amansart.privateRepositories`
+| `error`
+| `warn`: the same for a repository no generated class can implement, because it is `private`. xref:usage.adoc#private-repositories[The error it turns off]
+
+| `-Amansart.migrationCheck`
+| on
+| `off`: the compiler no longer warns when no Flyway script creates the table of an entity. xref:reference.adoc#migration-check[The warning it turns off]
+
+| `-Amansart.migrations`
+| `db/migration`
+| The folders of the Flyway scripts that check reads, separated by commas.
+|===
+
+[#maven-plugin]
+== Maven plugin
+
+For a library that has `@Repository` interfaces, and that was compiled without Mansart. In a Vidocq application, `vidocq:generate` does this work: do not add the plugin. Elsewhere, `mansart-data-maven-plugin` generates the missing implementations in your project: xref:modules/mansart-jakarta-data.adoc#repositories-from-external-jars-aot-generation-maven-plugin[how it works].
+
+[cols="3,3,4"]
+|===
+| Parameter of `generate-external-repositories` | Default | Description
+
+| `targetPackage` (`-Dmansart.targetPackage`)
+| `<groupId>.<artifactId>.mansart.generated`
+| The package of the generated classes, one of yours: two Java modules cannot have the same package.
+
+| `skip` (`-Dmansart.skip`)
+| `false`
+| Does nothing.
+
+| `generatedSourcesDirectory`
+| `target/generated-sources/mansart`
+| Where the sources go.
+
+| `outputDirectory`
+| `target/classes`
+| Where the index of the repositories goes.
+|===
+
+[#system-properties]
+== System properties
+
+[cols="3,2,5"]
+|===
+| System property | Default | Description
+
+| `mansart.tx.node-id`
+| drawn at each start
+| The name of this instance's transaction manager, 1 to 32 bytes: the host or the pod, for instance. It has no Vidocq key: pass it with `-D`, in a Vidocq application too. xref:modules/mansart-transactions.adoc#transaction-ids[What it is used for]
+
+| `mansart.tx.recovery.log`
+| none
+| The path of the journal, for `mansart-transactions-cdi` in a container other than Vidocq. Set it before the container starts. With Vidocq, use <<recovery-log-explained,`vidocq.tx.recovery.log`>>, which sets it.
+|===

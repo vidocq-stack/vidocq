@@ -163,6 +163,8 @@ like the application's own. The reflective path remains the safety net for archi
 </plugin>
 ----
 
+All its parameters: xref:configuration.adoc#maven-plugin[Configuration, Maven plugin]. A Vidocq application does not need it: xref:usage.adoc#dependency-repositories[Repositories shipped in a library].
+
 [NOTE]
 ====
 The generated metamodel reads the entity's private fields via `MethodHandles.privateLookupIn`, so an
