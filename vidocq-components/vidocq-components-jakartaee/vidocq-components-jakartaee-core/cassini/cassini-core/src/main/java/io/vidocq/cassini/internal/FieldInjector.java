@@ -243,7 +243,7 @@ public final class FieldInjector {
         }
         catch (RuntimeException e) {
             throw new WebApplicationException("Invalid value for field "
-                    + f.getName() + ": " + e.getMessage(), e,
+                    + f.getName() + ": " + RequestText.excerpt(e.getMessage()), e,
                     jakarta.ws.rs.core.Response.status(notFound ? 404 : 400).build());
         }
     }

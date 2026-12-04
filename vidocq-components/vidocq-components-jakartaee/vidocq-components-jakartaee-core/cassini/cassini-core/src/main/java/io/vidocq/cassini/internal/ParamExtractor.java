@@ -378,7 +378,7 @@ public final class ParamExtractor {
             throw w;
         } catch (RuntimeException e) {
             throw new WebApplicationException("Invalid value for parameter "
-                    + p.parameter().getName() + ": " + e.getMessage(), e,
+                    + p.parameter().getName() + ": " + RequestText.excerpt(e.getMessage()), e,
                     javax404Response(p.notFoundWhenInvalid() ? 404 : 400));
         }
     }
@@ -436,7 +436,7 @@ public final class ParamExtractor {
             return conv.fromString(value);
         } catch (RuntimeException e) {
             throw new WebApplicationException("Invalid value for parameter "
-                    + p.parameter().getName() + ": " + e.getMessage(), e, javax404Response(400));
+                    + p.parameter().getName() + ": " + RequestText.excerpt(e.getMessage()), e, javax404Response(400));
         }
     }
 

@@ -22,6 +22,7 @@ package io.vidocq.cassini.internal.gen;
 import io.vidocq.cassini.internal.FieldInjector;
 import io.vidocq.cassini.internal.MatchResult;
 import io.vidocq.cassini.internal.ParamValueConverter;
+import io.vidocq.cassini.internal.RequestText;
 import io.vidocq.cassini.spi.gen.InjectionSupport;
 import io.vidocq.cassini.spi.gen.ParamKind;
 import io.vidocq.cassini.spi.http.CassiniHttpExchange;
@@ -82,7 +83,7 @@ public final class InjectionSupportImpl implements InjectionSupport {
         } catch (RuntimeException e) {
             boolean notFound = kind == ParamKind.PATH || kind == ParamKind.QUERY || kind == ParamKind.MATRIX;
             throw new WebApplicationException("Invalid value for param "
-                    + name + ": " + e.getMessage(), e,
+                    + name + ": " + RequestText.excerpt(e.getMessage()), e,
                     jakarta.ws.rs.core.Response.status(notFound ? 404 : 400).build());
         }
     }
@@ -168,7 +169,7 @@ public final class InjectionSupportImpl implements InjectionSupport {
     public WebApplicationException coercionError(ParamKind kind, String name, RuntimeException cause) {
         boolean notFound = kind == ParamKind.PATH || kind == ParamKind.QUERY || kind == ParamKind.MATRIX;
         return new WebApplicationException("Invalid value for param "
-                + name + ": " + cause.getMessage(), cause,
+                + name + ": " + RequestText.excerpt(cause.getMessage()), cause,
                 jakarta.ws.rs.core.Response.status(notFound ? 404 : 400).build());
     }
 

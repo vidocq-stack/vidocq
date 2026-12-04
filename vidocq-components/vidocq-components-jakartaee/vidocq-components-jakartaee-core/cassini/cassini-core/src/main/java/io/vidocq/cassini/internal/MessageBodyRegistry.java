@@ -595,9 +595,10 @@ public final class MessageBodyRegistry {
                 jakarta.xml.bind.JAXBContext ctx = jakarta.xml.bind.JAXBContext.newInstance(t);
                 return ctx.createUnmarshaller().unmarshal(in);
             } catch (jakarta.xml.bind.UnmarshalException e) {
-                throw new jakarta.ws.rs.BadRequestException("Invalid XML body: " + e.getMessage());
+                throw new jakarta.ws.rs.BadRequestException("Invalid XML body: " + RequestText.excerpt(e.getMessage()));
             } catch (Exception e) {
-                throw new jakarta.ws.rs.BadRequestException("Failed to parse XML: " + e.getMessage());
+                throw new jakarta.ws.rs.BadRequestException(
+                        "Failed to parse XML: " + RequestText.excerpt(e.getMessage()));
             }
         }
     }
@@ -636,10 +637,10 @@ public final class MessageBodyRegistry {
             String s = new String(in.readAllBytes(), charset(mt));
             try {
                 return parsePrimitive(t, s);
-            } catch (NumberFormatException | ArithmeticException _) {
+            } catch (NumberFormatException | ArithmeticException e) {
                 // §4.2.4: an unparsable body for a standard MBR → 400.
-                throw new jakarta.ws.rs.BadRequestException(
-                        "Invalid body for " + t.getSimpleName() + ": '" + s + "'");
+                throw new jakarta.ws.rs.BadRequestException("Invalid body for " + t.getSimpleName() + ": '"
+                        + RequestText.excerpt(s) + "' (" + RequestText.excerpt(e.getMessage()) + ")");
             }
         }
 
@@ -653,8 +654,8 @@ public final class MessageBodyRegistry {
             if (c == Long.class) return Long.valueOf(s);
             if (c == Float.class) return Float.valueOf(s);
             if (c == Double.class) return Double.valueOf(s);
-            if (c == java.math.BigDecimal.class || c == Number.class) return new java.math.BigDecimal(s);
-            if (c == java.math.BigInteger.class) return new java.math.BigInteger(s);
+            if (c == java.math.BigDecimal.class || c == Number.class) return RequestText.bigDecimal(s);
+            if (c == java.math.BigInteger.class) return RequestText.bigInteger(s);
             return s;
         }
 
@@ -662,7 +663,7 @@ public final class MessageBodyRegistry {
             // Boolean.valueOf is permissive — reject non "true/false" to
             // be compliant with §4.2.3 (empty/invalid body → 400).
             if (!("true".equalsIgnoreCase(s) || "false".equalsIgnoreCase(s))) {
-                throw new jakarta.ws.rs.BadRequestException("Invalid Boolean body: '" + s + "'");
+                throw new jakarta.ws.rs.BadRequestException("Invalid Boolean body: '" + RequestText.excerpt(s) + "'");
             }
             return Boolean.valueOf(s);
         }

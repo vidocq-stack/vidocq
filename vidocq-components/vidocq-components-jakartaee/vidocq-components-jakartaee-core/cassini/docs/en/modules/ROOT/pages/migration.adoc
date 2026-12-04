@@ -99,6 +99,7 @@ All standard annotations are preserved. No expected change on user code if it is
 * **SSE**: real-time streaming since M2i — events are flushed as they are emitted (no buffering), with client callbacks (spec §8.2) and broken-connection detection through Chappe.
 * **JAX-RS Client**: a standard client now ships in `cassini-client` (`ClientBuilder.newClient()`, `java.net.http` + virtual threads). Client-side multipart entities remain limited — use an external client for those in the meantime.
 * **MicroProfile Config / Health / Metrics**: wire via xref:vidocq::index.adoc[Vidocq Runtime] (orchestrator) — Cassini alone does not configure MP.
+* **Long numbers**: a parameter or a `text/plain` entity longer than 1000 characters is not converted into a `BigDecimal` or a `BigInteger` — see xref:reference.adoc#number-limits[Limits on numbers].
 
 == See also
 

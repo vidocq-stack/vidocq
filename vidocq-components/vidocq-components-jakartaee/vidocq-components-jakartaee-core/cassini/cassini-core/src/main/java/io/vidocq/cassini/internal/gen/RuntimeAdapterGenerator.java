@@ -593,6 +593,8 @@ public final class RuntimeAdapterGenerator {
      *       {@code public}.</li>
      *   <li>Primitives/wrappers are always inlineable.</li>
      *   <li>{@code PathSegment} — fall back (complex parse, not worth inlining).</li>
+     *   <li>{@code BigDecimal} and {@code BigInteger} — fall back: {@code ParamValueConverter} bounds the length of
+     *       the text they are read from (BUG-20261204-01).</li>
      * </ul>
      * </p>
      */
@@ -619,6 +621,9 @@ public final class RuntimeAdapterGenerator {
 
         // PathSegment: fall back (complex)
         if (jakarta.ws.rs.core.PathSegment.class.isAssignableFrom(type)) return InlineStrategy.FALLBACK;
+
+        // Never inline their constructors: only the shared converter bounds the text they read
+        if (type == java.math.BigDecimal.class || type == java.math.BigInteger.class) return InlineStrategy.FALLBACK;
 
         InlineStrategy primitive = primitiveStrategy(type);
         if (primitive != null) return primitive;

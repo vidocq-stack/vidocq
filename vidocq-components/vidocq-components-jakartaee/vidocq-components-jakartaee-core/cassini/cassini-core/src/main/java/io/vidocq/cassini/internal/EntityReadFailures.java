@@ -32,9 +32,6 @@ final class EntityReadFailures {
     /** Stable logger name, documented in the Usage page — not a class name. */
     static final String LOGGER_NAME = "io.vidocq.cassini.entity";
 
-    /** Longest client-influenced text copied into a log line. */
-    static final int MAX_TEXT = 200;
-
     private static final System.Logger LOG = System.getLogger(LOGGER_NAME);
 
     private EntityReadFailures() {}
@@ -68,25 +65,11 @@ final class EntityReadFailures {
     /** One {@code DEBUG} line for a rejected entity; its stack at {@code TRACE} only. */
     static void logRejected(CassiniHttpExchange request, Throwable failure) {
         if (!LOG.isLoggable(System.Logger.Level.DEBUG)) return;
-        LOG.log(System.Logger.Level.DEBUG, "400 Bad Request for " + oneLine(request.method()) + " "
-                + oneLine(request.routingPath()) + ": unreadable request entity ("
-                + failure.getClass().getName() + ": " + oneLine(failure.getMessage()) + ")");
+        LOG.log(System.Logger.Level.DEBUG, "400 Bad Request for " + RequestText.excerpt(request.method()) + " "
+                + RequestText.excerpt(request.routingPath()) + ": unreadable request entity ("
+                + failure.getClass().getName() + ": " + RequestText.excerpt(failure.getMessage()) + ")");
         if (LOG.isLoggable(System.Logger.Level.TRACE)) {
             LOG.log(System.Logger.Level.TRACE, "Stack trace of the unreadable request entity above", failure);
         }
-    }
-
-    /** Client-influenced text kept on one bounded line: control characters
-     *  (CR and LF included) become spaces, and the text stops at {@link #MAX_TEXT}. */
-    static String oneLine(String text) {
-        if (text == null) return "";
-        int end = Math.min(text.length(), MAX_TEXT);
-        StringBuilder b = new StringBuilder(end + 3);
-        for (int i = 0; i < end; i++) {
-            char c = text.charAt(i);
-            b.append(Character.isISOControl(c) ? ' ' : c);
-        }
-        if (text.length() > MAX_TEXT) b.append("...");
-        return b.toString();
     }
 }

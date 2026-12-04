@@ -984,6 +984,52 @@ class CassiniResourceProcessorTest {
                 "underlying cause is the NumberFormatException from Integer.parseInt");
     }
 
+    private static final String BIG_NUMBER_RESOURCE = """
+            package io.vidocq.cassini.test.apt;
+
+            import jakarta.ws.rs.GET;
+            import jakarta.ws.rs.Path;
+            import jakarta.ws.rs.QueryParam;
+            import java.math.BigDecimal;
+            import java.math.BigInteger;
+            import java.util.List;
+
+            @Path("/big")
+            public class BigNumberResource {
+
+                @QueryParam("d")  public BigDecimal decimal;
+                @QueryParam("i")  public BigInteger integer;
+                @QueryParam("li") public List<BigInteger> integers;
+
+                @GET public String get() { return "x"; }
+            }
+            """;
+
+    /** BUG-20261204-01: only the converter of cassini-core bounds the text a big number is read from. */
+    @Test
+    void aBigNumberFieldIsConvertedByTheRuntimeWhichBoundsItsText() throws Throwable {
+        File src = writeSource("io/vidocq/cassini/test/apt/BigNumberResource.java", BIG_NUMBER_RESOURCE);
+        File outDir = tempDir.resolve("out-big").toFile();
+        outDir.mkdirs();
+
+        URLClassLoader loader = compileWithProcessor(outDir, src);
+        Class<?> adapterClass = loader.loadClass(
+                "io.vidocq.cassini.test.apt.BigNumberResource$$CassiniAdapter");
+        ResourceAdapter adapter = (ResourceAdapter) adapterClass.getDeclaredConstructor().newInstance();
+        Class<?> rc = loader.loadClass("io.vidocq.cassini.test.apt.BigNumberResource");
+        Object resource = rc.getDeclaredConstructor().newInstance();
+
+        Map<String, List<String>> raw = Map.of("d", List.of("1"), "i", List.of("2"), "li", List.of("3"));
+        Map<String, Object> converted = Map.of("d", java.math.BigDecimal.TEN, "i", java.math.BigInteger.TEN,
+                "li", List.of(java.math.BigInteger.TWO));
+
+        adapter.injectFields(resource, new MapSupport(raw, converted), true);
+
+        assertEquals(java.math.BigDecimal.TEN, fld(rc, resource, "decimal"));
+        assertEquals(java.math.BigInteger.TEN, fld(rc, resource, "integer"));
+        assertEquals(List.of(java.math.BigInteger.TWO), fld(rc, resource, "integers"));
+    }
+
     /** Reads a (possibly private) field value from the compiled resource instance. */
     private static Object fld(Class<?> rc, Object instance, String name) throws Exception {
         java.lang.reflect.Field f = rc.getDeclaredField(name);

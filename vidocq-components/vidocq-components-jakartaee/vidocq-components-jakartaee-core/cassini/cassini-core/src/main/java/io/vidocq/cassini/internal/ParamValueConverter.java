@@ -30,6 +30,8 @@ import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -50,7 +52,8 @@ import java.util.function.Function;
  *   <li>{@link Enum} — {@link Enum#valueOf}</li>
  *   <li>public static method {@code valueOf(String)}</li>
  *   <li>public static method {@code fromString(String)}</li>
- *   <li>public single-argument constructor {@link String}</li>
+ *   <li>public single-argument constructor {@link String}; for {@code BigDecimal} and {@code BigInteger}, through
+ *       {@link RequestText}, which bounds the length of the text</li>
  * </ol>
  *
  * <p>Collection types {@link List}, {@link Set}, {@link SortedSet}
@@ -123,6 +126,8 @@ public final class ParamValueConverter {
     };
 
     private static Function<String, Object> factoryOf(Class<?> type) {
+        if (type == BigDecimal.class) return RequestText::bigDecimal;
+        if (type == BigInteger.class) return RequestText::bigInteger;
         if (type.isEnum()) return enumFactoryOf(type);
         Method valueOf = staticMethod(type, "valueOf");
         if (valueOf != null) return methodFactory(valueOf);
@@ -190,7 +195,7 @@ public final class ParamValueConverter {
         } catch (RuntimeException | Error e) {
             throw e;
         } catch (Throwable t) {
-            throw badRequest(name + " failed: " + t.getMessage());
+            throw badRequest(name + " failed: " + RequestText.excerpt(t.getMessage()));
         }
     }
 
@@ -260,7 +265,7 @@ public final class ParamValueConverter {
             Throwable cause = ite.getCause();
             if (cause instanceof WebApplicationException wae) throw wae;
             if (cause instanceof RuntimeException re) throw re;
-            throw badRequest(m.getName() + " failed: " + (cause == null ? "?" : cause.getMessage()));
+            throw badRequest(m.getName() + " failed: " + failureOf(cause));
         }
     }
 
@@ -273,7 +278,12 @@ public final class ParamValueConverter {
             Throwable cause = ite.getCause();
             if (cause instanceof WebApplicationException wae) throw wae;
             if (cause instanceof RuntimeException re) throw re;
-            throw badRequest("Constructor(String) failed: " + (cause == null ? "?" : cause.getMessage()));
+            throw badRequest("Constructor(String) failed: " + failureOf(cause));
         }
+    }
+
+    /** The message of what a factory threw, which may quote the value it refused: an excerpt only. */
+    private static String failureOf(Throwable cause) {
+        return cause == null ? "?" : RequestText.excerpt(cause.getMessage());
     }
 }

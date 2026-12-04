@@ -240,6 +240,32 @@ When Cassini is driven by xref:vidocq::index.adoc[Vidocq Runtime] (the `io.vidoc
 | `vidocq.http.mount.<name>.type` | `restful` | Mount type — `restful` routes the mount to Cassini.
 |===
 
+[#number-limits]
+== Limits on numbers [.tag-new]#NEW#
+
+Converting a long text into a `BigDecimal` or a `BigInteger` grows faster than its length: a few hundred thousand digits keep a core busy for seconds. Cassini bounds the text it converts:
+
+[cols="2,1,3"]
+|===
+| System property | Default | Bounds
+
+| `io.vidocq.cassini.maxNumberLength`
+| `1000`
+| The characters of the text read into a `BigDecimal` or a `BigInteger`: a `text/plain` entity of type `BigDecimal`, `BigInteger` or `Number`, and every value of a `@PathParam`, `@QueryParam`, `@MatrixParam`, `@FormParam`, `@HeaderParam` or `@CookieParam` of these types, alone or in a collection, as a method parameter, a field or a bean parameter.
+|===
+
+A longer text is refused as one that is no number: `404` for a path, query or matrix parameter, `400` for a form, header or cookie parameter and for an entity. The limit is the one xref:champollion::reference.adoc#number-limits[Champollion] applies to the numbers of a JSON document, under its own system property. A value that is no positive integer is ignored.
+
+Not bounded by this property:
+
+* what a `ParamConverter`, a `MessageBodyReader` or a `valueOf`, `fromString` or `String` constructor of your own types converts;
+* JSON and XML entities, which their JSON-B, JSON-P or JAXB implementation reads;
+* the scale of the `BigDecimal` received: `1e1000000000` is a short text. Check `scale()` before `toBigInteger()`, `toPlainString()`, `setScale()`, or an addition with a number of a distant scale.
+
+Where the message of an exception Cassini throws quotes a refused value, or the message of what refused it, it keeps the first 200 characters of it.
+
+Behaviour change:: Up to 0.5.0, these numbers had no length limit, and the exception messages repeated the whole value. Raise the limit with the system property if your application exchanges longer numbers. Adapters generated at build time must be regenerated with this version of `cassini-processor` or `cassini-maven-plugin`: the older ones convert `BigDecimal` and `BigInteger` fields without the limit.
+
 == Bugs and benchmarks
 
 * link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/cassini/BUG.md[`BUG.md`] — reproducible issues.

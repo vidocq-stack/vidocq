@@ -1585,6 +1585,8 @@ public class CassiniResourceProcessor extends AbstractProcessor {
             case "java.lang.Float":     return InlineStrategy.FLOAT;
             case "java.lang.Double":    return InlineStrategy.DOUBLE;
             case "java.lang.Character": return InlineStrategy.CHAR;
+            // Never inline their constructors: only the converter of cassini-core bounds the text they read
+            case "java.math.BigDecimal", "java.math.BigInteger": return InlineStrategy.FALLBACK;
             default: break;
         }
         // PathSegment: fall back (complex parse — not worth inlining)
