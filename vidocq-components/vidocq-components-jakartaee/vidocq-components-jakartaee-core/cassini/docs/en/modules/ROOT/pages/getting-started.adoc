@@ -14,7 +14,14 @@ The Vidocq runtime wires CDI, configuration, the annotation processors and the p
 vidocq create --name my-api -x rest-cassini
 ----
 
-In an existing application under the `vidocq-runtime-bom`, add the extension:
+In an existing application, add the extension; the CLI writes it in the `pom.xml` and in `module-info.java`:
+
+[source,bash]
+----
+vidocq extension add rest-cassini
+----
+
+What it adds to the `pom.xml`, to write yourself without the CLI:
 
 [source,xml]
 ----
@@ -24,7 +31,7 @@ In an existing application under the `vidocq-runtime-bom`, add the extension:
 </dependency>
 ----
 
-Then a resource, a CDI bean:
+An existing Maven project that is not a Vidocq application yet: xref:integration.adoc#vidocq-existing-maven[Integration]. Then a resource, a CDI bean:
 
 [source,java]
 ----
@@ -98,6 +105,21 @@ A single, complete `pom.xml` — nothing else to configure:
 
     <build>
         <plugins>
+            <!-- generates, at compilation, the code that calls the resources -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <version>3.14.1</version>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>io.vidocq.cassini</groupId>
+                            <artifactId>cassini-processor</artifactId>
+                            <version>{project-version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.codehaus.mojo</groupId>
                 <artifactId>exec-maven-plugin</artifactId>
@@ -116,7 +138,7 @@ A single, complete `pom.xml` — nothing else to configure:
 </project>
 ----
 
-NOTE: `cassini-jdk-http` can replace `cassini-chappe` to run on the HTTP server of the JDK alone, with limits: xref:configuration.adoc#transports-explained[which transport?].
+NOTE: Do not replace `cassini-chappe` by `cassini-jdk-http` in this project: it runs Java on the class path, and the JDK transport is found on the module path only. The start fails with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found`. When that transport fits: xref:configuration.adoc#transports-explained[which transport?].
 
 === First resource
 
