@@ -8,3 +8,4 @@ New in the `{project-version}` development line — everything listed here lande
 * The subclasses generated for intercepted beans are `@Vetoed`, as the client proxies are: a WAR compiled with the processor starts on a server whose own CDI container scans it, where each intercepted bean was ambiguous.
 * `SeContainerInitializer.initialize()` finds the beans of `WEB-INF/classes` in a WAR the server does not expand, on Open Liberty for one.
 * `-Dvauban.annotations.reflection=forbid` stops the start when an interceptor binding needs reflection, instead of leaving the bean without its interceptor. A value that does not exist stops the start too.
+* The scripts of `vauban:dist` launch an application `vauban:encrypt` encrypted in the Vauban layer, on the module path, where its encrypted classes are found.

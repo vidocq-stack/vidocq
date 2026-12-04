@@ -5,6 +5,22 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261204-84 — `vauban:encrypt` with `vauban:dist`: the launch script ends with `NoClassDefFoundError`
+
+- **Date**: 2026-12-04
+- **Status**: FIXED on `fix/vauban-se-initializer` (Vidocq/vidocq#945)
+- **Module**: `vauban-maven-plugin` (`DistMojo`)
+- **Symptom**: an application that runs `encrypt` then `dist`: `bin/run.sh` ends with
+  `NoClassDefFoundError: io/example/internal/Secret`, a class of an encrypted package.
+- **Minimal repro**: `DistMojoTest#encryptedApplication`, on the command of the scripts.
+- **Cause**: the scripts launched the main class with `-cp`. The class loader of the JVM then defines the clear classes of
+  the jar, and it finds none of the encrypted ones they name. Only `VaubanClassLoader` reads them, in the layer
+  `io.vidocq.vauban.classloader.Launch` builds.
+- **Fix**: when the project jar is encrypted (`META-INF/vauban.header`), both scripts launch `Launch` with the libraries on
+  the module path and `<module>/<main class>`; `encrypt` accepts modular jars only. Any other application keeps the class
+  path, an application with an encrypted dependency too (`example-app`). The application needs `vauban-sjar` among its
+  dependencies and the key at run time, as before. Replayed: the script prints the message of the encrypted bean.
+
 ## BUG-20261204-83 — `-Dvauban.annotations.reflection=forbid` lets the application start without its interceptor
 
 - **Date**: 2026-12-04

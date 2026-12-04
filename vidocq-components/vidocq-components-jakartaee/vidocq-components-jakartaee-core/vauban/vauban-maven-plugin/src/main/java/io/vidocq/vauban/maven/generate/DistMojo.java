@@ -19,6 +19,7 @@
  */
 package io.vidocq.vauban.maven.generate;
 
+import io.vidocq.vauban.sjar.SjarHeader;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
@@ -30,11 +31,14 @@ import org.apache.maven.project.MavenProjectHelper;
 
 import java.io.File;
 import java.io.IOException;
+import java.lang.module.ModuleDescriptor;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
+import java.util.Optional;
 import java.util.Set;
+import java.util.jar.JarFile;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -51,6 +55,10 @@ import java.util.zip.ZipOutputStream;
  *     lib/*.jar     — application JAR + all dependencies
  * </pre>
  *
+ * <p>The scripts launch the application on the class path. When {@code vauban:encrypt} ran before this goal, they
+ * launch it on the module path through {@code io.vidocq.vauban.classloader.Launch}: only the Vauban class loader reads
+ * encrypted classes.
+ *
  * <p>The ZIP is attached as a Maven artifact (classifier=dist, type=zip).
  */
 @Mojo(name = "dist",
@@ -58,6 +66,9 @@ import java.util.zip.ZipOutputStream;
       requiresDependencyResolution = ResolutionScope.COMPILE_PLUS_RUNTIME,
       threadSafe = true)
 public class DistMojo extends AbstractMojo {
+
+    /** The module and the class that run an application in a Vauban layer. */
+    private static final String LAUNCHER = "io.vidocq.vauban.classloader/io.vidocq.vauban.classloader.Launch";
 
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
@@ -148,8 +159,11 @@ public class DistMojo extends AbstractMojo {
 
             // 3. Generate launch scripts
             var jvmArgsStr = (jvmArgs != null && !jvmArgs.isBlank()) ? jvmArgs + " " : "";
-            writeShScript(binDir.resolve(scriptName + ".sh"), jvmArgsStr);
-            writeCmdScript(binDir.resolve(scriptName + ".cmd"), jvmArgsStr);
+            var encryptedModule = encryptedModule(projectJar);
+            writeShScript(binDir.resolve(scriptName + ".sh"),
+                    jvmArgsStr + target(encryptedModule, "\"$APP_HOME/lib", "/"));
+            writeCmdScript(binDir.resolve(scriptName + ".cmd"),
+                    jvmArgsStr + target(encryptedModule, "\"%APP_HOME%\\lib", "\\"));
 
             // 4. Create ZIP
             var zipName = project.getArtifactId() + "-" + project.getVersion() + "-dist.zip";
@@ -167,13 +181,40 @@ public class DistMojo extends AbstractMojo {
         }
     }
 
-    private void writeShScript(Path path, String jvmArgsStr) throws IOException {
+    /**
+     * The module of the application when {@code vauban:encrypt} encrypted its jar, which it does to modular jars only;
+     * empty otherwise.
+     */
+    private static Optional<String> encryptedModule(Path projectJar) throws IOException {
+        try (var jar = new JarFile(projectJar.toFile())) {
+            if (jar.getEntry(SjarHeader.HEADER_ENTRY) == null) {
+                return Optional.empty();
+            }
+            try (var moduleInfo = jar.getInputStream(jar.getEntry("module-info.class"))) {
+                return Optional.of(ModuleDescriptor.read(moduleInfo).name());
+            }
+        }
+    }
+
+    /**
+     * What the {@code java} command runs: the main class on the class path or, for an encrypted application, in the
+     * Vauban layer. The class loader of the JVM finds no encrypted class (BUG-20261204-84).
+     *
+     * @param lib the library directory of the distribution, with its opening quote
+     */
+    private String target(Optional<String> encryptedModule, String lib, String separator) {
+        return encryptedModule
+                .map(module -> "-p " + lib + "\" --add-modules ALL-MODULE-PATH -m " + LAUNCHER + " " + module + "/")
+                .orElseGet(() -> "-cp " + lib + separator + "*\" ") + mainClass;
+    }
+
+    private void writeShScript(Path path, String command) throws IOException {
         var script = """
                 #!/bin/bash
                 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
                 APP_HOME="$(dirname "$SCRIPT_DIR")"
-                exec java $JAVA_OPTS %s-cp "$APP_HOME/lib/*" %s "$@"
-                """.formatted(jvmArgsStr, mainClass);
+                exec java $JAVA_OPTS %s "$@"
+                """.formatted(command);
         Files.writeString(path, script, StandardCharsets.UTF_8);
         try {
             Files.setPosixFilePermissions(path, Set.of(
@@ -186,12 +227,12 @@ public class DistMojo extends AbstractMojo {
         }
     }
 
-    private void writeCmdScript(Path path, String jvmArgsStr) throws IOException {
+    private void writeCmdScript(Path path, String command) throws IOException {
         var script = """
                 @echo off
                 set APP_HOME=%%~dp0..
-                java %%JAVA_OPTS%% %s-cp "%%APP_HOME%%\\lib\\*" %s %%*
-                """.formatted(jvmArgsStr, mainClass);
+                java %%JAVA_OPTS%% %s %%*
+                """.formatted(command);
         Files.writeString(path, script, StandardCharsets.UTF_8);
     }
 
