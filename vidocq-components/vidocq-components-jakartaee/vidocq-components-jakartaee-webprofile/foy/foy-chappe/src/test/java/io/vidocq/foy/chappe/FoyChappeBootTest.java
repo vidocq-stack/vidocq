@@ -412,34 +412,56 @@ class FoyChappeBootTest {
         }
     }
 
+    /**
+     * BUG-20261204-11: a web.xml filter whose class is not a {@code jakarta.servlet.Filter} (here a stand-in for
+     * a {@code javax.servlet} filter left over from a migration) fails the build; skipped, it left the URLs it
+     * guards unguarded.
+     */
     @Test
-    void servletOfTheWrongTypeIsSkippedAndTheRestDeploys() throws Exception {
+    void filterOfTheWrongTypeFailsTheBuild() {
+        var builder = FoyChappeBoot.builder().contextPath("/")
+                .classLoader(getClass().getClassLoader())
+                .webXml(guardedWebXml("java.lang.Object"));
+        var ex = assertThrows(ServletException.class, builder::build);
+        assertTrue(ex.getMessage().contains("'guard'") && ex.getMessage().contains("java.lang.Object"),
+                ex::getMessage);
+    }
+
+    /** A guard whose init() reaches an outside service that is down. */
+    public static class UnreachableGuard implements jakarta.servlet.Filter {
+        @Override public void init(jakarta.servlet.FilterConfig config) throws ServletException {
+            throw new ServletException("identity provider unreachable");
+        }
+        @Override public void doFilter(jakarta.servlet.ServletRequest q, jakarta.servlet.ServletResponse r,
+                                       jakarta.servlet.FilterChain chain) throws IOException {
+            ((HttpServletResponse) r).sendError(HttpServletResponse.SC_FORBIDDEN);
+        }
+    }
+
+    /**
+     * BUG-20261204-11: a filter whose init() throws fails the build, with a {@link ServletException} whose cause
+     * is the deployer's {@link IllegalStateException}.
+     */
+    @Test
+    void filterWhoseInitThrowsFailsTheBuild() {
+        var builder = FoyChappeBoot.builder().contextPath("/")
+                .classLoader(getClass().getClassLoader())
+                .webXml(guardedWebXml(UnreachableGuard.class.getName()));
+        var ex = assertThrows(ServletException.class, builder::build);
+        var cause = assertInstanceOf(IllegalStateException.class, ex.getCause());
+        assertEquals("identity provider unreachable", cause.getCause().getMessage());
+    }
+
+    /** A web.xml with a filter {@code guard} of class {@code filterClass} on {@code /*}, and a servlet. */
+    private static ByteArrayInputStream guardedWebXml(String filterClass) {
         String xml = """
             <web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
-              <servlet><servlet-name>notAServlet</servlet-name><servlet-class>java.lang.Object</servlet-class></servlet>
-              <servlet-mapping><servlet-name>notAServlet</servlet-name><url-pattern>/bad</url-pattern></servlet-mapping>
-              <servlet><servlet-name>h</servlet-name><servlet-class>%s</servlet-class>
-                <init-param><param-name>who</param-name><param-value>still</param-value></init-param></servlet>
+              <filter><filter-name>guard</filter-name><filter-class>%s</filter-class></filter>
+              <filter-mapping><filter-name>guard</filter-name><url-pattern>/*</url-pattern></filter-mapping>
+              <servlet><servlet-name>h</servlet-name><servlet-class>%s</servlet-class></servlet>
               <servlet-mapping><servlet-name>h</servlet-name><url-pattern>/hello</url-pattern></servlet-mapping>
-            </web-app>""".formatted(Still.class.getName());
-
-        var mounted = FoyChappeBoot.builder().contextPath("/")
-                .classLoader(getClass().getClassLoader())
-                .webXml(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))
-                .build().orElseThrow();
-        Server server = Server.builder().host("127.0.0.1").port(0).handler(mounted.handler()).build();
-        server.start();
-        int port = server.port();
-        try (server; mounted) { // closes mounted, then server
-            var client = HttpClient.newHttpClient();
-            assertEquals("hello still", client.send(
-                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/hello")).build(),
-                    HttpResponse.BodyHandlers.ofString()).body());
-            assertEquals(404, client.send(
-                    HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/bad")).build(),
-                    HttpResponse.BodyHandlers.ofString()).statusCode());
-            assertNull(mounted.servletContext().getServletRegistration("notAServlet"));
-        }
+            </web-app>""".formatted(filterClass, Still.class.getName());
+        return new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Spec-forbidden: 'value' and 'urlPatterns' together. */

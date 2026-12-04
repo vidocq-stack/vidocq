@@ -472,12 +472,23 @@ public final class WebAppDeployer {
         }
     }
 
-    /** The dynamic servlet {@code name}; {@code null} when it must be skipped. */
+    /**
+     * The dynamic servlet {@code name}; {@code null} when the deployment ignores it (a class
+     * {@link ComponentFactory#isVisible} hides, {@code addJspFile} without a page engine). A servlet whose class
+     * is missing or is not a servlet, that cannot be instantiated or whose class misuses the Servlet annotations
+     * is reported (addServlet declares no checked exception) and replaced by a stub that answers 500, on its
+     * patterns and by name, under the constraint {@code setServletSecurity} gave it: left out, its URLs fell to
+     * another servlet and that constraint was lost (BUG-20261204-11).
+     */
     private static ServletUnit dynamicServlet(VidocqServletContext ctx, ComponentFactory factory, String name,
                                               DynamicServletRegistration reg) {
         boolean jsp = ctx.isJspRegistration(name);
-        Servlet instance = jsp ? reg.instance() : instantiate("servlet", name, reg.instance(), reg.klass(), reg.getClassName(),
-                Servlet.class, factory);
+        Servlet instance;
+        try {
+            instance = jsp ? reg.instance() : instantiateServlet(factory, name, reg);
+        } catch (ServletException failure) {
+            return failedServlet("cannot instantiate dynamic servlet ", name, reg, failure);
+        }
         // An unmapped dynamic servlet is still initialised and reachable by name (section 9.1.2).
         if (instance == null) return null;
         // setServletSecurity wins; otherwise the class's @ServletSecurity applies (§13.4.1).
@@ -485,8 +496,13 @@ public final class WebAppDeployer {
         // Deliberately, both annotations of an addServlet(Class) class are read even under metadata-complete.
         ServletSecurityElement security = reg.getServletSecurity();
         if (!jsp && (security == null || reg.getMultipartConfig() == null)) {
-            io.vidocq.foy.spi.gen.WebComponentDescriptor descriptor = dynamicDescriptor(factory, name, instance);
-            if (descriptor == null) return null;
+            io.vidocq.foy.spi.gen.WebComponentDescriptor descriptor;
+            try {
+                descriptor = factory.descriptor(instance.getClass());
+            } catch (IllegalArgumentException misuse) {
+                return failedServlet("cannot register dynamic servlet ", name, reg,
+                        new ServletException(misuse.getMessage(), misuse));
+            }
             if (security == null) security = descriptor.servletSecurity();
             if (reg.getMultipartConfig() == null && descriptor.multipartConfig() != null) {
                 reg.setMultipartConfig(descriptor.multipartConfig());
@@ -498,20 +514,55 @@ public final class WebAppDeployer {
     }
 
     /**
-     * The static metadata of the dynamic servlet {@code name}'s class; {@code null}, reported,
-     * when the class misuses the Servlet annotations.
+     * Reports the {@code failure} of the dynamic servlet {@code name} and returns the stub that stands in for it: it
+     * answers 500 (like a servlet whose init() failed), on the servlet's patterns and under its
+     * {@code setServletSecurity} constraint.
      */
-    private static io.vidocq.foy.spi.gen.WebComponentDescriptor dynamicDescriptor(ComponentFactory factory,
-                                                                                  String name, Servlet instance) {
+    private static ServletUnit failedServlet(String what, String name, DynamicServletRegistration reg,
+                                             ServletException failure) {
+        LOG.log(System.Logger.Level.WARNING, what + name + " (" + failure.getMessage() + "); its mappings answer 500",
+                failure);
+        return new ServletUnit(name, InitFailureServlet.class, new InitFailureServlet(failure),
+                List.copyOf(reg.getMappings()), Map.copyOf(reg.getInitParameters()), reg.getLoadOnStartup(), true,
+                reg.getServletSecurity());
+    }
+
+    /**
+     * The registered servlet, or a new instance of its class; {@code null} when the deployment ignores it: a class
+     * {@link ComponentFactory#isVisible} hides (TCK war isolation), or {@code addJspFile} without a page engine.
+     *
+     * @throws ServletException when its class is missing or is not a servlet, or it cannot be instantiated
+     */
+    private static Servlet instantiateServlet(ComponentFactory factory, String name, DynamicServletRegistration reg)
+            throws ServletException {
+        Servlet registered = reg.instance();
+        if (registered != null) return factory.isVisible(registered.getClass()) ? registered : null;
+        Class<? extends Servlet> type = reg.klass();
+        if (type == null && reg.getClassName() != null) type = servletClass(factory, name, reg.getClassName());
+        // No class: addJspFile without a page engine.
+        if (type == null || !factory.isVisible(type)) return null;
         try {
-            return factory.descriptor(instance.getClass());
-        } catch (IllegalArgumentException misuse) {
-            // addServlet declares no checked exception: the misuse is reported here and
-            // only this component is left out, like an instantiation failure.
-            LOG.log(System.Logger.Level.WARNING, "cannot register dynamic servlet " + name,
-                    new ServletException(misuse.getMessage(), misuse));
-            return null;
+            return factory.newInstance(type);
+        } catch (RuntimeException failure) {
+            // A factory that does not wrap what the constructor throws.
+            throw new ServletException("cannot instantiate " + type.getName() + ": " + failure, failure);
         }
+    }
+
+    /** The class named {@code className} of the dynamic servlet {@code name}. */
+    private static Class<? extends Servlet> servletClass(ComponentFactory factory, String name, String className)
+            throws ServletException {
+        Class<?> loaded;
+        try {
+            loaded = factory.load(className);
+        } catch (ClassNotFoundException | RuntimeException failure) {
+            throw new ServletException("dynamic servlet '" + name + "': cannot load class " + className, failure);
+        }
+        if (!Servlet.class.isAssignableFrom(loaded)) {
+            throw new ServletException("dynamic servlet '" + name + "': class " + className + " is not a "
+                    + Servlet.class.getName());
+        }
+        return loaded.asSubclass(Servlet.class);
     }
 
     /**
@@ -583,33 +634,6 @@ public final class WebAppDeployer {
                     + Filter.class.getName());
         }
         return loaded.asSubclass(Filter.class);
-    }
-
-    /** Returns the registered instance, or a new one; {@code null} when the component must be skipped. */
-    @SuppressWarnings("unchecked")
-    private static <T> T instantiate(String kind, String name, T instance, Class<? extends T> klass,
-                                     String className, Class<T> base, ComponentFactory factory) {
-        if (instance != null) return factory.isVisible(instance.getClass()) ? instance : null;
-        try {
-            Class<? extends T> c = klass;
-            if (c == null && className != null) {
-                Class<?> loaded = factory.load(className);
-                if (!base.isAssignableFrom(loaded)) {
-                    LOG.log(System.Logger.Level.WARNING, "dynamic " + kind + " '" + name + "' skipped: class "
-                            + className + " is not a " + base.getName());
-                    return null;
-                }
-                c = loaded.asSubclass(base);
-            }
-            if (c == null) return null; // addJspFile without a real implementation
-            // Class loader isolation: ignore classes absent from the WAR.
-            if (!factory.isVisible(c)) return null;
-            return factory.newInstance(c);
-        } catch (ClassNotFoundException | ServletException | RuntimeException ex) {
-            // RuntimeException: a factory that does not wrap what the constructor throws.
-            LOG.log(System.Logger.Level.WARNING, "cannot instantiate dynamic " + kind + " " + name, ex);
-            return null;
-        }
     }
 
     /** Dynamic filter mappings, split by {@code isMatchAfter}, each part in call order. */
@@ -751,9 +775,9 @@ public final class WebAppDeployer {
 
     /**
      * init() filters in declaration order. A filter whose init() throws (Servlet 6.1 section 6.2.1: it "cannot
-     * function properly") fails the deployment, as in Tomcat and Jetty: left out of the chain, it would let the
-     * URLs it guards (authentication, authorization, CSRF) be served without it (BUG-20261204-11). The filters
-     * already initialised are destroyed by the rollback; the failing one is not.
+     * function properly") fails the deployment, as in Tomcat (Jetty marks the context unavailable): left out of
+     * the chain, it would let the URLs it guards (authentication, authorization, CSRF) be served without it
+     * (BUG-20261204-11). The filters already initialised are destroyed by the rollback; the failing one is not.
      */
     private static void initFilters(VidocqServletContext ctx, List<FilterUnit> filters, List<Filter> initialized) {
         var seen = java.util.Collections.newSetFromMap(new IdentityHashMap<Filter, Boolean>());

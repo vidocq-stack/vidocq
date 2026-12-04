@@ -324,35 +324,38 @@ class DescriptorMergerTest {
         assertNull(m.servlets().getFirst().servletSecurity());
     }
 
+    /**
+     * BUG-20261204-11: a web.xml component whose class loads but has the wrong type (a {@code javax.servlet}
+     * filter left over from a migration, for instance) fails the deployment, like a missing class. Skipped, a
+     * filter left the URLs it guards unguarded, and a servlet left its URLs to the default servlet.
+     */
     @Test
-    void componentsOfTheWrongTypeAreSkippedWithOneWarningEach() throws Exception {
-        WebAppModel m;
-        try (var log = io.vidocq.foy.internal.LogCapture.of(DescriptorMerger.class.getName())) {
-            m = merge(HEAD + """
-                    >
-                      <servlet><servlet-name>bad</servlet-name><servlet-class>java.lang.Object</servlet-class></servlet>
-                      <servlet><servlet-name>good</servlet-name><servlet-class>%s</servlet-class></servlet>
-                      <servlet-mapping><servlet-name>bad</servlet-name><url-pattern>/bad</url-pattern></servlet-mapping>
-                      <servlet-mapping><servlet-name>good</servlet-name><url-pattern>/good</url-pattern></servlet-mapping>
-                      <filter><filter-name>badFilter</filter-name><filter-class>java.lang.Object</filter-class></filter>
-                      <filter><filter-name>f1</filter-name><filter-class>%s</filter-class></filter>
-                      <filter-mapping><filter-name>badFilter</filter-name><url-pattern>/*</url-pattern></filter-mapping>
-                      <filter-mapping><filter-name>f1</filter-name><url-pattern>/*</url-pattern></filter-mapping>
-                      <listener><listener-class>java.lang.Object</listener-class></listener>
-                      <listener><listener-class>%s</listener-class></listener>
-                    </web-app>""".formatted(FromXml.class.getName(), F1.class.getName(), L1.class.getName()),
-                    AnnotatedComponents.none());
-            List<String> warnings = log.warnings();
-            assertEquals(3, warnings.size(), warnings.toString());
-            assertTrue(warnings.get(0).contains("'bad'") && warnings.get(0).contains("java.lang.Object"),
-                    warnings.get(0));
-            assertTrue(warnings.get(1).contains("'badFilter'"), warnings.get(1));
-            assertTrue(warnings.get(2).contains("java.lang.Object"), warnings.get(2));
-        }
-        assertEquals(List.of("good"), m.servlets().stream().map(ServletDecl::name).toList());
-        assertEquals(List.of("f1"), m.filters().stream().map(FilterDecl::name).toList());
-        assertEquals(List.of("f1"), m.filterMappings().stream().map(FilterMappingDecl::filterName).toList());
-        assertEquals(List.of(L1.class), m.listeners().stream().map(ListenerDecl::type).toList());
+    void componentsOfTheWrongTypeFailTheDeployment() {
+        String good = """
+                  <servlet><servlet-name>good</servlet-name><servlet-class>%s</servlet-class></servlet>
+                  <servlet-mapping><servlet-name>good</servlet-name><url-pattern>/good</url-pattern></servlet-mapping>
+                  <filter><filter-name>f1</filter-name><filter-class>%s</filter-class></filter>
+                  <filter-mapping><filter-name>f1</filter-name><url-pattern>/*</url-pattern></filter-mapping>
+                  <listener><listener-class>%s</listener-class></listener>
+                """.formatted(FromXml.class.getName(), F1.class.getName(), L1.class.getName());
+        Map<String, String> wrong = Map.of(
+                "filter 'guard'", """
+                  <filter><filter-name>guard</filter-name><filter-class>java.lang.Object</filter-class></filter>
+                  <filter-mapping><filter-name>guard</filter-name><url-pattern>/*</url-pattern></filter-mapping>
+                """,
+                "servlet 'bad'", """
+                  <servlet><servlet-name>bad</servlet-name><servlet-class>java.lang.Object</servlet-class></servlet>
+                  <servlet-mapping><servlet-name>bad</servlet-name><url-pattern>/bad</url-pattern></servlet-mapping>
+                """,
+                "listener 'java.lang.Object'", """
+                  <listener><listener-class>java.lang.Object</listener-class></listener>
+                """);
+        wrong.forEach((component, xml) -> {
+            var ex = assertThrows(jakarta.servlet.ServletException.class,
+                    () -> merge(HEAD + ">" + good + xml + "</web-app>", AnnotatedComponents.none()), component);
+            assertTrue(ex.getMessage().contains(component) && ex.getMessage().contains("java.lang.Object"),
+                    ex::getMessage);
+        });
     }
 
     @Test

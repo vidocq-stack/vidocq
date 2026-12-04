@@ -661,7 +661,44 @@ class WebAppDeployerEndToEndTest {
             assertTrue(warnings.stream().anyMatch(w -> w.contains("'wrong'")
                     && w.contains("java.lang.Object is not a jakarta.servlet.Servlet")), warnings::toString);
         }
-        assertEquals(404, get("/ctor").statusCode());
+        // BUG-20261204-11: its URLs answer 500, never another servlet (the default one) in its place.
+        assertEquals(500, get("/ctor").statusCode());
+        assertEquals(500, get("/wrong").statusCode());
+    }
+
+    /**
+     * BUG-20261204-11: a dynamic servlet that cannot be instantiated, or whose class is not a servlet, keeps its
+     * {@code setServletSecurity} constraint on its patterns, and they answer 500 rather than fall to the
+     * servlet mapped on {@code /}.
+     */
+    @Test
+    void dynamicServletThatCannotBeInstantiatedKeepsItsConstraintAndAnswers500() throws Exception {
+        var delegate = new RecordingFactory();
+        ComponentFactory throwing = new ComponentFactory() {
+            @Override public Class<?> load(String className) throws ClassNotFoundException, ServletException {
+                return delegate.load(className);
+            }
+            @Override public <T> T newInstance(Class<T> type) throws ServletException {
+                if (type == Recording.class) throw new ServletException("injection failed");
+                return delegate.newInstance(type);
+            }
+        };
+        var deny = new ServletSecurityElement(
+                new HttpConstraintElement(jakarta.servlet.annotation.ServletSecurity.EmptyRoleSemantic.DENY));
+        ServletContainerInitializer sci = (classes, ctx) -> {
+            var admin = ctx.addServlet("admin", Recording.class);
+            admin.addMapping("/admin/*");
+            admin.setServletSecurity(deny);
+            var legacy = ctx.addServlet("legacy", "java.lang.Object");
+            legacy.addMapping("/legacy/*");
+            legacy.setServletSecurity(deny);
+            ctx.addServlet("open", Recording.class).addMapping("/open/*");
+        };
+        deploy(WebAppModel.builder("/").servlet(decl("root", 1, "/")).initializer(sci).build(), options(throwing));
+        assertEquals(403, get("/admin/users").statusCode());
+        assertEquals(403, get("/legacy/users").statusCode());
+        assertEquals(500, get("/open/x").statusCode());
+        assertEquals("root:v-root", get("/other").body());
     }
 
     @Test
@@ -819,7 +856,7 @@ class WebAppDeployerEndToEndTest {
                 addListener.set(t);
             }
             // addServlet declares no ServletException: the misuse is reported when the
-            // registration is materialised, and only this component is skipped.
+            // registration is materialised, and only this component answers 500 (BUG-20261204-11).
             ctx.addServlet("byInstance", new BothPatterns()).addMapping("/by-instance");
             ctx.addServlet("byClass", BothPatterns.class).addMapping("/by-class");
             ctx.addServlet("ok", new Recording("ok")).addMapping("/ok");
@@ -831,13 +868,13 @@ class WebAppDeployerEndToEndTest {
         assertInstanceOf(ServletException.class, createServlet.get(), "createServlet declares ServletException");
         assertInstanceOf(IllegalArgumentException.class, addListener.get(), "addListener declares no checked exception");
         assertInstanceOf(ServletException.class, addListener.get().getCause());
-        assertEquals(404, get("/by-instance").statusCode());
-        assertEquals(404, get("/by-class").statusCode());
+        assertEquals(500, get("/by-instance").statusCode());
+        assertEquals(500, get("/by-class").statusCode());
         assertEquals("ok:null", get("/ok").body());
     }
 
     @Test
-    void dynamicRegistrationOfWrongTypeIsSkippedWithOneWarning() throws Exception {
+    void dynamicRegistrationOfWrongTypeAnswers500WithOneWarning() throws Exception {
         ServletContainerInitializer sci = (classes, ctx) -> {
             ctx.addServlet("bad", "java.lang.Object").addMapping("/bad");
             ctx.addServlet("good", Recording.class.getName()).addMapping("/good");
@@ -849,7 +886,7 @@ class WebAppDeployerEndToEndTest {
             assertTrue(w.contains("bad") && w.contains("java.lang.Object"), w);
         }
         assertEquals(200, get("/good").statusCode());
-        assertEquals(404, get("/bad").statusCode());
+        assertEquals(500, get("/bad").statusCode());
     }
 
     /** No application stays registered under {@code contextPath}; another test may have left the root one. */

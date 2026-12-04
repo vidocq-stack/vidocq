@@ -41,23 +41,37 @@
   whose `onStartup` threw a `ServletException` was logged and skipped (a runtime exception already failed the
   deployment), so a security filter or `setServletSecurity` it would have registered was absent; and a filter added
   with `addFilter` whose class was missing, was not a `Filter` or could not be instantiated (a CDI injection failure)
-  was skipped with a WARNING.
+  was skipped with a WARNING. Two more variants: a `web.xml` `<filter>` whose class loads but is not a
+  `jakarta.servlet.Filter` (a `javax.servlet` filter left over from a migration) was skipped with its mappings, so
+  `GET` answered `200` unguarded (`<servlet>` and `<listener>` were skipped the same way); and a servlet added with
+  `addServlet` and given `setServletSecurity`, whose class was missing or not a servlet, or could not be
+  instantiated, was skipped and its constraint dropped: with a servlet on `/`, `GET /admin/users` answered `200`
+  despite a `DENY`.
 - Repro: `WebAppDeployerEndToEndTest` (`foy-core`): `filterWhoseInitThrowsFailsTheDeployment`,
   `runtimeExceptionFromFilterInitFailsTheDeployment`, `initializerServletExceptionFailsTheDeployment`,
-  `dynamicFilterThatCannotBeInstantiatedFailsTheDeployment`, `dynamicFilterWithAMissingOrWrongClassFailsTheDeployment`.
-  `runtimeExceptionFromInitIsAnInitFailure` asserted the `200` behind the failed filter.
+  `dynamicFilterThatCannotBeInstantiatedFailsTheDeployment`, `dynamicFilterWithAMissingOrWrongClassFailsTheDeployment`,
+  `dynamicServletThatCannotBeInstantiatedKeepsItsConstraintAndAnswers500`; `DescriptorMergerTest`
+  (`componentsOfTheWrongTypeFailTheDeployment`); `FoyChappeBootTest` (`filterOfTheWrongTypeFailsTheBuild`,
+  `filterWhoseInitThrowsFailsTheBuild`). `runtimeExceptionFromInitIsAnInitFailure` asserted the `200` behind the
+  failed filter.
 - Cause: `WebAppDeployer.initFilters` caught the failure and removed the filter's mappings; `runInitializers`
-  caught `ServletException`; `instantiate` returned `null` for a dynamic filter, which `dynamicFilter` then left out.
-  Documented as intended in `internals.adoc`.
-- Status: FIXED on `fix/foy-filter-init-failure`. Each of these fails the deployment with an
+  caught `ServletException`; `instantiate` returned `null` for a dynamic filter or servlet, which was then left out,
+  and `buildSecurity` reads the constraints of the servlets it deploys only. `DescriptorMerger.loadComponent`
+  returned `null` for a `web.xml` class of the wrong type. Documented as intended in `internals.adoc`.
+- Status: FIXED on `fix/foy-filter-init-failure`. The filter cases and the initializer fail the deployment with an
   `IllegalStateException` whose cause is the failure, after the usual tear-down (servlets and filters already
   initialised are destroyed, `contextDestroyed` fires if `contextInitialized` did, the context leaves the
-  cross-context registry). Servlet 6.1 section 6.2.1 lets the container treat a filter whose `init()` throws as
-  unable to function; Tomcat and Jetty fail the context start. The official Servlet TCK has no filter whose `init()`
-  throws and no initializer that throws. A servlet whose `init()` throws still answers 500 (404 or 503 for an
-  `UnavailableException`); a dynamic servlet that cannot be instantiated is still skipped (its URLs answer 404 or
-  fall to the default servlet); a dynamic filter whose class `ComponentFactory.isVisible` hides (TCK war isolation)
-  is still ignored. Migration note: `migration.adoc#filter-init-failure`.
+  cross-context registry); `FoyChappeBoot.Builder.build()` wraps it in its `ServletException`. A `web.xml`
+  servlet, filter or listener of the wrong type fails the merge with a `ServletException`, as a missing class did.
+  A dynamic servlet that cannot be used (missing or wrong class, instantiation failure, annotation misuse) is
+  replaced by a stub that answers 500 on its patterns and by name, under its `setServletSecurity` constraint, so
+  the rest of the application keeps serving as for a servlet whose `init()` fails. Servlet 6.1 section 6.2.1 lets
+  the container treat a filter whose `init()` throws as unable to function; Tomcat fails the context start, and
+  Jetty by default marks the context unavailable (503). The official Servlet TCK 6.1.0 has no filter whose `init()`
+  throws, no initializer that throws, and none of the 614 classes its descriptors name is missing or mistyped.
+  Unchanged: a dynamic servlet or filter whose class `ComponentFactory.isVisible` hides (TCK war isolation) is
+  ignored, and so is `addJspFile` without a page engine. Migration notes: `migration.adoc#filter-init-failure`,
+  `#web-xml-wrong-type`, `#dynamic-servlet-failure`.
 
 ## BUG-20261203-07 — A servlet whose superclass carries `@ServletSecurity` is deployed unprotected
 

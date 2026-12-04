@@ -59,13 +59,12 @@ import java.util.function.Supplier;
  * {@code async-supported} as a plain boolean, so an annotated {@code asyncSupported = true}
  * is kept when the descriptor does not say {@code true}.</p>
  *
- * <p>A {@code web.xml} servlet, filter or listener whose class does not have the expected type
- * is skipped with one WARNING (with its mappings); the rest of the application deploys. A
- * missing class or a misused Servlet annotation fails the merge with a {@link ServletException}.</p>
+ * <p>A {@code web.xml} servlet, filter or listener whose class is missing or does not have the
+ * expected type, or a misused Servlet annotation, fails the merge with a {@link ServletException}
+ * (BUG-20261204-11).</p>
  */
 public final class DescriptorMerger {
 
-    private static final System.Logger LOG = System.getLogger(DescriptorMerger.class.getName());
     private static final String SERVLET = "servlet";
 
     private DescriptorMerger() {}
@@ -333,7 +332,7 @@ public final class DescriptorMerger {
 
         Set<String> done = new HashSet<>();
         for (var def : webXml.servlets()) {
-            // The web.xml declaration overrides the annotated one of the same name, even when skipped.
+            // The web.xml declaration overrides the annotated one of the same name.
             done.add(def.name());
             mergeXmlServlet(webXml, def, annotatedByName.get(def.name()), factory, target, declared);
         }
@@ -347,7 +346,7 @@ public final class DescriptorMerger {
      * Merges the web.xml servlet {@code def} with the annotated servlet of the same name
      * ({@code a}, {@code null} without one) into {@code target}, adding the roles the class's
      * {@code @DeclareRoles} declares to {@code declared}. A servlet whose class has the wrong type
-     * is skipped.
+     * fails the deployment.
      */
     private static void mergeXmlServlet(WebAppDescriptor webXml, WebAppDescriptor.ServletDef def, ServletDecl a,
                                         ComponentFactory factory, WebAppModel.Builder target,
@@ -360,7 +359,6 @@ public final class DescriptorMerger {
         }
         Class<? extends Servlet> type = loadComponent(factory, def.className(), Servlet.class, SERVLET,
                 def.name());
-        if (type == null) return;
         List<String> xmlPatterns = webXml.patternsFor(def.name());
         List<String> patterns = !xmlPatterns.isEmpty() || a == null ? xmlPatterns : a.urlPatterns();
         Map<String, String> params = new LinkedHashMap<>();
@@ -437,16 +435,11 @@ public final class DescriptorMerger {
         for (FilterDecl f : ann.filters()) annotatedByName.put(f.name(), f);
 
         Set<String> done = new HashSet<>();
-        Set<String> skipped = new HashSet<>();
         for (var def : webXml.filters()) {
             FilterDecl a = annotatedByName.get(def.name());
             done.add(def.name());
             Class<? extends Filter> type = loadComponent(factory, def.className(), Filter.class, "filter",
                     def.name());
-            if (type == null) {
-                skipped.add(def.name());
-                continue;
-            }
             Map<String, String> params = new LinkedHashMap<>();
             if (a != null) params.putAll(a.initParams());
             params.putAll(def.initParams());
@@ -456,26 +449,23 @@ public final class DescriptorMerger {
         for (FilterDecl a : ann.filters()) {
             if (!done.contains(a.name())) target.filter(a);
         }
-        mergeFilterMappings(webXml, ann, skipped, target);
+        mergeFilterMappings(webXml, ann, target);
     }
 
     /**
-     * Merges the filter mappings into {@code target}, but those of the {@code skipped} filters:
-     * web.xml mappings come first and replace the annotation mappings of the same filter.
+     * Merges the filter mappings into {@code target}: web.xml mappings come first and replace the
+     * annotation mappings of the same filter.
      */
-    private static void mergeFilterMappings(WebAppDescriptor webXml, AnnotatedComponents ann, Set<String> skipped,
+    private static void mergeFilterMappings(WebAppDescriptor webXml, AnnotatedComponents ann,
                                             WebAppModel.Builder target) {
         Set<String> mappedInXml = new HashSet<>();
         for (var m : webXml.filterMappings()) {
             mappedInXml.add(m.filterName());
-            if (skipped.contains(m.filterName())) continue;
             target.filterMapping(new FilterMappingDecl(m.filterName(), m.urlPattern(),
                     m.servletName(), m.dispatcherTypes()));
         }
         for (FilterMappingDecl m : ann.filterMappings()) {
-            if (!mappedInXml.contains(m.filterName()) && !skipped.contains(m.filterName())) {
-                target.filterMapping(m);
-            }
+            if (!mappedInXml.contains(m.filterName())) target.filterMapping(m);
         }
     }
 
@@ -486,7 +476,7 @@ public final class DescriptorMerger {
         for (String className : webXml.listenerClasses()) {
             Class<? extends EventListener> type = loadComponent(factory, className, EventListener.class,
                     "listener", className);
-            if (type != null && seen.add(type)) target.listener(new ListenerDecl(type, supplier(factory, type)));
+            if (seen.add(type)) target.listener(new ListenerDecl(type, supplier(factory, type)));
         }
         for (ListenerDecl l : ann.listeners()) {
             if (seen.add(l.type())) target.listener(l);
@@ -522,8 +512,10 @@ public final class DescriptorMerger {
     }
 
     /**
-     * Like {@link #load}, but a class of the wrong type is skipped: one WARNING naming the
-     * component and the class, then {@code null}.
+     * Like {@link #load}, with a message that names the expected type when the class has the wrong one (a
+     * {@code javax.servlet} component left over from a migration, for instance). Such a component fails the
+     * deployment like a missing class: skipped, a filter would leave the URLs it guards unguarded, and a servlet
+     * its URLs to another servlet (BUG-20261204-11).
      */
     private static <T> Class<? extends T> loadComponent(ComponentFactory factory, String className,
                                                         Class<T> expected, String kind, String name)
@@ -539,9 +531,8 @@ public final class DescriptorMerger {
                     + className, e);
         }
         if (!expected.isAssignableFrom(loaded)) {
-            LOG.log(System.Logger.Level.WARNING, "web.xml " + kind + " '" + name + "' skipped: class "
-                    + className + " does not implement " + expected.getName());
-            return null;
+            throw new ServletException("web.xml " + kind + " '" + name + "': class " + className
+                    + " does not implement " + expected.getName());
         }
         return loaded.asSubclass(expected);
     }
