@@ -1424,3 +1424,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   the Jakarta REST API reads it only when it finds no service.
 - **Regression tests**: the two above, `TransportLookupTest` and
   `TransportRuntimeDelegateTest.the_start_keeps_the_context_class_loader_of_its_caller` (`cassini-core`).
+
+## BUG-20261204-13 — Security annotations on a resource method that inherits its JAX-RS annotations are ignored
+
+- **Date**: 2026-12-04
+- **Status**: FIXED (fix/cassini-implementing-method-security)
+- **Severity**: high (authorization bypass; vidocq-security-scans#96, scan finding `20261203-F2`)
+- **Symptom**: when a resource method takes its JAX-RS annotations from the interface or superclass method it
+  implements (§3.6), a `@RolesAllowed`, `@DenyAll` or `@NameBinding` annotation placed on the implementation only had
+  no effect: the method ran for any caller. `ResourceInfo.getResourceMethod()` named the interface method.
+- **Minimal repro**: `InheritedResourceMethodBindingTest` (cassini-core), `RolesAllowedEnforcementTest` (cervantes-jaxrs).
+- **Cause**: every route source (`ResourceScanner.resourceMethods`, `RouteRegistry`) keeps the annotated declaration as
+  the route's `javaMethod`, and that method alone was handed to the `DynamicFeature`s (`FilterRegistry.configure`) and
+  read for the name bindings of filters and interceptors (`Invoker`, `ResponsePipeline`).
+- **Fix**: `ResourceMethod.implementationMethod` is the method of the resource class that the request runs.
+  `ResourceInfo` names it (as Jersey and RESTEasy do), and the name bindings of both methods bind filters and
+  interceptors. Cervantes' `RolesAllowedDynamicFeature` falls back to the inherited declaration when the
+  implementation carries none of `@DenyAll`, `@RolesAllowed` and `@PermitAll`, so an annotation on the interface
+  method keeps working.
+- **Open**: on the dynamic path (a locator that returns `Object`), the route keeps the annotated method, because the
+  returned instance may be a CDI client proxy whose overrides carry no annotation (`20261203-F26`).

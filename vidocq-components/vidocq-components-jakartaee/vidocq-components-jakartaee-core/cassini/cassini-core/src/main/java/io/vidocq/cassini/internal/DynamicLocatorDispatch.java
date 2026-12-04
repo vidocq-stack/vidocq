@@ -221,7 +221,12 @@ final class DynamicLocatorDispatch {
         Set<String> mp = orClass(setOf(m.getAnnotation(Produces.class)), classProduces);
         Set<String> mc = orClass(setOf(m.getAnnotation(Consumes.class)), classConsumes);
         if (verb != null) {
-            out.add(new ResourceMethod(cls, accessible(m), verb, UriTemplate.compile(path), mp, mc));
+            // cls is the class of the instance the locator returned, which may be a CDI client proxy whose
+            // overrides carry no annotation: the route keeps m as the method a feature reads, rather than the
+            // proxy's override (the proxy case is 20261203-F26 of vidocq-security-scans).
+            Method target = accessible(m);
+            out.add(new ResourceMethod(cls, target, verb, UriTemplate.compile(path), mp, mc,
+                    null, null, 0, false, target));
             return;
         }
         if (subPath == null || m.getReturnType() == void.class) return;

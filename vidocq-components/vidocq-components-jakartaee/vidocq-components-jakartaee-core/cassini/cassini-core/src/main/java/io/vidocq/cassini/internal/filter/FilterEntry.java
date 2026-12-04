@@ -123,14 +123,24 @@ public record FilterEntry<T>(
 
     /** True if the filter applies to the target method (name-bindings + dynamic target). */
     public boolean appliesTo(AnnotatedElement method, AnnotatedElement declaringClass) {
+        return appliesTo(method, null, declaringClass);
+    }
+
+    /**
+     * True if the filter applies to a resource method known by two methods: the one carrying its JAX-RS annotations
+     * and the one the request runs, which implements or overrides it (§3.6). They are the same method unless the
+     * JAX-RS annotations are inherited; a binding on either binds the filter (vidocq-security-scans#96).
+     */
+    public boolean appliesTo(AnnotatedElement method, AnnotatedElement implementation, AnnotatedElement declaringClass) {
         // §6.5.5: dynamic binding — applies strictly to the target method.
         if (dynamicTarget != null) {
-            return method instanceof java.lang.reflect.Method m && m.equals(dynamicTarget);
+            return dynamicTarget.equals(method) || dynamicTarget.equals(implementation);
         }
         if (nameBindings.isEmpty()) return true; // no binding → global
         Set<Class<? extends Annotation>> owned = new HashSet<>();
         collectAnnotationsOfType(declaringClass, owned);
         collectAnnotationsOfType(method, owned);
+        if (implementation != method) collectAnnotationsOfType(implementation, owned);
         // §6.5.2: a @NameBinding on the Application subclass
         // (retrieved via ParamExtractor.currentApplication) applies to
         // all resources and all filters → global bindings.

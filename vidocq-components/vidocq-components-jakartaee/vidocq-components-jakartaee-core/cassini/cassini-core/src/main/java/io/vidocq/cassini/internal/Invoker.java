@@ -564,7 +564,7 @@ public final class Invoker {
         // are not thread-safe — acceptable as long as we have no per-thread proxy.
         publishCurrent(inv.match, inv.request);
         for (var fe : filters.postMatching()) {
-            if (fe.appliesTo(inv.route.javaMethod(), inv.route.beanClass())) {
+            if (fe.appliesTo(inv.route.javaMethod(), inv.route.implementationMethod(), inv.route.beanClass())) {
                 // §9.2: @Context injection into the singleton filter.
                 injectProviderContexts(fe.instance(), inv.request);
                 CassiniHttpResponse stop = runPostMatchingFilter(fe.instance(), inv);

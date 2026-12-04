@@ -56,6 +56,33 @@ class RolesAllowedEnforcementTest {
         @RolesAllowed("admin") public void elevated() { /* stub: only its security annotations are read */ }
     }
 
+    /**
+     * Jakarta REST 4.0 §3.6: the JAX-RS annotations of a resource method may live on the interface or superclass
+     * method it implements. Cassini then hands the feature the implementation (vidocq-security-scans#96), and a
+     * security annotation on the inherited declaration must still count.
+     */
+    interface SecuredApi {
+        @RolesAllowed("admin") void adminOnly();
+        @DenyAll void forbidden();
+        @RolesAllowed("admin") void reopened();
+        void implementationOnly();
+    }
+
+    static class SecuredApiResource implements SecuredApi {
+        @Override public void adminOnly() { /* stub: only its security annotations are read */ }
+        @Override public void forbidden() { /* stub: only its security annotations are read */ }
+        @Override @PermitAll public void reopened() { /* stub: only its security annotations are read */ }
+        @Override @RolesAllowed("auditor") public void implementationOnly() { /* stub: only its security annotations are read */ }
+    }
+
+    abstract static class CrudBase {
+        @DenyAll public abstract void delete();
+    }
+
+    static class CrudResource extends CrudBase {
+        @Override public void delete() { /* stub: only its security annotations are read */ }
+    }
+
     // --- helpers ---
 
     private static ContainerRequestFilter filterFor(Class<?> clazz, String method) throws Exception {
@@ -74,6 +101,44 @@ class RolesAllowedEnforcementTest {
 
     private static SecurityContext user(String name, String... roles) {
         return new JwtSecurityContext(CassiniTestDoubles.token(name, Set.of(roles)), false);
+    }
+
+    // --- inherited declaration (Jakarta REST §3.6) ---
+
+    @Test
+    void rolesAllowedOnTheInterfaceMethod_appliesToItsImplementation() throws Exception {
+        ContainerRequestFilter filter = filterFor(SecuredApiResource.class, "adminOnly");
+        assertNotNull(filter);
+        assertEquals(200, statusFor(filter, user("alice", "admin")));
+        assertEquals(403, statusFor(filter, user("bob", "user")));
+        assertEquals(401, statusFor(filter, null));
+    }
+
+    @Test
+    void denyAllOnTheInterfaceMethod_appliesToItsImplementation() throws Exception {
+        ContainerRequestFilter filter = filterFor(SecuredApiResource.class, "forbidden");
+        assertNotNull(filter);
+        assertEquals(403, statusFor(filter, user("alice", "admin")));
+    }
+
+    @Test
+    void denyAllOnTheSuperclassMethod_appliesToItsOverride() throws Exception {
+        ContainerRequestFilter filter = filterFor(CrudResource.class, "delete");
+        assertNotNull(filter);
+        assertEquals(403, statusFor(filter, user("alice", "admin")));
+    }
+
+    @Test
+    void anAnnotationOnTheImplementation_prevailsOverTheInheritedOne() throws Exception {
+        assertNull(filterFor(SecuredApiResource.class, "reopened"));
+    }
+
+    @Test
+    void rolesAllowedOnTheImplementationOnly_applies() throws Exception {
+        ContainerRequestFilter filter = filterFor(SecuredApiResource.class, "implementationOnly");
+        assertNotNull(filter);
+        assertEquals(200, statusFor(filter, user("alice", "auditor")));
+        assertEquals(403, statusFor(filter, user("bob", "admin")));
     }
 
     // --- method level ---

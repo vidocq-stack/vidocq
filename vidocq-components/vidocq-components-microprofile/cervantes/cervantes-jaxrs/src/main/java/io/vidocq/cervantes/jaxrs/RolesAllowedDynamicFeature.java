@@ -39,6 +39,11 @@ import java.util.Set;
  * <p>Precedence: annotations at <em>method</em> level override those at <em>class</em> level.
  * On a given target, order is {@code @DenyAll} &gt; {@code @RolesAllowed} &gt;
  * {@code @PermitAll}. A method with no effective annotation remains open (no filter).</p>
+ *
+ * <p>The method level is the resource method, or, when it carries none of the three annotations, the interface or
+ * superclass method it implements or overrides (Jakarta REST 4.0 §3.6 lets the JAX-RS annotations live there): the
+ * superclasses first, then the interfaces, the first declaration that carries one wins. The resource method is the
+ * one the request runs, as {@link ResourceInfo#getResourceMethod()} names it (vidocq-security-scans#96).</p>
  */
 @Provider
 @ApplicationScoped
@@ -46,7 +51,7 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
 
     @Override
     public void configure(ResourceInfo resourceInfo, FeatureContext context) {
-        Method method = resourceInfo.getResourceMethod();
+        Method method = securityAnnotated(resourceInfo.getResourceMethod());
 
         // Method level (takes precedence).
         if (method.isAnnotationPresent(DenyAll.class)) {
@@ -73,5 +78,42 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
             context.register(RolesAllowedRequestFilter.rolesAllowed(Set.of(classRoles.value())));
         }
         // Otherwise: no security annotation → open endpoint.
+    }
+
+    /**
+     * {@code method} when it carries a security annotation, else the first method it overrides or implements that
+     * does (superclasses, then interfaces at any depth), else {@code method}.
+     */
+    static Method securityAnnotated(Method method) {
+        if (hasSecurityAnnotation(method)) return method;
+        Class<?> owner = method.getDeclaringClass();
+        for (Class<?> c = owner.getSuperclass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            Method declared = declaredIn(c, method);
+            if (declared != null && hasSecurityAnnotation(declared)) return declared;
+        }
+        java.util.Deque<Class<?>> interfaces = new java.util.ArrayDeque<>();
+        for (Class<?> c = owner; c != null; c = c.getSuperclass()) interfaces.addAll(java.util.List.of(c.getInterfaces()));
+        Set<Class<?>> seen = new java.util.HashSet<>();
+        while (!interfaces.isEmpty()) {
+            Class<?> iface = interfaces.poll();
+            if (!seen.add(iface)) continue;
+            Method declared = declaredIn(iface, method);
+            if (declared != null && hasSecurityAnnotation(declared)) return declared;
+            interfaces.addAll(java.util.List.of(iface.getInterfaces()));
+        }
+        return method;
+    }
+
+    private static boolean hasSecurityAnnotation(Method m) {
+        return m.isAnnotationPresent(DenyAll.class) || m.isAnnotationPresent(RolesAllowed.class)
+                || m.isAnnotationPresent(PermitAll.class);
+    }
+
+    private static Method declaredIn(Class<?> type, Method m) {
+        try {
+            return type.getDeclaredMethod(m.getName(), m.getParameterTypes());
+        } catch (NoSuchMethodException _) {
+            return null;
+        }
     }
 }

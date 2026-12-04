@@ -317,7 +317,7 @@ public final class ParamExtractor {
 
     private static ResourceInfo resourceInfo(ResourceMethod route) {
         return new ResourceInfo() {
-            @Override public java.lang.reflect.Method getResourceMethod() { return route.javaMethod(); }
+            @Override public java.lang.reflect.Method getResourceMethod() { return route.implementationMethod(); }
             @Override public Class<?> getResourceClass() { return route.beanClass(); }
         };
     }

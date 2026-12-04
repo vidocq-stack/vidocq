@@ -168,7 +168,9 @@ public final class FilterRegistry {
      */
     public void applyDynamicFeatures(io.vidocq.cassini.internal.ResourceMethod route) {
         if (dynamicFeatures.isEmpty() || route.dynamicLocator() || route.javaMethod() == null) return;
-        ResourceKey key = new ResourceKey(route.beanClass(), route.javaMethod());
+        // §6.5.5: the features see the method the request runs, so that the annotations of an implementation of an
+        // inherited resource method (§3.6) count, as @RolesAllowed must (vidocq-security-scans#96).
+        ResourceKey key = new ResourceKey(route.beanClass(), route.implementationMethod());
         if (configured.contains(key)) return;
         configuring.lock();
         try {
@@ -237,14 +239,26 @@ public final class FilterRegistry {
 
     /** §6.5.3 : filtre les reader interceptors par @NameBinding sur la méthode/classe cible. */
     public List<FilterEntry<ReaderInterceptor>> readerInterceptorsFor(java.lang.reflect.Method m, Class<?> cls) {
+        return readerInterceptorsFor(m, m, cls);
+    }
+
+    /** §6.5.3: the reader interceptors bound to a resource method, by its annotated and its implementation method. */
+    public List<FilterEntry<ReaderInterceptor>> readerInterceptorsFor(java.lang.reflect.Method m,
+            java.lang.reflect.Method implementation, Class<?> cls) {
         if (readerInterceptors.isEmpty()) return readerInterceptors;
-        return readerInterceptors.stream().filter(e -> e.appliesTo(m, cls)).toList();
+        return readerInterceptors.stream().filter(e -> e.appliesTo(m, implementation, cls)).toList();
     }
 
     /** §6.5.3 : filtre les writer interceptors par @NameBinding sur la méthode/classe cible. */
     public List<FilterEntry<WriterInterceptor>> writerInterceptorsFor(java.lang.reflect.Method m, Class<?> cls) {
+        return writerInterceptorsFor(m, m, cls);
+    }
+
+    /** §6.5.3: the writer interceptors bound to a resource method, by its annotated and its implementation method. */
+    public List<FilterEntry<WriterInterceptor>> writerInterceptorsFor(java.lang.reflect.Method m,
+            java.lang.reflect.Method implementation, Class<?> cls) {
         if (writerInterceptors.isEmpty()) return writerInterceptors;
-        return writerInterceptors.stream().filter(e -> e.appliesTo(m, cls)).toList();
+        return writerInterceptors.stream().filter(e -> e.appliesTo(m, implementation, cls)).toList();
     }
 
     public List<FilterEntry<ContainerRequestFilter>> requestFilters() { return requestFilters; }
