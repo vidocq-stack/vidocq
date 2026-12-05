@@ -30,6 +30,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.security.KeyStore;
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 
 import javax.net.ssl.SSLContext;
@@ -158,21 +159,30 @@ class TlsCloseBoundTest {
     }
 
     /**
-     * Starts a raw blocking write of 32 MiB, far more than both socket buffers hold, and returns once
-     * it has had time to stall. A blocking write returns after a partial write, hence the loop.
+     * Starts a raw blocking write of 32 MiB, far more than both socket buffers hold, and returns once it has
+     * stalled: it has written bytes, and written no more for 300 ms. A blocking write returns after a partial
+     * write, hence the loop. Waiting a fixed time instead let a loaded machine (a parallel build) start the close
+     * before the writer had written anything: the close_notify then went out at once (BUG-20261205-91).
      */
     private static Thread startStalledWriter(SocketChannel channel) throws InterruptedException {
+        AtomicLong written = new AtomicLong();
         Thread writer = Thread.ofVirtual().name("stalled-writer").start(() -> {
             try {
                 ByteBuffer junk = ByteBuffer.allocate(32 * 1024 * 1024);
                 while (junk.hasRemaining()) {
-                    channel.write(junk);
+                    written.addAndGet(channel.write(junk));
                 }
             } catch (IOException _) {
                 // the close at the budget ends the stalled write
             }
         });
-        assertFalse(writer.join(Duration.ofMillis(300)), "the raw write must stall: the client reads nothing");
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        long seen = -1;
+        while (written.get() == 0 || written.get() != seen) {
+            assertTrue(System.nanoTime() < deadline, "the raw write must stall: the client reads nothing");
+            seen = written.get();
+            assertFalse(writer.join(Duration.ofMillis(300)), "the raw write must stall: the client reads nothing");
+        }
         return writer;
     }
 }

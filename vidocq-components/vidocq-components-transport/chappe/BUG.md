@@ -5,6 +5,20 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261205-91 — `TlsCloseBoundTest` closes before its stalled writer has written anything, under load
+
+- **Date**: 2026-12-05
+- **Status**: FIXED on `fix/chappe-tls-close-test-stall`
+- **Module**: `chappe-tests` (`TlsCloseBoundTest`, test code only)
+- **Symptom**: in a parallel build of the whole reactor with its tests (`-T 1C`),
+  `aPeerThatStopsReadingCannotPinTheClose` failed: `the close_notify write must have blocked until the close budget
+  (0 ms)`.
+- **Minimal repro**: a 500 ms pause at the start of the test's raw writer: the three cases fail every time (0 or 1 ms).
+- **Cause**: the test stalls the server's socket with a 32 MiB raw write, and considered it stalled once the writer had
+  not ended after 300 ms. On a loaded machine the writer had not written a byte yet (the 32 MiB buffer alone takes
+  time), so the close_notify went out at once. Chappe was not at fault.
+- **Fix**: the test waits until the writer has written bytes and written no more for 300 ms, 10 s at most.
+
 ## BUG-20261204-08 — HTTP/1.1: a file body sent with `sendfile` ignored `writeTimeout` and spun while the client did not read
 
 - **Date**: 2026-12-04
