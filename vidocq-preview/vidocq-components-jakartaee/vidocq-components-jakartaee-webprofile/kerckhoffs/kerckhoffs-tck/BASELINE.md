@@ -67,7 +67,7 @@ The container installs the mechanism of the war on that hook, as the Vidocq runt
 | `app-multiple-store` | **4 of 4 green** | several identity stores behind one handler |
 | `app-mem-basic-decorate` | 1 of 2 red | a CDI decorator on the mechanism: the decorated response header is missing |
 | `app-multiple-store-backup` | **6 of 6 green** | request-scoped identity stores, several stores with a backup |
-| `app-custom-identity-store-handler` | 4 of 5 green | an application `IdentityStoreHandler` replaces the default one; the red test reads groups from an embedded LDAP directory, not available yet |
+| `app-custom-identity-store-handler` | deployment refused (4 of 5 green until 2026-12-04) | an application `IdentityStoreHandler` replaces the default one. The application also declares `@LdapIdentityStoreDefinition`, which Kerckhoffs refuses at deployment since Vidocq/vidocq#947 (see below): an LDAP store it ignored would let nobody log in, with no message. Before, 4 of 5 were green, the red test reading groups from the embedded directory |
 | `app-custom-authentication-mechanism-handler` | **4 of 4 green** | the `HttpAuthenticationMechanismHandler` of the application serves the requests (`HandlerMechanism`); it is no `HttpAuthenticationMechanism` itself |
 | `app-custom-authentication-mechanism-handler2` | **3 of 3 green** | repeated `@BasicAuthenticationMechanismDefinition` with `qualifiers`, injected by qualifier into the handler |
 | `app-securitycontext-auth` | **5 of 5 green** | `SecurityContext.authenticate(...)`: the mechanism reads the parameters, the status is SUCCESS, SEND_CONTINUE or SEND_FAILURE |
@@ -80,8 +80,8 @@ Not claimed: this is one application of the TCK. The others need an EJB, a `Data
 OpenID provider, and are not run yet.
 
 Since 2026-12-04 (BUG-20261205-03, Vidocq/vidocq#947), Kerckhoffs refuses `@LdapIdentityStoreDefinition` at
-deployment instead of ignoring it. `app-custom-identity-store-handler` carries one: its deployment is now refused, and
-its "4 of 5 green" above no longer holds. It was not run again.
+deployment instead of ignoring it. `app-custom-identity-store-handler` carries one: its deployment is now refused, as
+its row above says. It comes back with the LDAP identity store (K4); until then it counts in no figure.
 
 ## Next
 
