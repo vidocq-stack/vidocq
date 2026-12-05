@@ -53,8 +53,8 @@ Start it with `vidocq dev`, and ask:
 $ curl http://localhost:8080/orders/1
 order 1
 $ curl http://localhost:8080/metrics/application/orders_read
-# HELP orders_read Orders read
-# TYPE orders_read counter
+# HELP orders_read_total Orders read
+# TYPE orders_read_total counter
 orders_read_total 1
 # EOF
 ----
@@ -267,8 +267,8 @@ In another terminal, the text Prometheus reads. A counter has a `_total` suffix,
 $ curl http://localhost:8080/orders/1
 order 1
 $ curl http://localhost:8080/metrics/application
-# HELP orders_read Orders read
-# TYPE orders_read counter
+# HELP orders_read_total Orders read
+# TYPE orders_read_total counter
 orders_read_total 1
 # HELP orders_read_time_seconds Time to read an order
 # TYPE orders_read_time_seconds summary
@@ -280,6 +280,9 @@ orders_read_time_seconds{quantile="0.99"} 2.17083E-4
 orders_read_time_seconds{quantile="0.999"} 2.17083E-4
 orders_read_time_seconds_count 1
 orders_read_time_seconds_sum 2.17083E-4
+# HELP orders_read_time_seconds_max Time to read an order
+# TYPE orders_read_time_seconds_max gauge
+orders_read_time_seconds_max 2.17083E-4
 # EOF
 ----
 

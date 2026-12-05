@@ -57,7 +57,7 @@ class MetricsResourceTest {
         appRegistry.counter("hits").inc(3);
         var fmt = resource.formatAll(null);
         assertEquals(MetricsResource.OPENMETRICS_TYPE, fmt.mediaType());
-        assertTrue(fmt.body().contains("# TYPE hits counter"), "body: " + fmt.body());
+        assertTrue(fmt.body().contains("# TYPE hits_total counter"), "body: " + fmt.body());
         assertTrue(fmt.body().endsWith("# EOF\n"), "must end with # EOF\\n, body: " + fmt.body());
     }
 

@@ -71,8 +71,8 @@ class OpenMetricsFormatterTest {
 
         var output = new OpenMetricsFormatter().format(registry);
 
-        assertTrue(output.contains("# HELP http_requests Total HTTP requests"));
-        assertTrue(output.contains("# TYPE http_requests counter"));
+        assertTrue(output.contains("# HELP http_requests_total Total HTTP requests"), output);
+        assertTrue(output.contains("# TYPE http_requests_total counter"), output);
         assertTrue(output.contains("http_requests_total{method=\"GET\"} 3"));
 
         assertTrue(output.contains("# TYPE memory_live gauge"));
@@ -208,9 +208,67 @@ class OpenMetricsFormatterTest {
 
         var output = new OpenMetricsFormatter().format(registry);
 
-        assertTrue(output.contains("# TYPE _9xx_errors counter"));
+        assertTrue(output.contains("# TYPE _9xx_errors_total counter"), output);
         assertTrue(output.contains("_9xx_errors_total{status_code=\"503\"} 1"));
     }
+
+    /** MicroProfile Metrics 5.1.1, Prometheus format, "Gauge with unit celsius": the unit ends the name. */
+    @Test
+    void appendsTheUnitToTheNameOfAGauge() {
+        var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+        registry.gauge(Metadata.builder().withName("current.temperature").withDescription("The current temperature.")
+                .withUnit("celsius").build(), () -> 36.2, new Tag("server", "front_office"));
+
+        var output = new OpenMetricsFormatter().format(registry);
+
+        assertTrue(output.contains("# HELP current_temperature_celsius The current temperature.\n"), output);
+        assertTrue(output.contains("# TYPE current_temperature_celsius gauge\n"), output);
+        assertTrue(output.contains("current_temperature_celsius{server=\"front_office\"} 36.2\n"), output);
+    }
+
+    /** MicroProfile Metrics 5.1.1, "Counter with unit events": the unit, then {@code _total}, on every line. */
+    @Test
+    void appendsTheUnitBeforeTheTotalOfACounter() {
+        var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+        registry.counter(Metadata.builder().withName("messages.processed").withDescription("Number of messages handled")
+                .withUnit("events").build()).inc();
+
+        var output = new OpenMetricsFormatter().format(registry);
+
+        assertTrue(output.contains("# HELP messages_processed_events_total Number of messages handled\n"), output);
+        assertTrue(output.contains("# TYPE messages_processed_events_total counter\n"), output);
+        assertTrue(output.contains("messages_processed_events_total 1\n"), output);
+    }
+
+    /** MicroProfile Metrics 5.1.1, table 2: every line of a histogram carries its unit, its maximum included. */
+    @Test
+    void appendsTheUnitToEveryFamilyOfAHistogram() {
+        var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+        var histogram = registry.histogram(Metadata.builder().withName("distance.to.hole")
+                .withDescription("Distance of golf ball to hole").withUnit("meters").build());
+        histogram.update(3);
+        histogram.update(12);
+
+        var output = new OpenMetricsFormatter().format(registry);
+
+        assertTrue(output.contains("# TYPE distance_to_hole_meters_max gauge\n"), output);
+        assertTrue(output.contains("distance_to_hole_meters_max 12\n"), output);
+        assertTrue(output.contains("# TYPE distance_to_hole_meters summary\n"), output);
+        assertTrue(output.contains("distance_to_hole_meters{quantile=\"0.5\"}"), output);
+        assertTrue(output.contains("distance_to_hole_meters_count 2\n"), output);
+        assertTrue(output.contains("distance_to_hole_meters_sum 15\n"), output);
+        assertFalse(output.contains("distance_to_hole{"), output);
+    }
+
+    /** A name that already ends with its unit does not get it twice. */
+    @Test
+    void doesNotRepeatAUnitTheNameAlreadyEndsWith() {
+        var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+        registry.gauge(Metadata.builder().withName("jvm.uptime.seconds").withUnit(MetricUnits.SECONDS).build(), () -> 5L);
+
+        var output = new OpenMetricsFormatter().format(registry);
+
+        assertTrue(output.contains("jvm_uptime_seconds 5\n"), output);
+        assertFalse(output.contains("seconds_seconds"), output);
+    }
 }
-
-

@@ -210,8 +210,8 @@ Thread.currentThread().join();
 $ curl http://localhost:8080/orders/1
 order 1
 $ curl http://localhost:8080/metrics/application/orders_read
-# HELP orders_read Orders read
-# TYPE orders_read counter
+# HELP orders_read_total Orders read
+# TYPE orders_read_total counter
 orders_read_total 1
 # EOF
 ----
@@ -284,8 +284,8 @@ With the WAR deployed as `/shop`:
 $ curl http://localhost:8080/shop/orders/1
 order 1
 $ curl http://localhost:8080/shop/metrics/application/orders_read
-# HELP orders_read Orders read
-# TYPE orders_read counter
+# HELP orders_read_total Orders read
+# TYPE orders_read_total counter
 orders_read_total 1
 # EOF
 ----
@@ -346,8 +346,8 @@ The point that matters is `server.xml`: the Jakarta features, *not* `mpMetrics`.
 $ curl http://localhost:9080/shop/orders/1
 order 1
 $ curl http://localhost:9080/shop/metrics/application/orders_read
-# HELP orders_read Orders read
-# TYPE orders_read counter
+# HELP orders_read_total Orders read
+# TYPE orders_read_total counter
 orders_read_total 1
 # EOF
 ----
@@ -404,8 +404,8 @@ $ ./mvnw package && java -jar target/quarkus-app/quarkus-run.jar
 $ curl http://localhost:8080/orders/1
 order 1
 $ curl http://localhost:8080/metrics/application/orders_read
-# HELP orders_read Orders read
-# TYPE orders_read counter
+# HELP orders_read_total Orders read
+# TYPE orders_read_total counter
 orders_read_total 1
 # EOF
 ----

@@ -6,6 +6,26 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261205-94 — The text output leaves out the unit of a metric, and names a counter's family without `_total`
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/dirac-units-tck-figures`)
+- **Module**: `dirac-core` (`OpenMetricsFormatter`)
+- **Symptom**: a gauge with the unit `celsius`, a counter with `events`, a histogram with `meters` are written
+  `current_temperature`, `messages_processed_total`, `distance_to_hole`. MicroProfile Metrics 5.1.1 (Prometheus
+  format, its examples and table 2) writes `current_temperature_celsius`, `messages_processed_events_total`,
+  `distance_to_hole_meters` and `distance_to_hole_meters_max`. The `# HELP` and `# TYPE` lines of a counter named its
+  family `messages_processed`, where its samples and the specification say `messages_processed_total`: a Prometheus
+  0.0.4 parser reads such samples as untyped.
+- **Minimal reproduction**: `OpenMetricsFormatterTest.appendsTheUnitToTheNameOfAGauge`,
+  `appendsTheUnitBeforeTheTotalOfACounter`, `appendsTheUnitToEveryFamilyOfAHistogram`.
+- **Cause**: the formatter never read `Metadata.getUnit()`, and wrote the family of a counter without its suffix.
+- **Fix**: one family name per metric, used on every line: the unit as given (no conversion since Metrics 5.0), not
+  for `none`, not twice when the name already ends with it; `_total` after it for a counter; a timer stays in
+  seconds. Breaking for a dashboard that reads a metric with a unit, or a counter's `# TYPE` line: dev line only.
+
+---
+
 ## BUG-20261205-91 — The text output has no `_max` gauge, and a histogram has no quantile
 
 - **Opening date**: 2026-12-05
@@ -41,8 +61,7 @@ one HELP and one TYPE line, one sample per tag set; a timer's in seconds. Tests,
 `writesOneMaximumFamilyForAHistogramWithTwoTagSets`, `writesTheConfiguredBucketsOfAHistogram`, and
 `formatsCounterGaugeHistogramAndTimer` (a histogram without buckets is a summary).
 
-Not changed: the specification also appends the unit to a histogram's name (`distance_to_hole_meters`); Dirac does
-not, and changing it renames every histogram with a unit in existing dashboards.
+The unit the specification appends to a histogram's name (`distance_to_hole_meters`) came later: BUG-20261205-94.
 
 ---
 

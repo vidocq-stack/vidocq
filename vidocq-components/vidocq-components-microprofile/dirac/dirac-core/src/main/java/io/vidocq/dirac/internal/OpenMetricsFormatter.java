@@ -26,6 +26,7 @@ import org.eclipse.microprofile.metrics.Metadata;
 import org.eclipse.microprofile.metrics.Metric;
 import org.eclipse.microprofile.metrics.MetricID;
 import org.eclipse.microprofile.metrics.MetricRegistry;
+import org.eclipse.microprofile.metrics.MetricUnits;
 import org.eclipse.microprofile.metrics.Snapshot;
 import org.eclipse.microprofile.metrics.Timer;
 
@@ -42,6 +43,7 @@ import java.util.TreeMap;
  */
 public final class OpenMetricsFormatter {
     private static final String BUCKET_SUFFIX = "_bucket";
+    private static final String TOTAL_SUFFIX = "_total";
 
     public String format(MetricRegistry registry) {
         return format(
@@ -65,20 +67,44 @@ public final class OpenMetricsFormatter {
             var metadata = metadataSource.getMetadata(family.getKey());
             var entries = family.getValue();
 
-            appendHeader(builder, normalizedName, entries.getFirst().getValue(), metadata);
+            var first = entries.getFirst().getValue();
+            var familyName = familyName(normalizedName, first, metadata);
+            var description = description(metadata, normalizedName);
+
+            appendHeader(builder, familyName, description, prometheusType(first));
             for (var entry : entries) {
-                appendMetricValue(builder, normalizedName, globalTags.exportedWith(entry.getKey()), entry.getValue());
+                appendMetricValue(builder, familyName, globalTags.exportedWith(entry.getKey()), entry.getValue());
             }
-            appendMaximumFamily(builder, normalizedName, metadata, entries, globalTags);
+            appendMaximumFamily(builder, familyName, description, entries, globalTags);
         }
 
         builder.append("# EOF\n");
         return builder.toString();
     }
 
-    private static void appendHeader(StringBuilder builder, String normalizedName, Metric metric, Metadata metadata) {
-        var family = metric instanceof Timer ? timerFamily(normalizedName) : normalizedName;
-        appendHeader(builder, family, description(metadata, normalizedName), prometheusType(metric));
+    /**
+     * MicroProfile Metrics 5.1.1, Prometheus format: the unit of the metadata ends the name of a gauge, a counter
+     * ({@code messages_processed_events_total}) and a histogram ({@code distance_to_hole_meters}), as given, without
+     * conversion; a timer is in seconds. {@code none} adds nothing, and a name that already ends with its unit does not
+     * get it twice.
+     */
+    private static String familyName(String normalizedName, Metric metric, Metadata metadata) {
+        if (metric instanceof Timer) {
+            return withSuffix(normalizedName, "seconds");
+        }
+        var unit = metadata == null ? null : metadata.getUnit();
+        var hasUnit = unit != null && !unit.isBlank() && !MetricUnits.NONE.equals(unit);
+        if (metric instanceof Counter) {
+            var base = normalizedName.endsWith(TOTAL_SUFFIX)
+                    ? normalizedName.substring(0, normalizedName.length() - TOTAL_SUFFIX.length())
+                    : normalizedName;
+            return (hasUnit ? withSuffix(base, normalizeName(unit)) : base) + TOTAL_SUFFIX;
+        }
+        return hasUnit ? withSuffix(normalizedName, normalizeName(unit)) : normalizedName;
+    }
+
+    private static String withSuffix(String name, String suffix) {
+        return name.endsWith("_" + suffix) ? name : name + "_" + suffix;
     }
 
     private static void appendHeader(StringBuilder builder, String family, String description, String type) {
@@ -96,14 +122,14 @@ public final class OpenMetricsFormatter {
      * MicroProfile Metrics 5.1, table 2: a histogram or a timer also has a {@code <name>_max} gauge, the value of
      * {@code getSnapshot().getMax()}; a timer's in seconds (BUG-20261205-91).
      */
-    private static void appendMaximumFamily(StringBuilder builder, String normalizedName, Metadata metadata,
+    private static void appendMaximumFamily(StringBuilder builder, String familyName, String description,
                                             List<Map.Entry<MetricID, Metric>> entries, GlobalTags globalTags) {
         var first = entries.getFirst().getValue();
         if (!(first instanceof Histogram) && !(first instanceof Timer)) {
             return;
         }
-        var family = (first instanceof Timer ? timerFamily(normalizedName) : normalizedName) + "_max";
-        appendHeader(builder, family, description(metadata, normalizedName), "gauge");
+        var family = familyName + "_max";
+        appendHeader(builder, family, description, "gauge");
         for (var entry : entries) {
             var tags = globalTags.exportedWith(entry.getKey());
             if (entry.getValue() instanceof Timer timer) {
@@ -114,48 +140,47 @@ public final class OpenMetricsFormatter {
         }
     }
 
-    private static void appendMetricValue(StringBuilder builder, String normalizedName, SortedMap<String, String> tags, Metric metric) {
+    private static void appendMetricValue(StringBuilder builder, String familyName, SortedMap<String, String> tags, Metric metric) {
         if (metric instanceof Counter counter) {
-            appendSample(builder, counterSampleName(normalizedName), tags, Map.of(), counter.getCount());
+            appendSample(builder, familyName, tags, Map.of(), counter.getCount());
             return;
         }
 
         if (metric instanceof Gauge<?> gauge) {
-            appendSample(builder, normalizedName, tags, Map.of(), toDouble(gauge.getValue()));
+            appendSample(builder, familyName, tags, Map.of(), toDouble(gauge.getValue()));
             return;
         }
 
         if (metric instanceof Histogram histogram) {
-            appendHistogram(builder, normalizedName, tags, histogram);
+            appendHistogram(builder, familyName, tags, histogram);
             return;
         }
 
         if (metric instanceof Timer timer) {
-            appendTimer(builder, normalizedName, tags, timer);
+            appendTimer(builder, familyName, tags, timer);
         }
     }
 
-    private static void appendHistogram(StringBuilder builder, String normalizedName, SortedMap<String, String> tags, Histogram histogram) {
+    private static void appendHistogram(StringBuilder builder, String familyName, SortedMap<String, String> tags, Histogram histogram) {
         var snapshot = histogram.getSnapshot();
         // MicroProfile Metrics 5.1, table 2: the quantiles, then the buckets when some are configured.
         for (Snapshot.PercentileValue percentile : snapshot.percentileValues()) {
-            appendSample(builder, normalizedName, tags,
+            appendSample(builder, familyName, tags,
                     Map.of("quantile", formatNumber(percentile.getPercentile())), percentile.getValue());
         }
         var buckets = snapshot.bucketValues();
         for (Snapshot.HistogramBucket bucket : buckets) {
-            appendSample(builder, normalizedName + BUCKET_SUFFIX, tags,
+            appendSample(builder, familyName + BUCKET_SUFFIX, tags,
                     Map.of("le", formatNumber(bucket.getBucket())), bucket.getCount());
         }
         if (buckets.length > 0) {
-            appendSample(builder, normalizedName + BUCKET_SUFFIX, tags, Map.of("le", "+Inf"), histogram.getCount());
+            appendSample(builder, familyName + BUCKET_SUFFIX, tags, Map.of("le", "+Inf"), histogram.getCount());
         }
-        appendSample(builder, normalizedName + "_count", tags, Map.of(), histogram.getCount());
-        appendSample(builder, normalizedName + "_sum", tags, Map.of(), histogram.getSum());
+        appendSample(builder, familyName + "_count", tags, Map.of(), histogram.getCount());
+        appendSample(builder, familyName + "_sum", tags, Map.of(), histogram.getSum());
     }
 
-    private static void appendTimer(StringBuilder builder, String normalizedName, SortedMap<String, String> tags, Timer timer) {
-        var secondsName = timerFamily(normalizedName);
+    private static void appendTimer(StringBuilder builder, String secondsName, SortedMap<String, String> tags, Timer timer) {
         var snapshot = timer.getSnapshot();
         for (Snapshot.PercentileValue percentile : snapshot.percentileValues()) {
             appendSample(builder, secondsName, tags,
@@ -253,14 +278,6 @@ public final class OpenMetricsFormatter {
     }
 
     /** The name of the samples of a timer, and of its HELP and TYPE lines: a timer is written in seconds. */
-    private static String timerFamily(String normalizedName) {
-        return normalizedName + "_seconds";
-    }
-
-    private static String counterSampleName(String normalizedName) {
-        return normalizedName.endsWith("_total") ? normalizedName : normalizedName + "_total";
-    }
-
     private static String formatNumber(double value) {
         if (Double.isNaN(value)) {
             return "NaN";

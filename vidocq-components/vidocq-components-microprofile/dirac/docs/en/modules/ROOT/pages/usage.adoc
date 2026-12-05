@@ -195,6 +195,9 @@ order_checkout_seconds{quantile="0.95"} 0.061
 order_checkout_seconds{quantile="0.99"} 0.072
 order_checkout_seconds_count 1542
 order_checkout_seconds_sum 38.71
+# HELP order_checkout_seconds_max Duration of checkout flow
+# TYPE order_checkout_seconds_max gauge
+order_checkout_seconds_max 0.094
 # EOF
 ----
 
