@@ -38,7 +38,7 @@ SmallRye JWT is the reference implementation in Quarkus and in several Jakarta E
 
 | `@Inject @Claim("…") String`
 | Same, same supported types
-| Cervantes adds support for `Supplier<T>` on top of `ClaimValue<T>`, `Provider<T>` and `Optional<T>`. `Instance<T>` is not a supported claim container — use `Provider<T>` instead.
+| Cervantes adds support for `Supplier<T>` on top of `ClaimValue<T>`, `Provider<T>` and `Optional<T>`. `Instance<T>` works too, like `Provider<T>`.
 
 | `mp.jwt.verify.*` keys
 | Same keys

@@ -76,7 +76,7 @@ mp.jwt.verify.audiences=orders-api
 | A system property: accept a key served over `http://` by another machine. <<system-properties,See below>>
 |===
 
-WARNING: *Without a key, MicroProfile JWT is off*, and nothing says so. The application starts, no token is read, not even a false one, and every caller is anonymous: a `@RolesAllowed` method answers `401` to everybody, and a method without an annotation answers everybody.
+WARNING: *Without a key, MicroProfile JWT is off.* The application starts, no token is read, not even a false one, and every caller is anonymous: a `@RolesAllowed` method answers `401` to everybody, and a method without an annotation answers everybody. [.tag-new]#NEW# The first token that arrives is said once per start, as a warning: `A bearer token was received and ignored, and so is every other one: no verification key is configured, so callers stay anonymous.` On 0.5.0 nothing said so.
 
 [#location-explained%collapsible]
 .mp.jwt.verify.publickey.location: what can I write here, and when is it read?
@@ -216,6 +216,8 @@ WARNING: A browser sends a cookie by itself, for a request started from another 
 *When to set it.* Only when your issuer encrypts its tokens, which most do not. The key is a secret: do not put it in the resources of the application. Give its location with an environment variable, `MP_JWT_DECRYPT_KEY_LOCATION=file:/run/secrets/orders.pem`.
 
 *What it does not cover.* Contents encrypted with something else than `A256GCM`. The signature is still checked, with the key of the issuer.
+
+[.tag-new]#NEW# A token of five parts that is malformed, a part that is no base64url, a content key, an initialization vector or a tag that has not the length `A256GCM` gives it (32, 12 and 16 bytes), is a `401` as any refused token. On 0.5.0 a malformed part answered `500`, with a stack trace in the log.
 ====
 
 The keys of the Keycloak that `vidocq dev` starts for you, `vidocq.dev.keycloak.*`: xref:{page-component-version}@vidocq::dev-services.adoc[Dev services].
@@ -244,7 +246,16 @@ Except for the two keys of <<token-transport>>, they are read when the applicati
 [#why-401]
 == Why does my token get a 401?
 
-The answer is a `401` with an empty body and no `WWW-Authenticate` header, and *the log says nothing*, at any level: an attacker learns nothing, and neither do you. The reason exists, though. Ask the object that checks the tokens, with a resource you add for the time of the search and never deploy:
+[.tag-new]#NEW# The answer is a `401` with an empty body and the header of RFC 6750, `WWW-Authenticate: Bearer realm="MP-JWT", error="invalid_token"`: the reason is not in it, an attacker learns nothing. The log has it, at `DEBUG`, so that clients that send false tokens cannot fill the disk. Turn on the logger `io.vidocq.cervantes.jaxrs.JwtAuthenticationFilter` at `DEBUG` (`FINE` for `java.util.logging`):
+
+[source,text]
+----
+Bearer token refused: issuer mismatch (expected 'https://login.acme.com/realms/shop')
+----
+
+The line holds neither the token nor a claim value, and is cut at 200 characters. On 0.5.0 there was no header and no line, at any level.
+
+You can also ask the object that checks the tokens, with a resource you add for the time of the search and never deploy:
 
 [source,java]
 ----
@@ -284,7 +295,7 @@ Post the token in the body, as here: in the `Authorization` header it would be r
 | `issuer mismatch`, `audience mismatch`
 | <<issuer-explained,The issuer and the audiences>>
 
-| `token has expired`, `token age 402s exceeds ...`
+| `token has expired`, `token is older than mp.jwt.verify.token.age=300s`
 | The lifetime of the token, the clock of the machine
 
 | `invalid signature`
@@ -306,7 +317,7 @@ Post the token in the body, as here: in the `Authorization` header it would be r
 | No key is configured: MicroProfile JWT is off
 |===
 
-When the validator accepts the token and the request is a `401` all the same, the token did not arrive: look at the header, at the proxy in front, and at `mp.jwt.token.header`. A `403` is something else: the token is good, and the role is not in its `groups`.
+When the validator accepts the token and the request is a `401` all the same, the token did not arrive: look at the header, at the proxy in front, and at `mp.jwt.token.header`. A `401` without `error="invalid_token"` in its `WWW-Authenticate` says the same: the request had no token. A `403` is something else: the token is good, and the role is not in its `groups`; its header says `error="insufficient_scope"` [.tag-new]#NEW#.
 
 [#system-properties]
 == System properties

@@ -35,9 +35,9 @@ public class OrderResource {
 
 Expected behaviour:
 
-* Invalid token (bad signature, expired, wrong issuer or audience, unsupported `alg`) → **401 Unauthorized**, without a word in the log (xref:configuration.adoc#why-401[how to find why]), whatever the endpoint annotations — the `@PreMatching` authentication filter aborts before the endpoint is even matched.
+* Invalid token (bad signature, expired, wrong issuer or audience, unsupported `alg`, malformed) → **401 Unauthorized** with `WWW-Authenticate: Bearer realm="MP-JWT", error="invalid_token"`, and the reason in the log at `DEBUG` [.tag-new]#NEW# (xref:configuration.adoc#why-401[how to find why]), whatever the endpoint annotations — the `@PreMatching` authentication filter aborts before the endpoint is even matched.
 * Missing token → the request proceeds **anonymously**: a `@RolesAllowed` endpoint then returns **401 Unauthorized**, while an unannotated or `@PermitAll` endpoint runs with the anonymous principal.
-* Valid token without the required role → **403 Forbidden**.
+* Valid token without the required role → **403 Forbidden**, with `error="insufficient_scope"` in its `WWW-Authenticate` [.tag-new]#NEW#.
 * Valid token with the required role → **200 OK** (the method runs).
 * `@DenyAll` → always **403**, whatever the token.
 
@@ -101,7 +101,9 @@ public class ClaimSamples {
 [WARNING]
 .A plain `@Claim` value needs a bean that lives as long as the request
 ====
-`String`, `Long`, `Set<String>`, `Optional<...>` are read once, when the bean is created. In an `@ApplicationScoped` bean, that is the first request, and every caller after it sees *the claims of the first one*. Put them in a `@RequestScoped` bean or in a resource without a scope. Elsewhere, inject `JsonWebToken`, `ClaimValue<T>`, `Provider<T>` or `Supplier<T>`, which read the token of the current request. The container reports nothing.
+`String`, `Long`, `Set<String>`, `Optional<...>` are read once, when the bean is created. In an `@ApplicationScoped` bean, that is the first request, and every caller after it sees *the claims of the first one*. Put them in a `@RequestScoped` bean or in a resource without a scope. Elsewhere, inject `JsonWebToken`, `ClaimValue<T>`, `Provider<T>`, `Instance<T>` or `Supplier<T>`, which read the token of the current request.
+
+[.tag-new]#NEW# The start names each claim read once in a bean that outlives the request (`@ApplicationScoped`, `@Singleton`, a REST `@Provider`, a `@Dependent` bean or an interceptor of one), in one warning: `@Claim injected by value in a bean that outlives the request: ...`, followed by the list. A claim in a `@SessionScoped` bean, or one of another passivating scope, stops the start with a `DeploymentException`, `ClaimValue<T>` included; only `Provider<T>` and `Instance<T>` are accepted there. On 0.5.0 the container reported nothing.
 ====
 
 Supported types (excerpt — see xref:reference.adoc[Reference] for the exhaustive list):

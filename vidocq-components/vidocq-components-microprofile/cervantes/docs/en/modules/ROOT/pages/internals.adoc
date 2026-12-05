@@ -114,9 +114,12 @@ try {
     boolean secure = previous != null && previous.isSecure();
     requestContext.setSecurityContext(new JwtSecurityContext(jwt, secure));
 } catch (JwtValidationException e) {
-    requestContext.abortWith(Response.status(Status.UNAUTHORIZED).build());
+    LOG.log(DEBUG, () -> "Bearer token refused: " + reason(e, rawToken));
+    requestContext.abortWith(BearerChallenge.invalidToken());   // 401 + WWW-Authenticate
 }
 ----
+
+[.tag-new]#NEW# `BearerChallenge` writes the header of RFC 6750, section 3: no error code for a request without a token, `invalid_token` for a refused one, `insufficient_scope` on the `403` of `@RolesAllowed`; `@DenyAll` is a `403` without it. The reason is logged at `DEBUG` only, without the token, a claim value or a control character, and cut at 200 characters: whoever reaches the server can have tokens refused. Without a validator (no key configured), the first token is a `WARNING`, once per filter.
 
 `@PreMatching` checks the token and sets the security context before the request is matched, so the filter runs ahead of every post-matching filter, whatever its priority. Among the pre-matching filters, the `AUTHENTICATION` priority runs it _before_ authorisation filters. `setSecurityContext` itself does not need `@PreMatching`: `ContainerRequestContext` allows it in any request filter and forbids it only in a response filter.
 
@@ -163,6 +166,7 @@ public class JsonWebTokenContext {
 
 . **`@Registration`** — Vauban calls the extension for each injection-point type carrying `@Claim`. The extension collects the list of _types_ encountered (`String`, `Long`, `Set<String>`, `Optional<String>`, `ClaimValue<String>`, …).
 . **`@Synthesis`** — Vauban calls the extension, which registers, for each collected type, a `SyntheticBean` qualified `@Claim` and `@Dependent`. Because `@Claim` has `value` and `standard` marked `@Nonbinding`, _a single bean per type_ covers all injection sites — the claim name is read off the `InjectionPoint` at instantiation.
+. [.tag-new]#NEW# **Checks** — an injection point whose `value` and `standard` name two claims is an error. `ClaimHolders` follows the claims to the beans that hold them: in a passivating scope the deployment is refused; in a bean that outlives the request, a claim read once is recorded for `ClaimScopeWarning`, a `Startup` observer that logs them in one warning, so a packaged application logs it too.
 . **`ClaimSyntheticCreator`** — implements `SyntheticBeanCreator<T>`. On each resolution, it looks up the `InjectionPoint` and the `JsonWebTokenContext`, and delegates to `ClaimResolver.resolve(injectionPoint, context)`, which extracts `@Claim` (`value()` or `standard().name()`), retrieves the current `JsonWebToken` and does the typed conversion.
 
 The pattern mirrors Ravel's `ConfigCdiExtension`, which inspired the approach.

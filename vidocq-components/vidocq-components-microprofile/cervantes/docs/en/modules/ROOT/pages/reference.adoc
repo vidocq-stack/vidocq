@@ -122,7 +122,7 @@ Neither module is published. `vauban-api` is a runtime dependency of `cervantes-
 | ✅
 
 | `@org.eclipse.microprofile.jwt.Claim(standard=Claims.email)`
-| Variant naming the claim by its MP standard enum (instead of a free string).
+| Variant naming the claim by its MP standard enum (instead of a free string). Both members naming two claims, `@Claim(value = "exp", standard = Claims.iat)`, is refused [.tag-new]#NEW#: the compilation fails where Vauban's processor runs, the start with a `DeploymentException` elsewhere. The same name in both is accepted.
 | ✅
 
 | `@org.eclipse.microprofile.auth.LoginConfig(authMethod="MP-JWT")`
@@ -251,11 +251,11 @@ An unrecognised `mp.jwt.verify.publickey.algorithm`, an unrecognised `mp.jwt.dec
 | No token + `@RolesAllowed` endpoint
 | `401 Unauthorized`.
 
-| Token present, invalid signature / expired `exp` / unexpected `iss` / unexpected `aud` / unauthorised `alg`
-| `401 Unauthorized`.
+| Token present, invalid signature / expired `exp` / unexpected `iss` / unexpected `aud` / unauthorised `alg` / malformed, an encrypted one included
+| `401 Unauthorized`, `WWW-Authenticate: Bearer realm="MP-JWT", error="invalid_token"`; the reason in the log at `DEBUG` [.tag-new]#NEW#.
 
 | Valid token but missing required role
-| `403 Forbidden`.
+| `403 Forbidden`, `WWW-Authenticate: Bearer realm="MP-JWT", error="insufficient_scope"` [.tag-new]#NEW#.
 
 | Valid token and required role present
 | `200 OK` (method runs).
