@@ -46,15 +46,17 @@ public final class HttpBodyReader {
      * (RFC 9112 §7.1.2). A body announcing more than {@code maxBodySize} bytes
      * fails the read with {@link io.vidocq.chappe.api.RequestBodyTooLargeException}. Chunk data is read from
      * {@code channel}; each framing element from {@code framing}, restarted at its start, or from {@code channel}
-     * when {@code framing} is {@code null} (BUG-20261204-05).
+     * when {@code framing} is {@code null} (BUG-20261204-05). The trailer section is bounded as a request head is: at
+     * most {@code maxTrailerSectionSize} bytes and 100 fields (BUG-20261205-84).
      */
     static RequestBodyInputStream chunked(
             ByteBuffer buffer,
             ReadableByteChannel channel,
             TimedReadChannel framing,
             Consumer<Headers> trailersConsumer,
-            long maxBodySize) {
-        return new ChunkedInputStream(buffer, channel, framing, trailersConsumer, maxBodySize);
+            long maxBodySize,
+            int maxTrailerSectionSize) {
+        return new ChunkedInputStream(buffer, channel, framing, trailersConsumer, maxBodySize, maxTrailerSectionSize);
     }
 
     /**

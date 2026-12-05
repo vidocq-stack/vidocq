@@ -92,7 +92,13 @@ class BodyDrainTest {
     @Test
     void aDrainFailsOnFramingThatIsNotRfc9112() {
         for (String wire : new String[] {
-            "1\r\nxZ0\r\n\r\nGET / HTTP/1.1\r\n\r\n", "1\nx\n0\n\nGET / HTTP/1.1\r\n\r\n", "0\r\nX: 1\r\n"
+            "1\r\nxZ0\r\n\r\nGET / HTTP/1.1\r\n\r\n",
+            "1\nx\n0\n\nGET / HTTP/1.1\r\n\r\n",
+            "0\r\nX: 1\r\n",
+            "0\r\nGET / HTTP/1.1\r\n\r\n",
+            // BUG-20261205-84: the trailer section of a drained body is bounded as when the handler reads it
+            "0\r\n" + "X: 1\r\n".repeat(101) + "\r\n",
+            "0\r\nX: " + "a".repeat(5000) + "\r\nY: " + "a".repeat(5000) + "\r\n\r\n"
         }) {
             var chunked = new ChunkedInputStream(
                     ByteBuffer.allocate(64).flip(), new SlicedChannel(wire, 3), null, null, Long.MAX_VALUE);

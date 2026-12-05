@@ -43,7 +43,8 @@ public final class HttpRequestParser {
     private static final int COLON = ':';
 
     private static final int MAX_URI_LENGTH = 8192;
-    private static final int MAX_HEADER_COUNT = 100;
+    /** Most fields of a request head, and of the trailer section of a chunked body (BUG-20261205-84). */
+    static final int MAX_HEADER_COUNT = 100;
 
     // Common interned headers to avoid allocations
     private static final String H_HOST = "Host";

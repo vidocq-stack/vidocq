@@ -235,10 +235,14 @@ class ChunkedBodyLimitTest {
 
         sendWithoutEnd("1;" + "e".repeat(10_000));
 
-        assertEquals("failed:IOException", outcome.get(5, TimeUnit.SECONDS));
+        // the IOException of a malformed body, answered 400 when it escapes the handler (BUG-20261205-85)
+        assertEquals("failed:MalformedBodyException", outcome.get(5, TimeUnit.SECONDS));
     }
 
-    /** Under a large cap, one trailer line is still bounded by {@code MAX_CHUNK_LINE_LENGTH} (8 KiB). */
+    /**
+     * Under a large cap, one trailer line is still bounded by {@code MAX_CHUNK_LINE_LENGTH} (8 KiB), and the trailer
+     * section by {@code maxHeaderSize} (BUG-20261205-84).
+     */
     @Test
     void aTrailerLineLongerThanTheLineLimitFailsTheRead() throws Exception {
         server.stop();
@@ -246,7 +250,7 @@ class ChunkedBodyLimitTest {
 
         sendWithoutEnd(chunk(10) + "0\r\nX-Trailer: " + "a".repeat(10_000));
 
-        assertEquals("failed:IOException", outcome.get(5, TimeUnit.SECONDS));
+        assertEquals("failed:MalformedBodyException", outcome.get(5, TimeUnit.SECONDS));
     }
 
     /** A read after the cap failure rethrows it instead of parsing the refused chunk's data as size lines. */

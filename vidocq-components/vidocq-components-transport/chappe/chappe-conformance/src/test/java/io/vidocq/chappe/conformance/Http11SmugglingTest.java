@@ -2,11 +2,13 @@ package io.vidocq.chappe.conformance;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.api.StatusCode;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +36,17 @@ class Http11SmugglingTest {
                 .post("/echo", req -> {
                     byte[] body = req.body().asInputStream().readAllBytes();
                     return Response.ok(new String(body, StandardCharsets.UTF_8));
+                })
+                .post("/caught", req -> {
+                    try {
+                        req.body().asInputStream().readAllBytes();
+                        return Response.ok("read");
+                    } catch (IOException e) {
+                        return Response.builder()
+                                .status(StatusCode.CONFLICT)
+                                .body(e.getMessage())
+                                .build();
+                    }
                 })
                 .get("/nobody", _ -> Response.ok("no-body-expected"))
                 .build();
@@ -133,6 +146,10 @@ class Http11SmugglingTest {
                 "1\r\na\r\n0\n\n",
                 ";x\r\n\r\n",
                 "1\r\na\r\n0\r\nX-A: 1\n\n",
+                // a trailer section that is not field lines
+                "0\r\nGET /x HTTP/1.1\r\n\r\n",
+                "0\r\nX-A: 1\r\n folded\r\n\r\n",
+                "0\r\nX-A : 1\r\n\r\n",
             })
     void aChunkedBodyNotFramedByCrlfEndsTheConnection(String body) {
         String payload = "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n" + body
@@ -141,7 +158,25 @@ class Http11SmugglingTest {
 
         assertFalse(response.contains("no-body-expected"), "the request after the body must not be answered");
         assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
-        assertNotEquals(200, RawHttp.extractStatusCode(response), "a broken body is not read as complete");
+        assertEquals(400, RawHttp.extractStatusCode(response), "a broken body that escapes the handler is a 400");
+        assertEquals("close", RawHttp.extractHeader(response, "Connection"), "the response says the connection ends");
+    }
+
+    /**
+     * A handler that catches the failed read of a malformed body keeps its own response, but the connection still
+     * ends after it, and the response says so.
+     */
+    @Test
+    void aHandlerThatCatchesABrokenBodyKeepsItsResponseAndTheConnectionEnds() {
+        String payload =
+                "POST /caught HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n1\r\naX0\r\n\r\n"
+                        + "GET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        String response = RawHttp.sendAndReceive(port, payload);
+
+        assertEquals(409, RawHttp.extractStatusCode(response));
+        assertEquals("Chunk data not followed by CRLF", RawHttp.extractBody(response));
+        assertEquals("close", RawHttp.extractHeader(response, "Connection"));
+        assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
     }
 
     private static int countOccurrences(String haystack, String needle) {

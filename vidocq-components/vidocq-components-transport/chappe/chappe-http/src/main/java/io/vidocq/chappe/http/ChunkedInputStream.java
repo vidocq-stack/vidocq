@@ -22,6 +22,8 @@ package io.vidocq.chappe.http;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ReadableByteChannel;
+import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import io.vidocq.chappe.api.Headers;
@@ -63,6 +65,28 @@ final class ChunkedInputStream extends RequestBodyInputStream {
      */
     static final int MAX_CHUNK_LINE_LENGTH = 8192;
 
+    /** Most bytes of a trailer section when none is given: the default {@code maxHeaderSize}. */
+    static final int DEFAULT_MAX_TRAILER_SECTION_SIZE = 8192;
+
+    /** Most fields of a trailer section, as of a request head (BUG-20261205-84). */
+    static final int MAX_TRAILER_FIELDS = HttpRequestParser.MAX_HEADER_COUNT;
+
+    /**
+     * The fields, lower-cased, that frame the message, route it or control the connection: their value is needed
+     * before the content, so only the header section may carry them (RFC 9110 §6.5.1). Sent as trailers they are
+     * read, counted against the bounds of the section, and dropped (BUG-20261205-85).
+     */
+    static final Set<String> HEADER_SECTION_ONLY = Set.of(
+            "content-length",
+            "transfer-encoding",
+            "host",
+            "connection",
+            "keep-alive",
+            "proxy-connection",
+            "te",
+            "trailer",
+            "upgrade");
+
     private enum ChunkState {
         READ_SIZE,
         READ_DATA,
@@ -83,6 +107,9 @@ final class ChunkedInputStream extends RequestBodyInputStream {
 
     private final Consumer<Headers> trailersConsumer;
     private final long maxBodySize;
+    /** Most bytes of the trailer section, its CRLFs included (BUG-20261205-84). */
+    private final int maxTrailerSectionSize;
+
     private ChunkState chunkState = ChunkState.READ_SIZE;
     private long chunkRemaining;
     /** Body bytes counted so far: framing bytes read and chunk sizes announced (CHAPPE-020). */
@@ -103,22 +130,35 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         this(buffer, channel, null, trailersConsumer, maxBodySize);
     }
 
-    /**
-     * @param framing a {@linkplain TimedReadChannel#total total} channel over the connection, whose deadline bounds
-     *     each framing element as a whole (BUG-20261204-05); {@code null} reads framing from {@code channel}
-     */
     ChunkedInputStream(
             ByteBuffer buffer,
             ReadableByteChannel channel,
             TimedReadChannel framing,
             Consumer<Headers> trailersConsumer,
             long maxBodySize) {
+        this(buffer, channel, framing, trailersConsumer, maxBodySize, DEFAULT_MAX_TRAILER_SECTION_SIZE);
+    }
+
+    /**
+     * @param framing a {@linkplain TimedReadChannel#total total} channel over the connection, whose deadline bounds
+     *     each framing element as a whole (BUG-20261204-05); {@code null} reads framing from {@code channel}
+     * @param maxTrailerSectionSize most bytes of the trailer section, its CRLFs included: the request's {@code
+     *     maxHeaderSize}, as for its head (BUG-20261205-84)
+     */
+    ChunkedInputStream(
+            ByteBuffer buffer,
+            ReadableByteChannel channel,
+            TimedReadChannel framing,
+            Consumer<Headers> trailersConsumer,
+            long maxBodySize,
+            int maxTrailerSectionSize) {
         this.buffer = buffer;
         this.channel = channel;
         this.framing = framing;
         this.framingSource = channel;
         this.trailersConsumer = trailersConsumer;
         this.maxBodySize = maxBodySize;
+        this.maxTrailerSectionSize = maxTrailerSectionSize;
     }
 
     /** The drain reads the rest, framing included, from {@code channel}, whose deadline covers it all. */
@@ -317,7 +357,7 @@ final class ChunkedInputStream extends RequestBodyInputStream {
     /** Fails when a line already {@code lineLength} bytes long cannot take one more. */
     private static void checkLineLength(int lineLength) throws IOException {
         if (lineLength >= MAX_CHUNK_LINE_LENGTH) {
-            throw new IOException("Chunked body line exceeds " + MAX_CHUNK_LINE_LENGTH + " bytes");
+            throw new MalformedBodyException("Chunked body line exceeds " + MAX_CHUNK_LINE_LENGTH + " bytes");
         }
     }
 
@@ -328,26 +368,35 @@ final class ChunkedInputStream extends RequestBodyInputStream {
     private void consumeCrlf() throws IOException {
         beginFraming();
         if (nextFramingByteOrFail() != '\r' || nextFramingByteOrFail() != '\n') {
-            throw new IOException("Chunk data not followed by CRLF");
+            throw new MalformedBodyException("Chunk data not followed by CRLF");
         }
     }
 
     /**
-     * Reads the trailer section: {@code name: value} lines, each ended by CRLF, then an empty line. They are parsed,
-     * not just skipped, so that {@code Request.trailers()} exposes them, and delivered once the section is whole: a
-     * body cut short inside it fails, as it does anywhere else (BUG-20261205-85).
+     * Reads the trailer section: field lines ({@code field-name ":" OWS field-value OWS}, RFC 9112 §5), each ended by
+     * CRLF, then an empty line. They are parsed, not just skipped, so that {@code Request.trailers()} exposes them, and
+     * delivered once the section is whole: a body cut short inside it fails, as it does anywhere else, and so does a
+     * line that is not a field line (BUG-20261205-85). The section is bounded as a request head is: at most {@link
+     * #maxTrailerSectionSize} bytes and {@link #MAX_TRAILER_FIELDS} fields (BUG-20261205-84).
      */
     private void consumeTrailers() throws IOException {
         StringBuilder line = new StringBuilder();
         int lineLength = 0;
+        int sectionBytes = 0;
+        int fields = 0;
         Headers.Builder trailers = null;
         beginFraming();
         while (true) {
             int b = nextFramingByteOrFail();
+            sectionBytes = countTrailerSectionByte(sectionBytes);
             lineLength = countLineByte(lineLength);
             if (b == '\r') {
                 expectLf(lineLength);
+                sectionBytes = countTrailerSectionByte(sectionBytes);
                 if (line.isEmpty()) break; // the empty line ends the section
+                if (++fields > MAX_TRAILER_FIELDS) {
+                    throw new MalformedBodyException("Too many trailer fields (max " + MAX_TRAILER_FIELDS + ")");
+                }
                 trailers = addTrailer(trailers, line);
                 line.setLength(0);
                 lineLength = 0;
@@ -360,6 +409,14 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         if (trailersConsumer != null && trailers != null) {
             trailersConsumer.accept(trailers.build());
         }
+    }
+
+    /** Counts one more byte of the trailer section against {@link #maxTrailerSectionSize} (BUG-20261205-84). */
+    private int countTrailerSectionByte(int sectionBytes) throws MalformedBodyException {
+        if (sectionBytes >= maxTrailerSectionSize) {
+            throw new MalformedBodyException("Trailer section exceeds " + maxTrailerSectionSize + " bytes");
+        }
+        return sectionBytes + 1;
     }
 
     /** Reads the LF that must follow the CR ending a line {@code lineLength} bytes long, the CR included. */
@@ -376,19 +433,43 @@ final class ChunkedInputStream extends RequestBodyInputStream {
     }
 
     private static IOException lineNotEndedByCrlf() {
-        return new IOException("Chunked body line not ended by CRLF");
+        return new MalformedBodyException("Chunked body line not ended by CRLF");
     }
 
     /**
-     * Adds the {@code name: value} trailer {@code line} holds to {@code trailers}, created on the first
-     * one; a line without a name is ignored.
+     * Adds the field {@code line} holds to {@code trailers}, created on the first one, its value without the
+     * optional whitespace around it. The line must be {@code token ":" OWS field-value OWS}, with no other control
+     * byte than HTAB in the value: no whitespace before the colon or at the start of the line (no obs-fold, RFC 9112
+     * §5.2), no line without a colon. A field that {@link #HEADER_SECTION_ONLY only the header section may carry} is
+     * dropped, never delivered: nothing can merge it into the headers.
      */
-    private static Headers.Builder addTrailer(Headers.Builder trailers, StringBuilder line) {
-        int colon = line.indexOf(":");
-        if (colon <= 0) return trailers;
+    private static Headers.Builder addTrailer(Headers.Builder trailers, StringBuilder line) throws IOException {
+        int colon = 0;
+        while (colon < line.length() && ChunkSizeLine.isTchar(line.charAt(colon))) colon++;
+        if (colon == 0 || colon == line.length() || line.charAt(colon) != ':') throw invalidTrailer();
+        String value = fieldValue(line, colon + 1);
+        String name = line.substring(0, colon);
+        if (HEADER_SECTION_ONLY.contains(name.toLowerCase(Locale.ROOT))) return trailers;
         Headers.Builder builder = trailers != null ? trailers : Headers.builder();
-        builder.add(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
+        builder.add(name, value);
         return builder;
+    }
+
+    /** The field value from {@code start} to the end of {@code line}, checked, without the OWS around it. */
+    private static String fieldValue(StringBuilder line, int start) throws IOException {
+        int from = start;
+        int end = line.length();
+        for (int i = from; i < end; i++) {
+            char c = line.charAt(i);
+            if (!ChunkSizeLine.isBws(c) && !ChunkSizeLine.isVisibleOrObsText(c)) throw invalidTrailer();
+        }
+        while (from < end && ChunkSizeLine.isBws(line.charAt(from))) from++;
+        while (end > from && ChunkSizeLine.isBws(line.charAt(end - 1))) end--;
+        return line.substring(from, end);
+    }
+
+    private static IOException invalidTrailer() {
+        return new MalformedBodyException("Invalid trailer field");
     }
 
     /** The connection ended inside a chunk's data: the body is incomplete (CHAPPE-011). */

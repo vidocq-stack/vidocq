@@ -211,8 +211,11 @@ public final class HttpConnection {
         bodyPending = bodyStream != null;
 
         // 5. Dispatch to handler with ScopedValue binding
-        boolean keepAlive = isKeepAlive();
+        boolean requestKeepAlive = isKeepAlive();
         Response handled = dispatch(bodyStream);
+        // A failed body read closes the connection after the response (step 7): the response says so,
+        // whatever answered, the handler or a 400 or 413 for a body it let escape.
+        boolean keepAlive = requestKeepAlive && (bodyStream == null || !bodyReadFailed(bodyStream));
 
         // From here on, the handler's response body is released on every exit: written,
         // failed while writing the head or the body, never read (HEAD, 204, 304), or
@@ -317,6 +320,15 @@ public final class HttpConnection {
             // is answered 413 as over HTTP/2, and the connection closes after it (step 7).
             if (bodyTooLarge(e, bodyStream)) {
                 return Response.of(StatusCode.PAYLOAD_TOO_LARGE);
+            }
+            // A body that breaks its framing or the bounds of its trailers is the client's error, not the
+            // application's: 400, and a line at DEBUG, not a stack trace at WARNING (BUG-20261205-85).
+            if (bodyStream != null && bodyStream.failedMalformed()) {
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        () -> "The request body of " + request.method() + " " + request.path() + " is malformed ("
+                                + e.getMessage() + "), answered 400");
+                return Response.of(StatusCode.BAD_REQUEST);
             }
             LOG.log(
                     System.Logger.Level.WARNING,
@@ -763,7 +775,12 @@ public final class HttpConnection {
             }
         }
         return HttpBodyReader.chunked(
-                readBuffer, bodyChannel, framingChannel, request::setTrailers, config.maxRequestSize());
+                readBuffer,
+                bodyChannel,
+                framingChannel,
+                request::setTrailers,
+                config.maxRequestSize(),
+                config.maxHeaderSize());
     }
 
     /**

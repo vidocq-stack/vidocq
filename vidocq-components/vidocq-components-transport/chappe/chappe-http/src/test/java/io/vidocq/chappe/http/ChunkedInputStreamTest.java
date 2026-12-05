@@ -94,14 +94,67 @@ class ChunkedInputStreamTest {
     }
 
     @Test
-    void deliversTheTrailerFieldsWithANameAndIgnoresTheOthers() throws IOException {
-        var in = stream("1\r\nx\r\n0\r\nX-A: 1\r\nX-B:  two \r\nnot a field\r\n: no name\r\n\r\n", 1, Long.MAX_VALUE);
+    void deliversTheTrailerFieldsWithoutTheirOptionalWhitespace() throws IOException {
+        var in = stream(
+                "1\r\nx\r\n0\r\nX-A: 1\r\nX-B: \t two \t\r\nX-C:\r\nX-D:a\tb\u00e9\r\nX-A:2\r\n\r\n",
+                1,
+                Long.MAX_VALUE);
 
         assertEquals("x", readAllByArrays(in));
         var fields = trailers.get();
-        assertEquals(2, fields.size());
-        assertEquals("1", fields.firstOrNull("X-A"));
+        assertEquals(5, fields.size());
+        assertEquals(java.util.List.of("1", "2"), fields.all("X-A"));
         assertEquals("two", fields.firstOrNull("X-B"));
+        assertEquals("", fields.firstOrNull("X-C"));
+        assertEquals("a\tb\u00e9", fields.firstOrNull("X-D"));
+    }
+
+    /**
+     * BUG-20261205-85: a field that frames, routes or controls the connection belongs to the header section (RFC 9110
+     * §6.5.1). Sent as a trailer it is read, counted, and dropped: {@code Request.trailers()} never holds it, so
+     * nothing can merge it into the headers.
+     */
+    @Test
+    void dropsTheTrailerFieldsThatOnlyTheHeaderSectionMayCarry() throws IOException {
+        var in = stream(
+                "0\r\nContent-Length: 5\r\ntransfer-encoding: chunked\r\nHost: other\r\nConnection: close\r\n"
+                        + "Keep-Alive: 5\r\nProxy-Connection: close\r\nTE: trailers\r\nTrailer: X-A\r\nUpgrade: h2c\r\n"
+                        + "X-A: 1\r\n\r\n",
+                3,
+                Long.MAX_VALUE);
+
+        assertEquals("", readAllByArrays(in));
+        assertEquals(1, trailers.get().size());
+        assertEquals("1", trailers.get().firstOrNull("X-A"));
+    }
+
+    @Test
+    void deliversNoTrailersWhenEveryOneIsDropped() throws IOException {
+        assertEquals("", readAllByArrays(stream("0\r\nContent-Length: 5\r\n\r\n", 4096, Long.MAX_VALUE)));
+        assertNull(trailers.get());
+    }
+
+    /**
+     * BUG-20261205-84: the trailer section is bounded as a request head is, by its size and by its number of fields,
+     * whatever {@code maxRequestSize} allows; dropped fields count too.
+     */
+    @Test
+    void boundsTheTrailerSectionByItsSizeAndItsFieldCount() throws IOException {
+        String hundred = "X: 1\r\n".repeat(100);
+        assertEquals("", readAllByArrays(stream("0\r\n" + hundred + "\r\n", 4096, Long.MAX_VALUE, 1024)));
+        assertEquals(100, trailers.get().size());
+
+        var tooMany = assertThrows(
+                IOException.class,
+                () -> readAllByArrays(stream("0\r\n" + hundred + "Host: x\r\n\r\n", 4096, Long.MAX_VALUE, 1024)));
+        assertEquals("Too many trailer fields (max 100)", tooMany.getMessage());
+
+        String fits = "X: " + "a".repeat(57) + "\r\n\r\n"; // 64 bytes, the final CRLF included
+        assertEquals("", readAllByArrays(stream("0\r\n" + fits, 1, Long.MAX_VALUE, 64)));
+        var tooLong = assertThrows(
+                IOException.class,
+                () -> readAllByArrays(stream("0\r\nX: " + "a".repeat(58) + "\r\n\r\n", 1, Long.MAX_VALUE, 64)));
+        assertEquals("Trailer section exceeds 64 bytes", tooLong.getMessage());
     }
 
     @Test
@@ -153,6 +206,7 @@ class ChunkedInputStreamTest {
         String lineEnd = "Chunked body line not ended by CRLF";
         String extension = "Invalid chunk extension";
         String eof = "Unexpected end of chunked stream";
+        String trailer = "Invalid trailer field";
         return Stream.of(
                 // the line end after a chunk's data
                 Arguments.of("1\r\nxZ0\r\n\r\n", IOException.class, afterData),
@@ -192,7 +246,19 @@ class ChunkedInputStreamTest {
                 Arguments.of("0\r\n", EOFException.class, eof),
                 Arguments.of("0\r\n\r", EOFException.class, eof),
                 Arguments.of("0\r\nX-A: 1\r\nX-B: 2", EOFException.class, eof),
-                Arguments.of("0\r\nX-A: 1\r\n", EOFException.class, eof));
+                Arguments.of("0\r\nX-A: 1\r\n", EOFException.class, eof),
+                // trailer field lines: field-name ":" OWS field-value OWS, nothing else (RFC 9112 §5)
+                Arguments.of("0\r\nGET /x HTTP/1.1\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\n \r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\n\t\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\nX-A: 1\r\n folded\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\nX-A : 1\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\n X-A: 1\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\n: v\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\nX(A): 1\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\nX-A: a\u0000b\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\nX-A: a\u007fb\r\n\r\n", IOException.class, trailer),
+                Arguments.of("0\r\nX-A: \u001b\r\n\r\n", IOException.class, trailer));
     }
 
     @Test
@@ -206,6 +272,12 @@ class ChunkedInputStreamTest {
     private ChunkedInputStream stream(String wire, int sliceSize, long maxBodySize) {
         var buffer = ByteBuffer.allocate(4096).flip();
         return new ChunkedInputStream(buffer, new SlicedChannel(wire, sliceSize), trailers::set, maxBodySize);
+    }
+
+    private ChunkedInputStream stream(String wire, int sliceSize, long maxBodySize, int maxTrailerSectionSize) {
+        var buffer = ByteBuffer.allocate(4096).flip();
+        return new ChunkedInputStream(
+                buffer, new SlicedChannel(wire, sliceSize), null, trailers::set, maxBodySize, maxTrailerSectionSize);
     }
 
     private static String readAllByArrays(ChunkedInputStream in) throws IOException {

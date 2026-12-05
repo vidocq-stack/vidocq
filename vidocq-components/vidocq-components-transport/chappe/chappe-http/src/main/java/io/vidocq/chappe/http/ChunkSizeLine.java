@@ -21,6 +21,8 @@ package io.vidocq.chappe.http;
 
 import java.io.IOException;
 
+import io.vidocq.chappe.http.RequestBodyInputStream.MalformedBodyException;
+
 /**
  * One chunk-size line of a chunked body, its CRLF excluded, checked one byte at a time against RFC 9112 §7.1:
  *
@@ -94,12 +96,12 @@ final class ChunkSizeLine {
     private Part inSize(int b) throws IOException {
         int digit = hexDigit(b);
         if (digit >= 0) {
-            if (size > (Long.MAX_VALUE >> 4)) throw new IOException("Chunk size overflow");
+            if (size > (Long.MAX_VALUE >> 4)) throw new MalformedBodyException("Chunk size overflow");
             size = (size << 4) | digit;
             sizeDigits = true;
             return Part.SIZE;
         }
-        if (b != ';' && !isBws(b)) throw new IOException("Invalid hex digit in chunk size: " + (char) b);
+        if (b != ';' && !isBws(b)) throw new MalformedBodyException("Invalid hex digit in chunk size: " + (char) b);
         // ';' or whitespace before any digit: no chunk size, never the last chunk
         if (!sizeDigits) throw emptySize();
         return b == ';' ? Part.BEFORE_NAME : Part.BWS_BEFORE_SEMICOLON;
@@ -151,16 +153,18 @@ final class ChunkSizeLine {
         return Part.QUOTED_VALUE;
     }
 
-    private static boolean isBws(int b) {
+    /** SP or HTAB: {@code BWS} and {@code OWS} are made of them (RFC 9110 §5.6.3). */
+    static boolean isBws(int b) {
         return b == ' ' || b == '\t';
     }
 
-    private static boolean isVisibleOrObsText(int b) {
+    /** VCHAR or obs-text: with SP and HTAB, the bytes of a field value (RFC 9110 §5.5). */
+    static boolean isVisibleOrObsText(int b) {
         return (b >= 0x21 && b <= 0x7E) || b >= 0x80;
     }
 
     /** RFC 9110 §5.6.2 {@code tchar}. */
-    private static boolean isTchar(int b) {
+    static boolean isTchar(int b) {
         return (b >= 'a' && b <= 'z')
                 || (b >= 'A' && b <= 'Z')
                 || (b >= '0' && b <= '9')
@@ -175,10 +179,10 @@ final class ChunkSizeLine {
     }
 
     private static IOException emptySize() {
-        return new IOException("Empty chunk size");
+        return new MalformedBodyException("Empty chunk size");
     }
 
     private static IOException invalidExtension() {
-        return new IOException("Invalid chunk extension");
+        return new MalformedBodyException("Invalid chunk extension");
     }
 }

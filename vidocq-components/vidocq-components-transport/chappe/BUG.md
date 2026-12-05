@@ -9,7 +9,7 @@ cause hypothesis, and status.
 
 - **Date**: 2026-12-05
 - **Status**: FIXED on `fix/chappe-chunked-strict`
-- **Module**: `chappe-http` (`ChunkedInputStream`, new `ChunkSizeLine`)
+- **Module**: `chappe-http` (`ChunkedInputStream`, new `ChunkSizeLine`, `RequestBodyInputStream`, `HttpConnection`)
 - **Origin**: security review of the HTTP/1.1 body framing; reproduced end to end before this fix
 - **Symptom**: `ChunkedInputStream` was lenient where RFC 9112 §7.1 is not. After a chunk's data it skipped any run of
   CRs then took any one byte as the line end (`1 CRLF x Z`). In a chunk-size line it skipped every CR (`1 CR 5` read
@@ -34,10 +34,42 @@ cause hypothesis, and status.
   the trailers are delivered only once the section is whole. The drain of an unread body uses the same decoder. A
   failed read closes the connection, as before (CHAPPE-013). The drip of CRs after chunk data that
   `Http1BodyWaitBoundsTest` cut with the framing bound (BUG-20261204-05) now fails at the second CR.
+- **Fix, second part (trailer lines)**: a trailer line that was not a field line was skipped (no colon, so `0 CRLF
+  GET /x HTTP/1.1 CRLF CRLF` swallowed what looked like a request; a whitespace-only line), or read loosely
+  (obs-fold, `X-A : 1` with its name trimmed, a NUL or another control byte in the value). Each line must now be
+  `token ":" OWS field-value OWS` with no control byte but HTAB (`Invalid trailer field`). The framing, routing and
+  connection fields (`Content-Length`, `Transfer-Encoding`, `Host`, `Connection`, `Keep-Alive`, `Proxy-Connection`,
+  `TE`, `Trailer`, `Upgrade`) are read and dropped as trailers, never delivered, so nothing merges them into the
+  headers (RFC 9110 §6.5.1).
+- **Fix, third part (the answer)**: a malformed body whose failure escaped the handler was answered `500` with
+  `Connection: keep-alive` (then closed), and logged at `WARNING` with a stack trace, once per request: a client
+  could fill the logs. The failures of a malformed body are now a `MalformedBodyException` (package-private, an
+  `IOException`); when the read failed so, an exception escaping the handler is answered `400` and logged at
+  `DEBUG`. Every response after a failed body read, the handler's own, a `400` or a `413`, now carries
+  `Connection: close`. No public API change. A body cut short (an `EOFException`) still gets `500` at `WARNING`.
 - **Not changed, seen while fixing**: the request head parser (`HttpRequestParser`) drops a CR anywhere in the
   version and in a header value (`Content-Length: 1 CR 0` reads `10`, `Transfer-Encoding: chun CR ked` reads
-  `chunked`) and accepts a bare LF as line end; trailer field lines are still parsed leniently (a line without a
-  colon is ignored, whitespace around the name is trimmed). Neither is the chunked framing: left for their own fix.
+  `chunked`) and accepts a bare LF as line end. It is not the chunked framing: left for its own fix.
+
+## BUG-20261205-84 — HTTP/1.1: the trailer section of a chunked body was bounded only by `maxRequestSize`
+
+- **Date**: 2026-12-05
+- **Status**: FIXED on `fix/chappe-chunked-strict`
+- **Module**: `chappe-http` (`ChunkedInputStream`, `HttpConnection`)
+- **Origin**: security review of the HTTP/1.1 body framing; reproduced before this fix
+- **Symptom**: the request head is bounded by `maxHeaderSize` bytes (8 KiB by default) and 100 fields, but the
+  trailer section of a chunked body was bounded only by `maxRequestSize` (10 MiB by default), one line at a time by
+  8 KiB. Every field was kept in the request's `Headers`: under the default cap, some 2.6 million 4-byte lines
+  (`X: CRLF`) for one request, and more with a larger cap; the drain of a body the handler left unread parsed them
+  too.
+- **Minimal repro**: a chunked POST whose trailer section holds 101 fields, or, under `maxHeaderSize(1024)`, a
+  trailer section of 1,025 bytes, was answered `200` (`ChunkedTrailersTest.aTrailerSectionPastTheHeadLimitsIsRefused`, `ChunkedInputStreamTest
+  .boundsTheTrailerSectionByItsSizeAndItsFieldCount`, `BodyDrainTest.aDrainFailsOnFramingThatIsNotRfc9112`).
+- **Cause**: `consumeTrailers` had no bound of its own.
+- **Fix**: the section is bounded as the head is: at most `maxHeaderSize` bytes, its CRLFs included (`Trailer section
+  exceeds N bytes`), and at most 100 fields, dropped ones included (`Too many trailer fields (max 100)`). Both fail
+  the read as a malformed body (BUG-20261205-85): `400` when the failure escapes the handler, and the connection
+  closes. The drain uses the same decoder, so it is bounded the same way.
 
 ## BUG-20261205-96 — `TlsCloseBoundTest` closes before its stalled writer has written anything, under load
 

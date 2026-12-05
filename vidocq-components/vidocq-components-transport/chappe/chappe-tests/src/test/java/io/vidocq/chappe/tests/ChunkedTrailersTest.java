@@ -232,6 +232,70 @@ class ChunkedTrailersTest {
         }
     }
 
+    /**
+     * BUG-20261205-84: the trailer section is bounded as a request head is, at most 100 fields and at most {@code
+     * maxHeaderSize} bytes, whatever {@code maxRequestSize} allows. Past either bound the read fails, the request is
+     * answered {@code 400} and the connection ends.
+     */
+    @Test
+    void aTrailerSectionPastTheHeadLimitsIsRefused() throws IOException {
+        String hundred = "X: 1\r\n".repeat(100);
+        assertTrue(answerTo(port, "0\r\n" + hundred + "\r\n").startsWith("HTTP/1.1 200 "), "100 fields pass");
+        String tooMany = answerTo(port, "0\r\n" + hundred + "Y: 2\r\n\r\n");
+        assertTrue(tooMany.startsWith("HTTP/1.1 400 "), tooMany);
+        assertTrue(tooMany.contains("Connection: close\r\n"), tooMany);
+
+        var small = Server.builder()
+                .port(0)
+                .maxHeaderSize(1024)
+                .handler(req ->
+                        Response.ok(new String(req.body().asInputStream().readAllBytes(), StandardCharsets.UTF_8)))
+                .build();
+        small.start();
+        try {
+            String fits = "X: " + "a".repeat(1024 - 7) + "\r\n\r\n"; // 1024 bytes, the final CRLF included
+            assertTrue(answerTo(small.port(), "0\r\n" + fits).startsWith("HTTP/1.1 200 "), "maxHeaderSize bytes pass");
+            String tooLong = answerTo(small.port(), "0\r\nX: " + "a".repeat(1024 - 6) + "\r\n\r\n");
+            assertTrue(tooLong.startsWith("HTTP/1.1 400 "), tooLong);
+        } finally {
+            small.stop();
+        }
+    }
+
+    /** BUG-20261205-84: the drain of a body the handler did not read bounds its trailer section too. */
+    @Test
+    void theDrainBoundsTheTrailerSection() throws IOException {
+        var ignoring =
+                Server.builder().port(0).handler(_ -> Response.ok("ignored")).build();
+        ignoring.start();
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), ignoring.port())) {
+            socket.setSoTimeout(5000);
+            write(
+                    socket.getOutputStream(),
+                    "POST /one HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n" + "X: 1\r\n".repeat(101)
+                            + "\r\nGET /two HTTP/1.1\r\nHost: h\r\n\r\n");
+            String response = readResponse(socket.getInputStream());
+            assertTrue(response.startsWith("HTTP/1.1 200 "), response);
+            assertEquals(response.indexOf("HTTP/1.1 "), response.lastIndexOf("HTTP/1.1 "), "one response only");
+        } finally {
+            ignoring.stop();
+        }
+    }
+
+    /** Sends a chunked POST with {@code body} on a new connection, and reads what comes back until the server closes. */
+    private String answerTo(int serverPort, String body) throws IOException {
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), serverPort)) {
+            socket.setSoTimeout(5000);
+            write(
+                    socket.getOutputStream(),
+                    "POST /t HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chunked\r\n\r\n" + body
+                            + "GET /t HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n");
+            String response = readResponse(socket.getInputStream());
+            int second = response.indexOf("HTTP/1.1 ", 1);
+            return second < 0 ? response : response.substring(0, second);
+        }
+    }
+
     private void write(OutputStream out, String data) throws IOException {
         out.write(data.getBytes(StandardCharsets.US_ASCII));
     }
