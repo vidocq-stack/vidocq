@@ -1424,6 +1424,21 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         if (res instanceof HttpServletResponseImpl impl) impl.bindRequest(this);
     }
     public io.vidocq.foy.internal.async.AsyncContextImpl asyncContextInternal() { return asyncContext; }
+
+    /** Every async cycle this request opened, in order. */
+    private final java.util.List<io.vidocq.foy.internal.async.AsyncContextImpl> cycles =
+            new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    /**
+     * The threads {@code AsyncContext.start} ran for any cycle of this request. They may outlive their
+     * cycle (one ended by an error while the thread still runs), and still read the request: the
+     * connection waits for them before it reads another request (BUG-20261205-87).
+     */
+    java.util.List<Thread> asyncStartedThreads() {
+        var threads = new java.util.ArrayList<Thread>();
+        for (var cycle : cycles) threads.addAll(cycle.startedThreads());
+        return threads;
+    }
     /**
      * The cycle that ended with an ASYNC dispatch, kept until the dispatched target either opens a
      * new cycle ({@code onStartAsync} on its listeners) or returns (the bridge ends it).
@@ -1470,6 +1485,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         ServletContext context = currentContext();
         var started = new io.vidocq.foy.internal.async.AsyncContextImpl(req, res, context, original);
         this.asyncContext = started;
+        cycles.add(started);
         // Section 13.3: threads outside the dispatch (AsyncContext.start) resolve role refs against
         // the servlet executing now, whatever the dispatch thread does afterwards.
         ServletScope scope = servletScope;

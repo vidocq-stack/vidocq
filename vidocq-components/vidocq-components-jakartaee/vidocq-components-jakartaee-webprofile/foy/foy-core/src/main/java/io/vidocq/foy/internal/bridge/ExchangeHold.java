@@ -25,6 +25,8 @@ import io.vidocq.chappe.api.Request;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
+import java.util.List;
 
 /**
  * What runs before chappe releases the body of a response committed over HTTP/1.x: it parks
@@ -35,16 +37,19 @@ import java.util.concurrent.ExecutionException;
  * it and kept running).
  *
  * <p>It returns before the pipeline ended in one case only: a live body that ended on a connection
- * chappe closes after the response ({@link #connectionReused}), whose client then gets the end of the
- * connection at once; chappe reads nothing more on it. A response with no body on the wire waits on
- * such a connection too: the client needs no end of connection to read it, and the servlet keeps the
- * writes it expects.</p>
+ * chappe closes after the response ({@link #connectionReused}), for a request without a body. Its
+ * client then gets the end of the connection at once, and chappe parses no next request on it: the
+ * {@link Request} stays as the servlet reads it. A request with a body waits: the servlet may still
+ * read it, and chappe reads it through the connection's buffer, which goes to another connection once
+ * this one ended (BUG-20261205-105). A response with no body on the wire waits on such a connection
+ * too: the client needs no end of connection to read it, and the servlet keeps the writes it
+ * expects.</p>
  *
  * <p>While it waits, it arms chappe's disconnect probe ({@link Request#onDisconnect}): a client that
  * leaves (or that left before the head was written) closes the body, so the servlet's next write
- * fails, and the wait goes on until the pipeline ended. Chappe then closes the connection instead of
- * reading the requests the client sent before it left. The probe is chappe's best effort: plaintext
- * connections without a request body only.</p>
+ * fails, and the wait goes on until the pipeline ended. Only then does chappe parse the requests the
+ * client pipelined before it half-closed. The probe is chappe's best effort: plaintext connections
+ * without a request body only.</p>
  */
 final class ExchangeHold implements Runnable {
 
@@ -52,21 +57,33 @@ final class ExchangeHold implements Runnable {
     private final ResponsePipe pipe;
     private final boolean bodyless;
     private final CompletableFuture<Void> pipelineEnded;
+    private final Supplier<List<Thread>> applicationThreads;
 
-    ExchangeHold(Request request, ResponsePipe pipe, boolean bodyless, CompletableFuture<Void> pipelineEnded) {
+    /**
+     * @param applicationThreads the threads {@code AsyncContext.start} ran for the request, read once
+     *                           the pipeline ended: they may outlive the async cycle that started them
+     */
+    ExchangeHold(Request request, ResponsePipe pipe, boolean bodyless, CompletableFuture<Void> pipelineEnded,
+                 Supplier<List<Thread>> applicationThreads) {
         this.request = request;
         this.pipe = pipe;
         this.bodyless = bodyless;
         this.pipelineEnded = pipelineEnded;
+        this.applicationThreads = applicationThreads;
     }
 
     @Override
     public void run() {
-        if (pipelineEnded.isDone()) return;
-        if (!bodyless && !connectionReused(request)) return;
+        if (pipelineEnded.isDone() && applicationThreads.get().stream().noneMatch(Thread::isAlive)) return;
+        if (!bodyless && !connectionReused(request) && request.body().contentLength() == 0) return;
         request.onDisconnect(this::failWrites);
         try {
             pipelineEnded.get();
+            // A thread of an async cycle that ended (an error, a timeout) may still run, and read
+            // the request: the connection waits for it too.
+            for (Thread thread : applicationThreads.get()) {
+                if (thread != Thread.currentThread()) thread.join();
+            }
         } catch (InterruptedException _) {
             // The server stops: the release closes the body, the servlet's next write fails, and
             // chappe closes a connection whose thread was interrupted.

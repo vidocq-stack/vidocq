@@ -348,7 +348,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         // its pump, after the response went out and before chappe drains the request body; and it
         // first waits for the pipeline.
         if (!http2) {
-            response = handBack(response, requests, new ExchangeHold(request, pipe, bodyless, pipelineEnded));
+            response = handBack(response, requests,
+                    new ExchangeHold(request, pipe, bodyless, pipelineEnded, () -> asyncStartedThreads(requests)));
         }
         if (!head.complete(response)) {
             // chappe stopped waiting (server stop): fail the servlet's next write.
@@ -377,6 +378,13 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     private static Response handBack(Response response, List<HttpServletRequestImpl> requests,
                                      Runnable beforeRelease) {
         return new InputHandBackResponse(response, beforeRelease, () -> handBackInputs(requests));
+    }
+
+    /** The threads {@code AsyncContext.start} ran for {@code requests}, once the pipeline ended. */
+    private static List<Thread> asyncStartedThreads(List<HttpServletRequestImpl> requests) {
+        var threads = new ArrayList<Thread>();
+        for (HttpServletRequestImpl r : List.copyOf(requests)) threads.addAll(r.asyncStartedThreads());
+        return threads;
     }
 
     private static void handBackInputs(List<HttpServletRequestImpl> requests) {

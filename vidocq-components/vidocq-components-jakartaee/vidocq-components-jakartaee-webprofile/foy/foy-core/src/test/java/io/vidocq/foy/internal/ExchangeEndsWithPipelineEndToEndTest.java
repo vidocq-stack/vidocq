@@ -48,7 +48,6 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -120,9 +119,9 @@ class ExchangeEndsWithPipelineEndToEndTest {
     }
 
     /**
-     * HTTP/1.1: a client that half-closes behind a pipelined request while the servlet still runs never
-     * hands that request to the servlet: the servlet's writes fail, it keeps reading its own request, and
-     * the connection closes without serving the next one.
+     * HTTP/1.1: a client that half-closes behind a pipelined request while the servlet still runs gets
+     * that request served once the servlet returned, never before: the servlet's writes fail, and it
+     * keeps reading its own request.
      */
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource({
@@ -131,7 +130,7 @@ class ExchangeEndsWithPipelineEndToEndTest {
             "GET, /stay?length=0",
             "HEAD, /stay?async=true"
     })
-    void http11AClientThatHalfClosesBehindAPipelinedRequestNeverReachesTheServlet(String method, String target)
+    void http11AClientThatHalfClosesBehindAPipelinedRequestGetsItAfterTheServlet(String method, String target)
             throws Exception {
         int port = start(client);
         try (var raw = new RawClient(port)) {
@@ -141,18 +140,17 @@ class ExchangeEndsWithPipelineEndToEndTest {
             assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
             client.countDown();
             assertEquals(method + " /stay Bearer alice during=false", seen.get(30, TimeUnit.SECONDS));
-            raw.readAll();
-            assertFalse(raw.received().contains("next-body"), raw.received());
+            raw.readUntil("next-body");
         }
     }
 
     /**
      * HTTP/1.1: same with a committed GET whose servlet closed its body and still runs: the next request
-     * never reaches it, nor is it served.
+     * is served once the servlet returned, never before.
      */
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"/close", "/close?async=true"})
-    void http11AClientThatHalfClosesAfterAClosedBodyNeverReachesTheServlet(String target) throws Exception {
+    void http11AClientThatHalfClosesAfterAClosedBodyGetsItAfterTheServlet(String target) throws Exception {
         int port = start(nextServed);
         try (var raw = new RawClient(port)) {
             raw.send("GET " + target + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer alice\r\n\r\n"
@@ -160,8 +158,62 @@ class ExchangeEndsWithPipelineEndToEndTest {
             raw.shutdownOutput();
             assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
             assertEquals("GET /close Bearer alice during=false", seen.get(20, TimeUnit.SECONDS));
-            raw.readAll();
-            assertFalse(raw.received().contains("next-body"), raw.received());
+            raw.readUntil("next-body");
+        }
+    }
+
+    /**
+     * HTTP/1.1: a servlet that answered a request with a body on a connection that closes after the
+     * response, then reads that body, reads its own client's bytes only, never another connection's
+     * (BUG-20261205-105): the connection waits for the servlet before it closes and gives its buffer back.
+     */
+    @ParameterizedTest(name = "async={0}")
+    @ValueSource(booleans = {false, true})
+    void http1AServletThatReadsItsBodyAfterAnsweringReadsItsOwnClientOnly(boolean async) throws Exception {
+        int port = start(client);
+        var first = new Socket();
+        try (first) {
+            first.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 5000);
+            first.setSoTimeout(20_000);
+            var out = first.getOutputStream();
+            out.write(("POST /early?async=" + async + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n"
+                    + "Content-Length: 3000000\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+            // 1.5 MiB, past the drain budget (1 MiB): sent from another thread, since nothing reads it
+            // while the servlet waits
+            CompletableFuture.runAsync(() -> sendQuietly(first, 24));
+            var firstEnded = CompletableFuture.runAsync(() -> readQuietly(first));
+            try {
+                firstEnded.get(2 * WINDOW_MILLIS, TimeUnit.MILLISECONDS); // closed at once when nothing waits
+            } catch (java.util.concurrent.TimeoutException _) {
+                // the connection waits for the servlet
+            }            try (var other = new RawClient(port)) {
+                other.send("GET /victim HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+                other.readUntil("VICTIM-SECRET body");
+            }
+            client.countDown(); // the servlet reads its request body now
+            assertEquals("own=true", seen.get(30, TimeUnit.SECONDS));
+        }
+    }
+
+    /** Sends {@code fills} times 64 KiB of {@code 'a'}, then half-closes. */
+    private static void sendQuietly(Socket socket, int fills) {
+        byte[] fill = new byte[64 * 1024];
+        java.util.Arrays.fill(fill, (byte) 'a');
+        try {
+            var out = socket.getOutputStream();
+            for (int i = 0; i < fills; i++) out.write(fill);
+            out.flush();
+            socket.shutdownOutput();
+        } catch (IOException _) {
+            // the server closed the connection first: what it read is what counts
+        }
+    }
+
+    private static void readQuietly(Socket socket) {
+        try {
+            socket.getInputStream().readAllBytes();
+        } catch (IOException _) {
+            // the end of the connection is all that is awaited
         }
     }
 
@@ -338,6 +390,27 @@ class ExchangeEndsWithPipelineEndToEndTest {
                 });
             }
         };
+        HttpServlet early = new HttpServlet() {
+            @Override
+            protected void service(HttpServletRequest req, HttpServletResponse resp) {
+                run(req, () -> {
+                    var body = resp.getOutputStream();
+                    body.write("ok".getBytes(StandardCharsets.US_ASCII));
+                    body.flush();
+                    body.close();
+                    assertTrue(during.await(BOUND_MILLIS, TimeUnit.MILLISECONDS));
+                    seen.complete("own=" + readsOnly(req, (byte) 'a'));
+                });
+            }
+        };
+        HttpServlet victim = new HttpServlet() {
+            @Override
+            protected void service(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+                resp.setContentType("text/plain");
+                resp.setHeader("Set-Cookie", "session=VICTIM-SECRET-COOKIE");
+                resp.getWriter().write("VICTIM-SECRET body");
+            }
+        };
         HttpServlet next = new HttpServlet() {
             @Override
             protected void service(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -351,6 +424,8 @@ class ExchangeEndsWithPipelineEndToEndTest {
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/close"), close, "close"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/stream"), stream, "stream"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/stay"), stay, "stay"),
+                new ServletDispatcher.Mapping(UrlPatternMatcher.of("/early"), early, "early"),
+                new ServletDispatcher.Mapping(UrlPatternMatcher.of("/victim"), victim, "victim"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/next"), next, "next"));
         var bridge = new ChappeServletBridge(new ServletDispatcher(mappings),
                 new FilterRegistry(List.of()), TestSecurity.permitAll(new VidocqServletContext("/")), null, "/");
@@ -405,6 +480,28 @@ class ExchangeEndsWithPipelineEndToEndTest {
         boolean happened = during.await(millis, TimeUnit.MILLISECONDS);
         seen.complete(req.getMethod() + " " + req.getRequestURI() + " " + req.getHeader("Authorization")
                 + " during=" + happened);
+    }
+
+    /**
+     * Reads the request body to its end or to a failed read: whether it read at least one byte, and only
+     * {@code expected} bytes.
+     */
+    private static boolean readsOnly(HttpServletRequest req, byte expected) throws IOException {
+        var in = req.getInputStream();
+        byte[] buf = new byte[8192];
+        long total = 0;
+        try {
+            int n;
+            while ((n = in.read(buf)) != -1) {
+                for (int i = 0; i < n; i++) {
+                    if (buf[i] != expected) return false;
+                }
+                total += n;
+            }
+        } catch (IOException _) {
+            // the client stopped sending before the declared length: what was read is what counts
+        }
+        return total > 0;
     }
 
     /** Writes until a write fails, for at most 20 seconds. */
