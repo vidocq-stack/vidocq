@@ -27,7 +27,7 @@ Every setting of Champollion, by the way you use it. A setting that needs more t
 [#keys-where]
 == Which keys work where
 
-Champollion has no key in `vidocq.properties`, and Vidocq adds none. Every setting is in the standard Java APIs, in the options of the build or in system properties, read by Champollion itself: the same in a Vidocq application, on another stack and alone. On Open Liberty, Quarkus and the other servers that have their own JSON-B, the server's implementation takes these settings unless the application uses Champollion, as xref:integration.adoc#open-liberty[Integration] shows.
+Champollion has no key in `vidocq.properties`, and Vidocq adds none. Every setting is in the standard Java APIs, in the options of the build or in system properties, of Champollion or of the JSON-P API: the same in a Vidocq application, on another stack and alone. On Open Liberty, Quarkus and the other servers that have their own JSON-B, the server's implementation takes these settings unless the application uses Champollion, as xref:integration.adoc#open-liberty[Integration] shows.
 
 [cols="3,2,2,2",options="header"]
 |===
@@ -407,7 +407,7 @@ Its goal `generate` writes Java records from `.proto` files. What it writes: xre
 [#system-properties]
 == System properties
 
-They apply wherever Champollion runs. Champollion reads them with `System.getProperty`: give them to the JVM with `-D`. In a Vidocq application, a line of `vidocq.properties` does not set them.
+They apply wherever Champollion runs. Champollion, or the JSON-P API for `jakarta.json.provider`, reads them with `System.getProperty`: give them to the JVM with `-D`. In a Vidocq application, a line of `vidocq.properties` does not set them.
 
 [cols="4,1,5"]
 |===
