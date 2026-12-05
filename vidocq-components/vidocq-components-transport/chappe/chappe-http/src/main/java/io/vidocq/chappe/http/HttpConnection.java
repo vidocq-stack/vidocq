@@ -322,8 +322,10 @@ public final class HttpConnection {
                 return Response.of(StatusCode.PAYLOAD_TOO_LARGE);
             }
             // A body that breaks its framing or the bounds of its trailers is the client's error, not the
-            // application's: 400, and a line at DEBUG, not a stack trace at WARNING (BUG-20261205-85).
-            if (bodyStream != null && bodyStream.failedMalformed()) {
+            // application's: 400, and a line at DEBUG, not a stack trace at WARNING (BUG-20261205-85). Only
+            // when that failure is what escapes, as is or wrapped: a handler that caught it, then failed for
+            // another reason, has a bug of its own, answered 500 and logged.
+            if (causedBy(e, RequestBodyInputStream.MalformedBodyException.class)) {
                 LOG.log(
                         System.Logger.Level.DEBUG,
                         () -> "The request body of " + request.method() + " " + request.path() + " is malformed ("
@@ -493,9 +495,14 @@ public final class HttpConnection {
      */
     private static boolean bodyTooLarge(Throwable failure, RequestBodyInputStream bodyStream) {
         if (bodyStream != null && bodyStream.failedTooLarge()) return true;
+        return causedBy(failure, RequestBodyTooLargeException.class);
+    }
+
+    /** Whether {@code failure} or one of its causes, 16 deep at most (a cycle of causes), is a {@code type}. */
+    private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
         Throwable t = failure;
-        for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) { // bounded: a cause cycle
-            if (t instanceof RequestBodyTooLargeException) return true;
+        for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
+            if (type.isInstance(t)) return true;
         }
         return false;
     }

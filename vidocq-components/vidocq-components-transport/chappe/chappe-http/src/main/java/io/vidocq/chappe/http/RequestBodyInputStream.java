@@ -36,7 +36,6 @@ abstract class RequestBodyInputStream extends InputStream {
 
     private volatile boolean failed;
     private volatile boolean tooLarge;
-    private volatile boolean malformed;
 
     /** Whether a read of this body threw. */
     final boolean failed() {
@@ -46,11 +45,6 @@ abstract class RequestBodyInputStream extends InputStream {
     /** Whether a read of this body threw a {@link RequestBodyTooLargeException} (CHAPPE-020). */
     final boolean failedTooLarge() {
         return tooLarge;
-    }
-
-    /** Whether a read of this body threw a {@link MalformedBodyException} (BUG-20261205-85). */
-    final boolean failedMalformed() {
-        return malformed;
     }
 
     @Override
@@ -75,7 +69,6 @@ abstract class RequestBodyInputStream extends InputStream {
 
     private void recordFailure(Exception e) {
         if (e instanceof RequestBodyTooLargeException) tooLarge = true;
-        if (e instanceof MalformedBodyException) malformed = true;
         failed = true;
     }
 
@@ -103,7 +96,8 @@ abstract class RequestBodyInputStream extends InputStream {
     /**
      * The body breaks the rules of its framing, or one of its bounds that is not {@code maxRequestSize}: a chunked
      * body not framed as RFC 9112 §7.1 writes it, or a trailer section past the limits of a request head
-     * (BUG-20261205-85, BUG-20261205-84). An error of the client: escaping the handler, it is answered {@code 400}.
+     * (BUG-20261205-85, BUG-20261205-84). An error of the client: escaping the handler, as is or as the cause of
+     * another exception, it is answered {@code 400}.
      */
     static final class MalformedBodyException extends IOException {
 

@@ -116,12 +116,21 @@ class ChunkedInputStreamTest {
      */
     @Test
     void dropsTheTrailerFieldsThatOnlyTheHeaderSectionMayCarry() throws IOException {
-        var in = stream(
-                "0\r\nContent-Length: 5\r\ntransfer-encoding: chunked\r\nHost: other\r\nConnection: close\r\n"
-                        + "Keep-Alive: 5\r\nProxy-Connection: close\r\nTE: trailers\r\nTrailer: X-A\r\nUpgrade: h2c\r\n"
-                        + "X-A: 1\r\n\r\n",
-                3,
-                Long.MAX_VALUE);
+        String wire = """
+                0\r\n\
+                Content-Length: 5\r\n\
+                transfer-encoding: chunked\r\n\
+                Host: other\r\n\
+                Connection: close\r\n\
+                Keep-Alive: 5\r\n\
+                Proxy-Connection: close\r\n\
+                TE: trailers\r\n\
+                Trailer: X-A\r\n\
+                Upgrade: h2c\r\n\
+                X-A: 1\r\n\
+                \r\n\
+                """;
+        var in = stream(wire, 3, Long.MAX_VALUE);
 
         assertEquals("", readAllByArrays(in));
         assertEquals(1, trailers.get().size());

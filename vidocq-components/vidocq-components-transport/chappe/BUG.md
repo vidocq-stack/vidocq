@@ -44,9 +44,12 @@ cause hypothesis, and status.
 - **Fix, third part (the answer)**: a malformed body whose failure escaped the handler was answered `500` with
   `Connection: keep-alive` (then closed), and logged at `WARNING` with a stack trace, once per request: a client
   could fill the logs. The failures of a malformed body are now a `MalformedBodyException` (package-private, an
-  `IOException`); when the read failed so, an exception escaping the handler is answered `400` and logged at
-  `DEBUG`. Every response after a failed body read, the handler's own, a `400` or a `413`, now carries
-  `Connection: close`. No public API change. A body cut short (an `EOFException`) still gets `500` at `WARNING`.
+  `IOException`); an exception escaping the handler that is one, or has one among its causes, is answered `400`
+  and logged at `DEBUG`. A handler that caught it and then failed for another reason keeps the `500` and its
+  `WARNING`: a first version took the failed read alone for the reason, and hid such a bug of the application
+  behind a `400` (`Http11SmugglingTest.anUnrelatedFailureAfterABrokenBodyIsStillA500`). Every response after a
+  failed body read, the handler's own, a `400`, a `413` or a `500`, now carries `Connection: close`. No public API
+  change. A body cut short (an `EOFException`) still gets `500` at `WARNING`.
 - **Not changed, seen while fixing**: the request head parser (`HttpRequestParser`) drops a CR anywhere in the
   version and in a header value (`Content-Length: 1 CR 0` reads `10`, `Transfer-Encoding: chun CR ked` reads
   `chunked`) and accepts a bare LF as line end. It is not the chunked framing: left for its own fix.

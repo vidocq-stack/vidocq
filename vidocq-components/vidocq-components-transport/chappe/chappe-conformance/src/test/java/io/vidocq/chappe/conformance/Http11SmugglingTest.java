@@ -3,6 +3,7 @@ package io.vidocq.chappe.conformance;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 import io.vidocq.chappe.api.Response;
@@ -47,6 +48,22 @@ class Http11SmugglingTest {
                                 .body(e.getMessage())
                                 .build();
                     }
+                })
+                .post("/wrapped", req -> {
+                    try {
+                        req.body().asInputStream().readAllBytes();
+                        return Response.ok("read");
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                })
+                .post("/caught-then-failed", req -> {
+                    try {
+                        req.body().asInputStream().readAllBytes();
+                    } catch (IOException _) {
+                        // the application handles the broken body, then fails on its own
+                    }
+                    throw new IllegalStateException("a bug of the application");
                 })
                 .get("/nobody", _ -> Response.ok("no-body-expected"))
                 .build();
@@ -168,15 +185,46 @@ class Http11SmugglingTest {
      */
     @Test
     void aHandlerThatCatchesABrokenBodyKeepsItsResponseAndTheConnectionEnds() {
-        String payload =
-                "POST /caught HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n1\r\naX0\r\n\r\n"
-                        + "GET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n";
-        String response = RawHttp.sendAndReceive(port, payload);
+        String response = RawHttp.sendAndReceive(port, brokenBodyTo("/caught"));
 
         assertEquals(409, RawHttp.extractStatusCode(response));
         assertEquals("Chunk data not followed by CRLF", RawHttp.extractBody(response));
         assertEquals("close", RawHttp.extractHeader(response, "Connection"));
         assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
+    }
+
+    /** The failure of a malformed body, wrapped in another exception that escapes the handler, is still a 400. */
+    @Test
+    void aBrokenBodyFailureEscapingTheHandlerWrappedIsA400() {
+        String response = RawHttp.sendAndReceive(port, brokenBodyTo("/wrapped"));
+
+        assertEquals(400, RawHttp.extractStatusCode(response));
+        assertEquals("close", RawHttp.extractHeader(response, "Connection"));
+    }
+
+    /**
+     * A handler that caught the failure of a malformed body, then failed for another reason, gets the usual 500: the
+     * bug of the application is not hidden behind a 400 of the client. The connection still ends.
+     */
+    @Test
+    void anUnrelatedFailureAfterABrokenBodyIsStillA500() {
+        String response = RawHttp.sendAndReceive(port, brokenBodyTo("/caught-then-failed"));
+
+        assertEquals(500, RawHttp.extractStatusCode(response));
+        assertEquals("close", RawHttp.extractHeader(response, "Connection"));
+        assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
+    }
+
+    /** A chunked POST to {@code path} with a byte other than CRLF after its chunk's data, then a pipelined GET. */
+    private static String brokenBodyTo(String path) {
+        return """
+                POST %s HTTP/1.1\r\n\
+                Host: localhost\r\n\
+                Transfer-Encoding: chunked\r\n\
+                \r\n\
+                1\r\naX0\r\n\r\n\
+                GET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n\
+                """.formatted(path);
     }
 
     private static int countOccurrences(String haystack, String needle) {
