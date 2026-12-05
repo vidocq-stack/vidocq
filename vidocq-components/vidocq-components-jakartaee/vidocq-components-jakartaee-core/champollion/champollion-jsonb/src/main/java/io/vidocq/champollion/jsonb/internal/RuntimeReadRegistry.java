@@ -1230,9 +1230,10 @@ final class RuntimeReadRegistry {
         if (!RuntimeBindingRegistry.isDateLikeType(paramType)) return java.util.Optional.empty();
         var ann = p.getAnnotation(jakarta.json.bind.annotation.JsonbDateFormat.class);
         if (ann == null) return java.util.Optional.empty();
-        java.util.Locale byDefault = configLocale != null ? configLocale : java.util.Locale.getDefault();
+        // The locale a field is written and read with: the annotation's, the configuration's, else ROOT
+        // (BUG-20261205-92: the locale of the machine).
         var spec = new RuntimeBindingRegistry.DateFormatSpec(ann.value(),
-                RuntimeBindingRegistry.formatLocale(ann.locale(), byDefault));
+                RuntimeBindingRegistry.formatLocale(ann.locale(), configLocale));
         return java.util.Optional.of(makeDateReader(paramType, spec));
     }
 

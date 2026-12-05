@@ -132,4 +132,20 @@ class JsonbConfigLocaleTest {
             assertEquals(new Rec(AMOUNT, DAY), jsonb.fromJson(json, Rec.class));
         }
     }
+
+    /**
+     * A creator parameter reads its {@code @JsonbDateFormat} in the locale a field writes it with: {@link Locale#ROOT}
+     * without a locale, not the locale of the machine (BUG-20261205-92).
+     */
+    @Test
+    void withoutALocaleACreatorParameterDoesNotDependOnTheMachine() throws Exception {
+        String day = DAY.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ROOT));
+        Locale machine = Locale.getDefault();
+        Locale.setDefault(Locale.FRANCE);
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            assertEquals(DAY, jsonb.fromJson("{\"day\":\"" + day + "\"}", Created.class).day);
+        } finally {
+            Locale.setDefault(machine);
+        }
+    }
 }

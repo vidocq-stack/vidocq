@@ -6,6 +6,38 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261205-92 — JSON-B: a creator parameter reads its `@JsonbDateFormat` in the locale of the machine
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/doc-agent-bugs`)
+
+### Symptom
+
+A `@JsonbCreator` parameter annotated `@JsonbDateFormat("d MMMM yyyy")`, without a `locale` and without
+`JsonbConfig.withLocale`, cannot read what a field with the same annotation writes when the machine's locale is not
+English-like: `"27 Sep 1822"` fails with a `DateTimeParseException` on a French machine. A field, a property and a
+record component use `Locale.ROOT` there, which does not depend on the machine (BUG-20261204-94).
+
+### Minimal reproduction
+
+```java
+Locale.setDefault(Locale.FRANCE);
+JsonbBuilder.create().fromJson("{\"day\":\"27 Sep 1822\"}", Created.class); // DateTimeParseException
+```
+
+### Cause
+
+`RuntimeReadRegistry.dateReaderForParam` passed `Locale.getDefault()` to `RuntimeBindingRegistry.formatLocale` as the
+fallback when the configuration has no locale, where every other member passes the configuration's locale, `ROOT`
+when it has none.
+
+### Fix
+
+`dateReaderForParam` passes the configuration's locale, as the other members do. Test, red before the fix:
+`JsonbConfigLocaleTest.withoutALocaleACreatorParameterDoesNotDependOnTheMachine`.
+
+---
+
 ## BUG-20261204-90 — JSON-B: a `PropertyNamingStrategy` object is ignored
 
 - **Date** : 2026-12-04
