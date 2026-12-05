@@ -2,7 +2,7 @@
 :description: OpenAPI document build pipeline, Vauban BCE, threading model, implementation choices.
 
 [.lead]
-Grimm refuses per-request classpath scanning: all the work happens once, at CDI container startup, and the result is cached. This page describes the exact pipeline sequence, the role of the Vauban BCE, and the threading invariants.
+Grimm refuses per-request classpath scanning: all the work happens once, at the first read of the document, and the result is cached. [.tag-new]#NEW# In a Vidocq application that read is the startup report, once the server has mounted the resources: the document then knows the path they are served under. Elsewhere it is the first request to `/openapi`. This page describes the exact pipeline sequence, the role of the Vauban BCE, and the threading invariants.
 
 [#generated-code]
 == Generated code and reflective fallback
@@ -20,10 +20,10 @@ resource class, built at compile time; the annotation scan of the <<build-pipeli
 | `grimm-processor` in javac, for the resource classes within its subset (class and method `@Path`, HTTP verbs,
   scalar path, query and header parameters without Bean Validation constraints, `@Produces`, inferred 200
   responses whose entity is a scalar or a JAX-RS `Response`); on Vidocq the `vidocq-runtime-grimm-openapi-extension-codegen` bundle puts it on the processor path
-| Step 3 of the pipeline, once when the container activates: `ContributionRegistry` tries the `ServiceLoader` of
+| Step 3 of the pipeline, once, at the first read of the document: the `mp.openapi.scan.*` keys choose the classes first [.tag-new]#NEW#, then `ContributionRegistry` tries the `ServiceLoader` of
   `OpenApiContribution` (module layer aware), then `Class.forName(<resource>$$GrimmModel)`, and `FragmentMerger`
   folds the fragments in
-| `AnnotationScanner` reads the class by reflection when the container activates.
+| `AnnotationScanner` reads the class by reflection at the first read of the document.
 
 | `META-INF/grimm/openapi-definitions`, the classes carrying `@OpenAPIDefinition`
 | `grimm-processor`
@@ -72,7 +72,7 @@ applications the scan still does the bulk of the work.
 [#build-pipeline]
 == Build pipeline
 
-Six steps, executed once when the container activates (`ModelBuilder` in `grimm-core`), with the result stored in `GrimmModelCache`:
+Six steps, executed once, at the first read of the document (`ModelBuilder` in `grimm-core`), with the result stored in `GrimmModelCache`:
 
 [mermaid]
 ....
@@ -125,14 +125,14 @@ public void registerScannedTypes(SyntheticComponents components) {
 
 The recorded class names belong to the extension instance, so to one container. Its `@Synthesis` phase registers a synthetic `ScannedTypes` bean whose parameter lists them, and `ScannedTypesCreator` resolves them in the container, through the application's class loader. The creator also adds every resource class `grimm-processor` described in the application's `META-INF/services/io.vidocq.grimm.spi.gen.OpenApiContribution`: in `annotated` discovery mode a `@Path` class with no bean-defining annotation is not a bean, so the extension never sees it, and its generated description is what puts it in the document. Up to 0.3.0, the names lived in a `static` set, shared by every container of the class loader (grimm#22).
 
-`GrimmConfigProducer` `@Produces` the `GrimmConfig` (read from MicroProfile Config). `GrimmModelCache` is a regular `@ApplicationScoped` bean, which takes the `ScannedTypes` through an `Instance` (the synthetic bean only exists once the extension ran) and whose `@PostConstruct` runs the pipeline once; `getDocument()` simply returns the cached reference.
+`GrimmConfigProducer` `@Produces` the `GrimmConfig` (read from MicroProfile Config). `GrimmModelCache` is a regular `@ApplicationScoped` bean, which takes the `ScannedTypes` through an `Instance` (the synthetic bean only exists once the extension ran) and whose first `getDocument()` runs the pipeline [.tag-new]#NEW#; later calls return the cached reference. A runtime that mounts the resources itself calls `servedUnder(...)` before that first read, so that the document gives the path they answer on (BUG-20261205-41).
 
 == Threading model
 
 [#virtual-threads]
 === One-time locking, `volatile` reads
 
-`GrimmModelCache` stores the document in an `AtomicReference`, initialised once in `@PostConstruct` behind a `ReentrantLock` (double-checked: `initialize()` is idempotent and subsequent calls are no-ops). After that build, `getDocument()` is a single `volatile` read on the fast path — the lock is only re-taken to lazily create an empty skeleton if the cache was never initialised. No `synchronized` anywhere, so a virtual thread never pins its carrier. The BCE guards its discovered-names set the same way, with a `ReentrantLock` held only during the container build phase.
+`GrimmModelCache` stores the document in an `AtomicReference`, initialised once by the first `getDocument()`, behind a `ReentrantLock` (double-checked: `initialize()` is idempotent and subsequent calls are no-ops). After that build, `getDocument()` is a single `volatile` read. No `synchronized` anywhere, so a virtual thread never pins its carrier. The BCE guards its discovered-names set the same way, with a `ReentrantLock` held only during the container build phase.
 
 === Virtual threads for potentially blocking operations
 

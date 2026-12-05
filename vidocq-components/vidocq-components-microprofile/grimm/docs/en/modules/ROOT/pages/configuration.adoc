@@ -61,10 +61,10 @@ The extensions are `vidocq-runtime-grimm-openapi-extension` and, for the Swagger
 | Address | What it gives
 
 | `/openapi`
-| The document, in YAML. In JSON with `?format=json` or `Accept: application/json`; the address wins when they disagree.
+| The document, in YAML. In JSON with `?format=json` or `Accept: application/json`; the address wins when they disagree. Another address below it, `/openapi/x`, is a `404` [.tag-new]#NEW#.
 
 | `/openapi/ui/`
-| The Swagger UI, with the second extension. The last slash is needed.
+| The Swagger UI, with the second extension. `/openapi/ui`, without the last slash, answers `302` towards it [.tag-new]#NEW#.
 |===
 
 [#vidocq-related-keys]
@@ -82,7 +82,7 @@ No key moves `/openapi` nor turns it off. These keys move your API, and the docu
 
 | `vidocq.rest.context-path`
 | `/`
-| The prefix of your resources. The document does not know it. <<context-path-explained,What to write>>
+| The prefix of your resources. The document follows it, in its server [.tag-new]#NEW#. <<context-path-explained,What the document says>>
 
 | `vidocq.rest.listener`, `vidocq.http.mount.<name>.*`
 | `default`, none
@@ -96,21 +96,21 @@ No key moves `/openapi` nor turns it off. These keys move your API, and the docu
 The other keys of these layers: xref:{page-component-version}@cassini::configuration.adoc#with-vidocq[the REST extension], xref:{page-component-version}@vidocq::reference.adoc#microprofile-config-keys[the runtime].
 
 [#context-path-explained%collapsible]
-.vidocq.rest.context-path: why does "Try it out" answer 404?
+.vidocq.rest.context-path: what does the document say? [.tag-new]#NEW#
 ====
-*What you observe.* With `vidocq.rest.context-path=/api`, a resource `/hello` is served at `/api/hello`, and the document still says `/hello`. The Swagger UI calls `/hello`: `404`.
+*Why it matters.* The Swagger UI calls the server of the document, then its path. When the two do not give the address the resource answers on, "Try it out" answers `404`.
 
-*What to write.* Tell the document under which address the API is, next to the key that moves it:
+*What you observe.* With `vidocq.rest.context-path=/api`, a resource `/hello` is served at `/api/hello`, and the document says the server `/api` and the path `/hello`. With `@ApplicationPath("/api")` and no key, the paths are `/api/hello`, and there is no server. With both, `@ApplicationPath("/api")` and `vidocq.rest.context-path=/v2`, the key replaces the application path: the resource answers at `/v2/hello`, and the document says the server `/v2` and the path `/hello`. A `restful` mount of `vidocq.http.mount.<name>.*` is followed the same way.
+
+*When to change it.* Grimm adds that server only when the application declares none: with `mp.openapi.servers`, `@OpenAPIDefinition(servers = ...)`, a static file or a reader, write the context path in your servers yourself:
 
 [source,properties]
 ----
 vidocq.rest.context-path=/api
-mp.openapi.servers=/api
+mp.openapi.servers=https://api.acme.com/api
 ----
 
-*The other way.* `@ApplicationPath("/api")` on a class of the application moves the resources too, and Grimm puts it in front of each path: no key is needed.
-
-*What it does not cover.* Both at once. The context path then wins for the resources, and the document keeps the value of `@ApplicationPath`, which is wrong: use one of them.
+*What it does not cover.* Resources served on several paths, by several mounts: one document has one path for all, and they keep their `@ApplicationPath`. Resources served as a Servlet (`vidocq.rest.mode=servlet`): the context root is `vidocq.servlet.context-path`, which the document does not know; name it in `mp.openapi.servers`. On 0.5.0 the document knew neither key.
 ====
 
 [#openapi-public-explained%collapsible]
@@ -191,16 +191,7 @@ mp.openapi.scan.exclude.packages=com.acme.admin
 
 When several keys match a resource, an excluded class wins, then a class that is asked for, then the longest package name.
 
-*What it does not cover.* With the annotation processor, which every Vidocq application has, the simplest resources are described when they are compiled, and these keys do not remove them: those whose methods take and return simple types, and which carry no annotation of OpenAPI. `mp.openapi.scan.disable=true` leaves them too.
-
-*What to do.* One annotation of OpenAPI on the class is enough for the keys to apply to it, `@Tag` for instance:
-
-[source,java]
-----
-@Path("/admin")
-@Tag(name = "admin")
-public class AdminResource {
-----
+*What it does not cover.* [.tag-new]#NEW# The keys apply to the resources the annotation processor described when they were compiled, as to the others: a hidden resource and its schemas leave the document, and `mp.openapi.scan.disable=true` leaves out every resource. On 0.5.0 they did not, and the simplest resources stayed in the document. The keys are read at start: change them without compiling again.
 
 To leave a single operation out whatever the configuration, write `@Operation(hidden = true)` on its method.
 ====
@@ -248,7 +239,7 @@ servers:
 
 The Swagger UI then offers the two addresses, and calls the first.
 
-*When to change it.* When a proxy puts a prefix in front of the application, when the application is a WAR (`/shop`), with <<context-path-explained,`vidocq.rest.context-path`>>, or when the document is given to clients that did not read it from the application. The value changes with the environment, so it is a good candidate for the variable `MP_OPENAPI_SERVERS`.
+*When to change it.* When a proxy puts a prefix in front of the application, when the application is a WAR (`/shop`), when it declares a server and has a <<context-path-explained,`vidocq.rest.context-path`>>, or when the document is given to clients that did not read it from the application. The value changes with the environment, so it is a good candidate for the variable `MP_OPENAPI_SERVERS`.
 
 *What it does not cover.* A browser refuses the calls to another host unless that host accepts them (CORS).
 ====

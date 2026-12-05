@@ -17,7 +17,7 @@ cd my-openapi
 
 In an existing application, `vidocq extension add openapi-grimm,openapi-ui-grimm` does it: xref:integration.adoc#vidocq-add[what it writes].
 
-The project has a first resource, `GET /hello`: nothing more is needed to have a document. Start it with `vidocq dev`, and open http://localhost:8080/openapi/ui/[^], with its last slash, or ask for the document:
+The project has a first resource, `GET /hello`: nothing more is needed to have a document. Start it with `vidocq dev`, and open http://localhost:8080/openapi/ui/[^], or ask for the document:
 
 [source,console]
 ----
