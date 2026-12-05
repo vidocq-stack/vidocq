@@ -23,15 +23,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Server;
+import io.vidocq.chappe.api.StatusCode;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -169,5 +176,121 @@ class DisconnectProbeTest {
             assertTrue(all.contains("SECOND"), "pipelined request lost by the probe: " + all);
             assertEquals(1, disconnected.getCount(), "no disconnect should have fired");
         }
+    }
+
+    /**
+     * A release that waits for the body's producer (a servlet still running after a {@code HEAD} was answered)
+     * arms the probe to learn that the client left (BUG-20261205-87).
+     */
+    @Test
+    void aProbeArmedWhileTheResponseBodyIsReleasedFiresWhenTheClientLeaves() throws Exception {
+        var disconnected = new CountDownLatch(1);
+        var armed = new AtomicBoolean();
+        var fired = new CompletableFuture<Boolean>();
+        server = Server.builder()
+                .port(0)
+                .handler(req -> Response.builder()
+                        .status(StatusCode.OK)
+                        .body(releasedWith(Body.of("ok"), () -> {
+                            armed.set(req.onDisconnect(disconnected::countDown));
+                            fired.complete(await(disconnected));
+                        }))
+                        .build())
+                .build();
+        server.start();
+
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
+            socket.setSoTimeout(5000);
+            socket.getOutputStream().write("HEAD / HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            assertTrue(readHead(socket).startsWith("HTTP/1.1 200"));
+        } // client gone (FIN) while the release waits
+
+        assertTrue(fired.get(10, TimeUnit.SECONDS), "the disconnect callback should fire during the release");
+        assertTrue(armed.get(), "the probe should arm while the response body is released");
+    }
+
+    /**
+     * A probe armed while the response body is released stops with the release: it never reads the connection
+     * while the next request is parsed, and the next request may arm one of its own (BUG-20261205-87).
+     */
+    @Test
+    void aProbeArmedWhileTheResponseBodyIsReleasedStopsWithTheRelease() throws Exception {
+        var armedDuringRelease = new AtomicBoolean();
+        var armedByTheNextRequest = new AtomicBoolean();
+        server = Server.builder()
+                .port(0)
+                .handler(req -> {
+                    if (req.path().equals("/first")) {
+                        return Response.builder()
+                                .status(StatusCode.OK)
+                                .body(releasedWith(
+                                        Body.of("FIRST"), () -> armedDuringRelease.set(req.onDisconnect(() -> {}))))
+                                .build();
+                    }
+                    armedByTheNextRequest.set(req.onDisconnect(() -> {}));
+                    return Response.ok("SECOND");
+                })
+                .build();
+        server.start();
+
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
+            socket.setSoTimeout(5000);
+            var out = socket.getOutputStream();
+            out.write("GET /first HTTP/1.1\r\nHost: x\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.write(
+                    "GET /second HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+            String all = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
+            assertTrue(all.contains("FIRST") && all.contains("SECOND"), all);
+        }
+        assertTrue(armedDuringRelease.get(), "the probe should arm while the response body is released");
+        assertTrue(armedByTheNextRequest.get(), "the probe of the release should be stopped before the next request");
+    }
+
+    /** {@code body}, whose release runs {@code onRelease} first. */
+    private static Body releasedWith(Body body, Runnable onRelease) {
+        return new Body() {
+            @Override
+            public long contentLength() {
+                return body.contentLength();
+            }
+
+            @Override
+            public InputStream asInputStream() {
+                return body.asInputStream();
+            }
+
+            @Override
+            public Flow.Publisher<ByteBuffer> asPublisher() {
+                return body.asPublisher();
+            }
+
+            @Override
+            public void release() {
+                onRelease.run();
+                body.release();
+            }
+        };
+    }
+
+    private static boolean await(CountDownLatch latch) {
+        try {
+            return latch.await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    private static String readHead(Socket socket) throws IOException {
+        var head = new StringBuilder();
+        var in = socket.getInputStream();
+        int c;
+        while ((c = in.read()) != -1) {
+            head.append((char) c);
+            if (head.toString().endsWith("\r\n\r\n")) break;
+        }
+        return head.toString();
     }
 }

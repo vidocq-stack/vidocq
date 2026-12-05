@@ -220,13 +220,19 @@ public final class HttpConnection {
 
         // From here on, the handler's response body is released on every exit: written,
         // failed while writing the head or the body, never read (HEAD, 204, 304), or
-        // replaced. A live body's producer must never wait for a reader that is gone.
+        // replaced. A live body's producer must never wait for a reader that is gone. A release
+        // that waits for its producer may arm the disconnect probe (Request.onDisconnect); the
+        // probe stops with the release, before the connection is read again (BUG-20261205-87).
         try {
             if (!respond(handled, bodyStream, keepAlive)) {
                 return false;
             }
         } finally {
-            releaseBody(handled);
+            try {
+                releaseBody(handled);
+            } finally {
+                disarmDisconnectProbe();
+            }
         }
 
         return afterResponse(bodyStream, keepAlive);

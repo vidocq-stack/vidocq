@@ -120,6 +120,12 @@ public interface Request {
      * disarmed as soon as the handler returns; once the response is being
      * written, a disconnect surfaces as a write failure instead.
      *
+     * <p>It may also be armed from {@link Body#release()} of the response body,
+     * on the server's thread: a release that waits for the body's producer
+     * (an application still running after its response was written, such as
+     * the answer to a {@code HEAD}) learns that the client left. That probe is
+     * disarmed once the release returns, before the connection is read again.
+     *
      * @return {@code true} if the probe was armed; {@code false} when the
      *         transport cannot probe — current limitations: TLS and HTTP/2
      *         connections, and requests whose body has not been fully
