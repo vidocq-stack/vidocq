@@ -26,10 +26,35 @@ NOTE: Kerckhoffs is a preview component: released, not complete and not certifie
 | <<password-hash>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+Kerckhoffs reads no configuration key: its settings are the annotations of Jakarta Security and the parameters of `Pbkdf2PasswordHash`, which mean the same everywhere. Today Kerckhoffs runs in a Vidocq application only. On Open Liberty, WildFly, GlassFish and Payara, the server's own Jakarta Security reads the same annotations, and Kerckhoffs must not be in the WAR (xref:integration.adoc#servers[Integration]). The keys around it belong to the Servlet and REST extensions, and work in a Vidocq application only.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `@BasicAuthenticationMechanismDefinition` and the other annotations of <<mechanism>>, <<users>> and <<remember-me>>
+| Yes
+| Not Kerckhoffs: the server's Jakarta Security reads the same annotations
+| No: Kerckhoffs has no start outside Vidocq (xref:integration.adoc#main[Integration])
+
+| `Pbkdf2PasswordHash.Iterations` and the other parameters of <<password-hash>>
+| Yes
+| Not Kerckhoffs: the server's `Pbkdf2PasswordHash` takes the same parameters
+| No, as above
+
+| `vidocq.servlet.session-timeout`, `vidocq.rest.mode` and `vidocq.servlet.users.*` (<<with-vidocq>>)
+| Yes: keys of the Servlet and REST extensions
+| No: the server's own configuration
+| No
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-kerckhoffs-security-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no key. These, of the Servlet extension, act on the logins; they go in `src/main/resources/vidocq.properties`:
+The extension is `vidocq-runtime-kerckhoffs-security-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no key. These keys, Vidocq's only, belong to the Servlet and REST extensions and act on the logins; they go in `src/main/resources/vidocq.properties`:
 
 [cols="3,2,4"]
 |===

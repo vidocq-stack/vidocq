@@ -23,10 +23,60 @@ Every setting of Foy, by the way you use it. A setting that needs more than one 
 
 Foy reads no system property.
 
+[#keys-where]
+== Which keys work where
+
+The `vidocq.servlet.*`, `vidocq.websocket.*` and `vidocq.http.mount.*` keys are read by the Vidocq extensions only: Foy itself reads no key. Alone, the same settings are methods of the builder, or context parameters. `web.xml` and the Servlet annotations are the specification's, the same everywhere. Foy is a Servlet container: it does not run inside Tomcat or Open Liberty, which are containers themselves and read `web.xml` with their own settings. Its other stack is a `main` with Weld or another CDI container (xref:integration.adoc#main-weld[Integration]), set up as alone.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.servlet.context-path` and the other keys of <<servlet-keys>>
+| Yes
+| No: the builder, as alone
+| No: `contextPath(...)`, `sessionTimeoutSeconds(...)`, `defaultResponseCharacterEncoding(...)` (<<standalone-application>>)
+
+| `vidocq.servlet.users.<user>.password` and the other keys of <<security-keys>>
+| Yes
+| No: the builder, as alone
+| No: `user(...)`, `certificateUser(...)`, `confidentialPort(...)`, `rotateSessionIdOnLogin(...)` (<<standalone-security>>)
+
+| `vidocq.http.mount.<mount>.type` and the other keys of <<servlet-mount>>
+| Yes
+| No: you put the result of the builder on the Chappe server yourself
+| No: as in the column before
+
+| `vidocq.websocket.allowed-origins` (<<websocket-keys>>)
+| Yes
+| No: the context parameter `io.vidocq.foy.websocket.allowed-origins` (<<websocket>>)
+| No: the same context parameter
+
+| The context parameters `io.vidocq.foy.websocket.allowed-origins` and `io.vidocq.foy.websocket.allowed-origins.setting-name` (<<websocket>>)
+| Use the key `vidocq.websocket.allowed-origins`: the extension fills them from it
+| Yes
+| Yes, with `initParameter(...)` of the builder or a `<context-param>`
+
+| `web.xml` and the annotations (<<servlet-settings>>)
+| Yes, in `src/main/resources/WEB-INF/web.xml`
+| Yes
+| Yes
+
+| The request body limits (<<body-limits>>)
+| No: the defaults, no key
+| Yes, the methods of the builder
+| Yes, the methods of the builder
+
+| `Session.setMaxIdleTimeout(...)` and the other calls of the WebSocket API (<<websocket>>)
+| Yes
+| Yes
+| Yes
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extensions are `vidocq-runtime-foy-servlet-extension` and, for WebSocket, `vidocq-runtime-foy-websocket-extension`; how to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. Their keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the servlets answer on `http://localhost:8080/`.
+The extensions are `vidocq-runtime-foy-servlet-extension` and, for WebSocket, `vidocq-runtime-foy-websocket-extension`; how to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. Their keys are Vidocq's only, read by these extensions; they go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the servlets answer on `http://localhost:8080/`.
 
 [#who-wins]
 === A key or web.xml: who wins

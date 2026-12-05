@@ -21,10 +21,35 @@ The settings of the tags are the six of the specification. They decide the langu
 | <<limits>>: timeouts and XML references, which have no setting
 |===
 
+[#keys-where]
+== Which keys work where
+
+The six settings are the context parameters of the specification, `jakarta.servlet.jsp.jstl.fmt.*` and `jakarta.servlet.jsp.jstl.sql.*`. Bodoni reads them itself, through the standard `Config` class of the JSTL API: they are the same in a Vidocq application, on a server and in a `main`. Only the file that holds them changes. The Vidocq extension adds no key of its own; under Vidocq, the database of the `sql:` tags comes from the keys of two other extensions. On Open Liberty, WildFly, GlassFish and Payara, the tags of the server read the same parameters when Bodoni is not in the WAR: xref:integration.adoc#open-liberty[Integration].
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `jakarta.servlet.jsp.jstl.fmt.locale` and the other keys of <<fmt>>
+| Yes, in `src/main/resources/WEB-INF/web.xml`
+| Yes, in `WEB-INF/web.xml` of the WAR (<<standalone>>)
+| Yes, with Foy, in `src/main/resources/WEB-INF/web.xml` (<<standalone>>)
+
+| `jakarta.servlet.jsp.jstl.sql.dataSource` and `maxRows` (<<sql>>)
+| Yes, in `src/main/resources/WEB-INF/web.xml`; the JNDI name comes from the Naming extension (<<vidocq-data-source>>)
+| Yes, in `WEB-INF/web.xml`; the JNDI name is the one of a pool of the server
+| Yes. Without a JNDI provider in the `main`, `dataSource` is a JDBC address (<<data-source-explained>>)
+
+| `vidocq.pool.*` and `vidocq.naming.*` (<<vidocq-data-source>>)
+| Yes: keys of the Pool and Naming extensions, in `vidocq.properties`
+| No: a pool and a JNDI name of the server
+| No: a JDBC address in `dataSource`, or a `DataSource` your code gives `Config.set`
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-bodoni-jstl-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It reads no key of `vidocq.properties`. The settings are context parameters, in `src/main/resources/WEB-INF/web.xml`:
+The extension is `vidocq-runtime-bodoni-jstl-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It reads no key of `vidocq.properties`. The settings are the context parameters of the specification, the same as on any server, in `src/main/resources/WEB-INF/web.xml`:
 
 [source,xml]
 ----
@@ -41,7 +66,7 @@ Where the pages go and how they are read: xref:{page-component-version}@ibarra::
 [#vidocq-data-source]
 === The database of the `sql:` tags
 
-Under Vidocq, the database is a pool of the Pool extension, and the tags find it by a name, through the Naming extension:
+The keys of this section are Vidocq's only. Under Vidocq, the database is a pool of the Pool extension, and the tags find it by a name, through the Naming extension:
 
 [source,bash]
 ----
