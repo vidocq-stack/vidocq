@@ -38,6 +38,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -1122,7 +1123,8 @@ final class RuntimeBindingRegistry {
     }
 
     private static boolean samePackage(Class<?> a, Class<?> b) {
-        return a.getClassLoader() == b.getClassLoader() && a.getPackageName().equals(b.getPackageName());
+        // equals of a class loader is identity; Objects.equals also covers the null of the boot loader
+        return Objects.equals(a.getClassLoader(), b.getClassLoader()) && a.getPackageName().equals(b.getPackageName());
     }
 
     /**
