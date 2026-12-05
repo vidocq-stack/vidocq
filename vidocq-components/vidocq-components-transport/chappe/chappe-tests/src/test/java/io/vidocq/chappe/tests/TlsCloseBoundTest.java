@@ -162,7 +162,7 @@ class TlsCloseBoundTest {
      * Starts a raw blocking write of 32 MiB, far more than both socket buffers hold, and returns once it has
      * stalled: it has written bytes, and written no more for 300 ms. A blocking write returns after a partial
      * write, hence the loop. Waiting a fixed time instead let a loaded machine (a parallel build) start the close
-     * before the writer had written anything: the close_notify then went out at once (BUG-20261205-91).
+     * before the writer had written anything: the close_notify then went out at once (BUG-20261205-96).
      */
     private static Thread startStalledWriter(SocketChannel channel) throws InterruptedException {
         AtomicLong written = new AtomicLong();

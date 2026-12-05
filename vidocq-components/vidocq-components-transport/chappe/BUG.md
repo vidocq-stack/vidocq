@@ -5,10 +5,11 @@ cause hypothesis, and status.
 
 ---
 
-## BUG-20261205-91 — `TlsCloseBoundTest` closes before its stalled writer has written anything, under load
+## BUG-20261205-96 — `TlsCloseBoundTest` closes before its stalled writer has written anything, under load
 
 - **Date**: 2026-12-05
-- **Status**: FIXED on `fix/chappe-tls-close-test-stall`
+- **Status**: FIXED on `fix/chappe-tls-close-test-stall` (Vidocq/vidocq#972), first under the id BUG-20261205-91, which
+  Dirac's BUG.md holds too
 - **Module**: `chappe-tests` (`TlsCloseBoundTest`, test code only)
 - **Symptom**: in a parallel build of the whole reactor with its tests (`-T 1C`),
   `aPeerThatStopsReadingCannotPinTheClose` failed: `the close_notify write must have blocked until the close budget
