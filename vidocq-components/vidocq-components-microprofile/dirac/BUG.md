@@ -6,6 +6,46 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261205-91 — The text output has no `_max` gauge, and a histogram has no quantile
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/doc-agent-bugs`)
+
+### Symptom
+
+`GET /metrics` writes a histogram as a Prometheus `histogram` with a single `+Inf` bucket, without its quantiles, and
+neither a histogram nor a timer has the `<name>_max` gauge. MicroProfile Metrics 5.1.1, table 2 of the Prometheus
+format, asks for `<name>_max` (a gauge, `getSnapshot().getMax()`), the quantiles, `_count` and `_sum`; a histogram is
+a `histogram` only when buckets are configured ("Defining histogram-buckets for histograms and timers").
+
+### Minimal reproduction
+
+```java
+var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+registry.histogram("payload.size").update(250);
+System.out.println(new OpenMetricsFormatter().format(registry));
+// # TYPE payload_size histogram, payload_size_bucket{le="+Inf"} 1, _count, _sum: no quantile, no payload_size_max
+```
+
+### Cause
+
+`OpenMetricsFormatter.appendHistogram` wrote the buckets only, `prometheusType` called every histogram a
+`histogram`, and nothing wrote the maximum the snapshots already keep. The official TCK does not read these samples.
+
+### Fix
+
+A histogram is written as a timer is: its quantiles, its buckets when some are configured (then the type is
+`histogram`, else `summary`), `_count` and `_sum`. Each histogram and timer name then has a `<name>_max` gauge family,
+one HELP and one TYPE line, one sample per tag set; a timer's in seconds. Tests, red before the fix:
+`OpenMetricsFormatterTest.writesTheMaximumOfAHistogramAsAGauge`, `writesTheMaximumOfATimerInSeconds`,
+`writesOneMaximumFamilyForAHistogramWithTwoTagSets`, `writesTheConfiguredBucketsOfAHistogram`, and
+`formatsCounterGaugeHistogramAndTimer` (a histogram without buckets is a summary).
+
+Not changed: the specification also appends the unit to a histogram's name (`distance_to_hole_meters`); Dirac does
+not, and changing it renames every histogram with a unit in existing dashboards.
+
+---
+
 ## BUG-20261205-90 — The JSON output is invalid when a tag value or a metric name holds a quote
 
 - **Opening date**: 2026-12-05

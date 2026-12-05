@@ -183,7 +183,7 @@ orders_read_time_seconds_sum 4.65041E-4
 
 *When to change it.* A name without values, `orders_read_time=`, removes the percentiles: only `_count` and `_sum` are left. `*=` does it for every metric, and makes `/metrics` much shorter.
 
-*What it does not cover.* A list without a name, `0.5,0.95`, is ignored: write `*=0.5,0.95`. A percentile is between 0 and 1, both excluded; `95` is dropped without a word, and a list where no value is valid, `*=95`, removes the percentiles as `*=` does. The percentiles of a *histogram* are in the JSON only (`p50`, `p95`), not in the text Prometheus reads: use buckets there. A timer with no call in the last minutes gives `NaN`: Prometheus shows a gap, not a zero.
+*What it does not cover.* A list without a name, `0.5,0.95`, is ignored: write `*=0.5,0.95`. A percentile is between 0 and 1, both excluded; `95` is dropped without a word, and a list where no value is valid, `*=95`, removes the percentiles as `*=` does. [.tag-new]#NEW# The percentiles of a *histogram* are in the text too, as `quantile` labels, as for a timer. A timer with no call in the last minutes gives `NaN`: Prometheus shows a gap, not a zero.
 ====
 
 [#buckets-explained%collapsible]
@@ -191,7 +191,7 @@ orders_read_time_seconds_sum 4.65041E-4
 ====
 *Why it exists.* A percentile is computed in one instance of the application, and two percentiles cannot be added: with three instances, the p95 of the whole is unknown. A bucket counts the values up to a limit; buckets of several instances add up, and Prometheus computes the percentile with `histogram_quantile`.
 
-*What you observe.* Without this key, a histogram gives a single bucket, `+Inf`, which is its count. With limits:
+*What you observe.* Without this key, a histogram is a Prometheus `summary`: its percentiles, `_count`, `_sum`, and no bucket. [.tag-new]#NEW# With limits, it becomes a `histogram`, with its percentiles beside the buckets:
 
 [source,properties]
 ----

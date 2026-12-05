@@ -29,6 +29,9 @@ import org.eclipse.microprofile.metrics.MetricRegistry;
 import org.eclipse.microprofile.metrics.Snapshot;
 import org.eclipse.microprofile.metrics.Timer;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.SortedMap;
@@ -51,19 +54,22 @@ public final class OpenMetricsFormatter {
         Objects.requireNonNull(metadataSource, "metadataSource must not be null");
         var globalTags = GlobalTags.configured();
         var builder = new StringBuilder();
-        var helped = new java.util.HashSet<String>();
-
+        // One HELP and one TYPE line per family, its samples together: the metrics are grouped by name.
+        var byName = new LinkedHashMap<String, List<Map.Entry<MetricID, Metric>>>();
         for (Map.Entry<MetricID, Metric> entry : metrics.entrySet()) {
-            var metricId = entry.getKey();
-            var metric = entry.getValue();
-            var normalizedName = normalizeName(metricId.getName());
-            var metadata = metadataSource.getMetadata(metricId.getName());
+            byName.computeIfAbsent(entry.getKey().getName(), name -> new ArrayList<>()).add(entry);
+        }
 
-            if (helped.add(metricId.getName())) {
-                appendHeader(builder, normalizedName, metric, metadata);
+        for (var family : byName.entrySet()) {
+            var normalizedName = normalizeName(family.getKey());
+            var metadata = metadataSource.getMetadata(family.getKey());
+            var entries = family.getValue();
+
+            appendHeader(builder, normalizedName, entries.getFirst().getValue(), metadata);
+            for (var entry : entries) {
+                appendMetricValue(builder, normalizedName, globalTags.exportedWith(entry.getKey()), entry.getValue());
             }
-
-            appendMetricValue(builder, normalizedName, globalTags.exportedWith(metricId), metric);
+            appendMaximumFamily(builder, normalizedName, metadata, entries, globalTags);
         }
 
         builder.append("# EOF\n");
@@ -71,12 +77,41 @@ public final class OpenMetricsFormatter {
     }
 
     private static void appendHeader(StringBuilder builder, String normalizedName, Metric metric, Metadata metadata) {
-        var description = metadata != null && metadata.getDescription() != null && !metadata.getDescription().isBlank()
+        var family = metric instanceof Timer ? timerFamily(normalizedName) : normalizedName;
+        appendHeader(builder, family, description(metadata, normalizedName), prometheusType(metric));
+    }
+
+    private static void appendHeader(StringBuilder builder, String family, String description, String type) {
+        builder.append("# HELP ").append(family).append(' ').append(escapeHelp(description)).append('\n');
+        builder.append("# TYPE ").append(family).append(' ').append(type).append('\n');
+    }
+
+    private static String description(Metadata metadata, String normalizedName) {
+        return metadata != null && metadata.getDescription() != null && !metadata.getDescription().isBlank()
                 ? metadata.getDescription()
                 : normalizedName;
-        var family = metric instanceof Timer ? timerFamily(normalizedName) : normalizedName;
-        builder.append("# HELP ").append(family).append(' ').append(escapeHelp(description)).append('\n');
-        builder.append("# TYPE ").append(family).append(' ').append(prometheusType(metric)).append('\n');
+    }
+
+    /**
+     * MicroProfile Metrics 5.1, table 2: a histogram or a timer also has a {@code <name>_max} gauge, the value of
+     * {@code getSnapshot().getMax()}; a timer's in seconds (BUG-20261205-91).
+     */
+    private static void appendMaximumFamily(StringBuilder builder, String normalizedName, Metadata metadata,
+                                            List<Map.Entry<MetricID, Metric>> entries, GlobalTags globalTags) {
+        var first = entries.getFirst().getValue();
+        if (!(first instanceof Histogram) && !(first instanceof Timer)) {
+            return;
+        }
+        var family = (first instanceof Timer ? timerFamily(normalizedName) : normalizedName) + "_max";
+        appendHeader(builder, family, description(metadata, normalizedName), "gauge");
+        for (var entry : entries) {
+            var tags = globalTags.exportedWith(entry.getKey());
+            if (entry.getValue() instanceof Timer timer) {
+                appendSample(builder, family, tags, Map.of(), nanosToSeconds(timer.getSnapshot().getMax()));
+            } else if (entry.getValue() instanceof Histogram histogram) {
+                appendSample(builder, family, tags, Map.of(), histogram.getSnapshot().getMax());
+            }
+        }
     }
 
     private static void appendMetricValue(StringBuilder builder, String normalizedName, SortedMap<String, String> tags, Metric metric) {
@@ -102,11 +137,19 @@ public final class OpenMetricsFormatter {
 
     private static void appendHistogram(StringBuilder builder, String normalizedName, SortedMap<String, String> tags, Histogram histogram) {
         var snapshot = histogram.getSnapshot();
-        for (Snapshot.HistogramBucket bucket : snapshot.bucketValues()) {
+        // MicroProfile Metrics 5.1, table 2: the quantiles, then the buckets when some are configured.
+        for (Snapshot.PercentileValue percentile : snapshot.percentileValues()) {
+            appendSample(builder, normalizedName, tags,
+                    Map.of("quantile", formatNumber(percentile.getPercentile())), percentile.getValue());
+        }
+        var buckets = snapshot.bucketValues();
+        for (Snapshot.HistogramBucket bucket : buckets) {
             appendSample(builder, normalizedName + BUCKET_SUFFIX, tags,
                     Map.of("le", formatNumber(bucket.getBucket())), bucket.getCount());
         }
-        appendSample(builder, normalizedName + BUCKET_SUFFIX, tags, Map.of("le", "+Inf"), histogram.getCount());
+        if (buckets.length > 0) {
+            appendSample(builder, normalizedName + BUCKET_SUFFIX, tags, Map.of("le", "+Inf"), histogram.getCount());
+        }
         appendSample(builder, normalizedName + "_count", tags, Map.of(), histogram.getCount());
         appendSample(builder, normalizedName + "_sum", tags, Map.of(), histogram.getSum());
     }
@@ -198,8 +241,9 @@ public final class OpenMetricsFormatter {
         if (metric instanceof Gauge) {
             return "gauge";
         }
-        if (metric instanceof Histogram) {
-            return "histogram";
+        if (metric instanceof Histogram histogram) {
+            // MicroProfile Metrics 5.1, table 2 and "Defining histogram-buckets for histograms and timers".
+            return histogram.getSnapshot().bucketValues().length > 0 ? "histogram" : "summary";
         }
         if (metric instanceof Timer timer) {
             // MicroProfile Metrics 5.1, "Defining histogram-buckets for histograms and timers".

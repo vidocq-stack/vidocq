@@ -94,7 +94,7 @@ Two formats are produced by `dirac-core`, both hand-written with `StringBuilder`
 | Format | Detail
 
 | OpenMetrics / Prometheus text
-| Content-Type `text/plain;version=0.0.4;charset=utf-8`. `# HELP`, `# TYPE` lines, then samples — counters carry a `_total` sample suffix, timers a `_seconds` one — and the output ends with the `# EOF` marker. Emitted by `OpenMetricsFormatter`. Default format with no `Accept`.
+| Content-Type `text/plain;version=0.0.4;charset=utf-8`. `# HELP`, `# TYPE` lines, then samples — counters carry a `_total` sample suffix, timers a `_seconds` one — and the output ends with the `# EOF` marker. A histogram or a timer is a `summary` with its quantiles, or a `histogram` when buckets are configured; [.tag-new]#NEW# each also has a `_max` gauge, its highest value. Emitted by `OpenMetricsFormatter`. Default format with no `Accept`.
 
 | JSON
 | Content-Type `application/json`. MP Metrics §3.2 tree — one object per scope, containing one object per metric. Emitted by `JsonMetricsFormatter`, no third-party JSON engine, in the spirit of xref:champollion::index.adoc[Champollion]. Each key is `name;tag=value;...`, the tags sorted by name; [.tag-new]#NEW# a semicolon in a tag value becomes an underscore, and a quote, a backslash or a control character is escaped.
