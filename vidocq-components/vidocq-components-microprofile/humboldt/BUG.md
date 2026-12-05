@@ -813,3 +813,15 @@
   - unknown name: OpenTelemetry, `sdk-environment-variables.md`, "Enum": the implementation "MUST generate a warning and gracefully ignore the setting".
 - **Fix**: the system property, then the environment variable (then the files, under Vidocq); no "pipeline active" for a disabled SDK, `HumboldtAutoConfigure` already logs that it is disabled; one slash before the signal path; a warning with the key, the value, the default that applies and the accepted values. An unknown OTLP protocol and an invalid timeout still fail the start, as before.
 - **Regression tests**: `EnvConfigTest`, `HumboldtAutoConfigureExportersTest`, `UnknownNamesTest` (humboldt-runtime), `HumboldtStartTest` (Vidocq extension).
+
+## BUG-20261205-97 — `http.route` loses the method part when the resource method inherits its `@Path`
+- **Date**: 2026-12-05 — **Status**: FIXED (`fix/resource-binding-locators`)
+- **Component**: humboldt-rest (`HumboldtServerRequestFilter.readTemplate`)
+- **Symptom**: a resource class `@Path("accounts")` implements an interface whose method carries `@GET @Path("{id}")`;
+  the server span of `GET /accounts/42` has `http.route=/accounts` instead of `/accounts/{id}`. Every request of the
+  interface's methods lands in one route.
+- **Minimal repro**: `ResourceTemplateInheritanceTest.thePathOfAnImplementedInterfaceMethodCounts`.
+- **Root cause**: the filter read `@Path` on the method `ResourceInfo.getResourceMethod()` names. Since Cassini
+  BUG-20261204-13 it names the implementation, as Jersey and RESTEasy do, and the implementation carries no `@Path`.
+- **Fix**: `annotatedMethod` finds the method whose JAX-RS annotations the resource method uses, as Jakarta REST 4.0
+  §3.6 says: itself when it has one, else up the superclasses, then in the interfaces.

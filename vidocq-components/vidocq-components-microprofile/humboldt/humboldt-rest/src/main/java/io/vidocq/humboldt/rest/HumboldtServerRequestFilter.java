@@ -241,10 +241,60 @@ public class HumboldtServerRequestFilter implements ContainerRequestFilter {
             if (classPath != null) appendPathSegment(sb, classPath.value());
         }
         if (resourceMethod != null) {
-            Path methodPath = resourceMethod.getAnnotation(Path.class);
+            Method annotated = annotatedMethod(resourceMethod);
+            Path methodPath = annotated.getAnnotation(Path.class);
             if (methodPath != null) appendPathSegment(sb, methodPath.value());
         }
         return sb.toString();
+    }
+
+    /**
+     * Jakarta REST 4.0 §3.6: the method whose JAX-RS annotations {@code method} uses. {@code method} itself when it
+     * carries one; otherwise the first method of the same signature carrying one, up the superclasses, then in the
+     * interfaces, a superclass winning over an interface. {@code ResourceInfo.getResourceMethod()} names the method
+     * the request runs, which may take its {@code @Path} from the method it implements (BUG-20261205-97).
+     */
+    static Method annotatedMethod(Method method) {
+        if (hasJaxRsAnnotation(method)) return method;
+        for (Class<?> c = method.getDeclaringClass().getSuperclass(); c != null && c != Object.class;
+                c = c.getSuperclass()) {
+            Method found = declaredWithAnnotations(c, method);
+            if (found != null) return found;
+        }
+        for (Class<?> c = method.getDeclaringClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            Method found = inInterfaces(c.getInterfaces(), method);
+            if (found != null) return found;
+        }
+        return method;
+    }
+
+    private static Method inInterfaces(Class<?>[] interfaces, Method method) {
+        for (Class<?> i : interfaces) {
+            Method found = declaredWithAnnotations(i, method);
+            if (found == null) found = inInterfaces(i.getInterfaces(), method);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
+    private static Method declaredWithAnnotations(Class<?> type, Method method) {
+        try {
+            Method declared = type.getDeclaredMethod(method.getName(), method.getParameterTypes());
+            return hasJaxRsAnnotation(declared) ? declared : null;
+        } catch (NoSuchMethodException _) {
+            return null;
+        }
+    }
+
+    private static boolean hasJaxRsAnnotation(Method method) {
+        for (java.lang.annotation.Annotation a : method.getAnnotations()) {
+            Class<? extends java.lang.annotation.Annotation> type = a.annotationType();
+            if (type.getPackageName().startsWith("jakarta.ws.rs")
+                    || type.isAnnotationPresent(jakarta.ws.rs.HttpMethod.class)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void appendPathSegment(StringBuilder sb, String segment) {
