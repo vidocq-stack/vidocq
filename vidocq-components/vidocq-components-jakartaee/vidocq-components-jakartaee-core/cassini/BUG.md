@@ -1429,7 +1429,7 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 
 - **Date**: 2026-12-04
 - **Status**: FIXED (fix/cassini-implementing-method-security)
-- **Severity**: high (authorization bypass; vidocq-security-scans#96, scan finding `20261203-F2`)
+- **Severity**: high (authorization bypass)
 - **Symptom**: when a resource method takes its JAX-RS annotations from the interface or superclass method it
   implements (§3.6), a `@RolesAllowed`, `@DenyAll` or `@NameBinding` annotation placed on the implementation only had
   no effect: the method ran for any caller. `ResourceInfo.getResourceMethod()` named the interface method.
@@ -1442,8 +1442,35 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   interceptors. Cervantes' `RolesAllowedDynamicFeature` falls back to the inherited declaration when the
   implementation carries none of `@DenyAll`, `@RolesAllowed` and `@PermitAll`, so an annotation on the interface
   method keeps working.
-- **Open**: on the dynamic path (a locator that returns `Object`), the route keeps the annotated method, because the
-  returned instance may be a CDI client proxy whose overrides carry no annotation (`20261203-F26`).
+- **Sub-resource locators**: this fix covered the routes of a resource class. On a route a sub-resource locator leads
+  to, the annotated method stayed the one the features saw: BUG-20261205-96, fixed.
+
+## BUG-20261205-96 — Security annotations on a sub-resource reached through a locator are ignored
+
+- **Date**: 2026-12-05
+- **Status**: FIXED (`fix/resource-binding-locators`)
+- **Severity**: high (authorization bypass)
+- **Symptom**: a sub-resource locator returns an object whose class implements or overrides the resource method with
+  a `@RolesAllowed`, a `@DenyAll`, a marker a `DynamicFeature` reads, or a `@NameBinding`, the JAX-RS annotations being
+  on an interface or a superclass (§3.6). The annotation had no effect, and the method ran for any caller, when the
+  locator is declared to return `Object`, an interface or an abstract class, or a class whose subclass it returns. A
+  Vauban client proxy or intercepted subclass of the returned bean hid it too. BUG-20261204-13 fixed the same flaw on
+  the routes of a resource class only.
+- **Minimal repro**: `LocatedImplementationBindingTest` (cassini-core): `GET /loc/iface/secret` answered 200 where the
+  implementation denies it, and the response filter bound on the implementation did not run.
+- **Cause**: the implementation method of a route was decided once, from the type the scan saw: the type a static
+  locator declares, or, on the dynamic path (`Object`), the annotated method itself, to step over a client proxy whose
+  overrides carry no annotation.
+- **Fix**: `ResourceMethod.onInstanceOf` decides it at the request, on the object the locator chain returned: the
+  class behind it (`classBehind` sets aside a final `<Bean>_ClientProxy`, a `<Bean>$$Intercepted`, a Weld `$$_Weld`
+  class, a synthetic class) and the method of that class that implements or overrides the route's method. Both paths
+  (`Invoker.walkStaticLocators`, `DynamicLocatorDispatch.dispatchOnInstance`) run the dynamic features for it, once per
+  class and method, and publish its route before the post-matching filters: `ResourceInfo`, the features and the name
+  bindings see it.
+- **Not covered**: a client proxy that does not extend its bean class (a bean with a `final` method, Vauban
+  BUG-20261118-20) gives no class to read; the route keeps the annotated method there, as before. A leaf class that
+  overrides, without annotation, a method of a middle class that carries one: the leaf's method is the one the request
+  runs, and Java does not inherit method annotations; Jersey and RESTEasy behave the same.
 
 ## BUG-20261205-80 — The interface of a REST client is served as a resource of the application
 

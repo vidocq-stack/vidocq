@@ -353,10 +353,11 @@ public final class Invoker {
      * {@link #invokeInternal}: what a phase found and the next ones read.
      */
     private static final class Invocation {
-        final MatchResult match;
+        /** The match, and below its route: those of the class of the object a locator chain returned, once known. */
+        MatchResult match;
         /** The exchange as the request filters left it so far (CASSINI-056). */
         CassiniHttpExchange request;
-        final ResourceMethod route;
+        ResourceMethod route;
         final MethodParameters declared;
         /** The pre-matching context, when this invocation ran the pre-matching filters. */
         CassiniRequestContext preCtx;
@@ -639,7 +640,9 @@ public final class Invoker {
         inv.request.setAttribute(ATTR_MATCHED_RESOURCES, matched);
         CassiniRequestContext rctx = unmatchedContext(inv.match, inv.request);
         try {
-            return walkLocators(inv, matched, rctx);
+            CassiniHttpResponse ended = walkLocators(inv, matched, rctx);
+            if (ended == null) onLocatedInstance(inv);
+            return ended;
         } catch (WebApplicationException wae) {
             return renderWebAppException(wae, inv.route, inv.chosen, rctx);
         } catch (InvocationTargetException ite) {
@@ -647,6 +650,21 @@ public final class Invoker {
             CassiniHttpResponse mapped = mapResourceThrowable(ite.getCause(), inv.route, inv.chosen, rctx);
             return mapped != null ? mapped : inv.fail(ite.getCause());
         }
+    }
+
+    /**
+     * §3.6, §6.5.5: the route as the class of the object the locator chain returned knows it. A locator declares a
+     * type, an interface or an abstract class often, and returns an object of a class that implements or overrides the
+     * method with annotations of its own: the dynamic features see that method, and its name bindings bind filters,
+     * before the post-matching filters run (BUG-20261205-96).
+     */
+    private void onLocatedInstance(Invocation inv) {
+        ResourceMethod onInstance = inv.route.onInstanceOf(inv.target.getClass());
+        if (onInstance.equals(inv.route)) return;
+        filters.applyDynamicFeatures(onInstance);
+        inv.route = onInstance;
+        inv.match = new MatchResult(onInstance, inv.match.pathParams(), inv.match.rawPathParams());
+        publishCurrent(inv.match, inv.request);
     }
 
     /** 5. The instance the resource method runs on, with its fields injected (§9.2): the root

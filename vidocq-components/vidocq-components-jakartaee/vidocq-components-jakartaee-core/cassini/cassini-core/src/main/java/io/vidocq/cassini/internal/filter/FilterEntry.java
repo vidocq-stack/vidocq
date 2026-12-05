@@ -129,7 +129,7 @@ public record FilterEntry<T>(
     /**
      * True if the filter applies to a resource method known by two methods: the one carrying its JAX-RS annotations
      * and the one the request runs, which implements or overrides it (§3.6). They are the same method unless the
-     * JAX-RS annotations are inherited; a binding on either binds the filter (vidocq-security-scans#96).
+     * JAX-RS annotations are inherited; a binding on either binds the filter (BUG-20261204-13).
      */
     public boolean appliesTo(AnnotatedElement method, AnnotatedElement implementation, AnnotatedElement declaringClass) {
         // §6.5.5: dynamic binding — applies strictly to the target method.

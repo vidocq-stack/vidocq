@@ -58,7 +58,7 @@ class RolesAllowedEnforcementTest {
 
     /**
      * Jakarta REST 4.0 §3.6: the JAX-RS annotations of a resource method may live on the interface or superclass
-     * method it implements. Cassini then hands the feature the implementation (vidocq-security-scans#96), and a
+     * method it implements. Cassini then hands the feature the implementation (Cassini BUG-20261204-13), and a
      * security annotation on the inherited declaration must still count.
      */
     interface SecuredApi {

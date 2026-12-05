@@ -191,8 +191,12 @@ final class DynamicLocatorDispatch {
         }
         // The final method runs on the current instance, with its filters (§6.5, CASSINI-050): those the dynamic
         // features bind to it too, which first meet a method of a class returned at run time here (CASSINI-052).
-        host.filters().applyDynamicFeatures(subMatch.method());
-        return host.invokeLocated(subMatch, request, instance);
+        // They see the method of the instance's class, a container's proxy or subclass set aside (BUG-20261205-96).
+        ResourceMethod onInstance = subMatch.method().onInstanceOf(cls);
+        MatchResult located = onInstance.equals(subMatch.method()) ? subMatch
+                : new MatchResult(onInstance, subMatch.pathParams(), subMatch.rawPathParams());
+        host.filters().applyDynamicFeatures(onInstance);
+        return host.invokeLocated(located, request, instance);
     }
 
     /**
@@ -222,8 +226,8 @@ final class DynamicLocatorDispatch {
         Set<String> mc = orClass(setOf(m.getAnnotation(Consumes.class)), classConsumes);
         if (verb != null) {
             // cls is the class of the instance the locator returned, which may be a CDI client proxy whose
-            // overrides carry no annotation: the route keeps m as the method a feature reads, rather than the
-            // proxy's override (the proxy case is 20261203-F26 of vidocq-security-scans).
+            // overrides carry no annotation: the route keeps m, and dispatchOnInstance resolves the method of the
+            // class behind the proxy (ResourceMethod.onInstanceOf).
             Method target = accessible(m);
             out.add(new ResourceMethod(cls, target, verb, UriTemplate.compile(path), mp, mc,
                     null, null, 0, false, target));

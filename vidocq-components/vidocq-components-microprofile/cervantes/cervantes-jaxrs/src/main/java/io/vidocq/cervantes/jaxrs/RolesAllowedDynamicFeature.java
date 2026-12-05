@@ -43,7 +43,7 @@ import java.util.Set;
  * <p>The method level is the resource method, or, when it carries none of the three annotations, the interface or
  * superclass method it implements or overrides (Jakarta REST 4.0 §3.6 lets the JAX-RS annotations live there): the
  * superclasses first, then the interfaces, the first declaration that carries one wins. The resource method is the
- * one the request runs, as {@link ResourceInfo#getResourceMethod()} names it (vidocq-security-scans#96).</p>
+ * one the request runs, as {@link ResourceInfo#getResourceMethod()} names it (Cassini BUG-20261204-13).</p>
  */
 @Provider
 @ApplicationScoped

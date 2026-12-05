@@ -169,7 +169,7 @@ public final class FilterRegistry {
     public void applyDynamicFeatures(io.vidocq.cassini.internal.ResourceMethod route) {
         if (dynamicFeatures.isEmpty() || route.dynamicLocator() || route.javaMethod() == null) return;
         // §6.5.5: the features see the method the request runs, so that the annotations of an implementation of an
-        // inherited resource method (§3.6) count, as @RolesAllowed must (vidocq-security-scans#96).
+        // inherited resource method (§3.6) count, as @RolesAllowed must (BUG-20261204-13).
         ResourceKey key = new ResourceKey(route.beanClass(), route.implementationMethod());
         if (configured.contains(key)) return;
         configuring.lock();

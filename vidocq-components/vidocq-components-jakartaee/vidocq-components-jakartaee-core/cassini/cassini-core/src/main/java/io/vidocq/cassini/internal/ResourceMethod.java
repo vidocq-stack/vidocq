@@ -44,7 +44,9 @@ import java.util.Set;
  * @param implementationMethod the method of {@code beanClass} that the request runs: {@code javaMethod} itself, or
  *                        the method that implements or overrides it. What {@code ResourceInfo.getResourceMethod()}
  *                        names (§6.5.5), and whose annotations bind filters next to those of {@code javaMethod}
- *                        (§6.5.2): a security annotation on it must not be ignored (vidocq-security-scans#96).
+ *                        (§6.5.2): a security annotation on it must not be ignored (BUG-20261204-13). On a route a
+ *                        sub-resource locator leads to, the class of the object it returns decides it, at the request
+ *                        ({@link #onInstanceOf}).
  */
 public record ResourceMethod(
         Class<?> beanClass,
@@ -88,6 +90,47 @@ public record ResourceMethod(
         }
         // Read for its annotations only: the request still runs through javaMethod (adapter or virtual dispatch).
         return found == null ? annotated : found;
+    }
+
+    /**
+     * §3.6, §6.5.5: this route on an object of {@code runtimeClass}, which a sub-resource locator returned: its
+     * resource class is the class behind that object, a container's client proxy or intercepted subclass set aside
+     * ({@link #classBehind}), and its implementation method the method of that class that implements or overrides
+     * {@code javaMethod}. A locator declares a type, an interface or an abstract class often, and the scan saw only
+     * that type: the annotations of the class the request runs, a security one among them, must count
+     * (BUG-20261205-96). This route itself when nothing changes, or when that class is no subtype of the class that
+     * declares {@code javaMethod} (a client proxy that does not extend its bean class).
+     */
+    public ResourceMethod onInstanceOf(Class<?> runtimeClass) {
+        if (javaMethod == null || runtimeClass == null) return this;
+        Class<?> behind = classBehind(runtimeClass);
+        if (!javaMethod.getDeclaringClass().isAssignableFrom(behind)) return this;
+        Method implementation = implementationOf(behind, javaMethod);
+        if (behind == beanClass && implementation.equals(implementationMethod)) return this;
+        return new ResourceMethod(behind, javaMethod, httpMethod, template, produces, consumes, rootBeanClass,
+                locatorChain, classPathLiterals, dynamicLocator, implementation);
+    }
+
+    /**
+     * The class an object of {@code runtimeClass} stands for: {@code runtimeClass}, or the class above the classes a
+     * CDI container generates around a bean, whose overrides carry no annotation. A Vauban client proxy, final and
+     * named {@code <Bean>_ClientProxy}, an intercepted subclass {@code <Bean>$$Intercepted}, a Weld proxy or subclass
+     * ({@code $$_Weld}), or a synthetic class. Cassini depends on no container: it reads their names.
+     */
+    static Class<?> classBehind(Class<?> runtimeClass) {
+        Class<?> cur = runtimeClass;
+        while (cur.getSuperclass() != null && cur.getSuperclass() != Object.class && generatedByAContainer(cur)) {
+            cur = cur.getSuperclass();
+        }
+        return cur;
+    }
+
+    private static boolean generatedByAContainer(Class<?> c) {
+        String name = c.getName();
+        return c.isSynthetic()
+                || (name.endsWith("_ClientProxy") && java.lang.reflect.Modifier.isFinal(c.getModifiers()))
+                || name.contains("$$Intercepted")
+                || name.contains("$$_Weld");
     }
 
     public ResourceMethod(Class<?> beanClass, Method javaMethod, String httpMethod,

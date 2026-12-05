@@ -57,7 +57,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  * {@link DynamicFeature} reads them through {@link ResourceInfo#getResourceMethod()}, which names the implementation
  * (§6.5.5), and a name binding on it selects its filters (§6.5.2), as one on the annotated declaration does. Before
  * this, the route kept only the declaration, and a security annotation on the implementation was silently ignored
- * (vidocq-security-scans#96).
+ * (BUG-20261204-13).
  */
 class InheritedResourceMethodBindingTest {
 
