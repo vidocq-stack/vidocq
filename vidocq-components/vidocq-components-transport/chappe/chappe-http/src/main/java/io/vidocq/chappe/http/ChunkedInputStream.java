@@ -290,7 +290,7 @@ final class ChunkedInputStream extends RequestBodyInputStream {
     }
 
     @Override
-    public int available() {
+    int availableBytes() {
         if (chunkState == ChunkState.READ_DATA && chunkRemaining > 0) {
             return (int) Math.min(buffer.remaining(), chunkRemaining);
         }

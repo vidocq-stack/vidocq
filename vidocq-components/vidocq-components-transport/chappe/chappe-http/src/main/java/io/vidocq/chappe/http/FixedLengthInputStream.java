@@ -67,7 +67,7 @@ final class FixedLengthInputStream extends RequestBodyInputStream {
     }
 
     @Override
-    public int available() {
+    int availableBytes() {
         return (int) Math.min(buffer.remaining(), remaining);
     }
 

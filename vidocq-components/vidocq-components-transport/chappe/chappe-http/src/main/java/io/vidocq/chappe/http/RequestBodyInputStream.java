@@ -23,6 +23,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serial;
 import java.nio.channels.ReadableByteChannel;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
 
 import io.vidocq.chappe.api.RequestBodyTooLargeException;
 
@@ -37,6 +39,16 @@ abstract class RequestBodyInputStream extends InputStream {
     private volatile boolean failed;
     private volatile boolean tooLarge;
 
+    /**
+     * Held by every read and by {@link #detach}: a read runs whole before the connection takes its
+     * buffer back, whatever thread reads (BUG-20261205-105). A {@code ReentrantLock}, never a monitor:
+     * a read may block on the channel, and a virtual thread must not pin its carrier.
+     */
+    private final ReentrantLock lock = new ReentrantLock();
+
+    /** Guarded by {@link #lock}: the connection took its buffer and channel back. */
+    private boolean detached;
+
     /** Whether a read of this body threw. */
     final boolean failed() {
         return failed;
@@ -49,22 +61,70 @@ abstract class RequestBodyInputStream extends InputStream {
 
     @Override
     public final int read() throws IOException {
+        lock.lock();
         try {
+            checkAttached();
             return readByte();
         } catch (IOException | RuntimeException e) {
             recordFailure(e);
             throw e;
+        } finally {
+            lock.unlock();
         }
     }
 
     @Override
     public final int read(byte[] b, int off, int len) throws IOException {
+        lock.lock();
         try {
+            checkAttached();
             return readBytes(b, off, len);
         } catch (IOException | RuntimeException e) {
             recordFailure(e);
             throw e;
+        } finally {
+            lock.unlock();
         }
+    }
+
+    @Override
+    public final int available() {
+        lock.lock();
+        try {
+            return detached ? 0 : availableBytes();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Ends this stream's use of the connection's buffer and channel, before the connection reads another
+     * request through them or gives the buffer back to the server's pool (BUG-20261205-105): every later
+     * read fails with an {@link IOException}. A read in progress on another thread finishes first; a read
+     * that blocks on the channel holds the buffer until the channel is closed.
+     *
+     * @return {@code false} when a read in progress still held the buffer after {@code timeoutNanos}:
+     *         the buffer must not be used again
+     */
+    final boolean detach(long timeoutNanos) {
+        if (!lock.tryLock()) { // free at once even on an interrupted thread (the server stops)
+            try {
+                if (!lock.tryLock(timeoutNanos, TimeUnit.NANOSECONDS)) return false;
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        try {
+            detached = true;
+            return true;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    private void checkAttached() throws IOException {
+        if (detached) throw new IOException("The connection of this request body ended");
     }
 
     private void recordFailure(Exception e) {
@@ -77,6 +137,9 @@ abstract class RequestBodyInputStream extends InputStream {
 
     /** {@link InputStream#read(byte[], int, int)}. */
     abstract int readBytes(byte[] b, int off, int len) throws IOException;
+
+    /** {@link InputStream#available()}. */
+    abstract int availableBytes();
 
     /**
      * Bounds what is left of this body to {@code maxBytes} more bytes on the wire, for the drain of a

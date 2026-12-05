@@ -29,6 +29,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 
 import io.vidocq.chappe.api.*;
 import io.vidocq.chappe.http.internal.HostSyntax;
@@ -87,13 +88,28 @@ public final class HttpConnection {
     /** Set when the loop ends after a response on a live connection: close in stages. */
     private boolean lingerOnClose;
 
+    /**
+     * How long the connection waits, once its channel is closed, for a read of a request body in progress
+     * on another thread to let go of the read buffer (BUG-20261205-105).
+     */
+    private static final long BODY_DETACH_BOUND_NANOS = TimeUnit.SECONDS.toNanos(2);
+
+    /**
+     * The body of the current request, which a thread other than this one may read: detached before the
+     * read buffer serves another request or goes back to the server's pool (BUG-20261205-105).
+     */
+    private RequestBodyInputStream bodyInUse;
+
+    /** Whether nothing reads or writes this connection's buffers any more once {@link #run()} returned. */
+    private volatile boolean buffersReusable;
+
     // --- Client-disconnect probe (Request.onDisconnect) ---
     private volatile boolean bodyPending;
     private volatile boolean probeArmed;
     private volatile Runnable disconnectCallback;
     private volatile Thread probeThread;
-    /** Set when the probe found the client of the current exchange gone: no next request is read. */
-    private volatile boolean clientLeft;
+    /** Set when a probe thread outlived its disarm: it may still read into the read buffer. */
+    private volatile boolean probeOutlived;
 
     /**
      * The channels a connection reads from, writes to and closes: the socket itself in clear text, the
@@ -171,12 +187,39 @@ public final class HttpConnection {
             // Lost connection — silent
             lingerOnClose = false;
         } finally {
-            if (lingerOnClose) {
+            // The lingering close reads through the read buffer: a request body another thread may
+            // still read lets go of it first, or the connection closes at once instead, which also
+            // ends a read blocked on the channel (BUG-20261205-105).
+            if (lingerOnClose && detachBody(0)) {
                 lingeringClose();
             } else {
                 close();
             }
+            buffersReusable = detachBody(BODY_DETACH_BOUND_NANOS) && !probeOutlived;
         }
+    }
+
+    /**
+     * Whether the read and write buffers this connection was given may serve another connection, once
+     * {@link #run()} returned: no request body stream nor disconnect probe can touch them any more. The
+     * server gives them back to its pool only then; otherwise the garbage collector frees them, once the
+     * stream that still holds them is gone (BUG-20261205-105).
+     */
+    public boolean buffersReusable() {
+        return buffersReusable;
+    }
+
+    /**
+     * Detaches the body of the current request from the read buffer and the channel (see
+     * {@link RequestBodyInputStream#detach}); {@code false} when a read in progress on another thread
+     * still held them after {@code timeoutNanos}.
+     */
+    private boolean detachBody(long timeoutNanos) {
+        RequestBodyInputStream body = bodyInUse;
+        if (body == null) return true;
+        if (!body.detach(timeoutNanos)) return false;
+        bodyInUse = null;
+        return true;
     }
 
     /**
@@ -188,7 +231,6 @@ public final class HttpConnection {
     private boolean exchange() throws IOException {
         parser.reset();
         request.reset();
-        clientLeft = false;
 
         // 0-2. Request head: idle wait, request-line and headers, Host header.
         if (!readRequestHead()) {
@@ -212,6 +254,7 @@ public final class HttpConnection {
         if (bodyStream != null) {
             request.body = Body.of(bodyStream, contentLength());
         }
+        bodyInUse = bodyStream;
         bodyPending = bodyStream != null;
 
         // 5. Dispatch to handler with ScopedValue binding
@@ -238,15 +281,23 @@ public final class HttpConnection {
             }
         }
 
-        // A client the probe found gone, or a release interrupted (the server stops), ends the
-        // connection: the requests the client pipelined before it left are never parsed into the
-        // request a producer may still read (BUG-20261205-101).
-        if (clientLeft || Thread.currentThread().isInterrupted()) {
+        // A release interrupted (the server stops) may have returned before the producer it waited
+        // for: the connection closes instead of parsing a next request into the request that
+        // producer may still read (BUG-20261205-101). A release that returned on its own is the end
+        // of the exchange: requests pipelined before the client half-closed are served.
+        if (Thread.currentThread().isInterrupted() || probeOutlived) {
             lingerOnClose = false;
             return false;
         }
 
-        return afterResponse(bodyStream, keepAlive);
+        if (!afterResponse(bodyStream, keepAlive)) return false;
+        // The next request is read through the buffer this body reads: no other thread reads the
+        // body any more (BUG-20261205-105).
+        if (!detachBody(BODY_DETACH_BOUND_NANOS)) {
+            lingerOnClose = false;
+            return false;
+        }
+        return true;
     }
 
     /**
@@ -395,6 +446,12 @@ public final class HttpConnection {
                 && bodyStream != null
                 && (bodyReadFailed(bodyStream) || !readChannel.isOpen() || !drained(bodyStream))) {
             lingerOnClose = readChannel.isOpen();
+            return false;
+        }
+        // The upgraded connection reads through the read buffer: the drained body lets go of it first
+        // (BUG-20261205-105).
+        if ((response instanceof WebSocketUpgrade || response instanceof ConnectionUpgrade)
+                && !detachBody(BODY_DETACH_BOUND_NANOS)) {
             return false;
         }
 
@@ -629,7 +686,6 @@ public final class HttpConnection {
     private void fireDisconnect() {
         if (!probeArmed) return;
         probeArmed = false;
-        clientLeft = true;
         Runnable cb = disconnectCallback;
         disconnectCallback = null;
         if (cb != null) {
@@ -653,6 +709,9 @@ public final class HttpConnection {
             } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
+            // Still running: it may read into the read buffer once more, so the connection reads no
+            // next request, and its buffer never serves another connection (BUG-20261205-105).
+            if (t.isAlive()) probeOutlived = true;
         }
     }
 

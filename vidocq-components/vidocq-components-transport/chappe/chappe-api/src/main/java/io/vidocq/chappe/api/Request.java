@@ -126,9 +126,11 @@ public interface Request {
      * the answer to a {@code HEAD}) learns that the client left. That probe is
      * disarmed once the release returns, before the connection is read again.
      *
-     * <p>Once the callback fired, the connection serves no next request: it
-     * closes after the response, and the requests the client pipelined before
-     * it left are never read.
+     * <p>A half-closed client (FIN) fires the callback too, and may still read:
+     * the requests it pipelined before are served once the response is written
+     * and its body released, never before. The connection reads nothing into
+     * this request while its handler runs or its body's release waits. A
+     * release interrupted by the server's stop closes the connection instead.
      *
      * @return {@code true} if the probe was armed; {@code false} when the
      *         transport cannot probe — current limitations: TLS and HTTP/2

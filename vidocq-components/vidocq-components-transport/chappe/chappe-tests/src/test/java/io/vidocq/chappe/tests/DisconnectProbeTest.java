@@ -249,15 +249,16 @@ class DisconnectProbeTest {
     }
 
     /**
-     * A probe that fires while the response body is released ends the connection: the request the client pipelined
-     * before it left is never parsed, so it never replaces the request a producer may still read
-     * (BUG-20261205-101).
+     * A client that half-closes behind a pipelined request, while the response body is released, gets that request
+     * served once the release returned, never before: it is parsed only then, so it never replaces the request a
+     * producer may still read (BUG-20261205-101).
      */
     @Test
-    void aProbeThatFiresWhileTheResponseBodyIsReleasedClosesTheConnection() throws Exception {
+    void aProbeThatFiresWhileTheResponseBodyIsReleasedServesThePipelinedRequestAfterTheRelease() throws Exception {
         var disconnected = new CountDownLatch(1);
         var fired = new CompletableFuture<Boolean>();
-        var secondServed = new AtomicBoolean();
+        var released = new AtomicBoolean();
+        var secondAfterRelease = new CompletableFuture<Boolean>();
         server = Server.builder()
                 .port(0)
                 .handler(req -> {
@@ -267,10 +268,11 @@ class DisconnectProbeTest {
                                 .body(releasedWith(Body.of("FIRST"), () -> {
                                     req.onDisconnect(disconnected::countDown);
                                     fired.complete(await(disconnected));
+                                    released.set(true);
                                 }))
                                 .build();
                     }
-                    secondServed.set(true);
+                    secondAfterRelease.complete(released.get());
                     return Response.ok("SECOND");
                 })
                 .build();
@@ -285,9 +287,9 @@ class DisconnectProbeTest {
             socket.shutdownOutput(); // the client leaves behind its pipelined request
             String all = new String(socket.getInputStream().readAllBytes(), StandardCharsets.US_ASCII);
             assertTrue(fired.get(10, TimeUnit.SECONDS), "the disconnect callback should fire during the release");
-            assertFalse(all.contains("SECOND"), all);
+            assertTrue(all.contains("SECOND"), all);
         }
-        assertFalse(secondServed.get(), "a connection whose client left serves no next request");
+        assertTrue(secondAfterRelease.get(10, TimeUnit.SECONDS), "the pipelined request is parsed after the release");
     }
 
     /** {@code body}, whose release runs {@code onRelease} first. */

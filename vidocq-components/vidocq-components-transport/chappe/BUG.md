@@ -72,15 +72,44 @@ cause hypothesis, and status.
   request of the connection: a client that half-closed behind a pipelined request had that request parsed, into the
   same `Request` object, while the producer the release waited for could still read it.
 - **Minimal repro**: `DisconnectProbeTest.aProbeArmedWhileTheResponseBodyIsReleasedStopsWithTheRelease`;
-  `DisconnectProbeTest.aProbeThatFiresWhileTheResponseBodyIsReleasedClosesTheConnection` (`HEAD /first` and a
-  pipelined `GET /second`, then a half-close: `/second` was served).
-- **Cause**: the probe was disarmed only when the handler returned and when the connection closed, and a probe that
-  fired did not stop the connection from serving a next request.
+  `DisconnectProbeTest.aProbeThatFiresWhileTheResponseBodyIsReleasedServesThePipelinedRequestAfterTheRelease`
+  (`HEAD /first` and a pipelined `GET /second`, then a half-close: `/second` must be served, and only after the
+  release returned).
+- **Cause**: the probe was disarmed only when the handler returned and when the connection closed.
 - **Fix**: `HttpConnection` disarms the probe once the response body is released, before it reads the connection
-  again, and closes the connection after the response when the probe fired during the exchange (or the release
-  returned with the thread interrupted): the bytes the client sent before it left are never parsed. The Javadoc of
-  `Request.onDisconnect` says the probe may be armed from `Body.release()`, stops with it, and that a connection
-  whose probe fired serves no next request.
+  again: the requests a half-closed client pipelined are parsed only then, and served. A release that returns with
+  the thread interrupted (the server stops), or a probe that outlived its disarm, closes the connection instead. The
+  Javadoc of `Request.onDisconnect` says the probe may be armed from `Body.release()`, stops with it, and that the
+  connection reads nothing into the request while its handler runs or its body's release waits. A first version
+  closed the connection after any probe that fired: a client that pipelined `HEAD` and `GET` and then half-closed
+  got the `HEAD` only (fixed on the same branch, before any release).
+
+## BUG-20261205-105 — HTTP/1.1: a request body read after its connection ended read the next connection's buffer
+
+- **Date**: 2026-12-05
+- **Status**: FIXED on `fix/foy-early-commit-exchange`
+- **Module**: `chappe-http` (`RequestBodyInputStream`, `FixedLengthInputStream`, `ChunkedInputStream`,
+  `HttpConnection`), `chappe-core` (`ChappeServer`)
+- **Origin**: review of Foy's fix of BUG-20261205-87; reproduced on `main` too.
+- **Symptom**: a handler that answers before it reads its request body, and reads it later on another thread, on a
+  connection that closes after the response (`Connection: close`, a body past the 1 MiB drain budget): once the
+  connection ended, its read buffer went back to the server's `ByteBufferPool`, and the next connection read its
+  request and wrote its response through it. The body stream still pointed at that buffer: it read the other
+  client's bytes, its response with its `Set-Cookie` included (Foy: a servlet that closed its output, then read its
+  body, read another client's response).
+- **Minimal repro**: `RequestBodyAfterTheConnectionTest` (fixed length and chunked: `POST /early`,
+  `Connection: close`, 1.5 MiB sent, the handler answers then reads once another client fetched `/victim`); Foy's
+  `ExchangeEndsWithPipelineEndToEndTest.http1AServletThatReadsItsBodyAfterAnsweringReadsItsOwnClientOnly`.
+- **Cause**: the body streams read the connection's pooled read buffer and its channel directly, and nothing ended
+  them when the connection let the buffer go: after the drain, the lingering close, the reuse for the next request,
+  the hand-back to an upgrade, or the server's stop.
+- **Fix**: `RequestBodyInputStream` can be detached, under a lock its reads take: a detached stream reads nothing
+  more (`read` throws `IOException`, `available` answers 0). `HttpConnection` detaches the body of the exchange
+  before it lingers on close, before it parses the next request, before a WebSocket or upgrade takes the connection
+  over, and when it ends. A read in progress on another thread finishes first; if it does not within 2 s (a read
+  blocked on a silent client), the connection closes without lingering and its buffers are dropped rather than
+  pooled (`HttpConnection.buffersReusable()`, read by `ChappeServer`). Likewise when the disconnect probe outlived
+  its disarm. The bytes of a body that was not read are no longer handed to a late reader.
 
 ## BUG-20261205-85 — HTTP/1.1: the chunked decoder read framing a strict front proxy reads otherwise (request smuggling)
 

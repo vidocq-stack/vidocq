@@ -407,13 +407,17 @@ final class ChappeServer implements Server {
     private void handleConnection(SocketChannel channel) {
         ByteBuffer readBuffer = bufferPool.acquire();
         ByteBuffer writeBuffer = bufferPool.acquire();
+        // Whether nothing can touch the buffers any more: a request body read on another thread holds
+        // the read buffer of its HTTP/1.x connection until it is detached (BUG-20261205-105).
+        boolean reusable = false;
         try {
-            if (config.tlsEnabled()) {
-                handleTlsConnection(channel, readBuffer, writeBuffer);
-            } else {
-                handleCleartextConnection(channel, readBuffer, writeBuffer);
-            }
+            reusable = config.tlsEnabled()
+                    ? handleTlsConnection(channel, readBuffer, writeBuffer)
+                    : handleCleartextConnection(channel, readBuffer, writeBuffer);
         } catch (IOException e) {
+            // Thrown before an HTTP/1.x connection ran (HttpConnection.run() throws none), or by an
+            // HTTP/2 connection, whose buffers only its own thread uses.
+            reusable = true;
             LOG.log(System.Logger.Level.DEBUG, () -> "I/O error on connection, closing: " + e.getMessage());
             try {
                 channel.close();
@@ -424,15 +428,17 @@ final class ChappeServer implements Server {
             // Deregister BEFORE returning the buffers so stop() never sees a
             // channel that this thread is about to release a buffer for.
             activeConnections.remove(channel);
-            bufferPool.release(readBuffer);
-            bufferPool.release(writeBuffer);
+            if (reusable) {
+                bufferPool.release(readBuffer);
+                bufferPool.release(writeBuffer);
+            }
         }
     }
 
     /**
      * TLS connection: SSLEngine handshake → ALPN → dispatch.
      */
-    private void handleTlsConnection(SocketChannel channel, ByteBuffer readBuffer, ByteBuffer writeBuffer)
+    private boolean handleTlsConnection(SocketChannel channel, ByteBuffer readBuffer, ByteBuffer writeBuffer)
             throws IOException {
         SSLContext sslContext = config.sslContext();
         SSLEngine engine = sslContext.createSSLEngine();
@@ -465,27 +471,37 @@ final class ChappeServer implements Server {
             readBuffer.flip(); // empty
             new Http2Connection(sslHandler, sslHandler, connectionInfo, handler, config, readBuffer, orphanedHandlers)
                     .run();
-        } else {
-            // HTTP/1.1 — no pre-read: the connection waits for the first request itself, bounded
-            // by idleTimeout like every next one (BUG-20261203-24). Bytes that came with the
-            // handshake's last flight stay in the SslHandler, which unwraps them first.
-            readBuffer.clear();
-            readBuffer.flip(); // empty
-            new HttpConnection(
-                            HttpConnection.Channels.of(sslHandler),
-                            connectionInfo,
-                            handler,
-                            config,
-                            readBuffer,
-                            writeBuffer)
-                    .run();
+            return true;
         }
+        // HTTP/1.1 — no pre-read: the connection waits for the first request itself, bounded
+        // by idleTimeout like every next one (BUG-20261203-24). Bytes that came with the
+        // handshake's last flight stay in the SslHandler, which unwraps them first.
+        readBuffer.clear();
+        readBuffer.flip(); // empty
+        return runHttp1(HttpConnection.Channels.of(sslHandler), connectionInfo, readBuffer, writeBuffer);
+    }
+
+    /**
+     * Runs an HTTP/1.x connection to its end.
+     *
+     * @return whether its buffers may serve another connection ({@link HttpConnection#buffersReusable()})
+     */
+    private boolean runHttp1(
+            HttpConnection.Channels channels,
+            ConnectionInfo connectionInfo,
+            ByteBuffer readBuffer,
+            ByteBuffer writeBuffer) {
+        var connection = new HttpConnection(channels, connectionInfo, handler, config, readBuffer, writeBuffer);
+        connection.run();
+        return connection.buffersReusable();
     }
 
     /**
      * Cleartext connection: byte sniffing → dispatch.
+     *
+     * @return whether the buffers may serve another connection
      */
-    private void handleCleartextConnection(SocketChannel channel, ByteBuffer readBuffer, ByteBuffer writeBuffer)
+    private boolean handleCleartextConnection(SocketChannel channel, ByteBuffer readBuffer, ByteBuffer writeBuffer)
             throws IOException {
         readBuffer.clear();
         // First read bounded by the idle timeout: SO_TIMEOUT is a silent no-op
@@ -494,7 +510,7 @@ final class ChappeServer implements Server {
         int read = BoundedReads.readWithTimeout(channel, channel, readBuffer, config.idleTimeout());
         if (read == -1) {
             channel.close();
-            return;
+            return true;
         }
         // Protocol sniffing needs the first 6 bytes ("PRI * ") to recognise the
         // HTTP/2 cleartext connection preface. A single read() is NOT guaranteed
@@ -524,16 +540,9 @@ final class ChappeServer implements Server {
                             readBuffer,
                             orphanedHandlers)
                     .run();
-        } else {
-            new HttpConnection(
-                            HttpConnection.Channels.of(channel),
-                            ConnectionInfo.of(channel, null),
-                            handler,
-                            config,
-                            readBuffer,
-                            writeBuffer)
-                    .run();
+            return true;
         }
+        return runHttp1(HttpConnection.Channels.of(channel), ConnectionInfo.of(channel, null), readBuffer, writeBuffer);
     }
 
     /** The 6 bytes that uniquely identify the start of the HTTP/2 connection preface. */
