@@ -201,7 +201,7 @@ order_checkout_seconds_max 0.094
 # EOF
 ----
 
-[.tag-new]#NEW# With `mp.metrics.distribution.timer.buckets`, the timer is a `histogram`: its `_seconds_bucket{le=...}` samples, in seconds, and a `+Inf` bucket follow the quantiles. Dirac writes no `_max` sample, for a timer nor for a histogram: the maximum is in `Snapshot.getMax()`.
+[.tag-new]#NEW# With `mp.metrics.distribution.timer.buckets`, the timer is a `histogram`: its `_seconds_bucket{le=...}` samples, in seconds, and a `+Inf` bucket follow the quantiles. Its maximum, `Snapshot.getMax()` in seconds, is the `_seconds_max` gauge that follows, as for a histogram (`<name>_max`).
 
 == JVM metrics (`BASE`)
 
