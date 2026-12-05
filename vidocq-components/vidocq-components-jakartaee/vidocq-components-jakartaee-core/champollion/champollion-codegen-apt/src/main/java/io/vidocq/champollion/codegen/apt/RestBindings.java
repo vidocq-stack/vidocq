@@ -772,38 +772,54 @@ final class RestBindings {
      * class declare.
      */
     private static String hiddenAcrossHierarchy(TypeElement type) {
-        Map<String, Set<TypeElement>> levelsByName = new LinkedHashMap<>();
-        Set<String> marked = new java.util.HashSet<>();
-        Set<String> staticNames = new java.util.HashSet<>();
-        for (TypeElement level : hierarchy(type)) {
+        var members = new HierarchyMembers();
+        for (TypeElement level : hierarchy(type)) members.add(level);
+        return members.reason();
+    }
+
+    /** The properties the classes of a hierarchy declare members for, by name, and what hides or customises them. */
+    private static final class HierarchyMembers {
+        private final Map<String, Set<TypeElement>> levelsByName = new LinkedHashMap<>();
+        private final Set<String> marked = new java.util.HashSet<>();
+        private final Set<String> staticNames = new java.util.HashSet<>();
+
+        /** Records the fields and accessors {@code level} declares itself. */
+        void add(TypeElement level) {
             for (VariableElement f : ElementFilter.fieldsIn(level.getEnclosedElements())) {
                 String name = f.getSimpleName().toString();
                 if (f.getModifiers().contains(Modifier.STATIC)) {
                     staticNames.add(name);
                 } else {
-                    levelsByName.computeIfAbsent(name, _ -> new java.util.HashSet<>()).add(level);
-                    if (f.getModifiers().contains(Modifier.TRANSIENT) || hasJsonbAnnotation(f)) marked.add(name);
+                    declare(name, level, f.getModifiers().contains(Modifier.TRANSIENT) || hasJsonbAnnotation(f));
                 }
             }
             for (ExecutableElement m : ElementFilter.methodsIn(level.getEnclosedElements())) {
                 String name = m.getModifiers().contains(Modifier.STATIC) ? null : accessorProperty(m);
                 if (name != null) {
-                    levelsByName.computeIfAbsent(name, _ -> new java.util.HashSet<>()).add(level);
-                    if (!m.getModifiers().contains(Modifier.PUBLIC) || hasJsonbAnnotation(m)) marked.add(name);
+                    declare(name, level, !m.getModifiers().contains(Modifier.PUBLIC) || hasJsonbAnnotation(m));
                 }
             }
         }
-        for (var e : levelsByName.entrySet()) {
-            String name = e.getKey();
-            if (staticNames.contains(name)) {
-                return QUOTED_PROPERTY + name + "\" is named by a static field, which hides it at run time";
-            }
-            if (e.getValue().size() > 1 && marked.contains(name)) {
-                return QUOTED_PROPERTY + name + "\" is declared on several classes of the hierarchy, and one of them"
-                        + " hides or customises it";
-            }
+
+        private void declare(String name, TypeElement level, boolean hidesOrCustomises) {
+            levelsByName.computeIfAbsent(name, _ -> new java.util.HashSet<>()).add(level);
+            if (hidesOrCustomises) marked.add(name);
         }
-        return null;
+
+        /** Why the first property the runtime decides over several classes is left to it; {@code null} if none. */
+        String reason() {
+            for (var e : levelsByName.entrySet()) {
+                String name = e.getKey();
+                if (staticNames.contains(name)) {
+                    return QUOTED_PROPERTY + name + "\" is named by a static field, which hides it at run time";
+                }
+                if (e.getValue().size() > 1 && marked.contains(name)) {
+                    return QUOTED_PROPERTY + name + "\" is declared on several classes of the hierarchy, and one of"
+                            + " them hides or customises it";
+                }
+            }
+            return null;
+        }
     }
 
     /** The property a getter or setter {@code m} accesses, whatever its visibility; {@code null} for another method. */

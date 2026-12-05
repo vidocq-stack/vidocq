@@ -431,14 +431,14 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         var accessor = c.getAccessor();
         if (accessor == null) return false;
         if (accessor.getAnnotation(JsonbTransient.class) != null) return true;
-        TypeElement record = (TypeElement) c.getEnclosingElement();
-        java.util.Deque<TypeMirror> todo = new java.util.ArrayDeque<>(record.getInterfaces());
+        TypeElement recordType = (TypeElement) c.getEnclosingElement();
+        java.util.Deque<TypeMirror> todo = new java.util.ArrayDeque<>(recordType.getInterfaces());
         while (!todo.isEmpty()) {
             TypeElement itf = (TypeElement) ((DeclaredType) todo.poll()).asElement();
             todo.addAll(itf.getInterfaces());
             for (var m : javax.lang.model.util.ElementFilter.methodsIn(itf.getEnclosedElements())) {
                 if (m.getAnnotation(JsonbTransient.class) != null
-                        && processingEnv.getElementUtils().overrides(accessor, m, record)) {
+                        && processingEnv.getElementUtils().overrides(accessor, m, recordType)) {
                     return true;
                 }
             }

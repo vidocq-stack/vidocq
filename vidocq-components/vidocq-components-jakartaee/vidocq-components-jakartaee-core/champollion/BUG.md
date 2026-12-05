@@ -144,6 +144,19 @@ hierarchy (same name and arity) names the same bean property and is hidden too. 
 `a_visibility_strategy_does_not_read_the_field_of_a_transient_getter`,
 `a_public_field_is_not_read_when_its_getter_is_transient`).
 
+### Still open: the other annotations are not looked up as widely (found in review, not fixed here)
+
+`@JsonbProperty` and the formats still go through `overriddenWith(m, annotation)`, which walks from the class that
+declares the accessor rather than from the bound type, and the read side looks for a format on the setter only:
+
+- a `@JsonbProperty` on an interface getter that a class implements through a getter inherited from its superclass
+  is not applied: the property is written under its plain name;
+- a `@JsonbNumberFormat` on a generic interface setter is not applied on read by the class that implements it with a
+  concrete type.
+
+Neither exposes a hidden property. The generated bindings leave a type with an annotated interface method to the
+runtime, so they agree with it.
+
 ---
 
 ## BUG-20261205-89 — Protobuf: writing nested `Any` payloads as JSON recurses without a bound
