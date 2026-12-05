@@ -160,7 +160,7 @@ A connection that fails before any response runs no response filter; it hands it
 
 Every key, its default and what it does: xref:configuration.adoc#with-vidocq[Configuration]. They follow the pattern `<client>/mp-rest/<attribute>`, where `<client>` is the full name of the interface, which wins, or its `configKey`. The methods of the builder: xref:configuration.adoc#builder[The builder].
 
-`mp-rest/proxyAddress` and `mp-rest/providers/<class>/priority`, which the specification has, are not read by {project-version}.
+`mp-rest/providers/<class>/priority`, which the specification has, is not read by {project-version}. `mp-rest/proxyAddress` is read [.tag-new]#NEW#.
 
 == Public SPI
 

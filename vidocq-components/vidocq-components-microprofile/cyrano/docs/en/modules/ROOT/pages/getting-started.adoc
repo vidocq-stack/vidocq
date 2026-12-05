@@ -82,7 +82,7 @@ public interface PriceClient {
 }
 ----
 
-The interface has the annotations of a resource, read the other way: they say what to ask for. `prices` is the name of this client in the configuration.
+The interface has the annotations of a resource, read the other way: they say what to ask for. It is no resource of your application: its paths are not among the routes your application serves [.tag-new]#NEW#. `prices` is the name of this client in the configuration.
 
 [#step-2-configure-the-base-url]
 === Step 2 — Configure the base URL

@@ -113,7 +113,7 @@ java.lang.IllegalStateException: Cyrano CDI: no base URI resolved for 'com.acme.
 
 | `<client>/mp-rest/readTimeout`
 | no limit
-| How long to wait for the answer to start, in milliseconds. <<timeouts-explained,What does it not stop?>>
+| How long the server may stay silent, in milliseconds: before the headers of the answer, then between two pieces of its body [.tag-new]#NEW#. <<timeouts-explained,What does it not stop?>>
 |===
 
 [#timeouts-explained%collapsible]
@@ -132,7 +132,7 @@ With `readTimeout=1000`, and a service that takes the request and thinks:
 
 [source,text]
 ----
-jakarta.ws.rs.ProcessingException: java.net.http.HttpTimeoutException: request timed out
+jakarta.ws.rs.ProcessingException: java.net.http.HttpTimeoutException: nothing received for 1000 ms
 ----
 
 A service that is not there at all answers earlier: `ProcessingException: java.net.ConnectException`. A server of yours that does not handle these exceptions answers `500`.
@@ -147,7 +147,9 @@ prices/mp-rest/readTimeout=5000
 
 The value is a number of milliseconds, nothing else: `5s` fails with `invalid MP Config value for 'prices/mp-rest/readTimeout' = '5s'` when the client is created. `0` is no limit.
 
-*What it does not cover.* The body. `readTimeout` ends when the headers of the answer arrive: a service that sends them, then its body drop by drop, is waited for without a limit. To bound the whole call, and to try again, put xref:{page-component-version}@heisenberg::index.adoc[`@Timeout` and `@Retry`] on the method that calls the client.
+[.tag-new]#NEW# *The body too.* A service that sends its headers, then stops in the middle of its body for longer than `readTimeout`, fails the call the same way, and the exchange is cancelled. On 0.5.0 `readTimeout` ended when the headers arrived, and such a service blocked its caller for ever. With `followRedirects`, the wait for the headers covers the whole chain of redirections.
+
+*What it does not cover.* The length of the whole call: a download that keeps coming, a piece at a time, may last longer than `readTimeout`. An event stream (a method that returns a `Publisher`) is bounded until its headers only. To bound the whole call, and to try again, put xref:{page-component-version}@heisenberg::index.adoc[`@Timeout` and `@Retry`] on the method that calls the client.
 ====
 
 [#sent]
@@ -250,7 +252,9 @@ prices/mp-rest/trustStorePassword=changeit
 [#proxy]
 === Proxy
 
-There is no key. A client goes through the proxy of the JVM, set by its usual system properties: `-Dhttps.proxyHost=proxy.acme.com -Dhttps.proxyPort=3128`, `http.proxyHost` for `http` addresses, and `http.nonProxyHosts` for the machines to reach directly, `localhost` among them by default. For one client only, use the <<builder,builder>>. `<client>/mp-rest/proxyAddress`, which other implementations read, is ignored by {project-version}, without a message.
+A client goes through the proxy of the JVM, set by its usual system properties: `-Dhttps.proxyHost=proxy.acme.com -Dhttps.proxyPort=3128`, `http.proxyHost` for `http` addresses, and `http.nonProxyHosts` for the machines to reach directly, `localhost` among them by default.
+
+[.tag-new]#NEW# For one client only, `<client>/mp-rest/proxyAddress=proxy.acme.com:3128`, or `proxyAddress(String, int)` on the <<builder,builder>>. A value that is no `<host>:<port>` stops the creation of the client: `invalid MP Config value for 'prices/mp-rest/proxyAddress' = 'proxy.acme.com', expected <proxyHost>:<proxyPort>`. On 0.5.0 the key was ignored, without a message.
 
 [#errors-and-scope]
 === Errors, and the life of the client
@@ -265,7 +269,7 @@ There is no key. A client goes through the proxy of the JVM, set by its usual sy
 
 | `<client>/mp-rest/scope`
 | `jakarta.enterprise.context.Dependent`
-| The full name of the CDI scope of the client. *Not read in a Vidocq application*: put the scope on the interface. <<scope-explained,Which one, and why?>>
+| The full name of the CDI scope of the client. It wins over a scope on the interface; read in a Vidocq application too [.tag-new]#NEW#. <<scope-explained,Which one, and why?>>
 |===
 
 [#scope-explained%collapsible]
@@ -284,12 +288,11 @@ There is no key. A client goes through the proxy of the JVM, set by its usual sy
 public interface PriceClient { ... }
 ----
 
-*What does not work.* In a Vidocq application, {project-version}:
+`@ApplicationScoped` works too, and `prices/mp-rest/scope=jakarta.inject.Singleton` sets the same without touching the interface.
 
-* `@ApplicationScoped` and `@RequestScoped` on the interface: the application starts, with a `RUNTIME CODE GENERATION FALLBACK` warning, then each use of the client fails with `Failed to create client proxy for normal-scoped bean java.lang.Object`. Take `@Singleton`.
-* the key `<client>/mp-rest/scope`: the build has already chosen the scope of the interface, and the key does nothing, without a message.
+[.tag-new]#NEW# In a packaged Vidocq application, `@ApplicationScoped` and `@RequestScoped` on the interface work, and so does the key, which wins over the annotation. On 0.5.0 the first failed at each use of the client with `Failed to create client proxy for normal-scoped bean java.lang.Object`, and the key did nothing, without a message (both fixed in Vauban).
 
-With another CDI container, both work, and the key wins over the annotation. There, a short name such as `ApplicationScoped` means `Dependent`: write `jakarta.enterprise.context.ApplicationScoped`.
+*What to watch.* A short name such as `ApplicationScoped` means `Dependent`: write `jakarta.enterprise.context.ApplicationScoped`.
 ====
 
 [#standalone]
@@ -345,7 +348,7 @@ PriceClient prices = RestClientBuilder.newBuilder()
 
 | `proxyAddress(String, int)`
 | the proxy of the JVM
-| No key
+| `proxyAddress` [.tag-new]#NEW#
 
 | `register(...)`
 | none
@@ -376,7 +379,7 @@ PriceClient prices = RestClientBuilder.newBuilder()
 | `microprofile.rest.client.disable.default.mapper` is the only one Cyrano reads
 |===
 
-Build one client and keep it, rather than one for each call: each has its own pool of connections, which lives until the garbage collector finds the client.
+Build one client and keep it, rather than one for each call: each has its own pool of connections. [.tag-new]#NEW# Closing the client, `((AutoCloseable) client).close()`, ends that pool at once; the calls in progress end normally. On 0.5.0 `close()` left it open until the garbage collector found the client.
 
 To set something on every client, injected or built, write a `RestClientListener`: xref:usage.adoc#listeners[Builder and client listeners].
 

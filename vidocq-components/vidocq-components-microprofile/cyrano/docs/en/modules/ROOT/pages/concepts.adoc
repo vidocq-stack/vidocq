@@ -87,7 +87,7 @@ Declarative registration: `@RegisterProvider(MyMapper.class)` or `@RegisterProvi
 
 * `@HeaderParam("X-Foo")` — the value comes from a method parameter.
 * `@ClientHeaderParam(name = "X-Trace", value = "\{computeTrace}")` — the value comes from a **`default` method** of the interface (static if the string is literal, dynamic if it is wrapped in braces).
-* `@RegisterClientHeaders` — attaches a `ClientHeadersFactory`, called before each request to compute its headers. Its limits: xref:usage.adoc#client-headers-factory[Compute the headers in one place].
+* `@RegisterClientHeaders` — attaches a `ClientHeadersFactory`, called before each request with the headers of the request being served [.tag-new]#NEW# and those to send, to compute the headers. How: xref:usage.adoc#client-headers-factory[Compute the headers in one place].
 
 == Async via `CompletionStage<T>`
 

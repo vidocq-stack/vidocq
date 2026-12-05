@@ -251,6 +251,8 @@ HttpClient.newBuilder()
 
 Synchronous mode: `client.send(req, BodyHandlers.ofString())` — blocking call on a virtual thread (without monopolising a platform thread).
 
+[.tag-new]#NEW# The read timeout is not the one of `HttpRequest`, which the JDK 25 stops counting when the headers arrive, and which from JDK 26 on covers the whole body. `WatchedExchange` bounds the silence of the server instead: the wait for the headers, then the wait between two pieces of the body, each at most the `readTimeout`; past it, the call fails with an `HttpTimeoutException` and the exchange is cancelled. `close()` on a client calls `HttpClient.shutdown()`, without waiting for the calls in progress; an executor the application gave is left running, and a sub-resource closes itself only.
+
 Async mode (`CompletionStage<T>`): `client.sendAsync(req, BodyHandlers.ofString())` — the internal `CompletableFuture` is completed by `HttpClient`'s virtual-thread pool.
 
 == 7. Deserialisation and exception mapping

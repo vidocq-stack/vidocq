@@ -115,7 +115,7 @@ public interface BlogClient {
 [#client-headers-factory]
 === Compute the headers in one place
 
-`@RegisterClientHeaders(TraceHeaders.class)` on the interface calls a `ClientHeadersFactory` before each request. Return *all* the headers to send, the ones you receive included: in {project-version}, what the method returns replaces them, where the specification says it is added to them.
+`@RegisterClientHeaders(TraceHeaders.class)` on the interface calls a `ClientHeadersFactory` before each request. Return *all* the headers to send, the ones you receive in `outgoing` included: what the method returns replaces them. Only the default factory, `@RegisterClientHeaders` without a class, answers the headers it propagates, which are added to the others [.tag-new]#NEW#.
 
 [source,java]
 ----
@@ -131,12 +131,14 @@ public class TraceHeaders implements ClientHeadersFactory {
 }
 ----
 
-`@RegisterClientHeaders` without a class, and the key `org.eclipse.microprofile.rest.client.propagateHeaders`, do not work in a Vidocq application of {project-version}: each call fails with an `IllegalAccessError`.
+[.tag-new]#NEW# `@RegisterClientHeaders` without a class propagates the headers of the request being served that the key `org.eclipse.microprofile.rest.client.propagateHeaders` names, a comma-separated list: `org.eclipse.microprofile.rest.client.propagateHeaders=Authorization,X-Request-Id`. On 0.5.0 each call then failed with an `IllegalAccessError` on the module path.
 
 [#propagate-a-header]
 === Pass on a header of the caller
 
-`incoming` above is always empty in {project-version}: a factory does not see the request your application is answering. Take the header in the resource and give it to the client:
+[.tag-new]#NEW# `incoming` above holds the headers of the Jakarta REST request your application is serving, when the client is called during that request, on its thread. A call made outside a request, or on a thread the request context does not follow, sees none. On another Jakarta REST implementation, an `Application` that lists its classes lists `io.vidocq.cyrano.cdi.internal.CyranoInboundHeadersFilter` too, or the factories see no header. On 0.5.0 `incoming` was always empty.
+
+Without a factory, take the header in the resource and give it to the client:
 
 [source,java]
 ----
