@@ -89,6 +89,8 @@ class RequestContextClassLoaderTest {
     static final Map<String, ClassLoader> SEEN = new ConcurrentHashMap<>();
     static final AtomicReference<Thread> SERVING_THREAD = new AtomicReference<>();
     static volatile CountDownLatch asyncDone;
+    /** Released by requestDestroyed, which runs once the response is complete: the client may have it first. */
+    static volatile CountDownLatch destroyed = new CountDownLatch(1);
 
     private static void seen(String where) {
         SEEN.put(where, Thread.currentThread().getContextClassLoader());
@@ -96,7 +98,10 @@ class RequestContextClassLoaderTest {
 
     public static class Listener implements ServletRequestListener {
         @Override public void requestInitialized(ServletRequestEvent sre) { seen("requestInitialized"); }
-        @Override public void requestDestroyed(ServletRequestEvent sre) { seen("requestDestroyed"); }
+        @Override public void requestDestroyed(ServletRequestEvent sre) {
+            seen("requestDestroyed");
+            destroyed.countDown();
+        }
     }
 
     public static class Recording implements Filter {
@@ -184,6 +189,7 @@ class RequestContextClassLoaderTest {
     void reset() {
         SEEN.clear();
         SERVING_THREAD.set(null);
+        destroyed = new CountDownLatch(1);
         asyncDone = new CountDownLatch(1);
     }
 
@@ -251,6 +257,8 @@ class RequestContextClassLoaderTest {
         assertSame(APP, SEEN.get("getClassLoader"), "ServletContext.getClassLoader()");
         assertSame(APP, SEEN.get("filter:FORWARD"), "filter on the forward");
         assertSame(APP, SEEN.get("target:FORWARD"), "forward target");
+        // requestDestroyed runs once the response is complete, which the client may read first (BUG-20261205-83).
+        assertTrue(destroyed.await(5, TimeUnit.SECONDS), "requestDestroyed ran");
         assertSame(APP, SEEN.get("requestDestroyed"), "request listener, requestDestroyed");
 
         // The thread that ran the application gets the loader it had before, once Foy is done with it.

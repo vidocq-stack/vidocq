@@ -247,6 +247,7 @@ class DispatcherSemanticsTest {
         HttpResponse<String> r = send(HttpRequest.newBuilder(uri("/C")).GET().build());
         assertEquals("target", r.body());
         assertTrue(r.headers().firstValue("X-After").isEmpty(), "header set after the forward must be ignored");
+        awaitEvents(1); // the caller records after the forward closed the response, which the client may read first
         assertEquals(List.of("committed=true"), events);
     }
 
@@ -331,6 +332,7 @@ class DispatcherSemanticsTest {
                 map("/T", servlet((req, resp) -> resp.getWriter().write(
                         String.valueOf(req.getAttribute("jakarta.servlet.forward.request_uri")))), "T"));
         assertEquals("/C", get("/C"));
+        awaitEvents(1); // the caller records after the forward closed the response, which the client may read first
         assertEquals(List.of(NO_ATTRS), events);
     }
 

@@ -1,5 +1,22 @@
 # BUG.md — foy
 
+## BUG-20261205-83 — Two end-to-end tests read what the server records after the response, before it records it
+
+- Date: 2026-12-05.
+- Symptom: under a parallel build (`-T 4`, the whole reactor with its tests), `DispatcherSemanticsTest.
+  responseIsCommittedAndClosedAfterForward` failed once (`expected: <[committed=true]> but was:
+  <[committed=true]>`: the list was empty when compared, filled when printed), and `RequestContextClassLoaderTest.
+  theRequestRunsWithTheApplicationLoaderAndTheThreadGetsItsOwnBack` once (`requestDestroyed` was `null`). Both pass
+  alone, and 20 runs out of 20 with every core busy.
+- Repro: a 300 ms pause in the servlet before it records, after its forward, and in the listener's
+  `requestDestroyed`: both tests fail every time.
+- Cause: in the tests, not in Foy. After a forward the response is committed and closed (Servlet 6.1 section 9.4), and
+  `requestDestroyed` runs once the response is complete: the client may read its answer before the server thread
+  records what the test asserts. `forwardAttributesDoNotOutliveTheForward` had the same race.
+- Status: FIXED on `fix/foy-forward-test-races`: the tests wait, up to 5 s, for what the server records after the
+  response (`awaitEvents`, already used by `theApplicationChainIsRestoredAfterAForward`; a latch released by
+  `requestDestroyed`).
+
 ## BUG-20261204-73 — A chunked multipart body above the default limit answers 500 instead of 413
 
 - Date: 2026-12-04 (Vidocq/vidocq#943).
