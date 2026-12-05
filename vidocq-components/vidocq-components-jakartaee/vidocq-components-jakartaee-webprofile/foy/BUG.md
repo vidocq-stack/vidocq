@@ -1,5 +1,34 @@
 # BUG.md — foy
 
+## BUG-20261205-87 — A HEAD, 204 or 304 commit ends the exchange while the servlet still runs
+
+- Date: 2026-12-05.
+- Symptom: at the first commit of a `HEAD` request, or of a `204`/`304` response, `ChappeServletBridge.commitHead`
+  handed Chappe an empty body, so Chappe ended the exchange while the pipeline thread kept running the servlet.
+  On HTTP/1.1 Chappe then parsed the next request of the connection into the same `Request`, which
+  `HttpServletRequestImpl` reads lazily: the servlet still running read the next request's method, URI and
+  headers (behind a proxy that reuses its connections, another user's `Authorization` or `Cookie`). On HTTP/2 the
+  stream ended and freed its place among the concurrent streams. The suppressed body dropped every write and never
+  failed, even after a stream reset, so a servlet that streams until a write fails (server-sent events, long
+  polling, exports) never ended: the pipelines of `HEAD` requests were bounded by no connection or stream limit. A
+  `GET` whose servlet closed its committed output and kept running had the same HTTP/1.1 leak (Chappe ends the
+  exchange at the end of the body).
+- Repro: `ExchangeEndsWithPipelineEndToEndTest` (`foy-core`): on HTTP/1.1, `HEAD /commit` (or a `204`/`304`, or a
+  committed `GET` body closed early), sync or async, pipelined with a `GET /next` carrying `Authorization`: the
+  servlet that flushed then read its request saw `GET /next Bearer bob-token`; on HTTP/2 the stream's `END_STREAM`
+  came before the servlet returned; after a `RST_STREAM`, a `HEAD` servlet writing 1 KiB per flush never got a
+  failure in 20 s.
+- Cause: the exchange ended with the body Chappe was given, not with the pipeline: an empty body for a response
+  with no body on the wire, and on HTTP/1.x a live body that the servlet closed before returning.
+- Status: FIXED on `fix/foy-early-commit-exchange`. A response with no body on the wire gets a body that carries
+  no byte and ends with the pipeline (`finishBody`, `abortBody`): over HTTP/2 Chappe reads it to its end, so the
+  stream lasts as long as the pipeline, and its release (a reset, the end of the connection) makes the next write
+  or flush fail with an `IOException`. Over HTTP/1.x the release of a committed body waits for the pipeline to end
+  (unless the body failed: the connection then closes), so the next request is read only then. Open: over
+  HTTP/1.x a client that leaves while a `HEAD` servlet still runs is not detected (nothing is written, and
+  Chappe's disconnect probe stops when the handler returns): the pipeline keeps its connection until it returns.
+  It is bounded by connections now, as a `GET` servlet that never writes is.
+
 ## BUG-20261205-83 — Two end-to-end tests read what the server records after the response, before it records it
 
 - Date: 2026-12-05.

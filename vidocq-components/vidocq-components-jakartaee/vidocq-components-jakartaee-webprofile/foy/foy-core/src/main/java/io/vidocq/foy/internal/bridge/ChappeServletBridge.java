@@ -70,12 +70,12 @@ import jakarta.servlet.http.HttpUpgradeHandler;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
@@ -178,20 +178,28 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * </ul>
      * <p>A committed pipeline ends its body ({@code finishBody}) once the request is over, or
      * aborts it when an exception escapes after the commit, so chappe drops the connection.</p>
+     * <p>The exchange of a committed response ends with its pipeline, never before
+     * (BUG-20261205-87): a response with no body on the wire (HEAD, 204, 304) hands chappe a body
+     * that ends with the pipeline, and on HTTP/1.x the release of a body that ended early (the
+     * servlet closed it and kept running) waits for the pipeline, so the connection reads no next
+     * request into the {@link Request} the servlet still reads.</p>
      */
     @Override
     public Response handle(Request request) throws Exception {
         var head = new ResponseHead();
         var requests = new ArrayList<HttpServletRequestImpl>(1);
         var res = new HttpServletResponseImpl();
+        var pipelineEnded = new CountDownLatch(1);
         res.setDefaultCharacterEncoding(servletContext.configuredResponseCharacterEncoding());
-        res.bindCommitTarget(r -> commitHead(request, requests, r, head));
+        res.bindCommitTarget(r -> commitHead(request, requests, r, head, pipelineEnded));
         // The whole pipeline (listeners, filters, servlet, error pages, dispatches, async listeners)
         // runs with the application's class loader as context loader (BUG-20261022-06).
         ClassLoader applicationLoader = servletContext.applicationClassLoader();
         Runnable pipeline = () -> {
             try (var _ = ContextLoaderScope.enter(applicationLoader)) {
                 runPipeline(request, requests, res, head);
+            } finally {
+                pipelineEnded.countDown();
             }
         };
         RequestContext context = RequestContext.CURRENT.isBound() ? RequestContext.CURRENT.get() : null;
@@ -299,19 +307,31 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     /**
      * The commit target: runs at the first real commit, on the committing thread. The session
      * cookie is attached while the headers can still change, then the head is handed to chappe
-     * with a live body, or with none for a response that carries no body on the wire.
+     * with a live body, or, for a response that carries no body on the wire, with a body that
+     * carries no byte and ends with the pipeline.
+     *
+     * <p>The exchange ends with the pipeline (BUG-20261205-87). Over HTTP/2 chappe reads the body
+     * until its end, so the stream (and its place among the concurrent streams) lasts as long as
+     * the pipeline; the length is left unknown so that chappe reads it even when the servlet
+     * declared {@code Content-Length: 0}. Over HTTP/1.x chappe never reads a suppressed body, and
+     * does not wait for a live one past its end: the release waits for the pipeline instead, unless
+     * the body failed (the connection then closes, and the servlet's writes fail).</p>
      */
     private void commitHead(Request request, List<HttpServletRequestImpl> requests,
-                            HttpServletResponseImpl res, ResponseHead head) throws IOException {
+                            HttpServletResponseImpl res, ResponseHead head,
+                            CountDownLatch pipelineEnded) throws IOException {
         ResponsePipe pipe = null;
+        boolean bodyless = false;
+        boolean http2 = request.version() == HttpVersion.HTTP_2;
         Response response;
         try {
             if (!requests.isEmpty()) maybeAttachSessionCookie(requests.getLast(), res);
             Body body;
             int status = res.getStatus();
             if (request.method() == HttpMethod.HEAD || status == 204 || status == 304) {
-                res.suppressBody();
-                body = Body.of(InputStream.nullInputStream(), res.declaredContentLength());
+                bodyless = true;
+                pipe = res.suppressBody();
+                body = Body.of(pipe.reader(), http2 ? -1 : res.declaredContentLength());
             } else {
                 pipe = res.startStreaming();
                 body = Body.of(pipe.reader(), res.declaredContentLength());
@@ -328,8 +348,15 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             throw failure;
         }
         // A ReadListener may still be set after the commit: on HTTP/1.x the body's release waits for
-        // its pump, after the response went out and before chappe drains the request body.
-        if (request.version() != HttpVersion.HTTP_2) response = handBack(response, requests);
+        // its pump, after the response went out and before chappe drains the request body; and it
+        // first waits for the pipeline, unless the body failed.
+        if (!http2) {
+            ResponsePipe live = pipe;
+            boolean noBody = bodyless;
+            response = handBack(response, requests, () -> {
+                if (noBody || live.deliveredWhole()) awaitPipelineEnd(pipelineEnded);
+            });
+        }
         if (!head.complete(response) && pipe != null) {
             // chappe stopped waiting (server stop): fail the servlet's next write.
             try { pipe.reader().close(); } catch (IOException _) { /* best effort: chappe stopped waiting */ }
@@ -350,9 +377,29 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      */
     private static Response handBack(Response response, List<HttpServletRequestImpl> requests) {
         if (response instanceof ConnectionUpgrade || response instanceof WebSocketUpgrade) return response;
-        return new InputHandBackResponse(response, () -> {
-            for (HttpServletRequestImpl r : List.copyOf(requests)) r.handBackInput();
-        });
+        return new InputHandBackResponse(response, () -> handBackInputs(requests));
+    }
+
+    /** {@link #handBack(Response, List)}, whose release runs {@code beforeRelease} first, on chappe's thread. */
+    private static Response handBack(Response response, List<HttpServletRequestImpl> requests,
+                                     Runnable beforeRelease) {
+        return new InputHandBackResponse(response, beforeRelease, () -> handBackInputs(requests));
+    }
+
+    private static void handBackInputs(List<HttpServletRequestImpl> requests) {
+        for (HttpServletRequestImpl r : List.copyOf(requests)) r.handBackInput();
+    }
+
+    /**
+     * Parks chappe's thread until the pipeline ended. An interrupt (the server stops) ends the wait:
+     * the release then closes the body, and the servlet's next write fails.
+     */
+    private static void awaitPipelineEnd(CountDownLatch pipelineEnded) {
+        try {
+            pipelineEnded.await();
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** Chappe's own answer to a failed handler, built here when the response must carry a hand-back. */

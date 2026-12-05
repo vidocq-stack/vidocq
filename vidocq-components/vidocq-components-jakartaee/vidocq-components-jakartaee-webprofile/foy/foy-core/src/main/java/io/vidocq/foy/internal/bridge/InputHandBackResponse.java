@@ -34,7 +34,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * body was written, or the exchange failed. On HTTP/1.1 chappe releases the handler's response
  * body before it drains the unread request body (or closes a failed connection), so the hook is
  * where Foy's {@link ReadPump} lets go of the request body: the response is already delivered, and
- * chappe's drain never reads concurrently with the pump.
+ * chappe's drain never reads concurrently with the pump. An optional hook runs before the release:
+ * the bridge waits there for the end of a committed response's pipeline (BUG-20261205-87).
  *
  * <p>The wrapper is a plain {@link Body} to chappe: a {@code FileBody} delegate loses chappe's
  * sendfile path (its bytes are copied through {@link Body#asInputStream()}). The bridge never wraps
@@ -45,12 +46,23 @@ import java.util.concurrent.atomic.AtomicBoolean;
  */
 final class InputHandBackResponse implements Response {
 
+    private static final Runnable NOTHING = () -> { /* nothing to wait for before the release */ };
+
     private final Response delegate;
     private final Body body;
 
     InputHandBackResponse(Response delegate, Runnable afterRelease) {
+        this(delegate, NOTHING, afterRelease);
+    }
+
+    /**
+     * Same, and {@code beforeRelease} runs first, on chappe's thread, before the delegate's body is
+     * released: while it runs, chappe holds the exchange (an HTTP/1.x connection reads no next
+     * request, the request body is not drained).
+     */
+    InputHandBackResponse(Response delegate, Runnable beforeRelease, Runnable afterRelease) {
         this.delegate = delegate;
-        this.body = new HookedBody(delegate.body(), afterRelease);
+        this.body = new HookedBody(delegate.body(), beforeRelease, afterRelease);
     }
 
     @Override public StatusCode status() { return delegate.status(); }
@@ -60,11 +72,13 @@ final class InputHandBackResponse implements Response {
 
     private static final class HookedBody implements Body {
         private final Body delegate;
+        private final Runnable beforeRelease;
         private final Runnable afterRelease;
         private final AtomicBoolean released = new AtomicBoolean();
 
-        HookedBody(Body delegate, Runnable afterRelease) {
+        HookedBody(Body delegate, Runnable beforeRelease, Runnable afterRelease) {
             this.delegate = delegate == null ? Body.empty() : delegate;
+            this.beforeRelease = beforeRelease;
             this.afterRelease = afterRelease;
         }
 
@@ -75,6 +89,11 @@ final class InputHandBackResponse implements Response {
         @Override
         public void release() {
             if (!released.compareAndSet(false, true)) return;
+            try {
+                beforeRelease.run();
+            } catch (RuntimeException _) {
+                // Body.release never throws; the release must happen regardless
+            }
             try {
                 delegate.release();
             } catch (RuntimeException _) {

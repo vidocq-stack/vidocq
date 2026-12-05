@@ -54,6 +54,8 @@ final class ResponsePipe {
     private Throwable aborted;
     /** Set once the reader is closed: the client is gone (or chappe stopped reading). */
     private boolean broken;
+    /** Set once the reader read the end of the body: it got every byte. */
+    private boolean endRead;
     private Runnable capacityCallback;
 
     ResponsePipe(int capacityBytes) {
@@ -110,6 +112,32 @@ final class ResponsePipe {
             }
             if (done > 0) readable.signalAll();
             return done;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Fails like {@link #write} would, without writing: for a body the wire does not carry (HEAD,
+     * 204, 304), whose bytes never enter the pipe but whose writes must still fail once the reader
+     * is gone (an HTTP/2 stream reset), the pipe aborted or the body ended.
+     */
+    void checkWritable() throws IOException {
+        lock.lock();
+        try {
+            if (broken) throw new IOException("client disconnected");
+            if (aborted != null) throw new IOException("response aborted", aborted);
+            if (finished) throw new IOException("response body already ended");
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /** Whether the reader got the whole body: it read the end, after every byte (it may have closed since). */
+    boolean deliveredWhole() {
+        lock.lock();
+        try {
+            return endRead;
         } finally {
             lock.unlock();
         }
@@ -219,7 +247,10 @@ final class ResponsePipe {
                     // the body was aborted after them (BUG-20261021-01); the abort ends what follows.
                     if (count > 0) break;
                     if (aborted != null) throw new IOException("response aborted", aborted);
-                    if (finished) return -1;
+                    if (finished) {
+                        endRead = true;
+                        return -1;
+                    }
                     try {
                         readable.await();
                     } catch (InterruptedException _) {
