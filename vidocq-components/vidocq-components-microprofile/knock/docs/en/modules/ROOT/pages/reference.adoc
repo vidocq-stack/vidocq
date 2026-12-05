@@ -124,7 +124,7 @@ sdk env
 * MicroProfile Health 4.0.
 * Zero third-party libraries — Jakarta / MicroProfile specs only. The build alone uses one: `io.smallrye:jandex-maven-plugin` writes `META-INF/jandex.idx` into `knock-mp-health-api`, the index from which Quarkus learns that `@Liveness`, `@Readiness` and `@Startup` are qualifiers. Nothing of Jandex ships, and the other containers do not read the file.
 * Compatible with GraalVM `native-image` and `jlink` minimal images.
-* Runs without Vauban, under Weld or Open Liberty — see <<other-containers>>.
+* Runs without Vauban, under Weld, Open Liberty or Quarkus — see <<other-containers>>.
 
 [#other-containers]
 == Other CDI containers

@@ -339,7 +339,9 @@ Knock runs on the REST layer of Quarkus. Take `quarkus-rest` and `quarkus-jsonp`
 </dependency>
 ----
 
-Quarkus looks for beans and annotations in the jars it indexes. Name three of them in `application.properties`:
+Quarkus looks for beans and annotations in the jars it indexes. [.tag-new]#NEW# On this line there is nothing to configure: `knock-cdi-vauban` and `knock-jaxrs` carry a `beans.xml`, and `knock-mp-health-api` a Jandex index, written at build, which Quarkus reads (BUG-20261205-44). A test of every build, `knock-it-quarkus`, runs Knock in a Quarkus 3.40 application with nothing in `application.properties`.
+
+With 0.5.0, whose API jar has no index, name the three jars in `application.properties`:
 
 [source,properties]
 ----
@@ -359,6 +361,6 @@ $ curl http://localhost:8080/health/ready
 {"status":"UP","checks":[{"name":"database","status":"UP","data":{"pool":8}}]}
 ----
 
-WARNING: The third jar is not optional. Without it Quarkus does not know that `@Liveness` and `@Readiness` are qualifiers: the database check above is then in `/health/live` too, and a database that is down makes Kubernetes restart the application.
+WARNING: With 0.5.0, the third jar is not optional. Without it Quarkus does not know that `@Liveness` and `@Readiness` are qualifiers: the database check above is then in `/health/live` too, and a database that is down makes Kubernetes restart the application.
 
 The build warns that _no JSON extension has been added_: Knock writes its JSON itself, ignore it. With `quarkus-smallrye-health` among the dependencies, the build fails: `Multiple HealthCheckResponseProvider implementations found`. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.

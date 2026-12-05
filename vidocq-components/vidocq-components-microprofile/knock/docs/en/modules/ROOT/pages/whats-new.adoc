@@ -4,4 +4,4 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
-* **In a Quarkus application, each check is reported under its own probe only**, with no `quarkus.index-dependency` to declare for `knock-mp-health-api`: the jar now carries a Jandex index, from which Quarkus learns the `@Liveness`, `@Readiness` and `@Startup` qualifiers. Before, every check was in the three probes.
+* **In a Quarkus application, each check is reported under its own probe only**, with no `quarkus.index-dependency` to declare for `knock-mp-health-api`: the jar now carries a Jandex index, from which Quarkus learns the `@Liveness`, `@Readiness` and `@Startup` qualifiers. Before, every check was in the three probes. See xref:integration.adoc#quarkus[Integration, Quarkus].
