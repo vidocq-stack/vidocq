@@ -5,6 +5,30 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261205-93 — The dev services do not read `conf/vidocq.properties`, which the application reads
+
+- **Date**: 2026-12-05
+- **Status**: FIXED in the pull request of `fix/doc-agent-bugs`
+- **Module**: `vidocq-runtime-devservices-host` (`ApplicationFiles`), `vidocq-runtime-core` (`ExternalFileConfigSource`)
+- **Symptom**: an application whose `conf/vidocq.properties` names a database, started with `mvn vidocq:dev` or
+  `vidocq:run`: the dev services do not see the URL, start a PostgreSQL container, and pass its URL as a system
+  property, which wins over the file: the application runs on the container. The same with a relative
+  `-Dvidocq.config.dir=settings` when Maven is not started in the project directory.
+- **Minimal reproduction**: `ApplicationFilesTest.theConfDirectoryOfTheApplicationAnswers`: a project with
+  `conf/vidocq.properties` holding `vidocq.pool.url=jdbc:postgresql://conf/shop`; `ApplicationFiles.allOf` answered
+  the URL of the classes directory.
+- **Cause**: `ApplicationFiles` read the external file only when `vidocq.config.file`, `vidocq.config.dir` or
+  `VIDOCQ_CONFIG_DIR` names it (`ExternalFileConfigSource.named`), and resolved a relative name from the directory of
+  Maven. The application, started by `ChildJvm` in the project directory, also searches `${java.home}/conf` and
+  `conf/`, from there.
+- **Fix**: `ExternalFileConfigSource.asApplicationReads(system, workingDir)` makes the whole search of the
+  application, its relative paths resolved from `workingDir`; `ApplicationFiles.of` and `allOf` take the directory of
+  the application, and `vidocq:dev`, `vidocq:run` and `vidocq:test` give the project directory. Tests, red before the
+  fix: `ApplicationFilesTest.theConfDirectoryOfTheApplicationAnswers`,
+  `aRelativeConfigDirectoryIsResolvedFromTheApplication`, `theConfDirectoryWinsOverTheSourceResources`.
+
+---
+
 ## BUG-20261205-22 — `vidocq doctor` says the HTTP port is in use just after the application stopped
 
 - **Date**: 2026-12-05

@@ -127,7 +127,7 @@ public class VidocqTestMojo extends AbstractMojo {
         Path projectDir = baseDir.toPath();
         List<Path> mainDirs = VidocqDevMojo.parseDirs(projectDir, watchDirs);
         List<Path> testDirs = VidocqDevMojo.parseDirs(projectDir, testWatchDirs);
-        Function<String, Optional<String>> files = ApplicationFiles.of(classesDir.toPath());
+        Function<String, Optional<String>> files = ApplicationFiles.of(classesDir.toPath(), Map.of(), projectDir);
         final DevServicesSession session = openDevServices(projectDir, files);
         Map<String, String> testProps = new LinkedHashMap<>();
         if (session != null) {
@@ -212,7 +212,7 @@ public class VidocqTestMojo extends AbstractMojo {
         ApplicationClasspath classpath = new ApplicationClasspath(testClasspath());
         try {
             return DevServicesSession.open(HOST, projectDir, new LinkedHashMap<>(), files,
-                    ApplicationFiles.allOf(classesDir.toPath()), classpath::contains,
+                    ApplicationFiles.allOf(classesDir.toPath(), Map.of(), projectDir), classpath::contains,
                     new MavenSystemLogger(getLog()));
         } catch (DevServicesException e) {
             throw new MojoExecutionException(e.getMessage(), e);

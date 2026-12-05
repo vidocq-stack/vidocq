@@ -72,6 +72,27 @@ class ExternalFileConfigSourceTest {
         assertEquals("directory", new ExternalFileConfigSource().getValue("shop.name"));
     }
 
+    /**
+     * What an application started in {@code dir} reads, for a tool in another directory: {@code conf/} and the relative
+     * names are resolved from {@code dir}, as the application resolves them (BUG-20261205-93).
+     */
+    @Test
+    void theSourceOfAnApplicationStartedInAnotherDirectory() throws IOException {
+        Path conf = Files.createDirectories(dir.resolve("conf"));
+        Files.writeString(conf.resolve("vidocq.properties"), "shop.name=conf\n");
+        Path settings = Files.createDirectories(dir.resolve("settings"));
+        Files.writeString(settings.resolve("vidocq.properties"), "shop.name=settings\n");
+        Files.writeString(dir.resolve("staging.properties"), "shop.name=staging\n");
+
+        assertEquals("conf", ExternalFileConfigSource.asApplicationReads(key -> null, dir).getValue("shop.name"));
+        assertEquals("settings", ExternalFileConfigSource.asApplicationReads(
+                key -> CONFIG_DIR.equals(key) ? "settings" : null, dir).getValue("shop.name"));
+        assertEquals("staging", ExternalFileConfigSource.asApplicationReads(
+                key -> CONFIG_FILE.equals(key) ? "staging.properties" : null, dir).getValue("shop.name"));
+        assertNull(ExternalFileConfigSource.asApplicationReads(key -> null, dir.resolve("settings/none"))
+                .getValue("shop.name"));
+    }
+
     /** An application started without the file it was given would run on other settings. */
     @Test
     void aNamedFileThatDoesNotExistStopsTheStart() {

@@ -66,11 +66,14 @@ public final class ExternalFileConfigSource implements ConfigSource {
     private static final String DIR_PROPERTY = "vidocq.config.dir";
     private static final String DIR_VARIABLE = "VIDOCQ_CONFIG_DIR";
 
+    /** The directory of this JVM: {@code Path.of("").resolve(p)} is {@code p}, as the application reads it. */
+    private static final Path CURRENT_DIRECTORY = Path.of("");
+
     private final Path resolvedFile;
     private final Properties properties;
 
     public ExternalFileConfigSource() {
-        this(locate(System::getProperty));
+        this(locate(System::getProperty, CURRENT_DIRECTORY));
     }
 
     private ExternalFileConfigSource(Path file) {
@@ -86,7 +89,17 @@ public final class ExternalFileConfigSource implements ConfigSource {
     public static Optional<ExternalFileConfigSource> named(UnaryOperator<String> system) {
         boolean named = system.apply(FILE_PROPERTY) != null || system.apply(DIR_PROPERTY) != null
                 || System.getenv(DIR_VARIABLE) != null;
-        return named ? Optional.of(new ExternalFileConfigSource(locate(system))) : Optional.empty();
+        return named ? Optional.of(new ExternalFileConfigSource(locate(system, CURRENT_DIRECTORY))) : Optional.empty();
+    }
+
+    /**
+     * The source an application started in {@code workingDir}, with the system properties {@code system} gives and the
+     * environment and {@code java.home} of this JVM, reads: the whole search above, its relative paths, {@code conf/}
+     * among them, resolved from {@code workingDir}. For a tool that starts the application in another JVM, such as
+     * {@code vidocq:dev}, which must see the file the application will read (BUG-20261205-93).
+     */
+    public static ExternalFileConfigSource asApplicationReads(UnaryOperator<String> system, Path workingDir) {
+        return new ExternalFileConfigSource(locate(system, workingDir));
     }
 
     /**
@@ -133,19 +146,20 @@ public final class ExternalFileConfigSource implements ConfigSource {
         return Collections.unmodifiableSet(names);
     }
 
-    private static Path locate(UnaryOperator<String> system) {
+    /** The search above; a relative path is resolved from {@code workingDir}, the directory of the application. */
+    private static Path locate(UnaryOperator<String> system, Path workingDir) {
         String named = system.apply(FILE_PROPERTY);
         if (named != null && !named.isBlank()) {
-            Path file = Path.of(named);
+            Path file = workingDir.resolve(named);
             return Files.isRegularFile(file) ? file : null;
         }
         String sysDir = system.apply(DIR_PROPERTY);
         if (sysDir != null && !sysDir.isBlank()) {
-            return resolveOrNull(Path.of(sysDir));
+            return resolveOrNull(workingDir.resolve(sysDir));
         }
         String envDir = System.getenv(DIR_VARIABLE);
         if (envDir != null && !envDir.isBlank()) {
-            return resolveOrNull(Path.of(envDir));
+            return resolveOrNull(workingDir.resolve(envDir));
         }
         // jlink convention: ${java.home}/conf — the image runtime embeds
         // conf/ sibling of bin/.
@@ -155,7 +169,7 @@ public final class ExternalFileConfigSource implements ConfigSource {
             Path file = resolveOrNull(candidate);
             if (file != null) return file;
         }
-        return resolveOrNull(Path.of("conf"));
+        return resolveOrNull(workingDir.resolve("conf"));
     }
 
     private static Path resolveOrNull(Path dir) {

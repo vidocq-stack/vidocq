@@ -286,7 +286,7 @@ public class VidocqRunMojo extends AbstractMojo {
                 + (mainClass != null && !mainClass.isBlank() ? ("/" + mainClass) : ""));
 
         DevServicesSession devs = null;
-        Function<String, Optional<String>> applicationFiles = ApplicationFiles.of(classes, systemProperties);
+        Function<String, Optional<String>> applicationFiles = ApplicationFiles.of(classes, systemProperties, projectDir);
         if (devServicesEnabled(applicationFiles)) {
             // Resolved before open(): a missing extension/devconsole-spi jar must abort before any
             // container is started, never leave a running session with nothing left to close it.
@@ -299,7 +299,7 @@ public class VidocqRunMojo extends AbstractMojo {
                     java.util.stream.Stream.concat(modulePath.stream(), appPath.stream()).toList(), classes));
             try {
                 devs = DevServicesSession.open("vidocq:run", projectDir, systemProperties, applicationFiles,
-                        ApplicationFiles.allOf(classes, systemProperties), classpath::contains,
+                        ApplicationFiles.allOf(classes, systemProperties, projectDir), classpath::contains,
                         new io.vidocq.runtime.maven.dev.MavenSystemLogger(getLog()));
             } catch (DevServicesException e) {
                 throw new MojoExecutionException(e.getMessage(), e);

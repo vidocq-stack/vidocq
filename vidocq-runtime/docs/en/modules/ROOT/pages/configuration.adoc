@@ -85,7 +85,7 @@ The runtime reads its keys itself, through its own configuration: the Config ext
 | No: a setting of dev mode
 
 | The keys of <<dev-services>>
-| Read before the application starts, by the build or by the listener of the tests: `-D`, the environment, the packaged files, the external file when `vidocq.config.file`, `vidocq.config.dir` or `VIDOCQ_CONFIG_DIR` names it. No `%dev.` key, no `+${...}+` (<<dev-services-values>>)
+| Read before the application starts, by the build or by the listener of the tests: `-D`, the environment, the packaged files, the external file the application will read, from the directory it is started in: `vidocq.config.file`, `vidocq.config.dir`, `VIDOCQ_CONFIG_DIR`, `${java.home}/conf`, then `conf/` of the project [.tag-new]#NEW#. No `%dev.` key, no `+${...}+` (<<dev-services-values>>)
 | The same: `microprofile-config.properties` is not read for them
 | Yes, read in the JVM of the tests before the first test: not from `@VidocqTest(properties)` (xref:dev-services.adoc#in-tests[Dev services in tests])
 

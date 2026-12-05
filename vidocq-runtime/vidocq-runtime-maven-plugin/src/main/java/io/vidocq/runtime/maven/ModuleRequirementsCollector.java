@@ -74,8 +74,8 @@ final class ModuleRequirementsCollector {
      * information -- so without this the check could not see, for instance, that an application using {@code rest-cassini} has to require
      * {@code jakarta.ws.rs} itself.
      *
-     * <p>A {@code requires static} is not reported: it is a separate catalog key and
-     * {@link Requirement} cannot express it.</p>
+     * <p>The {@code requires static} of the catalog, a separate key, are reported too: the modules the sources an
+     * extension generates into the application need to compile, and not at run time.</p>
      */
     private static Set<Requirement> fromCatalog(Artifact artifact) {
         if (artifact.getGroupId() == null || artifact.getGroupId().isBlank()

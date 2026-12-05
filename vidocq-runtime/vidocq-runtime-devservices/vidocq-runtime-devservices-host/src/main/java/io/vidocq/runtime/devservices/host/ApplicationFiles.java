@@ -42,12 +42,15 @@ import java.util.function.Predicate;
  */
 public final class ApplicationFiles {
 
+    /** The directory of this JVM, where an application in the same JVM resolves its relative paths. */
+    private static final Path CURRENT_DIRECTORY = Path.of("");
+
     private ApplicationFiles() {}
 
     /**
-     * The {@code vidocq.dev.*} keys of the application's files, as the application will read them: the
-     * external file when {@code vidocq.config.file}, {@code vidocq.config.dir} or {@code VIDOCQ_CONFIG_DIR} names one,
-     * over {@code vidocq.properties} and {@code application.properties} of {@code classesDir}. Other keys are
+     * The {@code vidocq.dev.*} keys of the application's files, as the application will read them: its external
+     * file ({@code vidocq.config.file}, {@code vidocq.config.dir}, {@code VIDOCQ_CONFIG_DIR}, {@code ${java.home}/conf},
+     * then {@code conf/}), over {@code vidocq.properties} and {@code application.properties} of {@code classesDir}. Other keys are
      * never answered (spec §5).
      */
     public static Function<String, Optional<String>> of(Path classesDir) {
@@ -59,7 +62,16 @@ public final class ApplicationFiles {
      * to name the external file.
      */
     public static Function<String, Optional<String>> of(Path classesDir, Map<String, String> systemProperties) {
-        return read(classesDir, systemProperties, key -> key.startsWith("vidocq.dev."));
+        return of(classesDir, systemProperties, CURRENT_DIRECTORY);
+    }
+
+    /**
+     * {@link #of(Path, Map)} for an application started in {@code workingDir}: its {@code conf/vidocq.properties}, and a
+     * relative {@code vidocq.config.file} or {@code vidocq.config.dir}, are resolved from there (BUG-20261205-93).
+     */
+    public static Function<String, Optional<String>> of(Path classesDir, Map<String, String> systemProperties,
+                                                        Path workingDir) {
+        return read(classesDir, systemProperties, workingDir, key -> key.startsWith("vidocq.dev."));
     }
 
     /**
@@ -73,7 +85,13 @@ public final class ApplicationFiles {
 
     /** {@link #allOf(Path)} for an application started with {@code systemProperties}, as {@link #of(Path, Map)}. */
     public static Function<String, Optional<String>> allOf(Path classesDir, Map<String, String> systemProperties) {
-        return read(classesDir, systemProperties, key -> true);
+        return allOf(classesDir, systemProperties, CURRENT_DIRECTORY);
+    }
+
+    /** {@link #allOf(Path, Map)} for an application started in {@code workingDir}, as {@link #of(Path, Map, Path)}. */
+    public static Function<String, Optional<String>> allOf(Path classesDir, Map<String, String> systemProperties,
+                                                           Path workingDir) {
+        return read(classesDir, systemProperties, workingDir, key -> true);
     }
 
     /**
@@ -85,18 +103,28 @@ public final class ApplicationFiles {
      * @param resourcesDir the source resources, such as {@code src/main/resources}
      */
     public static Function<String, Optional<String>> allOf(Path classesDir, Path resourcesDir) {
+        return allOf(classesDir, resourcesDir, Map.of(), CURRENT_DIRECTORY);
+    }
+
+    /**
+     * {@link #allOf(Path, Path)} for an application started with {@code systemProperties} in {@code workingDir}, as
+     * {@link #of(Path, Map, Path)}.
+     */
+    public static Function<String, Optional<String>> allOf(Path classesDir, Path resourcesDir,
+                                                           Map<String, String> systemProperties, Path workingDir) {
         boolean built = Files.isRegularFile(classesDir.resolve("vidocq.properties"))
                 || Files.isRegularFile(classesDir.resolve("application.properties"));
-        return allOf(built || resourcesDir == null ? classesDir : resourcesDir);
+        return allOf(built || resourcesDir == null ? classesDir : resourcesDir, systemProperties, workingDir);
     }
 
     private static Function<String, Optional<String>> read(Path classesDir, Map<String, String> systemProperties,
-                                                          Predicate<String> keys) {
+                                                          Path workingDir, Predicate<String> keys) {
         Map<String, String> values = new HashMap<>();
         // Lowest precedence first: a later source overwrites.
         copy(classpathSource(classesDir), keys, values);
-        ExternalFileConfigSource.named(key -> Optional.ofNullable(systemProperties.get(key))
-                .orElseGet(() -> System.getProperty(key))).ifPresent(external -> copy(external, keys, values));
+        // The external file the application will read, searched from where it is started (BUG-20261205-93).
+        copy(ExternalFileConfigSource.asApplicationReads(key -> Optional.ofNullable(systemProperties.get(key))
+                .orElseGet(() -> System.getProperty(key)), workingDir), keys, values);
         Map<String, String> frozen = Map.copyOf(values);
         return key -> Optional.ofNullable(frozen.get(key));
     }

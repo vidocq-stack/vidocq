@@ -93,4 +93,46 @@ class ApplicationFilesTest {
         assertEquals(Optional.of("55432"), ApplicationFiles.of(classes, properties).apply("vidocq.dev.postgres.port"));
         assertEquals(Optional.empty(), ApplicationFiles.of(classes, properties).apply("vidocq.pool.url"));
     }
+
+    /**
+     * The application started in {@code project} reads {@code conf/vidocq.properties} there: a dev service must see the
+     * database it names, and not start another one whose URL would win over it (BUG-20261205-93).
+     */
+    @Test
+    void theConfDirectoryOfTheApplicationAnswers(@TempDir Path dir) throws Exception {
+        Path classes = Files.createDirectories(dir.resolve("target/classes"));
+        Files.writeString(classes.resolve("vidocq.properties"), "vidocq.pool.url=jdbc:h2:mem:own\n");
+        Path conf = Files.createDirectories(dir.resolve("conf"));
+        Files.writeString(conf.resolve("vidocq.properties"),
+                "vidocq.pool.url=jdbc:postgresql://conf/shop\nvidocq.dev.postgres.port=55432\n");
+
+        assertEquals(Optional.of("jdbc:postgresql://conf/shop"),
+                ApplicationFiles.allOf(classes, Map.of(), dir).apply("vidocq.pool.url"));
+        assertEquals(Optional.of("55432"), ApplicationFiles.of(classes, Map.of(), dir).apply("vidocq.dev.postgres.port"));
+    }
+
+    /** A relative {@code vidocq.config.dir} is the application's, from the directory it is started in (BUG-20261205-93). */
+    @Test
+    void aRelativeConfigDirectoryIsResolvedFromTheApplication(@TempDir Path dir) throws Exception {
+        Path classes = Files.createDirectories(dir.resolve("target/classes"));
+        Path settings = Files.createDirectories(dir.resolve("settings"));
+        Files.writeString(settings.resolve("vidocq.properties"), "vidocq.pool.url=jdbc:postgresql://settings/shop\n");
+        Map<String, String> properties = Map.of("vidocq.config.dir", "settings");
+
+        assertEquals(Optional.of("jdbc:postgresql://settings/shop"),
+                ApplicationFiles.allOf(classes, properties, dir).apply("vidocq.pool.url"));
+    }
+
+    /** A tree not built yet, started in {@code project}: the source resources, then {@code conf/} (BUG-20261205-93). */
+    @Test
+    void theConfDirectoryWinsOverTheSourceResources(@TempDir Path dir) throws Exception {
+        Path classes = Files.createDirectories(dir.resolve("target/classes"));
+        Path resources = Files.createDirectories(dir.resolve("src/main/resources"));
+        Files.writeString(resources.resolve("vidocq.properties"), "vidocq.pool.url=jdbc:h2:mem:src\n");
+        Path conf = Files.createDirectories(dir.resolve("conf"));
+        Files.writeString(conf.resolve("vidocq.properties"), "vidocq.pool.url=jdbc:postgresql://conf/shop\n");
+
+        assertEquals(Optional.of("jdbc:postgresql://conf/shop"),
+                ApplicationFiles.allOf(classes, resources, Map.of(), dir).apply("vidocq.pool.url"));
+    }
 }

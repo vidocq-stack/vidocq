@@ -488,7 +488,7 @@ public class VidocqDevMojo extends AbstractMojo {
         // console and the companions so that none of them puts a module on the path twice (the dev services and the
         // console both need the SPI).
         Set<String> devToolsOnPath = new HashSet<>();
-        Function<String, Optional<String>> applicationFiles = ApplicationFiles.of(classesDir.toPath());
+        Function<String, Optional<String>> applicationFiles = ApplicationFiles.of(classesDir.toPath(), sysProps, projectDir);
         DevServices devs = devServicesEnabled(applicationFiles)
                 ? openDevServices(projectDir, sysProps, applicationFiles, layered, devToolsOnPath)
                 : DevServices.OFF;
@@ -657,7 +657,7 @@ public class VidocqDevMojo extends AbstractMojo {
                                 .toList(),
                         classesDir.toPath()));
         Function<String, Optional<String>> applicationValues =
-                ApplicationFiles.allOf(classesDir.toPath(), projectDir.resolve("src/main/resources"));
+                ApplicationFiles.allOf(classesDir.toPath(), projectDir.resolve("src/main/resources"), sysProps, projectDir);
         // Taken before the dev session's keys join sysProps: they are the application's, never the tests'.
         DevTestServices.Opener tests = testSessionOpener(projectDir, sysProps, applicationFiles, applicationValues,
                 classpath::contains, new MavenSystemLogger(getLog(), TESTS_PREFIX));

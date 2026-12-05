@@ -161,7 +161,7 @@ class ModuleRequirementsCollectorTest {
         assertTrue(ModuleRequirementsCollector.collect(Set.of(plain), new SystemStreamLog()).isEmpty());
     }
 
-    /** {@code requires static} stays out: it is a separate catalog key that {@link Requirement} cannot express. */
+    /** A {@code requires static} of the catalog is collected as a static requirement, never as a plain {@code requires}. */
     @Test
     void catalogRequiresStaticIsNotReportedAsAPlainRequires(@TempDir Path empty) {
         Artifact mansartData = artifact("io.vidocq.runtime.extensions.jakartaee.web",
