@@ -133,9 +133,12 @@ public final class UnknownFieldSet {
 
         /**
          * The groups of this field number, each as the fields between its START_GROUP and END_GROUP tags. The
-         * fields inside a group are kept there, never as fields of the message.
+         * fields inside a group are kept there, never as fields of the message. The arrays are copies: changing one
+         * does not change what the set writes back.
          */
-        public List<byte[]> groups() { return groups; }
+        public List<byte[]> groups() {
+            return groups.stream().map(byte[]::clone).toList();
+        }
 
         void writeTo(int fieldNumber, CodedOutputStream out) throws IOException {
             for (long v : varints) {
@@ -239,10 +242,42 @@ public final class UnknownFieldSet {
             entries.add(RawEntry.fixed32(fieldNumber, value));
         }
 
+        /**
+         * Records a group, {@code content} holding the fields between its tags. The content is copied, and must be
+         * a sequence of complete fields whose groups are balanced: a stray END_GROUP tag would close the group early
+         * when it is written back, and the fields after it would read as fields of the message.
+         *
+         * @throws IllegalArgumentException if {@code fieldNumber} is no valid field number, or {@code content} is
+         *                                  not a sequence of complete, balanced fields
+         */
         @Override
         public void recordGroup(int fieldNumber, byte[] content) {
+            if (fieldNumber < WireFormat.FIRST_FIELD_NUMBER || fieldNumber > WireFormat.MAX_FIELD_NUMBER) {
+                throw new IllegalArgumentException("Invalid field number for a group: " + fieldNumber);
+            }
+            byte[] copy = content.clone();
+            checkComplete(copy);
+            recordReadGroup(fieldNumber, copy);
+        }
+
+        /** Records a group whose content {@link CodedInputStream} has just read, field by field: no check. */
+        void recordReadGroup(int fieldNumber, byte[] content) {
             fieldFor(fieldNumber).groups.add(content);
             entries.add(RawEntry.group(fieldNumber, content));
+        }
+
+        private static void checkComplete(byte[] content) {
+            CodedInputStream in = CodedInputStream.newInstance(content);
+            // Groups are skipped without recursion: the nesting of a content is no risk to check.
+            in.setRecursionLimit(Integer.MAX_VALUE);
+            try {
+                for (int tag = in.readTag(); tag != 0; tag = in.readTag()) {
+                    in.skipField(tag);
+                }
+            } catch (IOException e) {
+                throw new IllegalArgumentException(
+                        "The content of a group must be complete fields, its groups balanced: " + e.getMessage(), e);
+            }
         }
 
         private FieldBuilder fieldFor(int fieldNumber) {

@@ -362,6 +362,9 @@ MyMessage m = Protobuf.parser(MyMessage.class).parseFrom(in);
   (`UnknownFieldSet.Field.groups()`: the bytes between its tags) and writes it back as a group: the fields inside it
   are never taken for fields of the message (BUG-20261205-88). An application's own
   `CodedInputStream.UnknownFieldRecorder` receives it through `recordGroup`, which drops it by default.
+  `UnknownFieldSet.Builder.recordGroup` called by hand copies the content and refuses, with an
+  `IllegalArgumentException`, one that is not a sequence of complete fields with balanced groups: a stray END_GROUP
+  would close the group early when it is written back. `groups()` hands out copies.
 * **JSON**: `ProtobufJson.fromJson` refuses a document whose objects and arrays read as messages (a message, a
   `Struct`, a `ListValue`, an `Any`) nest more than 100 levels below the top one, with an `UncheckedIOException`.
   An `Any` and the message it holds are one object, so one level; the `value` of a well-known type in an `Any` is

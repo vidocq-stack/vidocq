@@ -370,35 +370,66 @@ public abstract sealed class CodedInputStream {
         CodedOutputStream content = CodedOutputStream.newInstance(bytes);
         skipGroupContent(fieldNumber, content);
         content.flush();
-        unknownFields.recordGroup(fieldNumber, bytes.toByteArray());
+        byte[] recorded = bytes.toByteArray();
+        if (unknownFields instanceof UnknownFieldSet.Builder builder) {
+            // Balanced already: read here, field by field. The public recordGroup checks it again.
+            builder.recordReadGroup(fieldNumber, recorded);
+        } else {
+            unknownFields.recordGroup(fieldNumber, recorded);
+        }
     }
 
     /** Reads up to the END_GROUP of {@code fieldNumber}, writing what it reads to {@code content} if not null. */
     private void skipGroupContent(int fieldNumber, CodedOutputStream content) throws IOException {
-        // Field numbers of the groups open inside this one, innermost last.
-        int[] open = new int[8];
-        int nested = 0;
-        checkGroupDepth(1);
-        while (true) {
-            int tag = readTag();
-            if (tag == 0) {
-                throw new MalformedProtobufException("Protocol message group is truncated.");
-            }
+        OpenGroups open = new OpenGroups(fieldNumber);
+        checkGroupDepth(open.size());
+        for (int tag = readGroupTag(); !open.closedBy(tag); tag = readGroupTag()) {
             int wireType = WireFormat.getTagWireType(tag);
-            if (wireType == WireFormat.WIRETYPE_END_GROUP) {
-                int expected = nested == 0 ? fieldNumber : open[nested - 1];
-                if (WireFormat.getTagFieldNumber(tag) != expected) {
-                    throw new MalformedProtobufException(
-                            "Protocol message END_GROUP tag did not match SGROUP tag.");
-                }
-                if (nested == 0) break;
-                nested--;
-            } else if (wireType == WireFormat.WIRETYPE_START_GROUP) {
-                checkGroupDepth(nested + 2);
-                if (nested == open.length) open = Arrays.copyOf(open, nested * 2);
-                open[nested++] = WireFormat.getTagFieldNumber(tag);
+            if (wireType == WireFormat.WIRETYPE_START_GROUP) {
+                open.push(WireFormat.getTagFieldNumber(tag));
+                checkGroupDepth(open.size());
             }
             copyField(tag, wireType, content);
+        }
+    }
+
+    /** The next tag inside a group, which the end of the input cannot end. */
+    private int readGroupTag() throws IOException {
+        int tag = readTag();
+        if (tag == 0) {
+            throw new MalformedProtobufException("Protocol message group is truncated.");
+        }
+        return tag;
+    }
+
+    /** The field numbers of the groups open while one is skipped, the outermost first. */
+    private static final class OpenGroups {
+        private int[] numbers = new int[8];
+        private int size;
+
+        OpenGroups(int outermost) {
+            numbers[size++] = outermost;
+        }
+
+        int size() {
+            return size;
+        }
+
+        void push(int fieldNumber) {
+            if (size == numbers.length) numbers = Arrays.copyOf(numbers, size * 2);
+            numbers[size++] = fieldNumber;
+        }
+
+        /**
+         * Whether {@code tag} closes the outermost group. An END_GROUP tag must close the innermost open group,
+         * which it pops; any other tag closes none.
+         */
+        boolean closedBy(int tag) throws MalformedProtobufException {
+            if (WireFormat.getTagWireType(tag) != WireFormat.WIRETYPE_END_GROUP) return false;
+            if (WireFormat.getTagFieldNumber(tag) != numbers[size - 1]) {
+                throw new MalformedProtobufException("Protocol message END_GROUP tag did not match SGROUP tag.");
+            }
+            return --size == 0;
         }
     }
 

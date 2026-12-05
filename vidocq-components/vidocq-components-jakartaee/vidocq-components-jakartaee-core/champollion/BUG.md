@@ -87,6 +87,19 @@ writes it back as a group, between its own tags. Tests, red before the fix: `Unk
 `CodedStreamsRoundTripTest.skip_field_records_every_wire_type_and_skips_groups` that recorded the field of a group
 under its own number now expects the group.
 
+### Second defect, found in review: the public builder writes back any content
+
+`UnknownFieldSet.Builder.recordGroup` is public and kept its content unchecked, and `Field.groups()` handed out the
+arrays the set writes back. A content holding a stray END_GROUP tag, recorded by hand or written into the array
+`groups()` returned, closed the group early when the set was written back, and the fields after it read as fields of
+the message: the same smuggling.
+
+`recordGroup` now copies the content and refuses, with an `IllegalArgumentException`, a field number out of range or a
+content that is not a sequence of complete fields with balanced groups. The parser records what it has just read
+through a package-private method, without checking it again. `groups()` returns copies. Tests, red before the fix:
+`UnknownGroupTest.a_group_recorded_by_hand_must_be_balanced`, `a_balanced_group_recorded_by_hand_is_written_back`,
+`the_groups_handed_out_are_copies`.
+
 ---
 
 ## BUG-20261205-92 — JSON-B: a creator parameter reads its `@JsonbDateFormat` in the locale of the machine

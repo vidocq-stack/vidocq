@@ -21,6 +21,7 @@ package io.vidocq.champollion.protobuf;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -175,6 +176,54 @@ class UnknownGroupTest {
             in.skipField(tag, recorder);
         }
         assertEquals(List.of(1), seen, "the field 1 inside the group is not reported as a field of the message");
+    }
+
+    @Test
+    void a_group_recorded_by_hand_must_be_balanced() throws IOException {
+        // A stray END_GROUP in the content would close the group early when written back, and what follows it
+        // would read as fields of the message: the same smuggling as before.
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        CodedOutputStream out = CodedOutputStream.newInstance(bytes);
+        out.writeTag(GROUP, WireFormat.WIRETYPE_END_GROUP);
+        out.writeString(1, "admin");
+        out.writeTag(GROUP, WireFormat.WIRETYPE_START_GROUP);
+        out.flush();
+        byte[] stray = bytes.toByteArray();
+        UnknownFieldSet.Builder builder = UnknownFieldSet.newBuilder();
+        assertThrows(IllegalArgumentException.class, () -> builder.recordGroup(GROUP, stray));
+
+        byte[] unclosed = nestedGroups(1, false);
+        assertThrows(IllegalArgumentException.class, () -> builder.recordGroup(GROUP, unclosed));
+        byte[] truncated = {0x0A, 0x05, 'a'};
+        assertThrows(IllegalArgumentException.class, () -> builder.recordGroup(GROUP, truncated));
+        byte[] empty = new byte[0];
+        assertThrows(IllegalArgumentException.class, () -> builder.recordGroup(0, empty));
+        assertTrue(builder.build().isEmpty(), "nothing refused is recorded");
+    }
+
+    @Test
+    void a_balanced_group_recorded_by_hand_is_written_back() throws IOException {
+        byte[] content = nestedGroups(2, true);
+        UnknownFieldSet.Builder builder = UnknownFieldSet.newBuilder();
+        builder.recordGroup(GROUP, content);
+        content[0] = 0; // the caller's array is not the one kept
+        Known k = new Known("alice", builder.build());
+
+        Known read = Protobuf.parser(Known.class).parseFrom(k.toByteArray());
+        assertEquals("alice", read.name());
+        assertArrayEquals(nestedGroups(2, true), read.unknownFields().get(GROUP).groups().getFirst());
+    }
+
+    @Test
+    void the_groups_handed_out_are_copies() throws IOException {
+        byte[] original = nameThenGroupHidingAName();
+        Known k = Protobuf.parser(Known.class).parseFrom(original);
+        byte[] handedOut = k.unknownFields().get(GROUP).groups().getFirst();
+        // Start the content with END_GROUP 99: written back, the group would close early and "admin" would follow.
+        handedOut[0] = (byte) 0x9C;
+        handedOut[1] = 0x06;
+        assertArrayEquals(original, k.toByteArray());
+        assertNotSame(handedOut, k.unknownFields().get(GROUP).groups().getFirst());
     }
 
     /** {@link Outer} whose inner message holds {@code levels} nested groups. */
