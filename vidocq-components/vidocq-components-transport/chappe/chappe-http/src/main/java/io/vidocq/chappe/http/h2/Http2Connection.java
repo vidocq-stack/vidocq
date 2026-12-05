@@ -47,6 +47,7 @@ import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
+import io.vidocq.chappe.http.internal.RequestTargets;
 
 /**
  * HTTP/2 connection handler — one instance per connection,
@@ -1709,8 +1710,9 @@ public final class Http2Connection {
      * {@code host} header unless the request carries one (RFC 9113 §8.3.1, CHAPPE-047).
      *
      * @return whether the request is well-formed: its {@code :scheme} a scheme, its {@code :authority}
-     *         and its single {@code host} field, when it has them, {@code host[:port]}
-     *         (BUG-20261205-86); a malformed request is answered 400 on its stream alone
+     *         and its single {@code host} field, when it has them, {@code host[:port]}, its
+     *         {@code :path} an origin-form or the {@code *} of an {@code OPTIONS} (BUG-20261205-86); a
+     *         malformed request is answered 400 on its stream alone
      */
     private static boolean extractPseudoHeaders(HttpRequestImpl request) throws Http2ConnectionException {
         // Walk headers: validate ordering, duplicates, forbidden headers (RFC 9113 §8.2.2, §8.3)
@@ -1785,12 +1787,14 @@ public final class Http2Connection {
      * The {@code host} header from {@code :authority} is added once the list is compacted: added
      * before, it fell past the new end of the list and was lost (CHAPPE-047).
      *
-     * @return whether the {@code :scheme}, the {@code :authority} and the {@code host} fields are
-     *         well-formed: {@code uri()} is built from the host, and a {@code /}, {@code ?} or
-     *         {@code #} in it moved its path away from the one the router matched (BUG-20261205-86)
+     * @return whether the {@code :scheme}, the {@code :authority}, the {@code host} fields and the
+     *         {@code :path} are well-formed: {@code uri()} is built from the host and the path, and a
+     *         {@code /}, {@code ?} or {@code #} in the host, or a path of no form, moved its path away
+     *         from the one the router matched (BUG-20261205-86)
      */
     private static boolean applyPseudoHeaders(HttpRequestImpl request, int count) {
         String authority = null;
+        String path = null;
         int hosts = 0;
         boolean wellFormed = true;
         int write = 0;
@@ -1812,8 +1816,11 @@ public final class Http2Connection {
             } else if (PSEUDO_SCHEME.equals(name)) {
                 // Checked, not applied: the scheme of uri() is the connection's.
                 wellFormed &= HostSyntax.isScheme(value);
-            } else {
-                applyPseudoHeader(request, name, value);
+            } else if (PSEUDO_PATH.equals(name)) {
+                path = value;
+                request.setRawUri(value);
+            } else if (value != null) { // :method
+                request.setMethod(HttpMethod.of(value));
             }
         }
         // Clear trailing slots
@@ -1826,16 +1833,8 @@ public final class Http2Connection {
         if (authority != null && hosts == 0) {
             request.addHeader("host", authority);
         }
-        return wellFormed && hosts <= 1;
-    }
-
-    /** Applies {@code :method} or {@code :path}. */
-    private static void applyPseudoHeader(HttpRequestImpl request, String name, String value) {
-        if (PSEUDO_METHOD.equals(name)) {
-            if (value != null) request.setMethod(HttpMethod.of(value));
-        } else if (PSEUDO_PATH.equals(name)) {
-            request.setRawUri(value);
-        }
+        // :path is an origin-form, or '*' for OPTIONS, without '#' (RFC 9113 §8.3.1).
+        return wellFormed && hosts <= 1 && RequestTargets.isHttp2Path(path, request.method());
     }
 
     // -------------------------------------------------------------------------

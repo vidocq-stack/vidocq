@@ -84,10 +84,13 @@ class HostAuthorityValidationTest {
         if (server != null) server.stop();
     }
 
-    /** The path of {@code uri()}, then {@code path()}: a server that keeps them apart answers two paths. */
+    /**
+     * The authority and the path of {@code uri()}, then {@code path()}: a server that keeps the paths apart answers
+     * two of them.
+     */
     private Response handle(Request request) {
         calls.incrementAndGet();
-        return Response.ok(request.uri().getRawPath() + "|" + request.path());
+        return Response.ok(request.uri().getRawAuthority() + "|" + request.uri().getRawPath() + "|" + request.path());
     }
 
     // ---- HTTP/1.x ----
@@ -132,6 +135,60 @@ class HostAuthorityValidationTest {
         assertTrue(response.endsWith(TARGET + "|" + TARGET), response);
     }
 
+    // ---- HTTP/1.x request targets ----
+
+    /** {@code //admin/public} is an origin-form path; without a host, {@code uri()} read {@code admin} as its authority. */
+    @ParameterizedTest
+    @ValueSource(strings = {"HTTP/1.0\r\n", "HTTP/1.1\r\nHost:\r\n"})
+    void aTargetThatStartsWithTwoSlashesNeverNamesAnAuthority(String versionAndHost) throws IOException {
+        String response = exchange("GET //admin/public " + versionAndHost + "Connection: close\r\n\r\n");
+        assertTrue(response.startsWith("HTTP/1.1 200 "), response);
+        assertTrue(response.endsWith("null|//admin/public|//admin/public"), response);
+    }
+
+    /**
+     * A target that is no origin-form, no {@code http(s)} absolute-form without userinfo, no {@code *} of an
+     * {@code OPTIONS} and no authority-form of a {@code CONNECT} gets 400 (RFC 9112 §3.2); so does a {@code #}.
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "GET /admin#/public",
+                "GET //admin#/public",
+                "GET javascript:/admin",
+                "GET admin/secret",
+                "GET *",
+                "GET example.com:443",
+                "GET http://a@evil.example/admin",
+                "GET http:///admin",
+                "GET ftp://h/admin",
+                "CONNECT /admin",
+                "CONNECT example.com",
+                "OPTIONS *x"
+            })
+    void aTargetOfNoFormIsRefused(String requestLine) throws IOException {
+        for (String versionAndHost : new String[] {"HTTP/1.0\r\n", "HTTP/1.1\r\nHost: h\r\n"}) {
+            String response = exchange(requestLine + " " + versionAndHost + "Connection: close\r\n\r\n");
+            assertTrue(response.startsWith("HTTP/1.1 400 "), requestLine + ": " + response);
+        }
+        assertEquals(0, calls.get(), "the handler must not run");
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "OPTIONS * HTTP/1.1\r\nHost: h",
+                "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443",
+                "CONNECT [::1]:443 HTTP/1.1\r\nHost: [::1]:443",
+                "GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\r\nHost: other",
+                "GET HTTPS://h.example/admin/secret HTTP/1.0"
+            })
+    void eachFormIsServed(String head) throws IOException {
+        String response = exchange(head + "\r\nConnection: close\r\n\r\n");
+        assertTrue(response.startsWith("HTTP/1.1 200 "), response);
+        assertEquals(1, calls.get());
+    }
+
     /** Sends {@code request} whole, then reads the response up to the server's close. */
     private String exchange(String request) throws IOException {
         try (var socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
@@ -159,7 +216,7 @@ class HostAuthorityValidationTest {
             h2.flush();
             var reply = h2.reply(stream);
             assertEquals("200", reply.status());
-            assertEquals(TARGET + "|" + TARGET, reply.body());
+            assertEquals("127.0.0.1:8080|" + TARGET + "|" + TARGET, reply.body());
         }
         assertEquals(1, calls.get(), "only the well-formed request reaches the handler");
     }
@@ -209,7 +266,45 @@ class HostAuthorityValidationTest {
             h2.flush();
             var reply = h2.reply(1);
             assertEquals("200", reply.status());
-            assertEquals(TARGET + "|" + TARGET, reply.body());
+            assertEquals("[::1]:8443|" + TARGET + "|" + TARGET, reply.body());
+        }
+    }
+
+    /** Without {@code :authority}, or with an empty one, {@code uri()} read {@code admin} as its authority. */
+    @Test
+    void anHttp2PathThatStartsWithTwoSlashesNeverNamesAnAuthority() throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            // One stream at a time: reply() skips the frames of the other streams.
+            int stream = 1;
+            for (String authority : new String[] {"", null}) {
+                h2.headers(stream, true, block("GET", authority, "//admin/public"));
+                h2.flush();
+                var reply = h2.reply(stream);
+                assertEquals("200", reply.status(), String.valueOf(authority));
+                assertEquals("null|//admin/public|//admin/public", reply.body());
+                stream += 2;
+            }
+        }
+    }
+
+    /** {@code :path} is an origin-form, or {@code *} for {@code OPTIONS} (RFC 9113 §8.3.1), without {@code #}. */
+    @ParameterizedTest
+    @ValueSource(strings = {"/admin#/public", "javascript:/admin", "admin", "*", "http://h/admin", "example.com:443"})
+    void anHttp2PathOfNoFormIsRefused(String path) throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, block("GET", "127.0.0.1", path));
+            h2.flush();
+            assertEquals("400", h2.reply(1).status(), path);
+        }
+        assertEquals(0, calls.get(), "the handler must not run");
+    }
+
+    @Test
+    void anHttp2AsteriskOptionsIsServed() throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, block("OPTIONS", "127.0.0.1", "*"));
+            h2.flush();
+            assertEquals("200", h2.reply(1).status());
         }
     }
 
@@ -220,5 +315,14 @@ class HostAuthorityValidationTest {
                 literalWithoutIndexing(":scheme", scheme),
                 literalWithoutIndexing(":authority", authority),
                 literalWithoutIndexing(":path", TARGET));
+    }
+
+    /** A request over {@code http} with this method, {@code :authority} ({@code null}: none) and {@code :path}. */
+    private static byte[] block(String method, String authority, String path) {
+        return concat(
+                literalWithoutIndexing(":method", method),
+                literalWithoutIndexing(":scheme", "http"),
+                authority == null ? new byte[0] : literalWithoutIndexing(":authority", authority),
+                literalWithoutIndexing(":path", path));
     }
 }

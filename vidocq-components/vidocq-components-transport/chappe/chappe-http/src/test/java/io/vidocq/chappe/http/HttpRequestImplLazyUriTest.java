@@ -23,8 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import io.vidocq.chappe.api.HttpMethod;
+
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -79,6 +82,69 @@ class HttpRequestImplLazyUriTest {
         assertEquals("/admin/secret", request.uri().getRawPath());
         assertNull(request.uri().getRawQuery());
         assertNull(request.uri().getRawFragment());
+    }
+
+    /**
+     * {@code //admin/public} is an origin-form path (RFC 9112 §3.2.1): without a host, {@code java.net.URI} read
+     * {@code admin} as its authority and {@code /public} as its path (BUG-20261205-86).
+     */
+    @ParameterizedTest
+    @NullAndEmptySource
+    void aPathThatStartsWithTwoSlashesNamesNoAuthority(String host) {
+        var request = withHost("//admin/public?q=1", host);
+        assertNull(request.uri().getRawAuthority());
+        assertEquals("//admin/public", request.uri().getRawPath());
+        assertEquals("q=1", request.uri().getRawQuery());
+        assertEquals("//admin/public", request.path());
+    }
+
+    @Test
+    void aPathThatStartsWithTwoSlashesStaysThePathAfterTheHost() {
+        var uri = request("//admin/public").uri();
+        assertEquals("example.org:8080", uri.getRawAuthority());
+        assertEquals("//admin/public", uri.getRawPath());
+    }
+
+    /**
+     * The parsers refuse these targets; a request filled by other means still never gets a scheme, an authority or a
+     * fragment out of them: its URI keeps the whole target in its path.
+     */
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = "example.org")
+    void aTargetOfNoFormStaysAPath(String host) {
+        var scheme = withHost("javascript:/admin", host).uri();
+        assertEquals(host == null || host.isEmpty() ? null : "http", scheme.getScheme());
+        assertEquals("/javascript:/admin", scheme.getRawPath());
+
+        var fragment = withHost("/admin#/public", host).uri();
+        assertNull(fragment.getRawFragment());
+        assertEquals("/admin#/public", fragment.getPath());
+    }
+
+    @Test
+    void anAsteriskNamesTheServerAlone() {
+        var request = withHost("*", "example.org");
+        request.setMethod(HttpMethod.OPTIONS);
+        assertEquals("http://example.org", request.uri().toString());
+        var bare = withHost("*", null);
+        bare.setMethod(HttpMethod.OPTIONS);
+        assertEquals("*", bare.uri().toString());
+    }
+
+    @Test
+    void anAuthorityFormIsTheAuthorityOfTheUri() {
+        var request = withHost("example.com:443", "example.com:443");
+        request.setMethod(HttpMethod.CONNECT);
+        assertEquals("example.com:443", request.uri().getRawAuthority());
+        assertEquals("", request.uri().getRawPath());
+    }
+
+    private static HttpRequestImpl withHost(String target, String host) {
+        var request = new HttpRequestImpl();
+        request.setRawUri(target);
+        if (host != null) request.addHeader("Host", host);
+        return request;
     }
 
     private static HttpRequestImpl request(String target) {

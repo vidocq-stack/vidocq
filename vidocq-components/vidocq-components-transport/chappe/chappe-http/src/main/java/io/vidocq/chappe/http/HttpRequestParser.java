@@ -27,6 +27,7 @@ import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.ServerConfig;
 import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.chappe.http.internal.RequestTargets;
 
 /**
  * Incremental HTTP/1.1 parser (RFC 9112) — state machine over a {@link ByteBuffer}.
@@ -162,6 +163,11 @@ public final class HttpRequestParser {
                     throw new ParseException(StatusCode.URI_TOO_LONG, "URI exceeds " + MAX_URI_LENGTH + " bytes");
                 }
                 target.rawUri = internUri(token);
+                // One of the four forms, without a fragment (RFC 9112 §3.2): uri() is built from it, and another
+                // target moved the path of uri() away from the one the router matched (BUG-20261205-86).
+                if (!RequestTargets.isHttp1Target(target.rawUri, target.method)) {
+                    throw badRequest("Invalid request target");
+                }
                 token.setLength(0);
                 state = State.REQUEST_LINE_VERSION;
             }

@@ -77,6 +77,28 @@ class HttpRequestParserTest {
         assertEquals("0", request.headers().firstOrNull("Content-Length"));
     }
 
+    /** The four forms of RFC 9112 §3.2, kept as sent. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "GET /",
+                "GET //admin/public?q=1",
+                "GET /a:b@c!$&'()*+,;=~%41",
+                "GET /a|b",
+                "OPTIONS *",
+                "CONNECT example.com:443",
+                "CONNECT [::1]:8443",
+                "GET http://h.example:8080/x?y",
+                "GET HTTPS://h.example",
+                "GET http://h.example?q"
+            })
+    void acceptsATargetOfEachForm(String requestLine) throws Exception {
+        var channel = new SlicedChannel(requestLine + " HTTP/1.1\r\nHost: h\r\n\r\n", 5);
+
+        assertEquals(ParseResult.COMPLETE, parse(emptyBuffer(), channel));
+        assertEquals(requestLine.substring(requestLine.indexOf(' ') + 1), request.rawUri);
+    }
+
     @Test
     void stopsAtTheEndOfTheHeadAndLeavesPipelinedBytesInTheBuffer() throws Exception {
         var buffer = bufferOf("GET /a HTTP/1.1\r\nHost: h\r\n\r\nGET /b HTTP/1.1\r\nHost: h\r\n\r\n");
@@ -117,6 +139,19 @@ class HttpRequestParserTest {
                 Arguments.of("GET / HTTP/1.1\r\nHost : h\r\n\r\n", 400),
                 Arguments.of("GET / HTTP/1.1\r\nHost\r\n\r\n", 400),
                 Arguments.of("BREW / HTTP/1.1\r\n\r\n", 501),
+                // A target of none of the four forms, or with a fragment (RFC 9112 §3.2, BUG-20261205-86)
+                Arguments.of("GET  HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET /admin#/public HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET javascript:/admin HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET admin HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET * HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET http://a@evil/ HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET http:///x HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET http://h:99999/x HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET ftp://h/x HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("CONNECT /x HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("CONNECT h HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("CONNECT h: HTTP/1.1\r\n\r\n", 400),
                 Arguments.of("GET / HTTP/1.1\r\nX-Big: " + "a".repeat(8192) + "\r\n\r\n", 431),
                 Arguments.of("GET / HTTP/1.1\r\n" + "X-H: v\r\n".repeat(101) + "\r\n", 431));
     }

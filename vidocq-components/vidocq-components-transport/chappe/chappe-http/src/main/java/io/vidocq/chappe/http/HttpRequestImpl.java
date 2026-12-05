@@ -31,6 +31,7 @@ import java.util.OptionalLong;
 
 import io.vidocq.chappe.api.*;
 import io.vidocq.chappe.http.internal.HostSyntax;
+import io.vidocq.chappe.http.internal.RequestTargets;
 
 /**
  * Mutable concrete implementation of {@link Request}.
@@ -211,27 +212,33 @@ public final class HttpRequestImpl implements Request, Headers {
         return uri;
     }
 
+    /**
+     * The URI of the request (RFC 9112 §3.3). Its authority comes from an absolute-form target, an authority-form
+     * target or the {@code Host} header, never from the path: a {@code //admin/public} target is a path, whether a
+     * host comes with it or not. The connections refuse a {@code Host} that is not {@code host[:port]} and a target of
+     * no form or with a {@code #} (BUG-20261205-86); a request filled by other means still gets neither an authority,
+     * a scheme nor a fragment out of them.
+     */
     private URI buildUri() {
         if (rawUri == null) return URI.create("/");
-        // Absolute-form (e.g. proxy): use request-target as-is.
-        if (rawUri.regionMatches(true, 0, "http://", 0, 7) || rawUri.regionMatches(true, 0, "https://", 0, 8)) {
+        // Absolute-form (a proxy's request): the target names its own authority (RFC 9112 §3.2.2).
+        if (RequestTargets.isAbsoluteForm(rawUri) && RequestTargets.isHttp1Target(rawUri, HttpMethod.GET)) {
             return URI.create(rawUri);
         }
-        // Origin-form (RFC 9112 §3.2.1) or HTTP/2 :path: rebuild through Host.
-        String host = null;
-        for (int i = 0; i < headerCount; i++) {
-            if (headerNames[i] != null && headerNames[i].equalsIgnoreCase("Host")) {
-                host = headerValues[i];
-                break;
-            }
+        String host = firstOrNull("Host");
+        String authority = host != null && !host.isEmpty() && HostSyntax.isHost(host) ? host : null;
+        // Asterisk-form: the server itself. Authority-form: the authority alone.
+        if (method == HttpMethod.OPTIONS && "*".equals(rawUri)) {
+            return URI.create(authority == null ? "*" : scheme + "://" + authority);
         }
-        // Only a host[:port] takes part: a '/', '?' or '#' in it would move the path of the URI away from path(),
-        // the one the router matched (BUG-20261205-86). The connections refuse such a Host with 400; a request
-        // filled by other means still never builds that URI.
-        if (host == null || host.isEmpty() || !HostSyntax.isHost(host)) {
-            return URI.create(rawUri);
+        if (method == HttpMethod.CONNECT && RequestTargets.isAuthorityForm(rawUri)) {
+            return URI.create(scheme + "://" + rawUri);
         }
-        return URI.create(scheme + "://" + host + originFormPath(rawUri));
+        // Origin-form or HTTP/2 :path: a path and a query only. Without an authority, an empty one keeps a path that
+        // starts with "//" from being read as one.
+        String path = originFormPath(rawUri).replace("#", "%23");
+        if (authority != null) return URI.create(scheme + "://" + authority + path);
+        return URI.create(path.startsWith("//") ? "//" + path : path);
     }
 
     /** The absolute path of an origin-form request-target, {@code /} when it is empty. */

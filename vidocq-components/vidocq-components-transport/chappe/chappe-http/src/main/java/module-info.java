@@ -29,7 +29,7 @@ module io.vidocq.chappe.http {
     exports io.vidocq.chappe.http.ws;
 
     // What the server of chappe-core shares between its connections, for it alone, and what the packages of this
-    // module share (HostSyntax).
+    // module share (HostSyntax, RequestTargets).
     exports io.vidocq.chappe.http.internal to
             io.vidocq.chappe.core;
 }
