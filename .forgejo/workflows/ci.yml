@@ -49,7 +49,7 @@ jobs:
           if git fetch -q --no-tags origin +refs/deployed/main:refs/remotes/origin/gib-base 2>/dev/null \
               && git merge-base --is-ancestor refs/remotes/origin/gib-base HEAD; then
             base=$(git rev-parse refs/remotes/origin/gib-base)
-            echo "args=-Dgib.referenceBranch=refs/remotes/origin/gib-base -Dgib.compareToMergeBase=false -Dgib.uncommitted=false -Dgib.untracked=false" >> "$GITHUB_OUTPUT"
+            echo "args=-Dgib.disable=false -Dgib.referenceBranch=refs/remotes/origin/gib-base -Dgib.compareToMergeBase=false -Dgib.uncommitted=false -Dgib.untracked=false" >> "$GITHUB_OUTPUT"
             echo "Incremental: changes since ${base:0:10}, the last deployed commit"
           else
             echo "args=-Dgib.disable=true" >> "$GITHUB_OUTPUT"

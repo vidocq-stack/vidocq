@@ -161,6 +161,7 @@ jobs:
         # -Pquality: the JaCoCo reports the SonarQube analysis below reads; the build is not run a second time.
         run: >-
           mvn -B -ntp -U install -am -Pquality -Dvidocq.build-info.dirty=^none -Dvidocq.jlink.skip=true -P!dist
+          -Dgib.disable=false
           -Dgib.referenceBranch=refs/remotes/origin/${{ github.base_ref }}
           -Dgib.buildUpstreamMode=impacted
           -Dgib.skipTestsForUpstreamModules=true

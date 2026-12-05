@@ -85,14 +85,18 @@ Prerequisites: JDK 25 (Temurin) and Maven 3.10.0, pinned in `.sdkmanrc` (`sdk en
 
 ```bash
 ./mvnw install                         # everything
+./fastbuild.sh                         # everything, in parallel, without tests (--tests to run them)
+./fastbuild.sh --changed               # what the branch changed and its dependents, in parallel
 ./mvnw install -P '!incubator'         # what a release builds
 ./mvnw -pl <module path> -am verify    # one module and what it needs
 ```
 
-Builds are incremental: the [gitflow-incremental-builder](https://github.com/gitflow-incremental-builder/gitflow-incremental-builder)
-extension builds only the modules a branch changes and their dependents. `-Dgib.disable=true` builds everything.
-In CI, a pull request and a push to `main` build incrementally; the whole reactor is built, tested and published
-every night. Official TCK runners stay behind each component's `tck` profile.
+`./fastbuild.sh` builds the annotation processors first, then the whole reactor with `-T 1C`: Maven does not order
+the reactor by `<annotationProcessorPaths>`, so a plain `./mvnw -T` can compile a module before its processor.
+The [gitflow-incremental-builder](https://github.com/gitflow-incremental-builder/gitflow-incremental-builder)
+extension, which builds only the modules a branch changes and their dependents, is off by default
+(`-Dgib.disable=false` turns it on; it cannot read a git worktree). In CI, a pull request and a push to `main` build
+incrementally; the whole reactor is built, tested and published every night. Official TCK runners stay behind each component's `tck` profile.
 
 ## Documentation
 

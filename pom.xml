@@ -68,7 +68,11 @@
         <vidocq.aggregator.deploy.skip>true</vidocq.aggregator.deploy.skip>
         <maven.deploy.skip>${vidocq.aggregator.deploy.skip}</maven.deploy.skip>
 
-        <!-- Incremental builds (gitflow-incremental-builder, .mvn/extensions.xml, MONOREPO.md §4). -->
+        <!-- Incremental builds (gitflow-incremental-builder, .mvn/extensions.xml, MONOREPO.md §4), OFF by default:
+             a plain ./mvnw install builds the whole reactor, whatever the branch and the last fetch. The CI turns them
+             on (-Dgib.disable=false: pr.yml, ci.yml), and so does ./fastbuild.sh changed. The builder cannot read a
+             git worktree (JGit): there it builds everything anyway. -->
+        <gib.disable>true</gib.disable>
         <gib.referenceBranch>refs/remotes/origin/main</gib.referenceBranch>
         <gib.compareToMergeBase>true</gib.compareToMergeBase>
         <gib.buildDownstream>always</gib.buildDownstream>
