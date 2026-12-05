@@ -22,6 +22,7 @@ package io.vidocq.champollion.protobuf;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,7 +30,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -234,10 +234,13 @@ class CodedStreamsRoundTripTest {
             assertTrue(in.skipField(tag, recorder));
         }
         UnknownFieldSet set = recorder.build();
-        assertEquals(List.of(300L, 1L), concat(set.get(1).varints(), set.get(6).varints()));
+        assertEquals(List.of(300L), set.get(1).varints());
         assertEquals(List.of(7L), set.get(2).fixed64s());
         assertArrayEquals(BLOB, set.get(3).lengthDelimited().get(0));
         assertEquals(List.of(9), set.get(4).fixed32s());
+        // The group is one field of its own number; the field inside it is no field of the message.
+        assertArrayEquals(new byte[] {0x30, 0x01}, set.get(5).groups().get(0));
+        assertNull(set.get(6));
     }
 
     @Test
@@ -310,12 +313,6 @@ class CodedStreamsRoundTripTest {
         assertEquals(12, in.readRawByte());
         assertThrows(MalformedProtobufException.class, () -> in.skipRawBytes(1));
         assertThrows(MalformedProtobufException.class, () -> in.skipRawBytes(-1));
-    }
-
-    private static List<Long> concat(List<Long> a, List<Long> b) {
-        List<Long> all = new ArrayList<>(a);
-        all.addAll(b);
-        return all;
     }
 
     private static byte[] hex(String s) {

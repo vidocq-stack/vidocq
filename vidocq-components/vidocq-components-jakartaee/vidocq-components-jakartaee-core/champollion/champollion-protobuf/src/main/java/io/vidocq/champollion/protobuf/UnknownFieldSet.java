@@ -112,21 +112,30 @@ public final class UnknownFieldSet {
         private final List<Integer> fixed32s;
         private final List<Long> fixed64s;
         private final List<byte[]> lengthDelimited;
+        private final List<byte[]> groups;
 
         private Field(List<Long> varints,
                       List<Integer> fixed32s,
                       List<Long> fixed64s,
-                      List<byte[]> lengthDelimited) {
+                      List<byte[]> lengthDelimited,
+                      List<byte[]> groups) {
             this.varints = varints;
             this.fixed32s = fixed32s;
             this.fixed64s = fixed64s;
             this.lengthDelimited = lengthDelimited;
+            this.groups = groups;
         }
 
         public List<Long> varints() { return varints; }
         public List<Integer> fixed32s() { return fixed32s; }
         public List<Long> fixed64s() { return fixed64s; }
         public List<byte[]> lengthDelimited() { return lengthDelimited; }
+
+        /**
+         * The groups of this field number, each as the fields between its START_GROUP and END_GROUP tags. The
+         * fields inside a group are kept there, never as fields of the message.
+         */
+        public List<byte[]> groups() { return groups; }
 
         void writeTo(int fieldNumber, CodedOutputStream out) throws IOException {
             for (long v : varints) {
@@ -146,6 +155,9 @@ public final class UnknownFieldSet {
                 out.writeRawVarint32(v.length);
                 out.writeRawBytes(v, 0, v.length);
             }
+            for (byte[] v : groups) {
+                RawEntry.writeGroup(fieldNumber, v, out);
+            }
         }
 
         int getSerializedSize(int fieldNumber) {
@@ -159,6 +171,9 @@ public final class UnknownFieldSet {
             for (byte[] v : lengthDelimited) {
                 total += tagSize + CodedOutputStream.computeRawVarint32Size(v.length) + v.length;
             }
+            for (byte[] v : groups) {
+                total += 2 * tagSize + v.length;
+            }
             return total;
         }
 
@@ -168,7 +183,8 @@ public final class UnknownFieldSet {
             return varints.equals(other.varints)
                     && fixed32s.equals(other.fixed32s)
                     && fixed64s.equals(other.fixed64s)
-                    && byteListsEqual(lengthDelimited, other.lengthDelimited);
+                    && byteListsEqual(lengthDelimited, other.lengthDelimited)
+                    && byteListsEqual(groups, other.groups);
         }
 
         @Override
@@ -177,6 +193,7 @@ public final class UnknownFieldSet {
             h = 31 * h + fixed32s.hashCode();
             h = 31 * h + fixed64s.hashCode();
             for (byte[] b : lengthDelimited) h = 31 * h + java.util.Arrays.hashCode(b);
+            for (byte[] b : groups) h = 31 * h + java.util.Arrays.hashCode(b);
             return h;
         }
 
@@ -222,6 +239,12 @@ public final class UnknownFieldSet {
             entries.add(RawEntry.fixed32(fieldNumber, value));
         }
 
+        @Override
+        public void recordGroup(int fieldNumber, byte[] content) {
+            fieldFor(fieldNumber).groups.add(content);
+            entries.add(RawEntry.group(fieldNumber, content));
+        }
+
         private FieldBuilder fieldFor(int fieldNumber) {
             return fields.computeIfAbsent(fieldNumber, n -> new FieldBuilder());
         }
@@ -247,15 +270,15 @@ public final class UnknownFieldSet {
         private final int wireType;
         private final long varintOrFixed64;
         private final int fixed32;
-        private final byte[] lengthDelimited;
+        /** The payload of a length-delimited field, or the content of a group. */
+        private final byte[] bytes;
 
-        private RawEntry(int fieldNumber, int wireType, long varintOrFixed64, int fixed32,
-                         byte[] lengthDelimited) {
+        private RawEntry(int fieldNumber, int wireType, long varintOrFixed64, int fixed32, byte[] bytes) {
             this.fieldNumber = fieldNumber;
             this.wireType = wireType;
             this.varintOrFixed64 = varintOrFixed64;
             this.fixed32 = fixed32;
-            this.lengthDelimited = lengthDelimited;
+            this.bytes = bytes;
         }
 
         static RawEntry varint(int fn, long v) {
@@ -274,15 +297,30 @@ public final class UnknownFieldSet {
             return new RawEntry(fn, WireFormat.WIRETYPE_LENGTH_DELIMITED, 0L, 0, v);
         }
 
+        /** A group: {@code content} is what lies between its START_GROUP and END_GROUP tags. */
+        static RawEntry group(int fn, byte[] content) {
+            return new RawEntry(fn, WireFormat.WIRETYPE_START_GROUP, 0L, 0, content);
+        }
+
+        static void writeGroup(int fieldNumber, byte[] content, CodedOutputStream out) throws IOException {
+            out.writeTag(fieldNumber, WireFormat.WIRETYPE_START_GROUP);
+            out.writeRawBytes(content, 0, content.length);
+            out.writeTag(fieldNumber, WireFormat.WIRETYPE_END_GROUP);
+        }
+
         void writeTo(CodedOutputStream out) throws IOException {
+            if (wireType == WireFormat.WIRETYPE_START_GROUP) {
+                writeGroup(fieldNumber, bytes, out);
+                return;
+            }
             out.writeTag(fieldNumber, wireType);
             switch (wireType) {
                 case WireFormat.WIRETYPE_VARINT -> out.writeRawVarint64(varintOrFixed64);
                 case WireFormat.WIRETYPE_FIXED64 -> out.writeRawLittleEndian64(varintOrFixed64);
                 case WireFormat.WIRETYPE_FIXED32 -> out.writeRawLittleEndian32(fixed32);
                 case WireFormat.WIRETYPE_LENGTH_DELIMITED -> {
-                    out.writeRawVarint32(lengthDelimited.length);
-                    out.writeRawBytes(lengthDelimited, 0, lengthDelimited.length);
+                    out.writeRawVarint32(bytes.length);
+                    out.writeRawBytes(bytes, 0, bytes.length);
                 }
                 default -> throw new IOException("Invalid wire type for unknown field: " + wireType);
             }
@@ -297,8 +335,10 @@ public final class UnknownFieldSet {
                 case WireFormat.WIRETYPE_FIXED64 -> tagSize + 8;
                 case WireFormat.WIRETYPE_FIXED32 -> tagSize + 4;
                 case WireFormat.WIRETYPE_LENGTH_DELIMITED -> tagSize
-                        + CodedOutputStream.computeRawVarint32Size(lengthDelimited.length)
-                        + lengthDelimited.length;
+                        + CodedOutputStream.computeRawVarint32Size(bytes.length)
+                        + bytes.length;
+                // The END_GROUP tag has the size of the START_GROUP one: same field number, wire type below 8.
+                case WireFormat.WIRETYPE_START_GROUP -> 2 * tagSize + bytes.length;
                 default -> 0;
             };
         }
@@ -309,13 +349,15 @@ public final class UnknownFieldSet {
         final List<Integer> fixed32s = new ArrayList<>();
         final List<Long> fixed64s = new ArrayList<>();
         final List<byte[]> lengthDelimited = new ArrayList<>();
+        final List<byte[]> groups = new ArrayList<>();
 
         Field toField() {
             return new Field(
                     List.copyOf(varints),
                     List.copyOf(fixed32s),
                     List.copyOf(fixed64s),
-                    List.copyOf(lengthDelimited));
+                    List.copyOf(lengthDelimited),
+                    List.copyOf(groups));
         }
     }
 }

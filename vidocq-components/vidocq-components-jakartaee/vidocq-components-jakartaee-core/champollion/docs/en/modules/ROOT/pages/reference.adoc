@@ -356,6 +356,12 @@ CodedInputStream in = CodedInputStream.newInstance(bytes);
 in.setRecursionLimit(200);
 MyMessage m = Protobuf.parser(MyMessage.class).parseFrom(in);
 ----
+* **Unknown groups**: a group (wire types 3 and 4) of a field number the message does not know is skipped without
+  recursion, every open group counting one level against the same limit, after the messages that hold it, as
+  protobuf-java does. A record with an `unknownFields` component keeps the group as one entry of its own field number
+  (`UnknownFieldSet.Field.groups()`: the bytes between its tags) and writes it back as a group: the fields inside it
+  are never taken for fields of the message (BUG-20261205-88). An application's own
+  `CodedInputStream.UnknownFieldRecorder` receives it through `recordGroup`, which drops it by default.
 * **JSON**: `ProtobufJson.fromJson` refuses a document whose objects and arrays read as messages (a message, a
   `Struct`, a `ListValue`, an `Any`) nest more than 100 levels below the top one, with an `UncheckedIOException`.
   An `Any` and the message it holds are one object, so one level; the `value` of a well-known type in an `Any` is

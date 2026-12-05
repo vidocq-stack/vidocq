@@ -19,6 +19,7 @@
  */
 package io.vidocq.champollion.protobuf;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -26,6 +27,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.Objects;
 
 /**
@@ -353,20 +355,90 @@ public abstract sealed class CodedInputStream {
         }
     }
 
-    /** Skips the fields of a group up to its matching END_GROUP tag. */
+    /**
+     * Skips a group up to its matching END_GROUP tag, the groups nested in it included, without recursion. Each
+     * open group counts as one level against the recursion limit, after the messages that hold it: a group is an
+     * embedded message on the wire (BUG-20261205-88). The recorder gets the group as one entry of its own field
+     * number, its content re-encoded: the fields inside it are not fields of the message.
+     */
     private void skipGroup(int fieldNumber, UnknownFieldRecorder unknownFields) throws IOException {
-        int nextTag = readTag();
-        while (WireFormat.getTagWireType(nextTag) != WireFormat.WIRETYPE_END_GROUP) {
-            if (nextTag == 0) {
-                throw new MalformedProtobufException(
-                        "Protocol message group is truncated.");
-            }
-            skipField(nextTag, unknownFields);
-            nextTag = readTag();
+        if (unknownFields == null) {
+            skipGroupContent(fieldNumber, null);
+            return;
         }
-        if (WireFormat.getTagFieldNumber(nextTag) != fieldNumber) {
-            throw new MalformedProtobufException(
-                    "Protocol message END_GROUP tag did not match SGROUP tag.");
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        CodedOutputStream content = CodedOutputStream.newInstance(bytes);
+        skipGroupContent(fieldNumber, content);
+        content.flush();
+        unknownFields.recordGroup(fieldNumber, bytes.toByteArray());
+    }
+
+    /** Reads up to the END_GROUP of {@code fieldNumber}, writing what it reads to {@code content} if not null. */
+    private void skipGroupContent(int fieldNumber, CodedOutputStream content) throws IOException {
+        // Field numbers of the groups open inside this one, innermost last.
+        int[] open = new int[8];
+        int nested = 0;
+        checkGroupDepth(1);
+        while (true) {
+            int tag = readTag();
+            if (tag == 0) {
+                throw new MalformedProtobufException("Protocol message group is truncated.");
+            }
+            int wireType = WireFormat.getTagWireType(tag);
+            if (wireType == WireFormat.WIRETYPE_END_GROUP) {
+                int expected = nested == 0 ? fieldNumber : open[nested - 1];
+                if (WireFormat.getTagFieldNumber(tag) != expected) {
+                    throw new MalformedProtobufException(
+                            "Protocol message END_GROUP tag did not match SGROUP tag.");
+                }
+                if (nested == 0) break;
+                nested--;
+            } else if (wireType == WireFormat.WIRETYPE_START_GROUP) {
+                checkGroupDepth(nested + 2);
+                if (nested == open.length) open = Arrays.copyOf(open, nested * 2);
+                open[nested++] = WireFormat.getTagFieldNumber(tag);
+            }
+            copyField(tag, wireType, content);
+        }
+    }
+
+    /** Refuses {@code groups} open groups on top of the messages being read past the recursion limit. */
+    private void checkGroupDepth(int groups) throws MalformedProtobufException {
+        if (recursionDepth + groups > recursionLimit) {
+            throw MalformedProtobufException.recursionLimitExceeded();
+        }
+    }
+
+    /** Reads the payload of a field inside a group, and writes the tag and payload to {@code out} if not null. */
+    private void copyField(int tag, int wireType, CodedOutputStream out) throws IOException {
+        if (out != null) out.writeRawVarint32(tag);
+        switch (wireType) {
+            case WireFormat.WIRETYPE_VARINT -> {
+                long value = readRawVarint64();
+                if (out != null) out.writeRawVarint64(value);
+            }
+            case WireFormat.WIRETYPE_FIXED64 -> {
+                long value = readRawLittleEndian64();
+                if (out != null) out.writeRawLittleEndian64(value);
+            }
+            case WireFormat.WIRETYPE_LENGTH_DELIMITED -> {
+                int size = readRawVarint32();
+                if (size < 0) throw MalformedProtobufException.negativeSize();
+                if (out == null) {
+                    skipRawBytes(size);
+                } else {
+                    out.writeRawVarint32(size);
+                    out.writeRawBytes(readRawBytes(size), 0, size);
+                }
+            }
+            case WireFormat.WIRETYPE_FIXED32 -> {
+                int value = readRawLittleEndian32();
+                if (out != null) out.writeRawLittleEndian32(value);
+            }
+            case WireFormat.WIRETYPE_START_GROUP, WireFormat.WIRETYPE_END_GROUP -> {
+                // The tag alone: the loop of skipGroup tracks the nesting.
+            }
+            default -> throw MalformedProtobufException.invalidWireType(wireType);
         }
     }
 
@@ -711,5 +783,14 @@ public abstract sealed class CodedInputStream {
         void recordFixed64(int fieldNumber, long value);
         void recordLengthDelimited(int fieldNumber, byte[] value);
         void recordFixed32(int fieldNumber, int value);
+
+        /**
+         * Records an unknown group: {@code content} holds the fields between its START_GROUP and END_GROUP tags,
+         * those tags excluded. The fields inside a group are never recorded as fields of the message. The default
+         * drops the group.
+         */
+        default void recordGroup(int fieldNumber, byte[] content) {
+            // A recorder written before groups were recorded keeps none.
+        }
     }
 }

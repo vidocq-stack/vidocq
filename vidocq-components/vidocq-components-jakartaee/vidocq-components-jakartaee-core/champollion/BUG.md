@@ -6,6 +6,53 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261205-88 — Protobuf: an unknown group recurses without a limit, and its fields become fields of the message
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/champollion-protobuf-recursion`)
+
+### Symptom
+
+Two defects of the binary reader on a group (wire types 3 and 4) of a field number the message does not know:
+
+1. `CodedInputStream.skipGroup` and `skipField` called each other once per nested group, with no depth counter: a
+   few hundred kilobytes of START_GROUP tags threw a `StackOverflowError` instead of a `MalformedProtobufException`,
+   from a record parsed by the runtime, from a parser `@ProtobufStatic` generated, or from `skipField` itself.
+2. The fields inside an unknown group were recorded in the `UnknownFieldSet` under their own numbers, as if they were
+   fields of the message, and written back after the known fields. A peer that validates a message and forwards it
+   forwarded a different one: `name = "alice"` followed by group 99 holding `1: "admin"` read `name = "alice"`, then,
+   once written and read again, `name = "admin"`.
+
+### Minimal reproduction
+
+```java
+record Known(@ProtobufField(number = 1, type = FieldType.STRING) String name, UnknownFieldSet unknownFields)
+        implements Message {}
+// 0A 05 "alice" | 9B 06 (group 99) | 0A 05 "admin" | 9C 06 (end of group 99)
+Known first = Protobuf.parser(Known.class).parseFrom(bytes);                // name = alice
+Known second = Protobuf.parser(Known.class).parseFrom(first.toByteArray()); // name = admin
+Protobuf.parser(Known.class).parseFrom(nestedStartGroups(100_000));        // StackOverflowError
+```
+
+### Cause
+
+`skipGroup` skipped the fields of a group with `skipField(tag, recorder)`, the same call a message uses for its own
+unknown fields: a nested group recursed through it, and every field of the group went to the recorder of the message.
+`UnknownFieldSet` had no entry for a group at all.
+
+### Fix
+
+`skipGroup` reads a group in one loop, keeping the field numbers of the groups open inside it in an array, and refuses
+a group that opens past the recursion limit of the stream, counted after the messages that hold it (100 by default,
+`setRecursionLimit` raises it), as protobuf-java does since its fix of the same defect. The recorder gets the group as
+one entry of its own field number, its content re-encoded: `UnknownFieldRecorder.recordGroup` (a default method that
+drops it, so a recorder of an application still compiles), `UnknownFieldSet.Field.groups()`, and `UnknownFieldSet`
+writes it back as a group, between its own tags. Tests, red before the fix: `UnknownGroupTest`; the assertion of
+`CodedStreamsRoundTripTest.skip_field_records_every_wire_type_and_skips_groups` that recorded the field of a group
+under its own number now expects the group.
+
+---
+
 ## BUG-20261205-92 — JSON-B: a creator parameter reads its `@JsonbDateFormat` in the locale of the machine
 
 - **Opening date**: 2026-12-05
