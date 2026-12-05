@@ -21,10 +21,35 @@ Dirac has two kinds of settings: what a metric gives, its percentiles and its bu
 | <<keys-not-read>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `mp.metrics.distribution.*` keys of the specification are read by Dirac itself, the same way on every stack: from the JVM system properties, then `META-INF/microprofile-config.properties`, and nowhere else, not even through MicroProfile Config (<<distribution-keys>>). The keys that move `/metrics` are those of the Vidocq HTTP server and REST extension: elsewhere, the address is the one of the REST application. On a server whose own MicroProfile Metrics is on (Liberty's `mpMetrics`, `quarkus-smallrye-metrics`), that implementation reads the keys, and xref:integration.adoc[Integration] keeps it off.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.http.port`, `vidocq.rest.context-path` and the other keys of <<vidocq-related-keys>>
+| Yes
+| No: the port and the context root of the server, then the `@ApplicationPath` of the application (<<standalone>>)
+| No: the port given to `SeBootstrap` and the `@ApplicationPath` (<<standalone>>)
+
+| `mp.metrics.distribution.percentiles` and the other keys of <<distribution-keys>>
+| Yes, as system properties or in `META-INF/microprofile-config.properties` only: not in `vidocq.properties`
+| Yes, the same keys, in the same two places only
+| Yes, the same keys, in the same two places only
+
+| `mp.metrics.tags`, `mp.metrics.appName` (<<keys-not-read>>)
+| No: not read
+| No: not read
+| No: not read
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-dirac-metrics-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. No key is required. Without any, three addresses answer on `http://localhost:8080/`:
+The keys of <<vidocq-related-keys>> are read by Vidocq only; those of <<distribution-keys>> work on any stack. The extension is `vidocq-runtime-dirac-metrics-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. No key is required. Without any, three addresses answer on `http://localhost:8080/`:
 
 [cols="2,3"]
 |===
