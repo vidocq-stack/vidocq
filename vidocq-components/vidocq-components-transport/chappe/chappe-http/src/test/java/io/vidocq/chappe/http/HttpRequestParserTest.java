@@ -156,6 +156,90 @@ class HttpRequestParserTest {
                 Arguments.of("GET / HTTP/1.1\r\n" + "X-H: v\r\n".repeat(101) + "\r\n", 431));
     }
 
+    /**
+     * A CR not followed by LF, anywhere in the head, is refused (RFC 9112 §2.2): it used to be dropped, so
+     * {@code Content-Length: 4<CR>2} read as 42 and a line starting with a CR became a field (BUG-20261205-104).
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "\rGET / HTTP/1.1\r\nHost: h\r\n\r\n",
+                "\r\rGET / HTTP/1.1\r\nHost: h\r\n\r\n",
+                "GET / HTTP/1.1\r\r\nHost: h\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\r\nContent-Length: 4\r2\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: chun\rked\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\r\n\rContent-Length: 42\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\r\nX-A:\r 1\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\r\nX-A: 1\r\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\r\n\r\r\n",
+            })
+    void refusesABareCr(String sent) {
+        assertRefusedWith400(sent);
+    }
+
+    /**
+     * A control byte other than HTAB in a field value, before or inside it, is refused (RFC 9110 §5.5): {@code
+     * Content-Length: <0x01>42<0x00>} used to read as 42 once trimmed (BUG-20261205-104).
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "Content-Length: \u000142\u0000",
+                "Content-Length: \u000b5\u000c",
+                "Content-Length: 5\u0000",
+                "Transfer-Encoding: \u0000chunked",
+                "X-A: a\u0000b",
+                "X-A: a\u001bb",
+                "X-A: a\u007fb",
+                "X-A:\u0001",
+            })
+    void refusesAControlByteInAFieldValue(String field) {
+        assertRefusedWith400("POST / HTTP/1.1\r\nHost: h\r\n" + field + "\r\n\r\n");
+    }
+
+    /** A field name is a token (RFC 9110 §5.1): another byte made a field no proxy reads the same way. */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                ": v",
+                "Content-Length\u000b: 5",
+                "Content\u0000-Length: 5",
+                "X/Y: v",
+                "X(Y): v",
+                "X\u00e9: v",
+                "\"X\": v",
+            })
+    void refusesAFieldNameThatIsNotAToken(String field) {
+        assertRefusedWith400("POST / HTTP/1.1\r\nHost: h\r\n" + field + "\r\n\r\n");
+    }
+
+    /** What legitimate clients send keeps working: obs-text and HTAB in values, every tchar in names. */
+    @ParameterizedTest
+    @ValueSource(ints = {1, 4096})
+    void acceptsObsTextAndHtabInValuesAndEveryTcharInNames(int sliceSize) throws Exception {
+        var channel = new SlicedChannel(
+                "GET / HTTP/1.1\r\nHost: h\r\nX-Latin: caf\u00e9 \u00ff\u0080\r\nX-Tab: a\tb\r\n"
+                        + "X-!#$%&'*+.^_`|~09az: \"q\" (c) <v>\r\n\r\n",
+                sliceSize);
+
+        assertEquals(ParseResult.COMPLETE, parse(emptyBuffer(), channel));
+        assertEquals("caf\u00e9 \u00ff\u0080", request.headers().firstOrNull("X-Latin"));
+        assertEquals("a\tb", request.headers().firstOrNull("X-Tab"));
+        assertEquals("\"q\" (c) <v>", request.headers().firstOrNull("X-!#$%&'*+.^_`|~09az"));
+    }
+
+    private void assertRefusedWith400(String sent) {
+        for (int sliceSize : new int[] {1, 4096}) {
+            parser.reset();
+            request.reset();
+            var buffer = emptyBuffer();
+            var channel = new SlicedChannel(sent, sliceSize);
+
+            var e = assertThrows(ParseException.class, () -> parse(buffer, channel), sent);
+            assertEquals(400, e.statusCode().code(), sent);
+        }
+    }
+
     @Test
     void refusesAUriLongerThanItsLimitWith414() {
         var config = withMaxHeaderSize(64 * 1024);

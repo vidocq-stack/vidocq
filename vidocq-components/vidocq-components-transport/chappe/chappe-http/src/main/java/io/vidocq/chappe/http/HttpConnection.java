@@ -782,12 +782,11 @@ public final class HttpConnection {
         if (codings.isEmpty() || !"chunked".equals(codings.get(codings.size() - 1))) {
             throw new BadBodyException("the final Transfer-Encoding coding must be 'chunked'");
         }
-        for (int i = 0; i < codings.size() - 1; i++) {
-            // RFC 9112 §6.3: an unsupported transfer coding → 501, not a silent ignore.
-            if (!"identity".equals(codings.get(i))) {
-                throw new BadBodyException(
-                        StatusCode.NOT_IMPLEMENTED, "unsupported transfer coding: " + codings.get(i));
-            }
+        if (codings.size() > 1) {
+            // RFC 9112 §6.1: Chappe decodes no transfer coding but chunked, and an unsupported one is a 501, never
+            // skipped. "identity" is no transfer coding any more (RFC 9112 removed it): a front proxy may refuse it
+            // or frame the body another way, so it is refused too (BUG-20261205-104).
+            throw new BadBodyException(StatusCode.NOT_IMPLEMENTED, "unsupported transfer coding: " + codings.get(0));
         }
         return HttpBodyReader.chunked(
                 readBuffer,
@@ -813,12 +812,15 @@ public final class HttpConnection {
         return items;
     }
 
-    /** Splits the Transfer-Encoding header values into their codings, lower-cased and trimmed. */
+    /**
+     * Splits the Transfer-Encoding header values into their codings, lower-cased, without the OWS around them: SP and
+     * HTAB alone, where {@code String.trim()} also dropped NUL, VT, FF and the other control bytes (BUG-20261205-104).
+     */
     private static List<String> transferCodings(List<String> transferEncodings) {
         var codings = new ArrayList<String>();
         for (var value : transferEncodings) {
             for (var token : splitListItems(value)) {
-                var coding = token.trim().toLowerCase(Locale.ROOT);
+                var coding = trimOws(token).toLowerCase(Locale.ROOT);
                 if (!coding.isEmpty()) codings.add(coding);
             }
         }
@@ -835,7 +837,7 @@ public final class HttpConnection {
         boolean seen = false;
         for (var value : contentLengths) {
             for (var token : splitListItems(value)) {
-                var t = token.trim();
+                var t = trimOws(token);
                 if (!isCanonicalNonNegativeLong(t)) {
                     throw new BadBodyException("Invalid Content-Length: " + t);
                 }
@@ -854,6 +856,18 @@ public final class HttpConnection {
             }
         }
         return cl;
+    }
+
+    /**
+     * {@code s} without the SP and HTAB around it (OWS, RFC 9110 §5.6.3): any other byte stays, so a value that
+     * holds a control byte fails its own check instead of being read as the bytes it surrounds (BUG-20261205-104).
+     */
+    private static String trimOws(String s) {
+        int from = 0;
+        int end = s.length();
+        while (from < end && ChunkSizeLine.isBws(s.charAt(from))) from++;
+        while (end > from && ChunkSizeLine.isBws(s.charAt(end - 1))) end--;
+        return s.substring(from, end);
     }
 
     /** Canonical decimal form of a non-negative long: digits only, no leading zero unless "0". */

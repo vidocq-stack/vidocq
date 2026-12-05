@@ -108,6 +108,48 @@ class Http11SmugglingTest {
         assertEquals(400, RawHttp.extractStatusCode(response), "request must be rejected: " + rawRequest);
     }
 
+    /**
+     * BUG-20261205-104: a bare CR or a control byte in a framing field, or a field name that is not a token, is
+     * refused before any body is read. The parser used to drop a bare CR and {@code trim()} the framing values, so
+     * Chappe read a length or a coding that a front proxy reading the head another way did not.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+            strings = {
+                "Content-Length: 4\r2",
+                "Transfer-Encoding: chun\rked",
+                "\rContent-Length: 42",
+                "Content-Length: \u000142\u0000",
+                "Content-Length: \u000b5\u000c",
+                "Transfer-Encoding: \u000bchunked\u000c",
+                "Content-Length\u000b: 5",
+            })
+    void aBareCrOrAControlByteInTheHeadIsRefused(String field) {
+        String payload = "POST /echo HTTP/1.1\r\nHost: localhost\r\n" + field + "\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
+                + "GET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        String response = RawHttp.sendAndReceive(port, payload);
+
+        assertEquals(400, RawHttp.extractStatusCode(response), "request must be rejected");
+        assertFalse(response.contains("no-body-expected"), "the request after the head must not be answered");
+        assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
+    }
+
+    /**
+     * BUG-20261205-104: {@code identity} is no transfer coding of RFC 9112 any more; it used to be skipped before
+     * {@code chunked}, where a front proxy may refuse the request or frame it another way.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"identity, chunked", "identity,chunked", "IDENTITY, chunked"})
+    void aCodingBeforeChunkedIsNotImplemented(String codings) {
+        String payload = "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: " + codings
+                + "\r\n\r\n5\r\nhello\r\n0\r\n\r\nGET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        String response = RawHttp.sendAndReceive(port, payload);
+
+        assertEquals(501, RawHttp.extractStatusCode(response), "request must be rejected");
+        assertFalse(response.contains("no-body-expected"), "the request after the head must not be answered");
+        assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
+    }
+
     @Test
     void identicalContentLengthListIsAccepted() {
         // RFC 9112 §6.3: a single CL with a list of identical values may be treated as one value

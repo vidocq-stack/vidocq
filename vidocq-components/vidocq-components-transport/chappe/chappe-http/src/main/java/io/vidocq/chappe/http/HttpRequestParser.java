@@ -71,6 +71,8 @@ public final class HttpRequestParser {
     private final StringBuilder token = new StringBuilder(256);
     private String currentHeaderName;
     private int headerBytesRead;
+    /** The last byte was a CR: the next one must be the LF that ends the line (RFC 9112 §2.2). */
+    private boolean crPending;
 
     public HttpRequestParser() {
         reset();
@@ -82,6 +84,7 @@ public final class HttpRequestParser {
         token.setLength(0);
         currentHeaderName = null;
         headerBytesRead = 0;
+        crPending = false;
     }
 
     /**
@@ -122,8 +125,24 @@ public final class HttpRequestParser {
         }
     }
 
-    /** Feeds one byte to the state machine; the request is parsed once the state is {@link State#COMPLETE}. */
+    /**
+     * Feeds one byte to the state machine; the request is parsed once the state is {@link State#COMPLETE}.
+     * <p>
+     * A CR is taken here, never by a state: it ends a line only with the LF right after it, and the state sees that
+     * LF alone. A CR followed by anything else is refused (RFC 9112 §2.2): it used to be dropped where it stood, so
+     * {@code Content-Length: 4<CR>2} read as 42, and a line starting with a CR as a field, where a front proxy that
+     * ends a line at a CR or keeps it in the value reads another framing (BUG-20261205-104).
+     */
     private void consume(int b, HttpRequestImpl target) throws ParseException {
+        if (crPending) {
+            if (b != LF) {
+                throw badRequest("Bare CR in request head");
+            }
+            crPending = false;
+        } else if (b == CR) {
+            crPending = true;
+            return;
+        }
         switch (state) {
             case REQUEST_LINE_METHOD -> onMethodByte(b, target);
             case REQUEST_LINE_URI -> onUriByte(b, target);
@@ -145,7 +164,7 @@ public final class HttpRequestParser {
                 token.setLength(0);
                 state = State.REQUEST_LINE_URI;
             }
-            case CR, LF -> {
+            case LF -> {
                 // Empty lines before request-line: ignore (RFC 9112 §2.2)
                 if (!token.isEmpty()) {
                     throw badRequest("Unexpected line break in request method");
@@ -171,16 +190,13 @@ public final class HttpRequestParser {
                 token.setLength(0);
                 state = State.REQUEST_LINE_VERSION;
             }
-            case CR, LF -> throw badRequest("Unexpected line break in URI");
+            case LF -> throw badRequest("Unexpected line break in URI");
             default -> token.append((char) b);
         }
     }
 
     private void onVersionByte(int b, HttpRequestImpl target) throws ParseException {
         switch (b) {
-            case CR -> {
-                // Version ended, waiting for LF
-            }
             case LF -> {
                 target.version = resolveVersion(token);
                 token.setLength(0);
@@ -192,12 +208,10 @@ public final class HttpRequestParser {
 
     private void onHeaderLineStartByte(int b) throws ParseException {
         switch (b) {
-            case CR -> {
-                // Start of final empty line
-            }
             case LF -> state = State.COMPLETE; // End of headers
             case SP, HTAB -> throw badRequest("Obsolete header line folding not supported"); // RFC 9112 §5.2
             default -> {
+                checkNameByte(b);
                 token.setLength(0);
                 token.append((char) b);
                 state = State.HEADER_NAME;
@@ -213,15 +227,39 @@ public final class HttpRequestParser {
                 state = State.HEADER_VALUE_OWS;
             }
             case SP, HTAB -> throw badRequest("Space before colon in header name");
-            case CR, LF -> throw badRequest("Unexpected line break in header name");
-            default -> token.append((char) b);
+            case LF -> throw badRequest("Unexpected line break in header name");
+            default -> {
+                checkNameByte(b);
+                token.append((char) b);
+            }
+        }
+    }
+
+    /**
+     * A field name is a token (RFC 9110 §5.1). Any other byte made a field that a front proxy may read under another
+     * name, or drop the byte of and read as {@code Content-Length} (BUG-20261205-104).
+     */
+    private static void checkNameByte(int b) throws ParseException {
+        if (!ChunkSizeLine.isTchar(b)) {
+            throw badRequest("Invalid character in header name");
+        }
+    }
+
+    /**
+     * A field value holds SP, HTAB, visible characters and obs-text, no other control byte (RFC 9110 §5.5). A NUL,
+     * VT, FF or DEL used to be kept, and trimmed off {@code Content-Length} and {@code Transfer-Encoding} where a
+     * front proxy may not (BUG-20261205-104).
+     */
+    private static void checkValueByte(int b) throws ParseException {
+        if (!ChunkSizeLine.isBws(b) && !ChunkSizeLine.isVisibleOrObsText(b)) {
+            throw badRequest("Invalid character in header value");
         }
     }
 
     private void onHeaderValueOwsByte(int b, HttpRequestImpl target) throws ParseException {
         switch (b) {
-            case SP, HTAB, CR -> {
-                // Skip OWS; a CR announces an empty value
+            case SP, HTAB -> {
+                // Skip OWS
             }
             case LF -> {
                 // Header with empty value
@@ -229,6 +267,7 @@ public final class HttpRequestParser {
                 state = State.HEADER_LINE_START;
             }
             default -> {
+                checkValueByte(b);
                 token.setLength(0);
                 token.append((char) b);
                 state = State.HEADER_VALUE;
@@ -238,16 +277,16 @@ public final class HttpRequestParser {
 
     private void onHeaderValueByte(int b, HttpRequestImpl target) throws ParseException {
         switch (b) {
-            case CR -> {
-                // End of value, waiting for LF
-            }
             case LF -> {
                 // Trim trailing OWS
                 var value = trimTrailingOws(token);
                 addHeader(target, currentHeaderName, value);
                 state = State.HEADER_LINE_START;
             }
-            default -> token.append((char) b);
+            default -> {
+                checkValueByte(b);
+                token.append((char) b);
+            }
         }
     }
 

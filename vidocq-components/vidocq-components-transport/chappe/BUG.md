@@ -5,6 +5,37 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261205-104 — HTTP/1.1: a bare CR or a control byte in the request head was dropped instead of refused (request smuggling)
+
+- **Date**: 2026-12-05
+- **Status**: FIXED on `fix/chappe-head-control-bytes`
+- **Module**: `chappe-http` (`HttpRequestParser`, `HttpConnection`)
+- **Origin**: security review of the HTTP/1.1 request head parser; reproduced with the parser alone and end to end
+- **Symptom**: `HttpRequestParser` dropped every CR in the version, in a header value, in the whitespace before it and
+  at the start of a line, and never checked that a LF followed it. `Content-Length: 4 CR 2` read as `42`,
+  `Transfer-Encoding: chun CR ked` as `chunked`, and a line `CR Content-Length: 42` became a framing field. Control
+  bytes other than CR were kept in a value, and `HttpConnection` read `Content-Length` and `Transfer-Encoding` with
+  `String.trim()`, which strips NUL, VT, FF and every other byte up to SP: `Content-Length: 0x01 42 0x00` read as `42`.
+  A field name could hold any byte but `:`, SP, HTAB, CR and LF (`Content-Length VT: 5` was a field of its own).
+  `Transfer-Encoding: identity, chunked` was accepted, `identity` skipped. A front proxy that ends a line at a CR,
+  keeps or strips these bytes otherwise, or refuses `identity`, finds another body length than Chappe: the bytes it
+  forwards as body are read by Chappe as the next request on the upstream connection.
+- **Minimal repro**: on one connection, `POST /echo` with `Content-Length: 4 CR 2` (or one of the other fields
+  above), a chunked body, then `GET /nobody`: Chappe answered `200` with a 42-byte body, or a second response
+  (`Http11SmugglingTest.aBareCrOrAControlByteInTheHeadIsRefused`, `aCodingBeforeChunkedIsNotImplemented`, ten cases red
+  before the fix; `HttpRequestParserTest.refusesABareCr`, `refusesAControlByteInAFieldValue`,
+  `refusesAFieldNameThatIsNotAToken`, 23 cases red).
+- **Cause**: each state of the parser took a CR as "end of line, LF to come" and ignored it, with no state to check
+  the next byte; no state checked the bytes of a name or a value; `trim()` is not OWS.
+- **Fix**: the parser takes a CR before any state does: the next byte must be LF, or the request is refused with `400`
+  (RFC 9112 §2.2), wherever the CR stands. A field name must be a token (RFC 9110 §5.1), and a field value, with the
+  whitespace before it, may hold SP, HTAB, visible characters and obs-text (`0x80`-`0xFF`), no other control byte
+  (RFC 9110 §5.5): anything else is a `400`. `Content-Length` and `Transfer-Encoding` are trimmed of SP and HTAB only.
+  A transfer coding before `chunked`, `identity` included (RFC 9112 dropped it), is answered `501`. The checks reuse
+  those of the strict chunked decoder (`ChunkSizeLine.isTchar`, `isVisibleOrObsText`, `isBws`). No public API change.
+- **Not changed**: a bare LF still ends a line of the head, as RFC 9112 §2.2 allows a recipient to; the chunked framing
+  and the trailer section require CRLF (BUG-20261205-85).
+
 ## BUG-20261205-85 — HTTP/1.1: the chunked decoder read framing a strict front proxy reads otherwise (request smuggling)
 
 - **Date**: 2026-12-05
@@ -52,7 +83,8 @@ cause hypothesis, and status.
   change. A body cut short (an `EOFException`) still gets `500` at `WARNING`.
 - **Not changed, seen while fixing**: the request head parser (`HttpRequestParser`) drops a CR anywhere in the
   version and in a header value (`Content-Length: 1 CR 0` reads `10`, `Transfer-Encoding: chun CR ked` reads
-  `chunked`) and accepts a bare LF as line end. It is not the chunked framing: left for its own fix.
+  `chunked`) and accepts a bare LF as line end. It is not the chunked framing: left for its own fix (the bare CR is
+  refused since BUG-20261205-104).
 
 ## BUG-20261205-84 — HTTP/1.1: the trailer section of a chunked body was bounded only by `maxRequestSize`
 
