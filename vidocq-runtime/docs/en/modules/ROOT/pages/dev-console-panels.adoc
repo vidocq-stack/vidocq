@@ -1027,7 +1027,7 @@ mansart-pool  Mansart pools | 1 ms
   2 pools (@Default, audit), 12 connections max
   @Default           jdbc:h2:mem:mansart-vidocq-demo;DB_CLOSE_DELAY=-1
   @Default user      sa
-  @Default size      min idle 0 (boot only), max 8
+  @Default size      min idle 0, max 8
   @Default timeouts  acquire PT5S, idle PT10M, lifetime PT30M
   @Default checks    validation PERIODIC PT1S, leaks off
   @Default xa        org.h2.jdbcx.JdbcDataSource
