@@ -32,6 +32,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
@@ -51,16 +52,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The exchange of a committed response ends with its pipeline, not before (BUG-20261205-87). A
- * response that carries no body on the wire (HEAD, 204, 304) once handed chappe an empty body at its
- * first commit: chappe ended the exchange while the servlet still ran, so on HTTP/1.1 the servlet read
- * the next request of the connection (another client's headers behind a proxy), on HTTP/2 the stream's
- * slot was freed, and the writes of the servlet never failed, even after a stream reset.
+ * response that carries no body on the wire (HEAD, 204, 304, a declared length of 0) once handed
+ * chappe a body it never reads at its first commit: chappe ended the exchange while the servlet still
+ * ran, so on HTTP/1.1 the servlet read the next request of the connection (another client's headers
+ * behind a proxy), on HTTP/2 the stream's slot was freed, and the writes of the servlet never failed,
+ * even after a stream reset or once the client left.
  */
-@Timeout(60)
+@Timeout(90)
 class ExchangeEndsWithPipelineEndToEndTest {
 
     /** How long a servlet waits for what must not happen while it still runs. */
     private static final long WINDOW_MILLIS = 500;
+    /** How long a servlet waits for what must happen while it still runs. */
+    private static final long BOUND_MILLIS = 10_000;
 
     private static final byte[] H2_PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
     private static final int TYPE_HEADERS = 0x1;
@@ -74,8 +78,8 @@ class ExchangeEndsWithPipelineEndToEndTest {
 
     /** Counted down when the next request of the connection reaches its servlet. */
     private final CountDownLatch nextServed = new CountDownLatch(1);
-    /** Counted down when the HTTP/2 client saw the end of the stream. */
-    private final CountDownLatch streamEnded = new CountDownLatch(1);
+    /** Counted down by the client: it saw the end of the stream or of the connection, or it left. */
+    private final CountDownLatch client = new CountDownLatch(1);
     /** What the servlet saw once it had committed, and whether what it waited for happened. */
     private final CompletableFuture<String> seen = new CompletableFuture<>();
 
@@ -93,21 +97,61 @@ class ExchangeEndsWithPipelineEndToEndTest {
             "HEAD, /commit",
             "GET, /commit?status=204",
             "GET, /commit?status=304",
+            "GET, /commit?length=0",
             "HEAD, /commit?async=true",
             "GET, /commit?status=204&async=true",
+            "GET, /commit?length=0&async=true",
             "GET, /close",
             "GET, /close?async=true"
     })
     void http11TheNextRequestWaitsForThePipeline(String method, String target) throws Exception {
         int port = start(nextServed);
-        try (var client = new RawClient(port)) {
-            client.send(method + " " + target + " HTTP/1.1\r\nHost: localhost\r\n\r\n"
+        try (var raw = new RawClient(port)) {
+            raw.send(method + " " + target + " HTTP/1.1\r\nHost: localhost\r\n\r\n"
                     + "GET /next HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer bob-token\r\n\r\n");
-            assertTrue(client.readHead().startsWith("HTTP/1.1 "));
-            String path = target.contains("?") ? target.substring(0, target.indexOf('?')) : target;
-            assertEquals(method + " " + path + " null overtaken=false", seen.get(20, TimeUnit.SECONDS));
-            client.readUntil("next-body");
+            assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
+            assertEquals(method + " " + path(target) + " null during=false", seen.get(20, TimeUnit.SECONDS));
+            raw.readUntil("next-body");
         }
+    }
+
+    /**
+     * HTTP/1.x: on a connection that serves no next request, a body the servlet closed reaches its end at
+     * once, while the servlet still runs: nothing waits for the pipeline.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+            "HTTP/1.1, true",
+            "HTTP/1.0, false"
+    })
+    void http1AClosingConnectionEndsWithTheBody(String version, boolean connectionClose) throws Exception {
+        int port = start(client);
+        try (var raw = new RawClient(port)) {
+            raw.send("GET /close?expect=end " + version + "\r\nHost: localhost\r\n"
+                    + (connectionClose ? "Connection: close\r\n" : "") + "\r\n");
+            assertTrue(raw.readHead().startsWith("HTTP/1."));
+            raw.readAll();
+            client.countDown();
+            assertTrue(raw.received().contains("closed"), raw.received());
+            assertEquals("GET /close null during=true", seen.get(20, TimeUnit.SECONDS));
+        }
+    }
+
+    /**
+     * HTTP/1.1: a client that leaves while the servlet of a HEAD still runs fails the servlet's next
+     * write, as for a GET; also when it left before the head was written.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"/stream", "/stream?async=true", "/stream?status=204", "/stream?gate=true"})
+    void http11AClientThatLeavesFailsTheWritesOfABodilessResponse(String target) throws Exception {
+        int port = start(client);
+        String method = target.contains("status") ? "GET" : "HEAD";
+        try (var raw = new RawClient(port)) {
+            raw.send(method + " " + target + " HTTP/1.1\r\nHost: localhost\r\n\r\n");
+            if (!target.contains("gate")) assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
+        } // client gone (FIN)
+        client.countDown(); // opens the gate: the servlet commits once the client is gone
+        assertEquals("write failed", seen.get(30, TimeUnit.SECONDS));
     }
 
     /** HTTP/2: the stream ends with the pipeline, so it holds its slot of the concurrent streams until then. */
@@ -116,11 +160,12 @@ class ExchangeEndsWithPipelineEndToEndTest {
             "HEAD, /commit",
             "GET, /commit?status=204",
             "GET, /commit?status=304",
+            "GET, /commit?length=0",
             "HEAD, /commit?async=true",
             "GET, /commit?status=304&async=true"
     })
     void http2TheStreamEndsWithThePipeline(String method, String target) throws Exception {
-        int port = start(streamEnded);
+        int port = start(client);
         try (var socket = h2Socket(port)) {
             var in = new DataInputStream(socket.getInputStream());
             var out = new DataOutputStream(socket.getOutputStream());
@@ -128,25 +173,27 @@ class ExchangeEndsWithPipelineEndToEndTest {
             writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, requestHeaders(method, target));
             out.flush();
             awaitFrame(in, 1, FLAG_END_STREAM);
-            streamEnded.countDown();
-            String path = target.substring(0, target.indexOf('?') < 0 ? target.length() : target.indexOf('?'));
-            assertEquals(method + " " + path + " null overtaken=false", seen.get(20, TimeUnit.SECONDS));
+            client.countDown();
+            assertEquals(method + " " + path(target) + " null during=false", seen.get(20, TimeUnit.SECONDS));
         }
     }
 
     /**
-     * HTTP/2: a stream reset reaches the servlet that streams into a body the wire does not carry: its
-     * next write fails, as it would on a GET, so a loop that writes until a write fails ends.
+     * HTTP/2: a stream reset reaches the servlet that streams into a body the wire does not carry (no
+     * body on the wire, or past its declared length): its next write fails, as it would within the body,
+     * so a loop that writes until a write fails ends.
      */
     @ParameterizedTest(name = "{0} {1}")
     @CsvSource({
             "HEAD, /stream",
             "GET, /stream?status=204",
+            "GET, /stream?length=0",
+            "GET, /stream?length=1024",
             "HEAD, /stream?async=true",
             "GET, /stream?status=304&async=true"
     })
-    void http2AResetFailsTheWritesOfABodilessResponse(String method, String target) throws Exception {
-        int port = start(streamEnded);
+    void http2AResetFailsTheNextWrite(String method, String target) throws Exception {
+        int port = start(client);
         try (var socket = h2Socket(port)) {
             var in = new DataInputStream(socket.getInputStream());
             var out = new DataOutputStream(socket.getOutputStream());
@@ -163,20 +210,20 @@ class ExchangeEndsWithPipelineEndToEndTest {
     // ---- the application ----
 
     /**
-     * {@code /commit} commits (HEAD, or the {@code status} parameter) and then waits for {@code during},
-     * which must not happen while it runs, and records its own request as it reads it then;
-     * {@code /close} does the same after closing a committed GET body; {@code /stream} commits then writes until
-     * a write fails; {@code /next} answers the next request of the connection.
+     * {@code /commit} commits (HEAD, the {@code status} or {@code length} parameter) and then waits for
+     * {@code during}, and records its own request as it reads it then; {@code /close} does the same
+     * after closing a committed GET body; {@code /stream} commits then writes until a write fails, once
+     * {@code during} opened its gate ({@code gate=true}); {@code /next} answers the next request of the
+     * connection.
      */
     private int start(CountDownLatch during) {
         HttpServlet commit = new HttpServlet() {
             @Override
             protected void service(HttpServletRequest req, HttpServletResponse resp) {
                 run(req, () -> {
-                    String status = req.getParameter("status");
-                    if (status != null) resp.setStatus(Integer.parseInt(status));
+                    head(req, resp);
                     resp.flushBuffer();
-                    record(req, during);
+                    recordRequest(req, during, WINDOW_MILLIS);
                 });
             }
         };
@@ -189,7 +236,7 @@ class ExchangeEndsWithPipelineEndToEndTest {
                     body.write("closed".getBytes(StandardCharsets.US_ASCII));
                     body.flush(); // committed: the body is live, and the close ends it on the wire
                     body.close();
-                    record(req, during);
+                    recordRequest(req, during, "end".equals(req.getParameter("expect")) ? BOUND_MILLIS : WINDOW_MILLIS);
                 });
             }
         };
@@ -197,8 +244,10 @@ class ExchangeEndsWithPipelineEndToEndTest {
             @Override
             protected void service(HttpServletRequest req, HttpServletResponse resp) {
                 run(req, () -> {
-                    String status = req.getParameter("status");
-                    if (status != null) resp.setStatus(Integer.parseInt(status));
+                    if ("true".equals(req.getParameter("gate"))) {
+                        assertTrue(during.await(BOUND_MILLIS, TimeUnit.MILLISECONDS));
+                    }
+                    head(req, resp);
                     resp.flushBuffer();
                     writeUntilFailure(resp);
                 });
@@ -222,6 +271,14 @@ class ExchangeEndsWithPipelineEndToEndTest {
         var r = TestServerLauncher.start(bridge);
         server = r.server;
         return r.port;
+    }
+
+    /** The status ({@code status} parameter) and the declared length ({@code length} parameter). */
+    private static void head(HttpServletRequest req, HttpServletResponse resp) {
+        String status = req.getParameter("status");
+        if (status != null) resp.setStatus(Integer.parseInt(status));
+        String length = req.getParameter("length");
+        if (length != null) resp.setContentLength(Integer.parseInt(length));
     }
 
     /** What a servlet does, on its request thread or ({@code async=true}) on a thread of its async cycle. */
@@ -249,7 +306,7 @@ class ExchangeEndsWithPipelineEndToEndTest {
     private void perform(Work work) {
         try {
             work.run();
-        } catch (IOException | RuntimeException e) {
+        } catch (IOException | RuntimeException | AssertionError e) {
             seen.complete("failed: " + e);
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
@@ -257,11 +314,11 @@ class ExchangeEndsWithPipelineEndToEndTest {
         }
     }
 
-    /** Waits for what must not happen while the pipeline runs, then reads the request. */
-    private void record(HttpServletRequest req, CountDownLatch during) throws InterruptedException {
-        boolean overtaken = during.await(WINDOW_MILLIS, TimeUnit.MILLISECONDS);
+    /** Waits up to {@code millis} for {@code during}, then reads the request. */
+    private void recordRequest(HttpServletRequest req, CountDownLatch during, long millis) throws InterruptedException {
+        boolean happened = during.await(millis, TimeUnit.MILLISECONDS);
         seen.complete(req.getMethod() + " " + req.getRequestURI() + " " + req.getHeader("Authorization")
-                + " overtaken=" + overtaken);
+                + " during=" + happened);
     }
 
     /** Writes until a write fails, for at most 20 seconds. */
@@ -279,6 +336,11 @@ class ExchangeEndsWithPipelineEndToEndTest {
             return;
         }
         seen.complete("no write failed");
+    }
+
+    private static String path(String target) {
+        int query = target.indexOf('?');
+        return query < 0 ? target : target.substring(0, query);
     }
 
     // ---- HTTP/2 client (prior knowledge, as in chappe's own tests) ----

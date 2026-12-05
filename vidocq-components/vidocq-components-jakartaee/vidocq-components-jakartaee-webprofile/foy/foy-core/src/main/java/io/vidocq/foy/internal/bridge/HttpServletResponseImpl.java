@@ -631,10 +631,11 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
     }
 
     /**
-     * The committed response carries no body on the wire (HEAD, 204, 304): every byte is dropped.
-     * The returned pipe never carries a byte; it ends when the body does ({@link #finishBody},
-     * {@link #abortBody}), so chappe, which holds the exchange on it, ends the exchange with the
-     * pipeline, and closing its reader (a stream reset) fails the servlet's next write.
+     * The committed response carries no body on the wire (HEAD, 204, 304, a declared length of 0):
+     * every byte is dropped. The returned pipe never carries a byte; it ends when the body does
+     * ({@link #finishBody}, {@link #abortBody}), so chappe, which holds an HTTP/2 stream on it, ends
+     * the exchange with the pipeline, and closing its reader before the end (a stream reset, a client
+     * that left) fails the servlet's next write.
      */
     ResponsePipe suppressBody() {
         var end = new ResponsePipe(1);

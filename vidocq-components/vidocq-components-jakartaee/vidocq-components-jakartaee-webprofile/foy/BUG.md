@@ -10,24 +10,41 @@
   headers (behind a proxy that reuses its connections, another user's `Authorization` or `Cookie`). On HTTP/2 the
   stream ended and freed its place among the concurrent streams. The suppressed body dropped every write and never
   failed, even after a stream reset, so a servlet that streams until a write fails (server-sent events, long
-  polling, exports) never ended: the pipelines of `HEAD` requests were bounded by no connection or stream limit. A
-  `GET` whose servlet closed its committed output and kept running had the same HTTP/1.1 leak (Chappe ends the
-  exchange at the end of the body).
-- Repro: `ExchangeEndsWithPipelineEndToEndTest` (`foy-core`): on HTTP/1.1, `HEAD /commit` (or a `204`/`304`, or a
-  committed `GET` body closed early), sync or async, pipelined with a `GET /next` carrying `Authorization`: the
-  servlet that flushed then read its request saw `GET /next Bearer bob-token`; on HTTP/2 the stream's `END_STREAM`
-  came before the servlet returned; after a `RST_STREAM`, a `HEAD` servlet writing 1 KiB per flush never got a
-  failure in 20 s.
+  polling, exports) never ended: the pipelines of `HEAD` requests were bounded by no connection or stream limit. The
+  same held for a `GET` with `setContentLength(0)` committed by a flush (Chappe reads no body of length 0, over
+  either protocol), and on HTTP/1.1 for a `GET` whose servlet closed its committed output and kept running (Chappe
+  ends the exchange at the end of the body). Writes past a declared `Content-Length` were dropped without looking
+  at the body, so a servlet that kept writing past it never saw a stream reset either.
+- Repro: `ExchangeEndsWithPipelineEndToEndTest` (`foy-core`): on HTTP/1.1, `HEAD /commit` (or a `204`/`304`, a
+  declared length of 0, or a committed `GET` body closed early), sync or async, pipelined with a `GET /next`
+  carrying `Authorization`: the servlet that flushed then read its request saw `GET /next Bearer bob-token`; on
+  HTTP/2 the stream's `END_STREAM` came before the servlet returned; after a `RST_STREAM`, a `HEAD` servlet (or one
+  writing past a declared length) writing 1 KiB per flush never got a failure in 20 s; over HTTP/1.1, a `HEAD`
+  servlet never got one after its client left, before or after the head was written.
 - Cause: the exchange ended with the body Chappe was given, not with the pipeline: an empty body for a response
-  with no body on the wire, and on HTTP/1.x a live body that the servlet closed before returning.
-- Status: FIXED on `fix/foy-early-commit-exchange`. A response with no body on the wire gets a body that carries
-  no byte and ends with the pipeline (`finishBody`, `abortBody`): over HTTP/2 Chappe reads it to its end, so the
-  stream lasts as long as the pipeline, and its release (a reset, the end of the connection) makes the next write
-  or flush fail with an `IOException`. Over HTTP/1.x the release of a committed body waits for the pipeline to end
-  (unless the body failed: the connection then closes), so the next request is read only then. Open: over
-  HTTP/1.x a client that leaves while a `HEAD` servlet still runs is not detected (nothing is written, and
-  Chappe's disconnect probe stops when the handler returns): the pipeline keeps its connection until it returns.
-  It is bounded by connections now, as a `GET` servlet that never writes is.
+  with no body on the wire, a body of length 0, and on HTTP/1.x a live body that the servlet closed before
+  returning.
+- Status: FIXED on `fix/foy-early-commit-exchange`.
+  - A response with no body on the wire (`HEAD`, `204`, `304`, a declared length of 0) gets a body that carries no
+    byte and ends with the pipeline (`finishBody`, `abortBody`). Over HTTP/2 its length is unknown, so Chappe reads
+    it to its end and the stream lasts as long as the pipeline; its release (a reset, the end of the connection)
+    makes the next write or flush fail with an `IOException`. Over HTTP/1.x it keeps its length
+    (`Content-Length: 0` is still sent).
+  - Over HTTP/1.x the release of a committed body waits for the pipeline (`ExchangeHold`), so the next request is
+    read only then; it does not wait when the body failed (aborted, or Chappe closed it before its end), nor for a
+    live body on a connection Chappe closes after the response (HTTP/1.0 without `keep-alive`, `Connection:
+    close`): its client gets the end of the connection at once, as before. While it waits, it arms Chappe's
+    disconnect probe (`Request.onDisconnect`): a client that leaves, or that left before the head was written, ends
+    the wait, and the servlet's next write fails. Chappe now allows the probe to be armed from `Body.release()` and
+    stops it once the release returns, before it reads the connection again (`HttpConnection`,
+    `DisconnectProbeTest`).
+  - A write past a declared `Content-Length` fails once the body failed (the reader closed before the end, or the
+    body aborted).
+  - Open: the probe is Chappe's best effort, plaintext only and refused while the request has a body. Over TLS, or
+    for a request with a body (a `204` answering a `POST`), a client that leaves while the servlet still runs is not
+    seen: the pipeline keeps its connection (one per connection, the next request waits) until it returns. Over
+    HTTP/1.1, a servlet that writes past a declared `Content-Length` sees no client leave either: Chappe waits on
+    the body, which writes nothing more to the socket.
 
 ## BUG-20261205-83 — Two end-to-end tests read what the server records after the response, before it records it
 

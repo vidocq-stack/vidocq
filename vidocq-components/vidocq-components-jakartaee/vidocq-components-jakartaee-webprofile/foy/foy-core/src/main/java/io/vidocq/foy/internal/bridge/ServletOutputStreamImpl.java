@@ -119,11 +119,12 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
     private long written;
     private volatile ResponsePipe pipe;
     /**
-     * The end of a suppressed body (HEAD, 204, 304): no byte enters it, but it ends with the body
-     * ({@link #finish}, {@link #abort}) and its reader's close (an HTTP/2 stream reset) fails the
-     * next write. {@code null} unless the body is suppressed.
+     * The end of a suppressed body (HEAD, 204, 304, a declared length of 0): no byte enters it, but
+     * it ends with the body ({@link #finish}, {@link #abort}), and its reader's close before the end
+     * (the client left, an HTTP/2 stream reset) fails the next write. Empty unless the body is
+     * suppressed.
      */
-    private volatile ResponsePipe bodyless;
+    private final AtomicReference<ResponsePipe> bodyless = new AtomicReference<>();
     private boolean closed;
     /** Set by the response without the lock (sendError, sendRedirect, end of a forward), read under it. */
     private volatile boolean discarding;
@@ -208,31 +209,39 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
     long written() { return written; }
 
     /** Whether the body goes to the wire live (committed for real). */
-    boolean isStreaming() { return pipe != null || bodyless != null; }
+    boolean isStreaming() { return pipe != null || isSuppressed(); }
+
+    /** Whether the committed body is suppressed: no byte goes to the wire. */
+    private boolean isSuppressed() { return bodyless.get() != null; }
 
     /** Connects the live body: from now on the buffer is pushed into {@code target}. */
     void streamTo(ResponsePipe target) { this.pipe = target; }
 
     /**
      * The committed response carries no body on the wire: every byte is dropped from now on, and
-     * {@code end} ends when the body does. A write fails once {@code end}'s reader is closed.
+     * {@code end} ends when the body does. A write fails once {@code end}'s reader closed before
+     * the end.
      */
     void suppress(ResponsePipe end) {
         lock.lock();
         try {
-            this.bodyless = end;
+            bodyless.set(end);
             buffer.reset();
         } finally {
             lock.unlock();
         }
     }
 
-    /** A suppressed body whose reader is gone (or that ended) fails the write, as a live one would. Caller holds the lock. */
-    private void checkBodyless() throws IOException {
-        ResponsePipe end = bodyless;
+    /**
+     * Bytes that never enter a pipe (a suppressed body, bytes past the declared Content-Length) still
+     * fail once the body failed: the client left, the stream was reset, the body was aborted.
+     * Caller holds the lock.
+     */
+    private void checkNotFailed() throws IOException {
+        ResponsePipe end = end();
         if (end == null) return;
         try {
-            end.checkWritable();
+            end.checkNotFailed();
         } catch (IOException e) {
             writeFailure(e);
             throw e;
@@ -395,12 +404,17 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
     private void writeLocked(byte[] b, int off, int len) throws IOException {
         if (discarding || len == 0) return;
         if (closed) throw new IOException("stream closed");
-        checkBodyless();
+        if (isSuppressed()) checkNotFailed();
         long declared = owner.declaredLength();
         int count = len;
         if (declared >= 0) {
             long room = declared - written;
-            if (room <= 0) return; // content beyond the declared Content-Length is never sent
+            if (room <= 0) {
+                // Content beyond the declared Content-Length is never sent, but a body that failed
+                // still fails the write: a servlet that keeps writing learns that the client left.
+                checkNotFailed();
+                return;
+            }
             count = (int) Math.min(len, room);
         }
         if (!isStreaming() && buffer.size() + count > limit) {
@@ -416,7 +430,7 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
      */
     private void accept(byte[] b, int off, int len) throws IOException {
         // A suppressed body counts its bytes and never sends them.
-        if (bodyless == null) {
+        if (!isSuppressed()) {
             if (pipe != null && buffer.size() + len > limit) {
                 push();
                 if (len >= limit) toPipe(b, off, len);
@@ -479,7 +493,7 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
         lock.lock();
         try {
             // A flush of a suppressed body fails as a write would.
-            checkBodyless();
+            if (isSuppressed()) checkNotFailed();
             if (pipe == null || buffer.size() == 0) return;
             try {
                 toPipe(buffer.array(), 0, buffer.size());
@@ -673,7 +687,7 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
         lock.lock();
         try {
             if (ended.get()) return;
-            if (bodyless != null) {
+            if (isSuppressed()) {
                 endPipe();
                 return;
             }
@@ -705,7 +719,7 @@ public final class ServletOutputStreamImpl extends ServletOutputStream {
     /** The pipe that ends with the body: the live one, or the end of a suppressed body; {@code null} before the commit. */
     private ResponsePipe end() {
         ResponsePipe live = pipe;
-        return live != null ? live : bodyless;
+        return live != null ? live : bodyless.get();
     }
 
     /**

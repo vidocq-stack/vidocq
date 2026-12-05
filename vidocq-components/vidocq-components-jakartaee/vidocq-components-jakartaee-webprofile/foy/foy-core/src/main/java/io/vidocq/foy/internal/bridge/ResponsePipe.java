@@ -54,7 +54,7 @@ final class ResponsePipe {
     private Throwable aborted;
     /** Set once the reader is closed: the client is gone (or chappe stopped reading). */
     private boolean broken;
-    /** Set once the reader read the end of the body: it got every byte. */
+    /** Set once the reader read the end of the body: it got every byte, and a later close is the normal end. */
     private boolean endRead;
     private Runnable capacityCallback;
 
@@ -118,26 +118,25 @@ final class ResponsePipe {
     }
 
     /**
-     * Fails like {@link #write} would, without writing: for a body the wire does not carry (HEAD,
-     * 204, 304), whose bytes never enter the pipe but whose writes must still fail once the reader
-     * is gone (an HTTP/2 stream reset), the pipe aborted or the body ended.
+     * Fails when the body failed, without writing: for bytes that never enter the pipe (a body the
+     * wire does not carry, bytes past a declared length), whose writes must still fail once the
+     * reader is gone before the end (the client left, an HTTP/2 stream reset) or the pipe aborted.
      */
-    void checkWritable() throws IOException {
+    void checkNotFailed() throws IOException {
         lock.lock();
         try {
-            if (broken) throw new IOException("client disconnected");
+            if (broken && !endRead) throw new IOException("client disconnected");
             if (aborted != null) throw new IOException("response aborted", aborted);
-            if (finished) throw new IOException("response body already ended");
         } finally {
             lock.unlock();
         }
     }
 
-    /** Whether the reader got the whole body: it read the end, after every byte (it may have closed since). */
-    boolean deliveredWhole() {
+    /** Whether the body failed: aborted, or its reader closed before it read the end. */
+    boolean failed() {
         lock.lock();
         try {
-            return endRead;
+            return aborted != null || (broken && !endRead);
         } finally {
             lock.unlock();
         }
