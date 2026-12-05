@@ -236,9 +236,9 @@ public final class HttpRequestImpl implements Request, Headers {
         }
         // Origin-form or HTTP/2 :path: a path and a query only. Without an authority, an empty one keeps a path that
         // starts with "//" from being read as one.
-        String path = originFormPath(rawUri).replace("#", "%23");
-        if (authority != null) return URI.create(scheme + "://" + authority + path);
-        return URI.create(path.startsWith("//") ? "//" + path : path);
+        String target = originFormPath(rawUri).replace("#", "%23");
+        if (authority != null) return URI.create(scheme + "://" + authority + target);
+        return URI.create(target.startsWith("//") ? "//" + target : target);
     }
 
     /** The absolute path of an origin-form request-target, {@code /} when it is empty. */

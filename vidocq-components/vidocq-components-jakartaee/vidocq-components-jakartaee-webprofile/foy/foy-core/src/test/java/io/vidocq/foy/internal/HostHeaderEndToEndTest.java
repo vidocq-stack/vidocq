@@ -98,8 +98,12 @@ class HostHeaderEndToEndTest {
         assertTrue(response.startsWith("HTTP/1.1 200 "), response);
         assertTrue(response.endsWith("[::1]|http://[::1]:8443/admin/secret"), response);
 
-        String redirect = exchange("GET /admin/secret?redirect=1 HTTP/1.1\r\nHost: [::1]:8443\r\n"
-                + "Connection: close\r\n\r\n");
+        String redirect = exchange("""
+                GET /admin/secret?redirect=1 HTTP/1.1\r
+                Host: [::1]:8443\r
+                Connection: close\r
+                \r
+                """);
         assertTrue(redirect.toLowerCase(java.util.Locale.ROOT).contains("\r\nlocation: http://[::1]:8443/admin/next\r\n"),
                 redirect);
     }

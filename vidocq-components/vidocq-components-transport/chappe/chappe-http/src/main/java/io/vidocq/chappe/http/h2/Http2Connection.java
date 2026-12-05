@@ -1795,7 +1795,6 @@ public final class Http2Connection {
     private static boolean applyPseudoHeaders(HttpRequestImpl request, int count) {
         String authority = null;
         String path = null;
-        int hosts = 0;
         boolean wellFormed = true;
         int write = 0;
         for (int read = 0; read < count; read++) {
@@ -1803,10 +1802,6 @@ public final class Http2Connection {
             if (name == null) continue; // a dropped field: its slot is reclaimed
             String value = request.headerValue(read);
             if (name.charAt(0) != ':') {
-                if ("host".equalsIgnoreCase(name)) {
-                    hosts++;
-                    wellFormed &= HostSyntax.isHost(value);
-                }
                 request.setHeaderName(write, name);
                 request.setHeaderValue(write, value);
                 write++;
@@ -1830,11 +1825,23 @@ public final class Http2Connection {
         }
         request.setHeaderCount(write);
 
+        int hosts = hostFields(request);
         if (authority != null && hosts == 0) {
             request.addHeader("host", authority);
         }
         // :path is an origin-form, or '*' for OPTIONS, without '#' (RFC 9113 §8.3.1).
-        return wellFormed && hosts <= 1 && RequestTargets.isHttp2Path(path, request.method());
+        return wellFormed && hosts >= 0 && hosts <= 1 && RequestTargets.isHttp2Path(path, request.method());
+    }
+
+    /** How many {@code host} fields the request carries; -1 when one of them is not {@code host[:port]}. */
+    private static int hostFields(HttpRequestImpl request) {
+        int hosts = 0;
+        for (int i = 0; i < request.headerCount(); i++) {
+            if (!"host".equalsIgnoreCase(request.headerName(i))) continue;
+            if (!HostSyntax.isHost(request.headerValue(i))) return -1;
+            hosts++;
+        }
+        return hosts;
     }
 
     // -------------------------------------------------------------------------

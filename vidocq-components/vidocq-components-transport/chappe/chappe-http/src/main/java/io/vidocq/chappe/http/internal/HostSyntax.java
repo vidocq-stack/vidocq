@@ -42,28 +42,39 @@ public final class HostSyntax {
     /** Whether {@code value} is {@code uri-host [":" port]}; {@code false} for {@code null}. */
     public static boolean isHost(String value) {
         if (value == null) return false;
-        int n = value.length();
-        int end = 0; // just after the host
-        if (n > 0 && value.charAt(0) == '[') {
-            int close = value.indexOf(']');
-            if (close < 0 || !isIpv6(value, 1, close)) return false;
-            end = close + 1;
-        } else {
-            while (end < n && value.charAt(end) != ':') {
-                char c = value.charAt(end);
-                if (c == '%') {
-                    if (end + 2 >= n || !isHexDigit(value.charAt(end + 1)) || !isHexDigit(value.charAt(end + 2))) {
-                        return false;
-                    }
-                    end += 3;
-                } else if (isUnreserved(c) || isSubDelim(c)) {
-                    end++;
-                } else {
-                    return false;
-                }
-            }
+        int end = value.startsWith("[") ? ipLiteralEnd(value) : regNameEnd(value); // just after the host
+        if (end < 0) return false;
+        return end == value.length() || (value.charAt(end) == ':' && isPort(value, end + 1, value.length()));
+    }
+
+    /** The index just after the IPv6 literal in brackets that starts {@code value}; -1 when it is none. */
+    private static int ipLiteralEnd(String value) {
+        int close = value.indexOf(']');
+        return close >= 0 && isIpv6(value, 1, close) ? close + 1 : -1;
+    }
+
+    /**
+     * The index of the first {@code :} of {@code value}, or its length, when what comes before is a registered name
+     * (maybe empty); -1 when it is not.
+     */
+    private static int regNameEnd(String value) {
+        int i = 0;
+        while (i < value.length() && value.charAt(i) != ':') {
+            i = regNameCharEnd(value, i);
+            if (i < 0) return -1;
         }
-        return end == n || (value.charAt(end) == ':' && isPort(value, end + 1, n));
+        return i;
+    }
+
+    /**
+     * The index just after the character of a registered name at {@code i}: an unreserved character or a sub-delim,
+     * or a percent-encoding of three characters; -1 when there is none.
+     */
+    private static int regNameCharEnd(String value, int i) {
+        char c = value.charAt(i);
+        if (c != '%') return isUnreserved(c) || isSubDelim(c) ? i + 1 : -1;
+        boolean encoded = i + 2 < value.length() && isHexDigit(value.charAt(i + 1)) && isHexDigit(value.charAt(i + 2));
+        return encoded ? i + 3 : -1;
     }
 
     /** Whether {@code value} is {@code ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )}; {@code false} for {@code null}. */

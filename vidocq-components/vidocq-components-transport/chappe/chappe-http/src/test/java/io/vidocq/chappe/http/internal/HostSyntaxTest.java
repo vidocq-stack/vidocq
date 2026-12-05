@@ -57,6 +57,10 @@ class HostSyntaxTest {
                 "[::ffff:192.0.2.1]",
                 "[1:2:3:4:5:6:7:8]",
                 "[1:2:3:4:5:6:1.2.3.4]",
+                "a%41",
+                "%41:80",
+                ":80",
+                "[::1]:",
                 ""
             })
     void anAuthorityIsAHost(String host) {
@@ -86,6 +90,10 @@ class HostSyntaxTest {
                 "x%",
                 "x%2",
                 "x%zz",
+                "x%4g",
+                "x%g4:80",
+                "x%4:80",
+                "[::1]]",
                 "x:8o",
                 "x:80:81",
                 "x:65536",
