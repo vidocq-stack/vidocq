@@ -132,16 +132,6 @@ final class ResponsePipe {
         }
     }
 
-    /** Whether the body failed: aborted, or its reader closed before it read the end. */
-    boolean failed() {
-        lock.lock();
-        try {
-            return aborted != null || (broken && !endRead);
-        } finally {
-            lock.unlock();
-        }
-    }
-
     /** Non-blocking readiness used by WriteListener: true when at least one byte fits. */
     boolean hasCapacity() {
         lock.lock();

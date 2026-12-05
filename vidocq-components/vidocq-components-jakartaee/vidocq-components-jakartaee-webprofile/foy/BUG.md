@@ -30,14 +30,21 @@
     it to its end and the stream lasts as long as the pipeline; its release (a reset, the end of the connection)
     makes the next write or flush fail with an `IOException`. Over HTTP/1.x it keeps its length
     (`Content-Length: 0` is still sent).
-  - Over HTTP/1.x the release of a committed body waits for the pipeline (`ExchangeHold`), so the next request is
-    read only then; it does not wait when the body failed (aborted, or Chappe closed it before its end), nor for a
-    live body on a connection Chappe closes after the response (HTTP/1.0 without `keep-alive`, `Connection:
-    close`): its client gets the end of the connection at once, as before. While it waits, it arms Chappe's
-    disconnect probe (`Request.onDisconnect`): a client that leaves, or that left before the head was written, ends
-    the wait, and the servlet's next write fails. Chappe now allows the probe to be armed from `Body.release()` and
-    stops it once the release returns, before it reads the connection again (`HttpConnection`,
-    `DisconnectProbeTest`).
+  - Over HTTP/1.x the release of a committed body waits for the end of the pipeline (`ExchangeHold`), so Chappe
+    neither resets the `Request` nor reads the next request before then. It returns earlier in one case only: a live
+    body on a connection Chappe closes after the response (HTTP/1.0 without `keep-alive`, `Connection: close`),
+    whose client gets the end of the connection at once, as before; Chappe reads nothing more on it.
+    `ExchangeHoldConnectionReuseTest` pins that reading of the `Connection` header to Chappe's on the wire. While it
+    waits, it arms Chappe's disconnect probe (`Request.onDisconnect`): a client that leaves, or that left before the
+    head was written, closes the body, so the servlet's next write fails, and the wait goes on until the pipeline
+    ends. Chappe now allows the probe to be armed from `Body.release()`, stops it once the release returns, and
+    closes the connection after a probe that fired instead of reading the requests the client pipelined before it
+    left (`HttpConnection`, `DisconnectProbeTest`).
+  - A first version of this fix ended the wait when the probe fired: a client that half-closed behind a pipelined
+    request then had that request parsed into the `Request` of the servlet still running (it read `GET /next Bearer
+    bob-token`), and a client that simply left had the `Request` reset under it (`getMethod()` threw a
+    `NullPointerException`). Repro: `ExchangeEndsWithPipelineEndToEndTest.http11AClientThatHalfCloses*` and
+    `http11TheRequestOfARunningServletOutlivesItsClient`. Fixed on the same branch, before any release.
   - A write past a declared `Content-Length` fails once the body failed (the reader closed before the end, or the
     body aborted).
   - Open: the probe is Chappe's best effort, plaintext only and refused while the request has a body. Over TLS, or

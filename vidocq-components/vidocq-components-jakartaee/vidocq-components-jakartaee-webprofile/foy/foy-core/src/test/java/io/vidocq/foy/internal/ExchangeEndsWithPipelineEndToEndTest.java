@@ -48,6 +48,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -66,7 +67,11 @@ class ExchangeEndsWithPipelineEndToEndTest {
     /** How long a servlet waits for what must happen while it still runs. */
     private static final long BOUND_MILLIS = 10_000;
 
-    private static final byte[] H2_PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+    /** The next request of the connection, another client's behind a proxy. */
+    private static final String NEXT_REQUEST =
+            "GET /next HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer bob-token\r\n\r\n";
+
+    private static final byte[] H2_PREFACE ="PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
     private static final int TYPE_HEADERS = 0x1;
     private static final int TYPE_RST_STREAM = 0x3;
     private static final int TYPE_SETTINGS = 0x4;
@@ -107,12 +112,77 @@ class ExchangeEndsWithPipelineEndToEndTest {
     void http11TheNextRequestWaitsForThePipeline(String method, String target) throws Exception {
         int port = start(nextServed);
         try (var raw = new RawClient(port)) {
-            raw.send(method + " " + target + " HTTP/1.1\r\nHost: localhost\r\n\r\n"
-                    + "GET /next HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer bob-token\r\n\r\n");
+            raw.send(method + " " + target + " HTTP/1.1\r\nHost: localhost\r\n\r\n" + NEXT_REQUEST);
             assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
             assertEquals(method + " " + path(target) + " null during=false", seen.get(20, TimeUnit.SECONDS));
             raw.readUntil("next-body");
         }
+    }
+
+    /**
+     * HTTP/1.1: a client that half-closes behind a pipelined request while the servlet still runs never
+     * hands that request to the servlet: the servlet's writes fail, it keeps reading its own request, and
+     * the connection closes without serving the next one.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+            "HEAD, /stay",
+            "GET, /stay?status=204",
+            "GET, /stay?length=0",
+            "HEAD, /stay?async=true"
+    })
+    void http11AClientThatHalfClosesBehindAPipelinedRequestNeverReachesTheServlet(String method, String target)
+            throws Exception {
+        int port = start(client);
+        try (var raw = new RawClient(port)) {
+            raw.send(method + " " + target + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer alice\r\n\r\n"
+                    + NEXT_REQUEST);
+            raw.shutdownOutput();
+            assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
+            client.countDown();
+            assertEquals(method + " /stay Bearer alice during=false", seen.get(30, TimeUnit.SECONDS));
+            raw.readAll();
+            assertFalse(raw.received().contains("next-body"), raw.received());
+        }
+    }
+
+    /**
+     * HTTP/1.1: same with a committed GET whose servlet closed its body and still runs: the next request
+     * never reaches it, nor is it served.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"/close", "/close?async=true"})
+    void http11AClientThatHalfClosesAfterAClosedBodyNeverReachesTheServlet(String target) throws Exception {
+        int port = start(nextServed);
+        try (var raw = new RawClient(port)) {
+            raw.send("GET " + target + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer alice\r\n\r\n"
+                    + NEXT_REQUEST);
+            raw.shutdownOutput();
+            assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
+            assertEquals("GET /close Bearer alice during=false", seen.get(20, TimeUnit.SECONDS));
+            raw.readAll();
+            assertFalse(raw.received().contains("next-body"), raw.received());
+        }
+    }
+
+    /**
+     * HTTP/1.1: a client that leaves while the servlet of a response with no body on the wire still runs
+     * fails its writes, and leaves its request whole: the servlet reads it as before.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+            "HEAD, /stay",
+            "GET, /stay?status=304",
+            "HEAD, /stay?async=true"
+    })
+    void http11TheRequestOfARunningServletOutlivesItsClient(String method, String target) throws Exception {
+        int port = start(client);
+        try (var raw = new RawClient(port)) {
+            raw.send(method + " " + target + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer alice\r\n\r\n");
+            assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
+        } // client gone (FIN)
+        client.countDown();
+        assertEquals(method + " /stay Bearer alice during=false", seen.get(30, TimeUnit.SECONDS));
     }
 
     /**
@@ -253,6 +323,21 @@ class ExchangeEndsWithPipelineEndToEndTest {
                 });
             }
         };
+        HttpServlet stay = new HttpServlet() {
+            @Override
+            protected void service(HttpServletRequest req, HttpServletResponse resp) {
+                run(req, () -> {
+                    head(req, resp);
+                    resp.flushBuffer();
+                    assertTrue(during.await(BOUND_MILLIS, TimeUnit.MILLISECONDS));
+                    if (!writesFail(resp)) {
+                        seen.complete("no write failed");
+                        return;
+                    }
+                    recordRequest(req, nextServed, WINDOW_MILLIS);
+                });
+            }
+        };
         HttpServlet next = new HttpServlet() {
             @Override
             protected void service(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -265,6 +350,7 @@ class ExchangeEndsWithPipelineEndToEndTest {
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/commit"), commit, "commit"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/close"), close, "close"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/stream"), stream, "stream"),
+                new ServletDispatcher.Mapping(UrlPatternMatcher.of("/stay"), stay, "stay"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/next"), next, "next"));
         var bridge = new ChappeServletBridge(new ServletDispatcher(mappings),
                 new FilterRegistry(List.of()), TestSecurity.permitAll(new VidocqServletContext("/")), null, "/");
@@ -323,6 +409,11 @@ class ExchangeEndsWithPipelineEndToEndTest {
 
     /** Writes until a write fails, for at most 20 seconds. */
     private void writeUntilFailure(HttpServletResponse resp) throws IOException {
+        seen.complete(writesFail(resp) ? "write failed" : "no write failed");
+    }
+
+    /** Writes until a write fails, for at most 20 seconds: whether one failed. */
+    private static boolean writesFail(HttpServletResponse resp) throws IOException {
         var body = resp.getOutputStream();
         byte[] chunk = new byte[1024];
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
@@ -332,10 +423,9 @@ class ExchangeEndsWithPipelineEndToEndTest {
                 body.flush();
             }
         } catch (IOException _) {
-            seen.complete("write failed");
-            return;
+            return true;
         }
-        seen.complete("no write failed");
+        return false;
     }
 
     private static String path(String target) {

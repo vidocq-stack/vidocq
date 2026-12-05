@@ -22,28 +22,29 @@ package io.vidocq.foy.internal.bridge;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Request;
 
+import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
 /**
  * What runs before chappe releases the body of a response committed over HTTP/1.x: it parks
- * chappe's connection thread until the pipeline ended, so the connection reads no next request into
- * the {@link Request} a servlet still reads (BUG-20261205-87). Chappe's own end of the exchange
- * comes too early otherwise: it never reads a body that the wire does not carry (HEAD, 204, 304, a
- * declared length of 0), and stops reading a live one at its end (a servlet that closed it and kept
- * running).
+ * chappe's connection thread until the pipeline ended, so the connection neither resets nor reads a
+ * next request into the {@link Request} a servlet still reads (BUG-20261205-87). Chappe's own end of
+ * the exchange comes too early otherwise: it never reads a body that the wire does not carry (HEAD,
+ * 204, 304, a declared length of 0), and stops reading a live one at its end (a servlet that closed
+ * it and kept running).
  *
- * <p>It does not wait when nothing would be read after it: the pipeline already ended, the body
- * failed (the client left while it was written, or the servlet aborted it: the connection closes),
- * or a live body ended on a connection chappe closes after the response, whose client then gets the
- * end of the connection at once. A response with no body on the wire still waits on such a
- * connection: the client needs no end of connection to read it, and the servlet keeps the writes it
- * expects.</p>
+ * <p>It returns before the pipeline ended in one case only: a live body that ended on a connection
+ * chappe closes after the response ({@link #connectionReused}), whose client then gets the end of the
+ * connection at once; chappe reads nothing more on it. A response with no body on the wire waits on
+ * such a connection too: the client needs no end of connection to read it, and the servlet keeps the
+ * writes it expects.</p>
  *
  * <p>While it waits, it arms chappe's disconnect probe ({@link Request#onDisconnect}): a client that
- * leaves (or that left before the head was written) ends the wait, chappe's release then closes the
- * body, and the servlet's next write fails. The probe is chappe's best effort: plaintext connections
- * without a request body only.</p>
+ * leaves (or that left before the head was written) closes the body, so the servlet's next write
+ * fails, and the wait goes on until the pipeline ended. Chappe then closes the connection instead of
+ * reading the requests the client sent before it left. The probe is chappe's best effort: plaintext
+ * connections without a request body only.</p>
  */
 final class ExchangeHold implements Runnable {
 
@@ -61,17 +62,26 @@ final class ExchangeHold implements Runnable {
 
     @Override
     public void run() {
-        if (pipelineEnded.isDone() || pipe.failed()) return;
+        if (pipelineEnded.isDone()) return;
         if (!bodyless && !connectionReused(request)) return;
-        var clientLeft = new CompletableFuture<Void>();
-        request.onDisconnect(() -> clientLeft.complete(null));
+        request.onDisconnect(this::failWrites);
         try {
-            CompletableFuture.anyOf(pipelineEnded, clientLeft).get();
+            pipelineEnded.get();
         } catch (InterruptedException _) {
-            // The server stops: the release closes the body, and the servlet's next write fails.
+            // The server stops: the release closes the body, the servlet's next write fails, and
+            // chappe closes a connection whose thread was interrupted.
             Thread.currentThread().interrupt();
         } catch (ExecutionException _) {
-            // Neither future completes exceptionally: nothing to wait for any more.
+            // The future never completes exceptionally: nothing to wait for any more.
+        }
+    }
+
+    /** The client left: the servlet's next write fails, as when chappe closes the body it writes. */
+    private void failWrites() {
+        try {
+            pipe.reader().close();
+        } catch (IOException _) {
+            // closing the pipe's reader throws nothing
         }
     }
 
