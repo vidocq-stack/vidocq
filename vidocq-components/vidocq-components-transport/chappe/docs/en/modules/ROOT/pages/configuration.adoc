@@ -24,12 +24,47 @@ Every setting of Chappe, by the way you use it. A setting that needs more than o
 | <<maven-plugin>>: the plugin's parameters
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `vidocq.http.*`, `vidocq.chappe.*` and `vidocq.websocket.*` keys are read by the Vidocq runtime only. Alone, Chappe takes the same settings in Java, from `Server.builder()`, `StaticFileHandler.builder()` and the `Router`; the `chappe serve` command takes them from its flags, its environment variables and its YAML file. Tomcat, Open Liberty and Quarkus have an HTTP server of their own, which Chappe does not replace: none of these settings applies there (xref:integration.adoc[Integration]).
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.http.port`, `vidocq.http.host` and the keys of <<vidocq-port>> and <<listeners>>
+| Yes
+| No: the server's own port
+| No: `port(int)` and `host(String)` of <<server-builder>>
+
+| `vidocq.http.mount.<name>.*`, the keys of <<declarative-mounts>>, and `vidocq.websocket.allowed-origins`
+| Yes
+| No
+| No: `Router.mount(...)`, <<static-file-handler>> and `webSocketOrigins` of <<router-settings>>
+
+| The limits, timeouts, compression and access log of <<vidocq-limits>> and <<http-filters>>
+| Fixed, or a filter in Java (<<http-filters>>)
+| No
+| Yes: the methods of <<server-builder>> and <<router-settings>>
+
+| The flags, variables and YAML keys of <<cli>>
+| No
+| No
+| With `chappe serve` only
+
+| The parameters of <<maven-plugin>>
+| Yes: the static mounts read the list from the class path
+| No
+| Yes, with `StaticFileHandler.builder().addClasspath(...)`
+|===
+
 Chappe reads no system property of its own.
 
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-chappe-webserver-extension`. The REST and Servlet extensions bring it; xref:integration.adoc#vidocq[Integration, Vidocq] says when to add it yourself. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the server answers on `http://localhost:8080/`.
+The keys of this section are read by the Vidocq runtime only: Chappe started from a `main` or with `chappe serve` does not see them. The extension is `vidocq-runtime-chappe-webserver-extension`. The REST and Servlet extensions bring it; xref:integration.adoc#vidocq[Integration, Vidocq] says when to add it yourself. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the server answers on `http://localhost:8080/`.
 
 [#vidocq-port]
 === Port and address
@@ -572,7 +607,7 @@ The client's address, the user, the date, the request, the status, the size of t
 [#standalone]
 == Standalone
 
-Without Vidocq there is no configuration file: the settings are given in Java.
+Without Vidocq there is no configuration file, and no `vidocq.*` key is read: the settings are given in Java, to `Server.builder()`, `StaticFileHandler.builder()` and the `Router`.
 
 [#server-builder]
 === `Server.builder()`
@@ -830,7 +865,7 @@ The first filter sees the response last: with the access log first, the size in 
 [#cli]
 == The `chappe serve` command
 
-It serves a folder over HTTP, without a line of Java: xref:integration.adoc#chappe-serve[how to get it]. Only the folder is required:
+Its settings are read by the command only, not by Vidocq nor by a server you build. It serves a folder over HTTP, without a line of Java: xref:integration.adoc#chappe-serve[how to get it]. Only the folder is required:
 
 [source,bash]
 ----

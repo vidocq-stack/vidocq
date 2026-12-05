@@ -22,6 +22,36 @@ Every setting of Champollion, by the way you use it. A setting that needs more t
 
 |===
 
+[#keys-where]
+== Which keys work where
+
+Champollion has no key in `vidocq.properties`, and Vidocq adds none. Every setting is in the standard Java APIs, in the options of the build or in a system property of the JSON-P API: the same in a Vidocq application, on another stack and alone. On Open Liberty, Quarkus and the other servers that have their own JSON-B, the server's implementation takes these settings unless the application uses Champollion, as xref:integration.adoc#open-liberty[Integration] shows.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| A `ContextResolver<Jsonb>` (<<context-resolver>>)
+| Yes
+| Yes, with any Jakarta REST implementation
+| Yes, with Cassini
+
+| The methods of `JsonbConfig` (<<jsonb-config>>) and the properties of the JSON-P factories (<<json-p>>)
+| Yes
+| Yes
+| Yes
+
+| The options of the annotation processor (<<processor-options>>) and the parameters of the <<maven-plugin>>
+| Yes
+| Yes
+| Yes
+
+| `jakarta.json.provider`, of <<system-properties>>
+| Yes, as `-D` options of the JVM, not in `vidocq.properties`
+| Yes, as `-D` options of the server's JVM
+| Yes, as `-D` options
+|===
+
 [#with-vidocq]
 == With Vidocq
 
@@ -81,6 +111,8 @@ A `Jsonb` that your own code creates with `JsonbBuilder.create()` does not see t
 
 [#standalone]
 == Standalone
+
+Without Vidocq, as with it, the settings are given in Java: to `JsonbConfig` for JSON-B, in the `Map` given to a JSON-P factory for JSON-P. There is no configuration file.
 
 [#jsonb-config]
 === `JsonbConfig`
@@ -362,6 +394,8 @@ Its goal `generate` writes Java records from `.proto` files. The artifact: xref:
 
 [#system-properties]
 == System properties
+
+It applies wherever Champollion runs. The JSON-P API reads it with `System.getProperty`: give it to the JVM with `-D`. In a Vidocq application, a line of `vidocq.properties` does not set them.
 
 [cols="4,1,5"]
 |===
