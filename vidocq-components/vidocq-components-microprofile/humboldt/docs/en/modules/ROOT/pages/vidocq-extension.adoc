@@ -8,8 +8,10 @@ It starts the SDK before the application and stops it after, sending what still 
 
 [source,text]
 ----
-Humboldt autoconfig : service.name=shop, traces=otlp, metrics=otlp, logs=otlp, sampler=AlwaysOnSampler
+Humboldt autoconfig : service.name=shop, traces=otlp, metrics=otlp, logs=otlp, sampler=ParentBased(root=AlwaysOnSampler)
 ----
+
+[.tag-new]#NEW# The sampler is `parentbased_always_on` unless `otel.traces.sampler` says otherwise: 0.5.0 printed `sampler=AlwaysOnSampler` here, its default under Vidocq. With the SDK off, the line `Humboldt ready: traces/metrics/logs pipeline active` is not printed.
 
 [#codegen]
 == At build time

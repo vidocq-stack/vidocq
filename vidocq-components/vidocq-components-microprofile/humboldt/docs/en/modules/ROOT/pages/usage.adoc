@@ -26,9 +26,9 @@ public class PaymentService {
 }
 ----
 
-[WARNING]
+[NOTE]
 ====
-In a Vidocq application of {project-version}, one method with `@WithSpan` gives a span to *every* method of its bean that another bean calls, named `Class.method`. Put the methods you want to see in a bean of their own. With Weld, Open Liberty and Quarkus, only the annotated methods have one.
+[.tag-new]#NEW# Only the methods with `@WithSpan`, or those of a class with `@WithSpan`, have a span, in a Vidocq application as with Weld, Open Liberty and Quarkus. On 0.5.0, one method with `@WithSpan` gave a span to every method of its bean that another bean called (BUG-20261205-66, fixed in Vauban).
 ====
 
 Behavior of `WithSpanInterceptor`:
@@ -186,7 +186,7 @@ The metrics leave every 60 seconds: xref:configuration.adoc#logs-and-metrics[`ot
 [#otel-logs]
 == OTel logs
 
-`humboldt-sdk-log` exposes `SdkLoggerProvider`. The JUL bridge (`HumboldtJulHandler`, shipped in M5b) is installed automatically on the root JUL logger by `HumboldtAutoConfigure` whenever the logs exporter is `otlp` or `logging` (not `in-memory`, not `none`), so `java.util.logging` records flow to the OTel pipeline out of the box. There is no SLF4J bridge. Direct emission is also possible:
+`humboldt-sdk-log` exposes `SdkLoggerProvider`. The JUL bridge (`HumboldtJulHandler`, shipped in M5b) is installed automatically on the root JUL logger by `HumboldtAutoConfigure` whenever the logs exporter is `otlp` or `logging` (not `in-memory`, not `none`), so `java.util.logging` records flow to the OTel pipeline out of the box. [.tag-new]#NEW# The records that the export itself writes (a collector that does not answer, a retry) are not exported: they stay in the log of the application, xref:configuration.adoc#no-collector[at a bounded rate]. There is no SLF4J bridge. Direct emission is also possible:
 
 [source,java]
 ----

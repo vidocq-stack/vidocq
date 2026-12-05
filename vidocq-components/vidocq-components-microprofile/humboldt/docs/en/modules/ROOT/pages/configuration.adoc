@@ -56,7 +56,7 @@ The `otel.*` keys have the same names everywhere, but who reads them differs. In
 [#with-vidocq]
 == With Vidocq
 
-The Telemetry extension of Vidocq reads the keys of this section; elsewhere they come from fewer places (<<keys-where>>). In `vidocq.properties`, in lower case: `otel.service.name=shop`. Or in the environment, in upper case: `OTEL_SERVICE_NAME=shop`. When a key is in several places, the environment wins, then `-D`, then `vidocq.properties`. All are read once, at start.
+The Telemetry extension of Vidocq reads the keys of this section; elsewhere they come from fewer places (<<keys-where>>). In `vidocq.properties`, in lower case: `otel.service.name=shop`. Or in the environment, in upper case: `OTEL_SERVICE_NAME=shop`. When a key is in several places, `-D` wins, then the environment, then `vidocq.properties`, as in MicroProfile Config [.tag-new]#NEW#; on 0.5.0 the environment won over `-D`. All are read once, at start.
 
 `vidocq extension add telemetry-humboldt` writes the first four keys to set:
 
@@ -97,7 +97,7 @@ otel.exporter.otlp.protocol=http/protobuf
 ====
 *Why it exists.* The specification wants telemetry to be asked for: an application does not start sending data because a library is there.
 
-*What you observe.* At start, `Humboldt: SDK disabled (OTEL_SDK_DISABLED=true or unset, MP Telemetry 2.2 default)`. The line `Humboldt ready: traces/metrics/logs pipeline active`, further down, is printed all the same: the first one is right. Nothing is sent. Spans still have identifiers, and calls still carry the `traceparent` header, marked as sampled: a service behind yours records its part of a trace whose beginning is nowhere.
+*What you observe.* At start, `Humboldt: SDK disabled (OTEL_SDK_DISABLED=true or unset, MP Telemetry 2.2 default)`. [.tag-new]#NEW# The line `Humboldt ready: traces/metrics/logs pipeline active` is printed only when the SDK is on; 0.5.0 printed it all the same. Nothing is sent. Spans still have identifiers, and calls still carry the `traceparent` header, marked as sampled: a service behind yours records its part of a trace whose beginning is nowhere.
 
 *When to change it.* Set `otel.sdk.disabled=false` as soon as you have a collector. To have no identifier and no header either, `MP_TELEMETRY_SDK_DISABLED=true`.
 ====
@@ -135,7 +135,7 @@ otel.exporter.otlp.protocol=http/protobuf
 
 | `otel.traces.exporter`, `otel.metrics.exporter`, `otel.logs.exporter`
 | `otlp`
-| Where each signal goes: `otlp`, `none`, `logging` (written in the log of the application) or `in-memory` (for tests). A name it does not know, `console` for example, means `otlp`. <<no-collector,What if there is no collector?>>
+| Where each signal goes: `otlp`, `none`, `logging` (written in the log of the application) or `in-memory` (for tests). A name it does not know, `console` for example, means `otlp`, and the start says so [.tag-new]#NEW#: `OTEL_TRACES_EXPORTER (otel.traces.exporter): unknown value 'console', ignored: otlp applies. Accepted values: otlp, none, in-memory, logging`. <<no-collector,What if there is no collector?>>
 |===
 
 [#endpoint-explained%collapsible]
@@ -143,7 +143,7 @@ otel.exporter.otlp.protocol=http/protobuf
 ====
 *Why it exists.* A collector usually listens on two ports: 4318 for HTTP, 4317 for gRPC. The address and the protocol go together.
 
-*What you observe.* Over HTTP, Humboldt adds `/v1/traces`, `/v1/metrics` and `/v1/logs` to the address. `http://collector:4318/` asks for `//v1/traces`, which many collectors refuse: no final `/`. The log says what the collector answered: `OTLP traces HTTP permanent rejection: 404`. Over gRPC, the address is used as it is.
+*What you observe.* Over HTTP, Humboldt adds `/v1/traces`, `/v1/metrics` and `/v1/logs` to the address. A final `/` is not repeated: `http://collector:4318/` gives `http://collector:4318/v1/traces` [.tag-new]#NEW#; 0.5.0 asked for `//v1/traces`, which many collectors refuse. The log says what the collector answered: `OTLP traces export to http://collector:4318 failed, its data is dropped: HTTP 404 ...`. Over gRPC, the address is used as it is.
 
 *What to write.*
 
@@ -161,18 +161,16 @@ otel.exporter.otlp.protocol=grpc
 [#no-collector%collapsible]
 .What happens when the collector is not there?
 ====
-*What you observe.* The application starts and answers, at its usual speed: sending is done aside. Each batch is tried four times in less than a second, then lost. The log shows it:
+*What you observe.* The application starts and answers, at its usual speed: sending is done aside. Each batch is tried four times in less than a second, then lost. [.tag-new]#NEW# The log of the application says so once for each signal, then at most once a minute with the number of batches lost in between, and once more when the collector is back:
 
 [source,text]
 ----
-[WARN ] OTLP traces send failed (attempt 1/3): null — retrying in 100ms
-[WARN ] OTLP traces send failed (attempt 2/3): null — retrying in 200ms
-[WARN ] OTLP traces send failed (attempt 3/3): null — retrying in 400ms
-[ERROR] OTLP traces send permanently failed
-java.net.ConnectException ...
+[WARN ] OTLP traces export to http://localhost:4318 failed, its data is dropped: java.net.ConnectException ...
+[WARN ] OTLP traces export to http://localhost:4318 failed, its data is dropped: java.net.ConnectException ... (57 other failures since the previous message)
+[INFO ] OTLP traces export to http://localhost:4318 works again
 ----
 
-*It repeats every second.* These lines are logs, so Humboldt tries to send them too, which fails, which writes lines. {project-version} does not stop by itself: 25 seconds without a collector gave 880 lines. With `otel.logs.exporter=none` there are four lines for each batch of spans, and for the metrics every minute.
+The four attempts of a batch are logged at `DEBUG`. What the export itself logs is never exported: on 0.5.0 these lines were logs that Humboldt tried to send too, which failed and wrote more lines, 880 in 25 seconds without a collector.
 
 *What to do.* On a machine without a collector, turn telemetry off, `otel.sdk.disabled=true`, or write the spans in the log:
 
@@ -194,7 +192,7 @@ otel.logs.exporter=none
 | Key | Default | Description
 
 | `otel.traces.sampler`
-| `always_on` with Vidocq, `parentbased_always_on` elsewhere
+| `parentbased_always_on` [.tag-new]#NEW#
 | Which requests are recorded: `always_on`, `always_off`, `traceidratio`, and the same three after `parentbased_`. <<sampling-explained,Which one?>>
 
 | `otel.traces.sampler.arg`
@@ -217,9 +215,9 @@ otel.traces.sampler=parentbased_traceidratio
 otel.traces.sampler.arg=0.05
 ----
 
-*The default with Vidocq* is `always_on`: a request that arrives marked as not sampled is recorded all the same. Set `parentbased_always_on` to follow the caller.
+*The default* is `parentbased_always_on`, with Vidocq too [.tag-new]#NEW#: a request that arrives marked as not sampled is not recorded, as its caller decided. On 0.5.0 the default with Vidocq was `always_on`, which recorded it all the same: set `otel.traces.sampler=always_on` to keep that.
 
-*What to watch.* A name it does not know means `parentbased_always_on`, without a message. The sampler in use is in the line `Humboldt autoconfig` of the start.
+*What to watch.* A name it does not know means `parentbased_always_on`, and the start says so with a warning that lists the accepted names [.tag-new]#NEW#; 0.5.0 said nothing. The sampler in use is in the line `Humboldt autoconfig` of the start.
 ====
 
 [#propagation]
@@ -286,8 +284,7 @@ Without a line of code, the metrics are those of the JVM (`jvm.memory.used`, `jv
 
 Without Vidocq, `HumboldtAutoConfigure.configure()` reads the same keys, with these differences:
 
-* it reads the environment, then the system properties (`-D`), and *no file*: neither `vidocq.properties` nor `microprofile-config.properties`;
-* `otel.traces.sampler` is `parentbased_always_on` by default;
+* it reads the system properties (`-D`), then the environment [.tag-new]#NEW#, and *no file*: neither `vidocq.properties` nor `microprofile-config.properties`;
 * `otel.propagators` and `MP_TELEMETRY_SDK_DISABLED` are not read: the headers are `traceparent`, `tracestate` and `baggage`;
 * `grpc` needs one more jar: xref:reference.adoc#otlp-grpc[OTLP over gRPC].
 
