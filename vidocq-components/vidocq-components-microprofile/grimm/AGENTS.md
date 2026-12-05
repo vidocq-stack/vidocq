@@ -67,14 +67,17 @@
 
 ## Model Build Pipeline
 
-The OpenAPI document is assembled once at CDI container startup by `grimm-cdi-vauban`:
+The OpenAPI document is assembled once, by the first `GrimmModelCache.getDocument()`, by `grimm-cdi-vauban`. In a Vidocq
+application that first read is the startup report, after the REST mounts, so that `servedUnder` gives the path the
+resources answer on (BUG-20261205-41); elsewhere it is the first `GET /openapi`:
 
 1. **`ModelReaderInvoker`** — instantiates the class named by `mp.openapi.model.reader` (if
    set) and calls `buildModel()`: the starting model.
 2. **`StaticFileReader`** — reads `META-INF/openapi.yaml` / `.json` / `.yml` from the
    deployment classpath.
 3. **`AnnotationScanner`** — scans JAX-RS resource classes + MP OpenAPI annotations
-   (respecting `mp.openapi.scan.*` config keys).
+   (respecting `mp.openapi.scan.*` config keys, which also choose the `$$GrimmModel` fragments of
+   `grimm-processor`: BUG-20261205-40).
 4. **`ModelMerger`** — merges the three `ModelSource` values with spec order/priority:
    annotations > static file > `OASModelReader` (MP OpenAPI "Processing rules").
 5. **`FilterInvoker`** — instantiates the class named by `mp.openapi.filter` (if set) and
