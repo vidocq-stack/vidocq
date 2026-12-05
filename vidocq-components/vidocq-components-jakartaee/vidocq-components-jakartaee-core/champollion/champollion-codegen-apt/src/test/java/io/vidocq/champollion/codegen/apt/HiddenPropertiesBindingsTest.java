@@ -64,6 +64,123 @@ class HiddenPropertiesBindingsTest {
                         @GET @Path("keyed") public Keyed keyed() { return null; }
                         @POST @Path("keyed") public void keyed(Keyed k) { }
                         @GET @Path("plain") public Plain plain() { return null; }
+                        @POST @Path("member") public void member(Member m) { }
+                        @POST @Path("cuser") public void cuser(CUser u) { }
+                        @GET @Path("inherits") public InheritsSecret inherits() { return null; }
+                        @POST @Path("inherits") public void inherits(InheritsSecret i) { }
+                        @GET @Path("labelled") public Labelled labelled() { return null; }
+                        @GET @Path("rec") public Rec rec() { return null; }
+                        @POST @Path("rec") public void rec(Rec r) { }
+                        @GET @Path("srec") public StaticRec staticRec() { return null; }
+                        @POST @Path("acct") public void acct(Acct a) { }
+                        @POST @Path("acct3") public void acct3(Acct3 a) { }
+                    }
+                    """),
+            Map.entry("hid.HasRole", """
+                    package hid;
+                    public interface HasRole<T> { @jakarta.json.bind.annotation.JsonbTransient void setRole(T role); }
+                    """),
+            Map.entry("hid.Member", """
+                    package hid;
+                    public class Member implements HasRole<String> {
+                        private String role = "SECRET";
+                        private String name = "n";
+                        public String getName() { return name; }
+                        public void setName(String name) { this.name = name; }
+                        @Override public void setRole(String role) { this.role = role; }
+                        public String hidden() { return role; }
+                    }
+                    """),
+            Map.entry("hid.CEntity", """
+                    package hid;
+                    public class CEntity<I> {
+                        protected I id;
+                        @jakarta.json.bind.annotation.JsonbTransient public void setId(I id) { this.id = id; }
+                    }
+                    """),
+            Map.entry("hid.CUser", """
+                    package hid;
+                    import jakarta.json.bind.annotation.*;
+                    public class CUser extends CEntity<String> {
+                        private final String name;
+                        public CUser() { this("n"); id = "SECRET"; }
+                        @JsonbCreator public CUser(@JsonbProperty("name") String name) { this.name = name; }
+                        public String getName() { return name; }
+                        @Override public void setId(String id) { this.id = id; }
+                        public String hidden() { return id; }
+                    }
+                    """),
+            Map.entry("hid.PlainBase", """
+                    package hid;
+                    public class PlainBase {
+                        private String secret = "SECRET";
+                        private String name = "n";
+                        public String getName() { return name; }
+                        public void setName(String name) { this.name = name; }
+                        public String getSecret() { return secret; }
+                        public void setSecret(String secret) { this.secret = secret; }
+                        public String hidden() { return secret; }
+                    }
+                    """),
+            Map.entry("hid.InheritsSecret", """
+                    package hid;
+                    public class InheritsSecret extends PlainBase implements Secretive { }
+                    """),
+            Map.entry("hid.WithStatic", """
+                    package hid;
+                    public interface WithStatic {
+                        @jakarta.json.bind.annotation.JsonbTransient static String getLabel() { return "x"; }
+                    }
+                    """),
+            Map.entry("hid.Labelled", """
+                    package hid;
+                    public class Labelled implements WithStatic { public String getLabel() { return "visible"; } }
+                    """),
+            Map.entry("hid.HasKey", """
+                    package hid;
+                    public interface HasKey<T> { @jakarta.json.bind.annotation.JsonbTransient T key(); }
+                    """),
+            Map.entry("hid.Rec", """
+                    package hid;
+                    public record Rec(String name, String key) implements HasKey<String> {
+                        public Rec() { this("n", "SECRET"); }
+                        public String hidden() { return key; }
+                    }
+                    """),
+            Map.entry("hid.StaticRec", """
+                    package hid;
+                    @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                    public record StaticRec(String name, String key) implements HasKey<String> {
+                        public StaticRec() { this("n", "SECRET"); }
+                        public String hidden() { return key; }
+                    }
+                    """),
+            Map.entry("hid.Acct", """
+                    package hid;
+                    import jakarta.json.bind.annotation.*;
+                    public class Acct {
+                        private final String name;
+                        private String role = "SECRET";
+                        public Acct() { this("n"); }
+                        @JsonbCreator public Acct(@JsonbProperty("name") String name) { this.name = name; }
+                        public String getName() { return name; }
+                        @JsonbTransient public String getRole() { return role; }
+                        public void setRole(String role) { this.role = role; }
+                        public String hidden() { return role; }
+                    }
+                    """),
+            Map.entry("hid.Acct3", """
+                    package hid;
+                    import jakarta.json.bind.annotation.*;
+                    public class Acct3 {
+                        private final String name;
+                        private transient String role = "SECRET";
+                        public Acct3() { this("n"); }
+                        @JsonbCreator public Acct3(@JsonbProperty("name") String name) { this.name = name; }
+                        public String getName() { return name; }
+                        public String getRole() { return role; }
+                        public void setRole(String role) { this.role = role; }
+                        public String hidden() { return role; }
                     }
                     """),
             Map.entry("hid.Account", """
@@ -282,6 +399,41 @@ class HiddenPropertiesBindingsTest {
     @Test
     void accessorsOverAStaticFieldAreHidden() throws Exception {
         assertHidden("hid.Keyed", "{\"name\":\"x\",\"key\":\"0000\"}");
+    }
+
+    @Test
+    void aSetterThatImplementsAGenericTransientMethodIsHidden() throws Exception {
+        assertHidden("hid.Member", "{\"name\":\"x\",\"role\":\"admin\"}");
+    }
+
+    @Test
+    void anOverrideOfAGenericTransientSetterIsHiddenAfterACreator() throws Exception {
+        assertHidden("hid.CUser", "{\"name\":\"x\",\"id\":\"admin\"}");
+    }
+
+    @Test
+    void aGetterInheritedAsTheImplementationOfATransientMethodIsHidden() throws Exception {
+        assertHidden("hid.InheritsSecret", "{\"name\":\"x\",\"secret\":\"0000\"}");
+    }
+
+    @Test
+    void aRecordAccessorThatImplementsAGenericTransientMethodIsHidden() throws Exception {
+        assertHidden("hid.Rec", "{\"name\":\"x\",\"key\":\"0000\"}");
+        assertHidden("hid.StaticRec", "{\"name\":\"x\",\"key\":\"0000\"}");
+    }
+
+    @Test
+    void aTransientGetterOrFieldHidesTheSetterAppliedAfterACreator() throws Exception {
+        assertHidden("hid.Acct", "{\"name\":\"x\",\"role\":\"admin\"}");
+        assertHidden("hid.Acct3", "{\"name\":\"x\",\"role\":\"admin\"}");
+    }
+
+    @Test
+    void aStaticTransientInterfaceMethodHidesNothing() throws Exception {
+        Class<?> c = sources.type("hid.Labelled");
+        Object value = c.getDeclaredConstructor().newInstance();
+        assertEquals("{\"label\":\"visible\"}", sources.writeRuntime("hid.Labelled", value));
+        assertEquals("{\"label\":\"visible\"}", withBindings.toJson(value, (Type) c));
     }
 
     @Test

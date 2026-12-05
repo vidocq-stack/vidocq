@@ -983,7 +983,7 @@ final class RuntimeBindingRegistry {
     }
 
     /** The bean property read by {@code m}, or {@code null} when {@code m} is not an instance getter. */
-    private static String getterPropertyName(Method m) {
+    static String getterPropertyName(Method m) {
         if (Modifier.isStatic(m.getModifiers()) || m.isBridge() || m.isSynthetic()
                 || m.getParameterCount() != 0 || m.getReturnType() == void.class) {
             return null;
@@ -997,7 +997,7 @@ final class RuntimeBindingRegistry {
      * transient or {@code @JsonbTransient}.
      */
     private static boolean hidesProperty(Class<?> type, Method m, String propName) {
-        if (isTransientAccessor(m) || !Modifier.isPublic(m.getModifiers())) {
+        if (isTransientAccessor(type, m) || !Modifier.isPublic(m.getModifiers())) {
             return true;
         }
         Field underlying = findFieldByName(type, propName);
@@ -1050,12 +1050,25 @@ final class RuntimeBindingRegistry {
      * {@code annotationType}: an override without the annotation keeps the customisation of the method it overrides.
      */
     static Method overriddenWith(Method m, Class<? extends java.lang.annotation.Annotation> annotationType) {
+        return overriddenWith(m.getDeclaringClass(), m, annotationType);
+    }
+
+    /**
+     * {@code m}, or the nearest method it overrides or implements as a member of {@code type} (superclasses first,
+     * then interfaces, those of {@code type} included: a method inherited from a superclass implements the interface
+     * methods {@code type} declares), that carries {@code annotationType}. A declaration counts when it has
+     * {@code m}'s name, its number of parameters and parameter types {@code m}'s are assignable to (a generic
+     * declaration erases to its bound), and is neither static, private, nor package-private in another package.
+     */
+    static Method overriddenWith(Class<?> type, Method m,
+                                 Class<? extends java.lang.annotation.Annotation> annotationType) {
         if (m.isAnnotationPresent(annotationType)) return m;
+        Class<?> start = m.getDeclaringClass().isAssignableFrom(type) ? type : m.getDeclaringClass();
         java.util.ArrayDeque<Class<?>> types = new java.util.ArrayDeque<>();
-        for (Class<?> c = m.getDeclaringClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+        for (Class<?> c = start; c != null && c != Object.class; c = c.getSuperclass()) {
             if (c != m.getDeclaringClass()) types.add(c);
         }
-        for (Class<?> c = m.getDeclaringClass(); c != null && c != Object.class; c = c.getSuperclass()) {
+        for (Class<?> c = start; c != null && c != Object.class; c = c.getSuperclass()) {
             types.addAll(java.util.Arrays.asList(c.getInterfaces()));
         }
         java.util.Set<Class<?>> visited = new java.util.HashSet<>();
@@ -1069,23 +1082,47 @@ final class RuntimeBindingRegistry {
     }
 
     /**
-     * Whether the accessor {@code m}, or a method it overrides or implements, is {@code @JsonbTransient}: an override
-     * that does not repeat the annotation keeps its property hidden, as it keeps the other customisations.
+     * Whether the accessor {@code m} of {@code type}, or a method it overrides or implements there, is
+     * {@code @JsonbTransient}: an override that does not repeat the annotation keeps its property hidden, as it
+     * keeps the other customisations.
      */
-    static boolean isTransientAccessor(Method m) {
-        return overriddenWith(m, jakarta.json.bind.annotation.JsonbTransient.class) != null;
+    static boolean isTransientAccessor(Class<?> type, Method m) {
+        return overriddenWith(type, m, jakarta.json.bind.annotation.JsonbTransient.class) != null;
     }
 
-    /** The non-private method of {@code type} with {@code m}'s signature, when it carries {@code annotationType}. */
+    /** A method of {@code type} that {@code m} may override, when it carries {@code annotationType}. */
     private static Method annotatedDeclaration(Class<?> type, Method m,
                                                Class<? extends java.lang.annotation.Annotation> annotationType) {
-        try {
-            Method declared = type.getDeclaredMethod(m.getName(), m.getParameterTypes());
-            return !Modifier.isPrivate(declared.getModifiers()) && declared.isAnnotationPresent(annotationType)
-                    ? declared : null;
-        } catch (NoSuchMethodException _) {
-            return null;
+        for (Method declared : type.getDeclaredMethods()) {
+            if (declared.isAnnotationPresent(annotationType) && mayOverride(m, declared)) return declared;
         }
+        return null;
+    }
+
+    /**
+     * Whether {@code m} may override {@code declared}: same name and number of parameters, each parameter of
+     * {@code m} assignable to {@code declared}'s (the erasure of a type variable is its bound, so {@code setId(Long)}
+     * overrides {@code setId(ID)}), {@code declared} neither static nor private, and package-private only in
+     * {@code m}'s package. An overload this lets through names the same bean property, which stays hidden.
+     */
+    private static boolean mayOverride(Method m, Method declared) {
+        int mods = declared.getModifiers();
+        if (!declared.getName().equals(m.getName()) || declared.getParameterCount() != m.getParameterCount()
+                || Modifier.isStatic(mods) || Modifier.isPrivate(mods)) {
+            return false;
+        }
+        boolean packagePrivate = !Modifier.isPublic(mods) && !Modifier.isProtected(mods);
+        if (packagePrivate && !samePackage(declared.getDeclaringClass(), m.getDeclaringClass())) return false;
+        Class<?>[] expected = declared.getParameterTypes();
+        Class<?>[] actual = m.getParameterTypes();
+        for (int i = 0; i < expected.length; i++) {
+            if (!expected[i].isAssignableFrom(actual[i])) return false;
+        }
+        return true;
+    }
+
+    private static boolean samePackage(Class<?> a, Class<?> b) {
+        return a.getClassLoader() == b.getClassLoader() && a.getPackageName().equals(b.getPackageName());
     }
 
     /**
@@ -1651,7 +1688,7 @@ final class RuntimeBindingRegistry {
      */
     static boolean isJsonbTransient(RecordComponent c) {
         return c.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)
-                || isTransientAccessor(c.getAccessor());
+                || isTransientAccessor(c.getDeclaringRecord(), c.getAccessor());
     }
 
     /** Renaming via {@code @JsonbProperty(name)} on a component; fallback {@code defaultName}. */

@@ -630,8 +630,9 @@ final class RuntimeReadRegistry {
 
     /**
      * The public setters of a bean by property, the most specific one when a property has several; the
-     * properties of the transient or non-public setters, and of the static or transient fields, go to
-     * {@code hiddenProps} and have no setter.
+     * properties of the transient or non-public setters, of the transient getters, and of the static or transient
+     * fields, go to {@code hiddenProps} and have no setter: no field, public or shown by a visibility strategy,
+     * reads them either.
      */
     private static Map<String, Method> discoverSetters(Class<?> type, java.util.Set<String> hiddenProps) {
         Map<String, Method> setterByProp = new java.util.LinkedHashMap<>();
@@ -643,8 +644,22 @@ final class RuntimeReadRegistry {
                 keepMostSpecificSetter(setterByProp, prop, m);
             }
         }
+        hiddenProps.addAll(transientGetterProperties(type));
         setterByProp.keySet().removeAll(hiddenProps);
         return setterByProp;
+    }
+
+    /**
+     * The properties whose getter, or a method it overrides or implements, is {@code @JsonbTransient}: hidden on
+     * read too.
+     */
+    private static java.util.Set<String> transientGetterProperties(Class<?> type) {
+        java.util.Set<String> props = new java.util.HashSet<>();
+        for (Method m : RuntimeBindingRegistry.accessorCandidates(type)) {
+            String prop = RuntimeBindingRegistry.getterPropertyName(m);
+            if (prop != null && RuntimeBindingRegistry.isTransientAccessor(type, m)) props.add(prop);
+        }
+        return props;
     }
 
     /** The property that an instance {@code void} method sets, or null when it is not a setter. */
@@ -661,7 +676,7 @@ final class RuntimeReadRegistry {
      * setter), a non-public setter, a static or transient underlying field.
      */
     private static boolean isHiddenSetter(Class<?> type, Method m, String prop) {
-        if (RuntimeBindingRegistry.isTransientAccessor(m) || !Modifier.isPublic(m.getModifiers())) {
+        if (RuntimeBindingRegistry.isTransientAccessor(type, m) || !Modifier.isPublic(m.getModifiers())) {
             return true;
         }
         Field underlying = findFieldByName(type, prop);
@@ -695,7 +710,7 @@ final class RuntimeReadRegistry {
             String prop = e.getKey();
             Method m = e.getValue();
             Method getter = findGetter(type, prop);
-            if (getter == null || !RuntimeBindingRegistry.isTransientAccessor(getter)) {
+            if (getter == null || !RuntimeBindingRegistry.isTransientAccessor(type, getter)) {
                 makeAccessible(m);
                 String name = methodJsonbName(m, getter, prop);
                 writersByName.put(name, setterWriter(m, setterReader(type, prop, m, getter)));
@@ -1332,16 +1347,20 @@ final class RuntimeReadRegistry {
     private Map<String, BeanWriter> discoverExtraWriters(Class<?> type, java.util.Set<String> creatorNames) {
         if (type.isInterface() || type.isPrimitive() || type.isArray()) return Map.of();
         Map<String, BeanWriter> out = new java.util.LinkedHashMap<>();
-        addExtraSetterWriters(type, creatorNames, out);
-        addExtraFieldWriters(type, creatorNames, out);
+        // The properties a bean without creator would not read are not read after the creator either.
+        var hidden = new java.util.HashSet<String>();
+        discoverSetters(type, hidden);
+        addExtraSetterWriters(type, creatorNames, hidden, out);
+        addExtraFieldWriters(type, creatorNames, hidden, out);
         return out;
     }
 
     /** Public setters of the hierarchy, the most specific declaration of a name first. */
-    private void addExtraSetterWriters(Class<?> type, java.util.Set<String> creatorNames, Map<String, BeanWriter> out) {
+    private void addExtraSetterWriters(Class<?> type, java.util.Set<String> creatorNames, java.util.Set<String> hidden,
+                                       Map<String, BeanWriter> out) {
         for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
             for (Method m : c.getDeclaredMethods()) {
-                String prop = extraSetterProperty(type, m);
+                String prop = extraSetterProperty(type, m, hidden);
                 String name = prop == null ? null : methodJsonbName(m, findGetter(type, prop), prop);
                 if (name != null && !creatorNames.contains(name)) {
                     out.computeIfAbsent(name, _ -> {
@@ -1355,9 +1374,10 @@ final class RuntimeReadRegistry {
     }
 
     /** Public fields that no creator parameter nor setter covers. */
-    private void addExtraFieldWriters(Class<?> type, java.util.Set<String> creatorNames, Map<String, BeanWriter> out) {
+    private void addExtraFieldWriters(Class<?> type, java.util.Set<String> creatorNames, java.util.Set<String> hidden,
+                                      Map<String, BeanWriter> out) {
         for (Field f : type.getFields()) {
-            String name = isBindableField(f) ? jsonbName(f) : null;
+            String name = isBindableField(f) && !hidden.contains(f.getName()) ? jsonbName(f) : null;
             if (name != null && !creatorNames.contains(name)) {
                 out.computeIfAbsent(name, _ -> {
                     makeAccessible(f);
@@ -1367,17 +1387,14 @@ final class RuntimeReadRegistry {
         }
     }
 
-    /** The property of a public one-argument setter that neither it nor its underlying field makes transient. */
-    private static String extraSetterProperty(Class<?> type, Method m) {
-        if (!Modifier.isPublic(m.getModifiers()) || m.getParameterCount() != 1
-                || RuntimeBindingRegistry.isTransientAccessor(m)) {
-            return null;
-        }
+    /**
+     * The property of a public one-argument setter, unless it is {@code hidden} (a transient getter or setter, a
+     * static or transient field, a non-public setter) or this setter hides it.
+     */
+    private static String extraSetterProperty(Class<?> type, Method m, java.util.Set<String> hidden) {
+        if (m.getParameterCount() != 1) return null;
         String prop = setterProperty(m);
-        Field underlying = prop == null ? null : findFieldByName(type, prop);
-        boolean transientField = underlying != null
-                && underlying.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class);
-        return transientField ? null : prop;
+        return prop == null || hidden.contains(prop) || isHiddenSetter(type, m, prop) ? null : prop;
     }
 
     private String paramJsonbName(java.lang.reflect.Parameter p) {

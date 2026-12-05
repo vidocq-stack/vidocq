@@ -103,6 +103,47 @@ Behaviour change: an override cannot make visible a property its superclass or i
 Tests, red before the fix: `InheritedTransientTest` (7), `HiddenPropertiesBindingsTest.aRecordAccessorThatImplements…`
 and `aStaticRecordAccessorThatImplements…`.
 
+### Second defect, found in review: the lookup missed generic and inherited declarations, and hid too much
+
+The first fix looked for the overridden declaration by its exact erased signature, from the method's declaring class:
+
+- `interface HasRole<T> { @JsonbTransient void setRole(T r); }` implemented by `Member.setRole(String)`: `role` was
+  read (the interface method erases to `setRole(Object)`);
+- `CEntity<ID> { @JsonbTransient void setId(ID id) }`, overridden by `setId(Long)` in a class read through a
+  `@JsonbCreator`: `id` was set after the creator;
+- `class Sub extends PlainBase implements Secretive`, `getSecret()` inherited from `PlainBase` implementing the
+  transient `Secretive.getSecret()` in `Sub` only: `secret` was written and read;
+- a regression: a static `@JsonbTransient` interface method, and a package-private `@JsonbTransient` method of a
+  superclass in another package, hid a public getter of the same name that does not override them.
+
+Older defects of the same family, reproduced at the same time:
+
+- a type read through a `@JsonbCreator` applied a setter after it although its getter was `@JsonbTransient`, or its
+  field `transient` or static (`extraSetterProperty` only checked a `@JsonbTransient` field);
+- a transient getter dropped its setter on read without hiding the property, so a public field of the same name, or a
+  non-public one a `@JsonbVisibility` strategy shows, was read instead.
+
+Fix: `overriddenWith(type, m, annotation)` walks from the bound type (its superclasses, then its interfaces and theirs)
+and matches a declaration by name, number of parameters and parameter types `m`'s are assignable to; it skips static
+and private declarations, and package-private ones of another package. A transient getter puts its property in the
+hidden properties of the reader, so no setter, public field or field a visibility strategy shows reads it, and the
+setters and public fields applied after a `@JsonbCreator` follow the hidden properties of the plain reader. The
+generated bindings already agreed with the runtime for these shapes (they leave a type with an annotated interface
+method, or partly transient members, to the runtime); `HiddenPropertiesBindingsTest` now checks each of them against
+the runtime.
+
+Behaviour change: an overload whose parameter types are assignable to those of a `@JsonbTransient` method of the
+hierarchy (same name and arity) names the same bean property and is hidden too. A public field whose getter is
+`@JsonbTransient` is no longer read. Tests, red before this fix: 9 of `InheritedTransientTest`
+(`an_implementation_of_a_generic_transient_interface_setter_is_not_read`,
+`an_override_of_a_generic_transient_setter_is_not_read_after_a_creator`,
+`an_inherited_implementation_of_a_transient_interface_getter_is_hidden`,
+`a_static_transient_interface_method_does_not_hide_an_instance_getter`,
+`a_package_private_transient_method_of_another_package_does_not_hide_a_public_getter`,
+`a_transient_getter_hides_the_setter_applied_after_a_creator`, `a_transient_field_hides_the_setter_applied_after_a_creator`,
+`a_visibility_strategy_does_not_read_the_field_of_a_transient_getter`,
+`a_public_field_is_not_read_when_its_getter_is_transient`).
+
 ---
 
 ## BUG-20261205-89 — Protobuf: writing nested `Any` payloads as JSON recurses without a bound
