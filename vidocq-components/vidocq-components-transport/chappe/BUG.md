@@ -59,12 +59,12 @@ cause hypothesis, and status.
   reads the first element alone agrees on the length, but one that reads it as invalid and forwards the request with
   its own framing could not. Both are kept for compatibility, pending a decision.
 
-## BUG-20261205-87 — HTTP/1.1: a disconnect probe armed while a response body is released outlived the release
+## BUG-20261205-101 — HTTP/1.1: a disconnect probe armed while a response body is released outlived the release
 
 - **Date**: 2026-12-05
 - **Status**: FIXED on `fix/foy-early-commit-exchange`
 - **Module**: `chappe-http` (`HttpConnection`), `chappe-api` (`Request.onDisconnect` Javadoc)
-- **Origin**: Foy's fix of the same id: Foy's `Body.release()` waits for the servlet that is still running after a
+- **Origin**: Foy's fix of BUG-20261205-87 (Foy's `BUG.md`): Foy's `Body.release()` waits for the servlet that is still running after a
   `HEAD`, `204` or `304` was answered, and arms the probe meanwhile to learn that the client left.
 - **Symptom**: `Request.onDisconnect` armed from `Body.release()` (after the handler returned) left the probe
   running after the release: it read the connection while the next request was parsed, and the next request

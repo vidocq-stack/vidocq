@@ -180,7 +180,7 @@ class DisconnectProbeTest {
 
     /**
      * A release that waits for the body's producer (a servlet still running after a {@code HEAD} was answered)
-     * arms the probe to learn that the client left (BUG-20261205-87).
+     * arms the probe to learn that the client left (BUG-20261205-101).
      */
     @Test
     void aProbeArmedWhileTheResponseBodyIsReleasedFiresWhenTheClientLeaves() throws Exception {
@@ -212,7 +212,7 @@ class DisconnectProbeTest {
 
     /**
      * A probe armed while the response body is released stops with the release: it never reads the connection
-     * while the next request is parsed, and the next request may arm one of its own (BUG-20261205-87).
+     * while the next request is parsed, and the next request may arm one of its own (BUG-20261205-101).
      */
     @Test
     void aProbeArmedWhileTheResponseBodyIsReleasedStopsWithTheRelease() throws Exception {
@@ -251,7 +251,7 @@ class DisconnectProbeTest {
     /**
      * A probe that fires while the response body is released ends the connection: the request the client pipelined
      * before it left is never parsed, so it never replaces the request a producer may still read
-     * (BUG-20261205-87).
+     * (BUG-20261205-101).
      */
     @Test
     void aProbeThatFiresWhileTheResponseBodyIsReleasedClosesTheConnection() throws Exception {

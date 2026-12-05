@@ -225,7 +225,7 @@ public final class HttpConnection {
         // failed while writing the head or the body, never read (HEAD, 204, 304), or
         // replaced. A live body's producer must never wait for a reader that is gone. A release
         // that waits for its producer may arm the disconnect probe (Request.onDisconnect); the
-        // probe stops with the release, before the connection is read again (BUG-20261205-87).
+        // probe stops with the release, before the connection is read again (BUG-20261205-101).
         try {
             if (!respond(handled, bodyStream, keepAlive)) {
                 return false;
@@ -240,7 +240,7 @@ public final class HttpConnection {
 
         // A client the probe found gone, or a release interrupted (the server stops), ends the
         // connection: the requests the client pipelined before it left are never parsed into the
-        // request a producer may still read (BUG-20261205-87).
+        // request a producer may still read (BUG-20261205-101).
         if (clientLeft || Thread.currentThread().isInterrupted()) {
             lingerOnClose = false;
             return false;

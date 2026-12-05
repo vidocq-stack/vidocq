@@ -39,7 +39,7 @@
     head was written, closes the body, so the servlet's next write fails, and the wait goes on until the pipeline
     ends. Chappe now allows the probe to be armed from `Body.release()`, stops it once the release returns, and
     closes the connection after a probe that fired instead of reading the requests the client pipelined before it
-    left (`HttpConnection`, `DisconnectProbeTest`).
+    left (`HttpConnection`, `DisconnectProbeTest`; Chappe's BUG-20261205-101).
   - A first version of this fix ended the wait when the probe fired: a client that half-closed behind a pipelined
     request then had that request parsed into the `Request` of the servlet still running (it read `GET /next Bearer
     bob-token`), and a client that simply left had the `Request` reset under it (`getMethod()` threw a
