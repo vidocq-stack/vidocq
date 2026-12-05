@@ -155,7 +155,9 @@ application once and records what they did; the packaged application loads that 
 - add annotations rather than remove them: an extension that removes one runs again at each start, alone
   (vauban#343); carry data in parameters, never in fields of the extension;
 - ask `ExtensionPhase.isBuildTime()` only as a last resort, in a class of its own: an extension that asks runs again
-  at each start (Heisenberg's `InterceptorPriorityExtension`);
+  at each start (Heisenberg's `InterceptorPriorityExtension`). One that asks in `@Enhancement` is called there again on
+  every type the compilation showed it, interfaces included, and what it registered at compile gives way to what it
+  registers at start (BUG-20261205-72, Cyrano's `<client>/mp-rest/scope`);
 - the brick's Vidocq runtime extension adds its own beans with `VaubanContainerBuilder.addHostBean`, never
   `addBeanClass`, and its `-codegen` bundle brings the brick's CDI jar to the processor path;
 - list in `@io.vidocq.vauban.api.ClientProxies` every interface the extension registers as a synthetic bean of a
@@ -169,7 +171,11 @@ application once and records what they did; the packaged application loads that 
   container-neutral brick, its Vidocq runtime extension (Vidocq's `NoetherPersistenceExtension`). Public interfaces
   only, no class, no `@Dependent` bean. An application whose build freezes its extensions needs no list: the
   freeze generates the client proxy, of an interface and of a class (vauban#342). The list stays for our bricks,
-  whose deployments also run their extensions at start;
+  whose deployments also run their extensions at start. A bean registered on `Object` for an interface the
+  application compiles, `addBean(Object.class).type(types.ofClass(info))`, needs no list: the processor writes its
+  proxy next to that interface (BUG-20261205-71);
+- a synthetic observer that the processor and the freeze both record, a `Startup` check, is notified once per event
+  (BUG-20261205-73): an extension need not guard against being called twice;
 - test both ways: the extensions run at start (TCK, another container) and frozen (the startup report says
   `cdi extensions  N extensions frozen at build`, and an invalid environment still stops the start).
 
