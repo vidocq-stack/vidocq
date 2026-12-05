@@ -199,6 +199,19 @@ class ApplicationBomAndParentTest {
     }
 
     /**
+     * An application inherits this parent, and {@code ${project.version}} is then the application's version: a
+     * version of the parent's own artifacts written that way names an artifact that does not exist (the build-order
+     * dependency of the compiler plugin on {@code vidocq-runtime-core-codegen}, 2026-12-05). Comments aside.
+     */
+    @Test
+    void theApplicationParentNeverWritesProjectVersion() throws Exception {
+        String text = Files.readString(ROOT.resolve("vidocq-runtime-parent").resolve("pom.xml"))
+                .replaceAll("(?s)<!--.*?-->", "");
+
+        assertFalse(text.contains("${project.version}"), "an application reads its own version there");
+    }
+
+    /**
      * Vidocq/vidocq#380: a project without the parent imports {@code junit-bom} itself, at the version the scaffolder
      * writes; the parent is the reference of that version.
      */

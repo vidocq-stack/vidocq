@@ -99,7 +99,9 @@
                         <dependency>
                             <groupId>io.vidocq.runtime</groupId>
                             <artifactId>vidocq-runtime-core-codegen</artifactId>
-                            <version>${project.version}</version>
+                            <!-- Not ${project.version}: in an application that inherits this parent, it is the
+                                 application's version. The release rewrites this one, as the BOM import above. -->
+                            <version>0.6.0-SNAPSHOT</version>
                             <type>pom</type>
                             <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                         </dependency>
