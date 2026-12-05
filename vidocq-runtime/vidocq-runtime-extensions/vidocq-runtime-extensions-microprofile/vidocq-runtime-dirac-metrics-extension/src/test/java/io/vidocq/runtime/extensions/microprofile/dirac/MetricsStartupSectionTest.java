@@ -58,6 +58,10 @@ class MetricsStartupSectionTest {
         return producer.produceBaseByType().getMetricIDs().size();
     }
 
+    private int baseGauges() {
+        return producer.produceBaseByType().getGauges().size();
+    }
+
     @Test
     void theSummaryCountsTheMetricsOfEveryRegistry() {
         RecordingSection section = write(Verbosity.SUMMARY);
@@ -90,7 +94,7 @@ class MetricsStartupSectionTest {
         RecordingSection section = write(Verbosity.DETAILED);
 
         assertEquals(List.of("stock{shop=eu}"), section.lists.get("application gauges"));
-        assertEquals(baseMetrics(), section.lists.get("base gauges").size());
+        assertEquals(baseGauges(), section.lists.get("base gauges").size());
         assertEquals(0, gaugeCalls.get(), "the report called application code");
     }
 
@@ -100,7 +104,16 @@ class MetricsStartupSectionTest {
 
         assertFalse(section.lists.containsKey("vendor metrics"));
         assertFalse(section.lists.containsKey("vendor gauges"));
-        assertFalse(section.lists.containsKey("base metrics"));
+    }
+
+    @Test
+    void theBaseCountersOfTheSpecificationAreListedWithTheOtherMetrics() {
+        RecordingSection section = write(Verbosity.DETAILED);
+
+        List<String> base = section.lists.get("base metrics");
+        assertTrue(base.stream().anyMatch(item -> item.endsWith("= counter classloader.loadedClasses.total")), base::toString);
+        assertTrue(base.stream().anyMatch(item -> item.endsWith("= counter classloader.unloadedClasses.total")), base::toString);
+        assertTrue(base.stream().anyMatch(item -> item.contains("= counter gc.total{name=")), base::toString);
     }
 
     @Test
