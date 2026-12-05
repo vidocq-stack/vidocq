@@ -24,10 +24,68 @@ Every setting of Mansart, by the way you use it. A setting that needs more than 
 | The data source and the transactions of the server, in its own configuration: xref:integration.adoc[Integration]
 |===
 
+[#keys-where]
+== Which keys work where
+
+Every `vidocq.pool.*`, `vidocq.tx.*` and `vidocq.data.*` key is read by a Vidocq extension, and works in a Vidocq application only. Mansart itself reads two system properties and the options of its annotation processor, which work everywhere. The pool and the repositories then differ. The pool, alone or on Tomcat, is built in Java with `PoolConfig`; on Open Liberty and Quarkus you keep the data source and the transactions of the server, set in its own configuration (`server.xml`, `application.properties`), and take the repositories only (xref:integration.adoc[Integration]). The repositories take any `DataSource`, and have no key outside Vidocq.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+4+| *The pool*
+
+| `vidocq.pool.[<name>].url` and the other keys of <<one-data-source>>, <<several-data-sources>>, <<pool-size-keys>> and <<pool-validation-keys>>
+| Yes
+| No. On Tomcat or in a `main` with CDI: `PoolConfig` in your code (xref:integration.adoc#tomcat[Integration]). On Open Liberty and Quarkus: the data source of the server, in its configuration (xref:integration.adoc#open-liberty[Open Liberty], xref:integration.adoc#quarkus[Quarkus])
+| No: `PoolConfig.builder()` (<<pool-config>>)
+
+| `vidocq.pool.[<name>].xa` and `xaDataSourceClass` (<<tx-keys>>)
+| Yes
+| No: `xaDataSourceClassName(...)` of `PoolConfig`; on Open Liberty and Quarkus, the XA data source of the server
+| No: `xaDataSourceClassName(...)` (<<pool-config>>)
+
+4+| *The transactions*
+
+| `vidocq.tx.recovery.log` (<<tx-keys>>)
+| Yes
+| No: the system property `mansart.tx.recovery.log`, with `mansart-transactions-cdi` (<<system-properties>>). On Open Liberty and Quarkus, the transactions of the server
+| No: the journal you give `MansartTransactionManager` (<<tx-manager>>)
+
+| `mansart.tx.node-id` (<<system-properties>>)
+| Yes, as a system property: it has no Vidocq key
+| Yes, as a system property, where Mansart's transactions run
+| Yes, as a system property
+
+4+| *The repositories (Jakarta Data)*
+
+| `vidocq.data.checkOnStart` (<<data-keys>>)
+| Yes
+| No: this check at start is the Vidocq extension's
+| No: `MansartData.builder().build()` opens a connection, unless you give it a `dialect(...)` (<<data-builder>>)
+
+| `-Amansart.unresolvedMethods` and the other options of <<processor-options>>
+| Yes
+| Yes, the same options
+| Yes, the same options
+
+| `mansart.targetPackage` and the other parameters of <<maven-plugin>>
+| No: `vidocq:generate` does this work
+| Yes
+| Yes
+
+4+| *Other layers*
+
+| `vidocq.migration.*`, `vidocq.dev.postgres.*`, `vidocq.naming.*`, `vidocq.persistence.*` (<<other-layers>>)
+| Yes: keys of other Vidocq extensions
+| No: the server's own tools and configuration
+| No
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-Three extensions: the pool (`vidocq.pool.*`), the transactions (`vidocq.tx.*`) and the repositories (`vidocq.data.*`). How to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. Their keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source: an environment variable (`VIDOCQ_POOL_PASSWORD`), or `-Dvidocq.pool.password=...`.
+Three extensions: the pool (`vidocq.pool.*`), the transactions (`vidocq.tx.*`) and the repositories (`vidocq.data.*`). Their keys are Vidocq's only: outside Vidocq, see <<standalone>>. How to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. Their keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source: an environment variable (`VIDOCQ_POOL_PASSWORD`), or `-Dvidocq.pool.password=...`.
 
 One key is required, the URL of the database. Everything else has a default:
 

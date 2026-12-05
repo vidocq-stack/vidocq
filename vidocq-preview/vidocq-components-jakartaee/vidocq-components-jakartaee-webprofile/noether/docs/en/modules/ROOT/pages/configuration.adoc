@@ -24,10 +24,60 @@ Every setting of Noether, by the way you use it. A setting that needs more than 
 | xref:migration.adoc[Migration]: what replaces each property. Noether <<ignored,ignores>> theirs
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `vidocq.persistence.*` keys are read by the Vidocq extension, and work in a Vidocq application only: there they complete or replace `persistence.xml`. The properties of a unit, `jakarta.persistence.*` and `io.vidocq.noether.*`, are read by Noether itself, the same wherever it runs; in `vidocq.properties` they come after the prefix `vidocq.persistence.<unit>.properties.`. What changes from one stack to another is where the connections come from: a pool of the pool extension on Vidocq, the data source of the server on Open Liberty and Quarkus, where Noether replaces the server's provider (xref:integration.adoc#open-liberty[Integration]), and the `jakarta.persistence.jdbc.*` properties alone.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.persistence.<unit>.datasource` and the other keys of <<vidocq-datasource>>, <<vidocq-entities>> and <<vidocq-injection>>
+| Yes
+| No: the elements of `persistence.xml`, with a data source of the server in `<jta-data-source>` or `<non-jta-data-source>` (<<persistence-xml>>)
+| No: `persistence.xml` or `PersistenceConfiguration` (<<standalone>>)
+
+| `vidocq.persistence.<unit>.properties.*` (<<vidocq-properties>>)
+| Yes
+| No: a `<property>` of `persistence.xml`
+| No: a `<property>`, `PersistenceConfiguration.property(...)`, or the map of `createEntityManagerFactory`
+
+| `jakarta.persistence.schema-generation.database.action` and the other properties of <<unit-properties>>
+| Yes, after `vidocq.persistence.<unit>.properties.`, or in `persistence.xml`
+| Yes, the same properties, in `persistence.xml`
+| Yes, the same properties
+
+| `jakarta.persistence.jdbc.url` and the other properties of <<standalone-connections>>
+| Not when the unit takes a pool (<<vidocq-datasource>>). A `RESOURCE_LOCAL` unit with its own URL and no pool does not start on this line: with the pool extension and no `vidocq.pool.url`, it misses the default pool; without the pool extension, it needs `jakarta.persistence.jdbc.driver` (BUG-20261204-63, fixed after 0.5.0)
+| On Tomcat and in a `main` with Weld, yes. On Open Liberty and Quarkus, no: the data source of the server (xref:integration.adoc#quarkus[Quarkus])
+| Yes
+
+| `io.vidocq.noether.jpa.pool.max-size` and the other properties of <<pool>>
+| No: the unit is on a pool of the pool extension, sized by `vidocq.pool.*`
+| Yes on Tomcat and in a `main` with Weld, with `noether-jpa-pool-mansart`. No on a data source of the server
+| Yes, with `noether-jpa-pool-mansart`
+
+| `vidocq.pool.url` and the other keys of the pool (<<vidocq-datasource>>)
+| Yes: keys of the pool extension
+| No: the data source of the server
+| No: `jakarta.persistence.jdbc.*`
+
+| `io.vidocq.noether.serialization.allow` (<<system-properties>>)
+| Yes, as a system property
+| Yes, as a system property of the server's JVM
+| Yes, as a system property
+
+| `vidocq.migration.*`, `vidocq.startup.report`, `vidocq.naming.*` (<<vidocq-related>>)
+| Yes: keys of other Vidocq extensions
+| No
+| No
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-noether-persistence-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source.
+The extension is `vidocq-runtime-noether-persistence-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Its keys, `vidocq.persistence.*`, are Vidocq's only; they go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source.
 
 No key is required. An application that has an entity, no `persistence.xml` and no key below gets one unit, named `default`, on the default connection pool. What it does need is that pool, and tables:
 

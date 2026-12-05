@@ -21,6 +21,36 @@ Ibarra compiles the pages while the application is built. So its settings are fi
 | <<maven-plugin>>: the plugin's parameters
 |===
 
+[#keys-where]
+== Which keys work where
+
+Ibarra reads no configuration key: its settings are files, read when the application is built. The `jsp-config` of `web.xml` is the one of the specification, the same in a Vidocq application and in a `main`. Ibarra runs in Foy only: on Tomcat, Open Liberty and the other servers, their own Pages engine reads the same `jsp-config`, and Ibarra is not used (xref:integration.adoc#servers[Integration]). The `vidocq.servlet.*` keys belong to the Servlet extension, and work in a Vidocq application only.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| Where the pages and `web.xml` go (<<files>>)
+| `src/main/resources/META-INF/resources` and `src/main/resources/WEB-INF`
+| Not Ibarra: the folders of the server's WAR, `src/main/webapp`
+| `src/main/webapp` for the build, `src/main/resources/WEB-INF/web.xml` for the start (<<standalone>>)
+
+| `page-encoding` and the other elements of <<jsp-config>>
+| Yes
+| Not Ibarra: the server's engine reads the same elements
+| Yes
+
+| `vidocq.servlet.context-path` and the other keys of <<vidocq-other-keys>>
+| Yes
+| No: the server's own configuration
+| No: the Java API of Foy and Chappe (<<standalone>>)
+
+| `ibarra.webSourceDirectory` and the other parameters of <<maven-plugin>>
+| No: `vidocq:generate` compiles the pages, from fixed folders
+| No
+| Yes
+|===
+
 [#with-vidocq]
 == With Vidocq
 
@@ -102,7 +132,7 @@ Everything is under `src/main/resources`, not `src/main/webapp`.
 [#vidocq-other-keys]
 === Keys of other extensions that act on the pages
 
-The pages are served by the Servlet extension and their `${...}` expressions are evaluated by the Expression Language extension. These keys are theirs; they go in `src/main/resources/vidocq.properties`.
+The pages are served by the Servlet extension and their `${...}` expressions are evaluated by the Expression Language extension. These keys are theirs, and Vidocq's only; they go in `src/main/resources/vidocq.properties`.
 
 [cols="3,2,4"]
 |===

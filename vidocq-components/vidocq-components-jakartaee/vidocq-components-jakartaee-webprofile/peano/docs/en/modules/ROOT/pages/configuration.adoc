@@ -20,6 +20,26 @@ Peano has three settings. Two say which of your classes get generated accessors 
 
 An *accessor* is a class Peano generates next to yours. It reads `order.quantity` by calling `order.quantity()` directly, where an engine usually goes through reflection.
 
+[#keys-where]
+== Which keys work where
+
+Peano reads its three settings itself, the same way wherever it runs: two options of the compiler and one system property. The Vidocq extension adds no key of its own, and `vidocq.properties` sets none of them. On Tomcat and Open Liberty, these settings apply when Peano is in the WAR and replaces the engine of the server: xref:integration.adoc#servers[Integration].
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `-Apeano.accessorTypes` and `-Apeano.autoAccessors` (<<processor>>)
+| Yes
+| Yes, the same options, when the WAR is compiled with `peano-processor`
+| Yes, the same options
+
+| `peano.reflection` (<<system-properties>>)
+| Yes, as a system property of the JVM. Not from `vidocq.properties`
+| Yes, as a system property of the server's JVM: it applies to every application of the server that uses Peano
+| Yes, as a system property
+|===
+
 [#with-vidocq]
 == With Vidocq
 
