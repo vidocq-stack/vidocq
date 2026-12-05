@@ -26,7 +26,7 @@ New in the `{project-version}` development line — everything listed here lande
 
 == Configuration
 
-* *The external `vidocq.properties` applies with MicroProfile Config too.* The file in `$VIDOCQ_CONFIG_DIR`, or in `conf/` of a jlink image, was ignored as soon as a MicroProfile extension was present. It now overrides the files of the application in every case. See xref:usage.adoc#_microprofile_configuration[MicroProfile configuration].
+* *The external `vidocq.properties` applies with MicroProfile Config too.* The file in `$VIDOCQ_CONFIG_DIR`, or in `conf/` of a jlink image, was ignored as soon as a MicroProfile extension was present. It now overrides the files of the application in every case. See xref:usage.adoc#microprofile-configuration[MicroProfile configuration].
 * *The start reports an environment variable that declares a pool, a mount or a migration alone*, such as `VIDOCQ_POOL_ORDERS_URL` with no `vidocq.pool.orders.*` key: it has no effect, and `VIDOCQ-CFG-003` gives the line to write in `vidocq.properties` (Vidocq/vidocq#950).
 
 == Fixes

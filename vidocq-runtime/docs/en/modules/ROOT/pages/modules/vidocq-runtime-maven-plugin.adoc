@@ -116,6 +116,16 @@ A path the pom already declares stays as it is and is not added twice, so a pom 
 unchanged. Only a module that declares the plugin is wired: in a multi-module application, the library modules
 are left alone. `vidocq:checkpom` then finds every bundle in place.
 
+[#plugin-in-a-parent]
+[.tag-new]#NEW# The plugin may be declared in the `<build><plugins>` of a parent, a module of packaging `pom`. Each
+module then inherits it, and each goal that works on an application skips the parent with one line instead of
+failing there: `Vidocq package: skipped, shop is a pom module`. So do `generate`, `checkpom`, `check-module-info`,
+`complete-module-info`, `build-info`, `analyze-deps`, `test-path`, `run`, `dev`, `test`, `jlink`, `jpackage` and
+`docker`. `vidocq:run` and `vidocq:dev` in a module without a main module fail with `vidocq:run needs the
+application's module: set vidocq.mainModule (or <mainModule>) to the name its module-info.java declares.`, no longer
+with Maven's `The parameters 'mainModule' ... are missing or invalid`. `vidocq extension add` and `vidocq doctor` read such a
+parent: they write no codegen path under it. A `<pluginManagement>` alone wires nothing.
+
 `vidocq-runtime-parent` declares the plugin that way in its `pluginManagement`: under it, declaring the plugin by
 its `groupId` and `artifactId` is enough, and `vidocq create` and `vidocq extension add` write no codegen path. An
 application without the parent, the default `vidocq create` writes from 0.4.0 (<<parentless>>), or one that keeps a

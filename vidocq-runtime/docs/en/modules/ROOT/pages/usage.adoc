@@ -663,6 +663,8 @@ Vidocq Runtime implements {spec-mp-config}. Where to write a setting, which sour
 `@Inject @ConfigProperty` needs the Config extension, `vidocq extension add config-ravel`. Every MicroProfile extension brings it
 (xref:modules/vidocq-runtime-extensions.adoc#microprofile-requires-config[Ravel comes with each one]).
 
+With it, the keys and the sources of the runtime stay the same, and the `vidocq.properties` outside the application is read too [.tag-new]#NEW#: the one of `VIDOCQ_CONFIG_DIR`, of `conf/`, or the file `-Dvidocq.config.file` names, which `vidocq run --config <file>` sets. Up to 0.5.0, the Config extension ignored it. Which keys work where: xref:configuration.adoc#keys-where[Configuration].
+
 == Health
 
 From the application directory, run `vidocq extension add health-knock`, restart the application and request `/health`.

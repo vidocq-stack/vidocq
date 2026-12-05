@@ -215,7 +215,7 @@ and the tests stay paused.
 milliseconds; `0` keeps the JDK's watcher. See xref:usage.adoc#dev-save-seen[How soon a save is seen].
 |===
 
-Only `.java`, `.properties`, `.xml`, `.yml` and `.yaml` files count.
+Only `.java`, `.properties`, `.xml`, `.yml` and `.yaml` files count, and the files of Jakarta Pages: `.jsp`, `.jspx`, `.jspf`, `.tag`, `.tagx` and `.tld` [.tag-new]#NEW#.
 
 [#results]
 == Results and log

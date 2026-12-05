@@ -123,7 +123,7 @@ Every key has its explanation on a Configuration page. The runtime's own, where 
 |===
 | Keys | Where they are described
 
-| `vidocq.profile`, `vidocq.config.dir`
+| `vidocq.profile`, `vidocq.config.dir`, `vidocq.config.file` [.tag-new]#NEW#
 | xref:configuration.adoc#where[Where to write a setting]
 
 | `vidocq.startup.*`, `vidocq.banner.*`, `vidocq.launch.mode`
@@ -169,7 +169,7 @@ the same way (`vidocq.properties` at 105, `application.properties` at 100), and 
 two files, such as the persistence units `vidocq:generate` freezes: one key resolves to one value with and without
 `config-ravel` (Vidocq/vidocq#829). Up to 0.4.0, without Ravel, `application.properties` won.
 
-The external file keeps its place, 250, with `config-ravel` too. Up to 0.5.0, it was read only without it.
+The external file keeps its place, 250, with `config-ravel` too. Up to 0.5.0, it was read only without it. [.tag-new]#NEW# `-Dvidocq.config.file=<file>`, which `vidocq run --config <file>` sets, names that file itself, of any name, in place of the `vidocq.properties` of `vidocq.config.dir`, `VIDOCQ_CONFIG_DIR` or `conf/`; a file that does not exist stops the start (xref:configuration.adoc#external-file-explained[A file outside the application]).
 
 [#configuration-key-descriptions]
 == Configuration key descriptions

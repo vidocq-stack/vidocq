@@ -245,6 +245,8 @@ module com.acme.orders {
 
 `doctor` checks the project, and `--fix` repairs what it can. Here, it adds the Maven wrapper (`mvnw`), which gives the right Maven to everybody. Run `vidocq doctor` again whenever something does not work.
 
+What `doctor` checks, from the sources, before any compile: the Java and the Maven it runs with; that the pom, or a parent, declares the plugin, a main module and `vidocq-runtime-core`; the codegen bundles and the Vauban indexer on the processor path; the `requires` and `opens` of `module-info.java`, and the packages the runtime reaches by reflection once the classes are compiled; the extensions an extension needs, the dependencies of the dev services, a JWT verification key; that nothing listens on the HTTP port; and `src/main/resources/vidocq.properties` against the keys the jars describe. [.tag-new]#NEW# It also names a `vidocq.properties` at the root of the project, which the application does not read, and no longer reports the port of an application that just stopped. Each check and what `--fix` does: xref:modules/vidocq-runtime-cli.adoc#doctor-project[`vidocq doctor`].
+
 *4. Write a resource*, and make `Prices` injectable: add `@ApplicationScoped` (`jakarta.enterprise.context.ApplicationScoped`) above its class.
 
 .src/main/java/com/acme/orders/OrderResource.java
@@ -295,9 +297,9 @@ coffee costs 12.50
 | The class has no scope. Vidocq does not look at a class without a CDI annotation: give it `@ApplicationScoped`.
 
 | `it has no module-info.java (it is not a Java module), and Vidocq runs an application as one`
-| Step 2 is missing. The message lists the `requires` to write. `doctor --fix` does not create this file.
+| Step 2 is missing. The message lists the `requires` to write. `vidocq doctor --fix` writes the file, with the directives of the extensions (xref:modules/vidocq-runtime-cli.adoc#doctor-existing[An existing Maven project]).
 
-| `The parameters 'mainModule' for goal ... are missing or invalid`
+| `The parameters 'mainModule' for goal ... are missing or invalid`, or `vidocq:run needs the application's module: set vidocq.mainModule` [.tag-new]#NEW#
 | `vidocq.mainModule` is not in the `pom.xml` of the module the command runs in.
 
 | `mvn package` succeeds, but there is no `target/orders-1.0.0-SNAPSHOT/bin`
@@ -477,11 +479,12 @@ $ curl http://localhost:8080/orders/coffee
 coffee costs 12.50
 ----
 
-Three things to know:
+What to know:
 
 * *Dev mode follows the application module only.* After a change in `shop-domain`, install it again (`mvn -DskipTests install -f shop-domain/pom.xml`, from the parent's folder) and restart `vidocq dev`.
 * *Run in the parent's folder, `extension add` writes in the parent's `pom.xml`*, and every module gets the extension. Move to the application first.
-* *`extension add` writes a version* when the BOM is in the parent, since it reads one `pom.xml` at a time. You can delete that line.
+* *`extension add` reads the parent* [.tag-new]#NEW#: with the BOM imported there, it writes no version. Up to 0.5.0 it read one `pom.xml` at a time, and wrote a version you could delete.
+* *The plugin can be declared in the parent's `<build>`* [.tag-new]#NEW#: the parent, of packaging `pom`, is skipped by each goal with one line (xref:modules/vidocq-runtime-maven-plugin.adoc#plugin-in-a-parent[The plugin in a parent]).
 
 How the code of the other modules is generated, and when resources live there too: xref:usage.adoc#multi-module-applications-scanned-dependencies[Multi-module applications]. Several applications in one build: xref:usage.adoc#several-applications[Several applications in one reactor].
 

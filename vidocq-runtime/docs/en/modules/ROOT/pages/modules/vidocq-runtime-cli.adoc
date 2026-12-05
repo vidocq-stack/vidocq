@@ -492,7 +492,7 @@ still runs it, with the same options, after a one-line notice that it is depreca
 | Option | Description
 
 | `--port, -p <n>` | HTTP listening port, over the project's own setting.
-| `--config, -c <file>` | Path to an external `vidocq.properties` file. It has no effect today: the application does not read the property the option sets. Set `VIDOCQ_CONFIG_DIR` to the folder of the file instead (xref:configuration.adoc#external-file-explained[A file outside the application]).
+| `--config, -c <file>` | A configuration file outside the application, of any name [.tag-new]#NEW#. It overrides the files of the application, with or without the Config extension, in place of the `vidocq.properties` of `VIDOCQ_CONFIG_DIR` or `conf/`; environment variables and system properties still win. A file that does not exist stops the command: `--config: no such file: <path>`. The option sets the system property `vidocq.config.file` of the application (xref:configuration.adoc#external-file-explained[A file outside the application]). Up to 0.5.0, it had no effect.
 | `--https-port <n>` | HTTPS listening port, passed as `vidocq.https.port`; `0` picks a free port.
 | `--tls-cert <file>` | PEM certificate chain of the HTTPS listener, passed as `vidocq.tls.cert`.
 | `--tls-key <file>` | Its PKCS#8 private key, PEM, passed as `vidocq.tls.key`. The three options are those of <<dev>>, without `--https-self-signed`, which is of the dev mode alone.
@@ -626,8 +626,8 @@ arguments, each of which may also be a comma-separated list, as `-Dextensions` r
 | Sub-command | Description
 
 | `list [--installed\|--available\|--all] [--refresh]` | List extensions. `--installed` (default) lists the extensions of the project in the current directory; `--available` lists the catalog built into the CLI, by family (Jakarta EE, MicroProfile, Data, Web); `--all` shows both. xref:modules/vidocq-runtime-maven-plugin.adoc#report-goals[`mvn vidocq:list-extensions`] gives the same list.
-| `add <id…>` | Inject the matching `<dependency>` into `pom.xml`, the extension's APT codegen bundle into the compiler's `annotationProcessorPaths` when the build needs one (<<extension-codegen-path>>), and its directives into `src/main/java/module-info.java`. From 0.4.0, where `vidocq-runtime-bom` versions the Vidocq artifacts (the pom `vidocq create` writes, which imports it, or a `vidocq-runtime-parent` from 0.4.0), the `<dependency>` carries no `<version>` and no codegen path is written: the plugin wires the bundle. Under an older parent, the dependency and the codegen path carry the parent's version, written out.
-| `remove <id…>` | Remove the matching project-level `<dependency>`, its codegen path and its `module-info.java` directives — undoing `add`. The settings `add` wrote into `vidocq.properties` stay: they are the application's.
+| `add <id…>` | Inject the matching `<dependency>` into `pom.xml`, the extension's APT codegen bundle into the compiler's `annotationProcessorPaths` when the build needs one (<<extension-codegen-path>>), and its directives into `src/main/java/module-info.java`. When the pom or one of its parents imports `vidocq-runtime-bom` (the pom `vidocq create` writes, a `vidocq-runtime-parent` from 0.4.0, or a parent of your own [.tag-new]#NEW#), the `<dependency>` carries no `<version>`. Otherwise it carries the version of the Vidocq parent, else the one of the Vidocq dependencies the poms already have [.tag-new]#NEW#, else the CLI's. A `maven-compiler-plugin` that `add` declares for a codegen path gets a version when no pom gives one [.tag-new]#NEW#: Maven warned at each build.
+| `remove <id…>` | Remove the matching project-level `<dependency>`, its codegen path and its `module-info.java` directives — undoing `add`. The settings `add` wrote into `vidocq.properties` stay: they are the application's. [.tag-new]#NEW# The folder `add` created for the files of the extension goes too, `src/main/resources/db/migration` for `migration-flyway`, when it holds nothing but the `README.md` `add` wrote, unchanged. A folder with a file of yours stays, and the command says so: `src/main/resources/db/migration stays, with the files of the application`.
 | [[extension-required]]required extensions | An extension may need another to work: `data-mansart` reads the DataSource of `pool-mansart`. `add data-mansart` (and `create -x data-mansart`) adds the pool too, with its dev service, driver and test block, and says so. `remove data-mansart` keeps the pool, which works alone, and names `vidocq extension remove pool-mansart`; removing the pool while `data-mansart` stays warns, as Mansart Data then has no DataSource unless the application produces one. `vidocq doctor` shows **Required extensions** when one is missing.
 |===
 
@@ -664,7 +664,7 @@ same blocks. `\{app}` below is the project's artifactId.
 
 [#extension-codegen-path]
 Under a `vidocq-runtime-parent` from 0.4.0, or a pom that declares `vidocq-runtime-maven-plugin` with
-`<extensions>true</extensions>`, `add` writes no codegen path: the plugin puts the bundle on the
+`<extensions>true</extensions>`, in its own `<build>` or in the one of a parent [.tag-new]#NEW#, `add` writes no codegen path: the plugin puts the bundle on the
 processor path at build time (xref:modules/vidocq-runtime-maven-plugin.adoc#codegen-wiring[The plugin wires the
 codegen bundles]). `remove` still takes away a path written before. Otherwise, the codegen path goes into the compiler plugin of the project's own build: the
 `maven-compiler-plugin` the pom already declares, if any, rather than a second one, and never the one of a profile
@@ -783,10 +783,21 @@ config.01 = # Traces, metrics and logs leave through OTLP.
 config.02 = otel.service.name={app}
 ----
 
-Only `id` and `description` are required. The `module-info.*` keys are what `add` writes for a new
-application. They are not checks: the directives a build must hold, which
-xref:modules/vidocq-runtime-maven-plugin.adoc#goals[`vidocq:check-module-info`] enforces, go in
-`META-INF/vidocq/module-requirements.properties`.
+An extension that reads files of the application names their resource package, which `add` opens and whose folder
+it creates with a `README.md`, and which `remove` takes back:
+
+[source,properties]
+----
+# migration-flyway: the scripts are in db/migration
+module-info.opens-resource-package = db.migration
+----
+
+Only `id` and `description` are required. The `module-info.*` keys are what `add` writes for a new application, and
+what xref:modules/vidocq-runtime-maven-plugin.adoc#goals[`vidocq:check-module-info`] asks of a module that depends on
+the extension: a `requires` when its classes use that module, an `opens` when the folder exists. An extension outside
+the catalog states the same in `META-INF/vidocq/module-requirements.properties` [.tag-new]#NEW#: no first-party
+extension ships that file any more. The `migration` extension, which Flyway and Liquibase both bring, asked there for
+`opens db.migration` whatever the backend.
 
 `list --installed`, `vidocq info` and `vidocq doctor` resolve the project's runtime dependencies
 with Maven (`maven-dependency-plugin:list`, compile + runtime scopes, transitively) and keep every
@@ -822,12 +833,15 @@ belongs with Vidocq/vidocq#17.
 [#config]
 === `vidocq config`
 
-Reads and writes the project's `vidocq.properties` (project root, falling back to
-`src/main/resources`). `set` preserves comments, blank lines, key order and separator
-spacing, and creates the file when none exists.
+Reads and writes `src/main/resources/vidocq.properties`, the file the application reads [.tag-new]#NEW#. `set`
+preserves comments, blank lines, key order and separator spacing, and creates the file, and its folder, when none
+exists; in a folder with neither a `pom.xml` nor a `src/main/resources`, it refuses. `get` and `list` say `No
+src/main/resources/vidocq.properties in this project.` when there is none.
 
-WARNING: The application reads the file of `src/main/resources` only. When the project has a `vidocq.properties` at its root too, this command
-reads and changes that one, and the application does not see it: delete it, or edit `src/main/resources/vidocq.properties` yourself.
+A `vidocq.properties` at the root of the project is read by nothing. These commands, and `vidocq doctor`, name it on
+the error output and leave it alone: `⚠ vidocq.properties at the root of the project is a file the application does
+not read: move its keys to src/main/resources/vidocq.properties, then delete it.` Up to 0.5.0 they preferred that
+file, and `set` could create it.
 
 The Maven plugin has no `config` goal: in a build, `vidocq.properties` is a file of the sources, edited like the
 others, and xref:modules/vidocq-runtime-maven-plugin.adoc#report-goals[`vidocq:doctor`] reports the keys it does not
@@ -876,7 +890,7 @@ xref:modules/vidocq-runtime-maven-plugin.adoc#report-goals[`mvn vidocq:doctor`] 
 | **Maven wrapper** | ✔ `mvnw` in the cwd or an ancestor; ⚠ none found.
 | **Vidocq project** | ✔ `pom.xml` references `io.vidocq.runtime`; ⚠ no pom / not a Vidocq pom.
 | **Extensions** | ✔ the extensions in the project's runtime dependencies, none included (an application of CDI beans needs none); ⚠ Maven could not resolve them.
-| **Config** | ✔ no `vidocq.properties` or all keys recognised; ⚠ unknown `vidocq.*` key(s).
+| **Config** | ✔ no `vidocq.properties` or all keys recognised; ⚠ unknown `vidocq.*` key(s); ⚠ a `vidocq.properties` at the root of the project, which the application does not read [.tag-new]#NEW#.
 |===
 
 [#doctor-project]
@@ -901,7 +915,7 @@ read what the pom and `module-info.java` declare.
 | **JWT verification**| Shown with `jwt-cervantes`. ✔ `vidocq.properties` sets `mp.jwt.verify.publickey.location` or `mp.jwt.verify.publickey`, in any profile; ⚠ none: the Keycloak dev service sets it under `vidocq dev` and the tests, and production would reject every token. Not fixable: only the application knows its identity provider.
 | **Dev services**| ✔ each extension with a dev service (`pool-mansart`, `jwt-cervantes`, `telemetry-humboldt`) has its provider on `vidocq-runtime-maven-plugin`, the provider and `vidocq-runtime-devservices-junit` in test scope (not for the collector), and, for the pool, a JDBC driver; ⚠ one is missing (xref:dev-services.adoc#declared-for-you[Declared for you]).
 | **Maven version** | ✔ the wrapper runs the Maven Vidocq is built with, or a newer one; ⚠ an older one. Shown when the project has a wrapper.
-| **HTTP port** | ✔ the port of `vidocq.chappe.listener.default.port`, else `vidocq.http.port`, else 8080, is free; ⚠ something listens there.
+| **HTTP port** | ✔ the port of `vidocq.chappe.listener.default.port`, else `vidocq.http.port`, else 8080, is free; ⚠ something listens there, on every address or on a loopback one, where `localhost` would reach it. A port the application left a moment ago is free [.tag-new]#NEW#: its closed connections no longer count.
 |===
 
 The pom counts with those it inherits from, read at their `<relativePath>` or in the local Maven repository, and with
@@ -927,8 +941,8 @@ A fixable ✘ or ⚠ is followed by `↳ Fix: vidocq doctor --fix`. `--fix` firs
 * it writes what the project needs to start (<<doctor-existing>>);
 * it wires the missing codegen bundles and removes those whose extension is gone, without a `<version>` when the BOM
   versions them; under a parent that wires them, it adds none;
-* it makes `annotationProcessorPaths` append to the parent's, or declares the indexer without the Vidocq parent;
-* it declares what the dev services of the extensions need, as `vidocq extension add` does;
+* it makes `annotationProcessorPaths` append to the parent's, or declares the indexer without the Vidocq parent, on a `maven-compiler-plugin` with a version when no pom gives one [.tag-new]#NEW#;
+* it declares what the dev services of the extensions need, as `vidocq extension add` does. The provider it declares on the plugin carries the version the poms give, a parent's included [.tag-new]#NEW#: it had none;
 * it adds the missing `module-info.java` directives, each marked `// vidocq:<id>`, as `vidocq extension add` does,
   and creates the folder of a resource package it opens, such as `src/main/resources/db/migration`. It opens each
   sub-folder of scripts below such a package too, as `vidocq:check-module-info` asks: `opens db.changelog.changes;`
@@ -1094,8 +1108,8 @@ include::partial$cli-plugin-correspondence.adoc[]
 
 == Configuration & profiles
 
-The CLI operates on the standard Vidocq configuration model. `vidocq.properties` lives in the
-project root or `src/main/resources`; its profile keys (`%<profile>.<key>`) are
+The CLI operates on the standard Vidocq configuration model. `vidocq.properties` lives in
+`src/main/resources`; its profile keys (`%<profile>.<key>`) are
 activated by `vidocq dev --profile`. Any key is overridable via `-Dkey=value`, environment
 variables, or an external file — see xref:reference.adoc[Reference] for the full ordinal
 hierarchy.

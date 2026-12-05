@@ -3,9 +3,10 @@
 Vidocq is strict about Java Modules: every application is a named module with a hand-curated `module-info.java`.
 Some extensions need the **consumer** module to declare a module directive that nothing forces at
 compile time — it compiles fine on the classpath and in the TCK, and only breaks on the module path
-(a real `docker compose up` / `jlink` boot). The canonical example is schema migration: Flyway and
-Liquibase scan the `db.migration` package for SQL/XML scripts, so a named module must
-`opens db.migration;` or the migration silently finds nothing at runtime.
+(a real `docker compose up` / `jlink` boot). The canonical example is schema migration: Flyway
+scans the `db.migration` package for its SQL scripts, and Liquibase reads its changelog in `db.changelog`, so a
+named module must open the folder of its backend (`opens db.migration;` for Flyway) or the migration silently
+finds nothing at runtime.
 
 The `vidocq-runtime-maven-plugin` catches these at build time.
 
@@ -20,9 +21,8 @@ and checks them against the compiled `module-info.class`. A missing directive fa
 the exact, copy-pasteable fix:
 
 ```
-[ERROR] module-info of 'com.acme.app' is missing 1 directive(s) required by its Vidocq extensions
-        — add to src/main/java/module-info.java:
-[ERROR]     opens db.migration;   (the migration backend (Flyway/Liquibase) scans the db.migration package for classpath migrations)
+[ERROR] module-info of 'com.acme.app' is missing 1 directive(s) required by its Vidocq extensions — `vidocq doctor --fix` adds them, or add to src/main/java/module-info.java:
+[ERROR]     opens db.migration;   (migration-flyway reads its files there)
 ```
 
 Configuration:
@@ -45,54 +45,68 @@ It rewrites `src/main/java/module-info.java`, inserting the missing `opens` dire
 module's closing brace (a marked, zero-dependency text insertion). It is **idempotent**: a directive
 already present in source is never duplicated.
 
-## Descriptor format (for extension authors)
+## Where the requirements come from (for extension authors)
 
-An extension declares what its consumers must add by shipping
+**A first-party extension** states them in its `META-INF/vidocq/extension.properties`, the descriptor the Vidocq CLI
+builds its catalog from (Vidocq/vidocq#314). Its `module-info.*` keys are what `vidocq extension add` writes for a
+new application, and what `check-module-info` asks of a module that depends on the extension:
+
+```properties
+# requires the application declares itself, because the extension does not re-export them
+module-info.requires = jakarta.cdi, jakarta.inject, jakarta.ws.rs
+# requires static, for the sources the extension's codegen generates
+module-info.requires.static = java.compiler
+# the resource package the extension reads, opened once it holds a file
+module-info.opens-resource-package = db.migration
+```
+
+Each backend names its own folder: `migration-flyway` asks for `opens db.migration`, `migration-liquibase` for
+`opens db.changelog`. The extension they both bring, `migration`, asks for nothing (Vidocq/vidocq#950: it asked for
+`opens db.migration` whatever the backend, and an application that replaced Flyway by Liquibase failed its build).
+No first-party extension ships the file below.
+
+**An extension outside the catalog** declares what its consumers must add by shipping
 `src/main/resources/META-INF/vidocq/module-requirements.properties`:
 
 ```properties
 # requires: comma-separated module names the consumer must read
 requires        = some.module, another.module
 # opens: comma-separated packages the consumer must open (unqualified)
-opens           = db.migration
+opens           = com.acme.templates
 # opens.to.<module>: a qualified `opens <pkg> to <module>` (rare)
 opens.to.io.vidocq.vauban.core = com.acme.app.beans
 # reason.<name>: a short why, surfaced in the diagnostic (name = a module or a package)
-reason.db.migration = the migration backend (Flyway/Liquibase) scans the db.migration package
+reason.com.acme.templates = the template engine reads its files there
 ```
 
-The check unions the descriptors of all dependencies, so the requirement lives with the extension
-that needs it. Today the schema-migration extension
-(`io.vidocq.runtime.extensions.essentials.migration`) ships `opens db.migration`; it is the module a
-migrating app always depends on, regardless of the Flyway/Liquibase backend.
-
-Not to be confused with `META-INF/vidocq/extension.properties`, which each first-party extension also ships
-(Vidocq/vidocq#314): the Vidocq CLI builds its extension catalog from it, and its `module-info.*` keys are what
-`vidocq extension add` writes for a new application. Nothing checks those keys, which is why the Cassini
-directives (`requires jakarta.ws.rs`, …) live there and not here: `check-module-info` runs on every module and
-compares `requires` too.
+The check unions the requirements of all dependencies, so each lives with the extension that needs it.
 
 ## Design notes
 
-**Only `opens` is enforced.** A `requires` is frequently satisfied *transitively* (e.g. the H2
-module-repackaged module declares `requires transitive java.sql`), but `ModuleElement.getDirectives()`
-and `ModuleDescriptor.requires()` expose only the *direct* requires — so checking a `requires` would
-be a false positive that breaks correct apps. `opens` is never inherited, so it is the
-false-positive-free thing to enforce. (The requirement model still carries `requires` for a future
-readability-aware check.)
+**A `requires` applies only to a module that uses the required module.** The check reads the compiled classes, and
+asks for `requires jakarta.ws.rs` only when they refer to a package that module exports: a module that depends on
+`rest-cassini` only to extend it is not asked for the directives of an application (BUG-20261109-01). When the
+classes cannot be read, every `requires` is asked for. A `requires static` does not satisfy a plain `requires`: the
+module would be absent at run time (BUG-20261107-03).
 
 **An `opens <pkg>` applies only to a module that contains `<pkg>`.** You neither need, nor can
 legally, open a package you do not have. The plugin checks the module's output directory for the
-package before requiring it, so an extension that merely *depends on* another extension (e.g. the
-Flyway backend depends on the migration core but ships no `db.migration` package) is a no-op rather
-than wrongly told to open a package it lacks. This is also what lets the check run reactor-wide.
+package before requiring it, so a module that merely *depends on* an extension (e.g. a library that depends on
+`migration-flyway` but ships no `db.migration` folder) is a no-op rather than wrongly told to open a package it
+lacks. The folders below an opened package that hold resources are asked for too (`opens db.changelog.changes;`).
+This is also what lets the check run reactor-wide.
 
 ## What is and is not checked
 
-**Checked:** dependency-driven `opens` — directives an app needs purely because it depends on an
-extension, with no application-specific knowledge required. `opens db.migration` is the marquee case.
+**Checked:** dependency-driven directives — the `requires` and `opens` an app needs purely because it depends on
+an extension. `opens db.migration` of Flyway is the marquee case.
 
-**Not checked — reflection on your own classes.** When the app's DTOs are serialized by JSON-B
+**Checked too, from the compiled classes:** the packages the runtime reaches by reflection — the entities (Jakarta
+Data) without a model generated at build time, the types a REST resource or provider takes or returns, with the
+types their fields and getters hold, and the CDI interceptors with a private method. The goal asks for an `opens` of
+each; under `vidocq dev`, the recompile adds them itself.
+
+**Not checked — other reflection on your own classes.** When the app's other DTOs are serialized by JSON-B
 (Champollion) *without* static binding, Champollion reflects on them via
 `MethodHandles.privateLookupIn`, which requires the app to open the DTO package. This is **not**
 caught here, because it depends on the app's own packages and on whether each DTO uses static

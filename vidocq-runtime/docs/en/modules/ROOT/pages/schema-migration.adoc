@@ -142,7 +142,9 @@ With Flyway, open the new folder in `module-info.java` as well, `opens db.audit;
 
 *What you observe.* With `true` and a location that does not exist, the start stops: `Unable to resolve location classpath:db/migrations.`
 
-*What it does not cover.* A folder that exists and holds a file, but no script, passes: the `README.md` that `vidocq extension add migration-flyway` writes is enough. Delete that file once the folder holds a script. Liquibase does not read this key: it always stops on a missing changelog.
+A folder that holds files but no migration stops the start too [.tag-new]#NEW#, such as `db/migration` with nothing but the `README.md` of `vidocq extension add migration-flyway`: the message names the location and says that it holds no migration (`Unable to resolve location classpath:db/migration: it holds no migration, only ...` in the application layer, `Datasource default: none of the locations [classpath:db/migration] holds a migration` otherwise). A script, a file whose name ends with one of Flyway's suffixes, `.sql` by default, or a Java migration is needed. Up to 0.5.0, the README was enough to pass.
+
+*What it does not cover.* Liquibase does not read this key: it always stops on a missing changelog.
 ====
 
 [#clean-explained%collapsible]

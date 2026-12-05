@@ -256,13 +256,17 @@ Three mechanisms in decreasing priority order:
 VIDOCQ_CONFIG_DIR=/etc/my-app ./bin/my-app
 # → reads /etc/my-app/vidocq.properties
 
-# C. External file (ordinal 250 — new)
-# Looks in this order:
-#   1. ${vidocq.config.dir}/vidocq.properties        (system prop)
-#   2. ${VIDOCQ_CONFIG_DIR}/vidocq.properties        (env var)
-#   3. ${java.home}/conf/vidocq.properties           (jlink convention)
-#   4. ./conf/vidocq.properties                      (working dir)
+# C. External file (ordinal 250)
+# The first place that is set or exists, and only that one:
+#   1. ${vidocq.config.file}                         (system prop: the file itself, any name; must exist)
+#   2. ${vidocq.config.dir}/vidocq.properties        (system prop)
+#   3. ${VIDOCQ_CONFIG_DIR}/vidocq.properties        (env var)
+#   4. ${java.home}/conf/vidocq.properties           (jlink convention)
+#   5. ./conf/vidocq.properties                      (working dir)
 ```
+
+`vidocq.config.file` is what `vidocq run --config <file>` sets; a file it names that does not exist stops the start.
+The external file is read with the Config extension (Ravel) too, at the same ordinal: up to 0.5.0 it was not.
 
 ### `${java.home}/conf/vidocq.properties` convention
 

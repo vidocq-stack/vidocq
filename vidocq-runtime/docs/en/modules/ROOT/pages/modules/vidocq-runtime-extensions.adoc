@@ -87,7 +87,7 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 
 | `vidocq-runtime-mansart-transactions-extension`
 | `jakartaee-web`
-| Handles `@Transactional` via `transactions-mansart` (companion `-codegen` artefact). One dependency is enough: it also brings the JDBC-to-JTA bridge, so Mansart Data writes actually join the transaction (<<mansart-transactions-jdbc-bridge>>). A transaction a servlet leaves active is rolled back when the request ends (<<mansart-transactions-request-end>>).
+| Handles `@Transactional` via `transactions-mansart` (companion `-codegen` artefact). One dependency is enough: it also brings the JDBC-to-JTA bridge, so Mansart Data writes actually join the transaction (<<mansart-transactions-jdbc-bridge>>). A transaction a servlet leaves active is rolled back when the request ends, and so is one a REST resource leaves [.tag-new]#NEW# (<<mansart-transactions-request-end>>).
 
 | `vidocq-runtime-noether-persistence-extension`
 | `jakartaee-web`
@@ -111,7 +111,7 @@ How to add one: xref:integration.adoc#vidocq-add[Integration, Add an extension].
 
 | `vidocq-runtime-grimm-openapi-extension`
 | `microprofile`
-| {spec-mp-openapi} via xref:{page-component-version}@grimm::index.adoc[Grimm]: the document at `/openapi`, and Swagger UI with `vidocq-runtime-grimm-openapi-ui-extension`. [[grimm-openapi-codegen]]What it does at compilation: xref:{page-component-version}@grimm::vidocq-extension.adoc#grimm-openapi-codegen[the document prepared by the build]. [[grimm-named-module]][[grimm-openapi-apis]]What it brings: xref:{page-component-version}@grimm::vidocq-extension.adoc#grimm-openapi-apis[the modules of the extension]. xref:{page-component-version}@grimm::configuration.adoc#with-vidocq[Its settings].
+| {spec-mp-openapi} via xref:{page-component-version}@grimm::index.adoc[Grimm]: the document at `/openapi`, and Swagger UI at `/openapi/ui/` with `vidocq-runtime-grimm-openapi-ui-extension`; `/openapi/ui` redirects there, and a path below `/openapi` that nothing serves is a 404 [.tag-new]#NEW#. [[grimm-openapi-codegen]]What it does at compilation: xref:{page-component-version}@grimm::vidocq-extension.adoc#grimm-openapi-codegen[the document prepared by the build]. [[grimm-named-module]][[grimm-openapi-apis]]What it brings: xref:{page-component-version}@grimm::vidocq-extension.adoc#grimm-openapi-apis[the modules of the extension]. xref:{page-component-version}@grimm::configuration.adoc#with-vidocq[Its settings].
 
 | `vidocq-runtime-cervantes-jwt-extension`
 | `microprofile`
@@ -410,7 +410,7 @@ The *JDQL* tab moves rows between the database and a CSV file in your browser. S
 [#mansart-transactions-request-end]
 == A transaction a request leaves active is rolled back
 
-With `vidocq-runtime-mansart-transactions-extension`, a transaction a servlet leaves active is rolled back at the end of the request. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-transactions-request-end[A transaction a request leaves active is rolled back].
+With `vidocq-runtime-mansart-transactions-extension`, a transaction a servlet leaves active is rolled back at the end of the request, and so is one a REST resource leaves [.tag-new]#NEW#: it kept its connection of the pool until the pool was empty. See xref:{page-component-version}@mansart::vidocq-extension.adoc#mansart-transactions-request-end[A transaction a request leaves active is rolled back].
 
 [#kerckhoffs-security]
 == Jakarta Security (Kerckhoffs)

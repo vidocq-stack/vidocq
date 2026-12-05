@@ -227,7 +227,7 @@ The first signal found wins:
 | Mode | Signal | Reason shown
 
 | as set
-| `vidocq.launch.mode` is `dev`, `test` or `prod`
+| `vidocq.launch.mode` is `dev`, `test` or `prod`. An application that `@VidocqTest` starts gets `test` this way [.tag-new]#NEW#, unless its `properties` set another mode: it used to say `dev`, from its `target/classes`
 | `vidocq.launch.mode`
 
 | as set
@@ -569,6 +569,15 @@ A configured `vidocq.*` key, under a namespace that the core or a loaded extensi
 ----
 
 The core claims `vidocq.log.`, `vidocq.console.`, `vidocq.banner.`, `vidocq.launch.` and `vidocq.startup.`; every extension claims the namespaces of its `configKeys()` (xref:modules/vidocq-runtime-spi.adoc#configuration-keys-audit[Configuration keys audit]). The detailed report lists the audited namespaces. Build-time keys such as `vidocq.mainClass` and the `vidocq.dev.*` keys are never reported.
+
+[.tag-new]#NEW# The same code names an environment variable that declares a named thing alone: a pool, a mount, the migration of a datasource, whose key holds a name of yours (xref:configuration.adoc#free-names[Keys with a free name]). A variable loses the case and the separators of that name, so nothing asks for it unless a key in a file, or the application, gives the name. The message gives the line to write instead:
+
+[source,text]
+----
+[VIDOCQ-CFG-003] Environment variable 'VIDOCQ_POOL_ORDERS_URL' is read by nothing and has no effect: a variable does not keep the name that vidocq.pool.<datasource>.url holds. Write vidocq.pool.orders.url=${VIDOCQ_POOL_ORDERS_URL} in vidocq.properties, with the name in its own case
+----
+
+The keys that hold a name are those the jars of the application describe (xref:reference.adoc#configuration-key-descriptions[Configuration key descriptions]). A variable whose name a key gives, in a file or asked for during the start, such as the pool of a `@VidocqDataSources("orders")`, is not reported, nor are the `VIDOCQ_DEV_*` variables of the tools. No message holds a value.
 
 [#vauban-009]
 ==== VAUBAN-009 — load-time weaving failed

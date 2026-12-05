@@ -85,7 +85,7 @@ The runtime reads its keys itself, through its own configuration: the Config ext
 | No: a setting of dev mode
 
 | The keys of <<dev-services>>
-| Read before the application starts, by the build or by the listener of the tests: `-D`, the environment, the packaged files, the external file when `vidocq.config.dir` or `VIDOCQ_CONFIG_DIR` names it. No `%dev.` key, no `+${...}+` (<<dev-services-values>>)
+| Read before the application starts, by the build or by the listener of the tests: `-D`, the environment, the packaged files, the external file when `vidocq.config.file`, `vidocq.config.dir` or `VIDOCQ_CONFIG_DIR` names it. No `%dev.` key, no `+${...}+` (<<dev-services-values>>)
 | The same: `microprofile-config.properties` is not read for them
 | Yes, read in the JVM of the tests before the first test: not from `@VidocqTest(properties)` (xref:dev-services.adoc#in-tests[Dev services in tests])
 
@@ -94,7 +94,7 @@ The runtime reads its keys itself, through its own configuration: the Config ext
 | No, the same
 | No
 
-| The properties of <<system-properties>>: `vidocq.config.dir`, `java.util.logging.config.file`
+| The properties of <<system-properties>>: `vidocq.config.dir`, `vidocq.config.file` [.tag-new]#NEW#, `java.util.logging.config.file`
 | As system properties only, and `VIDOCQ_CONFIG_DIR` as a variable. No effect in a file.
 | The same
 | Through `@VidocqTest(properties)`, and `VIDOCQ_CONFIG_DIR` of the JVM of the tests
@@ -205,7 +205,7 @@ With the Config extension, the four lines above give the same ports: the file ou
 | You start | Where the `-D` goes
 
 | `vidocq dev`, `vidocq run`
-| For the port, `--port 8081`; for the profile in dev mode, `--profile staging`. For any other key, use the Maven line below, or an environment variable.
+| For the port, `--port 8081`; for the profile in dev mode, `--profile staging`; for a whole file, `vidocq run --config prod.properties` [.tag-new]#NEW# (<<external-file-explained>>). For any other key, use the Maven line below, or an environment variable.
 
 | `./mvnw vidocq:dev`, `./mvnw vidocq:run`
 | On the command line: `./mvnw vidocq:run -Dvidocq.http.port=8081`
@@ -228,10 +228,11 @@ With the Config extension, the four lines above give the same ports: the file ou
 ====
 *Why it exists.* To give a deployed application a whole file of values: a mounted volume, or a file the operations team edits next to the image.
 
-*What you observe.* The file is always named `vidocq.properties`. The first of these places that is set or exists is used, and only that one:
+*What you observe.* The first of these places that is set or exists is used, and only that one:
 
-. the directory of the system property `vidocq.config.dir`;
-. the directory of the environment variable `VIDOCQ_CONFIG_DIR`;
+. the file the system property `vidocq.config.file` names, of any name, which `vidocq run --config <file>` sets [.tag-new]#NEW#. A file that does not exist stops the start: `vidocq.config.file names /srv/todo/prod.properties, which is not a file that can be read`;
+. the `vidocq.properties` of the directory of the system property `vidocq.config.dir`;
+. the `vidocq.properties` of the directory of the environment variable `VIDOCQ_CONFIG_DIR`;
 . `conf/` in the Java home of the process: in a jlink image, the `conf/` folder of the image, where `vidocq:jlink` puts a copy of your `vidocq.properties`;
 . `conf/` in the directory you start the application from.
 
@@ -363,7 +364,7 @@ Named *listeners* are the exception. `vidocq.chappe.listeners` lists their names
 [VIDOCQ-CFG-003] Configuration key 'vidocq.startup.reprot' is read by nothing and has no effect. Known keys in this namespace: vidocq.startup.report, vidocq.startup.require-frozen-extensions
 ----
 +
-Read this line in the log of the start: the application starts anyway, with the default. Environment variables and the keys `vidocq.dev.*` are not checked.
+Read this line in the log of the start: the application starts anyway, with the default. The keys `vidocq.dev.*` are not checked, nor are environment variables, except one that declares a pool, a mount or a migration alone [.tag-new]#NEW#: `VIDOCQ_POOL_ORDERS_URL` with no `vidocq.pool.orders.*` key in a file has no effect, and `VIDOCQ-CFG-003` gives the line to write instead (<<free-names>>).
 * *In dev mode, the dev console shows each key*, with its value and the source it comes from: xref:dev-console.adoc#config-panel[the `config` panel].
 * *`vidocq doctor`* checks `vidocq.properties` without starting anything: xref:modules/vidocq-runtime-cli.adoc#doctor-project[what it checks].
 
@@ -424,7 +425,7 @@ The application reads these keys, from every source of <<priority>>, with or wit
 
 *When to change it.* Set `prod` when you use the profile `dev` on a shared server and want none of the development tools. Never set `dev` in production: it is what the dev console and its buttons wait for.
 
-*What it does not cover.* It is not the profile: forcing `prod` here does not activate the `%prod.` keys. And an application that a `@VidocqTest` test starts says `dev`, because it runs from `target/classes`. How it is detected: xref:modules/vidocq-runtime-core.adoc#launch-mode[Launch mode].
+*What it does not cover.* It is not the profile: forcing `prod` here does not activate the `%prod.` keys. An application that a `@VidocqTest` test starts says `test` [.tag-new]#NEW#: the test sets this key, and `@VidocqTest(properties = "vidocq.launch.mode=dev")` gives the former `dev` back. How it is detected: xref:modules/vidocq-runtime-core.adoc#launch-mode[Launch mode].
 ====
 
 [#frozen-explained%collapsible]
@@ -728,8 +729,8 @@ vidocq.dev.postgres.audit.port=55433
 | A key of your own that must receive the address of your application, for the redirect after the login.
 
 | `vidocq.dev.public-url`
-| `http://localhost:8080`
-| That address. Set it when your application listens elsewhere in dev mode: `vidocq.http.port` is not taken into account.
+| `http://localhost:` and the HTTP port
+| That address. By default, `http://localhost:` and the port of your application: `vidocq.chappe.listener.default.port`, else `vidocq.http.port`, from the launch then from `vidocq.properties` [.tag-new]#NEW#, else `8080`.
 |===
 
 [#keycloak-keys-explained%collapsible]
@@ -979,6 +980,10 @@ These are read before the configuration exists, or written by the launchers. In 
 | `vidocq.config.dir`, or the variable `VIDOCQ_CONFIG_DIR`
 | none
 | The folder of the `vidocq.properties` outside the application. <<external-file-explained,Where it is looked for>>
+
+| `vidocq.config.file` [.tag-new]#NEW#
+| none
+| The file outside the application itself, of any name, in place of the folders. `vidocq run --config <file>` sets it. <<external-file-explained,Where it is looked for>>
 
 | `java.util.logging.config.file`
 | none
