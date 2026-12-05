@@ -21,10 +21,40 @@ Grimm works without any setting: it describes every REST resource of the applica
 | <<scan-explained,the scan keys>>, and <<processor-options>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `mp.openapi.*` keys of the specification are read by Grimm itself, through MicroProfile Config: they are the same in a Vidocq application, on another stack and from a `main`. Without an implementation of MicroProfile Config, Grimm reads none of them. The keys that move your API are those of the Vidocq HTTP server and REST extension: elsewhere, the address is the one of the REST application. On a server whose own MicroProfile OpenAPI is on (Liberty's `mpOpenAPI`, `quarkus-smallrye-openapi`), that implementation reads the keys, and xref:integration.adoc[Integration] keeps it off.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.rest.context-path` and the other keys of <<vidocq-related-keys>>
+| Yes
+| No: the context root of the server, then the `@ApplicationPath` of the application (<<standalone>>)
+| No: the port given to `SeBootstrap` and the `@ApplicationPath` (<<standalone>>)
+
+| `mp.openapi.scan.disable`, `mp.openapi.servers` and the other keys of <<scan-keys>>, <<servers-keys>> and <<content-keys>>
+| Yes, in `vidocq.properties` or any other source
+| Yes, the same keys, in the MicroProfile Config of the server: `mpConfig` on Open Liberty, `application.properties` on Quarkus, Ravel on Tomcat (<<standalone>>)
+| Yes, the same keys, with an implementation of MicroProfile Config on the module path: `ravel-core` reads `META-INF/microprofile-config.properties` (<<standalone>>)
+
+| The keys of <<keys-not-read>>
+| No: no effect
+| No: no effect
+| No: no effect
+
+| `grimm.processor.verbose` (<<processor-options>>)
+| Yes, as an option of the compiler
+| Yes, as an option of the compiler
+| Yes, as an option of the compiler
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extensions are `vidocq-runtime-grimm-openapi-extension` and, for the Swagger UI, `vidocq-runtime-grimm-openapi-ui-extension`; how to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. The <<document-keys,`mp.openapi.*` keys>> go in `vidocq.properties`, or in any xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[source of the Config extension]: the environment variable `MP_OPENAPI_SERVERS` for instance.
+The extensions are `vidocq-runtime-grimm-openapi-extension` and, for the Swagger UI, `vidocq-runtime-grimm-openapi-ui-extension`; how to add them: xref:integration.adoc#vidocq[Integration, Vidocq]. The keys of <<vidocq-related-keys>> are read by Vidocq only. The <<document-keys,`mp.openapi.*` keys>> work on any stack; here they go in `vidocq.properties`, or in any xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[source of the Config extension]: the environment variable `MP_OPENAPI_SERVERS` for instance.
 
 [cols="2,3"]
 |===

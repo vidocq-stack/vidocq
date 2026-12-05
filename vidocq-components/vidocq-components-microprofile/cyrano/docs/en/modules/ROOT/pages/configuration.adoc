@@ -12,10 +12,40 @@ Every setting of a client, by the way you use Cyrano. A setting that needs more 
 | <<with-vidocq>>: the keys go in `vidocq.properties`
 
 | the same on another stack
-| <<standalone>>: the same keys, in another file
+| <<standalone>>: the same keys, in `META-INF/microprofile-config.properties` or the configuration of the server
 
 | a client you build with `RestClientBuilder`
 | <<builder>>: the keys do nothing there
+|===
+
+[#keys-where]
+== Which keys work where
+
+The keys of the MicroProfile REST Client specification are read by Cyrano itself, through MicroProfile Config: they are the same in a Vidocq application, on another stack and from a `main`. Only the file they go in changes. Vidocq adds no key of its own. On a server whose own REST Client is on (Liberty's `mpRestClient`, the `quarkus-rest-client` extensions), that implementation reads the keys instead, and xref:integration.adoc[Integration] keeps it off.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `<client>/mp-rest/url` and the other keys of <<address>>, <<timeouts>>, <<sent>>, <<tls>> and <<errors-and-scope>>
+| Yes, in `vidocq.properties` or any other source, but for `<client>/mp-rest/scope`, which the build has already decided: put the scope on the interface (<<scope-explained>>)
+| Yes, the same keys, in the MicroProfile Config of the server: `mpConfig` on Open Liberty, `application.properties` on Quarkus, Ravel on Tomcat (<<standalone>>)
+| Yes, the same keys, with an implementation of MicroProfile Config on the module path; without one, as system properties only (<<standalone>>)
+
+| `<client>/mp-rest/proxyAddress` (<<proxy>>)
+| No: not read. The proxy of the JVM, or `proxyAddress` on the builder
+| No: the same
+| No: the same
+
+| The methods of `RestClientBuilder` (<<builder>>)
+| Yes
+| Yes
+| Yes
+
+| The proxy and the TLS of the JDK, `jdk.httpclient.HttpClient.log` (<<system-properties>>)
+| Yes, as system properties
+| Yes, as system properties
+| Yes, as system properties
 |===
 
 WARNING: *A client has no timeout until you set one.* A service that accepts the connection and never answers blocks the calling thread for ever. Give `connectTimeout` and `readTimeout` to each client: <<timeouts,Timeouts>>.
@@ -23,7 +53,7 @@ WARNING: *A client has no timeout until you set one.* A service that accepts the
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-cyrano-rest-client-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key: the settings are the keys of the MicroProfile REST Client specification, one group per client, in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source.
+The extension is `vidocq-runtime-cyrano-rest-client-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key, and every key of this section works on any other stack too: the settings are the keys of the MicroProfile REST Client specification, one group per client, in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source.
 
 [#key-forms]
 === Name the client

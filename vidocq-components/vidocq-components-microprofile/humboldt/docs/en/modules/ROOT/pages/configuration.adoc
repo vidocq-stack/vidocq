@@ -12,16 +12,51 @@ The settings have the standard names of OpenTelemetry. This page says which ones
 | <<with-vidocq>>
 
 | using Humboldt in plain Java, or in another server
-| <<standalone>>: the same keys, from fewer places
+| <<standalone>>: the same keys, from the environment and `-D` only
 
 | looking for a key OpenTelemetry has
 | <<not-read>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `otel.*` keys have the same names everywhere, but who reads them differs. In a Vidocq application, the Telemetry extension reads them from every source of the configuration, `vidocq.properties` included, and starts Humboldt. Elsewhere, the application starts Humboldt with `HumboldtAutoConfigure.configure()`, which reads the environment and `-D` only, and not `otel.propagators` nor `MP_TELEMETRY_SDK_DISABLED`. On a server whose own telemetry is on (Liberty's `mpTelemetry`, `quarkus-opentelemetry`), that implementation reads the keys, and xref:integration.adoc[Integration] keeps it off.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `otel.sdk.disabled`, `otel.service.name`, `otel.exporter.otlp.endpoint` and the other `otel.*` keys of <<on-off>>, <<collector>>, <<sampling>> and <<logs-and-metrics>>
+| Yes, in `vidocq.properties`, the environment, `-D` or any other source
+| Yes, the same keys, in the environment or as `-D` only; from a file if you hand them over yourself (<<from-microprofile-config>>)
+| Yes, the same keys, in the environment or as `-D` only (<<standalone>>)
+
+| `otel.propagators` (<<propagation>>) and `MP_TELEMETRY_SDK_DISABLED` (<<on-off>>)
+| Yes
+| No: the `ContextPropagators` argument of `configure` (<<by-code>>); to turn telemetry off altogether, do not call `configure`
+| No: the same
+
+| The arguments of `configure`: exporters, sampler, propagators (<<by-code>>)
+| No: Vidocq calls `configure` itself, with the providers of the OpenTelemetry autoconfigure SPI it finds on the class path
+| Yes
+| Yes
+
+| `humboldt.context.debug` (<<system-properties>>)
+| Yes, as a system property only
+| Yes, as a system property only
+| Yes, as a system property only
+
+| `otel.bsp.*` and the other keys of <<not-read>>
+| No: not read
+| No: not read
+| No: not read
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-In `vidocq.properties`, in lower case: `otel.service.name=shop`. Or in the environment, in upper case: `OTEL_SERVICE_NAME=shop`. When a key is in several places, the environment wins, then `-D`, then `vidocq.properties`. All are read once, at start.
+The Telemetry extension of Vidocq reads the keys of this section; elsewhere they come from fewer places (<<keys-where>>). In `vidocq.properties`, in lower case: `otel.service.name=shop`. Or in the environment, in upper case: `OTEL_SERVICE_NAME=shop`. When a key is in several places, the environment wins, then `-D`, then `vidocq.properties`. All are read once, at start.
 
 `vidocq extension add telemetry-humboldt` writes the first four keys to set:
 

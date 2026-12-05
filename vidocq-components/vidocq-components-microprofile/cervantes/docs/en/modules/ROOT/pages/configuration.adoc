@@ -12,16 +12,36 @@ Every setting of Cervantes, by the way you use it. A setting that needs more tha
 | <<with-vidocq>>: the keys go in `vidocq.properties`
 
 | running Cervantes elsewhere: a `main`, Tomcat, Open Liberty, Quarkus
-| <<standalone>>: the same keys, in another file
+| <<standalone>>: the same keys, in `META-INF/microprofile-config.properties` or the configuration of the server
 
 | looking at a `401` you do not understand
 | <<why-401>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `mp.jwt.*` keys of the specification are read by Cervantes itself, through MicroProfile Config: they are the same in a Vidocq application, on another stack and from a `main`. Only the file they go in changes. Vidocq adds no key of its own; Cervantes has one system property. On a server whose own MicroProfile JWT is on (Liberty's `mpJwt`, `quarkus-smallrye-jwt`), that implementation reads the keys instead, and xref:integration.adoc[Integration] keeps it off.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `mp.jwt.verify.publickey.location` and the other keys of <<key-of-the-issuer>>, <<accepted-tokens>>, <<token-transport>> and <<encrypted-tokens>>
+| Yes, in `vidocq.properties` or any other source
+| Yes, the same keys, in the MicroProfile Config of the server: `mpConfig` on Open Liberty, `application.properties` on Quarkus, Ravel on Tomcat (<<standalone>>)
+| Yes, the same keys, with an implementation of MicroProfile Config on the module path: `ravel-core` reads `META-INF/microprofile-config.properties` (<<standalone>>)
+
+| `io.vidocq.cervantes.jwks.allowHttp` (<<system-properties>>)
+| Yes, as a system property only
+| Yes, as a system property only
+| Yes, as a system property only
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-cervantes-jwt-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key of its own: the settings are the keys of the MicroProfile JWT specification, in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source.
+The extension is `vidocq-runtime-cervantes-jwt-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key of its own, and every key of this section works on any other stack too: the settings are the keys of the MicroProfile JWT specification, in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source.
 
 An application needs two of them, and should have the third:
 
