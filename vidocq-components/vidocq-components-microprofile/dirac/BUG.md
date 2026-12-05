@@ -6,10 +6,10 @@ minimal repro, cause hypothesis, status.
 
 ---
 
-## BUG-20261205-95 — The base metrics do not have the names, types, units and tags of the specification
+## BUG-20261205-99 — The base metrics do not have the names, types, units and tags of the specification
 
 - **Opening date**: 2026-12-05
-- **Status**: FIXED (pull request of `fix/dirac-units-tck-figures`)
+- **Status**: FIXED (pull request of `fix/dirac-units-tck-figures`). First merged as BUG-20261205-95, an id Vauban's BUG.md already held.
 - **Module**: `dirac-core` (`BaseMetricsRegistrar`, `CounterImpl`)
 - **Symptom**: every base metric is a gauge without a unit or a description. `gc.total` and `gc.time` are one sum
   over all collectors; `jvm.uptime` and `gc.time` are in milliseconds; the class loading metrics are

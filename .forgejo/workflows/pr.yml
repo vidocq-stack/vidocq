@@ -137,6 +137,13 @@ jobs:
       - name: Check every module another one depends on deploys its SNAPSHOT
         run: python3 .forgejo/scripts/check-unpublished-dependencies.py
 
+      # A bug id is unique across the monorepo: one the pull request adds must not head another entry, neither at its
+      # merge base nor on the target branch as it is now. A BUG.md is documentation: this runs for a docs-only change too.
+      - name: Check that no bug id the pull request adds is held by another entry
+        run: >-
+          python3 .forgejo/scripts/check-bug-ids.py
+          "$(git merge-base "refs/remotes/origin/$BASE" HEAD)" HEAD "refs/remotes/origin/$BASE"
+
       # The release and scan scripts of .forgejo/scripts/ have tests of their own, offline: each *-test.py.
       - name: Test the scripts of the release workflows
         run: |

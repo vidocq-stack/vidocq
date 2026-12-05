@@ -32,6 +32,17 @@ jobs:
       - name: Check documented version numbers stay in sync
         run: ./vidocq-runtime/check-doc-versions.sh
 
+      # Two pull requests open at once can each add the same new bug id, and each pass its own check (pr.yml): the
+      # push that brings the second one warns here, without failing the build. Renumber the newer entry.
+      - name: Warn when this push gives a bug id to a second entry
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            python3 .forgejo/scripts/check-bug-ids.py "$BEFORE" HEAD \
+              || echo "::warning title=Bug id::a bug id of this push heads another entry: renumber the newer one"
+          fi
+
       # Compared with refs/deployed/main, the last commit whose SNAPSHOTs a run of this workflow or of nightly.yml
       # deployed: after a green run it is the commit before the push, and after a red one (nothing deployed,
       # deployAtEnd) this run also builds what the failed push changed.

@@ -43,7 +43,9 @@ and tested, never released), `vidocq-runtime/` (the runtime, its extensions, Mav
 - **Maturity levels**: an unusable module lives on `main` in `vidocq-incubator/`, never on a long-lived branch; a usable
   but incomplete or uncertified one in `vidocq-preview/`. A move to the next level is one commit: move the folder to the
   same group path, update the grouping POMs, `components.json` and the BOM.
-- `BUG.md` and `BENCH.md` stay per component, in its folder. A bug id is unique across the monorepo.
+- `BUG.md` and `BENCH.md` stay per component, in its folder. A bug id is unique across the monorepo:
+  `pr.yml` refuses one that another entry already holds, on `main` or at the pull request's base
+  (`.forgejo/scripts/check-bug-ids.py`); take the next free id.
 - **Releases**: `x.y.0` is a full release of the reactor from `main`; `x.y.Z` (`Z > 0`) is a patch release from
   `maintenance/x.y`, which publishes only the modules changed since the previous release of the line, with the
   modules of `.forgejo/release-patch.json` (header of `.forgejo/workflows/release.yml`), among them the build root,

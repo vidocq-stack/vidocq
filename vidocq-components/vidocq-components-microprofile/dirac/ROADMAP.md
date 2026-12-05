@@ -207,7 +207,7 @@ on `dirac-api`, `dirac-core`, `dirac-cdi-vauban`, non-reactor TCK compilable.
 | Task | Notes | State |
 |---|---|---|
 | `BaseMetricsRegistrar` | Registers mandatory JVM metrics in the BASE registry at startup | ☑ |
-| GC metrics | `gc.total` (Counter) and `gc.time` (Gauge, seconds) per collector, tagged `name=<collector>`, via `ManagementFactory.getGarbageCollectorMXBeans()` (BUG-20261205-95) | ☑ |
+| GC metrics | `gc.total` (Counter) and `gc.time` (Gauge, seconds) per collector, tagged `name=<collector>`, via `ManagementFactory.getGarbageCollectorMXBeans()` (BUG-20261205-99) | ☑ |
 | Thread metrics | `thread.count` (Gauge), `thread.daemon.count` (Gauge), `thread.max.count` (Gauge) via `ThreadMXBean` | ☑ |
 | Heap metrics | `memory.usedHeap` (Gauge), `memory.committedHeap` (Gauge), `memory.maxHeap` (Gauge), in bytes, via `MemoryMXBean` | ☑ |
 | Uptime metrics | `jvm.uptime` (Gauge, seconds) via `RuntimeMXBean` | ☑ |
