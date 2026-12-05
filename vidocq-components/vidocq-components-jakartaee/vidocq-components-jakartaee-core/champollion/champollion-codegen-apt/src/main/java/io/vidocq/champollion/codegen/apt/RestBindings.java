@@ -820,6 +820,10 @@ final class RestBindings {
             }
             return null;
         }
+
+        private static boolean hasJsonbAnnotation(Element e) {
+            return e.getAnnotationMirrors().stream().anyMatch(a -> nameOf(a).startsWith(JSONB_ANNOTATIONS));
+        }
     }
 
     /** The property a getter or setter {@code m} accesses, whatever its visibility; {@code null} for another method. */
@@ -830,10 +834,6 @@ final class RestBindings {
         String property = n.substring(getter && n.startsWith("is") ? 2 : 3);
         if (!Character.isUpperCase(property.charAt(0))) return null;
         return Character.toLowerCase(property.charAt(0)) + property.substring(1);
-    }
-
-    private static boolean hasJsonbAnnotation(Element e) {
-        return e.getAnnotationMirrors().stream().anyMatch(a -> nameOf(a).startsWith(JSONB_ANNOTATIONS));
     }
 
     /** {@code type} and its superclasses but {@code Object}, the top one first. */
