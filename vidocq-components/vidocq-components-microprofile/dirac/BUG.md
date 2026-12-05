@@ -6,6 +6,39 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261205-90 — The JSON output is invalid when a tag value or a metric name holds a quote
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/dirac-json-key`)
+
+### Symptom
+
+`GET /metrics` with `Accept: application/json` writes the keys of the metrics as they are. A counter tagged
+`new Tag("q", "a\"b;c=d")` gives `"odd;q=a"b;c=d":1`: the quote ends the JSON string, and the document cannot be
+parsed. A semicolon in a tag value also reads as the start of another tag.
+
+### Minimal reproduction
+
+```java
+var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+registry.counter("odd", new Tag("q", "a\"b;c=d")).inc();
+System.out.println(new JsonMetricsFormatter().format(registry)); // {"odd;q=a"b;c=d":1}
+```
+
+### Cause
+
+`JsonMetricsFormatter.jsonKey` joins the name and the tags without escaping anything. The specification's JSON
+format (MicroProfile Metrics 2.x to 4.0, REST endpoints) asks for the semicolons of a tag value to become
+underscores, and for the reserved characters of JSON in a name or a tag value to be escaped.
+
+### Fix
+
+The key replaces `;` with `_` in each tag value, and is written as a JSON string: quote, backslash and control
+characters escaped. Tests, red before the fix: `JsonMetricsFormatterTest.tagValueSemicolonBecomesUnderscore`,
+`tagValueReservedJsonCharactersAreEscaped`, `metricNameReservedJsonCharactersAreEscaped`.
+
+---
+
 ## BUG-20261205-33 — A Quarkus build with `dirac-rest` and without `cassini-api` fails with a `NullPointerException`
 
 - **Opening date**: 2026-12-04

@@ -85,6 +85,39 @@ class JsonMetricsFormatterTest {
         assertTrue(output.contains("\"req;method=GET;status=200\":1"), "output was: " + output);
     }
 
+    /** A semicolon in a tag value would read as the start of another tag: it becomes an underscore (BUG-20261205-90). */
+    @Test
+    void tagValueSemicolonBecomesUnderscore() {
+        var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+        registry.counter("req", new Tag("path", "a;b")).inc(1);
+
+        var output = new JsonMetricsFormatter().format(registry);
+
+        assertTrue(output.contains("\"req;path=a_b\":1"), "output was: " + output);
+    }
+
+    /** The reserved characters of JSON in a tag value are escaped, so that the document stays valid (BUG-20261205-90). */
+    @Test
+    void tagValueReservedJsonCharactersAreEscaped() {
+        var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+        registry.counter("req", new Tag("q", "a\"b\\c\nd")).inc(1);
+
+        var output = new JsonMetricsFormatter().format(registry);
+
+        assertEquals("{\"req;q=a\\\"b\\\\c\\nd\":1}", output);
+    }
+
+    /** The reserved characters of JSON in a metric name are escaped too (BUG-20261205-90). */
+    @Test
+    void metricNameReservedJsonCharactersAreEscaped() {
+        var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
+        registry.counter("say\"hi\"\tthere").inc(2);
+
+        var output = new JsonMetricsFormatter().format(registry);
+
+        assertEquals("{\"say\\\"hi\\\"\\tthere\":2}", output);
+    }
+
     @Test
     void formatsGaugeWithTags() {
         var registry = new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE);
