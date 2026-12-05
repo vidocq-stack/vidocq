@@ -1445,6 +1445,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Sub-resource locators**: this fix covered the routes of a resource class. On a route a sub-resource locator leads
   to, the annotated method stayed the one the features saw: BUG-20261205-96, fixed.
 
+## BUG-20261205-98 — A resource class that implements a generic interface has no route
+
+- **Date**: 2026-12-05
+- **Status**: OPEN
+- **Module**: `cassini-core` (`ResourceScanner.annotatedMethod`), and the same rule in `cassini-processor`
+- **Symptom**: `@Path("gen") class StringCrud implements CrudApi<String, String>`, the interface carrying
+  `@PUT @Path("items") String put(T body)` and `@GET @Path("items/{id}") String get(@PathParam("id") K id)`: both
+  requests answer 404. Jersey and RESTEasy serve them. It fails closed: no method runs.
+- **Minimal repro**: `GenericInterfaceResourceTest` (`PUT /gen/items`, `GET /gen/items/7`), red, on the branch of the fix.
+- **Cause**: §3.6 lookup by exact parameter types. The class declares `put(String)`, the interface `put(Object)` after
+  erasure: `annotatedMethod` does not find the annotated method, and the bridge `put(Object)` is left out of the
+  resource methods because its twin is listed. The method is not a resource method.
+- **Fix to do**: tie the method to the one it overrides through the class's bridge of the same name and arity, and read
+  the parameter types of the implementation (the body is a `String`, not an `Object`), in the scanner and in the
+  processor's rule (CASSINI-035).
+
 ## BUG-20261205-96 — Security annotations on a sub-resource reached through a locator are ignored
 
 - **Date**: 2026-12-05
