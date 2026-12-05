@@ -15,12 +15,22 @@
     <description>End-to-end tests: launches example-app as a Java process with real JARs and verifies stdout</description>
 
     <dependencies>
-        <!-- The test launches the jars of example-app and of everything it depends on, read in their target/ (below).
-             This dependency is the reactor edge: without it, a parallel build (-T) runs the test before they exist. -->
+        <!-- The test launches example-app, its distribution, and every jar it depends on. They are dependencies, and
+             their files come from Maven (dependency:properties below): the reactor's when it builds them, the
+             repository's when an incremental build (main's CI) rebuilds this module and not them. Reading them in
+             the target/ of the other modules failed then (BUG-20261205-95). -->
         <dependency>
             <groupId>io.vidocq.vauban</groupId>
             <artifactId>example-app</artifactId>
             <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.vauban</groupId>
+            <artifactId>example-app</artifactId>
+            <version>${project.version}</version>
+            <classifier>dist</classifier>
+            <type>zip</type>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -32,29 +42,40 @@
 
     <build>
         <plugins>
+            <!-- groupId:artifactId:type[:classifier] = the file of each dependency, for the system properties below. -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-dependency-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>dependency-files</id>
+                        <goals><goal>properties</goal></goals>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <systemPropertyVariables>
                         <java.executable>${java.home}/bin/java</java.executable>
-                        <jar.example.app>${project.basedir}/../example-app/target/example-app-${project.version}.jar</jar.example.app>
-                        <jar.example.lib>${project.basedir}/../example-lib/target/example-lib-${project.version}.jar</jar.example.lib>
-                        <jar.example.securized>${project.basedir}/../example-lib-securized/target/example-lib-securized-${project.version}.jar</jar.example.securized>
-                        <jar.vauban.core>${project.basedir}/../../vauban-core/target/vauban-core-${project.version}.jar</jar.vauban.core>
-                        <jar.vauban.api>${project.basedir}/../../vauban-api/target/vauban-api-${project.version}.jar</jar.vauban.api>
-                        <jar.vauban.indexer>${project.basedir}/../../vauban-indexer/target/vauban-indexer-${project.version}.jar</jar.vauban.indexer>
-                        <jar.vauban.sjar>${project.basedir}/../../vauban-sjar/target/vauban-sjar-${project.version}.jar</jar.vauban.sjar>
-                        <jar.vauban.classloader.spi>${project.basedir}/../../vauban-classloader-spi/target/vauban-classloader-spi-${project.version}.jar</jar.vauban.classloader.spi>
-                        <jar.vauban.weaver>${project.basedir}/../../vauban-weaver/target/vauban-weaver-${project.version}.jar</jar.vauban.weaver>
-                        <jar.vauban.classloader>${project.basedir}/../../vauban-classloader/target/vauban-classloader-${project.version}.jar</jar.vauban.classloader>
-                        <dist.zip>${project.basedir}/../example-app/target/example-app-${project.version}-dist.zip</dist.zip>
-                        <jar.jakarta.cdi>${settings.localRepository}/jakarta/enterprise/jakarta.enterprise.cdi-api/4.1.0/jakarta.enterprise.cdi-api-4.1.0.jar</jar.jakarta.cdi>
-                        <jar.jakarta.annotation>${settings.localRepository}/jakarta/annotation/jakarta.annotation-api/3.0.0/jakarta.annotation-api-3.0.0.jar</jar.jakarta.annotation>
-                        <jar.jakarta.el>${settings.localRepository}/jakarta/el/jakarta.el-api/6.0.0/jakarta.el-api-6.0.0.jar</jar.jakarta.el>
-                        <jar.jakarta.interceptor>${settings.localRepository}/jakarta/interceptor/jakarta.interceptor-api/2.2.0/jakarta.interceptor-api-2.2.0.jar</jar.jakarta.interceptor>
-                        <jar.jakarta.inject>${settings.localRepository}/jakarta/inject/jakarta.inject-api/2.0.1/jakarta.inject-api-2.0.1.jar</jar.jakarta.inject>
-                        <jar.jakarta.lang.model>${settings.localRepository}/jakarta/enterprise/jakarta.enterprise.lang-model/4.1.0/jakarta.enterprise.lang-model-4.1.0.jar</jar.jakarta.lang.model>
+                        <jar.example.app>${io.vidocq.vauban:example-app:jar}</jar.example.app>
+                        <jar.example.lib>${io.vidocq.vauban:example-lib:jar}</jar.example.lib>
+                        <jar.example.securized>${io.vidocq.vauban:example-lib-securized:jar}</jar.example.securized>
+                        <jar.vauban.core>${io.vidocq.vauban:vauban-core:jar}</jar.vauban.core>
+                        <jar.vauban.api>${io.vidocq.vauban:vauban-api:jar}</jar.vauban.api>
+                        <jar.vauban.indexer>${io.vidocq.vauban:vauban-indexer:jar}</jar.vauban.indexer>
+                        <jar.vauban.sjar>${io.vidocq.vauban:vauban-sjar:jar}</jar.vauban.sjar>
+                        <jar.vauban.classloader.spi>${io.vidocq.vauban:vauban-classloader-spi:jar}</jar.vauban.classloader.spi>
+                        <jar.vauban.weaver>${io.vidocq.vauban:vauban-weaver:jar}</jar.vauban.weaver>
+                        <jar.vauban.classloader>${io.vidocq.vauban:vauban-classloader:jar}</jar.vauban.classloader>
+                        <dist.zip>${io.vidocq.vauban:example-app:zip:dist}</dist.zip>
+                        <jar.jakarta.cdi>${jakarta.enterprise:jakarta.enterprise.cdi-api:jar}</jar.jakarta.cdi>
+                        <jar.jakarta.annotation>${jakarta.annotation:jakarta.annotation-api:jar}</jar.jakarta.annotation>
+                        <jar.jakarta.el>${jakarta.el:jakarta.el-api:jar}</jar.jakarta.el>
+                        <jar.jakarta.interceptor>${jakarta.interceptor:jakarta.interceptor-api:jar}</jar.jakarta.interceptor>
+                        <jar.jakarta.inject>${jakarta.inject:jakarta.inject-api:jar}</jar.jakarta.inject>
+                        <jar.jakarta.lang.model>${jakarta.enterprise:jakarta.enterprise.lang-model:jar}</jar.jakarta.lang.model>
                     </systemPropertyVariables>
                 </configuration>
             </plugin>

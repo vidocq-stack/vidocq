@@ -5,6 +5,24 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261205-95 — `example-test` reads the jars it launches in the `target/` of other modules: main's incremental build fails
+
+- **Date**: 2026-12-05
+- **Status**: FIXED on `fix/vauban-example-test-jars`
+- **Module**: `vauban-examples/example-test` (pom only)
+- **Symptom**: the CI of `main` after BUG-20261204-98 (run 7098) rebuilt `example-app` and `example-test` alone, the
+  modules the push changed, and `ExampleAppEndToEndTest` failed: `JAR not found: .../example-test/../example-lib/target/
+  example-lib-0.6.0-SNAPSHOT.jar`. With a scratch local repository it failed on the Jakarta API jars, looked for in
+  `${settings.localRepository}`.
+- **Minimal repro**: `example-lib`, `example-lib-securized` and what they need installed, their `target/` removed, then
+  `./mvnw -Dgib.disable=true -pl <example-app>,<example-test> clean verify`.
+- **Cause**: the seventeen files the test launches were paths written in the pom: the `target/` of ten modules, which
+  exist only when the same build built them, and the local repository's layout. The pull request build passed because
+  it builds what it needs upstream.
+- **Fix**: they are dependencies of `example-test` (`example-app`, which brings the others, and its `dist` zip), and
+  `dependency:properties` gives their files to the system properties: the reactor's when it builds them, the
+  repository's otherwise.
+
 ## BUG-20261204-98 — A parallel build runs `example-test` before the jars it launches exist
 
 - **Date**: 2026-12-04
