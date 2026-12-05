@@ -26,8 +26,8 @@ SmallRye Metrics is the reference implementation in Quarkus and some Jakarta EE 
 | Identical. OpenMetrics/JSON content negotiation identical.
 
 | `mp.metrics.*` (MP Config keys)
-| `mp.metrics.distribution.*` only
-| Percentiles and buckets: identical keys, read from system properties or `microprofile-config.properties`. Global tags (`mp.metrics.tags`, `mp.metrics.appName`): **not implemented** in Dirac.
+| `mp.metrics.distribution.*` and `mp.metrics.tags`
+| Percentiles, buckets and global tags: identical keys, read through MicroProfile Config [.tag-new]#NEW#. `mp.metrics.appName`: **not read** by Dirac.
 
 | Dependencies: Micrometer, HdrHistogram, Jackson…
 | None (hand-written formatters)
@@ -94,7 +94,8 @@ Dropwizard is the ancestor of much of the MP Metrics spec. Two-step migration: c
 * **`@Histogram` (annotation)** — absent from the `microprofile-metrics-api:5.1.1` JAR used by Dirac. Declare histograms programmatically via `MetricRegistry.histogram(...)`.
 * **No `setAccessible(true)`** — if application code relied on non-public classes scanned by a permissive scanner, Dirac will not reach them. Make types `public` or add `opens` in the application `module-info`.
 * **Fixed endpoint** — `/metrics` is mandated by the spec. To publish at another path, add a JAX-RS alias on the application side.
-* **Global tags not implemented** — `mp.metrics.tags` and `mp.metrics.appName` are not read by Dirac, and no `mp_scope` label is emitted (the registry rejects `mp_scope`/`mp_app` as user tags). If the previous stack relied on global tags, declare the tags on each metric instead.
+* **No `mp_app` label** — `mp.metrics.appName` is not read by Dirac, and no `mp_scope` label is emitted (the registry rejects `mp_scope`/`mp_app` as user tags). Global tags of `mp.metrics.tags` are written [.tag-new]#NEW#: put the name of the application there.
+* **Recent percentiles** — the quantiles of a histogram or a timer describe the last five to six minutes, as MicroProfile Metrics 5.1 asks [.tag-new]#NEW#. A dashboard that read them as values since the start sees `NaN` after a quiet period.
 
 == Porting checklist
 

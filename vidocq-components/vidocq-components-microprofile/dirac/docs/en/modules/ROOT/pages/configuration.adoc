@@ -9,7 +9,7 @@ Dirac has two kinds of settings: what a metric gives, its percentiles and its bu
 | You are | Read
 
 | choosing the percentiles of a timer or the buckets of a histogram
-| <<distribution-keys>>: `META-INF/microprofile-config.properties`, even with Vidocq
+| <<distribution-keys>>: `vidocq.properties` with Vidocq, any source of MicroProfile Config elsewhere
 
 | moving `/metrics`, or hiding it from the outside
 | <<with-vidocq>>: `vidocq.properties`
@@ -17,7 +17,10 @@ Dirac has two kinds of settings: what a metric gives, its percentiles and its bu
 | running Dirac without Vidocq
 | <<standalone>>
 
-| looking for a tag on every metric, or a key that has no effect
+| putting a tag on every metric
+| <<global-tags>>
+
+| looking for a key that has no effect
 | <<keys-not-read>>
 |===
 
@@ -40,7 +43,7 @@ The `mp.metrics.*` keys of the specification are read by Dirac itself: they are 
 | Yes, the same keys. On Quarkus, in `application.properties`; on Open Liberty without `mpConfig`, and on Tomcat without an implementation of MicroProfile Config, in the system properties or `META-INF/microprofile-config.properties` only
 | Yes, the same keys, in any source of the implementation of MicroProfile Config; without one, in the system properties or `META-INF/microprofile-config.properties` only
 
-| `mp.metrics.tags` (<<keys-not-read>>)
+| `mp.metrics.tags` (<<global-tags>>)
 | Yes
 | Yes, as the keys above
 | Yes, as the keys above
@@ -150,20 +153,19 @@ Three keys of the specification, the same with and without Vidocq:
 
 | `mp.metrics.distribution.timer.buckets`
 | none
-| The buckets of the timers. Read, and without effect on `/metrics`. <<timer-buckets-explained,What to do>>
+| The buckets of the timers, written in seconds. [.tag-new]#NEW# <<timer-buckets-explained,How to write them>>
 |===
 
-[IMPORTANT]
-====
-These three keys are read in two places only: the JVM system properties, then `META-INF/microprofile-config.properties`. `vidocq.properties`, `application.properties`, the environment variables and the profiles are *not* read for them, in a Vidocq application either. A key written elsewhere is ignored, and nothing says so.
-====
+[.tag-new]#NEW# Dirac reads these keys through MicroProfile Config: in a Vidocq application, `vidocq.properties`, the environment (`MP_METRICS_DISTRIBUTION_PERCENTILES`), `-D` and the profiles all work. Without an implementation of MicroProfile Config, on Open Liberty without `mpConfig` for instance, Dirac reads the system properties, then `META-INF/microprofile-config.properties`, and nothing else. The keys are read when the metric is created: start the application again after a change.
+
+The quantiles come from the values of the last five to six minutes, 3072 at most; the count, the sum, the maximum and the buckets count every value since the start. A quantile without any value in that time is `NaN` in the text, `null` in the JSON. A histogram or a timer takes the same memory after a day as after a minute.
 
 [#percentiles-explained%collapsible]
 .mp.metrics.distribution.percentiles: which syntax, and what does it change?
 ====
 *Why it exists.* A timer gives six percentiles. It may be too many, when each one is a time series that Prometheus keeps, or not the one you want.
 
-*What you observe.* The value is a list of `name=values` separated by semicolons. The name is the one of the metric, where `*` stands for any characters. When several names match a metric, the most precise one wins.
+*What you observe.* The value is a list of `name=values` separated by semicolons. The name is the one the metric has in the code, `orders.read.time` and not `orders_read_time_seconds`, where `*` stands for any characters. When several names match a metric, the exact name wins, then the name with the most characters other than `*`; between two that have as many, the first one written.
 
 [source,properties]
 ----
@@ -181,7 +183,7 @@ orders_read_time_seconds_sum 4.65041E-4
 
 *When to change it.* A name without values, `orders_read_time=`, removes the percentiles: only `_count` and `_sum` are left. `*=` does it for every metric, and makes `/metrics` much shorter.
 
-*What it does not cover.* A list without a name, `0.5,0.95`, is ignored: write `*=0.5,0.95`. A percentile is between 0 and 1, both excluded; `95` is dropped without a word. The percentiles of a *histogram* are in the JSON only (`p50`, `p95`), not in the text Prometheus reads: use buckets there. The key is read when the metric is created: start the application again after a change.
+*What it does not cover.* A list without a name, `0.5,0.95`, is ignored: write `*=0.5,0.95`. A percentile is between 0 and 1, both excluded; `95` is dropped without a word, and a list where no value is valid, `*=95`, removes the percentiles as `*=` does. The percentiles of a *histogram* are in the JSON only (`p50`, `p95`), not in the text Prometheus reads: use buckets there. A timer with no call in the last minutes gives `NaN`: Prometheus shows a gap, not a zero.
 ====
 
 [#buckets-explained%collapsible]
@@ -211,34 +213,36 @@ order_size_sum 33
 ====
 
 [#timer-buckets-explained%collapsible]
-.mp.metrics.distribution.timer.buckets: why does nothing change?
+.mp.metrics.distribution.timer.buckets: how do I write a duration? [.tag-new]#NEW#
 ====
-*Why it exists.* The specification gives timers the same buckets as histograms, with units: `10ms,250ms,1s`.
+*Why it exists.* For the reason of <<buckets-explained,the buckets of a histogram>>: Prometheus adds buckets of several instances, not percentiles.
 
-*What you observe.* Dirac reads the key and does not write the buckets: with or without it, a timer gives its percentiles, `_count` and `_sum`, in the text and in the JSON.
-
-*What to do.* When you need buckets for a duration, record it in a histogram:
-
-[source,java]
-----
-@Inject
-MetricRegistry registry;
-
-long start = System.nanoTime();
-// ...
-registry.histogram("order_duration_ms").update((System.nanoTime() - start) / 1_000_000);
-----
+*What you observe.* Each limit has a unit: `ns`, `us`, `ms`, `s`, `m` or `h`; a number alone is in milliseconds. In the text, the timer becomes a Prometheus `histogram`, with its limits in seconds, a `+Inf` bucket, and its percentiles beside them:
 
 [source,properties]
 ----
-mp.metrics.distribution.histogram.buckets=order_duration_ms=10,50,250,1000
+mp.metrics.distribution.timer.buckets=orders_read_time=10ms,1s
 ----
+
+[source,text]
+----
+# TYPE orders_read_time_seconds histogram
+orders_read_time_seconds{quantile="0.5"} 0.005
+...
+orders_read_time_seconds_bucket{le="0.01"} 1
+orders_read_time_seconds_bucket{le="1"} 2
+orders_read_time_seconds_bucket{le="+Inf"} 2
+orders_read_time_seconds_count 2
+orders_read_time_seconds_sum 0.045
+----
+
+*What it does not cover.* The JSON gives no bucket. A limit that is not positive, or a number alone with a decimal point, `2.5`, is dropped without a word: write `2500us`. Without the key, a timer stays a `summary`, with no bucket.
 ====
 
 [#standalone]
 == Standalone
 
-The same three keys, in the same two places. The address is the one of the REST application `dirac-rest` is deployed with, then `/metrics`:
+The same keys, read through the MicroProfile Config of the stack: `META-INF/microprofile-config.properties` with Ravel, `application.properties` on Quarkus. Without an implementation of MicroProfile Config, the system properties, then `META-INF/microprofile-config.properties`. The address is the one of the REST application `dirac-rest` is deployed with, then `/metrics`:
 
 [cols="3,3"]
 |===
@@ -286,6 +290,18 @@ These are not keys: they are written in the code, on `@Counted`, `@Timed` and `@
 | The `# HELP` line. Without it, the name is repeated.
 |===
 
+[#global-tags]
+== A tag on every metric [.tag-new]#NEW#
+
+`mp.metrics.tags`, a key of the specification, read where the <<distribution-keys,keys above>> are:
+
+[source,properties]
+----
+mp.metrics.tags=region=eu,zone=a
+----
+
+Every metric of `/metrics` then carries `region="eu",zone="a"`, in the text and in the JSON, unless it has a tag of the same name: its own wins. The value is a list of `name=value` separated by commas; a comma or an equals sign in a value takes a backslash before it, which a properties file spells twice: `note=a\\,b`. A name is made of ASCII letters, digits and underscores, and `mp_scope` and `mp_app` are reserved: a wrong value stops the start, with the key and the faulty part in the message.
+
 [#keys-not-read]
 == The keys of the specification Dirac does not read
 
@@ -293,11 +309,8 @@ These are not keys: they are written in the code, on `@Counted`, `@Timed` and `@
 |===
 | Key | What to do instead
 
-| `mp.metrics.tags`
-| A tag on every metric: write it on each annotation, or let Prometheus add it when it reads the application (`labels` of `static_configs`).
-
 | `mp.metrics.appName`
-| The same: no `mp_app` label is written.
+| No `mp_app` label is written. The specification makes it optional, for servers that run several applications: put the name in <<global-tags,`mp.metrics.tags`>>, or let Prometheus add it when it reads the application (`labels` of `static_configs`).
 |===
 
 The 13 figures of the JVM (memory, threads, garbage collector, classes, processors, uptime) are always there: no key removes them. To leave them out of Prometheus, read `/metrics/application` instead of `/metrics`.

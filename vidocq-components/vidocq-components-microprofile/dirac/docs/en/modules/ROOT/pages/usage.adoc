@@ -136,7 +136,7 @@ registry.counter("http_requests_total",
 
 == Percentiles and buckets — distribution
 
-The specification names three `mp.metrics.distribution.*` keys read by `DistributionConfig`. Each value is a list of `<name pattern>=<values>` entries separated by `;`: the pattern is a metric name, where `+*+` stands for any run of characters (`+*+` alone for every metric), and the most specific entry wins.
+The specification names three `mp.metrics.distribution.*` keys read by `DistributionConfig`. Each value is a list of `<name pattern>=<values>` entries separated by `;`: the pattern is a metric name as the code gives it (`order.checkout`, not the Prometheus name), where `+*+` stands for any run of characters (`+*+` alone for every metric). The exact name wins, then the pattern with the most characters other than `+*+`, then the first one written.
 
 [source,properties]
 ----
@@ -145,15 +145,20 @@ mp.metrics.distribution.percentiles=order_checkout=0.5,0.95,0.99;*=0.5,0.75,0.95
 mp.metrics.distribution.histogram.buckets=order_size=10,50,100
 ----
 
-In a Vidocq application too, these keys go in `META-INF/microprofile-config.properties`, *not* in `vidocq.properties`. What each one changes in the answer, and why the buckets of a timer change nothing: xref:configuration.adoc#distribution-keys[Configuration].
+[.tag-new]#NEW# The keys are read through MicroProfile Config: in a Vidocq application, `vidocq.properties`, the environment and `-D` work; without an implementation of MicroProfile Config, Dirac reads the system properties, then `META-INF/microprofile-config.properties`. What each one changes in the answer: xref:configuration.adoc#distribution-keys[Configuration].
 
 An entry without values (`+mp.metrics.distribution.percentiles=*=+`) disables percentiles for the metrics it matches, which then only emit `_count` and `_sum`.
 
-== Global application tags — not implemented
+[.tag-new]#NEW# The quantiles come from the values of the last five to six minutes, 3072 at most per metric; the count, the sum, the maximum and the buckets cover every value since the start. A quantile without a value in that time is `NaN` in the text and `null` in the JSON.
 
-The spec keys `mp.metrics.tags` and `mp.metrics.appName` are **not implemented** in Dirac: neither key is read, and no global tag is appended to the exposition. The reserved label names `mp_scope` and `mp_app` are rejected by `MetricRegistryImpl` when supplied as user tags. To attach an application-wide tag, declare it on each metric (annotation `tags` or programmatic `Tag`).
+[#global-application-tags-not-implemented]
+== Global tags [.tag-new]#NEW#
 
-The only configuration keys Dirac reads are the three `mp.metrics.distribution.*` keys above — resolved from system properties first, then from `META-INF/microprofile-config.properties`, without any MicroProfile Config implementation.
+`mp.metrics.tags=region=eu,zone=a` adds these tags to every exported metric that does not carry a tag of the same name, in the text and in the JSON. An invalid value, or the reserved names `mp_scope` and `mp_app`, stops the start. The syntax: xref:configuration.adoc#global-tags[Configuration].
+
+`mp.metrics.appName` is not read: no `mp_app` label is written. The reserved label names `mp_scope` and `mp_app` are rejected by `MetricRegistryImpl` when supplied as user tags.
+
+The keys Dirac reads are the three `mp.metrics.distribution.*` keys above and `mp.metrics.tags`.
 
 == HTTP exposition
 
@@ -179,12 +184,12 @@ curl http://localhost:8080/metrics/application/orders_placed_total
 [[scope-case]]The scope is read in any case and whatever the default locale of the JVM:
 `/metrics/APPLICATION` is the application registry under `tr-TR` too (BUG-20261128-04).
 
-Negotiation runs on `Accept`, normalised upfront by `ContentNegotiationFilter`; the OpenMetrics Content-Type is `text/plain;version=0.0.4;charset=utf-8`. The output looks like — timer samples carry a `_seconds` suffix, labels are only the metric's own tags (no `mp_scope` label), and the exposition ends with `# EOF`:
+Negotiation runs on `Accept`, normalised upfront by `ContentNegotiationFilter`; the OpenMetrics Content-Type is `text/plain;version=0.0.4;charset=utf-8`. The output looks like — a timer is the family `<name>_seconds`, its `# HELP` and `# TYPE` lines included, labels are the metric's own tags and those of `mp.metrics.tags` (no `mp_scope` label), and the exposition ends with `# EOF`:
 
 [source,text]
 ----
-# HELP order_checkout Duration of checkout flow
-# TYPE order_checkout summary
+# HELP order_checkout_seconds Duration of checkout flow
+# TYPE order_checkout_seconds summary
 order_checkout_seconds{quantile="0.5"} 0.024
 order_checkout_seconds{quantile="0.95"} 0.061
 order_checkout_seconds{quantile="0.99"} 0.072
@@ -192,6 +197,8 @@ order_checkout_seconds_count 1542
 order_checkout_seconds_sum 38.71
 # EOF
 ----
+
+[.tag-new]#NEW# With `mp.metrics.distribution.timer.buckets`, the timer is a `histogram`: its `_seconds_bucket{le=...}` samples, in seconds, and a `+Inf` bucket follow the quantiles. Dirac writes no `_max` sample, for a timer nor for a histogram: the maximum is in `Snapshot.getMax()`.
 
 == JVM metrics (`BASE`)
 

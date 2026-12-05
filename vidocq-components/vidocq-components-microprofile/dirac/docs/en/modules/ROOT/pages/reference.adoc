@@ -191,7 +191,7 @@ MetricRegistry vendor;
 * Java 25 (LTS), Maven 3.10.0 (pinned at the root of the monorepo).
 * CDI 4.1 Lite (Vauban) or Lite-compatible — the standard `Interceptor` and `BuildCompatibleExtension` suffice. Proven on Weld SE 6.0 and Open Liberty (CDI 4.0): see <<other-containers>>.
 * JAX-RS 4.0 (Cassini) — only if `dirac-rest` is used.
-* No MicroProfile Config integration: the `mp.metrics.distribution.*` keys are read from system properties or `META-INF/microprofile-config.properties` directly.
+* `mp.metrics.appName` is not read. The other `mp.metrics.*` keys are read through MicroProfile Config [.tag-new]#NEW#; from system properties or `META-INF/microprofile-config.properties` directly when the application has no implementation of it.
 * No Jakarta EE Full Profile dependency.
 
 == Bugs and benchmarks

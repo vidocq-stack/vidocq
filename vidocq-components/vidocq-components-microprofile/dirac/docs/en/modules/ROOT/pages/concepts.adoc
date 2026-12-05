@@ -26,7 +26,7 @@ MP Metrics 5.0 simplified the surface inherited from the 1.x and 2.x lines: `Met
 
 | `Timer`
 | `@Timed`
-| Invocation duration measured in `System.nanoTime()`, aggregated by an internal `HistogramImpl`. Output type: OpenMetrics `summary`.
+| Invocation duration measured in `System.nanoTime()`, aggregated by an internal `HistogramImpl`. Output type: OpenMetrics `summary`, or `histogram` when `mp.metrics.distribution.timer.buckets` gives it buckets [.tag-new]#NEW#.
 |===
 
 [NOTE]
@@ -83,10 +83,7 @@ counter("http_requests_total", new Tag("method", "POST"));
 
 Tags are arbitrary `(key, value)` pairs, fixed at declaration (`@Counted(tags = "endpoint=orders")`) or passed programmatically (`new Tag("method", "GET")`). A metric's uniqueness is computed on the pair `(name, tags)` after spec §3 normalisation.
 
-[IMPORTANT]
-====
-The global-tag keys `mp.metrics.tags` and `mp.metrics.appName` are **not implemented**: Dirac reads neither of them, and no global tag is appended to the exposition. The label names `mp_scope` and `mp_app` are reserved by the spec — `MetricRegistryImpl` rejects them when supplied as user tags. The OpenMetrics output carries only the tags declared on each metric — no `mp_scope` label is injected.
-====
+[.tag-new]#NEW# The global tags of `mp.metrics.tags` are added to every exported metric, after its own tags, which win on a name they share (xref:configuration.adoc#global-tags[Configuration]). `mp.metrics.appName` is not read. The label names `mp_scope` and `mp_app` are reserved by the spec — `MetricRegistryImpl` rejects them when supplied as user tags, and an `mp.metrics.tags` that names them stops the start. No `mp_scope` label is injected.
 
 == Exposition formats
 
@@ -107,7 +104,7 @@ Content negotiation is handled by `ContentNegotiationFilter` — a `@PreMatching
 
 == Distribution configuration
 
-Histograms and timers read three `mp.metrics.distribution.*` keys — resolved from system properties first, then from every `META-INF/microprofile-config.properties` visible on the classpath. No MicroProfile Config implementation is required:
+Histograms and timers read three `mp.metrics.distribution.*` keys through MicroProfile Config [.tag-new]#NEW#. Without an implementation of it, they are resolved from system properties first, then from every `META-INF/microprofile-config.properties` visible on the classpath:
 
 [cols="2,3"]
 |===
@@ -120,10 +117,12 @@ Histograms and timers read three `mp.metrics.distribution.*` keys — resolved f
 | Fixed buckets for `Histogram` — global or per metric.
 
 | `mp.metrics.distribution.timer.buckets`
-| Fixed buckets for `Timer`, expressed as `ms`, `s`, `ns`, etc. — global or per metric.
+| Fixed buckets for `Timer`, expressed as `ns`, `us`, `ms`, `s`, `m`, `h` (a bare integer is milliseconds) — global or per metric, written in seconds [.tag-new]#NEW#.
 |===
 
 An entry without values (`+mp.metrics.distribution.percentiles=*=+`) disables percentiles for the metrics it matches. Implementation lives in `DistributionConfig` inside `dirac-core`.
+
+[.tag-new]#NEW# The percentiles describe recent values: those of the last five to six minutes, 3072 at most per metric. The count, the sum, the maximum and the buckets cover every value since the start. A percentile without a value in that window is `NaN`, as MicroProfile Metrics 5.1 asks.
 
 == REST endpoint `GET /metrics`
 

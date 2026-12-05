@@ -270,8 +270,8 @@ $ curl http://localhost:8080/metrics/application
 # HELP orders_read Orders read
 # TYPE orders_read counter
 orders_read_total 1
-# HELP orders_read_time Time to read an order
-# TYPE orders_read_time summary
+# HELP orders_read_time_seconds Time to read an order
+# TYPE orders_read_time_seconds summary
 orders_read_time_seconds{quantile="0.5"} 2.17083E-4
 orders_read_time_seconds{quantile="0.75"} 2.17083E-4
 orders_read_time_seconds{quantile="0.95"} 2.17083E-4

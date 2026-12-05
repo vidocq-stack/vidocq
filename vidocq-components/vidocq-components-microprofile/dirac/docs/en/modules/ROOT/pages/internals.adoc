@@ -121,31 +121,34 @@ The registry is `@ApplicationScoped`: one instance per scope, owned by `MetricRe
 * `LongAdder count` — sample counter.
 * `LongAdder sum` — sum of values.
 * `LongAccumulator max(Long::max, Long.MIN_VALUE)` — maximum.
-* `ConcurrentLinkedQueue<Long> values` — buffer for read-time percentile computation.
+* `RecentValues` — a sample of the last five to six minutes, for the percentiles [.tag-new]#NEW#.
+* one `LongAdder` per configured bucket, counted at each update.
 
-Percentiles are computed lazily by the formatter (buffer sort + interpolation), not on every update. Instrumentation cost: one `add` on a lock-free queue plus three `adder` increments.
+`RecentValues` holds six slices of one minute, 512 values each at most, 3072 in all (24 KiB), allocated by chunks of 32. Once a slice is full, it keeps a uniform random sample of its minute (reservoir sampling), and its values weigh what the minute recorded. Recording takes no lock: one `getAndIncrement` and, less and less often, one write. Its memory no longer grows with the calls: the previous `ConcurrentLinkedQueue` kept every value since the start (BUG-20261205-30).
 
-Fixed buckets (`mp.metrics.distribution.histogram.buckets`) add a `_bucket{le=...}` family to the OpenMetrics output, computed by buffer scan.
+Percentiles are computed when a snapshot is read, from the sample; a percentile without a value in the window is `NaN`. The count, the sum, the maximum and the buckets are exact since the start.
+
+Fixed buckets (`mp.metrics.distribution.histogram.buckets`) add a `_bucket{le=...}` family to the OpenMetrics output.
 
 == `TimerImpl`
 
-`TimerImpl` wraps a `HistogramImpl` (with `timerMetric=true` to enable the timer-bucket profile). The `time(Runnable)` method measures via `System.nanoTime()`. No `ThreadLocal`, no thread-bound `Stopwatch`: the measurement lives on the call stack.
+`TimerImpl` wraps a `HistogramImpl` (with `timerMetric=true` to enable the timer-bucket profile: `mp.metrics.distribution.timer.buckets`, in nanoseconds inside, written in seconds). The `time(Runnable)` method measures via `System.nanoTime()`. No `ThreadLocal`, no thread-bound `Stopwatch`: the measurement lives on the call stack.
 
 == OpenMetrics format
 
 `OpenMetricsFormatter` builds the whole exposition with a `StringBuilder` and returns it as a `String` (`public String format(MetricRegistry)`); `MetricsResource` hands that `String` to JAX-RS. No third-party library, no templating engine.
 
-Conventions: `Counter` samples carry a `_total` suffix (added unless the name already ends with it); `Timer` is emitted as `summary` under `<name>_seconds` samples (`quantile` labels, `_seconds_count`, `_seconds_sum`, values converted from nanoseconds); `Histogram` with buckets is emitted as `histogram` (lines `_bucket{le=...}` plus the `+Inf` bucket, `_count`, `_sum`). Labels are the metric's own tags only — no `mp_scope` label — and the output is terminated by the `# EOF` marker.
+Conventions: `Counter` samples carry a `_total` suffix (added unless the name already ends with it); `Timer` is the family `<name>_seconds`, `# HELP` and `# TYPE` lines included [.tag-new]#NEW#: a `summary` (`quantile` labels, `_seconds_count`, `_seconds_sum`, values converted from nanoseconds), or a `histogram` when it has buckets, with `_seconds_bucket{le=...}` samples in seconds and a `+Inf` bucket after the quantiles; `Histogram` is emitted as `histogram` (lines `_bucket{le=...}` plus the `+Inf` bucket, `_count`, `_sum`). No `_max` sample is written. Labels are the metric's own tags and those of `mp.metrics.tags` (`GlobalTags`) — no `mp_scope` label — and the output is terminated by the `# EOF` marker.
 
 == JSON format
 
-`JsonMetricsFormatter` produces the MP Metrics §3.2 tree — one object per scope, containing one object per metric family. The serialiser is hand-written with `StringBuilder` (minimal string escaping, no pretty-printing) — in the spirit of xref:champollion::index.adoc[Champollion], without Jackson or Yasson.
+`JsonMetricsFormatter` produces the MP Metrics §3.2 tree — one object per scope, containing one object per metric family. The serialiser is hand-written with `StringBuilder` (no pretty-printing) — in the spirit of xref:champollion::index.adoc[Champollion], without Jackson or Yasson. A key is `name;tag=value;...`, tags sorted by name, written as they are: nothing is escaped in it, so a tag value that holds a `"` or a `\` gives a document no JSON parser reads, and a `;` or a `=` in a value cannot be told from a separator. A percentile without a value is `null`.
 
 == Threading model
 
 === No hot-path locks
 
-The hot path — `inc()`, `update(long)`, `time(...)` — engages neither `synchronized` nor `ReentrantLock`. The concurrent data structures (`LongAdder`, `LongAccumulator`, `ConcurrentHashMap`, `ConcurrentLinkedQueue`) are designed for heavy concurrency with no yield to the scheduler.
+The hot path — `inc()`, `update(long)`, `time(...)` — engages neither `synchronized` nor `ReentrantLock`. The concurrent data structures (`LongAdder`, `LongAccumulator`, `ConcurrentHashMap`, the atomic slices of `RecentValues`) are designed for heavy concurrency with no yield to the scheduler.
 
 === No `ThreadLocal`
 

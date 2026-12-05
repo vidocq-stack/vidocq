@@ -382,7 +382,7 @@ Dirac runs on the REST layer of Quarkus, `quarkus-rest`:
 </dependency>
 ----
 
-`cassini-api` holds one annotation that Dirac's resource carries. Without it the build of Quarkus fails with a `NullPointerException`; nothing of Cassini runs.
+`cassini-api` holds one annotation that Dirac's resource carries; nothing of Cassini runs. On 0.5.0 the build of Quarkus fails without it, with a `NullPointerException`. [.tag-new]#NEW# This line leaves such a class to the reflective scan and builds without `cassini-api` (BUG-20261205-33): the recipe above was run with it, the build without it is checked by the tests of Dirac only.
 
 Quarkus looks for beans and annotations in the jars it indexes. Name four of them in `application.properties`:
 
@@ -410,4 +410,4 @@ orders_read_total 1
 # EOF
 ----
 
-The build warns that _no JSON extension has been added_: Dirac writes its JSON itself, ignore it. The keys of xref:configuration.adoc#distribution-keys[Percentiles and buckets] stay in `META-INF/microprofile-config.properties`: `application.properties` is not read for them. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.
+The build warns that _no JSON extension has been added_: Dirac writes its JSON itself, ignore it. [.tag-new]#NEW# The keys of xref:configuration.adoc#distribution-keys[Percentiles and buckets] are read through the MicroProfile Config of Quarkus, so `application.properties` holds them too; on 0.5.0 they had to be in `META-INF/microprofile-config.properties`. Not tried on Quarkus. Only the packaged application on the JVM was tried, not the dev mode of Quarkus nor a native image.
