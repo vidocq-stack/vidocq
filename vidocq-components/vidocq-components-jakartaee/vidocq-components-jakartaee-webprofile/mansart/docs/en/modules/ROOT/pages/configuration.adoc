@@ -205,9 +205,9 @@ VIDOCQ_POOL_AUDIT_URL=jdbc:postgresql://prod.local:5432/audit java -jar ...
 
 *What it does not cover.*
 
-* An environment variable does not create a named pool by itself. Keep a `vidocq.pool.audit.url` in `vidocq.properties`, or pass it with `-D`. Otherwise the first call fails with `No DataSource registered for dataStore 'audit'`.
+* An environment variable gives the URL of a name the build knows, and nothing more. With `@VidocqDataSources("audit")` in the code, `VIDOCQ_POOL_AUDIT_URL` alone opens the pool `audit` [.tag-new]#NEW#: build the application again after adding the annotation. A name the build does not know, in an environment variable only, opens no pool: the start says so with xref:{page-component-version}@vidocq::modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`], and the first call fails with `No DataSource registered for dataStore 'audit'`.
 * A name is one word, without a dot.
-* An application with named data sources only, and no `vidocq.pool.url`, needs `vidocq.data.checkOnStart=false` when it has the repositories extension: <<check-on-start-explained>>.
+* An application with named data sources only, and no `vidocq.pool.url`, starts with the repositories extension [.tag-new]#NEW#: the check at start opens a connection of the data sources the repositories name (<<check-on-start-explained>>).
 ====
 
 [#pool-size-keys]
@@ -510,7 +510,7 @@ public void rename(long id, String title) throws SQLException {
 
 | `vidocq.data.checkOnStart`
 | `true`
-| Opens a connection at start, and stops the start when the database does not answer or has no SQL dialect. <<check-on-start-explained,When to turn it off>>
+| Opens a connection of each database the repositories use at start, and stops the start when one does not answer or has no SQL dialect. <<check-on-start-explained,When to turn it off>>
 |===
 
 The SQL dialect has no key: Mansart asks the database its name and picks H2 or PostgreSQL. The tables have none either: their names come from the classes (xref:reference.adoc#table-names[Table and column names]), their schema from `@Table(schema = "...")`, and Mansart does not create them: see <<other-layers>>.
@@ -530,10 +530,9 @@ Caused by: io.vidocq.mansart.pool.PoolException: failed to open new connection: 
 
 A database that is neither H2 nor PostgreSQL: `Mansart Data: no SQL dialect for the database '...'`.
 
-*When to change it.*
+*Which databases it opens* [.tag-new]#NEW#. The main one when a repository uses it. Otherwise each data source the repositories name with `@Repository(dataStore = "audit")`, and the message names it: `Mansart Data: cannot reach the DataSource of @Repository(dataStore = "audit") on boot`. An application without any repository yet checks the main one, when it has one. So an application with *named* data sources only starts without turning the check off; up to 0.5.0, it failed on the missing main one.
 
-* The application must start before its database, and answer something else meanwhile.
-* The application has *named* data sources only. The check looks at the main one, and the start fails with `MansartPoolExtension did not publish a DataSource: set vidocq.pool.url ...`.
+*When to change it.* The application must start before its database, and answer something else meanwhile.
 
 [source,properties]
 ----
@@ -583,7 +582,7 @@ Where the spans go is the `otel.*` configuration of xref:{page-component-version
 | xref:{page-component-version}@noether::index.adoc[Noether]
 |===
 
-TIP: A mistyped key, `vidocq.pool.maxsize` for instance, is ignored at start, and the default applies. `vidocq doctor` finds it in `vidocq.properties` (xref:{page-component-version}@vidocq::reference.adoc#key-descriptions-doctor[what the doctor checks]). What each pool really uses is in the xref:vidocq-extension.adoc#mansart-pool-boot-facts[startup report], with `vidocq.startup.report=detailed`.
+TIP: A mistyped key, `vidocq.pool.maxsize` for instance, does not stop the start, and the default applies. The pool extension logs a WARNING for it [.tag-new]#NEW#: `vidocq.pool.maxsize is ignored: no such setting of a pool. Did you mean vidocq.pool.maxSize?`. `vidocq doctor` finds it in `vidocq.properties` (xref:{page-component-version}@vidocq::reference.adoc#key-descriptions-doctor[what the doctor checks]). What each pool really uses is in the xref:vidocq-extension.adoc#mansart-pool-boot-facts[startup report], with `vidocq.startup.report=detailed`.
 
 [#standalone]
 == Standalone

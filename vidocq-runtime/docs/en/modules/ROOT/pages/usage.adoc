@@ -675,18 +675,20 @@ To report the state of a dependency, add a check like this one.
 @Liveness
 @ApplicationScoped
 public class DatabaseHealth implements HealthCheck {
-    @Inject DataSource ds;
+    @Inject Instance<DataSource> pool;
 
     @Override
     public HealthCheckResponse call() {
-        try (Connection c = ds.getConnection()) {
-            return HealthCheckResponse.up("database");
+        try (Connection c = pool.get().getConnection()) {
+            return HealthCheckResponse.named("database").status(c.isValid(1)).build();
         } catch (SQLException e) {
             return HealthCheckResponse.down("database");
         }
     }
 }
 ----
+
+The default pool, the one of `vidocq.pool.url`, is a bean the pool extension adds when the application starts, after the build has checked the injections. So it is reached through `Instance<DataSource>`: a plain `@Inject DataSource` fails the build with `[Vauban] Unsatisfied dependency` (Vidocq/vidocq#941). A named pool is injected directly, `@Inject @Named("audit") DataSource`: its bean is generated at build (xref:{page-component-version}@mansart::configuration.adoc#several-data-sources[Several databases]).
 
 Endpoints exposed by `vidocq-runtime-knock-health-extension`: `/health`, `/health/live`, `/health/ready`, `/health/started` (see xref:tck.adoc[TCK]).
 

@@ -123,7 +123,9 @@ public class TokenMechanism implements HttpAuthenticationMechanism {
 
 An application bean that implements `HttpAuthenticationMechanismHandler` takes precedence over the mechanisms: it is
 put in front of every request and chooses among the mechanisms it injects (TCK
-`app-custom-authentication-mechanism-handler`).
+`app-custom-authentication-mechanism-handler`). Without such a handler, several enabled mechanisms stop the start
+[.tag-new]#NEW#, unless an alternative leaves one (Jakarta Security 4.0, section 2.2.1); up to 0.5.0 the application
+started and every request failed.
 
 [#auto-apply-session]
 === `@AutoApplySession`
@@ -140,8 +142,9 @@ On a mechanism class, `@RememberMe` sets a cookie after a login and accepts it i
 while the `RememberMeIdentityStore` of the application validates its token. A token the store refuses is never a
 login, and the client is told to drop the cookie; a logout removes the token and the cookie.
 
-* The application provides the `RememberMeIdentityStore`. A mechanism with `@RememberMe` and no such store fails when
-it is called; it never runs silently without the remember-me.
+* The application provides the `RememberMeIdentityStore`. A mechanism with `@RememberMe` and no such store, or with
+several, stops the start, and the message names the mechanism [.tag-new]#NEW#; up to 0.5.0 it failed when it was
+called. It never runs silently without the remember-me.
 * The `*Expression` attributes are Jakarta Expression Language, evaluated when they are needed, with the mechanism
 as `self` and the context of the call as `httpMessageContext`. An expression that cannot be evaluated is refused,
 never read as a default. Under Vidocq the engine is Peano, which the Security extension brings.
@@ -276,8 +279,8 @@ xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#res
 
 | `@LoginToContinue` on a mechanism of the application, and its `*Expression` attributes | The interceptor is not written; TCK `AppMemFormImmediateIT` is set aside.
 | Expressions other than a string literal in the mechanism definitions, `priorityExpression` and `useForExpression` of the in-memory store | Refused at deployment.
-| `@DatabaseIdentityStoreDefinition`, `@LdapIdentityStoreDefinition` | Milestone K4.
-| `@OpenIdAuthenticationMechanismDefinition`, `OpenIdContext` | Milestone K5, which the roadmap builds before K4. `kerckhoffs-core` already validates an ID token internally (RS256 signature against the provider's JSON Web Key Set, issuer, audience, expiry, nonce); no mechanism uses it yet.
+| `@DatabaseIdentityStoreDefinition`, `@LdapIdentityStoreDefinition` | Milestone K4. Until then the annotation is refused: a Vidocq application does not compile, another deployment does not start [.tag-new]#NEW#.
+| `@OpenIdAuthenticationMechanismDefinition`, `OpenIdContext` | Milestone K5, which the roadmap builds before K4. The annotation is refused in the same way [.tag-new]#NEW#. `kerckhoffs-core` already validates an ID token internally (RS256 signature against the provider's JSON Web Key Set, issuer, audience, expiry, nonce); no mechanism uses it yet.
 | `SecurityContext.hasAccessToWebResource`, `getAllDeclaredCallerRoles` | `false` and `UnsupportedOperationException`, see <<security-context>>.
 | `@RolesAllowed` through Jakarta Authorization | Not there; protect servlets with security constraints.
 | A CDI decorator on a mechanism | Vauban applies no `@Decorator` (CDI Lite); TCK `app-mem-basic-decorate` is 1 of 2 (KERCK-20261116-01).

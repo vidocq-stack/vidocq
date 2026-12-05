@@ -259,7 +259,7 @@ Container ceilings, applied to every application of the deployment on top of eac
 | `maxChunkedRequestBodySize`
 | 10 MiB
 | A request body that declares no `Content-Length` (HTTP/1.1 chunked, HTTP/2 without `content-length`), whoever reads it: the application stream, the form parser or the multipart parser. A body with a `Content-Length` is bounded by Chappe (`Server.Builder.maxRequestSize`, 10 MiB by default) instead. Chappe applies `maxRequestSize` to a chunked body too, its framing included: raise both to accept a larger one.
-| The read fails with an `IOException`. Uncaught out of a servlet on a synchronous dispatch: `413` when this limit is the one reached, `500` when Chappe's is, which is the case with the two defaults.
+| The read fails with an `IOException`. Uncaught out of a servlet on a synchronous dispatch: `413`, whether this limit or Chappe's is the one reached [.tag-new]#NEW#. Up to 0.5.0, Chappe's limit, the one reached with the two defaults, answered `500`.
 
 | `maxFormBodySize`
 | 2 MiB

@@ -4,4 +4,9 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
-_Nothing documented yet for this cycle. Add entries here (and place [.tag-new]#NEW# badges on the relevant pages) as features land on main._
+These changes are in the Vidocq extensions of Mansart; the bricks themselves did not change.
+
+* xref:configuration.adoc#check-on-start-explained[`vidocq.data.checkOnStart`]: the check at start opens a connection of the data sources the repositories use. An application with named data sources only starts without turning it off (BUG-20261204-52).
+* xref:configuration.adoc#named-explained[Named data sources]: a pool declared with `@VidocqDataSources("audit")` opens when its URL is in `VIDOCQ_POOL_AUDIT_URL` only; build the application again (BUG-20261204-53).
+* xref:configuration.adoc#other-layers[A mistyped `vidocq.pool` key] is named at start, in a WARNING with the key that was meant (BUG-20261204-54).
+* xref:vidocq-extension.adoc#mansart-pool-001[Startup report of the pools]: `min idle` no longer says `(boot only)`, and `MANSART-POOL-001` no longer says `on demand only`: the pool opens its `minIdle` connections again after the start too.

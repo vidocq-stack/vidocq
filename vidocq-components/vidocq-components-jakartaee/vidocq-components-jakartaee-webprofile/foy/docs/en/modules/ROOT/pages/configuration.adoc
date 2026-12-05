@@ -673,7 +673,7 @@ They protect the memory of the server. With Vidocq the defaults apply, and canno
 [#chunked-explained%collapsible]
 .How do I accept a body of more than 10 MiB?
 ====
-*Why one setting is not enough.* The Chappe server has its own limit on every body, `maxRequestSize`, 10 MiB too. It answers `413` to a larger `Content-Length` before Foy sees the request. It also stops a larger chunked body, and the read in the servlet then fails: a `500` when nobody catches it.
+*Why one setting is not enough.* The Chappe server has its own limit on every body, `maxRequestSize`, 10 MiB too. It answers `413` to a larger `Content-Length` before Foy sees the request. It also stops a larger chunked body, and the read in the servlet then fails: a `413` when nobody catches it [.tag-new]#NEW#, a `500` up to 0.5.0.
 
 *What to copy.* Raise both:
 

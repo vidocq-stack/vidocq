@@ -77,7 +77,7 @@ none of them is counted against the figures above.
 | `app-mem-form` (`AppMemFormImmediateIT` only) | `@LoginToContinue` with `*Expression` attributes. The interceptor is not written; no JSF is involved, the class is set aside with the annotation.
 | `app-securitycontext`, `app-securitycontext-customprincipal` | The application uses an EJB.
 | `app-db` | An EJB and a `@DataSourceDefinition` on an embedded database.
-| `app-ldap`, `app-ldap2`, `app-ldap3`, `app-custom-identity-store-handler` | An embedded LDAP directory (`@LdapIdentityStoreDefinition` is milestone K4). `app-custom-identity-store-handler` is 4 of 5 on the Kerckhoffs container: the red test reads groups from the directory.
+| `app-ldap`, `app-ldap2`, `app-ldap3`, `app-custom-identity-store-handler` | An embedded LDAP directory (`@LdapIdentityStoreDefinition` is milestone K4). `app-custom-identity-store-handler` was 4 of 5 on the Kerckhoffs container, the red test reading groups from the directory. It carries `@LdapIdentityStoreDefinition`, which Kerckhoffs now refuses at deployment [.tag-new]#NEW#: the whole application is refused, and was not run again since.
 | `app-openid`, `app-openid2`, `app-openid3` | An OpenID Connect provider (milestone K5).
 |===
 

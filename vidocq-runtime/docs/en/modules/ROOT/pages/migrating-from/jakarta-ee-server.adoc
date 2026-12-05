@@ -333,7 +333,7 @@ other pool has a name, a single segment without a dot.
 
 [source,properties]
 ----
-# The default pool: java:comp/DefaultDataSource, @Inject DataSource
+# The default pool: java:comp/DefaultDataSource, @Inject Instance<DataSource>
 vidocq.pool.url=jdbc:postgresql://db:5432/shop
 vidocq.pool.username=shop
 vidocq.pool.password=${SHOP_DB_PASSWORD}
@@ -343,6 +343,12 @@ vidocq.pool.maxSize=20
 vidocq.pool.orders.url=jdbc:postgresql://db:5432/orders
 vidocq.pool.orders.username=orders
 ----
+
+*The default pool is injected through `Instance`.* The pool extension adds its bean when the application starts,
+after the build has checked the injections: a plain `@Inject DataSource` fails the build with
+`[Vauban] Unsatisfied dependency` (Vidocq/vidocq#941). Write `@Inject Instance<DataSource> pool;` and call
+`pool.get()`, or look `java:comp/DefaultDataSource` up with the `naming` extension. A named pool is injected as on
+the server, `@Inject @Named("orders") DataSource`.
 
 [cols="2,3",options="header"]
 |===

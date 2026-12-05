@@ -116,7 +116,7 @@ The steps are the ones of xref:{page-component-version}@cassini::integration.ado
 | `src/main/resources/WEB-INF/`
 
 | `src/main/webapp/WEB-INF/tags/`
-| `src/main/resources/META-INF/resources/WEB-INF/tags/` (xref:configuration.adoc#tag-files-explained[why])
+| `src/main/resources/WEB-INF/tags/` [.tag-new]#NEW#; up to 0.5.0, `src/main/resources/META-INF/resources/WEB-INF/tags/` (xref:configuration.adoc#tag-files-explained[why])
 |===
 
 [#vidocq-maven]

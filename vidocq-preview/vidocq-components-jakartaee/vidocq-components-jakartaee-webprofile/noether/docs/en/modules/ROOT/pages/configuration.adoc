@@ -49,7 +49,7 @@ The `vidocq.persistence.*` keys are read by the Vidocq extension, and work in a 
 | Yes, the same properties
 
 | `jakarta.persistence.jdbc.url` and the other properties of <<standalone-connections>>
-| Not when the unit takes a pool: <<vidocq-datasource>>
+| Not when the unit takes a pool: <<vidocq-datasource>>. A `RESOURCE_LOCAL` unit keeps them without a default pool (<<without-a-pool>>)
 | On Tomcat and in a `main` with Weld, yes. On Open Liberty and Quarkus, no: the data source of the server (xref:integration.adoc#quarkus[Quarkus])
 | Yes
 
@@ -194,7 +194,9 @@ public void add(Book book) {
 ====
 *Why it exists.* `@GeneratedValue` without a strategy takes its numbers from a table, `SEQUENCE`, by blocks of 50. A block is taken on a connection of its own and committed at once, so that two transactions never wait for each other. While your transaction holds one connection, the block needs another one.
 
-*What you observe.* Nothing, as long as the pool has a free connection. With `vidocq.pool.maxSize=1`, the first `persist` waits five seconds, then fails: _no connection available within PT5S_. Under load, count one more connection than you have transactions at once.
+*What you observe.* Nothing, as long as the pool has a free connection. With `vidocq.pool.maxSize=1`, or the `maxSize` of the named pool of the unit, the start stops [.tag-new]#NEW#: _Persistence unit library is on a pool with vidocq.pool.maxSize=1, but a TABLE identifier generator needs at least 2 connections ... Set vidocq.pool.maxSize to 2 or more._ Up to 0.5.0 the application started, and the first `persist` waited five seconds, then failed: _no connection available within PT5S_. Under load, count one more connection than you have transactions at once: that one is not checked.
+
+The check needs the size in `vidocq.properties` (or another configuration source), next to the URL of that pool. It is not made for a JTA unit whose `non-jta-datasource` names another pool: the blocks are then taken there.
 
 *When to change it.* To keep these short transactions away from a pool that is often full. The pool named here must reach the same database.
 
@@ -217,7 +219,10 @@ The pool itself is another extension, Mansart Pool. The keys you need most:
 | Its size and its waiting time: xref:{page-component-version}@mansart::configuration.adoc#with-vidocq[Mansart's Configuration].
 |===
 
-A unit never uses its own `jakarta.persistence.jdbc.*` properties when the application has a pool: they are ignored without a message.
+A unit never uses its own `jakarta.persistence.jdbc.*` properties when the application has a pool for it: they are ignored without a message. A JTA unit always takes a pool.
+
+[#without-a-pool]
+A `RESOURCE_LOCAL` unit that names no pool and has a `jakarta.persistence.jdbc.url` keeps its own connection when the application has no default pool, no `vidocq.pool.url`, even with the pool extension [.tag-new]#NEW#. The startup report says `RESOURCE_LOCAL on the connection of its own properties`. Up to 0.5.0, such a unit failed at start on the missing default pool. As soon as `vidocq.pool.url` is set, the unit takes that pool instead.
 
 [#vidocq-entities]
 === The entities of a unit
@@ -419,7 +424,7 @@ Noether reads no configuration file of its own, no environment variable, and no 
 ====
 *Why it exists.* `DriverManager` finds a driver by itself when it can see its jar: in a plain `main`, leave the property out.
 
-*When it is needed.* When the driver sits where `DriverManager` does not look. Inside a WAR on Tomcat, and in the module layer of a Vidocq application that has no pool, the factory fails with _No suitable driver found for jdbc:h2:mem:library_. Name the driver and it works:
+*When it is needed.* When the driver sits where `DriverManager` does not look, and Noether does not find it either. When `DriverManager` has no driver for the URL, Noether now looks among the `java.sql.Driver` services of the unit's class loader [.tag-new]#NEW#: the jars of H2 and PostgreSQL declare one, so the module layer of a Vidocq application that has no pool needs no property any more. Up to 0.5.0, and inside a WAR on Tomcat with that version, the factory failed with _No suitable driver found for jdbc:h2:mem:library_. A WAR on Tomcat with this line was not tried. Naming the driver always works:
 
 [source,xml]
 ----
@@ -487,7 +492,7 @@ With `noether-jpa-pool-mansart` next to Noether, the connections of a unit that 
 
 *What to count.* One per transaction that runs at the same time, and one more for the identifiers: `@GeneratedValue` without a strategy takes blocks of numbers on a connection of its own. A unit with such an identifier and a `max-size` of `1` is refused when the factory is created, with _needs at least 2 connections_.
 
-*What it does not cover.* These four properties do nothing on a `DataSource` you pass, nor on a server's data source, nor on Vidocq, whose pool has its own keys (<<vidocq-datasource>>).
+*What it does not cover.* These four properties do nothing on a `DataSource` you pass, nor on a server's data source, nor on Vidocq, whose pool has its own keys (<<vidocq-datasource>>). Noether does not know the size of such a `DataSource`, and checks nothing: give it two connections at least. On Vidocq, the extension tells Noether the `maxSize` of the pool, and the same check is made, with `vidocq.pool.maxSize` in its message [.tag-new]#NEW#: <<identifiers-explained>>.
 ====
 
 [#persistence-xml]
@@ -696,7 +701,7 @@ The persistence context, the first level, has no setting: it lives as long as it
 
 | `jakarta.persistence.cache.retrieveMode`, `jakarta.persistence.cache.storeMode`
 | `USE`, `USE`
-| How one entity manager, one `find` or one query uses it. Not a property of the unit: it is ignored there. See <<hints>>.
+| How the entity managers use it. On the unit [.tag-new]#NEW#, the modes each entity manager of the unit starts with; an entity manager, a `find` or a query can still change them: <<hints>>. A value that is no mode refuses the factory: _Invalid value 'SOMETIMES' for jakarta.persistence.cache.retrieveMode_. Up to 0.5.0 they were ignored on the unit.
 |===
 
 [#shared-cache-explained%collapsible]
@@ -817,7 +822,7 @@ A hint is a setting for one query (`setHint`), one `find`, `lock` or `refresh` (
 | Milliseconds.
 
 | `jakarta.persistence.cache.retrieveMode`, `jakarta.persistence.cache.storeMode`
-| the entity manager, queries, `find`, `refresh`
+| the unit [.tag-new]#NEW#, the entity manager, queries, `find`, `refresh`
 | `USE` or `BYPASS`, and `USE`, `BYPASS` or `REFRESH`: the constant or its name. xref:usage.adoc#second-level-cache-and-bean-validation[What they do]
 
 | `jakarta.persistence.fetchgraph`, `jakarta.persistence.loadgraph`
@@ -841,7 +846,6 @@ Without a message, whatever the place:
 
 * every `hibernate.*` and `eclipselink.*` property: xref:migration.adoc[Migration] gives what replaces them;
 * `jakarta.persistence.lock.scope` and `jakarta.persistence.bean.manager`;
-* `jakarta.persistence.cache.retrieveMode` and `jakarta.persistence.cache.storeMode` as properties of the unit or of the factory;
 * a name written wrong. On Vidocq too: the key `vidocq.persistence.library.properties.` accepts any name after it.
 
 When a property seems to do nothing, compare its name with this page first.

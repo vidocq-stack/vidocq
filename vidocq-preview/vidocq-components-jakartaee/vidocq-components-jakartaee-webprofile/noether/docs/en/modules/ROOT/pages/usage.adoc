@@ -145,7 +145,9 @@ as embeddables. See xref:concepts.adoc#entity-access[Entity access].
 identifier, the named sequence when the generator names one, and otherwise a table generator: table `SEQUENCE`,
 columns `SEQ_NAME` and `SEQ_COUNT`, blocks of 50. A table generator allocates its blocks on a connection of its own,
 committed on its own, so the unit needs two connections at once: a Noether pool below two connections is refused,
-and a JTA unit allocates through its `<non-jta-data-source>`, which it then must have.
+and so is a `DataSource` the container gives with its size, as Vidocq does for `vidocq.pool.maxSize=1` [.tag-new]#NEW#
+(xref:configuration.adoc#identifiers-explained[Configuration]). The size of another `DataSource` is not known, and
+not checked. A JTA unit allocates through its `<non-jta-data-source>`, which it then must have.
 
 == Reading and writing
 
@@ -331,7 +333,8 @@ between tests).
 * *Second-level cache.* `<shared-cache-mode>` turns on the factory's cache: `ALL`, `ENABLE_SELECTIVE` (entities
   marked `@Cacheable`, also the behaviour of `UNSPECIFIED`), `DISABLE_SELECTIVE` or `NONE`. Changes are published
   to it only after their transaction commits. `jakarta.persistence.cache.retrieveMode` and `storeMode` apply to the
-  entity manager, to `find` and `refresh`, and to a query (`setCacheRetrieveMode`, `setCacheStoreMode` or the
+  unit, where they are the modes each entity manager starts with [.tag-new]#NEW#, to the entity manager, to `find`
+  and `refresh`, and to a query (`setCacheRetrieveMode`, `setCacheStoreMode` or the
   hints). A query starts with the modes of its entity manager; `BYPASS` reads the database without publishing what it
   loads, `REFRESH` replaces the cached state with the database's.
 * *Bean Validation.* With a Jakarta Validation provider on the path, entities are validated before persist and

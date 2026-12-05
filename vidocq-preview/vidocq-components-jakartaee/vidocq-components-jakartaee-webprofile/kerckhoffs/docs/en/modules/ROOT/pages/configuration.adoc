@@ -143,7 +143,7 @@ Put one of these annotations on a bean of the application, a class with `@Depend
 
 | `@OpenIdAuthenticationMechanismDefinition`
 |
-| *Does nothing yet.* <<ignored-explained,What happens if I use it?>>
+| *Not implemented yet*: the build fails [.tag-new]#NEW#. <<ignored-explained,What happens if I use it?>>
 |===
 
 A class of yours that implements `HttpAuthenticationMechanism` is the other way: xref:usage.adoc#your-own-mechanism[Your own mechanism].
@@ -187,11 +187,18 @@ A class of yours that implements `HttpAuthenticationMechanism` is the other way:
 ====
 *Why it exists.* They are in the API of Jakarta Security, which Kerckhoffs brings, so the code compiles. Kerckhoffs does not implement them yet.
 
-*What you observe.* No error, at build or at start. Protected addresses answer `401` to everybody, whatever the password, and open ones keep working.
+*What you observe* [.tag-new]#NEW#. A Vidocq application does not compile: the Security extension runs at build, and refuses the annotation. Elsewhere, the start fails. The message names each annotation and its class:
+
+[source,text]
+----
+Kerckhoffs does not implement these definitions yet, remove them. @LdapIdentityStoreDefinition on com.acme.shop.Directory: write a bean that implements IdentityStore and looks the caller up there
+----
+
+Up to 0.5.0, nothing failed: protected addresses answered `401` to everybody, whatever the password.
 
 *When to change it.* Until they exist, write an <<users,identity store>> that asks your database or your directory, and your own mechanism for OpenID Connect. Progress: xref:usage.adoc#not-supported-yet[Not supported yet].
 
-*What it does not cover.* Anything: `@OpenIdAuthenticationMechanismDefinition`, `@DatabaseIdentityStoreDefinition` and `@LdapIdentityStoreDefinition` are all ignored in the same way.
+*What it does not cover.* Anything: `@OpenIdAuthenticationMechanismDefinition`, `@DatabaseIdentityStoreDefinition` and `@LdapIdentityStoreDefinition` are all refused in the same way.
 ====
 
 [#two-mechanisms-explained%collapsible]
@@ -199,7 +206,7 @@ A class of yours that implements `HttpAuthenticationMechanism` is the other way:
 ====
 *Why it exists.* One mechanism is asked for every request of the application.
 
-*What you observe.* With two annotations and nothing else, every request is a `500`, open addresses included, and the log says `Ambiguous dependency: 2 beans match`. The start does not fail.
+*What you observe.* With two annotations and nothing else, the start fails [.tag-new]#NEW#: `Every request would fail: several authentication mechanisms are enabled and nothing chooses between them: ... Keep one, or write a bean that implements HttpAuthenticationMechanismHandler`. Up to 0.5.0 the application started, and every request was a `500`, open addresses included.
 
 *When to change it.* Write the class that chooses, a bean that implements `HttpAuthenticationMechanismHandler`: xref:usage.adoc#mechanism-handler[A handler that chooses the mechanism].
 
@@ -241,7 +248,7 @@ An _identity store_ answers whether a password is right, and which groups the ca
 
 | `@DatabaseIdentityStoreDefinition`, `@LdapIdentityStoreDefinition`
 |
-| *Do nothing yet.* <<ignored-explained,What happens if I use them?>>
+| *Not implemented yet*: the build fails [.tag-new]#NEW#. <<ignored-explained,What happens if I use them?>>
 |===
 
 Without any store, the application starts, and every password is refused with a `401`. Several stores together: xref:usage.adoc#identity-store-handler[How the stores answer together].
@@ -293,7 +300,7 @@ Two annotations, on a *mechanism class of yours*. The ones BASIC and FORM use ar
 ====
 *Why it exists.* The cookie holds a random token, not the user. Something must remember which user each token stands for, and forget it at logout: only you know where to store that.
 
-*What you observe.* Without it, *every* request is a `500`, and the log says `No bean found for type: jakarta.security.enterprise.identitystore.RememberMeIdentityStore`. The start does not fail.
+*What you observe.* Without it, the start fails [.tag-new]#NEW#: `Every request would fail: @RememberMe of com.acme.shop.LoginMechanism needs one store for its tokens, and no bean implements RememberMeIdentityStore`. Up to 0.5.0 the application started, and *every* request was a `500`.
 
 *When to change it.* Write a bean that implements `RememberMeIdentityStore`: `generateLoginToken` creates and stores a token, `validate` finds its user, `removeLoginToken` deletes it.
 

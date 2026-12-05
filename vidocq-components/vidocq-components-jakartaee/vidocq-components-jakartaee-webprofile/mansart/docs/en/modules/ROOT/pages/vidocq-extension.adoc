@@ -53,7 +53,7 @@ The summary names the pools and their total size: `2 pools (@Default, audit), 12
 | The user name, in a `dev` launch only.
 
 | `<label> size`
-| `min idle 0 (boot only), max 8`. The words `(boot only)` are outdated: the pool opens its `minIdle` connections at start and again later, when it lost some (xref:configuration.adoc#min-idle-explained[`minIdle`]).
+| `min idle 0, max 8` [.tag-new]#NEW#. The pool opens its `minIdle` connections at start and again later, when it lost some (xref:configuration.adoc#min-idle-explained[`minIdle`]). Up to 0.5.0 the row said `min idle 0 (boot only), max 8`, which was wrong.
 
 | `<label> timeouts`
 | `acquire PT5S, idle PT10M, lifetime PT30M`.
@@ -84,7 +84,7 @@ mansart-pool  Mansart pools | 1 ms
   2 pools (@Default, audit), 12 connections max
   @Default           jdbc:h2:mem:mansart-vidocq-demo;DB_CLOSE_DELAY=-1
   @Default user      sa
-  @Default size      min idle 0 (boot only), max 8
+  @Default size      min idle 0, max 8
   @Default timeouts  acquire PT5S, idle PT10M, lifetime PT30M
   @Default checks    validation PERIODIC PT1S, leaks off
   @Default xa        org.h2.jdbcx.JdbcDataSource
@@ -163,12 +163,14 @@ UPDATE tasks SET priority = 'HIGH' WHERE id = :id RETURNING id, priority      pa
 [#mansart-pool-001]
 === MANSART-POOL-001 — pre-fill opened nothing
 
-A pool whose `minIdle` asks for connections at boot opened none of them. The pool gives up its pre-fill at the first failure, without a word, so the first requests open the connections, and fail if the cause is still there. The pool also tries again at its next pass, every quarter of `idleTimeout`:
+A pool whose `minIdle` asks for connections at boot opened none of them. The pool gives up its pre-fill at the first failure, without a word, so the first requests open the connections, and fail if the cause is still there. The pool also tries again at its next pass, every quarter of `idleTimeout`, and the message says so [.tag-new]#NEW#:
 
 [source,text]
 ----
-[MANSART-POOL-001] Pool 'ghost' opened none of the 1 connection its minIdle asks for at boot: the pool gave up at the first failure and opens connections on demand only Check vidocq.pool.ghost.url, the credentials and the JDBC driver on the module path
+[MANSART-POOL-001] Pool 'ghost' opened none of the 1 connection its minIdle asks for at boot: the pool gave up at the first failure and opens them later, on demand or at its next maintenance. Check vidocq.pool.ghost.url, the credentials and the JDBC driver on the module path
 ----
+
+Up to 0.5.0 the message ended with `opens connections on demand only`, which was wrong: the passes of the pool already opened them again.
 
 Check the URL, the credentials and the JDBC driver of that pool.
 
@@ -179,7 +181,7 @@ A named pool is open, but no `@Named("<name>") DataSource` bean serves it: the b
 
 [source,text]
 ----
-[MANSART-POOL-002] Named pool 'ghost' is open, but no @Named("ghost") DataSource bean serves it: an injection or a repository routed to it fails on first use Add vidocq-runtime-mansart-pool-datasources-codegen to the annotationProcessorPaths of the application, and declare 'ghost' where the build sees it: vidocq.pool.ghost.url in vidocq.properties, or @VidocqDataSources("ghost")
+[MANSART-POOL-002] Named pool 'ghost' is open, but no @Named("ghost") DataSource bean serves it: an injection or a repository routed to it fails on first use. Add vidocq-runtime-mansart-pool-datasources-codegen to the annotationProcessorPaths of the application, and declare 'ghost' where the build sees it: vidocq.pool.ghost.url in vidocq.properties, or @VidocqDataSources("ghost")
 ----
 
 When the container cannot say which beans it has, no pool is flagged: the report never guesses.
@@ -253,7 +255,7 @@ Mansart could not build the model of a repository's primary entity: its generate
 
 [source,text]
 ----
-[MANSART-DATA-001] The model of entity com.acme.Invoice could not be read (io.vidocq.mansart.data.core.MansartDataException) Check its mapping annotations; Mansart could not build its model, so its repositories may fail too.
+[MANSART-DATA-001] The model of entity com.acme.Invoice could not be read (io.vidocq.mansart.data.core.MansartDataException). Check its mapping annotations; Mansart could not build its model, so its repositories may fail too.
 ----
 
 Check the entity's `jakarta.persistence` annotations, its id and its constructor. An entity Mansart has a generated model for needs no `opens` (xref:{page-component-version}@vidocq::java-modules.adoc#entities[Entities and repositories]).

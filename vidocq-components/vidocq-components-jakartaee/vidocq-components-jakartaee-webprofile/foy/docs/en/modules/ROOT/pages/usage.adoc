@@ -400,7 +400,7 @@ Strict framing::
 The boundary is at most 70 characters (RFC 2046) and every line must end with CRLF: bare LF line endings are not tolerated and make the body malformed. A malformed body makes `getParts()` throw an `IOException`; read through `getParameter*`, it surfaces as an unchecked exception and the client sees `500`, not `400`.
 
 Errors the application does not catch::
-A multipart limit (`maxFileSize`, `maxRequestSize`, the container limits below) or `maxChunkedRequestBodySize` thrown out of a servlet answers `413` on a synchronous dispatch. The limit of the Chappe server, reached while the servlet reads a chunked body, answers `500`. Thrown from a `Runnable` passed to `AsyncContext.start`, it still answers `500`. A form body above `maxFormBodySize` also answers `500` when uncaught.
+A multipart limit (`maxFileSize`, `maxRequestSize`, the container limits below) or `maxChunkedRequestBodySize` thrown out of a servlet answers `413` on a synchronous dispatch. The limit of the Chappe server, reached while the servlet reads a chunked body, answers `413` too [.tag-new]#NEW#; up to 0.5.0 it answered `500`. Thrown from a `Runnable` passed to `AsyncContext.start`, it still answers `500`. A form body above `maxFormBodySize` also answers `500` when uncaught.
 
 After a successful parse, the rest of the body (the epilogue after the closing delimiter) is read to its end, within the same limits, so the trailer fields of a chunked body are ready. A client that stalls after the closing delimiter of a `Content-Length` body therefore delays the return of `getParts()` until it sends the rest or the read times out.
 

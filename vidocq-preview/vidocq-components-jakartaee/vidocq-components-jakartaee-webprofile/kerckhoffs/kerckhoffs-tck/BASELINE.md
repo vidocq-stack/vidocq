@@ -79,6 +79,10 @@ The container installs the mechanism of the war on that hook, as the Vidocq runt
 Not claimed: this is one application of the TCK. The others need an EJB, a `DataSource`, an embedded directory or an
 OpenID provider, and are not run yet.
 
+Since 2026-12-04 (BUG-20261205-03, Vidocq/vidocq#947), Kerckhoffs refuses `@LdapIdentityStoreDefinition` at
+deployment instead of ignoring it. `app-custom-identity-store-handler` carries one: its deployment is now refused, and
+its "4 of 5 green" above no longer holds. It was not run again.
+
 ## Next
 
 Scope decision (2026-11-16): for now Kerckhoffs stays on the Jakarta Security 4.0 TCK **without JSF**. Per application,

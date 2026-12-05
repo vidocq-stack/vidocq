@@ -81,9 +81,9 @@ Everything is under `src/main/resources`, not `src/main/webapp`.
 | none
 | The description of your tags written in Java.
 
-| `META-INF/resources/WEB-INF/tags/price.tag`
+| `WEB-INF/tags/price.tag`
 | none
-| Your tag files. <<tag-files-explained,Why not WEB-INF/tags?>>
+| Your tag files [.tag-new]#NEW#. `META-INF/resources/WEB-INF/tags/` works too. <<tag-files-explained,Why did 0.5.0 refuse WEB-INF/tags?>>
 
 | `WEB-INF/web.xml`
 | none
@@ -112,13 +112,13 @@ Everything is under `src/main/resources`, not `src/main/webapp`.
 ====
 
 [#tag-files-explained%collapsible]
-.Tag files: why not in WEB-INF/tags, like the rest?
+.Tag files: why did 0.5.0 refuse them in WEB-INF/tags?
 ====
-*Why it exists.* This is a defect of the build under Vidocq: it reads a tag file of `src/main/resources/WEB-INF` twice.
+*Why it exists.* The build under Vidocq stages the web root from the classes, `WEB-INF` included, so it finds a tag file of `src/main/resources/WEB-INF` twice. It now takes a path found twice with the same content as one file [.tag-new]#NEW# (BUG-20261205-01).
 
-*What you observe.* The build fails: `Cannot compile the JSP pages of module com.acme.my.pages: Resource supplied more than once: /WEB-INF/tags/price.tag`.
+*What you observe.* Up to 0.5.0 the build failed: `Cannot compile the JSP pages of module com.acme.my.pages: Resource supplied more than once: /WEB-INF/tags/price.tag`. Now it fails only when the two copies differ.
 
-*When to change it.* Put the file in `src/main/resources/META-INF/resources/WEB-INF/tags/`. The pages still name it by its usual path:
+*When to change it.* On 0.5.0, put the file in `src/main/resources/META-INF/resources/WEB-INF/tags/`. Either way, the pages name it by its usual path:
 
 [source,jsp]
 ----
