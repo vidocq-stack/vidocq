@@ -290,3 +290,52 @@ jobs:
           pr-title: ${{ github.event.pull_request.title }}
           pr-author: ${{ github.event.pull_request.user.login }}
           pr-url: ${{ github.event.pull_request.html_url }}
+
+  # The merge-bot's push mode (merge-bot.yml): /merge on a pull request whose checks still run queues it, with a mark
+  # in a comment of the bot naming the head (Vidocq/ci, merge-bot/push.py), and this run merges it when it is green.
+  # merge-queued only reads that mark, through the API, without a checkout; merge runs the bot for a pull request
+  # queued at this very head, and the bot checks it all again.
+  merge-queued:
+    needs: [pr-validate]
+    if: success() && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: vidocq-runner
+    outputs:
+      queued: ${{ steps.mark.outputs.queued }}
+    steps:
+      - name: Is this pull request queued for a merge at this head?
+        id: mark
+        env:
+          TOKEN: ${{ secrets.VIDOCQ_BOT_TOKEN }}
+          API: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json, os, re, urllib.request
+          mark = re.compile(r"<!-- merge-bot-queue: ([0-9a-f]{40}|none) -->")
+          head, page = "none", 1
+          while True:
+              req = urllib.request.Request(f"{os.environ['API']}/issues/{os.environ['PR']}/comments?limit=50&page={page}",
+                                           headers={"Authorization": "token " + os.environ["TOKEN"]})
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  comments = json.load(resp)
+              for c in comments:
+                  if (c.get("user") or {}).get("login") == "vidocq-ci-bot":
+                      for m in mark.finditer(c.get("body") or ""):
+                          head = m.group(1)
+              if len(comments) < 50:
+                  break
+              page += 1
+          print(f"queued={str(head == os.environ['HEAD_SHA']).lower()}")
+          PY
+
+  merge:
+    needs: [merge-queued]
+    if: needs.merge-queued.outputs.queued == 'true'
+    runs-on: vidocq-runner
+    uses: https://codefloe.com/Vidocq/ci/.forgejo/workflows/merge-bot-reusable.yml@main
+    with:
+      pr-number: ${{ github.event.pull_request.number }}
+      merge-mode: push
+      overlap-check: .forgejo/scripts/merge-overlap.py
+    secrets: inherit

@@ -29,4 +29,9 @@ jobs:
     with:
       pr-number: ${{ github.event.inputs.pr-number }}
       merge: ${{ github.event.inputs.merge || 'true' }}
+      # The bot pushes the validated head to main itself, without validating a rebase again unless main and the pull
+      # request changed the same module (merge-overlap.py); a pull request whose checks still run is merged at the
+      # end of its pr-validate run (pr.yml, job merge). CONTRIBUTING.md of vidocq-parent, "Merging a pull request".
+      merge-mode: push
+      overlap-check: .forgejo/scripts/merge-overlap.py
     secrets: inherit

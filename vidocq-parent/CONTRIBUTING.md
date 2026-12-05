@@ -115,20 +115,35 @@ By making a contribution to this project, I certify that:
 
 ## Merging a pull request
 
-`main` is protected with `require_signed_commits`, and Codefloe has no instance
-signing key: a server-side merge, squash or rebase would produce an unsigned
-commit and be rejected. Pull requests are therefore merged **fast-forward only**
-(the default merge style on this repository), which keeps every original
-signature. Two comment commands are available on this repository (pilot of the
-`Vidocq/ci` merge-bot, restricted to members with write access):
+`main` is protected with `require_signed_commits`. Codefloe signs a server-side
+merge only for an account with two-factor authentication, so its merge button
+only fast-forwards a pull request that is up to date with `main`. **Write
+`/merge` in a comment instead** (the `Vidocq/ci` merge-bot, restricted to
+members with write access): you do not rebase by hand any more.
 
 | Command | Effect |
 |---------|--------|
+| `/merge` | Merges the pull request once `pr-validate` is green on its head: at once when it is, or at the end of the run that is going (the bot comments that it is queued). The bot pushes it to `main` itself. |
 | `/rebase` | Rebase the PR branch on `main`, re-sign every replayed commit with the Vidocq CI Bot key, force-push |
-| `/merge` | Same as `/rebase`, then wait for the required checks and fast-forward merge |
 
-The author, message and `Signed-off-by` trailer of each commit are preserved;
-only the signature (and committer) becomes the CI bot's.
+What `/merge` pushes to `main` (the merge-bot's push mode):
+
+- **Up to date with `main`**: the validated head, as it is.
+- **Behind `main`**: rebased onto `main` and re-signed with the bot's key, then
+  pushed **without running `pr-validate` again**, unless `main` and the pull
+  request changed the same module
+  (`.forgejo/scripts/merge-overlap.py`, which counts a parent `pom.xml` as a
+  change of every module inheriting from it). Then the rebased head is pushed
+  to the pull request instead, `pr-validate` runs again, and the pull request
+  is merged at the end of that run if it is green.
+- **A conflict with `main`**: refused. Rebase by hand, push, then `/merge`.
+- **A push after `/merge`**: not merged. `/merge` again once you are done.
+
+A rebase that was not validated again is checked by the build of `main`. If it
+breaks `main`, fix or revert at once. The pull request is recorded as merged by
+the commit the bot pushed. The author, message and `Signed-off-by` trailer of
+each commit are preserved; a rebased commit's signature (and committer) becomes
+the CI bot's.
 
 ## Code conventions
 
