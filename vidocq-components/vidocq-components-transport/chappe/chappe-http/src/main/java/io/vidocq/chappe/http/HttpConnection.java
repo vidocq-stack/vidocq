@@ -92,6 +92,8 @@ public final class HttpConnection {
     private volatile boolean probeArmed;
     private volatile Runnable disconnectCallback;
     private volatile Thread probeThread;
+    /** Set when the probe found the client of the current exchange gone: no next request is read. */
+    private volatile boolean clientLeft;
 
     /**
      * The channels a connection reads from, writes to and closes: the socket itself in clear text, the
@@ -186,6 +188,7 @@ public final class HttpConnection {
     private boolean exchange() throws IOException {
         parser.reset();
         request.reset();
+        clientLeft = false;
 
         // 0-2. Request head: idle wait, request-line and headers, Host header.
         if (!readRequestHead()) {
@@ -233,6 +236,14 @@ public final class HttpConnection {
             } finally {
                 disarmDisconnectProbe();
             }
+        }
+
+        // A client the probe found gone, or a release interrupted (the server stops), ends the
+        // connection: the requests the client pipelined before it left are never parsed into the
+        // request a producer may still read (BUG-20261205-87).
+        if (clientLeft || Thread.currentThread().isInterrupted()) {
+            lingerOnClose = false;
+            return false;
         }
 
         return afterResponse(bodyStream, keepAlive);
@@ -618,6 +629,7 @@ public final class HttpConnection {
     private void fireDisconnect() {
         if (!probeArmed) return;
         probeArmed = false;
+        clientLeft = true;
         Runnable cb = disconnectCallback;
         disconnectCallback = null;
         if (cb != null) {

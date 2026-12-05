@@ -68,11 +68,19 @@ cause hypothesis, and status.
   `HEAD`, `204` or `304` was answered, and arms the probe meanwhile to learn that the client left.
 - **Symptom**: `Request.onDisconnect` armed from `Body.release()` (after the handler returned) left the probe
   running after the release: it read the connection while the next request was parsed, and the next request
-  could not arm one (`onDisconnect` answered `false`).
-- **Minimal repro**: `DisconnectProbeTest.aProbeArmedWhileTheResponseBodyIsReleasedStopsWithTheRelease`.
-- **Cause**: the probe was disarmed only when the handler returned and when the connection closed.
+  could not arm one (`onDisconnect` answered `false`). Once that was fixed, a probe that fired went on to the next
+  request of the connection: a client that half-closed behind a pipelined request had that request parsed, into the
+  same `Request` object, while the producer the release waited for could still read it.
+- **Minimal repro**: `DisconnectProbeTest.aProbeArmedWhileTheResponseBodyIsReleasedStopsWithTheRelease`;
+  `DisconnectProbeTest.aProbeThatFiresWhileTheResponseBodyIsReleasedClosesTheConnection` (`HEAD /first` and a
+  pipelined `GET /second`, then a half-close: `/second` was served).
+- **Cause**: the probe was disarmed only when the handler returned and when the connection closed, and a probe that
+  fired did not stop the connection from serving a next request.
 - **Fix**: `HttpConnection` disarms the probe once the response body is released, before it reads the connection
-  again. The Javadoc of `Request.onDisconnect` says the probe may be armed from `Body.release()` and stops with it.
+  again, and closes the connection after the response when the probe fired during the exchange (or the release
+  returned with the thread interrupted): the bytes the client sent before it left are never parsed. The Javadoc of
+  `Request.onDisconnect` says the probe may be armed from `Body.release()`, stops with it, and that a connection
+  whose probe fired serves no next request.
 
 ## BUG-20261205-85 — HTTP/1.1: the chunked decoder read framing a strict front proxy reads otherwise (request smuggling)
 

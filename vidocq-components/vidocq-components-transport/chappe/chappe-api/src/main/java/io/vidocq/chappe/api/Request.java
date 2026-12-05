@@ -126,6 +126,10 @@ public interface Request {
      * the answer to a {@code HEAD}) learns that the client left. That probe is
      * disarmed once the release returns, before the connection is read again.
      *
+     * <p>Once the callback fired, the connection serves no next request: it
+     * closes after the response, and the requests the client pipelined before
+     * it left are never read.
+     *
      * @return {@code true} if the probe was armed; {@code false} when the
      *         transport cannot probe — current limitations: TLS and HTTP/2
      *         connections, and requests whose body has not been fully
