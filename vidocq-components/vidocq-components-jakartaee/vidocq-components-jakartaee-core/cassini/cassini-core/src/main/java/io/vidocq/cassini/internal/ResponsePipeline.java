@@ -132,7 +132,7 @@ final class ResponsePipeline {
         for (var fe : host.filters().responseFilters()) {
             boolean applies = globalOnly
                     ? fe.appliesTo(null, null)
-                    : fe.appliesTo(route.javaMethod(), route.implementationMethod(), route.beanClass());
+                    : fe.appliesTo(route);
             if (applies) {
                 // §9.2: the @Context fields of a response filter, like those of the request filters and providers.
                 // With no resource method matched, they describe the request alone (§6.7.1, CASSINI-054).
@@ -241,7 +241,7 @@ final class ResponsePipeline {
         // registered, delay selection — an interceptor may rewrite
         // type/mediaType (setType, setMediaType) to match a different MBR.
         var rInterceptorsForChoice = route == null ? host.filters().readerInterceptorsFor(null, null)
-                : host.filters().readerInterceptorsFor(route.javaMethod(), route.implementationMethod(), route.beanClass());
+                : host.filters().readerInterceptorsFor(route);
         if (reader == null && rInterceptorsForChoice.isEmpty()) {
             throw new WebApplicationException(
                     "No MessageBodyReader for " + type.getName() + " / " + MediaTypes.format(ct), 415);
@@ -353,7 +353,7 @@ final class ResponsePipeline {
         // §6.5.2: if route==null (pre-matching abort/exception), only globally
         // bound writer interceptors apply.
         var wInterceptors = route == null ? host.filters().writerInterceptorsFor(null, null)
-                : host.filters().writerInterceptorsFor(route.javaMethod(), route.implementationMethod(), route.beanClass());
+                : host.filters().writerInterceptorsFor(route);
         if (wInterceptors.isEmpty()) {
             MessageBodyRegistry.writeTo(writer, entity, type, genericType, anns, finalMt, outHeaders, bos);
         } else {

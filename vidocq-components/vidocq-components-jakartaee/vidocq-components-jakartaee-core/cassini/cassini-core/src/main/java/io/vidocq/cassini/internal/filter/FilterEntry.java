@@ -19,6 +19,7 @@
  */
 package io.vidocq.cassini.internal.filter;
 
+import io.vidocq.cassini.internal.ResourceMethod;
 import io.vidocq.cassini.internal.gen.ProviderDescriptors;
 import io.vidocq.cassini.spi.gen.ProviderDescriptor;
 import jakarta.annotation.Priority;
@@ -26,6 +27,7 @@ import jakarta.annotation.Priority;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -141,6 +143,41 @@ public record FilterEntry<T>(
         collectAnnotationsOfType(declaringClass, owned);
         collectAnnotationsOfType(method, owned);
         collectAnnotationsOfType(implementation, owned); // a set: the same method twice adds nothing
+        return ownsAll(owned);
+    }
+
+    /**
+     * True if the filter applies to {@code route}: to its resource method, or to one of the classes and methods it is
+     * also bound by ({@link ResourceMethod#boundAlsoBy}), those of the type a sub-resource locator declares among them.
+     * A name binding read on any of them, or a dynamic target any of them is, binds it: a route on the object a locator
+     * returned never binds fewer filters than the route of the type it declares (BUG-20261205-96).
+     */
+    public boolean appliesTo(ResourceMethod route) {
+        List<ResourceMethod.BindingSite> sites = route.boundAlsoBy();
+        if (sites.isEmpty()) return appliesTo(route.javaMethod(), route.implementationMethod(), route.beanClass());
+        if (dynamicTarget != null) {
+            if (dynamicTarget.equals(route.javaMethod()) || dynamicTarget.equals(route.implementationMethod())) {
+                return true;
+            }
+            for (var site : sites) {
+                if (dynamicTarget.equals(site.method())) return true;
+            }
+            return false;
+        }
+        if (nameBindings.isEmpty()) return true;
+        Set<Class<? extends Annotation>> owned = new HashSet<>();
+        collectAnnotationsOfType(route.beanClass(), owned);
+        collectAnnotationsOfType(route.javaMethod(), owned);
+        collectAnnotationsOfType(route.implementationMethod(), owned);
+        for (var site : sites) {
+            collectAnnotationsOfType(site.resourceClass(), owned);
+            collectAnnotationsOfType(site.method(), owned);
+        }
+        return ownsAll(owned);
+    }
+
+    /** Whether {@code owned}, with the name bindings of the Application subclass, holds every name binding of this filter. */
+    private boolean ownsAll(Set<Class<? extends Annotation>> owned) {
         // §6.5.2: a @NameBinding on the Application subclass
         // (retrieved via ParamExtractor.currentApplication) applies to
         // all resources and all filters → global bindings.

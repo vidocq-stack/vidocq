@@ -20,6 +20,8 @@
 package io.vidocq.cassini.internal;
 
 import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -47,6 +49,10 @@ import java.util.Set;
  *                        (§6.5.2): a security annotation on it must not be ignored (BUG-20261204-13). On a route a
  *                        sub-resource locator leads to, the class of the object it returns decides it, at the request
  *                        ({@link #onInstanceOf}).
+ * @param boundAlsoBy     the other classes and methods whose annotations bind this route's filters and that the
+ *                        dynamic features see: on a route a sub-resource locator leads to, the classes between the
+ *                        object it returned and the type it declares, that type included, with the method of each that
+ *                        implements {@code javaMethod}. Empty on a route the scan made.
  */
 public record ResourceMethod(
         Class<?> beanClass,
@@ -59,7 +65,23 @@ public record ResourceMethod(
         List<Method> locatorChain,
         int classPathLiterals,
         boolean dynamicLocator,
-        Method implementationMethod) {
+        Method implementationMethod,
+        List<BindingSite> boundAlsoBy) {
+
+    /** A resource class and its method that implements a resource method: where annotations that bind filters are. */
+    public record BindingSite(Class<?> resourceClass, Method method) { }
+
+    public ResourceMethod {
+        boundAlsoBy = boundAlsoBy == null ? List.of() : List.copyOf(boundAlsoBy);
+    }
+
+    public ResourceMethod(Class<?> beanClass, Method javaMethod, String httpMethod,
+                          UriTemplate template, Set<String> produces, Set<String> consumes,
+                          Class<?> rootBeanClass, List<Method> locatorChain, int classPathLiterals,
+                          boolean dynamicLocator, Method implementationMethod) {
+        this(beanClass, javaMethod, httpMethod, template, produces, consumes, rootBeanClass, locatorChain,
+                classPathLiterals, dynamicLocator, implementationMethod, List.of());
+    }
 
     public ResourceMethod(Class<?> beanClass, Method javaMethod, String httpMethod,
                           UriTemplate template, Set<String> produces, Set<String> consumes,
@@ -98,17 +120,26 @@ public record ResourceMethod(
      * ({@link #classBehind}), and its implementation method the method of that class that implements or overrides
      * {@code javaMethod}. A locator declares a type, an interface or an abstract class often, and the scan saw only
      * that type: the annotations of the class the request runs, a security one among them, must count
-     * (BUG-20261205-96). This route itself when nothing changes, or when that class is no subtype of the class that
-     * declares {@code javaMethod} (a client proxy that does not extend its bean class).
+     * (BUG-20261205-96). Those of the type the locator declares count still, and those of every class between the two,
+     * the classes set aside included: the new route keeps them in {@link #boundAlsoBy}, so that it binds every filter
+     * the former route bound. This route itself when nothing changes, or when that class is no subtype of the class
+     * that declares {@code javaMethod} (a client proxy that does not extend its bean class).
      */
     public ResourceMethod onInstanceOf(Class<?> runtimeClass) {
         if (javaMethod == null || runtimeClass == null) return this;
         Class<?> behind = classBehind(runtimeClass);
         if (!javaMethod.getDeclaringClass().isAssignableFrom(behind)) return this;
         Method implementation = implementationOf(behind, javaMethod);
-        if (behind == beanClass && implementation.equals(implementationMethod)) return this;
+        if (runtimeClass == beanClass && implementation.equals(implementationMethod)) return this;
+        Set<BindingSite> sites = new LinkedHashSet<>(boundAlsoBy);
+        for (Class<?> c = runtimeClass; c != null && c != Object.class && beanClass.isAssignableFrom(c);
+                c = c.getSuperclass()) {
+            sites.add(new BindingSite(c, implementationOf(c, javaMethod)));
+        }
+        sites.add(new BindingSite(beanClass, implementationMethod));
+        sites.remove(new BindingSite(behind, implementation));
         return new ResourceMethod(behind, javaMethod, httpMethod, template, produces, consumes, rootBeanClass,
-                locatorChain, classPathLiterals, dynamicLocator, implementation);
+                locatorChain, classPathLiterals, dynamicLocator, implementation, new ArrayList<>(sites));
     }
 
     /**

@@ -1483,10 +1483,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   (`Invoker.walkStaticLocators`, `DynamicLocatorDispatch.dispatchOnInstance`) run the dynamic features for it, once per
   class and method, and publish its route before the post-matching filters: `ResourceInfo`, the features and the name
   bindings see it.
+- **Fix, second part (found by an independent review of the first)**: the route on the returned object replaced the
+  route of the declared type, so what that type carried was lost: a class-level `@NameBinding` that is not
+  `@Inherited`, a class-level marker a feature reads through `getResourceClass()`, a binding on the declared method that
+  the returned subclass overrides without annotation, and the filters the features registered for the declared type at
+  startup. An application subclass, an anonymous class or a proxy of another container dropped them. The route on the
+  object now keeps, in `ResourceMethod.boundAlsoBy`, every class from the returned one up to the declared type, the
+  classes `classBehind` set aside included, with the method of each that implements the route's method. The dynamic
+  features run for each, and a filter or interceptor applies if any of them binds it (`FilterEntry.appliesTo(route)`):
+  a located route never binds fewer filters than the declared type did. `LocatedDeclaredTypeBindingTest` (7, red 6 of
+  7 on the first part) and `LocatedClientProxyBindingTest` (cassini-it-vauban, real `<Bean>_ClientProxy` and
+  `<Bean>$$Intercepted` objects, red 5 of 6 on `main`).
 - **Not covered**: a client proxy that does not extend its bean class (a bean with a `final` method, Vauban
-  BUG-20261118-20) gives no class to read; the route keeps the annotated method there, as before. A leaf class that
-  overrides, without annotation, a method of a middle class that carries one: the leaf's method is the one the request
-  runs, and Java does not inherit method annotations; Jersey and RESTEasy behave the same.
+  BUG-20261118-20) gives no class to read; the route keeps the annotated method there, as before. On a resource class
+  reached without a locator, a leaf class that overrides, without annotation, a method of a middle class that carries
+  one: the leaf's method is the one the request runs, and Java does not inherit method annotations; Jersey and RESTEasy
+  behave the same.
 
 ## BUG-20261205-80 — The interface of a REST client is served as a resource of the application
 

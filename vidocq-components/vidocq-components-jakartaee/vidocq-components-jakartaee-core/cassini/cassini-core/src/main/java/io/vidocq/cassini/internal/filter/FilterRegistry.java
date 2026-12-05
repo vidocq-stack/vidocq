@@ -164,13 +164,21 @@ public final class FilterRegistry {
      * method: at startup for the routes scanned then, at its first request for a method of a class that a
      * sub-resource locator returns at run time (§3.4.1, CASSINI-052). A route several locators lead to is configured
      * once, and the route that stands for a locator returning {@code Object} is no resource method: the features
-     * never see it.
+     * never see it. A route on the object a locator returned is configured for each class it is also bound by, the
+     * type the locator declares among them, so that the filters registered for that type bind it too
+     * (BUG-20261205-96).
      */
     public void applyDynamicFeatures(io.vidocq.cassini.internal.ResourceMethod route) {
         if (dynamicFeatures.isEmpty() || route.dynamicLocator() || route.javaMethod() == null) return;
         // §6.5.5: the features see the method the request runs, so that the annotations of an implementation of an
         // inherited resource method (§3.6) count, as @RolesAllowed must (BUG-20261204-13).
-        ResourceKey key = new ResourceKey(route.beanClass(), route.implementationMethod());
+        configureOnce(new ResourceKey(route.beanClass(), route.implementationMethod()));
+        for (var site : route.boundAlsoBy()) {
+            configureOnce(new ResourceKey(site.resourceClass(), site.method()));
+        }
+    }
+
+    private void configureOnce(ResourceKey key) {
         if (configured.contains(key)) return;
         configuring.lock();
         try {
@@ -242,6 +250,12 @@ public final class FilterRegistry {
         return readerInterceptorsFor(m, m, cls);
     }
 
+    /** §6.5.3: the reader interceptors bound to {@code route} ({@link FilterEntry#appliesTo(io.vidocq.cassini.internal.ResourceMethod)}). */
+    public List<FilterEntry<ReaderInterceptor>> readerInterceptorsFor(io.vidocq.cassini.internal.ResourceMethod route) {
+        if (readerInterceptors.isEmpty()) return readerInterceptors;
+        return readerInterceptors.stream().filter(e -> e.appliesTo(route)).toList();
+    }
+
     /** §6.5.3: the reader interceptors bound to a resource method, by its annotated and its implementation method. */
     public List<FilterEntry<ReaderInterceptor>> readerInterceptorsFor(java.lang.reflect.Method m,
             java.lang.reflect.Method implementation, Class<?> cls) {
@@ -252,6 +266,12 @@ public final class FilterRegistry {
     /** §6.5.3 : filtre les writer interceptors par @NameBinding sur la méthode/classe cible. */
     public List<FilterEntry<WriterInterceptor>> writerInterceptorsFor(java.lang.reflect.Method m, Class<?> cls) {
         return writerInterceptorsFor(m, m, cls);
+    }
+
+    /** §6.5.3: the writer interceptors bound to {@code route} ({@link FilterEntry#appliesTo(io.vidocq.cassini.internal.ResourceMethod)}). */
+    public List<FilterEntry<WriterInterceptor>> writerInterceptorsFor(io.vidocq.cassini.internal.ResourceMethod route) {
+        if (writerInterceptors.isEmpty()) return writerInterceptors;
+        return writerInterceptors.stream().filter(e -> e.appliesTo(route)).toList();
     }
 
     /** §6.5.3: the writer interceptors bound to a resource method, by its annotated and its implementation method. */
