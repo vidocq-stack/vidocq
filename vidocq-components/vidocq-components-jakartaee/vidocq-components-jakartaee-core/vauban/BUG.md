@@ -21,7 +21,9 @@ suspected cause, status. Updated on every investigation.
   it builds what it needs upstream.
 - **Fix**: they are dependencies of `example-test` (`example-app`, which brings the others, and its `dist` zip), and
   `dependency:properties` gives their files to the system properties: the reactor's when it builds them, the
-  repository's otherwise.
+  repository's otherwise. `example-app`, `example-lib` and `example-lib-securized` are installed too, unlike the
+  other examples (`maven.install.skip`): the SonarQube pass of a pull request compiles `example-test` alone and resolves
+  them from the job's local repository, where the build before it left them.
 
 ## BUG-20261204-98 — A parallel build runs `example-test` before the jars it launches exist
 

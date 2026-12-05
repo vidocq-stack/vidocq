@@ -52,6 +52,13 @@
                 <artifactId>maven-deploy-plugin</artifactId>
                 <configuration><skip>false</skip></configuration>
             </plugin>
+            <!-- Installed too, unlike the other examples: example-test resolves this module from the local repository
+                 when a build compiles example-test without it (the SonarQube pass of a pull request, BUG-20261205-95). -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-install-plugin</artifactId>
+                <configuration><skip>false</skip></configuration>
+            </plugin>
             <plugin>
                 <groupId>io.vidocq.vauban</groupId>
                 <artifactId>vauban-maven-plugin</artifactId>
