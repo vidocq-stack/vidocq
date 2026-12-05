@@ -39,6 +39,23 @@
             </annotationProcessorPaths>
         </configuration>
         <executions><execution><id>default-testCompile</id><configuration><proc>none</proc></configuration></execution></executions>
+        <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
+        <dependencies>
+            <dependency>
+                <groupId>io.vidocq.vauban</groupId>
+                <artifactId>vauban-processor</artifactId>
+                <version>${vauban.version}</version>
+                <type>pom</type>
+                <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.noether</groupId>
+                <artifactId>noether-jpa-cdi</artifactId>
+                <version>${project.version}</version>
+                <type>pom</type>
+                <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+            </dependency>
+        </dependencies>
     </plugin><plugin>
         <groupId>org.sonatype.central</groupId><artifactId>central-publishing-maven-plugin</artifactId>
         <configuration><skipPublishing>true</skipPublishing></configuration>

@@ -150,6 +150,17 @@ jobs:
       - uses: https://codefloe.com/Vidocq/ci/setup-maven@main
         if: steps.changes.outputs.docs-only != 'true'
 
+      # Maven orders the reactor by plugin dependencies, not by <annotationProcessorPaths>: a module compiling with a
+      # processor of the reactor names it as a dependency of its maven-compiler-plugin too, or a parallel build
+      # compiles it before its processor. The tck profile adds the in-reactor TCK runners.
+      - name: Check that every processor of the reactor is built before the modules that compile with it
+        if: steps.changes.outputs.docs-only != 'true'
+        run: |
+          set -euo pipefail
+          mvn -B -ntp -q -Dgib.disable=true -Ptck \
+            org.apache.maven.plugins:maven-help-plugin:3.5.1:effective-pom -Doutput="$RUNNER_TEMP/effective-pom.xml"
+          python3 .forgejo/scripts/check-processor-order.py "$RUNNER_TEMP/effective-pom.xml"
+
       - name: Build and test what the pull request changes
         if: steps.changes.outputs.docs-only != 'true'
         # -am: the upstream of every impacted module, changed or downstream, is built from this tree, its tests

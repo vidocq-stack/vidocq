@@ -43,9 +43,9 @@
              only: an application never inherits it. -->
         <module>vidocq-runtime-bom</module>
         <module>vidocq-runtime-parent</module>
-        <!-- First of the code: every module of this reactor has it on its processor path (pluginManagement
-             below), and Maven does not order a reactor by processor paths. A jar since #237, it
-             must be built before the first module compiles. -->
+        <!-- Every module of this reactor has it on its processor path (pluginManagement below), and as a dependency
+             of its maven-compiler-plugin, which is what Maven orders the reactor by
+             (.forgejo/scripts/check-processor-order.py). -->
         <module>vidocq-runtime-core-codegen</module>
         <module>vidocq-runtime-spi</module>
         <module>vidocq-runtime-devconsole-spi</module>
@@ -1009,6 +1009,16 @@
                             <arg>-Avauban.providesHint=false</arg>
                         </compilerArgs>
                     </configuration>
+                    <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
+                    <dependencies>
+                        <dependency>
+                            <groupId>io.vidocq.runtime</groupId>
+                            <artifactId>vidocq-runtime-core-codegen</artifactId>
+                            <version>${project.version}</version>
+                            <type>pom</type>
+                            <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                        </dependency>
+                    </dependencies>
                 </plugin>
 
                 <!--

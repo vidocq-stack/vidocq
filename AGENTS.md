@@ -15,11 +15,13 @@ and tested, never released), `vidocq-runtime/` (the runtime, its extensions, Mav
 
 - Java 25 (Temurin) and Maven 3.10.0, pinned in `.sdkmanrc`. Always the wrapper at the root: `./mvnw`.
 - `./mvnw install` builds the whole reactor. `-pl <path> -am` builds one module and what it needs.
-  `./fastbuild.sh` builds it in parallel (`-T 1C`), the annotation processors first; `--changed` only what the branch
+  `./fastbuild.sh` builds it in parallel (`-T 1C`); `--changed` only what the branch
   changed and what depends on it (gitflow-incremental-builder, off by default, `-Dgib.disable=false`; not in a git
   worktree, which it cannot read); `--tests` runs the tests; `--repo <dir>` builds into a scratch repository.
-- Never `./mvnw -T` on its own: Maven does not order the reactor by `<annotationProcessorPaths>`, so a module can
-  compile before its processor is built, or with an older one from the repository. `./fastbuild.sh` builds them first.
+- A module that compiles with an annotation processor of the reactor names it in its `<annotationProcessorPaths>`
+  and as a dependency of its `maven-compiler-plugin` (type `pom`, every transitive dependency excluded): Maven orders
+  the reactor by the latter only. Without it, a parallel build compiles the module before its processor, or with an
+  older one from the repository. `pr.yml` checks it (`.forgejo/scripts/check-processor-order.py`).
 - One version for the whole repository, in the root POM. A brick depends on another at `${project.version}`.
 - The release builds with `-P '!incubator'`. A component's official TCK runs behind its `tck` profile, or its
   `run-official-tck-*.sh` script; `ci.tck.modules` / `ci.tck.command` in a component's root POM name what the TCK

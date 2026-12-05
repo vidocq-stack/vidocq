@@ -141,6 +141,16 @@
                         </configuration>
                     </execution>
                 </executions>
+                <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.vauban</groupId>
+                        <artifactId>vauban-processor</artifactId>
+                        <version>${vauban.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                </dependencies>
             </plugin>
             <!--
                 The unit test runs on the CLASS PATH (useModulePath=false): the production module-info

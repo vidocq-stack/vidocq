@@ -111,6 +111,16 @@
                         </path>
                     </annotationProcessorPaths>
                 </configuration>
+                <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.vauban</groupId>
+                        <artifactId>vauban-processor</artifactId>
+                        <version>${vauban.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                </dependencies>
             </plugin>
             <!-- Tests run on the module path: the test builds a VaubanContainer (test-scope module) directly and hands it bean classes reflectively. -->
             <plugin>

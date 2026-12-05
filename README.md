@@ -91,8 +91,10 @@ Prerequisites: JDK 25 (Temurin) and Maven 3.10.0, pinned in `.sdkmanrc` (`sdk en
 ./mvnw -pl <module path> -am verify    # one module and what it needs
 ```
 
-`./fastbuild.sh` builds the annotation processors first, then the whole reactor with `-T 1C`: Maven does not order
-the reactor by `<annotationProcessorPaths>`, so a plain `./mvnw -T` can compile a module before its processor.
+`./fastbuild.sh` builds the whole reactor with `-T 1C`. Maven does not order the reactor by
+`<annotationProcessorPaths>`, so a module that compiles with a processor of the reactor also names it as a dependency
+of its `maven-compiler-plugin` (type `pom`, every transitive dependency excluded); `pr.yml` checks it
+(`.forgejo/scripts/check-processor-order.py`).
 The [gitflow-incremental-builder](https://github.com/gitflow-incremental-builder/gitflow-incremental-builder)
 extension, which builds only the modules a branch changes and their dependents, is off by default
 (`-Dgib.disable=false` turns it on; it cannot read a git worktree). In CI, a pull request and a push to `main` build

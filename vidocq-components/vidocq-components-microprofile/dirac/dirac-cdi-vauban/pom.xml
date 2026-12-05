@@ -112,6 +112,16 @@
                         </configuration>
                     </execution>
                 </executions>
+                <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.vauban</groupId>
+                        <artifactId>vauban-processor</artifactId>
+                        <version>${vauban.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                </dependencies>
             </plugin>
             <!-- Tests run on the module path: the container is booted over test beans that have no generated provider, so Vauban reaches the test package reflectively and defines interceptor subclasses that call into vauban-core (module-path wiring without opens is covered by dirac-cdi-vauban-module-it). -->
             <plugin>
