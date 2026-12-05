@@ -125,13 +125,26 @@ class Http11SmugglingTest {
                 "Content-Length\u000b: 5",
             })
     void aBareCrOrAControlByteInTheHeadIsRefused(String field) {
-        String payload = "POST /echo HTTP/1.1\r\nHost: localhost\r\n" + field + "\r\n\r\n5\r\nhello\r\n0\r\n\r\n"
-                + "GET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n";
-        String response = RawHttp.sendAndReceive(port, payload);
+        assertRefusedAlone("POST /echo HTTP/1.1\r\nHost: localhost\r\n" + field + CHUNKED_BODY, 400);
+    }
 
-        assertEquals(400, RawHttp.extractStatusCode(response), "request must be rejected");
-        assertFalse(response.contains("no-body-expected"), "the request after the head must not be answered");
-        assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
+    /**
+     * BUG-20261205-104: an empty {@code Transfer-Encoding} value or list element was skipped, and the codings of
+     * several lines were joined, where a front proxy may read the first line alone, or refuse the empty one.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+            strings = {
+                "Transfer-Encoding:\r\nTransfer-Encoding: chunked",
+                "Transfer-Encoding: chunked\r\nTransfer-Encoding:",
+                "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked",
+                "Transfer-Encoding: ,chunked",
+                "Transfer-Encoding: chunked ,",
+                "Transfer-Encoding: chunked, ,chunked",
+                "Transfer-Encoding:",
+            })
+    void anEmptyOrRepeatedTransferEncodingIsRefused(String fields) {
+        assertRefusedAlone("POST /echo HTTP/1.1\r\nHost: localhost\r\n" + fields + CHUNKED_BODY, 400);
     }
 
     /**
@@ -141,12 +154,30 @@ class Http11SmugglingTest {
     @ParameterizedTest(name = "{0}")
     @ValueSource(strings = {"identity, chunked", "identity,chunked", "IDENTITY, chunked"})
     void aCodingBeforeChunkedIsNotImplemented(String codings) {
-        String payload = "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: " + codings
-                + "\r\n\r\n5\r\nhello\r\n0\r\n\r\nGET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n";
-        String response = RawHttp.sendAndReceive(port, payload);
+        assertRefusedAlone(
+                "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: " + codings + CHUNKED_BODY, 501);
+    }
 
-        assertEquals(501, RawHttp.extractStatusCode(response), "request must be rejected");
-        assertFalse(response.contains("no-body-expected"), "the request after the head must not be answered");
+    /**
+     * BUG-20261205-104: a method is case-sensitive (RFC 9110 §9.1). {@code head} used to be served as {@code HEAD},
+     * a response without its body, while a front proxy that knows no {@code head} method waits for that body and
+     * takes the next response for it.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"head", "Head", "get"})
+    void aMethodInAnotherCaseIsNotImplemented(String method) {
+        assertRefusedAlone(method + " /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n", 501);
+    }
+
+    /** The end of a request head, then a chunked body of 5 bytes. */
+    private static final String CHUNKED_BODY = "\r\n\r\n5\r\nhello\r\n0\r\n\r\n";
+
+    /** Sends {@code request} then a GET on the same connection: only the refusal with {@code status} comes back. */
+    private void assertRefusedAlone(String request, int status) {
+        String response = RawHttp.sendAndReceive(port, request + "GET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n");
+
+        assertEquals(status, RawHttp.extractStatusCode(response), "request must be rejected");
+        assertFalse(response.contains("no-body-expected"), "the request after it must not be answered");
         assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
     }
 

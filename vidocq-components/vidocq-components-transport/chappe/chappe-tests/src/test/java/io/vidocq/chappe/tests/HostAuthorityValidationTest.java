@@ -289,12 +289,60 @@ class HostAuthorityValidationTest {
 
     /** {@code :path} is an origin-form, or {@code *} for {@code OPTIONS} (RFC 9113 §8.3.1), without {@code #}. */
     @ParameterizedTest
-    @ValueSource(strings = {"/admin#/public", "javascript:/admin", "admin", "*", "http://h/admin", "example.com:443"})
+    @ValueSource(
+            strings = {
+                "/admin#/public",
+                "javascript:/admin",
+                "admin",
+                "*",
+                "http://h/admin",
+                "example.com:443",
+                // a space or a control byte, as in an HTTP/1.1 target (BUG-20261205-104)
+                "/a b",
+                "/a\tb",
+                "/a\u0000b",
+                "/a\u007fb"
+            })
     void anHttp2PathOfNoFormIsRefused(String path) throws IOException {
         try (var h2 = H2TestConnection.open(server.port())) {
             h2.headers(1, true, block("GET", "127.0.0.1", path));
             h2.flush();
             assertEquals("400", h2.reply(1).status(), path);
+        }
+        assertEquals(0, calls.get(), "the handler must not run");
+    }
+
+    /**
+     * {@code :method} is case-sensitive (RFC 9110 §9.1): {@code get} or {@code BREW} is a method Chappe does not
+     * implement, answered {@code 501} on its stream alone. Either used to fail the whole connection with
+     * {@code GOAWAY(INTERNAL_ERROR)} and a {@code WARNING}, or, for {@code get}, be served as {@code GET}
+     * (BUG-20261205-104).
+     */
+    @Test
+    void anHttp2MethodInAnotherCaseOrUnknownIsNotImplementedOnItsStreamAlone() throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            int stream = 1;
+            for (String method : new String[] {"get", "Head", "BREW"}) {
+                h2.headers(stream, true, block(method, "127.0.0.1", TARGET));
+                h2.flush();
+                assertEquals("501", h2.reply(stream).status(), method);
+                stream += 2;
+            }
+            h2.headers(stream, true, block("GET", "127.0.0.1", TARGET));
+            h2.flush();
+            assertEquals("200", h2.reply(stream).status());
+        }
+        assertEquals(1, calls.get(), "only the GET reaches the handler");
+    }
+
+    /** A {@code :method} that is not a token is malformed (RFC 9113 §8.3.1), on its stream alone (BUG-20261205-104). */
+    @ParameterizedTest
+    @ValueSource(strings = {"", "G T", "GE\tT", "G(T", "GE\u0000T"})
+    void anHttp2MethodThatIsNotATokenIsRefused(String method) throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, block(method, "127.0.0.1", TARGET));
+            h2.flush();
+            assertEquals("400", h2.reply(1).status(), method);
         }
         assertEquals(0, calls.get(), "the handler must not run");
     }

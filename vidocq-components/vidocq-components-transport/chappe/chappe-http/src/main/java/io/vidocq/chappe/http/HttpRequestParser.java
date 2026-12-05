@@ -27,6 +27,7 @@ import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.ServerConfig;
 import io.vidocq.chappe.api.StatusCode;
+import io.vidocq.chappe.http.internal.HttpTokens;
 import io.vidocq.chappe.http.internal.RequestTargets;
 
 /**
@@ -323,12 +324,20 @@ public final class HttpRequestParser {
         };
     }
 
+    /**
+     * A method is a case-sensitive token (RFC 9110 §9.1): {@code head} is a method Chappe does not implement, never
+     * {@code HEAD}, whose response has no body where a front proxy waits for one (BUG-20261205-104).
+     * {@link HttpMethod#of(String)} ignores the case, so it is not used here.
+     */
     private static HttpMethod parseMethodSlow(StringBuilder sb) throws ParseException {
-        try {
-            return HttpMethod.of(sb.toString());
-        } catch (IllegalArgumentException _) {
+        if (!HttpTokens.isToken(sb)) {
+            throw badRequest("Invalid request method");
+        }
+        HttpMethod method = HttpTokens.method(sb);
+        if (method == null) {
             throw new ParseException(StatusCode.NOT_IMPLEMENTED, "Unknown method: " + sb);
         }
+        return method;
     }
 
     private static boolean matches(StringBuilder sb, String expected) {

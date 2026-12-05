@@ -27,8 +27,10 @@ import io.vidocq.chappe.api.HttpMethod;
  * ({@code /admin#/public}), gave a URI whose path was not the one the router matched (BUG-20261205-86). Not an API:
  * the connections of this module share it.
  *
- * <p>The characters of a path are not checked here beyond {@code #}: a target that {@code java.net.URI} refuses
- * ({@code /a|b}) is still served, and only {@code uri()} fails on it.
+ * <p>The characters of a path are not checked here beyond {@code #}, a space and the control bytes: a target that
+ * {@code java.net.URI} refuses ({@code /a|b}) is still served, and only {@code uri()} fails on it. A space or a control
+ * byte, HTAB and DEL included, is refused: a front proxy may end the target at it, or strip it, and route another path
+ * than the server (BUG-20261205-104). Bytes above {@code 0x7F} pass, as some clients send UTF-8 unencoded.
  */
 public final class RequestTargets {
 
@@ -41,10 +43,10 @@ public final class RequestTargets {
      * Whether {@code target} is a request target of HTTP/1.x for {@code method}: an origin-form ({@code /...}), an
      * {@code http} or {@code https} absolute-form whose authority is {@code host[:port]} (no userinfo), {@code *} for
      * {@code OPTIONS}, or {@code host:port} for {@code CONNECT}, the only form a {@code CONNECT} takes. None holds a
-     * {@code #}.
+     * {@code #}, a space or a control byte.
      */
     public static boolean isHttp1Target(String target, HttpMethod method) {
-        if (target == null || target.isEmpty() || target.indexOf('#') >= 0) return false;
+        if (!holdsTargetBytesOnly(target)) return false;
         if (method == HttpMethod.CONNECT) return isAuthorityForm(target);
         if (target.charAt(0) == '/') return true;
         if ("*".equals(target)) return method == HttpMethod.OPTIONS;
@@ -56,11 +58,21 @@ public final class RequestTargets {
 
     /**
      * Whether {@code path} is an HTTP/2 {@code :path} for {@code method}: an origin-form, or {@code *} for
-     * {@code OPTIONS}; without {@code #}.
+     * {@code OPTIONS}; without {@code #}, a space or a control byte.
      */
     public static boolean isHttp2Path(String path, HttpMethod method) {
-        if (path == null || path.isEmpty() || path.indexOf('#') >= 0) return false;
+        if (!holdsTargetBytesOnly(path)) return false;
         return path.charAt(0) == '/' || ("*".equals(path) && method == HttpMethod.OPTIONS);
+    }
+
+    /** Whether {@code target} is not empty and holds no {@code #}, no space and no control byte (DEL included). */
+    private static boolean holdsTargetBytesOnly(String target) {
+        if (target == null || target.isEmpty()) return false;
+        for (int i = 0; i < target.length(); i++) {
+            char c = target.charAt(i);
+            if (c <= ' ' || c == 0x7F || c == '#') return false;
+        }
+        return true;
     }
 
     /** Whether {@code target} starts as an {@code http} or {@code https} absolute-form, whatever its case. */

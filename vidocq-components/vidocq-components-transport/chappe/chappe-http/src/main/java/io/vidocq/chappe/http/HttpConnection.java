@@ -771,15 +771,21 @@ public final class HttpConnection {
     /**
      * Validates the Transfer-Encoding codings (RFC 9112 §6.3) and returns the chunked body reader.
      *
-     * @throws BadBodyException if the request is not HTTP/1.1, the final coding is not
+     * @throws BadBodyException if the request is not HTTP/1.1, carries more than one
+     *         {@code Transfer-Encoding} field or an empty coding, the final coding is not
      *         {@code chunked}, or a preceding coding is unsupported
      */
     private RequestBodyInputStream chunkedRequestBody(List<String> transferEncodings) throws BadBodyException {
         if (request.version() != HttpVersion.HTTP_1_1) {
             throw new BadBodyException("Transfer-Encoding requires HTTP/1.1");
         }
-        var codings = transferCodings(transferEncodings);
-        if (codings.isEmpty() || !"chunked".equals(codings.get(codings.size() - 1))) {
+        if (transferEncodings.size() > 1) {
+            // RFC 9110 §5.3 lets a recipient join the lines; a front proxy may read the first alone instead, and
+            // an empty line was skipped here (BUG-20261205-104). No client sends two.
+            throw new BadBodyException("more than one Transfer-Encoding field");
+        }
+        var codings = transferCodings(transferEncodings.get(0));
+        if (!"chunked".equals(codings.get(codings.size() - 1))) {
             throw new BadBodyException("the final Transfer-Encoding coding must be 'chunked'");
         }
         if (codings.size() > 1) {
@@ -813,16 +819,19 @@ public final class HttpConnection {
     }
 
     /**
-     * Splits the Transfer-Encoding header values into their codings, lower-cased, without the OWS around them: SP and
-     * HTAB alone, where {@code String.trim()} also dropped NUL, VT, FF and the other control bytes (BUG-20261205-104).
+     * Splits a Transfer-Encoding value into its codings, lower-cased, without the OWS around them: SP and HTAB alone,
+     * where {@code String.trim()} also dropped NUL, VT, FF and the other control bytes. An empty value or element is
+     * refused, never skipped: {@code ,chunked} or {@code chunked ,} is a list a front proxy may read otherwise
+     * (BUG-20261205-104).
+     *
+     * @return the codings, never empty
      */
-    private static List<String> transferCodings(List<String> transferEncodings) {
+    private static List<String> transferCodings(String transferEncoding) throws BadBodyException {
         var codings = new ArrayList<String>();
-        for (var value : transferEncodings) {
-            for (var token : splitListItems(value)) {
-                var coding = trimOws(token).toLowerCase(Locale.ROOT);
-                if (!coding.isEmpty()) codings.add(coding);
-            }
+        for (var token : splitListItems(transferEncoding)) {
+            var coding = trimOws(token).toLowerCase(Locale.ROOT);
+            if (coding.isEmpty()) throw new BadBodyException("empty Transfer-Encoding coding");
+            codings.add(coding);
         }
         return codings;
     }

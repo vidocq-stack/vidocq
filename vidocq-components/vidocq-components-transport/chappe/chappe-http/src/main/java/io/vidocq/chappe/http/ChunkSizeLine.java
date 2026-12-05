@@ -22,6 +22,7 @@ package io.vidocq.chappe.http;
 import java.io.IOException;
 
 import io.vidocq.chappe.http.RequestBodyInputStream.MalformedBodyException;
+import io.vidocq.chappe.http.internal.HttpTokens;
 
 /**
  * One chunk-size line of a chunked body, its CRLF excluded, checked one byte at a time against RFC 9112 §7.1:
@@ -165,10 +166,7 @@ final class ChunkSizeLine {
 
     /** RFC 9110 §5.6.2 {@code tchar}. */
     static boolean isTchar(int b) {
-        return (b >= 'a' && b <= 'z')
-                || (b >= 'A' && b <= 'Z')
-                || (b >= '0' && b <= '9')
-                || (b < 0x80 && "!#$%&'*+-.^_`|~".indexOf(b) >= 0);
+        return HttpTokens.isTchar(b);
     }
 
     private static int hexDigit(int b) {

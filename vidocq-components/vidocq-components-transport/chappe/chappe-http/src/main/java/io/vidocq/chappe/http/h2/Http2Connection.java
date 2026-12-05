@@ -46,6 +46,7 @@ import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
 import io.vidocq.chappe.http.internal.HostSyntax;
+import io.vidocq.chappe.http.internal.HttpTokens;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
 import io.vidocq.chappe.http.internal.RequestTargets;
 
@@ -1188,11 +1189,11 @@ public final class Http2Connection {
      * the handler may serve it. Past the advertised limit the request holds only part of the list,
      * maybe without its pseudo-headers: never validated, never handed to the handler, 431
      * (CHAPPE-032). A host, {@code :authority} or {@code :scheme} that is none gets 400
-     * (BUG-20261205-86).
+     * (BUG-20261205-86), a {@code :method} Chappe does not implement 501 (BUG-20261205-104).
      */
     private static StatusCode refusalOf(HttpRequestImpl request, boolean withinLimit) throws Http2ConnectionException {
         if (!withinLimit) return REQUEST_HEADER_FIELDS_TOO_LARGE;
-        return extractPseudoHeaders(request) ? null : StatusCode.BAD_REQUEST;
+        return extractPseudoHeaders(request);
     }
 
     /**
@@ -1709,12 +1710,14 @@ public final class Http2Connection {
      * request properties, then removes them from the header list. The authority becomes the
      * {@code host} header unless the request carries one (RFC 9113 §8.3.1, CHAPPE-047).
      *
-     * @return whether the request is well-formed: its {@code :scheme} a scheme, its {@code :authority}
-     *         and its single {@code host} field, when it has them, {@code host[:port]}, its
-     *         {@code :path} an origin-form or the {@code *} of an {@code OPTIONS} (BUG-20261205-86); a
-     *         malformed request is answered 400 on its stream alone
+     * @return {@code null} when the request is well-formed: its {@code :method} a token, its
+     *         {@code :scheme} a scheme, its {@code :authority} and its single {@code host} field, when
+     *         it has them, {@code host[:port]}, its {@code :path} an origin-form or the {@code *} of an
+     *         {@code OPTIONS} (BUG-20261205-86), and its method one Chappe implements; otherwise the
+     *         status it is answered with on its stream alone, 400 for a malformed request, 501 for a
+     *         method of another name or case (BUG-20261205-104)
      */
-    private static boolean extractPseudoHeaders(HttpRequestImpl request) throws Http2ConnectionException {
+    private static StatusCode extractPseudoHeaders(HttpRequestImpl request) throws Http2ConnectionException {
         // Walk headers: validate ordering, duplicates, forbidden headers (RFC 9113 §8.2.2, §8.3)
         int count = request.headerCount();
         int seen = 0;
@@ -1787,14 +1790,18 @@ public final class Http2Connection {
      * The {@code host} header from {@code :authority} is added once the list is compacted: added
      * before, it fell past the new end of the list and was lost (CHAPPE-047).
      *
-     * @return whether the {@code :scheme}, the {@code :authority}, the {@code host} fields and the
-     *         {@code :path} are well-formed: {@code uri()} is built from the host and the path, and a
-     *         {@code /}, {@code ?} or {@code #} in the host, or a path of no form, moved its path away
-     *         from the one the router matched (BUG-20261205-86)
+     * @return {@code null} when the {@code :method}, the {@code :scheme}, the {@code :authority}, the
+     *         {@code host} fields and the {@code :path} are well-formed and the method is one Chappe
+     *         implements; 400 when one is malformed: {@code uri()} is built from the host and the path,
+     *         and a {@code /}, {@code ?} or {@code #} in the host, or a path of no form, moved its path
+     *         away from the one the router matched (BUG-20261205-86); 501 for a method token Chappe does
+     *         not implement, matched case-sensitively: {@code get} was served as {@code GET}, and
+     *         {@code BREW} failed the whole connection (BUG-20261205-104)
      */
-    private static boolean applyPseudoHeaders(HttpRequestImpl request, int count) {
+    private static StatusCode applyPseudoHeaders(HttpRequestImpl request, int count) {
         String authority = null;
         String path = null;
+        String method = null;
         boolean wellFormed = true;
         int write = 0;
         for (int read = 0; read < count; read++) {
@@ -1814,8 +1821,8 @@ public final class Http2Connection {
             } else if (PSEUDO_PATH.equals(name)) {
                 path = value;
                 request.setRawUri(value);
-            } else if (value != null) { // :method
-                request.setMethod(HttpMethod.of(value));
+            } else { // :method
+                method = value;
             }
         }
         // Clear trailing slots
@@ -1829,8 +1836,14 @@ public final class Http2Connection {
         if (authority != null && hosts == 0) {
             request.addHeader("host", authority);
         }
+        // A method is a case-sensitive token (RFC 9110 §9.1); HttpMethod.of ignores the case.
+        HttpMethod resolved = HttpTokens.method(method);
+        if (resolved != null) request.setMethod(resolved);
         // :path is an origin-form, or '*' for OPTIONS, without '#' (RFC 9113 §8.3.1).
-        return wellFormed && hosts >= 0 && hosts <= 1 && RequestTargets.isHttp2Path(path, request.method());
+        wellFormed &=
+                HttpTokens.isToken(method) && hosts >= 0 && hosts <= 1 && RequestTargets.isHttp2Path(path, resolved);
+        if (!wellFormed) return StatusCode.BAD_REQUEST;
+        return resolved == null ? StatusCode.NOT_IMPLEMENTED : null;
     }
 
     /** How many {@code host} fields the request carries; -1 when one of them is not {@code host[:port]}. */

@@ -9,7 +9,8 @@ cause hypothesis, and status.
 
 - **Date**: 2026-12-05
 - **Status**: FIXED on `fix/chappe-head-control-bytes`
-- **Module**: `chappe-http` (`HttpRequestParser`, `HttpConnection`)
+- **Module**: `chappe-http` (`HttpRequestParser`, `HttpConnection`, `RequestTargets`, `Http2Connection`, new
+  `HttpTokens`)
 - **Origin**: security review of the HTTP/1.1 request head parser; reproduced with the parser alone and end to end
 - **Symptom**: `HttpRequestParser` dropped every CR in the version, in a header value, in the whitespace before it and
   at the start of a line, and never checked that a LF followed it. `Content-Length: 4 CR 2` read as `42`,
@@ -24,7 +25,7 @@ cause hypothesis, and status.
   above), a chunked body, then `GET /nobody`: Chappe answered `200` with a 42-byte body, or a second response
   (`Http11SmugglingTest.aBareCrOrAControlByteInTheHeadIsRefused`, `aCodingBeforeChunkedIsNotImplemented`, ten cases red
   before the fix; `HttpRequestParserTest.refusesABareCr`, `refusesAControlByteInAFieldValue`,
-  `refusesAFieldNameThatIsNotAToken`, 23 cases red).
+  `refusesAFieldNameThatIsNotAToken`, 23 of their 24 cases red; `: v` was already refused).
 - **Cause**: each state of the parser took a CR as "end of line, LF to come" and ignored it, with no state to check
   the next byte; no state checked the bytes of a name or a value; `trim()` is not OWS.
 - **Fix**: the parser takes a CR before any state does: the next byte must be LF, or the request is refused with `400`
@@ -33,8 +34,30 @@ cause hypothesis, and status.
   (RFC 9110 §5.5): anything else is a `400`. `Content-Length` and `Transfer-Encoding` are trimmed of SP and HTAB only.
   A transfer coding before `chunked`, `identity` included (RFC 9112 dropped it), is answered `501`. The checks reuse
   those of the strict chunked decoder (`ChunkSizeLine.isTchar`, `isVisibleOrObsText`, `isBws`). No public API change.
-- **Not changed**: a bare LF still ends a line of the head, as RFC 9112 §2.2 allows a recipient to; the chunked framing
-  and the trailer section require CRLF (BUG-20261205-85).
+- **Fix, second part (variants found in review)**: each reproduced first, red before this part
+  (`HttpRequestParserTest`: 16 cases; `Http11SmugglingTest`: 9; `HostAuthorityValidationTest`: 10).
+  - The method was resolved with `HttpMethod.of`, which ignores the case: `head / HTTP/1.1` was served as `HEAD`, a
+    response with a `Content-Length` and no body, while a front proxy that follows RFC 9110 §9.1 (methods are
+    case-sensitive) knows no `head` method and waits for that body, then takes the next response for it. The wire
+    method is now matched case-sensitively (`HttpTokens.method`): another case is a method Chappe does not implement,
+    `501`; a method that is not a token (empty, `GET HTAB /`, `G(T`) is a `400`. Over HTTP/2, `:method` follows the
+    same rule on its stream alone; `get` was served as `GET`, and an unknown method such as `BREW` threw out of the
+    frame loop and closed the whole connection with `GOAWAY(INTERNAL_ERROR)` and a `WARNING`. `HttpMethod.of` keeps its
+    public, case-insensitive behaviour.
+  - An empty `Transfer-Encoding` value or list element was skipped, and the codings of several lines were joined:
+    `Transfer-Encoding:` then `Transfer-Encoding: chunked`, `,chunked`, `chunked ,`, or `chunked` twice read as
+    `chunked`. A request with more than one `Transfer-Encoding` line, or an empty element, is now a `400`.
+  - The request target accepted any byte but SP, CR and LF: HTAB, NUL, VT, FF, ESC and DEL passed (`GET /path VT
+    HTTP/1.0 HTTP/1.1`). A space or a control byte, DEL included, in an HTTP/1.1 target or an HTTP/2 `:path` is now a
+    `400` (`RequestTargets`). Bytes above `0x7F` still pass, as before.
+  - `HttpTokens` (in `io.vidocq.chappe.http.internal`, not exported but to `chappe-core`) holds the token checks the
+    parser, the chunked decoder and the HTTP/2 connection share.
+- **Not changed, still open**: a bare LF still ends a line of the head, as RFC 9112 §2.2 allows a recipient to (the
+  chunked framing and the trailer section require CRLF, BUG-20261205-85); a front proxy that does not end a line at a
+  bare LF, and replaces it with SP, reads one field where Chappe reads two. A `Content-Length` that lists one value
+  several times (`5, 5`, or two lines of `5`) is still accepted as RFC 9112 §6.3 allows; a proxy that refuses it or
+  reads the first element alone agrees on the length, but one that reads it as invalid and forwards the request with
+  its own framing could not. Both are kept for compatibility, pending a decision.
 
 ## BUG-20261205-85 — HTTP/1.1: the chunked decoder read framing a strict front proxy reads otherwise (request smuggling)
 

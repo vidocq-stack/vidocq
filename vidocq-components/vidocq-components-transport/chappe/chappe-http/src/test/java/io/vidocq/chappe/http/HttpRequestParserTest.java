@@ -228,7 +228,48 @@ class HttpRequestParserTest {
         assertEquals("\"q\" (c) <v>", request.headers().firstOrNull("X-!#$%&'*+.^_`|~09az"));
     }
 
+    /**
+     * A method is a case-sensitive token (RFC 9110 §9.1): {@code head} is not {@code HEAD}, so a front proxy that
+     * waits for the body of a response to {@code head} never gets the one Chappe leaves out (BUG-20261205-104).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"head", "Head", "get", "Post", "connect"})
+    void refusesAMethodInAnotherCaseAsUnknown(String method) {
+        assertRefusedWith(method + " / HTTP/1.1\r\nHost: h\r\n\r\n", 501);
+    }
+
+    /** A method that is not a token is malformed, not unknown (BUG-20261205-104). */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {" / HTTP/1.1", "GET\t/ HTTP/1.1", "G(T / HTTP/1.1", "GE\u0000T / HTTP/1.1", "GÉT / HTTP/1.1"})
+    void refusesAMethodThatIsNotAToken(String requestLine) {
+        assertRefusedWith400(requestLine + "\r\nHost: h\r\n\r\n");
+    }
+
+    /**
+     * A control byte in the request target is refused, HTAB and DEL included (RFC 9112 §3.2): a front proxy may end
+     * the target at it, or strip it, and route another path than Chappe (BUG-20261205-104).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"/a\tb", "/a\u0000b", "/a\u000bb", "/a\u001bb", "/a\u007fb", "/path\u000bHTTP/1.0"})
+    void refusesAControlByteInTheTarget(String target) {
+        assertRefusedWith400("GET " + target + " HTTP/1.1\r\nHost: h\r\n\r\n");
+    }
+
+    /** Bytes above 0x7F in the target are kept, as before: some clients send UTF-8 unencoded. */
+    @Test
+    void acceptsNonAsciiBytesInTheTarget() throws Exception {
+        var channel = new SlicedChannel("GET /caféÿ HTTP/1.1\r\nHost: h\r\n\r\n", 3);
+
+        assertEquals(ParseResult.COMPLETE, parse(emptyBuffer(), channel));
+        assertEquals("/caféÿ", request.rawUri);
+    }
+
     private void assertRefusedWith400(String sent) {
+        assertRefusedWith(sent, 400);
+    }
+
+    private void assertRefusedWith(String sent, int status) {
         for (int sliceSize : new int[] {1, 4096}) {
             parser.reset();
             request.reset();
@@ -236,7 +277,7 @@ class HttpRequestParserTest {
             var channel = new SlicedChannel(sent, sliceSize);
 
             var e = assertThrows(ParseException.class, () -> parse(buffer, channel), sent);
-            assertEquals(400, e.statusCode().code(), sent);
+            assertEquals(status, e.statusCode().code(), sent);
         }
     }
 
