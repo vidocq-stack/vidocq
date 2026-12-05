@@ -54,9 +54,10 @@ public class MetricRegistryProducerBean {
 
     public MetricRegistryProducerBean() {
         registryMap.put(MetricRegistry.APPLICATION_SCOPE, new MetricRegistryImpl(MetricRegistry.APPLICATION_SCOPE));
-        registryMap.put(MetricRegistry.BASE_SCOPE, new MetricRegistryImpl(MetricRegistry.BASE_SCOPE));
+        var base = new MetricRegistryImpl(MetricRegistry.BASE_SCOPE);
+        registryMap.put(MetricRegistry.BASE_SCOPE, base);
         registryMap.put(MetricRegistry.VENDOR_SCOPE, new MetricRegistryImpl(MetricRegistry.VENDOR_SCOPE));
-        new BaseMetricsRegistrar().register(registryMap.get(MetricRegistry.BASE_SCOPE));
+        new BaseMetricsRegistrar().register(base);
     }
 
     // ------------------------------------------------------------------

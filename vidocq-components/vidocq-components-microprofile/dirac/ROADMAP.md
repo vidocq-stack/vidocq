@@ -207,12 +207,12 @@ on `dirac-api`, `dirac-core`, `dirac-cdi-vauban`, non-reactor TCK compilable.
 | Task | Notes | State |
 |---|---|---|
 | `BaseMetricsRegistrar` | Registers mandatory JVM metrics in the BASE registry at startup | ☑ |
-| GC metrics | `gc.time`, `gc.total` via `ManagementFactory.getGarbageCollectorMXBeans()` (aggregate gauge exposure of MXBean counters) | ☑ |
+| GC metrics | `gc.total` (Counter) and `gc.time` (Gauge, seconds) per collector, tagged `name=<collector>`, via `ManagementFactory.getGarbageCollectorMXBeans()` (BUG-20261205-95) | ☑ |
 | Thread metrics | `thread.count` (Gauge), `thread.daemon.count` (Gauge), `thread.max.count` (Gauge) via `ThreadMXBean` | ☑ |
-| Heap metrics | `memory.usedHeap` (Gauge), `memory.committedHeap` (Gauge), `memory.maxHeap` (Gauge) via `MemoryMXBean` | ☑ |
-| Uptime metrics | `jvm.uptime` (Gauge, ms) via `RuntimeMXBean` | ☑ |
-| Class loading metrics | `classloader.loadedClasses` (Gauge), `classloader.unloadedClasses` (Gauge) | ☑ |
-| CPU metrics | `cpu.availableProcessors` (Gauge), `cpu.systemLoadAverage` (Gauge) via `OperatingSystemMXBean` | ☑ |
+| Heap metrics | `memory.usedHeap` (Gauge), `memory.committedHeap` (Gauge), `memory.maxHeap` (Gauge), in bytes, via `MemoryMXBean` | ☑ |
+| Uptime metrics | `jvm.uptime` (Gauge, seconds) via `RuntimeMXBean` | ☑ |
+| Class loading metrics | `classloader.loadedClasses.count` (Gauge), `classloader.loadedClasses.total` (Counter), `classloader.unloadedClasses.total` (Counter) | ☑ |
+| CPU metrics | `cpu.availableProcessors` (Gauge), `cpu.systemLoadAverage` (Gauge) via `OperatingSystemMXBean`; `cpu.processCpuLoad` and `cpu.processCpuTime` not registered: only `com.sun.management` (module `jdk.management`) gives them, outside the `java.management` that `dirac-core` requires | ☑ |
 | Startup registration | `MetricRegistryProducerBean` calls `BaseMetricsRegistrar.register(MetricRegistry base)` on initialization | ☑ |
 | Unit tests | Verification of the expected BASE metrics registration (`BaseMetricsRegistrarTest`) | ☑ |
 | Integration tests | Non-empty BASE registry after embedded Vauban startup (`BaseMetricsCdiIntegrationTest`) | ☑ |

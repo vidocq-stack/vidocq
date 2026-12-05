@@ -51,7 +51,7 @@ vidocq dev
 [source,console]
 ----
 $ curl http://localhost:8080/metrics/base/thread.count
-# HELP thread_count thread_count
+# HELP thread_count Displays the current number of live threads including both daemon and non-daemon threads
 # TYPE thread_count gauge
 thread_count 31
 # EOF

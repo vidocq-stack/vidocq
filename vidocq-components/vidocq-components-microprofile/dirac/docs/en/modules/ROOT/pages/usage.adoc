@@ -205,7 +205,7 @@ order_checkout_seconds_max 0.094
 
 == JVM metrics (`BASE`)
 
-No code to write: `BaseMetricsRegistrar` populates the `BASE` registry at startup, invoked by the `MetricRegistryProducerBean` constructor. The registered gauges (memory, GC, threads, classloader, CPU, uptime — see xref:concepts.adoc[Concepts] for the exact names) are automatically exposed on `GET /metrics/base`.
+No code to write: `BaseMetricsRegistrar` populates the `BASE` registry at startup, invoked by the `MetricRegistryProducerBean` constructor. The registered metrics (memory, GC, threads, classloader, CPU, uptime — see xref:concepts.adoc#_three_mandatory_scopes[Concepts] for the exact names, types and units) are automatically exposed on `GET /metrics/base`.
 
 [source,bash]
 ----

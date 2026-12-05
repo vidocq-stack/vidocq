@@ -6,6 +6,35 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261205-95 — The base metrics do not have the names, types, units and tags of the specification
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/dirac-units-tck-figures`)
+- **Module**: `dirac-core` (`BaseMetricsRegistrar`, `CounterImpl`)
+- **Symptom**: every base metric is a gauge without a unit or a description. `gc.total` and `gc.time` are one sum
+  over all collectors; `jvm.uptime` and `gc.time` are in milliseconds; the class loading metrics are
+  `classloader.loadedClasses` and `classloader.unloadedClasses`. MicroProfile Metrics 5.1.1, "Base Metrics", asks
+  for one `gc.total` (counter) and one `gc.time` (gauge, seconds) per collector, tagged `name=<collector>`;
+  `jvm.uptime` in seconds; the heap gauges in bytes; `classloader.loadedClasses.count` (gauge),
+  `classloader.loadedClasses.total` and `classloader.unloadedClasses.total` (counters); and the description it gives
+  each metric.
+- **Minimal reproduction**: `BaseMetricsRegistrarTest` (`jvmUptimeIsTheRuntimeUptimeInSeconds`: `0.382 <= 382.0 <=
+  0.382` before the fix, `registersOneGcCountAndOneGcTimePerCollectorTaggedWithItsName`,
+  `registersTheClassLoadingTotalsAsCounters`).
+- **Cause**: `BaseMetricsRegistrar` registered plain gauges by name, with the MXBean values as given; nothing
+  could register a counter whose count the JVM keeps.
+- **Fix**: each base metric with the name, type, unit, tags and description of the specification; the milliseconds
+  of an MXBean become seconds, a negative ("undefined") value stays `-1`. A `CounterImpl` can start from a count the
+  JVM keeps (its count is that count plus what `inc` added), so the three counters keep the whole `Counter`
+  contract. `cpu.processCpuLoad` and `cpu.processCpuTime` stay out, as the specification allows: only
+  `com.sun.management.OperatingSystemMXBean` gives them, and its module `jdk.management` is outside what the
+  descriptor and the architecture rules of `dirac-core` allow. Breaking for a dashboard: `classloader_loadedClasses`
+  becomes `classloader_loadedClasses_count`, `classloader_unloadedClasses` becomes
+  `classloader_unloadedClasses_total`, `gc_total` and `gc_time_seconds` carry a `name` tag, and the units join the
+  names (`jvm_uptime_seconds`, `memory_usedHeap_bytes`): dev line only.
+
+---
+
 ## BUG-20261205-94 — The text output leaves out the unit of a metric, and names a counter's family without `_total`
 
 - **Opening date**: 2026-12-05

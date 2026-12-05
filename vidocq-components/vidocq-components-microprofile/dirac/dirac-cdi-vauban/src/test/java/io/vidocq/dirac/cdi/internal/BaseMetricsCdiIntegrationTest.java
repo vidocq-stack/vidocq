@@ -42,6 +42,7 @@ class BaseMetricsCdiIntegrationTest {
             var baseRegistry = container.select(MetricRegistryProducerBean.class).get().baseRegistry();
             assertNotNull(baseRegistry.getGauge(new MetricID("jvm.uptime")));
             assertNotNull(baseRegistry.getGauge(new MetricID("cpu.availableProcessors")));
+            assertNotNull(baseRegistry.getCounter(new MetricID("classloader.loadedClasses.total")));
             assertTrue(baseRegistry.getNames().size() >= 13);
         }
     }

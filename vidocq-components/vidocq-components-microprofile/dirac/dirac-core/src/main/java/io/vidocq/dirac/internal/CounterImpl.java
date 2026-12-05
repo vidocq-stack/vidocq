@@ -21,13 +21,31 @@ package io.vidocq.dirac.internal;
 
 import org.eclipse.microprofile.metrics.Counter;
 
+import java.util.Objects;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.LongSupplier;
 
 /**
  * Internal implementation of a monotonic {@link Counter}, backed by a {@link LongAdder}.
+ *
+ * <p>A counter can also start from a count the JVM keeps, such as the collection count of a garbage collector
+ * (base metric {@code gc.total}): its count is then that source plus what {@code inc} added, so it follows the
+ * source and keeps the whole {@link Counter} contract.</p>
  */
 final class CounterImpl implements Counter {
+    private static final LongSupplier NO_SOURCE = () -> 0L;
+
     private final LongAdder value = new LongAdder();
+    private final LongSupplier source;
+
+    CounterImpl() {
+        this(NO_SOURCE);
+    }
+
+    /** A counter whose count is read from {@code source}, a monotonic count such as an MXBean's. */
+    CounterImpl(LongSupplier source) {
+        this.source = Objects.requireNonNull(source, "source must not be null");
+    }
 
     @Override
     public void inc() {
@@ -44,6 +62,6 @@ final class CounterImpl implements Counter {
 
     @Override
     public long getCount() {
-        return value.sum();
+        return source.getAsLong() + value.sum();
     }
 }

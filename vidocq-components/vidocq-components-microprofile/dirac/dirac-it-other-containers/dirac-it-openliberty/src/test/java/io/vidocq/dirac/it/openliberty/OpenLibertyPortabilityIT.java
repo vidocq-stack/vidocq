@@ -54,7 +54,9 @@ class OpenLibertyPortabilityIT {
     @Test
     void baseMetricsArePublished() throws Exception {
         String metrics = send(HttpRequest.newBuilder(URI.create(BASE + "/metrics/base")).GET());
-        assertTrue(metrics.contains("# TYPE classloader_loadedClasses gauge"), metrics);
+        assertTrue(metrics.contains("# TYPE classloader_loadedClasses_count gauge"), metrics);
+        assertTrue(metrics.contains("# TYPE classloader_loadedClasses_total counter"), metrics);
+        assertTrue(metrics.contains("# TYPE jvm_uptime_seconds gauge"), metrics);
     }
 
     private static String send(HttpRequest.Builder request) throws IOException, InterruptedException {

@@ -46,7 +46,7 @@ Spec §1.3 distinguishes three registries, populated and read separately:
 | Application metrics. Injectable with no qualifier (default registry).
 
 | `BASE`
-| Spec-mandated JVM metrics, registered by `BaseMetricsRegistrar` at startup: `gc.total`, `gc.time`, `thread.count`, `thread.daemon.count`, `thread.max.count`, `memory.usedHeap`, `memory.committedHeap`, `memory.maxHeap`, `jvm.uptime`, `classloader.loadedClasses`, `classloader.unloadedClasses`, `cpu.availableProcessors`, `cpu.systemLoadAverage`.
+| Spec-described JVM metrics, registered by `BaseMetricsRegistrar` at startup [.tag-new]#NEW# with the name, type, unit, tags and description of MicroProfile Metrics, "Base Metrics": the gauges `memory.usedHeap`, `memory.committedHeap`, `memory.maxHeap` (bytes), `jvm.uptime` (seconds), `thread.count`, `thread.daemon.count`, `thread.max.count`, `classloader.loadedClasses.count`, `cpu.availableProcessors` and `cpu.systemLoadAverage`; the counters `classloader.loadedClasses.total` and `classloader.unloadedClasses.total`; and, for each garbage collector, the counter `gc.total` and the gauge `gc.time` (seconds), tagged with its `name`. Not registered, as the specification allows: `threadpool.*`, vendor specific, and `cpu.processCpuLoad` and `cpu.processCpuTime`, which only `com.sun.management` gives, outside the `java.management` module Dirac reads.
 
 | `VENDOR`
 | Runtime-specific metrics — initially empty on Dirac's side, extensible.

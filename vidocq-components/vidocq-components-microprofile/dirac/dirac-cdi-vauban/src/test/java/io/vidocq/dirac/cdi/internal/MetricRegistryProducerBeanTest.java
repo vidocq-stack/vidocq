@@ -21,6 +21,7 @@ package io.vidocq.dirac.cdi.internal;
 
 import org.eclipse.microprofile.metrics.MetricID;
 import org.eclipse.microprofile.metrics.MetricRegistry;
+import org.eclipse.microprofile.metrics.MetricUnits;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -40,6 +41,8 @@ class MetricRegistryProducerBeanTest {
         var base = bean.baseRegistry();
         assertNotNull(base.getGauge(new MetricID("thread.count")));
         assertNotNull(base.getGauge(new MetricID("memory.usedHeap")));
+        assertEquals(MetricUnits.BYTES, base.getMetadata("memory.usedHeap").getUnit());
+        assertEquals(MetricUnits.SECONDS, base.getMetadata("jvm.uptime").getUnit());
         assertTrue(base.getNames().size() >= 13);
     }
 

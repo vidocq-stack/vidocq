@@ -22,6 +22,7 @@ package io.vidocq.dirac.internal;
 import org.junit.jupiter.api.Test;
 
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -67,6 +68,21 @@ class CounterImplTest {
         }
 
         assertEquals(200_000, counter.getCount());
+    }
+
+    /** MicroProfile Metrics 5.1.1, "Base Metrics": a counter such as {@code gc.total} reads a count the JVM keeps. */
+    @Test
+    void aCounterReadFromTheJvmFollowsItsSourceAndStillCounts() {
+        var source = new AtomicLong(40);
+        var counter = new CounterImpl(source::get);
+
+        assertEquals(40, counter.getCount());
+        source.set(41);
+        counter.inc();
+        counter.inc(2);
+
+        assertEquals(44, counter.getCount());
+        assertThrows(IllegalArgumentException.class, () -> counter.inc(-1));
     }
 }
 
