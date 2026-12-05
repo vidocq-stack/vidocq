@@ -1836,13 +1836,23 @@ public final class Http2Connection {
         if (authority != null && hosts == 0) {
             request.addHeader("host", authority);
         }
+        return methodAndPathStatus(request, method, path, wellFormed && hosts >= 0 && hosts <= 1);
+    }
+
+    /**
+     * Applies {@code method} to the request when Chappe implements it, then tells the status the request is
+     * refused with: 400 when {@code fieldsWellFormed} is false, the method is not a token or the path of no form;
+     * 501 for a method token Chappe does not implement; {@code null} when it may be served.
+     */
+    private static StatusCode methodAndPathStatus(
+            HttpRequestImpl request, String method, String path, boolean fieldsWellFormed) {
         // A method is a case-sensitive token (RFC 9110 §9.1); HttpMethod.of ignores the case.
         HttpMethod resolved = HttpTokens.method(method);
         if (resolved != null) request.setMethod(resolved);
         // :path is an origin-form, or '*' for OPTIONS, without '#' (RFC 9113 §8.3.1).
-        wellFormed &=
-                HttpTokens.isToken(method) && hosts >= 0 && hosts <= 1 && RequestTargets.isHttp2Path(path, resolved);
-        if (!wellFormed) return StatusCode.BAD_REQUEST;
+        if (!fieldsWellFormed || !HttpTokens.isToken(method) || !RequestTargets.isHttp2Path(path, resolved)) {
+            return StatusCode.BAD_REQUEST;
+        }
         return resolved == null ? StatusCode.NOT_IMPLEMENTED : null;
     }
 

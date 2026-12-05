@@ -217,10 +217,14 @@ class HttpRequestParserTest {
     @ParameterizedTest
     @ValueSource(ints = {1, 4096})
     void acceptsObsTextAndHtabInValuesAndEveryTcharInNames(int sliceSize) throws Exception {
-        var channel = new SlicedChannel(
-                "GET / HTTP/1.1\r\nHost: h\r\nX-Latin: caf\u00e9 \u00ff\u0080\r\nX-Tab: a\tb\r\n"
-                        + "X-!#$%&'*+.^_`|~09az: \"q\" (c) <v>\r\n\r\n",
-                sliceSize);
+        var channel = new SlicedChannel("""
+                GET / HTTP/1.1\r\n\
+                Host: h\r\n\
+                X-Latin: caf\u00e9 \u00ff\u0080\r\n\
+                X-Tab: a\tb\r\n\
+                X-!#$%&'*+.^_`|~09az: "q" (c) <v>\r\n\
+                \r\n\
+                """, sliceSize);
 
         assertEquals(ParseResult.COMPLETE, parse(emptyBuffer(), channel));
         assertEquals("caf\u00e9 \u00ff\u0080", request.headers().firstOrNull("X-Latin"));
