@@ -91,10 +91,7 @@ VIDOCQ_CONFIG_DIR=conf2 VIDOCQ_HTTP_PORT=9003 \
 
 With the Config extension (`config-ravel`), which every MicroProfile extension brings, `META-INF/microprofile-config.properties` is read too, after `vidocq.properties`, as well as the sources you write: xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[Ravel, Configuration].
 
-[WARNING]
-====
-With the Config extension, the second line above still listens on 9001: the file outside the application is not read, and nothing says so. Any MicroProfile extension (health, metrics, OpenAPI, JWT, REST client, telemetry, fault tolerance) is enough to be in this case. Use environment variables or system properties there.
-====
+With the Config extension, the four lines above give the same ports: the file outside the application is read too, with the same ordinal. [.tag-new]#NEW# In 0.5.0 and earlier, the Config extension ignored that file without a message.
 
 [#environment-explained%collapsible]
 .Environment variables: how do I write the name of a key?
@@ -171,7 +168,7 @@ When a file is read, the log says so: `Loaded external config from /etc/todo/vid
 docker run -e VIDOCQ_CONFIG_DIR=/etc/todo -v $(pwd)/conf:/etc/todo:ro example/todo:1.0.0
 ----
 
-*What it does not cover.* A directory without a `vidocq.properties` is ignored without a message. And nothing of this applies to an application with the Config extension (the warning above).
+*What it does not cover.* A directory without a `vidocq.properties` is ignored without a message. The places and the order are the same with the Config extension [.tag-new]#NEW#.
 ====
 
 [#profiles]

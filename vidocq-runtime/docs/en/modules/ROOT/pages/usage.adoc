@@ -751,7 +751,7 @@ docker run --rm -p 8080:8080 \
     example/my-app:1.0.0
 ----
 
-`VIDOCQ_CONFIG_DIR` gives the application a `vidocq.properties` from outside the image. With the Config extension, use environment variables instead: xref:configuration.adoc#external-file-explained[A file outside the application].
+`VIDOCQ_CONFIG_DIR` gives the application a `vidocq.properties` from outside the image, with or without the Config extension: xref:configuration.adoc#external-file-explained[A file outside the application].
 
 The `distroless/base-debian12:nonroot` base image has no shell, no package manager — minimal attack surface. The `nonroot` user (UID 65532) is enforced.
 

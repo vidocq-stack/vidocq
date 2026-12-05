@@ -1223,7 +1223,7 @@ docker run --rm -p 8080:8080 \
     my-app:1.0.0
 ----
 
-The external configuration is for an application without the Config extension: xref:configuration.adoc#external-file-explained[A file outside the application].
+The external configuration applies with or without the Config extension: xref:configuration.adoc#external-file-explained[A file outside the application].
 
 [#docker-linux-image]
 *An image built on macOS or Windows*. `vidocq:jlink` links against the JDK of the machine that runs
@@ -2577,7 +2577,7 @@ has not been tried in Eclipse yet.
 
 == External override (`ExternalFileConfigSource`)
 
-`vidocq.properties` placed in `${java.home}/conf/` (jlink image) or pointed to by `$VIDOCQ_CONFIG_DIR` is read with ordinal 250, except in an application with the Config extension. Where it is looked for, and the other sources: xref:configuration.adoc#external-file-explained[A file outside the application].
+`vidocq.properties` placed in `${java.home}/conf/` (jlink image) or pointed to by `$VIDOCQ_CONFIG_DIR` is read with ordinal 250, with or without the Config extension. Where it is looked for, and the other sources: xref:configuration.adoc#external-file-explained[A file outside the application].
 
 == Prerequisites and limitations
 
