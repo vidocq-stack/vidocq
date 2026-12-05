@@ -83,21 +83,20 @@ vidocq dev
 [#vidocq-existing-maven]
 === Make a Vidocq application of an existing Maven project
 
-`extension add` works on any Maven project, but it adds the extension only. Give the project what makes it a Vidocq application first:
-
-. an empty module in `src/main/java/module-info.java`: `module com.acme.orders { }`;
-. its name in the `pom.xml`, as the property `vidocq.mainModule`;
-. the dependency `vidocq-runtime-core` and the plugin `vidocq-runtime-maven-plugin`, as in <<vidocq-maven>>.
-
-Then let the CLI do the rest:
+Two commands make an application of a Maven project that is not one yet [.tag-new]#NEW#:
 
 [source,bash]
 ----
-vidocq extension add rest-cassini
-vidocq doctor --fix     # <1>
+vidocq extension add rest-cassini   # <1>
+vidocq doctor --fix                 # <2>
 vidocq dev
 ----
-<1> Adds the Maven wrapper, the annotation processors and the module directives that are missing, then lists what is left.
+<1> Adds the extension, then says what the project still lacks: `This project is not a Vidocq application yet and does not start: it lacks ...`, and the command that writes it.
+<2> Writes what is missing, and only that: the plugin `vidocq-runtime-maven-plugin`, `src/main/java/module-info.java` with the directives of the extensions, the property `vidocq.mainModule` with the name of that module, `vidocq-runtime-core`, and the Maven wrapper.
+
+The modules your own code uses are yours to add to `module-info.java`: `javac` names each `requires` it misses. A class without a package cannot be in a Java module: `--fix` then names the file to move. What `--fix` writes, and which versions it takes: xref:{page-component-version}@vidocq::modules/vidocq-runtime-cli.adoc#doctor-existing[An existing Maven project].
+
+Behaviour change:: Up to 0.5.0, `vidocq doctor` passed on such a project and `--fix` left it unable to start: the module, its name in the `pom.xml`, `vidocq-runtime-core` and the plugin were written by hand first, as in <<vidocq-maven>>.
 
 [#vidocq-maven]
 === With Maven alone, without the CLI

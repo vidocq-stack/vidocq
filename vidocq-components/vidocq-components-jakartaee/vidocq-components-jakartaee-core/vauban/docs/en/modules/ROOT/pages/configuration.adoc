@@ -269,13 +269,13 @@ try (SeContainer container = SeContainerInitializer.newInstance().initialize()) 
 | Method | What Vauban does
 
 | `addBeanClasses(types)`
-| Each class is a bean, whatever its annotations. The archives are no longer searched: give every class. <<se-explained,Coming from Weld?>>
+| Each class is a bean, whatever its annotations, next to the beans of the archives [.tag-new]#NEW#. <<se-explained,Coming from Weld?>>
 
 | `addPackages(types)`, `addPackages(packages)`
-| The beans of the package and of its sub-packages, also with `scanRecursively` at `false`. The archives are no longer searched.
+| Each class of the package is a bean, without a bean-defining annotation, next to the beans of the archives [.tag-new]#NEW#. The package alone; with `scanRecursively` at `true`, its sub-packages too.
 
 | `disableDiscovery()`
-| The archives are not searched. Use it with `addBeanClasses`; with `addPackages`, the packages are not searched either and the container has no bean.
+| The archives are not searched: only the classes and the packages given are [.tag-new]#NEW#.
 
 | `enableInterceptors(types)`
 | Adds the interceptor classes. An interceptor still needs its `@Priority`.
@@ -284,7 +284,7 @@ try (SeContainer container = SeContainerInitializer.newInstance().initialize()) 
 | The class loader that finds the classes and the archives.
 
 | `selectAlternatives`, `selectAlternativeStereotypes`
-| Ignored, without a message. Put `@Priority` on the alternative.
+| Enables the alternative, or those of the stereotype, without `@Priority`, its producers too [.tag-new]#NEW#.
 
 | `enableDecorators`, `addExtensions`
 | Ignored, without a message: decorators and portable extensions belong to CDI Full, and Vauban implements CDI Lite.
@@ -296,13 +296,15 @@ try (SeContainer container = SeContainerInitializer.newInstance().initialize()) 
 [#se-explained%collapsible]
 .SeContainerInitializer: what changes when I come from Weld SE?
 ====
-*Why it matters.* The code compiles without a change, and most applications start without one. These four calls give another result.
+*Why it matters.* The code compiles without a change, and starts with the same beans as on Weld SE 6.0.3 [.tag-new]#NEW#: the calls of the table follow the CDI API, the bean archive of the classes and packages given joining the archives the discovery finds (CDI 4.1, §25.1).
 
-*What you observe.* Compared with Weld SE 6.0.3:
+*What still differs.* A selected class that is no alternative is ignored, where Weld reports a deployment problem. An alternative selected without `@Priority` loses to one with a higher `@Priority`, where the two are ambiguous for the specification.
 
+Behaviour change:: Up to 0.5.0, four calls gave another result than on Weld SE 6.0.3:
++
 [cols="3,2,2"]
 |===
-| Call | Weld | Vauban
+| Call | Weld, and Vauban now | Vauban up to 0.5.0
 
 | `addBeanClasses(A.class)`, with a `beans.xml`
 | `A` and the beans of the archives
@@ -320,8 +322,6 @@ try (SeContainer container = SeContainerInitializer.newInstance().initialize()) 
 | `Alt` is injected
 | the default bean is injected
 |===
-
-*When to change it.* Leave the call alone with `initialize()` and an empty `META-INF/beans.xml`, or name every class with `disableDiscovery().addBeanClasses(…)`. Both give the same beans with the two containers.
 
 *What it does not cover.* CDI Full: xref:reference.adoc#lite-vs-full[what Vauban implements of it].
 ====
@@ -561,7 +561,9 @@ java -p lib --add-modules ALL-MODULE-PATH \
 
 Without the key, the start fails with `No SJAR key found. Set VAUBAN_SJAR_KEY env var or vauban.sjar.keystore system property`. The key can also come from <<system-properties,a key store>>.
 
-*What it does not cover.* The scripts of `vauban:dist`, which use the class path, and the classes of exported or opened packages, which stay in clear text.
+The scripts of `vauban:dist` start it that way when the jar of the project is encrypted [.tag-new]#NEW#: with the libraries on the module path, so `vauban:encrypt` takes a modular jar only. Up to 0.5.0, they used the class path, and ended with `NoClassDefFoundError`.
+
+*What it does not cover.* The classes of exported or opened packages, which stay in clear text.
 ====
 
 [#modularize-parameters]
@@ -679,7 +681,11 @@ They act wherever Vauban runs, in a Vidocq application too. Vauban reads them wi
 
 *When to change it.* `warn` to list what a native image needs; `forbid` in a test, to prove that a deployment needs nothing.
 
-*What it does not cover.* An interceptor on a bean compiled without the processor: with `forbid`, the start does not fail. The log says, at the level SEVERE, `Could not wrap the intercepted bean com.acme.shop.Prices; it runs without its interceptors`. A value other than the three gives the same result. Read the log, not only the exit status.
+An interceptor binding on a method of a bean compiled without the processor stops the start under `forbid` [.tag-new]#NEW#, with the error that names the annotation. A value other than the three stops it too, always: `vauban.annotations.reflection must be allow, warn or forbid, not refuse`.
+
+*What it does not cover.* A binding on the class of such a bean: it is read at the first call, which throws the same error.
+
+Behaviour change:: Up to 0.5.0, under `forbid` the start did not fail: the log said, at the level SEVERE, `Could not wrap the intercepted bean com.acme.shop.Prices; it runs without its interceptors`, and the bean ran without them. A value other than the three did the same.
 ====
 
 [#opens-auto-explained%collapsible]

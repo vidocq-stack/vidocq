@@ -297,12 +297,11 @@ With the WAR deployed as `shop`, `GET /shop/order` answers `coffee: 12.50`.
 [#open-liberty]
 == Open Liberty
 
-Use the CDI of the server, the feature `cdi-4.1`: it injects the servlets and the REST resources of the server. When the same beans also run on Vauban, leave two things out of the WAR:
+Use the CDI of the server, the feature `cdi-4.1`: it injects the servlets and the REST resources of the server. When the same beans also run on Vauban, leave *`vauban-core`* and `vauban-naming` out of the WAR: the server has its own container and its own `java:` names.
 
-* *`vauban-core`*, and `vauban-naming`: the server has its own container and its own `java:` names;
-* *the classes `vauban-processor` generates*: compile the WAR without the processor. With them and `vauban-core`, the deployment fails on the first intercepted bean, because Weld, the CDI of the server, takes the generated subclass for another bean: `WELD-001409: Ambiguous dependencies for type Prices … Possible dependencies: Managed Bean [class com.acme.shop.Prices$$Intercepted], Managed Bean [class com.acme.shop.Prices]`.
+The classes `vauban-processor` generates may stay [.tag-new]#NEW#: they are `@Vetoed`, so Weld, the CDI of the server, does not take them for beans. Up to 0.5.0, the generated subclass of an intercepted bean was not, and the deployment failed on the first one: `WELD-001409: Ambiguous dependencies for type Prices … Possible dependencies: Managed Bean [class com.acme.shop.Prices$$Intercepted], Managed Bean [class com.acme.shop.Prices]`. With a WAR compiled by 0.5.0, compile it without the processor.
 
-With no CDI feature in `server.xml`, Vauban does run in the WAR, with the limits of <<servlet-container>>. There, `SeContainerInitializer.initialize()` finds no bean: start the container with `VaubanContainer.builder().scanClasspath().build()` instead.
+With no CDI feature in `server.xml`, Vauban does run in the WAR, with the limits of <<servlet-container>>, and `SeContainerInitializer.initialize()` finds the beans of `WEB-INF/classes` [.tag-new]#NEW#. Up to 0.5.0, it found none in a WAR the server does not expand: start the container with `VaubanContainer.builder().scanClasspath().build()` there.
 
 [#quarkus]
 == Quarkus

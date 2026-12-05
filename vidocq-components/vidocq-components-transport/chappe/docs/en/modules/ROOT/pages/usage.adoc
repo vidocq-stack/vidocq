@@ -180,9 +180,10 @@ Auto-skip rules:
 * the body is below 1 KiB (default threshold);
 * the response already carries a `Content-Encoding`;
 * `Cache-Control: no-transform` is present;
-* the `Content-Type` is not a kind of text: `text/*`, JSON, XML, JavaScript, SVG and WebAssembly are compressed, images, archives and the other types are not.
+* the `Content-Type` is not a kind of text: `text/*`, JSON, XML, JavaScript, SVG and WebAssembly are compressed, images, archives and the other types are not;
+* the `Content-Type` is `text/event-stream` (Server-Sent Events) [.tag-new]#NEW#: the events reach the client as they are sent.
 
-WARNING: Keep the filter away from a stream of events. It compresses a response once it is whole: a `text/event-stream` (Server-Sent Events) sent through it reaches the client only when it ends. Put the filter on a `group` that holds the other routes, or set `Cache-Control: no-transform` on the stream.
+WARNING: The filter compresses a response once it is whole. Another streamed answer of a text type, `text/plain` or `application/json`, reaches the client only when it ends: put the filter on a `group` that holds the other routes, or set `Cache-Control: no-transform` on the stream. Up to 0.5.0, a `text/event-stream` was held too, until it ended.
 
 `AcceptEncoding.parse(header)` and `AcceptEncoding.accepts(header, coding)` expose the RFC 9110 §12.5.3 algorithm (q-values, wildcard, implicit `identity`) — handy for handlers that want to negotiate themselves.
 
@@ -201,10 +202,12 @@ Router.builder()
     .build();
 ----
 
+A mount on `/` takes every path that no route and no mount registered before it matches [.tag-new]#NEW#: register it last. A final `/` of a prefix is dropped, `/static/` is `/static`. Up to 0.5.0, a mount on `/` or on a prefix that ended with `/` answered the prefix itself only.
+
 Inside the mounted handler:
 
 * `request.path()` is relative to the mount (`/app/index.jsp` arrives as `/index.jsp`),
-* `request.contextPath()` returns the prefix (`"/app"`),
+* `request.contextPath()` returns the prefix (`"/app"`), and `""` for a mount on `/`,
 * `request.attribute(key, value)` shares attributes with the extension (Servlet-compat).
 
 == Standalone CLI

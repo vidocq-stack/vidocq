@@ -180,8 +180,10 @@ vidocq.chappe.listener.admin.port=9000
 
 * A listener without a port stops the start: `Missing port configuration for listener 'admin' (vidocq.chappe.listener.admin.port)`.
 * A listener with keys that the list does not name is ignored, without a message.
-* A list without `default` turns `default` off: with `vidocq.chappe.listeners=admin`, nothing answers on port 8080.
-* A mount on a listener the list does not name is served nowhere, without an error: check the name.
+* A list without `default` turns `default` off: with `vidocq.chappe.listeners=admin`, nothing answers on port 8080. When something is mounted on `default`, a `WARNING` says so [.tag-new]#NEW#: `vidocq.chappe.listeners does not list 'default': what is mounted on it is not served`.
+* A mount on a listener the list does not name stops the start, before anything listens [.tag-new]#NEW#: `no listener is named 'nope', so what is mounted on it would never be served (vidocq.http.mount.ui.listener=nope). The listeners are: default, admin. Name one of them, or add 'nope' to vidocq.chappe.listeners, with its port in vidocq.chappe.listener.nope.port`. The same holds for `vidocq.rest.listener` and `vidocq.servlet.listener`.
+
+Behaviour change:: Up to 0.5.0, a mount on a listener the list does not name was served nowhere, without an error: every request was a `404`.
 ====
 
 [#declarative-mounts]
@@ -252,15 +254,15 @@ These stop the start, with a message that names the mount:
 * a mount with keys but no `.path`, or no `.type`;
 * a mount name that holds a dot;
 * a type nothing provides: `No MountHandlerProvider registered for type='restful' (mount 'api'). Available types: [static]` means that the REST extension is not in the application;
-* a `static` mount with neither `classpath` nor `filesystem`, or with both.
+* a `static` mount with neither `classpath` nor `filesystem`, or with both;
+* a `listener` that `vidocq.chappe.listeners` does not name (<<listeners-explained>>) [.tag-new]#NEW#.
 
 These do not, and every request of the mount is a `404`:
 
 * a `path` without its first `/`;
-* a `listener` that `vidocq.chappe.listeners` does not name;
 * a folder that does not exist, or that the application module hides (<<declarative-mounts-modules>>).
 
-A key the mount does not know, `classpth` for instance, is ignored.
+A key the mount does not know, `classpth` for instance, does not stop the start either, but a `WARNING` names it [.tag-new]#NEW#: `Configuration key 'vidocq.http.mount.ui.classpth' is read by nothing and has no effect: the mount 'ui' (type=static) does not know it`. Up to 0.5.0, it was ignored without a word.
 ====
 
 [#strip-prefix-explained%collapsible]
@@ -368,13 +370,15 @@ With a file `static/hello` and a resource `@Path("/hello")`, `GET /hello` return
 A path that matches no file answers `404`. Files are served uncompressed, unless you add <<http-filters,the compression filter>>.
 
 [#index-explained%collapsible]
-.index: why is /docs/ empty, or never answered?
+.index: which file does a folder serve?
 ====
 *What you expect.* `GET /` serves `index.html`, and `GET /docs/` serves `docs/index.html`.
 
-*What you observe.* `GET /` always works. A sub-folder works from `filesystem`, and from `classpath` in a `jlink` image. In the two other cases, a packaged application and `vidocq dev`, `GET /docs/` finds the folder itself instead of its index: the answer is a `200` without a body when packaged, and does not come in `vidocq dev`. `GET /docs/index.html` works everywhere.
+*What you observe.* Both, from `classpath` and from `filesystem`, in a packaged application, in `vidocq dev` and in a `jlink` image [.tag-new]#NEW#. A folder without an index file is a `404`: its content is never listed.
 
-*What to do.* Let the build write the list of the files. Add the plugin to the `pom.xml`; `GET /docs/` then serves `docs/index.html`, in `vidocq dev` too:
+Behaviour change:: Up to 0.5.0, from `classpath` in a packaged application and in `vidocq dev`, `GET /docs/` found the folder itself instead of its index: the answer was a `200` without a body when packaged, and did not come in `vidocq dev`. The plugin below was the way around.
+
+*When to add the plugin.* The build can write the list of the files, which the server reads instead of asking the class loader for each one:
 
 [source,xml,subs=attributes+]
 ----
@@ -607,7 +611,7 @@ public class HttpFilters implements VidocqExtension {
 <2> One line per request, at `INFO`, on the logger `io.vidocq.chappe.access`. <<access-log-explained,How to read it>>
 <3> Text answers of 1 KiB and more, to a client that accepts gzip. xref:usage.adoc#negotiated-compression[What is left out]
 
-WARNING: The compression filter holds a response until it is whole: Server-Sent Events sent through it reach the browser only when the stream ends. In an application that has some, leave the filter out, or set `Cache-Control: no-transform` on those responses.
+WARNING: The compression filter holds a response until it is whole. Server-Sent Events (`text/event-stream`) are never compressed, and reach the browser as they are sent [.tag-new]#NEW#. Another streamed answer of a text type, `text/plain` or `application/json`, still reaches the client only when it ends: set `Cache-Control: no-transform` on it. Up to 0.5.0, Server-Sent Events were held too, until the stream ended.
 
 [#access-log-explained%collapsible]
 .The access log: what does a line say?
@@ -619,7 +623,7 @@ WARNING: The compression filter holds a response until it is whole: Server-Sent 
 
 The client's address, the user, the date, the request, the status, the size of the body (`-` when it is not known in advance) and the duration.
 
-*The path* is the one inside the mount: with the REST resources on `/api`, `GET /api/orders/42` is logged as `GET /orders/42`.
+*The path* is the one the client sent [.tag-new]#NEW#: with the REST resources on `/api`, `GET /api/orders/42` is logged as `GET /api/orders/42`. Up to 0.5.0, the line held the path inside the mount, `GET /orders/42`, and two mounts could not be told apart.
 
 *The address behind a proxy.* It is read from `X-Forwarded-For` or `X-Real-IP`, when the request comes from a private address or from the machine itself. A client that calls the server directly from the internet cannot choose the address you read in the log. With xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], the log shows the address the runtime decided.
 
@@ -798,7 +802,11 @@ Router router = Router.builder()
 
 | `indexFile(String)`
 | `index.html`
-| The file served for a folder. In the resources, a sub-folder needs <<maven-plugin,the index of the Maven plugin>>: <<index-explained,why>>.
+| The file served for a folder, on disk and in the resources, sub-folders included [.tag-new]#NEW#. A folder without it is a `404`. <<index-explained,Up to 0.5.0>>
+
+| `indexFiles(List<String>)` [.tag-new]#NEW#
+| `[index.html]`
+| Several names: a folder serves the first one it holds.
 
 | `notFoundFile(String)`
 | none
@@ -826,23 +834,24 @@ Router router = Router.builder()
 |===
 
 [#mount-root-explained%collapsible]
-.Serving the files on the root, next to routes: why is everything but / a 404?
+.Serving the files on the root, next to routes: what does / take?
 ====
-*What you observe.* With `.mount("/", files)`, `GET /` works and `GET /app.css` is a `404`: the router looks for paths that start with the prefix followed by a `/`, so with `//`.
-
-*What to do.* Mount on the empty prefix. The routes of the router are still looked at first:
+*What you observe.* With `.mount("/", files)`, every path that no route matches reaches the files: `GET /` and `GET /app.css` [.tag-new]#NEW#. The routes of the router are still looked at first:
 
 [source,java]
 ----
 Router router = Router.builder()
         .get("/hello", _ -> Response.ok("Hello"))
-        .mount("", files)
+        .mount("/files", files)
+        .mount("/", files)
         .build();
 ----
 
-For the same reason, write `.mount("/files", files)`, without a final `/`.
+A final `/` is dropped: `.mount("/files/", files)` is `.mount("/files", files)`. Below `/`, `request.contextPath()` is `""`.
 
-*What it does not cover.* The `vidocq.http.mount.<name>.path=/` of a Vidocq application, which is fine as it is.
+*What to watch.* The mounts are tried in the order they are registered, so a mount registered after `/` is never reached: register `/` last.
+
+Behaviour change:: Up to 0.5.0, with `.mount("/", files)` or `.mount("/files/", files)`, only the prefix itself was answered: `GET /app.css` was a `404`, as the router looked for the prefix followed by a `/`, so for `//`. `.mount("", files)` worked, and still does. The `vidocq.http.mount.<name>.path=/` of a Vidocq application was not concerned.
 ====
 
 [#router-settings]
@@ -908,7 +917,7 @@ A setting can come from a flag, from an environment variable or from a YAML file
 | `--root DIR`
 | `static.root`
 | —
-| *Required*, in one place or the other: the folder to serve. One that does not exist does not stop the start: every request is a `404`.
+| *Required*, in one place or the other: the folder to serve. One that is not a folder stops the start [.tag-new]#NEW#: `static.root (or --root) is not a directory: /no/such`. Up to 0.5.0, the server started, and every request was a `404`.
 
 | `--port N`
 | `server.port`
@@ -923,7 +932,7 @@ A setting can come from a flag, from an environment variable or from a YAML file
 | —
 | `static.index-files`
 | `[index.html]`
-| The file served for a folder. Only the first name of the list is used.
+| The files served for a folder: a folder serves the first one of the list it holds [.tag-new]#NEW#. Up to 0.5.0, only the first name was used.
 
 | `--fallback PATH`
 | `static.fallback`
@@ -1004,9 +1013,11 @@ A key the command does not know is ignored, without a message: check the spellin
 ====
 *Why there are two.* A site of pages wants its "not found" page, with the status `404`. A single-page application wants its `index.html`, with the status `200`, for the addresses its own router handles.
 
-*What you observe when both are set.* `spa-fallback` wins, wherever they are written: `--fallback /404.html` on the command line does nothing when the YAML file has `static.spa-fallback`.
+*What you observe when both are set.* A flag replaces both keys of the YAML file [.tag-new]#NEW#: `--fallback /404.html` sends the `404` page, even when the file has `static.spa-fallback`. With both flags, or both keys in the file, `spa-fallback` wins.
 
-*What to do.* Set one of them. To go from one to the other, remove it from the file.
+*What to do.* Set one of them. To try the other one, give its flag.
+
+Behaviour change:: Up to 0.5.0, `static.spa-fallback` in the file won over `--fallback` on the command line.
 ====
 
 [#cli-no-tls]

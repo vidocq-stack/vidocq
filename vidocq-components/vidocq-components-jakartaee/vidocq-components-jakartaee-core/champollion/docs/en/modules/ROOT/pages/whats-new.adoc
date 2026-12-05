@@ -6,11 +6,11 @@ New in the `{project-version}` development line — everything listed here lande
 
 * xref:reference.adoc#number-limits[Limits on numbers]: a number longer than 1000 characters is refused, and a number whose scale is beyond 1000 is not expanded into a `BigInteger`. Both limits can be raised by a system property.
 * xref:reference.adoc#protobuf-nesting-limit[Nesting limit of protobuf messages]: a singular message field now counts against the recursion limit of the binary reader (100 levels), and the JSON reader refuses messages nested more than 100 levels deep.
-* xref:reference.adoc[`JsonbConfig`]: a `PropertyNamingStrategy` object of the application is applied, on write and on read; a strategy also names the `@JsonbCreator` parameters without `@JsonbProperty` and the members read into a polymorphic class.
-* xref:reference.adoc[`JsonbConfig`]: `PropertyNamingStrategy.CASE_INSENSITIVE` reads a member whatever the case of its name.
-* xref:reference.adoc[`JsonbConfig`]: an unknown naming strategy name is refused with a `JsonbException` when the `Jsonb` is created; it left the names unchanged without a word.
-* xref:reference.adoc[`JsonbConfig`]: `jsonb.fail-on-unknown-properties` applies to records and to polymorphic values, not to plain classes only.
-* xref:reference.adoc[`JsonbConfig`]: the error of a missing required `@JsonbCreator` parameter names the JSON member, not the Java parameter.
-* xref:reference.adoc[`JsonbConfig`]: `withLocale` is the locale of the `@JsonbNumberFormat` and `@JsonbDateFormat` that name none; the format of `withDateFormat` is read with its locale wherever it is written with it.
-* xref:reference.adoc[`JsonbConfig`]: `withEncoding` is the encoding streams are written in, and read in when neither a byte order mark nor the zero bytes of UTF-16 and UTF-32 tell another one.
+* xref:configuration.adoc#naming-strategy-explained[`JsonbConfig`]: a `PropertyNamingStrategy` object of the application is applied, on write and on read; a strategy also names the `@JsonbCreator` parameters without `@JsonbProperty` and the members read into a polymorphic class.
+* xref:configuration.adoc#naming-strategy-explained[`JsonbConfig`]: `PropertyNamingStrategy.CASE_INSENSITIVE` reads a member whatever the case of its name.
+* xref:configuration.adoc#naming-strategy-explained[`JsonbConfig`]: an unknown naming strategy name is refused with a `JsonbException` when the `Jsonb` is created; it left the names unchanged without a word.
+* xref:configuration.adoc#unknown-explained[`JsonbConfig`]: `jsonb.fail-on-unknown-properties` applies to records and to polymorphic values, not to plain classes only.
+* xref:configuration.adoc#jsonb-config[`JsonbConfig`]: the error of a missing required `@JsonbCreator` parameter names the JSON member, not the Java parameter.
+* xref:configuration.adoc#locale-explained[`JsonbConfig`]: `withLocale` is the locale of the `@JsonbNumberFormat` and `@JsonbDateFormat` that name none; the format of `withDateFormat` is read with its locale wherever it is written with it.
+* xref:configuration.adoc#encoding-explained[`JsonbConfig`]: `withEncoding` is the encoding streams are written in, and read in when neither a byte order mark nor the zero bytes of UTF-16 and UTF-32 tell another one.
 * xref:usage.adoc[`JsonbDeserializer`]: a deserializer that reads only a part of its value, or none of it, no longer breaks the reading of what follows: the rest is skipped. `parser.hasNext()` is false once the value is read.

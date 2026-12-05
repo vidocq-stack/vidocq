@@ -35,8 +35,10 @@ more is needed: proxies are generated at build time and resolve with zero `opens
 [#bean-archives]
 === Default discovery: bean archives
 
-With neither `addBeanClasses` nor `addPackages`, `initialize()` discovers beans in every archive
-(jar or directory) of the class loader that contains a `META-INF/beans.xml`. Its
+Unless `disableDiscovery()` is called, `initialize()` discovers beans in every archive
+(jar or directory) of the class loader that contains a `META-INF/beans.xml`, a `WEB-INF/classes` of a WAR
+the server does not expand included [.tag-new]#NEW#. The classes of `addBeanClasses` and `addPackages` join them
+[.tag-new]#NEW#: up to 0.5.0, either call turned this discovery off. Its
 `bean-discovery-mode` is honoured:
 
 [cols="1,3"]

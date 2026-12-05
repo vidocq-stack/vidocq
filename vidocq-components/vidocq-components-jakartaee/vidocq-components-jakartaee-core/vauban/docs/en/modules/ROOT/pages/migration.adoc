@@ -68,6 +68,19 @@ Lite-profile specifics worth knowing before migrating:
 * **`InjectionPoint` metadata** — supported.
 
 [#upgrading]
+[#upgrading-from-0-5-0]
+== Upgrading from Vauban 0.5.0 [.tag-new]#NEW#
+
+What an application built on Vauban `0.5.0` may notice on the `{project-version}` line. The full list is in xref:whats-new.adoc[What's new].
+
+* **`SeContainerInitializer` follows the CDI API.** `addBeanClasses` and `addPackages` add their classes to the bean archives the discovery finds, where they turned it off; `addPackages(false, ...)` scans the package alone; `selectAlternatives` enables an alternative without `@Priority`. An application that relied on the old behaviour may get more beans, or an ambiguous dependency: xref:configuration.adoc#se-explained[the four calls that changed].
+* **`-Dvauban.annotations.reflection=forbid` stops the start** when an interceptor binding needs reflection, where the bean ran without its interceptor. A value other than `allow`, `warn` and `forbid` stops it too.
+* **An interceptor binding an extension adds to a method binds that method only**, with its members, as the same annotation in the source does. An application that relied on the whole bean being bound, its construction and its `@PostConstruct` included, puts the binding on the class.
+* **A binding an extension removes from a class is removed.** `ClassConfig.removeAnnotation` and `removeAllAnnotations` left the bean intercepted; its interceptors no longer run.
+* **A synthetic observer is notified once per event** in a packaged application, where the processor and the freeze each gave it.
+* **An extension that asks `ExtensionPhase.isBuildTime()` in `@Enhancement` runs again at each start on every type the compilation showed it**, interfaces included, and what it registered at compile gives way to what it registers at start. An archive built by 0.5.0 behaves as before: build and run with the same Vauban.
+* **A frozen record written by 0.5.0 is still read**: its format did not change, and the bindings it records get the behaviour above with the new container.
+
 == Upgrading from Vauban 0.3.0
 
 What an application built on Vauban `0.3.0` may notice on the `{project-version}` line. The full list is in xref:whats-new.adoc[What's new].

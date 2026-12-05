@@ -165,8 +165,8 @@ The last column says whether the <<bindings-explained,generated bindings>> are s
 | no
 
 | `withLocale(locale)`
-| the locale of the JVM
-| The language of the global date format. <<locale-explained,Not of the annotations>>
+| none
+| The language of the global date format, and of `@JsonbDateFormat` and `@JsonbNumberFormat` without a `locale` of their own [.tag-new]#NEW#. <<locale-explained,Without it>>
 | no
 
 | `withBinaryDataStrategy(…)`
@@ -181,12 +181,12 @@ The last column says whether the <<bindings-explained,generated bindings>> are s
 
 | `withCreatorParametersRequired(true)`
 | `false`
-| Reading fails when the document lacks a parameter of the `@JsonbCreator`: `Missing required @JsonbCreator parameter …`. By default, the parameter is `null`.
+| Reading fails when the document lacks a parameter of the `@JsonbCreator`, and names the JSON member: `Missing required @JsonbCreator parameter 'first-seen' for com.example.json.Bird`. By default, the parameter is `null`.
 | no
 
 | `withAdapters(…)`, `withSerializers(…)`, `withDeserializers(…)`
 | none
-| Your conversions, for every property of their type. See xref:usage.adoc[Usage].
+| Your conversions, for every property of their type. A deserializer may leave part of its value unread: the rest is skipped, and the reading goes on from the next member [.tag-new]#NEW#. See xref:usage.adoc[Usage].
 | no
 
 | `setProperty("jsonb.fail-on-unknown-properties", true)`
@@ -196,7 +196,7 @@ The last column says whether the <<bindings-explained,generated bindings>> are s
 
 | `withEncoding(…)`
 | `UTF-8`
-| No effect: Champollion reads and writes streams in UTF-8. <<encoding-explained,With another encoding>>
+| The encoding of the `OutputStream` written, and of the `InputStream` read when the document does not say its own [.tag-new]#NEW#. <<encoding-explained,How it is read>>
 | yes
 |===
 
@@ -233,26 +233,27 @@ JsonbException: Failed to read property symbol: module com.example.json does not
 | `LOWER_CASE_WITH_UNDERSCORES` | `first_seen_year`
 | `UPPER_CAMEL_CASE` | `FirstSeenYear`
 | `UPPER_CAMEL_CASE_WITH_SPACES` | `First Seen Year`
-| `CASE_INSENSITIVE` | `firstSeenYear`, as `IDENTITY`
+| `CASE_INSENSITIVE` | `firstSeenYear`, as `IDENTITY`; reading takes `FIRSTSEENYEAR` too [.tag-new]#NEW#
+| your own `PropertyNamingStrategy` | what its `translateName` answers [.tag-new]#NEW#
 |===
 
 *When to change it.* For the whole API. For one property, `@JsonbProperty("first_seen")` wins over the strategy.
 
-*What it does not cover.* Three things, without any message:
+A misspelled value stops the creation of the `Jsonb`: `withPropertyNamingStrategy("LOWER_CASE")` gives `JsonbException: Unknown property naming strategy 'LOWER_CASE': expected a jakarta.json.bind.config.PropertyNamingStrategy, or one of [IDENTITY, ...]`.
 
-* `CASE_INSENSITIVE` changes nothing: a document with `FIRSTSEENYEAR` does not fill the property;
-* a `PropertyNamingStrategy` of your own, given as an object, is not called. Use a constant, or `@JsonbProperty`;
-* a misspelled value, `withPropertyNamingStrategy("LOWER_CASE")`, is taken as `IDENTITY`.
+*What it does not cover.* The names given by `@JsonbProperty`, which the strategy does not change. Under `CASE_INSENSITIVE`, they too are read whatever their case.
+
+Behaviour change:: Up to 0.5.0, without any message, `CASE_INSENSITIVE` read the exact names only, a `PropertyNamingStrategy` object was not called, and a misspelled value was taken as `IDENTITY`.
 ====
 
 [#locale-explained%collapsible]
-.withLocale: why are my numbers still written with a comma and a point?
+.withLocale: why are my numbers written with a comma and a point?
 ====
-*Why it exists.* The name of a month depends on the language.
+*Why it exists.* The name of a month, and the separators of a number, depend on the language.
 
-*What you observe.* `withDateFormat("dd MMMM yyyy", Locale.FRANCE)` writes `04 décembre 2026`. But a property annotated `+@JsonbNumberFormat("#,##0.00")+` is written `1,234.50`, also with `withLocale(Locale.FRANCE)` or on a French machine: without a `locale` of its own, the annotation uses a neutral one.
+*What you observe.* `withDateFormat("dd MMMM yyyy", Locale.FRANCE)` writes `04 décembre 2026`. A property annotated `+@JsonbNumberFormat("#,##0.00")+` is written with the separators of French under `withLocale(Locale.FRANCE)`, `1 234,50` with a no-break space, and read back the same way [.tag-new]#NEW#. Without `withLocale`, it is written `1,234.50`, on a French machine too: an annotation without a `locale` of its own then takes a neutral one, which does not depend on the machine. The global date format of `withDateFormat(pattern)` without a locale takes the one of the JVM.
 
-*When to change it.* Give the locale to the annotation:
+*When to change it.* For one property, give the locale to the annotation, which wins over the configuration:
 
 [source,java]
 ----
@@ -260,7 +261,9 @@ JsonbException: Failed to read property symbol: module com.example.json does not
 BigDecimal total;
 ----
 
-*What it does not cover.* Yasson, which applies `withLocale` to `@JsonbNumberFormat`: moving from it, add the locale to these annotations.
+*What it does not cover.* The numbers without `@JsonbNumberFormat`, written as JSON numbers whatever the locale.
+
+Behaviour change:: Up to 0.5.0, `withLocale` was not applied to `@JsonbNumberFormat` and `@JsonbDateFormat`, and the format of `withDateFormat(pattern, locale)` was read with the locale of the machine into a record component or a public field.
 ====
 
 [#unknown-explained%collapsible]
@@ -272,7 +275,9 @@ BigDecimal total;
 
 *When to change it.* For a configuration file, or for an API where a client must learn its mistake. An API that evolves is better without it: a client that sends a new property to an old server would be refused.
 
-*What it does not cover.* Records. Their unknown properties are ignored, whatever the setting. Another implementation of JSON-B ignores the property.
+*What it does not cover.* Another implementation of JSON-B, which ignores the property.
+
+Behaviour change:: Up to 0.5.0, a record, and the concrete type of a polymorphic value, ignored their unknown properties whatever the setting. They are refused too now [.tag-new]#NEW#.
 ====
 
 [#encoding-explained%collapsible]
@@ -280,16 +285,18 @@ BigDecimal total;
 ====
 *Why it exists.* The specification lets a `Jsonb` choose the encoding of the `InputStream` and the `OutputStream` it is given.
 
-*What you observe.* Champollion does not read the setting. An `é` written in ISO-8859-1 is read as `�`, without an error.
+*What you observe.* With `withEncoding("UTF-16")`, `toJson(value, out)` writes UTF-16, its byte order mark first [.tag-new]#NEW#. With `withEncoding("ISO-8859-1")`, an `é` written in ISO-8859-1 is read as `é`. A document that says its own encoding keeps it: a byte order mark, or the zero bytes of UTF-16 and UTF-32, win over the setting. A name Java does not know stops the creation of the `Jsonb`: `JsonbException: Unknown encoding 'NOPE-1' in the JsonbConfig`.
 
-*When to change it.* Give a `Reader` or a `Writer`, which knows its encoding:
+*When to change it.* When the other side does not speak UTF-8:
 
 [source,java]
 ----
-Order order = jsonb.fromJson(new InputStreamReader(in, StandardCharsets.ISO_8859_1), Order.class);
+Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withEncoding("ISO-8859-1"));
 ----
 
-*What it does not cover.* Nothing to do for UTF-8, the encoding of JSON between systems.
+*What it does not cover.* A `Reader` or a `Writer`, which knows its own encoding. A character the encoding has not is written `?`.
+
+Behaviour change:: Up to 0.5.0, the setting was not read: streams were written and read in UTF-8, and an `é` written in ISO-8859-1 was read as `�`, without an error.
 ====
 
 [#json-p]

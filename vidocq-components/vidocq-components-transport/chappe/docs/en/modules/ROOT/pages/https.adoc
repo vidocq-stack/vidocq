@@ -108,17 +108,18 @@ A `vidocq.https.*` or `vidocq.tls.*` key without a certificate stops the start: 
 openssl pkcs8 -topk8 -nocrypt -in server.key -out server-pkcs8.key
 ----
 
-*What stops the start.* A file that cannot be read, a certificate without its key, a wrong password, a key store next to the PEM files. The message names the key, and never holds a password.
+*What stops the start.* A file that cannot be read, a certificate without its key, a wrong password, a key store next to the PEM files. The message names the key, and never holds a password. These stop it too [.tag-new]#NEW#:
 
-*What does not.* A certificate and a key that were not made for each other: the application starts, and every HTTPS connection fails. Compare them first, the two commands must print the same thing:
+* a certificate and a key that were not made for each other: `vidocq.tls.key: the key of server.key does not go with the certificate of server.crt, vidocq.tls.cert, whose first certificate is the server's: no handshake would succeed`. The same for the entry of a key store, and under `vidocq.chappe.listener.<name>.tls.`;
+* a key written wrong under `vidocq.tls.`, `vidocq.https.` or `vidocq.chappe.listener.<name>.tls.`: `vidocq.tls.protocol is not a key of vidocq.tls.*:` and the list of the keys it has.
+
+Behaviour change:: Up to 0.5.0, both started: with the key of another certificate, every HTTPS connection failed; a misspelled key was ignored. An application that starts on 0.5.0 with a misspelled TLS key no longer starts. To compare a certificate and a key by hand, the two commands must print the same thing:
 
 [source,bash]
 ----
 openssl x509 -in server.crt -noout -pubkey
 openssl pkey -in server.key -pubout
 ----
-
-A key written wrong, `vidocq.tls.protocol` for `vidocq.tls.protocols`, is ignored too.
 
 *What it does not cover.* The renewal. The files are read at the start: restart the application when the certificate changes.
 ====

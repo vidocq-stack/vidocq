@@ -54,7 +54,10 @@ container's normal path: the reflective path below it exists for classes no buil
   (xref:concepts.adoc#build-compatible-extensions[Build Compatible Extensions])
 | The container at boot: it applies the frozen enhancements and registers the synthetic beans, observers and
   contexts instead of running the extensions again; `vauban-bce-runtime.list` names the (extension, class) pairs
-  whose `@Enhancement` it still replays when no frozen patch covers them
+  whose `@Enhancement` it still replays when no frozen patch covers them; a `startExtension.<extension>` key of
+  `vauban-synthetic-metadata.properties` names an extension that asked `ExtensionPhase.isBuildTime()` in
+  `@Enhancement`, with the classes it was called on, so that the freeze and the start call it on them again and leave
+  out what it registered at compile [.tag-new]#NEW# (xref:concepts.adoc#extension-phase[Build time or container start])
 | Unless every bean archive carries the marker, the extensions' whole lifecycle runs again at boot. A class
   belongs to a marked archive by location, whatever loader defines it: the container compares the archive that holds
   the marker with the code source of the class as paths, not as URLs, which the Vauban class loader and the JDK's
@@ -296,8 +299,9 @@ fallback).
 |No class for the APT to see: the extension's module lists the interface in `@ClientProxies`, and the
 APT emits the same static class `implements <Iface>` in the package of the annotated class, registered
 under the interface's key (xref:concepts.adoc#synthetic-interface-proxies[Client proxies of synthetic
-beans]). Unlisted, and when no build froze the extensions, the container falls back to a
-`java.lang.reflect.Proxy` at boot, announced apart.
+beans]). A bean an extension registers on `Object` for an interface the application compiles needs no list: the
+APT writes its proxy next to that interface [.tag-new]#NEW#. Unlisted otherwise, and when no build froze the
+extensions, the container falls back to a `java.lang.reflect.Proxy` at boot, announced apart.
 |Zero `opens`; zero reflection once listed (BUG-20261113-19).
 
 |**Producer of a class whose proxy must live in its own package** — a package-private or

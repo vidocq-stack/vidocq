@@ -301,12 +301,22 @@ SeBootstrap.start(MyApplication.class, SeBootstrap.Configuration.builder()
 
 | `rootPath`
 | `/`
-| A prefix before the `@ApplicationPath`. Read by `cassini-chappe` only. <<transports-explained,Which transport?>>
+| A prefix before the `@ApplicationPath`: with `rootPath("/shop")` and `@ApplicationPath("/api")`, `@Path("/orders")` answers at `/shop/api/orders`. Applied by both transports [.tag-new]#NEW#. <<transports-explained,Which transport?>>
 
-| `protocol`, `sslContext`, `sslClientAuthentication`
+| `protocol`
 | `HTTP`
-| *Not applied*: both transports serve plain HTTP. <<standalone-https-explained,HTTPS without Vidocq>>
+| `HTTPS` serves HTTPS, with the next two settings [.tag-new]#NEW#. Any other value stops the start. <<standalone-https-explained,HTTPS without Vidocq>>
+
+| `sslContext`
+| `SSLContext.getDefault()`
+| With `HTTPS`: the certificate of the server, and the certificates it trusts from its clients.
+
+| `sslClientAuthentication`
+| `NONE`
+| With `HTTPS`: `OPTIONAL` asks the client for a certificate, `MANDATORY` refuses a client without one.
 |===
+
+A request whose path is not below the prefix is answered `404`. The prefix ends at a path segment: below `/shop/api`, `/shop/api/orders` is served, `/shop/apiorders` is not.
 
 Behaviour change:: Up to 0.4.0-RC2, the Chappe transport listened on `127.0.0.1` whatever the host, and the JDK transport on every address for a port it was given.
 
@@ -315,25 +325,41 @@ Behaviour change:: Up to 0.4.0-RC2, the Chappe transport listened on `127.0.0.1`
 ====
 *Why there are two.* `cassini-chappe` embeds the Chappe HTTP server (HTTP/1.1 and HTTP/2) and is the one Cassini passes the TCK on. `cassini-jdk-http` uses the small server of the JDK and adds no other library.
 
-*What you observe.* With `cassini-jdk-http`, neither `rootPath` nor `@ApplicationPath` is applied: a resource `@Path("/hello")` answers at `/hello`. It is also found on the module path only; on a class path, the start fails with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found`.
+*What you observe.* The same addresses with both: each applies `host`, `port`, `rootPath`, `@ApplicationPath` and HTTPS, on the class path and on the module path [.tag-new]#NEW#. The JDK server speaks HTTP/1.1 only.
 
-*When to choose it.* For a tool or a test on the module path that must not bring anything else. Otherwise take `cassini-chappe`.
+*When to choose it.* For a tool or a test that must not bring anything else. Otherwise take `cassini-chappe`.
 
 *What it does not cover.* With a Servlet container, neither: the transport is `cassini-servlet`, see xref:integration.adoc#servlet-container[Integration]. With several transports in one application: <<several-transports-explained>>.
+
+Behaviour change:: Up to 0.5.0, `cassini-jdk-http` applied neither `rootPath` nor `@ApplicationPath`, and was found on the module path only: on a class path, the start failed with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found`. With `cassini-chappe`, a path that only started with the characters of the prefix, `/shop/apiorders`, reached the application.
 ====
 
 [#standalone-https-explained%collapsible]
-.HTTPS without Vidocq: why is my server answering in plain HTTP?
+.HTTPS without Vidocq: how do I serve it?
 ====
-*What you observe.* `protocol("HTTPS")` and `sslContext(...)` are accepted and reported, `instance.configuration().baseUri()` even starts with `https://`, but the server speaks plain HTTP.
+*Why it exists.* `SeBootstrap` serves HTTPS when it is asked for, with both transports [.tag-new]#NEW#.
 
-*What to do.* Build the Chappe server yourself, with `Server.builder().tls(sslContext)`, and give it the Cassini stack (<<cassini-stack>>); or put a proxy that ends TLS in front; or use Vidocq, where HTTPS is xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#https[two keys].
+*What you observe.* With a context that holds the certificate of the server and its private key, the server speaks HTTPS only, and `instance.configuration().baseUri()` starts with `https://`:
+
+[source,java]
+----
+SeBootstrap.start(MyApplication.class, SeBootstrap.Configuration.builder()
+        .protocol("HTTPS").sslContext(sslContext).port(8443).build());
+----
+
+A start that cannot serve what it is asked fails: the future of `SeBootstrap.start` completes exceptionally, with an `IllegalArgumentException` as its cause. A protocol other than `HTTP` and `HTTPS` fails so, and so does a context without a certificate: `SeBootstrap: HTTPS cannot be served with the given SSLContext: it must be initialized with a key manager that has a certificate and its private key (...)`. Without `sslContext`, the server takes `SSLContext.getDefault()`, the one the `javax.net.ssl.keyStore` system properties describe.
+
+*When to change it.* `sslClientAuthentication(OPTIONAL)` accepts a client without a certificate, and refuses in the handshake one whose certificate the context does not trust; `MANDATORY` refuses a client without a certificate.
+
+*What it does not cover.* Reloading a certificate, or redirecting HTTP to HTTPS: one instance serves one protocol. With Vidocq, HTTPS is xref:{page-component-version}@vidocq::modules/vidocq-runtime-extensions.adoc#https[two keys].
+
+Behaviour change:: Up to 0.5.0, `protocol("HTTPS")` and `sslContext(...)` were accepted and reported, but both transports served plain HTTP, and any other protocol too.
 ====
 
 [#free-port]
 === A free port
 
-With `port(SeBootstrap.Configuration.FREE_PORT)`, or no port, the transport's server binds a free port of `127.0.0.1` itself, and `instance.configuration().port()` gives the port it listens on (Jakarta REST §5.2):
+With `port(SeBootstrap.Configuration.FREE_PORT)`, or no port, the transport's server binds a free port itself, on the address of `host` (`127.0.0.1` for the default `localhost`), and `instance.configuration().port()` gives the port it listens on (Jakarta REST §5.2):
 
 [source,java]
 ----

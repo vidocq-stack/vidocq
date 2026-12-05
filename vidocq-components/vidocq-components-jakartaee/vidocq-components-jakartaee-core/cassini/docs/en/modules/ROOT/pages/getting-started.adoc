@@ -138,7 +138,7 @@ A single, complete `pom.xml` — nothing else to configure:
 </project>
 ----
 
-NOTE: Do not replace `cassini-chappe` by `cassini-jdk-http` in this project: it runs Java on the class path, and the JDK transport is found on the module path only. The start fails with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found`. When that transport fits: xref:configuration.adoc#transports-explained[which transport?].
+NOTE: `cassini-jdk-http` can replace `cassini-chappe` in this project [.tag-new]#NEW#: the JDK transport is found on the class path too, and serves the same addresses. Up to 0.5.0, it was found on the module path only, and this project failed to start with `Provider for jakarta.ws.rs.ext.RuntimeDelegate cannot be found`. When that transport fits: xref:configuration.adoc#transports-explained[which transport?].
 
 === First resource
 
@@ -235,7 +235,7 @@ public class Main {
 mvn -q compile exec:exec
 ----
 
-NOTE: `exec:exec` forks a real JVM with the project classpath (configured once in the pom above) — the transport and the `CassiniStack` implementation are discovered via `ServiceLoader`. The in-process `exec:java` variant is not supported: its isolating class loader breaks that discovery.
+NOTE: `exec:exec` forks a real JVM with the project classpath (configured once in the pom above) — the transport and the `CassiniStack` implementation are discovered via `ServiceLoader`. The in-process `exec:java`, whose class loader is not the one of the JVM, works too [.tag-new]#NEW#: the start keeps the class loader of the thread that calls `SeBootstrap.start`. Up to 0.5.0, it failed with `No CassiniStack implementation found`.
 
 In another terminal:
 
