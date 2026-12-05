@@ -6,6 +6,60 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261205-102 — JSON-B: `@JsonbTransient` on an overridden or implemented accessor is lost
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/champollion-hidden-properties`)
+
+### Symptom
+
+A getter or setter marked `@JsonbTransient` in a superclass or an interface exposed its property again as soon as a
+subclass overrode it, or a class implemented it, without repeating the annotation. `@JsonbProperty` and the formats
+were already inherited that way (BUG-20261029-02); `@JsonbTransient` was not, so a property the application hides was
+written and read.
+
+### Minimal reproduction
+
+```java
+class TBase { public String name = "n"; @JsonbTransient public String getToken() { ... } public void setToken(String t) { ... } }
+class TSub extends TBase { @Override public String getToken() { return "sub-token"; } }
+jsonb.toJson(new TSub());                 // {"name":"n","token":"sub-token"}; TBase alone: {"name":"n"}
+jsonb.fromJson("{\"token\":\"x\"}", TSub.class); // token set to "x"
+
+interface Secretive { @JsonbTransient String getSecret(); }
+class WithSecret implements Secretive { public String name = "n"; public String getSecret() { return "iface-secret"; } }
+jsonb.toJson(new WithSecret());           // {"name":"n","secret":"iface-secret"}
+```
+
+The setter side did the same (`@JsonbTransient` setter overridden without it: the property was read), so did the
+setters applied after a `@JsonbCreator`, the polymorphic writer (`@JsonbTypeInfo`), and a record whose accessor
+implements a `@JsonbTransient` interface method (`interface HasPin { @JsonbTransient String pin(); }`).
+
+### Cause
+
+`RuntimeBindingRegistry.hidesProperty`, `RuntimeReadRegistry.isHiddenSetter`, `addSetterWriters` (the getter check),
+`extraSetterProperty` and both `isJsonbTransient(RecordComponent)` looked for the annotation on the most specific
+declaration only, where the other customisations go through `overriddenWith`. The polymorphic writer
+(`propertiesFromPojo`) checked only the method's own annotation and none of the other hiding rules.
+
+### Fix
+
+`RuntimeBindingRegistry.isTransientAccessor` looks the annotation up with `overriddenWith` (the method, then the
+methods it overrides along the superclasses, then the interface methods it implements), and every check above uses
+it. The polymorphic writer applies `hidesProperty`, so it also hides a getter over a transient, static or
+`@JsonbTransient` field, as the plain writer does. The code generated at build
+follows: `JsonbStaticProcessor` treats a record component whose accessor implements a `@JsonbTransient` interface
+method as transient, and `RestBindings` leaves to the runtime a record whose accessor implements an annotated
+interface method (classes already were). JSON-B 3.0 says nothing on annotations of overridden methods; §4.1.1 says a
+`@JsonbTransient` JavaBean property must not be processed, and Champollion already treats an override as the same
+property for the other annotations.
+
+Behaviour change: an override cannot make visible a property its superclass or interface marks `@JsonbTransient`.
+Tests, red before the fix: `InheritedTransientTest` (7), `HiddenPropertiesBindingsTest.aRecordAccessorThatImplements…`
+and `aStaticRecordAccessorThatImplements…`.
+
+---
+
 ## BUG-20261205-89 — Protobuf: writing nested `Any` payloads as JSON recurses without a bound
 
 - **Opening date**: 2026-12-05

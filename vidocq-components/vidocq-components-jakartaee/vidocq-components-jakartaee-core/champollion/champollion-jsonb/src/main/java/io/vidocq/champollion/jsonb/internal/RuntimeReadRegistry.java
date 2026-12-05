@@ -656,10 +656,12 @@ final class RuntimeReadRegistry {
         return RuntimeBindingRegistry.beanSetterOf(m);
     }
 
-    /** Whether a setter hides its property: transient or non-public setter, static or transient underlying field. */
+    /**
+     * Whether a setter hides its property: a transient setter (or one that overrides or implements a transient
+     * setter), a non-public setter, a static or transient underlying field.
+     */
     private static boolean isHiddenSetter(Class<?> type, Method m, String prop) {
-        if (m.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)
-                || !Modifier.isPublic(m.getModifiers())) {
+        if (RuntimeBindingRegistry.isTransientAccessor(m) || !Modifier.isPublic(m.getModifiers())) {
             return true;
         }
         Field underlying = findFieldByName(type, prop);
@@ -687,13 +689,13 @@ final class RuntimeReadRegistry {
         return isPropertyField(f) && !Modifier.isFinal(f.getModifiers());
     }
 
-    /** 1) Public setters, unless the corresponding getter is {@code @JsonbTransient}. */
+    /** 1) Public setters, unless the corresponding getter, or a getter it overrides, is {@code @JsonbTransient}. */
     private void addSetterWriters(Class<?> type, Map<String, Method> setterByProp, Map<String, BeanWriter> writersByName) {
         for (var e : setterByProp.entrySet()) {
             String prop = e.getKey();
             Method m = e.getValue();
             Method getter = findGetter(type, prop);
-            if (getter == null || !getter.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)) {
+            if (getter == null || !RuntimeBindingRegistry.isTransientAccessor(getter)) {
                 makeAccessible(m);
                 String name = methodJsonbName(m, getter, prop);
                 writersByName.put(name, setterWriter(m, setterReader(type, prop, m, getter)));
@@ -1368,7 +1370,7 @@ final class RuntimeReadRegistry {
     /** The property of a public one-argument setter that neither it nor its underlying field makes transient. */
     private static String extraSetterProperty(Class<?> type, Method m) {
         if (!Modifier.isPublic(m.getModifiers()) || m.getParameterCount() != 1
-                || m.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)) {
+                || RuntimeBindingRegistry.isTransientAccessor(m)) {
             return null;
         }
         String prop = setterProperty(m);
@@ -2021,8 +2023,7 @@ final class RuntimeReadRegistry {
     // ===== Customization helpers (M4.4) =====
 
     private static boolean isJsonbTransient(RecordComponent c) {
-        if (c.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)) return true;
-        return c.getAccessor().isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class);
+        return RuntimeBindingRegistry.isJsonbTransient(c);
     }
 
     private String jsonbName(RecordComponent c) {

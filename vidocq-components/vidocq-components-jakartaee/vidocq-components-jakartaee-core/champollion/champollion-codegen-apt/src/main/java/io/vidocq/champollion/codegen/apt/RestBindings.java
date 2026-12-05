@@ -692,6 +692,7 @@ final class RestBindings {
         List<Element> members = new ArrayList<>(List.of(component));
         if (component.getAccessor() != null) members.add(component.getAccessor());
         String annotations = jsonbAnnotations(members);
+        if (annotations == null) annotations = interfaceAnnotations(type, component.getAccessor());
         if (annotations != null) return annotations;
         String name = component.getSimpleName().toString();
         // A transient component is not a JSON property: the emitter passes its default to the constructor.

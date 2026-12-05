@@ -992,12 +992,12 @@ final class RuntimeBindingRegistry {
     }
 
     /**
-     * True when the getter hides its property: it is {@code @JsonbTransient} or not public (even if a public
-     * field exists), or (§3.7.1) its underlying field is static, transient or {@code @JsonbTransient}.
+     * True when the getter hides its property: it is {@code @JsonbTransient}, or overrides or implements a method
+     * that is, or it is not public (even if a public field exists), or (§3.7.1) its underlying field is static,
+     * transient or {@code @JsonbTransient}.
      */
     private static boolean hidesProperty(Class<?> type, Method m, String propName) {
-        if (m.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)
-                || !Modifier.isPublic(m.getModifiers())) {
+        if (isTransientAccessor(m) || !Modifier.isPublic(m.getModifiers())) {
             return true;
         }
         Field underlying = findFieldByName(type, propName);
@@ -1066,6 +1066,14 @@ final class RuntimeBindingRegistry {
             if (c.isInterface()) types.addAll(java.util.Arrays.asList(c.getInterfaces()));
         }
         return null;
+    }
+
+    /**
+     * Whether the accessor {@code m}, or a method it overrides or implements, is {@code @JsonbTransient}: an override
+     * that does not repeat the annotation keeps its property hidden, as it keeps the other customisations.
+     */
+    static boolean isTransientAccessor(Method m) {
+        return overriddenWith(m, jakarta.json.bind.annotation.JsonbTransient.class) != null;
     }
 
     /** The non-private method of {@code type} with {@code m}'s signature, when it carries {@code annotationType}. */
@@ -1598,18 +1606,20 @@ final class RuntimeBindingRegistry {
     private List<Property> propertiesFromPojo(Class<?> type) {
         var props = new ArrayList<Property>();
         var seen = new java.util.HashSet<String>();
+        var hidden = new java.util.HashSet<String>();
         for (Method m : type.getMethods()) {
             boolean candidate = !Modifier.isStatic(m.getModifiers()) && m.getDeclaringClass() != Object.class
-                    && m.getParameterCount() == 0 && m.getReturnType() != void.class
-                    && !m.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class);
+                    && m.getParameterCount() == 0 && m.getReturnType() != void.class;
             String propName = candidate ? beanPropertyOf(m) : null;
-            if (propName != null) {
+            if (propName != null && hidesProperty(type, m, propName)) {
+                hidden.add(propName);
+            } else if (propName != null) {
                 seen.add(propName);
                 props.add(polymorphicGetterProperty(m, propName));
             }
         }
         for (Field f : type.getFields()) {
-            if (isFieldCandidate(f, seen, java.util.Set.of())) props.add(polymorphicFieldProperty(f));
+            if (isFieldCandidate(f, seen, hidden)) props.add(polymorphicFieldProperty(f));
         }
         // Apply parent → child + lex ordering (hierarchical case with
         // @JsonbTypeInfo, MultipleTypeInfoTest.testSerializeMultipleTypeInfoInSingleChain).
@@ -1634,14 +1644,14 @@ final class RuntimeBindingRegistry {
     }
 
     /**
-     * True if the {@link RecordComponent} or its accessor carries {@code @JsonbTransient}.
+     * True if the {@link RecordComponent} or its accessor carries {@code @JsonbTransient}, or the accessor
+     * implements an interface method that does.
      * Spec §4.7: the annotation may be present on the component itself or on the
      * accessor method (synthetic for records).
      */
-    private static boolean isJsonbTransient(RecordComponent c) {
-        if (c.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)) return true;
-        Method accessor = c.getAccessor();
-        return accessor.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class);
+    static boolean isJsonbTransient(RecordComponent c) {
+        return c.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)
+                || isTransientAccessor(c.getAccessor());
     }
 
     /** Renaming via {@code @JsonbProperty(name)} on a component; fallback {@code defaultName}. */
