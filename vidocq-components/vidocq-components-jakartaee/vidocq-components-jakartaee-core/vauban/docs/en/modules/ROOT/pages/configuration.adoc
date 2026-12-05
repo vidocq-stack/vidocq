@@ -24,12 +24,57 @@ Every setting of Vauban, by the way you use it. A setting that needs more than o
 | <<system-properties>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `vidocq.*` keys and the parameters of the Vidocq Maven plugin are read by the Vidocq runtime only. Without Vidocq, you start the container yourself and give it the same choices in Java, with the builder or `SeContainerInitializer`. The options of the annotation processor and the system properties belong to Vauban itself: they work wherever Vauban runs. Open Liberty, Quarkus, WildFly and the other servers that have CDI run their own container, not Vauban: none of these settings applies there (xref:integration.adoc#open-liberty[Integration]). On Tomcat, which has no CDI, Vauban runs as from a `main`.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.startup.require-frozen-extensions`, `vidocq.startup.report` (<<vidocq-keys>>)
+| Yes
+| No
+| No
+
+| `vidocq.naming.*` (<<vidocq-naming-keys>>)
+| Yes, with the naming extension
+| No: the names of the server
+| No
+
+| The parameters of `vidocq-runtime-maven-plugin` (<<vidocq-maven-settings>>)
+| Yes
+| No
+| No: the parameters of `vauban:generate` (<<generate-parameters>>)
+
+| The methods of the builder and of `SeContainerInitializer` (<<standalone>>)
+| No: Vidocq starts the container
+| On Tomcat, yes, in the listener that starts Vauban (xref:integration.adoc#servlet-container[Integration])
+| Yes
+
+| The options of the annotation processor (<<processor-options>>)
+| Yes, as `-A` arguments of the compiler
+| On Tomcat, yes
+| Yes
+
+| The goals of `vauban-maven-plugin` (<<maven-plugin>>)
+| No: `vidocq:generate` does the work of `vauban:generate`
+| On Tomcat, yes
+| Yes
+
+| `vauban.annotations.reflection` and the other <<system-properties>>
+| Yes, as `-D` options of the JVM, not in `vidocq.properties`
+| On Tomcat, yes, as `-D` options of the server's JVM
+| Yes, as `-D` options
+|===
+
 Vauban has no configuration file of its own. What is a bean, its scope and its priority are in the code, with the annotations of CDI. A `beans.xml` only marks a jar as a bean archive, for <<bean-archives,the discovery of Java SE>>.
 
 [#with-vidocq]
 == With Vidocq
 
-Vauban has no Vidocq extension: the runtime starts it, so no setting is required. These settings of the runtime act on CDI. The keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source.
+The settings of this section are read by the Vidocq runtime only. Vauban has no Vidocq extension: the runtime starts it, so no setting is required. These settings of the runtime act on CDI. The keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source.
 
 [#vidocq-keys]
 === The container
@@ -136,7 +181,7 @@ The <<maven-plugin,Maven plugin of Vauban>> is not needed: `vidocq:generate` doe
 [#standalone]
 == Standalone
 
-Two ways to start the container: the standard `SeContainerInitializer`, whose code runs on any CDI container, and the builder of Vauban, which has more settings.
+Without Vidocq there is no configuration file, and no `vidocq.*` key is read: the settings are given in Java. Two ways to start the container: the standard `SeContainerInitializer`, whose code runs on any CDI container, and the builder of Vauban, which has more settings.
 
 [#builder]
 === `VaubanContainer.builder()`
@@ -284,7 +329,7 @@ try (SeContainer container = SeContainerInitializer.newInstance().initialize()) 
 [#processor-options]
 == Annotation processor
 
-`vauban-processor` checks the beans and generates their code when you compile. Its options are arguments of the compiler, `-Aname=value`:
+`vauban-processor` checks the beans and generates their code when you compile, with Vidocq or without. Its options are arguments of the compiler, `-Aname=value`:
 
 [source,xml,subs=attributes+]
 ----
@@ -582,7 +627,7 @@ Runs in `package`. A last resort, for a GraalVM native image above all: it write
 [#system-properties]
 == System properties
 
-They act in a Vidocq application too. Give them on the `java` command line.
+They act wherever Vauban runs, in a Vidocq application too. Vauban reads them with `System.getProperty`: give them on the `java` command line, with `-D`. A line of `vidocq.properties` does not set them.
 
 [cols="3,2,5"]
 |===

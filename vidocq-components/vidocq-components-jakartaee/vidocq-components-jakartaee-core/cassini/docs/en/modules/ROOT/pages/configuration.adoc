@@ -24,10 +24,47 @@ Every setting of Cassini, by the way you use it. A setting that needs more than 
 | The server's own configuration, on xref:integration.adoc[Integration]
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `vidocq.rest.*` and `vidocq.http.mount.*` keys are read by the Vidocq REST extension only. Alone, Cassini takes the same settings from `SeBootstrap.Configuration`, in Java; on a Servlet container, from the server: the context root of the WAR, then `@ApplicationPath`. The REST client, the Maven plugin and the system properties belong to Cassini itself: they are the same wherever it runs. On Open Liberty and Quarkus, the server's own Jakarta REST reads none of these settings; Cassini runs there only as a servlet, as xref:integration.adoc#open-liberty[Integration] shows.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.rest.context-path` and the other keys of <<vidocq-rest-keys>>
+| Yes
+| No: the context root of the WAR, then `@ApplicationPath` (xref:integration.adoc#servlet-container[Integration])
+| No: `SeBootstrap.Configuration` (<<se-bootstrap>>)
+
+| `vidocq.http.mount.<name>.*`, the keys of <<restful-mounts>>
+| Yes
+| No: one servlet for each `Application` class with `@ApplicationPath` (xref:usage.adoc#running-as-a-servlet[Running as a Servlet])
+| No: one `CassiniStack` per prefix, mounted in a server you build (<<cassini-stack>>)
+
+| The methods of <<se-bootstrap>> and of <<cassini-stack>>
+| No: Vidocq starts the server, from the keys above and the `vidocq.http.*` keys of <<vidocq-related-keys>>
+| No: the port and the context root of the server
+| Yes
+
+| The `ClientBuilder` methods of <<client>>
+| Yes
+| Yes: they are standard; when the server has its own client, they configure that one
+| Yes
+
+| The parameters of <<maven-plugin>>
+| Yes
+| Yes
+| Yes
+|===
+
+Cassini reads no system property in this version.
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-cassini-rest-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the resources answer on `http://localhost:8080/`.
+The keys of this section are read by the Vidocq REST extension only: Cassini alone, or on a server, does not see them. The extension is `vidocq-runtime-cassini-rest-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Its keys go in `src/main/resources/vidocq.properties`, or in any other MicroProfile Config source. No key is required: without any, the resources answer on `http://localhost:8080/`.
 
 [#vidocq-rest-keys]
 === The REST resources
@@ -202,6 +239,8 @@ vidocq.http.mount.ops.exclude-packages=com.example.api
 [#vidocq-related-keys]
 === Settings a REST application often needs, and that belong to another layer
 
+The keys of this table belong to the Vidocq runtime, and work in a Vidocq application only.
+
 [cols="3,2,4"]
 |===
 | You want to change | Key | Where it is explained
@@ -234,7 +273,7 @@ vidocq.http.mount.ops.exclude-packages=com.example.api
 [#standalone]
 == Standalone
 
-Without Vidocq there is no configuration file: the settings are given in Java.
+Without Vidocq there is no configuration file, and no `vidocq.*` key is read: the settings are given in Java, to `SeBootstrap.Configuration` or to `CassiniStack.builder()`.
 
 [#se-bootstrap]
 === `SeBootstrap.Configuration`: the standard way
@@ -346,7 +385,7 @@ server.start();
 [#client]
 == The REST client
 
-`cassini-client` is configured through the standard `ClientBuilder`. The settings are those of one `Client`, not of the whole application.
+`cassini-client` is configured through the standard `ClientBuilder`, the same way with or without Vidocq. The settings are those of one `Client`, not of the whole application.
 
 [source,java]
 ----
@@ -424,7 +463,7 @@ Client client = ClientBuilder.newBuilder()
 [#maven-plugin]
 == The Maven plugin
 
-`cassini-maven-plugin` generates, during the build, the code that calls the resources of a jar you did not compile. You do not need it for your own classes: `cassini-processor` handles them at compilation, and a Vidocq application has it already.
+The plugin works in any Maven build, whatever runs the application afterwards. `cassini-maven-plugin` generates, during the build, the code that calls the resources of a jar you did not compile. You do not need it for your own classes: `cassini-processor` handles them at compilation, and a Vidocq application has it already.
 
 [source,xml,subs=attributes+]
 ----
