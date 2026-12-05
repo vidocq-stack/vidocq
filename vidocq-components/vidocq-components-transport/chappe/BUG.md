@@ -74,6 +74,39 @@ cause hypothesis, and status.
   the read as a malformed body (BUG-20261205-85): `400` when the failure escapes the handler, and the connection
   closes. The drain uses the same decoder, so it is bounded the same way.
 
+## BUG-20261205-86 — `Request.uri()` trusted a `Host` (or `:authority`) holding `/`, `?` or `#`
+
+- **Date**: 2026-12-05
+- **Status**: FIXED on `fix/chappe-host-uri`
+- **Module**: `chappe-http` (`HttpConnection`, `Http2Connection`, `HttpRequestImpl`, new `internal.HostSyntax`)
+- **Symptom**: `HttpRequestImpl.buildUri` concatenated the scheme, the raw `Host` value and the request target, and
+  nothing checked the syntax of `Host`, nor of an HTTP/2 `:authority` or `host` field. `Host: x/public?` with the
+  target `/admin/secret` gave `uri()` = `http://x/public?/admin/secret`, whose path is `/public`, while `path()` and
+  `pathInfo()`, what the router matches, stayed `/admin/secret`. A filter that reads `uri().getRawPath()` (Cassini's
+  `UriInfo.getPath()`) saw `/public` while the `/admin` resource ran. Foy built `getServerName()`,
+  `getRequestURL()` and redirect `Location`s from the same `Host`. HTTP/1.0 requests had no `Host` check at all, and
+  an HTTP/2 `:scheme` was not checked either.
+- **Minimal repro**: `HttpRequestImplLazyUriTest.aHostThatIsNotAnAuthorityNeverMovesThePathOfTheUri` (raw path
+  `/public`, expected `/admin/secret`); `HostAuthorityValidationTest` (`chappe-tests`): `GET /admin/secret` with
+  `Host: x/public?` over HTTP/1.1, HTTP/1.0 and HTTP/2 (`:authority`, `host`) was served with `200`.
+- **Cause**: the `Host` check of `HttpConnection.readRequestHead` counted the lines of an HTTP/1.1 request only;
+  `Http2Connection.applyPseudoHeaders` copied `:authority` to `host` as it came.
+- **Fix**: `HostSyntax.isHost` checks RFC 9110 §7.2 `uri-host [":" port]`: a registered name (unreserved, sub-delims,
+  percent-encodings), an IPv4 address or an IPv6 literal in brackets, and a port of at most five digits up to 65535.
+  An `IPvFuture` literal, which `java.net.URI` cannot parse, and an IPv6 zone are refused. HTTP/1.x answers `400` to
+  an invalid `Host` in every version, and to more than one `Host` line in HTTP/1.0 too (RFC 9110 §7.2). HTTP/2
+  answers `400` on the stream alone, through the path of the `431` of an oversized header list, to an invalid
+  `:authority` or `host` field, more than one `host` field, or a `:scheme` that is not an RFC 3986 scheme; the
+  connection serves its other streams. `buildUri` ignores a `Host` that is not one, for a request filled by other
+  means.
+- **Guards**: `HostSyntaxTest` (each accepted value parses with `java.net.URI` with the path of the target),
+  `HostAuthorityValidationTest`, Foy's `HostHeaderEndToEndTest` (`getRequestURL()` and redirects from an IPv6
+  literal, and no servlet runs on an invalid `Host`).
+- **Left open**: a `#` in the request target itself (`GET /public#/admin`) is still accepted: `path()` is
+  `/public#/admin` while `uri().getRawPath()` is `/public` (read, not run). An absolute-form target leaves `path()`
+  as the whole URI (`http://x/admin`) while `uri()` is parsed from it. A `host` field that differs from
+  `:authority` is not refused (RFC 9113 §8.3.1 says SHOULD); the `host` field wins, as before, and is checked.
+
 ## BUG-20261205-96 — `TlsCloseBoundTest` closes before its stalled writer has written anything, under load
 
 - **Date**: 2026-12-05

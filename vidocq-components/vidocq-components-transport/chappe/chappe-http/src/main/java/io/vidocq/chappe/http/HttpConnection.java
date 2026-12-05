@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.Locale;
 
 import io.vidocq.chappe.api.*;
+import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.ws.WebSocketChannels;
 import io.vidocq.chappe.http.ws.WebSocketConnection;
 import io.vidocq.chappe.http.ws.WebSocketHandshake;
@@ -265,19 +266,26 @@ public final class HttpConnection {
             return false;
         }
 
-        // 2. Validation Host header (RFC 9112 §3.2)
-        if (request.version() == HttpVersion.HTTP_1_1) {
-            var hostValues = request.headers().all("Host");
-            if (hostValues.isEmpty()) {
-                sendError(StatusCode.BAD_REQUEST, "Missing Host header");
-                return false;
-            }
-            if (hostValues.size() > 1) {
-                sendError(StatusCode.BAD_REQUEST, "Multiple Host headers");
-                return false;
-            }
+        // 2. Host header (RFC 9110 §7.2, RFC 9112 §3.2): required in HTTP/1.1, at most one, and host[:port] in
+        // every version. uri() is built from it: a '/', '?' or '#' in it moved the path of uri() away from the one
+        // the router matched (BUG-20261205-86).
+        String hostError = hostError(request);
+        if (hostError != null) {
+            sendError(StatusCode.BAD_REQUEST, hostError);
+            return false;
         }
         return true;
+    }
+
+    /** Why the {@code Host} header of {@code request} is refused, or {@code null} when it is fine. */
+    private static String hostError(HttpRequestImpl request) {
+        var hostValues = request.headers().all("Host");
+        if (hostValues.isEmpty()) {
+            return request.version() == HttpVersion.HTTP_1_1 ? "Missing Host header" : null;
+        }
+        if (hostValues.size() > 1) return "Multiple Host headers";
+        // The value is not echoed: it is the client's, and the reason is enough.
+        return HostSyntax.isHost(hostValues.getFirst()) ? null : "Invalid Host header";
     }
 
     /**

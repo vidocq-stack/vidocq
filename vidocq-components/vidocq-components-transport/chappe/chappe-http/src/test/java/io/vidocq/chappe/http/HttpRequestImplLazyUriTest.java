@@ -24,6 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * {@code java.net.URI} parsing is the costly part of a request's identity, and most consumers
@@ -60,6 +62,23 @@ class HttpRequestImplLazyUriTest {
         assertEquals("/", request.uri().toString());
         assertEquals("/", request.path());
         assertNull(request.query());
+    }
+
+    /**
+     * A {@code Host} that is not {@code host[:port]} (the connections refuse it, BUG-20261205-86) never takes part
+     * in the URI: its {@code /}, {@code ?} or {@code #} would move the path of {@code uri()} away from
+     * {@code path()}, the one the router matched.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"x/public?", "x/public#", "x?", "user@x", "x:80/public?"})
+    void aHostThatIsNotAnAuthorityNeverMovesThePathOfTheUri(String host) {
+        var request = new HttpRequestImpl();
+        request.setRawUri("/admin/secret");
+        request.addHeader("Host", host);
+        assertEquals("/admin/secret", request.path());
+        assertEquals("/admin/secret", request.uri().getRawPath());
+        assertNull(request.uri().getRawQuery());
+        assertNull(request.uri().getRawFragment());
     }
 
     private static HttpRequestImpl request(String target) {

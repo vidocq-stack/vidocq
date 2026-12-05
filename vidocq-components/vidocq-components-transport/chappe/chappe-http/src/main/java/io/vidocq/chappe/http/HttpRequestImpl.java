@@ -30,6 +30,7 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 
 import io.vidocq.chappe.api.*;
+import io.vidocq.chappe.http.internal.HostSyntax;
 
 /**
  * Mutable concrete implementation of {@link Request}.
@@ -224,7 +225,10 @@ public final class HttpRequestImpl implements Request, Headers {
                 break;
             }
         }
-        if (host == null || host.isEmpty()) {
+        // Only a host[:port] takes part: a '/', '?' or '#' in it would move the path of the URI away from path(),
+        // the one the router matched (BUG-20261205-86). The connections refuse such a Host with 400; a request
+        // filled by other means still never builds that URI.
+        if (host == null || host.isEmpty() || !HostSyntax.isHost(host)) {
             return URI.create(rawUri);
         }
         return URI.create(scheme + "://" + host + originFormPath(rawUri));

@@ -448,7 +448,8 @@ class HandshakeEndToEndTest {
 
     /**
      * A {@code Host} that is not {@code host[:port]} would move the path of {@code Session.getRequestURI()}
-     * away from the one matched and authorized: 400, logged at DEBUG without the query.
+     * away from the one matched and authorized: 400. Chappe refuses it before the handshake reaches Foy
+     * (BUG-20261205-86), so nothing logs the query.
      */
     @Test
     void aHostThatIsNotAnAuthorityIs400() throws Exception {
@@ -458,9 +459,7 @@ class HandshakeEndToEndTest {
             String head = RawHandshake.sendWithHost(server.port(), "x/admin?", "/ws?v-pushId=secret");
 
             assertTrue(head.startsWith("HTTP/1.1 400 "), head);
-            assertTrue(head.toLowerCase(Locale.ROOT).contains("\r\ncontent-length: 0\r\n"), head);
-            assertTrue(debug.messages().stream().anyMatch(m -> m.contains("\"/ws\"") && m.contains("x/admin?")),
-                    debug.messages()::toString);
+            assertFalse(head.contains("secret"), head);
             assertTrue(debug.messages().stream().noneMatch(m -> m.contains("secret")), debug.messages()::toString);
         }
         assertEquals(0, INSTANCES.get());

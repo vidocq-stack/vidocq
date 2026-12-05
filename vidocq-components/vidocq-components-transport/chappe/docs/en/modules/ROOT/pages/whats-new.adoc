@@ -6,6 +6,7 @@ New in the `{project-version}` development line — everything listed here lande
 
 == Fixes
 
+* xref:usage.adoc#host-header[`Host` header]: a `Host`, an HTTP/2 `:authority` or `host` that is not `host[:port]`, or an HTTP/2 `:scheme` that is not a scheme, gets `400` before any handler runs, and the path of `req.uri()` comes from the request target alone. A `Host` holding a `/`, `?` or `#` used to move the path of `uri()` away from the one the router matched (BUG-20261205-86).
 * xref:configuration.adoc#index-explained[Index of a sub-folder]: `StaticFileHandler` serves the index of a sub-folder of class path files, `/docs/` for `static/docs/index.html`; it answered an empty page from a jar, and never completed its answer from a folder (BUG-20261205-10).
 * xref:configuration.adoc#mount-root-explained[A mount on `/`]: `Router.mount("/", handler)` matches every path, and `mount("/api/", handler)` is `mount("/api", handler)`; they matched the prefix alone. Mounts are tried in registration order: mount `/` last (BUG-20261205-15).
 * xref:configuration.adoc#access-log-explained[Access log]: `Filter.accessLog()` writes the path the client asked for: `/api/hello`, no longer `/hello`, for a request of a handler mounted on `/api` (BUG-20261205-11).

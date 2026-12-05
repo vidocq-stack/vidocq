@@ -45,6 +45,7 @@ import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
+import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
 
 /**
@@ -713,9 +714,7 @@ public final class Http2Connection {
         var req = stream.request();
         boolean withinLimit = hpackDecoder.decode(headerBlock, req::addHeader);
 
-        // Past the advertised limit the request holds only part of the list, maybe without its
-        // pseudo-headers: never validated, never handed to the handler (CHAPPE-032).
-        if (withinLimit) extractPseudoHeaders(req);
+        StatusCode refusal = refusalOf(req, withinLimit);
 
         // Half-close remote if END_STREAM was set on HEADERS
         boolean hasBody = !stream.headersEndStream();
@@ -727,7 +726,8 @@ public final class Http2Connection {
         // HEADERS frame: by the time the thread runs, a DATA frame carrying END_STREAM may already
         // have half-closed the stream, and its body must not be lost (CHAPPE-016).
         int streamId = stream.streamId();
-        Runnable task = withinLimit ? () -> dispatchStream(stream, hasBody) : () -> rejectHeaderList(stream, hasBody);
+        Runnable task =
+                refusal == null ? () -> dispatchStream(stream, hasBody) : () -> refuse(stream, hasBody, refusal);
         // A served stream holds the connection past idleTimeout until its handler ends. Once a deadline
         // passed the connection is ending, its GOAWAY maybe sent: the stream is not served, and the
         // close cancels it (BUG-20261203-23).
@@ -1183,18 +1183,31 @@ public final class Http2Connection {
     }
 
     /**
-     * Answers 431 to a request whose header list is past the advertised
-     * SETTINGS_MAX_HEADER_LIST_SIZE, without calling the handler; the body, if any, is never read
-     * (CHAPPE-032). The other streams of the connection are untouched.
+     * The status the request of a complete initial header list is refused with, {@code null} when
+     * the handler may serve it. Past the advertised limit the request holds only part of the list,
+     * maybe without its pseudo-headers: never validated, never handed to the handler, 431
+     * (CHAPPE-032). A host, {@code :authority} or {@code :scheme} that is none gets 400
+     * (BUG-20261205-86).
      */
-    private void rejectHeaderList(Http2Stream stream, boolean hasBody) {
+    private static StatusCode refusalOf(HttpRequestImpl request, boolean withinLimit) throws Http2ConnectionException {
+        if (!withinLimit) return REQUEST_HEADER_FIELDS_TOO_LARGE;
+        return extractPseudoHeaders(request) ? null : StatusCode.BAD_REQUEST;
+    }
+
+    /**
+     * Answers {@code status} without calling the handler; the body, if any, is never read: 431 to a
+     * request whose header list is past the advertised SETTINGS_MAX_HEADER_LIST_SIZE (CHAPPE-032), 400
+     * to a request whose host, {@code :authority} or {@code :scheme} is none (BUG-20261205-86). The
+     * other streams of the connection are untouched.
+     */
+    private void refuse(Http2Stream stream, boolean hasBody, StatusCode status) {
         if (skipCancelled(stream, hasBody)) return;
         boolean completed = false;
         try {
             // Claims the response as a dispatch does: the body cap then resets a body still growing
-            // (CHAPPE-025). The 431 wins over a 413 for a body already past maxRequestSize.
+            // (CHAPPE-025). The refusal wins over a 413 for a body already past maxRequestSize.
             stream.startResponse();
-            sendResponse(stream, Response.of(REQUEST_HEADER_FIELDS_TOO_LARGE));
+            sendResponse(stream, Response.of(status));
             completed = true;
         } catch (IOException | RuntimeException _) {
             // the stream is reset below, as for a failed dispatch
@@ -1694,8 +1707,12 @@ public final class Http2Connection {
      * Checks the HTTP/2 pseudo-headers (:method, :path, :scheme, :authority), converts them to
      * request properties, then removes them from the header list. The authority becomes the
      * {@code host} header unless the request carries one (RFC 9113 §8.3.1, CHAPPE-047).
+     *
+     * @return whether the request is well-formed: its {@code :scheme} a scheme, its {@code :authority}
+     *         and its single {@code host} field, when it has them, {@code host[:port]}
+     *         (BUG-20261205-86); a malformed request is answered 400 on its stream alone
      */
-    private void extractPseudoHeaders(HttpRequestImpl request) throws Http2ConnectionException {
+    private static boolean extractPseudoHeaders(HttpRequestImpl request) throws Http2ConnectionException {
         // Walk headers: validate ordering, duplicates, forbidden headers (RFC 9113 §8.2.2, §8.3)
         int count = request.headerCount();
         int seen = 0;
@@ -1712,7 +1729,7 @@ public final class Http2Connection {
             throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Missing required :path pseudo-header");
         }
 
-        applyPseudoHeaders(request, count);
+        return applyPseudoHeaders(request, count);
     }
 
     /**
@@ -1767,22 +1784,34 @@ public final class Http2Connection {
      * Applies the checked pseudo-headers to the request and compacts the header list without them.
      * The {@code host} header from {@code :authority} is added once the list is compacted: added
      * before, it fell past the new end of the list and was lost (CHAPPE-047).
+     *
+     * @return whether the {@code :scheme}, the {@code :authority} and the {@code host} fields are
+     *         well-formed: {@code uri()} is built from the host, and a {@code /}, {@code ?} or
+     *         {@code #} in it moved its path away from the one the router matched (BUG-20261205-86)
      */
-    private static void applyPseudoHeaders(HttpRequestImpl request, int count) {
+    private static boolean applyPseudoHeaders(HttpRequestImpl request, int count) {
         String authority = null;
-        boolean hostSent = false;
+        int hosts = 0;
+        boolean wellFormed = true;
         int write = 0;
         for (int read = 0; read < count; read++) {
             String name = request.headerName(read);
             if (name == null) continue; // a dropped field: its slot is reclaimed
             String value = request.headerValue(read);
             if (name.charAt(0) != ':') {
-                hostSent |= "host".equalsIgnoreCase(name);
+                if ("host".equalsIgnoreCase(name)) {
+                    hosts++;
+                    wellFormed &= HostSyntax.isHost(value);
+                }
                 request.setHeaderName(write, name);
                 request.setHeaderValue(write, value);
                 write++;
             } else if (PSEUDO_AUTHORITY.equals(name)) {
                 authority = value;
+                wellFormed &= HostSyntax.isHost(value);
+            } else if (PSEUDO_SCHEME.equals(name)) {
+                // Checked, not applied: the scheme of uri() is the connection's.
+                wellFormed &= HostSyntax.isScheme(value);
             } else {
                 applyPseudoHeader(request, name, value);
             }
@@ -1794,12 +1823,13 @@ public final class Http2Connection {
         }
         request.setHeaderCount(write);
 
-        if (authority != null && !hostSent) {
+        if (authority != null && hosts == 0) {
             request.addHeader("host", authority);
         }
+        return wellFormed && hosts <= 1;
     }
 
-    /** Applies {@code :method} or {@code :path}; {@code :scheme} is checked, not applied. */
+    /** Applies {@code :method} or {@code :path}. */
     private static void applyPseudoHeader(HttpRequestImpl request, String name, String value) {
         if (PSEUDO_METHOD.equals(name)) {
             if (value != null) request.setMethod(HttpMethod.of(value));
