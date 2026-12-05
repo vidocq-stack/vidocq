@@ -208,10 +208,26 @@ class Http1BodyWaitBoundsTest {
         assertFramingDripCut(true, "", "1;" + "a".repeat(1000));
     }
 
-    /** The line end after a chunk's data, dripped as carriage returns: no data reaches the handler, whose read is cut. */
+    /**
+     * The line end after a chunk's data used to take a run of carriage returns, which a client could drip to hold the
+     * handler's read until the framing bound cut it. It is CRLF and nothing else now (BUG-20261205-85): the second
+     * carriage return fails the read at once, and the connection closes.
+     */
     @Test
-    void aLineEndDrippedAfterChunkDataWhileTheHandlerReadsIsCut() throws Exception {
-        assertFramingDripCut(false, "1\r\nx", "\r".repeat(1000));
+    void carriageReturnsAfterChunkDataFailTheReadAtOnce() throws Exception {
+        var failure = new CompletableFuture<Throwable>();
+        int port = start(readingTheBody(failure), false);
+        try (var socket = open(port, false)) {
+            long start = System.nanoTime();
+            send(
+                    socket.getOutputStream(),
+                    "POST / HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\r\r");
+            Throwable thrown = handlerFailure(failure);
+            assertInstanceOf(IOException.class, thrown, "the handler's read fails");
+            assertFalse(thrown instanceof SocketTimeoutException, "failed by the framing, not by the bound");
+            assertEquals("Chunk data not followed by CRLF", thrown.getMessage());
+            assertServerClosed(socket.getInputStream(), start, 0, false);
+        }
     }
 
     /** The trailer section, dripped after the last chunk: the handler's read is cut too. */
@@ -290,18 +306,7 @@ class Http1BodyWaitBoundsTest {
      */
     private void assertFramingDripCut(boolean tls, String prefix, String framing) throws Exception {
         var failure = new CompletableFuture<Throwable>();
-        int port = start(
-                req -> {
-                    try {
-                        req.body().asInputStream().readAllBytes();
-                        failure.complete(null);
-                    } catch (IOException e) {
-                        failure.complete(e);
-                        throw new UncheckedIOException(e);
-                    }
-                    return Response.ok("read");
-                },
-                tls);
+        int port = start(readingTheBody(failure), tls);
         try (var socket = open(port, tls)) {
             OutputStream out = socket.getOutputStream();
             InputStream in = socket.getInputStream();
@@ -316,6 +321,20 @@ class Http1BodyWaitBoundsTest {
                 assertTrue(sent.get() < framing.length(), "cut before the framing was all sent (" + sent.get() + ")");
             });
         }
+    }
+
+    /** A handler that reads its body to the end, and completes {@code failure} with what its read threw, or null. */
+    private static Handler readingTheBody(CompletableFuture<Throwable> failure) {
+        return req -> {
+            try {
+                req.body().asInputStream().readAllBytes();
+                failure.complete(null);
+            } catch (IOException e) {
+                failure.complete(e);
+                throw new UncheckedIOException(e);
+            }
+            return Response.ok("read");
+        };
     }
 
     /**

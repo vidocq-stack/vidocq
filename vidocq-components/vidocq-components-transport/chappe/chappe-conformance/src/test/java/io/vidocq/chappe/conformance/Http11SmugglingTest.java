@@ -119,6 +119,31 @@ class Http11SmugglingTest {
         assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
     }
 
+    /**
+     * BUG-20261205-85: a chunked body framed otherwise than by RFC 9112 §7.1 (a byte other than CRLF after a chunk's
+     * data, a bare LF ending a line, an extension with no chunk size, a bare LF in the trailer section) fails its
+     * read and closes the connection. The decoder used to accept each of them, ended the body early and answered
+     * the request that followed it, which a front proxy parsing strictly saw as part of the body.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+            strings = {
+                "1\r\naX0\r\n\r\n",
+                "1\na\n0\n\n",
+                "1\r\na\r\n0\n\n",
+                ";x\r\n\r\n",
+                "1\r\na\r\n0\r\nX-A: 1\n\n",
+            })
+    void aChunkedBodyNotFramedByCrlfEndsTheConnection(String body) {
+        String payload = "POST /echo HTTP/1.1\r\nHost: localhost\r\nTransfer-Encoding: chunked\r\n\r\n" + body
+                + "GET /nobody HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        String response = RawHttp.sendAndReceive(port, payload);
+
+        assertFalse(response.contains("no-body-expected"), "the request after the body must not be answered");
+        assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
+        assertNotEquals(200, RawHttp.extractStatusCode(response), "a broken body is not read as complete");
+    }
+
     private static int countOccurrences(String haystack, String needle) {
         int count = 0;
         for (int i = haystack.indexOf(needle); i >= 0; i = haystack.indexOf(needle, i + 1)) {

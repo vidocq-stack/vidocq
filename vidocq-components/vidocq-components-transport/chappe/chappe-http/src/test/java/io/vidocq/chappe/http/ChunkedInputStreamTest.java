@@ -85,9 +85,11 @@ class ChunkedInputStreamTest {
         return Stream.of(
                 Arguments.of("3\r\nabc\r\n0\r\n\r\n", "abc"),
                 Arguments.of("3;name=value;x\r\nabc\r\n0;last\r\n\r\n", "abc"),
-                Arguments.of("3\nabc\n2\nde\n0\n\n", "abcde"),
                 Arguments.of("a\r\n0123456789\r\nB\r\nabcdefghijk\r\n0\r\n\r\n", "0123456789abcdefghijk"),
-                Arguments.of("3\r\nabcX2\r\nde\r\n0\r\n\r\n", "abcde"),
+                Arguments.of("003\r\nabc\r\n000\r\n\r\n", "abc"),
+                // RFC 9112 §7.1.1: BWS around ';' and '=', a value that is a token or a quoted string
+                Arguments.of("3 ;\ta = b ; c=\"q \\\"\\\\;\"\r\nabc\r\n0\r\n\r\n", "abc"),
+                Arguments.of("3 ; a = \"x;y\" ;b\r\nabc\r\n0;c=\"\"\r\n\r\n", "abc"),
                 Arguments.of("0\r\n\r\n", ""));
     }
 
@@ -100,15 +102,6 @@ class ChunkedInputStreamTest {
         assertEquals(2, fields.size());
         assertEquals("1", fields.firstOrNull("X-A"));
         assertEquals("two", fields.firstOrNull("X-B"));
-    }
-
-    @Test
-    void deliversTheTrailerFieldsReadBeforeAnEndOfStream() throws IOException {
-        var in = stream("0\r\nX-A: 1\r\nX-B: 2", 4096, Long.MAX_VALUE);
-
-        assertEquals("", readAllByArrays(in));
-        assertEquals("1", trailers.get().firstOrNull("X-A"));
-        assertNull(trailers.get().firstOrNull("X-B"), "a line without its LF is not a field");
     }
 
     @Test
@@ -133,8 +126,73 @@ class ChunkedInputStreamTest {
                 Arguments.of("\r\nabc", IOException.class, "Empty chunk size"),
                 Arguments.of("3G\r\nabc", IOException.class, "Invalid hex digit in chunk size: G"),
                 Arguments.of("10000000000000000\r\n", IOException.class, "Chunk size overflow"),
-                Arguments.of("3", IOException.class, "Unexpected end of chunked stream"),
+                Arguments.of("3", EOFException.class, "Unexpected end of chunked stream"),
                 Arguments.of("5\r\nab", EOFException.class, "Unexpected end of chunked stream inside a chunk"));
+    }
+
+    /**
+     * BUG-20261205-85: RFC 9112 §7.1 frames a chunked body with CRLF alone. A decoder that ends a line at a bare LF,
+     * skips a bare CR, takes any byte for the CRLF after a chunk's data, reads an extension with no size as the last
+     * chunk, or counts a body cut short in its trailers as complete, can find another message boundary than a front
+     * proxy that parses strictly, and read the rest of one request as the next one (request smuggling).
+     */
+    @ParameterizedTest
+    @MethodSource("bodiesFramedOtherwiseThanByRfc9112")
+    void refusesABodyNotFramedAsRfc9112Says(String wire, Class<? extends IOException> failure, String message) {
+        for (int sliceSize : new int[] {1, 2, 4096}) {
+            var byArrays = assertThrows(failure, () -> readAllByArrays(stream(wire, sliceSize, Long.MAX_VALUE)));
+            assertEquals(message, byArrays.getMessage(), "array reads of " + sliceSize);
+            var byBytes = assertThrows(failure, () -> readAllByBytes(stream(wire, sliceSize, Long.MAX_VALUE)));
+            assertEquals(message, byBytes.getMessage(), "single-byte reads of " + sliceSize);
+        }
+        assertNull(trailers.get(), "no trailers delivered from a broken body");
+    }
+
+    static Stream<Arguments> bodiesFramedOtherwiseThanByRfc9112() {
+        String afterData = "Chunk data not followed by CRLF";
+        String lineEnd = "Chunked body line not ended by CRLF";
+        String extension = "Invalid chunk extension";
+        String eof = "Unexpected end of chunked stream";
+        return Stream.of(
+                // the line end after a chunk's data
+                Arguments.of("1\r\nxZ0\r\n\r\n", IOException.class, afterData),
+                Arguments.of("1\r\nx\n0\r\n\r\n", IOException.class, afterData),
+                Arguments.of("1\r\nx\r0\r\n\r\n", IOException.class, afterData),
+                Arguments.of("1\r\nx\r\r\n0\r\n\r\n", IOException.class, afterData),
+                Arguments.of("1\r\nx", EOFException.class, eof),
+                Arguments.of("1\r\nx\r", EOFException.class, eof),
+                // the chunk-size line
+                Arguments.of("1\nx\r\n0\r\n\r\n", IOException.class, lineEnd),
+                Arguments.of("1\r5\r\n" + "x".repeat(0x15) + "\r\n0\r\n\r\n", IOException.class, lineEnd),
+                Arguments.of("1\r\rx\r\n0\r\n\r\n", IOException.class, lineEnd),
+                Arguments.of(";x\r\n\r\n", IOException.class, "Empty chunk size"),
+                Arguments.of(" 1\r\nx\r\n0\r\n\r\n", IOException.class, "Empty chunk size"),
+                Arguments.of("1 \r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1 1\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                // chunk extensions
+                Arguments.of("1;a\nx\r\n0\r\n\r\n", IOException.class, lineEnd),
+                Arguments.of("1;a\rb\r\nx\r\n0\r\n\r\n", IOException.class, lineEnd),
+                Arguments.of("1;\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1;a=\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1;a=b c\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1;a=\"b\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1;a=\"b\"c\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1;a=\"\\\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1;a=\"\u0001\"\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1;a\u0000\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("1;a,b\r\nx\r\n0\r\n\r\n", IOException.class, extension),
+                Arguments.of("0;x", EOFException.class, eof),
+                Arguments.of("0;x\r", EOFException.class, eof),
+                // the trailer section
+                Arguments.of("0\r\nX-A: 1\n\r\n", IOException.class, lineEnd),
+                Arguments.of("0\r\nX-A: 1\r\r\n\r\n", IOException.class, lineEnd),
+                Arguments.of("0\r\nX-A: 1\rX-B: 2\r\n\r\n", IOException.class, lineEnd),
+                Arguments.of("0\r\n\n", IOException.class, lineEnd),
+                Arguments.of("0\r\n\rX", IOException.class, lineEnd),
+                Arguments.of("0\r\n", EOFException.class, eof),
+                Arguments.of("0\r\n\r", EOFException.class, eof),
+                Arguments.of("0\r\nX-A: 1\r\nX-B: 2", EOFException.class, eof),
+                Arguments.of("0\r\nX-A: 1\r\n", EOFException.class, eof));
     }
 
     @Test

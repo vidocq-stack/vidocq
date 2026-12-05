@@ -21,6 +21,7 @@ package io.vidocq.chappe.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -81,6 +82,23 @@ class BodyDrainTest {
         assertTrue(HttpBodyReader.drain(fixed, 1 << 20));
 
         assertChunkedRestDrainedFromItsOwnChannel(null);
+    }
+
+    /**
+     * BUG-20261205-85: the drain of a body the handler left unread frames it as strictly as a read does. A byte other
+     * than CRLF after a chunk's data fails the drain, and the connection closes instead of parsing what follows as
+     * the next request.
+     */
+    @Test
+    void aDrainFailsOnFramingThatIsNotRfc9112() {
+        for (String wire : new String[] {
+            "1\r\nxZ0\r\n\r\nGET / HTTP/1.1\r\n\r\n", "1\nx\n0\n\nGET / HTTP/1.1\r\n\r\n", "0\r\nX: 1\r\n"
+        }) {
+            var chunked = new ChunkedInputStream(
+                    ByteBuffer.allocate(64).flip(), new SlicedChannel(wire, 3), null, null, Long.MAX_VALUE);
+            assertThrows(IOException.class, () -> HttpBodyReader.drain(chunked, 1 << 20), wire);
+            assertTrue(chunked.failed(), wire);
+        }
     }
 
     /**

@@ -5,6 +5,40 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261205-85 — HTTP/1.1: the chunked decoder read framing a strict front proxy reads otherwise (request smuggling)
+
+- **Date**: 2026-12-05
+- **Status**: FIXED on `fix/chappe-chunked-strict`
+- **Module**: `chappe-http` (`ChunkedInputStream`, new `ChunkSizeLine`)
+- **Origin**: security review of the HTTP/1.1 body framing; reproduced end to end before this fix
+- **Symptom**: `ChunkedInputStream` was lenient where RFC 9112 §7.1 is not. After a chunk's data it skipped any run of
+  CRs then took any one byte as the line end (`1 CRLF x Z`). In a chunk-size line it skipped every CR (`1 CR 5` read
+  as `0x15`) and ended the line at a bare LF, in the size and in an extension alike. A `;` before any digit skipped
+  the `Empty chunk size` check, so `;x CRLF` was the last chunk. Trailer lines ended at a bare LF with CRs dropped,
+  and a stream that ended inside the trailer section (or inside the extension of the last chunk) counted as a
+  complete body, its partial trailers delivered. A front proxy that frames the same body strictly, or lenient in
+  another way, could place the end of the body elsewhere, and the bytes it forwarded as body were parsed by Chappe
+  as the next request on that upstream connection.
+- **Minimal repro**: on one connection, `POST /echo` with `Transfer-Encoding: chunked` and the body `1 CRLF a X 0
+  CRLF CRLF`, followed by `GET /nobody HTTP/1.1 CRLF Host: localhost CRLF CRLF`: Chappe answered both requests. The
+  same with `1 LF a LF 0 LF LF`, `1 CRLF a CRLF 0 LF LF`, `;x CRLF CRLF` and `1 CRLF a CRLF 0 CRLF X-A: 1 LF LF`
+  (`Http11SmugglingTest.aChunkedBodyNotFramedByCrlfEndsTheConnection`, all five red before the fix).
+- **Cause**: leniency kept on purpose ("some servers only send LF") in `consumeCrlf`, `readChunkSize`,
+  `skipUntilLf` and `consumeTrailers`, which ended a line at the first LF and dropped CRs, and delivered what it had
+  at an end of stream.
+- **Fix**: every framing line ends with CRLF: a bare LF or a bare CR fails the read (`Chunked body line not ended by
+  CRLF`). The chunk data is followed by CRLF exactly (`Chunk data not followed by CRLF`). `ChunkSizeLine` checks a
+  size line byte by byte against `1*HEXDIG *( BWS ";" BWS token [ BWS "=" BWS ( token / quoted-string ) ] )`: an
+  extension with no size, trailing whitespace, an empty name or value, an unterminated quoted string or a control
+  byte fails it. An end of stream anywhere in the framing, the trailer section included, is an `EOFException`, and
+  the trailers are delivered only once the section is whole. The drain of an unread body uses the same decoder. A
+  failed read closes the connection, as before (CHAPPE-013). The drip of CRs after chunk data that
+  `Http1BodyWaitBoundsTest` cut with the framing bound (BUG-20261204-05) now fails at the second CR.
+- **Not changed, seen while fixing**: the request head parser (`HttpRequestParser`) drops a CR anywhere in the
+  version and in a header value (`Content-Length: 1 CR 0` reads `10`, `Transfer-Encoding: chun CR ked` reads
+  `chunked`) and accepts a bare LF as line end; trailer field lines are still parsed leniently (a line without a
+  colon is ignored, whitespace around the name is trimmed). Neither is the chunked framing: left for their own fix.
+
 ## BUG-20261205-96 — `TlsCloseBoundTest` closes before its stalled writer has written anything, under load
 
 - **Date**: 2026-12-05

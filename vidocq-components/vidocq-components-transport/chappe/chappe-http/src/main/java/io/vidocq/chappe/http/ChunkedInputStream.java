@@ -35,6 +35,12 @@ import io.vidocq.chappe.api.RequestBodyTooLargeException;
  * delivered to the optional consumer, mirroring the HTTP/2 trailers path
  * ({@code Request.trailers()}).
  * <p>
+ * Framing is read as RFC 9112 §7.1 writes it, with no leniency: every line ends with CRLF, never a bare LF, and a
+ * bare CR fails it; the chunk data is followed by CRLF and nothing else; a chunk-size line holds at least one hex
+ * digit, and its extensions follow their grammar ({@link ChunkSizeLine}); a stream that ends before the empty line
+ * closing the trailer section is a body cut short. A front proxy that parses the same body strictly then never finds
+ * another message boundary than Chappe does (BUG-20261205-85).
+ * <p>
  * The body is counted as it is on the wire against {@code maxBodySize} (CHAPPE-020): chunk data,
  * size lines with their extensions, CRLFs and the trailer section. A chunk's data is counted when
  * its size line is read, so a chunk that would take the body past the cap fails before any of its
@@ -251,63 +257,33 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         return 0;
     }
 
+    /**
+     * Reads a chunk-size line, its extensions checked against their grammar and ignored, up to its CRLF, then moves
+     * on to the chunk's data, or to the trailer section after the last chunk. A bare CR or LF fails the line
+     * (BUG-20261205-85).
+     */
     private void readChunkSize() throws IOException {
-        long size = 0;
-        boolean started = false;
+        var line = new ChunkSizeLine();
         int lineLength = 0;
         beginFraming();
-
         while (true) {
-            if (!ensureFraming()) {
-                throw new IOException("Unexpected end of chunked stream");
-            }
-            int b = nextFramingByte();
+            int b = nextFramingByteOrFail();
             lineLength = countLineByte(lineLength);
-
-            if (b == '\n' || b == ';') {
-                endSizeLine(b == ';', started, size, lineLength);
-                return;
-            }
-            if (b != '\r') {
-                started = true;
-                size = appendHexDigit(size, b);
-            }
+            if (b == '\r') break;
+            if (b == '\n') throw lineNotEndedByCrlf();
+            line.accept(b);
         }
-    }
-
-    /**
-     * Ends a chunk-size line at its LF or at the {@code ;} of a chunk extension, {@code lineLength}
-     * bytes into the line, and moves on to the chunk's data, or to the trailer section after the
-     * terminal chunk.
-     */
-    private void endSizeLine(boolean extension, boolean started, long size, int lineLength) throws IOException {
-        if (extension) {
-            // Chunk extension — ignore until LF, still counted and bounded
-            skipUntilLf(lineLength);
-        } else if (!started) {
-            throw new IOException("Empty chunk size");
-        }
+        expectLf(lineLength);
+        long size = line.size();
         chunkRemaining = size;
         if (size == 0) {
-            // Terminal chunk — consume the trailer section and its final CRLF
+            // Last chunk: the trailer section and its final CRLF follow
             consumeTrailers();
             chunkState = ChunkState.DONE;
         } else {
             countChunk(size);
             chunkState = ChunkState.READ_DATA;
         }
-    }
-
-    /** {@code size} with one more hexadecimal digit {@code b}. */
-    private static long appendHexDigit(long size, int b) throws IOException {
-        int digit = hexDigit(b);
-        if (digit < 0) {
-            throw new IOException("Invalid hex digit in chunk size: " + (char) b);
-        }
-        if (size > (Long.MAX_VALUE >> 4)) {
-            throw new IOException("Chunk size overflow");
-        }
-        return (size << 4) | digit;
     }
 
     /**
@@ -334,45 +310,73 @@ final class ChunkedInputStream extends RequestBodyInputStream {
 
     /** Counts one more byte of the current line against {@link #MAX_CHUNK_LINE_LENGTH}. */
     private static int countLineByte(int lineLength) throws IOException {
-        if (lineLength >= MAX_CHUNK_LINE_LENGTH) {
-            throw new IOException("Chunked body line exceeds " + MAX_CHUNK_LINE_LENGTH + " bytes");
-        }
+        checkLineLength(lineLength);
         return lineLength + 1;
     }
 
-    private void consumeCrlf() throws IOException {
-        // Consume CRLF after chunk data. Any byte but CR ends it: the LF, or an unexpected byte,
-        // tolerated (some servers only send LF).
-        boolean carriageReturn = true;
-        beginFraming();
-        while (carriageReturn && ensureFraming()) {
-            carriageReturn = nextFramingByte() == '\r';
+    /** Fails when a line already {@code lineLength} bytes long cannot take one more. */
+    private static void checkLineLength(int lineLength) throws IOException {
+        if (lineLength >= MAX_CHUNK_LINE_LENGTH) {
+            throw new IOException("Chunked body line exceeds " + MAX_CHUNK_LINE_LENGTH + " bytes");
         }
     }
 
+    /**
+     * Reads the CRLF after a chunk's data. Anything else fails the body: a decoder that took any byte, or a bare LF,
+     * for that line end could see another chunk boundary than a front proxy does (BUG-20261205-85).
+     */
+    private void consumeCrlf() throws IOException {
+        beginFraming();
+        if (nextFramingByteOrFail() != '\r' || nextFramingByteOrFail() != '\n') {
+            throw new IOException("Chunk data not followed by CRLF");
+        }
+    }
+
+    /**
+     * Reads the trailer section: {@code name: value} lines, each ended by CRLF, then an empty line. They are parsed,
+     * not just skipped, so that {@code Request.trailers()} exposes them, and delivered once the section is whole: a
+     * body cut short inside it fails, as it does anywhere else (BUG-20261205-85).
+     */
     private void consumeTrailers() throws IOException {
-        // Trailers are "name: value" lines terminated by an empty line.
-        // Parsed (not just skipped) so Request.trailers() can expose them.
         StringBuilder line = new StringBuilder();
         int lineLength = 0;
         Headers.Builder trailers = null;
-        boolean end = false;
         beginFraming();
-        while (!end && ensureFraming()) { // at EOF, deliver what was parsed so far
-            int b = nextFramingByte();
+        while (true) {
+            int b = nextFramingByteOrFail();
             lineLength = countLineByte(lineLength);
-            if (b == '\n') {
-                end = line.isEmpty(); // empty line = end of trailers
+            if (b == '\r') {
+                expectLf(lineLength);
+                if (line.isEmpty()) break; // the empty line ends the section
                 trailers = addTrailer(trailers, line);
                 line.setLength(0);
                 lineLength = 0;
-            } else if (b != '\r') {
+            } else if (b == '\n') {
+                throw lineNotEndedByCrlf();
+            } else {
                 line.append((char) b); // header field bytes, latin-1
             }
         }
         if (trailersConsumer != null && trailers != null) {
             trailersConsumer.accept(trailers.build());
         }
+    }
+
+    /** Reads the LF that must follow the CR ending a line {@code lineLength} bytes long, the CR included. */
+    private void expectLf(int lineLength) throws IOException {
+        int b = nextFramingByteOrFail();
+        checkLineLength(lineLength);
+        if (b != '\n') throw lineNotEndedByCrlf();
+    }
+
+    /** The next byte of the current framing element; the body fails when the stream ends first. */
+    private int nextFramingByteOrFail() throws IOException {
+        if (!ensureFraming()) throw new java.io.EOFException("Unexpected end of chunked stream");
+        return nextFramingByte();
+    }
+
+    private static IOException lineNotEndedByCrlf() {
+        return new IOException("Chunked body line not ended by CRLF");
     }
 
     /**
@@ -385,16 +389,6 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         Headers.Builder builder = trailers != null ? trailers : Headers.builder();
         builder.add(line.substring(0, colon).trim(), line.substring(colon + 1).trim());
         return builder;
-    }
-
-    /** Skips a chunk extension to the end of its size line, {@code lineLength} bytes into the line. */
-    private void skipUntilLf(int lineLength) throws IOException {
-        while (true) {
-            if (!ensureFraming()) return;
-            int b = nextFramingByte();
-            lineLength = countLineByte(lineLength);
-            if (b == '\n') return;
-        }
     }
 
     /** The connection ended inside a chunk's data: the body is incomplete (CHAPPE-011). */
@@ -412,12 +406,5 @@ final class ChunkedInputStream extends RequestBodyInputStream {
     private boolean ensureFraming() throws IOException {
         if (buffer.hasRemaining()) return true;
         return ReadBuffers.compactAndRead(buffer, framingSource) > 0;
-    }
-
-    private static int hexDigit(int b) {
-        if (b >= '0' && b <= '9') return b - '0';
-        if (b >= 'a' && b <= 'f') return b - 'a' + 10;
-        if (b >= 'A' && b <= 'F') return b - 'A' + 10;
-        return -1;
     }
 }
