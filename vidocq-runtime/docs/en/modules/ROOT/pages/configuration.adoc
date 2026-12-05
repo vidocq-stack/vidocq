@@ -25,6 +25,82 @@ Where a setting goes, who wins when it is written twice, and every setting of th
 
 | build an image, pass JVM options, start faster
 | <<packaging>> and <<launch>>
+
+| know whether a setting applies with the Config extension, or in a test
+| <<keys-where>>
+|===
+
+[#keys-where]
+== Which keys work where
+
+The runtime reads its keys itself, through its own configuration: the Config extension replaces its sources by its own, which read the same files and add some, and changes no key, so a key of this page means the same with or without it. What differs is where the value can come from: some keys are read by the build and not by the application, and an application that `@VidocqTest` starts gets its system properties from the annotation only.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Source | Without the Config extension | With the Config extension (Ravel, brought by every MicroProfile extension) | In a test (`@VidocqTest`)
+
+| `src/main/resources/vidocq.properties`, and `application.properties` next to it (<<priority>>)
+| Yes
+| Yes
+| Yes. A `src/test/resources/vidocq.properties` is not read (<<testing>>).
+
+| `META-INF/microprofile-config.properties`, and the configuration sources you write
+| No
+| Yes, below `vidocq.properties` (xref:{page-component-version}@ravel::configuration.adoc#with-vidocq[Ravel])
+| As the application: yes with the Config extension
+
+| A `vidocq.properties` outside the application (<<external-file-explained>>)
+| Yes
+| Yes [.tag-new]#NEW#. In 0.5.0 and earlier: no, without a message.
+| Yes: the application inherits `VIDOCQ_CONFIG_DIR` from the JVM of the tests, and starts in its folder, so a `conf/vidocq.properties` of the project is read too
+
+| Environment variables (<<environment-explained>>)
+| Yes
+| Yes
+| Yes, the ones of the JVM of the tests. `VIDOCQ_HTTP_PORT` is not honoured: the test sets the port (<<testing>>).
+
+| System properties (<<system-property-explained>>)
+| Yes
+| Yes
+| From `@VidocqTest(properties)` only. A `-D` given to `mvn test` does not reach the application, except the keys the dev services publish.
+
+| Profiles, the `%<profile>.` keys (<<profiles>>)
+| Yes
+| Yes, in every source, `microprofile-config.properties` included
+| Yes, but no profile is active by default: write `@VidocqTest(properties = "vidocq.profile=test")` for the `%test.` keys
+|===
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Without the Config extension | With the Config extension (Ravel, brought by every MicroProfile extension) | In a test (`@VidocqTest`)
+
+| `vidocq.profile`, `mp.config.property.expressions.enabled` (<<profiles>>), and the keys of <<start>>, <<logging>> and <<dev-console>>
+| Yes, from every source above
+| Yes, the same keys
+| Yes. `vidocq.launch.mode` is `test` unless `properties` sets it [.tag-new]#NEW#, so the summary report and no dev console under `auto`.
+
+| `vidocq.dev.continuousTesting` (<<dev>>)
+| Read by `vidocq dev`, not by the application: `-D` given to Maven, then the packaged files and the external file. Not the environment.
+| The same
+| No: a setting of dev mode
+
+| The keys of <<dev-services>>
+| Read before the application starts, by the build or by the listener of the tests: `-D`, the environment, the packaged files, the external file when `vidocq.config.dir` or `VIDOCQ_CONFIG_DIR` names it. No `%dev.` key, no `+${...}+` (<<dev-services-values>>)
+| The same: `microprofile-config.properties` is not read for them
+| Yes, read in the JVM of the tests before the first test: not from `@VidocqTest(properties)` (xref:dev-services.adoc#in-tests[Dev services in tests])
+
+| The Maven properties of <<dev>> and <<packaging>>
+| No: `<properties>` of the `pom.xml`, or `-D` given to Maven. No effect in `vidocq.properties`.
+| No, the same
+| No
+
+| The properties of <<system-properties>>: `vidocq.config.dir`, `java.util.logging.config.file`
+| As system properties only, and `VIDOCQ_CONFIG_DIR` as a variable. No effect in a file.
+| The same
+| Through `@VidocqTest(properties)`, and `VIDOCQ_CONFIG_DIR` of the JVM of the tests
+
+| The keys of each component (<<components>>)
+3+| Each component's Configuration page says in its own "Which keys work where" which keys its Vidocq extension reads and which ones the component reads everywhere.
 |===
 
 [#where]
@@ -294,6 +370,8 @@ Read this line in the log of the start: the application starts anyway, with the 
 [#start]
 == What the application prints when it starts
 
+The application reads these keys, from every source of <<priority>>, with or without the Config extension.
+
 [cols="3,2,5"]
 |===
 | Key | Default | Description
@@ -362,7 +440,7 @@ Read this line in the log of the start: the application starts anyway, with the 
 [#logging]
 == Logs
 
-Vidocq logs with the logging of the JDK, `java.util.logging`. An application that configures nothing gets one aligned line per record, from the level `INFO`.
+Vidocq logs with the logging of the JDK, `java.util.logging`. An application that configures nothing gets one aligned line per record, from the level `INFO`. The two keys below are read by the application, from every source, with or without the Config extension.
 
 [cols="3,2,5"]
 |===
@@ -489,7 +567,7 @@ One setting of dev mode is read in `vidocq.properties`, because you change it wh
 [#dev-console]
 == The dev console
 
-The page `http://127.0.0.1:8888/` that dev mode starts next to the application: xref:dev-console.adoc[Dev console].
+The page `http://127.0.0.1:8888/` that dev mode starts next to the application: xref:dev-console.adoc[Dev console]. Its keys are read by the application, from every source, with or without the Config extension.
 
 [cols="3,2,5"]
 |===
