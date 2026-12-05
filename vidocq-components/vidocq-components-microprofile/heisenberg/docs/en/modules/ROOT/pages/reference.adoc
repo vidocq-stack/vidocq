@@ -140,15 +140,15 @@ The parameters of each annotation, their defaults and what they do are settings:
 
 === `@Retry`
 
-xref:configuration.adoc#retry-parameters[The parameters of `@Retry`].
+xref:configuration.adoc#retry-parameters[The parameters of `@Retry`]. `maxDuration = 0` is no time limit [.tag-new]#NEW#.
 
 === `@Timeout`
 
-xref:configuration.adoc#timeout-parameters[The parameters of `@Timeout`]. On which thread the method runs, and what is interrupted: xref:concepts.adoc#timeout-thread[Concepts].
+xref:configuration.adoc#timeout-parameters[The parameters of `@Timeout`]. `0` is no timeout [.tag-new]#NEW#. On which thread the method runs, and what is interrupted: xref:concepts.adoc#timeout-thread[Concepts].
 
 === `@CircuitBreaker`
 
-xref:configuration.adoc#circuit-breaker-parameters[The parameters of `@CircuitBreaker`].
+xref:configuration.adoc#circuit-breaker-parameters[The parameters of `@CircuitBreaker`]. `delay = 0` tries the method again at the next call, `failureRatio = 0` opens the circuit at the first failure, and a half-open circuit admits `successThreshold` trial calls and refuses the others [.tag-new]#NEW#.
 
 === `@Bulkhead`
 
@@ -182,7 +182,7 @@ All the keys are in xref:configuration.adoc#override-keys[Configuration], with w
 | `@Timeout` exceeded on an attempt.
 
 | `org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException`
-| Call rejected in OPEN state.
+| Call rejected in OPEN state, or in HALF_OPEN beyond the `successThreshold` trial calls [.tag-new]#NEW#.
 
 | `org.eclipse.microprofile.faulttolerance.exceptions.BulkheadException`
 | Bulkhead saturated.
@@ -191,7 +191,7 @@ All the keys are in xref:configuration.adoc#override-keys[Configuration], with w
 | Generic runtime error.
 
 | `org.eclipse.microprofile.faulttolerance.exceptions.FaultToleranceDefinitionException`
-| Invalid annotation detected at startup (`@Asynchronous` signature, out-of-range values, etc.).
+| Invalid annotation detected at startup (`@Asynchronous` signature, out-of-range values, etc.). A value out of range that a property sets, at each call of the method, with the method in the message [.tag-new]#NEW#.
 |===
 
 == Vidocq SPI exposed by `heisenberg-api`

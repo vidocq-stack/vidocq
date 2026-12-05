@@ -119,8 +119,11 @@ public class Orders {
 [source,text]
 ----
 java.lang.IllegalArgumentException: Cannot convert 'many' to int
-java.lang.IllegalArgumentException: delay must be >= 0
+org.eclipse.microprofile.faulttolerance.exceptions.FaultToleranceDefinitionException:
+  @Retry delay must be >= 0, got -5: com.acme.stock.StockClient#stock
 ----
+
+[.tag-new]#NEW# A value out of the range of the specification names the annotation, the range, the value and the method. On 0.5.0 it was an `IllegalArgumentException` without the method: `delay must be >= 0`.
 
 *A value written in the annotation* is checked earlier: a definition error is a compile error, <<definition-errors,see below>>.
 ====
@@ -217,7 +220,7 @@ Each line is at the same time a parameter of the annotation and the end of a key
 
 | `.../Retry/maxDuration`, `.../Retry/durationUnit`
 | `180000`, `MILLIS`
-| No new call is made once this time is reached: three minutes. <<max-duration-explained,What it counts>>
+| No new call is made once this time is reached: three minutes. `0` is no limit [.tag-new]#NEW#. <<max-duration-explained,What it counts>>
 
 | `.../Retry/retryOn`
 | `java.lang.Exception`
@@ -260,7 +263,7 @@ Retry/jitter=100
 com.acme.stock.StockClient/stock/Retry/maxDuration=4000
 ----
 
-*What it does not cover.* The duration of one call, which is `@Timeout`. Do not write `0`: the specification reads it as "no limit", and Heisenberg {project-version} then makes no retry at all.
+*What it does not cover.* The duration of one call, which is `@Timeout`. [.tag-new]#NEW# `0` is no limit, as the specification says: only `maxRetries` stops the retries. On 0.5.0, `0` made no retry at all. In the annotation, any other `maxDuration` must not be shorter than `delay`, compared with their units: `@Retry(delay = 500, maxDuration = 10, durationUnit = SECONDS)` deploys, `@Retry(delay = 2, delayUnit = SECONDS, maxDuration = 1000)` does not. On 0.5.0 the numbers were compared as written, and the first one did not deploy.
 ====
 
 [#exception-classes-explained%collapsible]
@@ -275,7 +278,7 @@ com.acme.stock.StockClient/stock/Retry/retryOn=java.io.IOException,java.lang.Ill
 
 *What you observe.* An exception that is not in the list goes straight to the caller, after one call.
 
-*What it does not cover.* In a Vidocq application, a class *of the application* cannot be named in a key: the calls fail with `IllegalArgumentException: Unknown throwable class: com.acme.stock.WarehouseException`. Name it in the annotation, `@Retry(abortOn = WarehouseException.class)`, where it works. The classes of the JDK can be in both.
+*What it does not cover.* A class that does not exist: each call of the method fails with `IllegalArgumentException: Unknown throwable class: com.acme.stock.WarehouseException`. [.tag-new]#NEW# A class *of the application* can be named, in a Vidocq application or on a server too: Heisenberg asks the class loader of the bean, then the one of the thread, then its own. On 0.5.0 it asked its own only, which does not see a Vidocq application: name the class in the annotation there, `@Retry(abortOn = WarehouseException.class)`. The same goes for the `FallbackHandler` of `Fallback/value`.
 ====
 
 [#timeout-parameters]
@@ -299,7 +302,7 @@ com.acme.stock.StockClient/stock/Retry/retryOn=java.io.IOException,java.lang.Ill
 
 *What to do.* Give the resource below its own limit too: the read timeout of the HTTP client, the query timeout of JDBC.
 
-*What it does not cover.* `0`: the specification reads it as "no timeout", and in Heisenberg {project-version} every call then fails with `IllegalArgumentException: timeout value must be > 0, got: 0`. To remove a timeout, write `.../Timeout/enabled=false`.
+*What it does not cover.* [.tag-new]#NEW# `0` is no timeout, as the specification says: the call runs without a deadline, and its metrics are still recorded. On 0.5.0, every call then failed with `IllegalArgumentException: timeout value must be > 0, got: 0`: write `.../Timeout/enabled=false` there.
 ====
 
 [#circuit-breaker-parameters]
@@ -315,15 +318,15 @@ com.acme.stock.StockClient/stock/Retry/retryOn=java.io.IOException,java.lang.Ill
 
 | `.../CircuitBreaker/failureRatio`
 | `0.5`
-| The part of them that must have failed for the circuit to open.
+| The part of them that must have failed for the circuit to open, from `0` to `1`. `0` opens it at the first failure once `requestVolumeThreshold` calls are counted [.tag-new]#NEW#.
 
 | `.../CircuitBreaker/delay`, `.../CircuitBreaker/delayUnit`
 | `5000`, `MILLIS`
-| How long the circuit stays open before the service is tried again.
+| How long the circuit stays open before the service is tried again. `0` tries it again at the next call [.tag-new]#NEW#; a negative value is a definition error.
 
 | `.../CircuitBreaker/successThreshold`
 | `1`
-| How many calls must then succeed for the circuit to close.
+| How many trial calls the circuit admits once the delay is over, and how many must succeed for it to close [.tag-new]#NEW#.
 
 | `.../CircuitBreaker/failOn`
 | `java.lang.Throwable`
@@ -348,7 +351,14 @@ org.eclipse.microprofile.faulttolerance.exceptions.CircuitBreakerOpenException:
   com.acme.stock.StockClient.stock(java.lang.String) (will retry in 1999 ms)
 ----
 
-After `delay`, the next call runs the method again: if it succeeds the circuit closes, if it fails the circuit opens for another `delay`.
+[.tag-new]#NEW# After `delay`, the circuit is half-open: it admits `successThreshold` trial calls, and refuses the others at once, while those run:
+
+[source,text]
+----
+CircuitBreakerOpenException: Circuit breaker is HALF_OPEN for ... (successThreshold=1: its trial calls are running)
+----
+
+If the trial calls all succeed, the circuit closes; the first one that fails opens it for another `delay`. On 0.5.0 every call that arrived after the delay reached the service, which a service that just came back may not bear.
 
 *When to change it.* Lower `requestVolumeThreshold` for a method called a few times a minute: 20 calls can be an hour old.
 
@@ -359,7 +369,7 @@ com.acme.stock.StockClient/stock/CircuitBreaker/delay=30
 com.acme.stock.StockClient/stock/CircuitBreaker/delayUnit=SECONDS
 ----
 
-*What it does not cover.* Each method has its own circuit: two methods that call the same service open separately. Each instance of the application has its own too. With `@Retry`, each attempt counts, and a retry also meets the open circuit: add `CircuitBreakerOpenException` to `abortOn`, or choose a delay longer than the circuit's. After the delay, all the calls that arrive together reach the service, not only one. `delay=0` and `failureRatio=0`, which the specification allows, make every call fail with an `IllegalArgumentException` in {project-version}.
+*What it does not cover.* Each method has its own circuit: two methods that call the same service open separately. Each instance of the application has its own too. With `@Retry`, each attempt counts, and a retry also meets the open circuit: add `CircuitBreakerOpenException` to `abortOn`, or choose a delay longer than the circuit's. A trial call that never ends keeps the circuit half-open, and every other call refused: put a `@Timeout` on the method too. An exception of `skipOn`, or outside `failOn`, is a success, for a trial call too [.tag-new]#NEW#. `delay=0` and `failureRatio=0`, which the specification allows, work [.tag-new]#NEW#; on 0.5.0 they made every call fail with an `IllegalArgumentException`.
 ====
 
 [#bulkhead-parameters]

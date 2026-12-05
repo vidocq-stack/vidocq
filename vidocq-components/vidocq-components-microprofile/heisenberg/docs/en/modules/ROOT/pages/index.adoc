@@ -53,7 +53,7 @@ Heisenberg established that **uncertainty is intrinsic, not a flaw of the instru
 == Three identity traits
 
 . **Zero third-party implementation library** — only the specified Jakarta EE and MicroProfile APIs are compiled. No SmallRye Fault Tolerance, no Hystrix, no Resilience4j. The automata (retry, circuit breaker, bulkhead) are hand-written in `heisenberg-core`.
-. **Native virtual threads for `@Asynchronous` and `@Timeout`** — `Thread.ofVirtual()` + `join(Duration)` bound each attempt; no platform thread pool is created. No `synchronized`, no `ThreadLocal` in the policy engines — fair `Semaphore`, `ConcurrentHashMap`, atomics (`AtomicInteger`, `AtomicReference`, `AtomicBoolean`) and `volatile` snapshots instead.
+. **Native virtual threads for `@Asynchronous` and `@Timeout`** — `Thread.ofVirtual()` + `join(Duration)` bound each attempt; no platform thread pool is created. No `synchronized`, no `ThreadLocal` in the policy engines — fair `Semaphore`, `ConcurrentHashMap`, atomics (`AtomicInteger`, `AtomicReference`, `AtomicBoolean`), and one `ReentrantLock` per circuit breaker, never held while the method runs, instead.
 . **Ravel config + Vauban BCE** — all MP FT config keys (`<FQCN>/<method>/<Annotation>/<param>`, `MP_Fault_Tolerance_NonFallback_Enabled`, `mp.fault.tolerance.interceptor.priority`, …) are resolved through xref:ravel::index.adoc[Ravel] (MicroProfile Config 3.1); the interceptor binding is added by a xref:vauban::index.adoc[Vauban] Build Compatible Extension that runs while the application builds and is frozen there (at startup when the build did not run it).
 
 == Position in the ecosystem

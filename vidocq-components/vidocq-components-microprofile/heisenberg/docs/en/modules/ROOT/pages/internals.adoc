@@ -97,7 +97,7 @@ What the annotations and MicroProfile Config say about a method is resolved on i
 .. `RetryEngine` loops up to `maxRetries` with `delay + jitter` randomness.
 .. `TimeoutEngine` runs a synchronous attempt on the caller's thread, which a watchdog virtual thread interrupts at the deadline, and an `@Asynchronous` attempt on a virtual thread it joins with `Thread.join(Duration)`; on expiry, it raises `TimeoutException`.
 .. `BulkheadEngine` acquires a fair `Semaphore` (sync mode); in async mode a second bounded `Semaphore` models the `waitingTaskQueue`.
-.. `CircuitBreakerEngine` reads/updates the three-state machine held by the shared registry; its sliding window counts requests and failures with `AtomicInteger` counters.
+.. `CircuitBreakerEngine` asks the `Circuit` of the method, held by the shared registry, to admit the call, then records its outcome there [.tag-new]#NEW#.
 .. `FallbackResolver` resolves `fallbackMethod` or instantiates the `FallbackHandler<T>` through CDI lookup.
 . `FtMetricsRecorder` emits §9 (MP Metrics) and §10 (OpenTelemetry) metrics on every transition.
 
@@ -114,7 +114,7 @@ What the annotations and MicroProfile Config say about a method is resolved on i
 | Synchronous: the attempt runs on the caller's thread, and a watchdog `Thread.ofVirtual()` interrupts it at the deadline; `TimeoutException` once the method has ended (§4.1.2). `@Asynchronous`: `Thread worker = Thread.ofVirtual().start(task)`. `worker.join(Duration.ofMillis(timeoutMs))`. If not done: `worker.interrupt()` and `TimeoutException`.
 
 | `CircuitBreakerEngine`
-| Finite-state machine (CLOSED/OPEN/HALF_OPEN) stored in the shared registry as a `volatile` per-method snapshot; sliding window backed by a `ConcurrentLinkedDeque` plus `AtomicInteger` request/failure counters. No lock.
+| One `Circuit` per guarded method, in the shared registry [.tag-new]#NEW#: its state (CLOSED/OPEN/HALF_OPEN) and the records of that state, the sliding window of the last outcomes in CLOSED, the trial calls admitted and their successes in HALF_OPEN. A `ReentrantLock` covers the admission of a call and the recording of its outcome, never the call itself; a closed circuit admits a call without taking it. A transition replaces the records, so the outcome of a call admitted before it is dropped, and the metrics hear it once.
 
 | `BulkheadEngine`
 | Fair `Semaphore` with `value` permits. Async mode: a second fair `Semaphore` bounds the waiting queue to `waitingTaskQueue` permits.
@@ -135,7 +135,7 @@ What the annotations and MicroProfile Config say about a method is resolved on i
 | Bean | Role
 
 | `StateRegistryBean` (`@ApplicationScoped`)
-| Implements `CircuitBreakerStateRegistry`. Keyed by `beanClass#method`; `ConcurrentHashMap.computeIfAbsent` returns a per-breaker snapshot (`volatile` state, opened-at timestamp, HALF_OPEN success counter).
+| Implements `CircuitBreakerStateRegistry`. Keyed by `beanClass#method`; `ConcurrentHashMap.computeIfAbsent` returns the `Circuit` of the method [.tag-new]#NEW#.
 
 | `BulkheadStateRegistryBean` (`@ApplicationScoped`)
 | Implements `BulkheadStateRegistry`. Keyed by `beanClass#method`; fair concurrency `Semaphore`, plus a fair waiting-queue `Semaphore` in async mode.
@@ -172,7 +172,7 @@ This discipline guarantees that virtual threads are never _pinned_ to their carr
 
 === Lock-free counters
 
-`CircuitBreakerEngine` counts requests and failures with `AtomicInteger` counters behind a `ConcurrentLinkedDeque` sliding window; the shared registry keeps each breaker's state in a `volatile` snapshot field. No lock is taken on the hot path.
+[.tag-new]#NEW# A closed circuit admits a call by a `volatile` read, without a lock. Recording an outcome, and admitting a call to an open or half-open circuit, take the `ReentrantLock` of the circuit, for a few instructions and never while the method runs: a virtual thread waits on it without pinning its carrier. On 0.5.0 the state and the counters were separate atomics, and a half-open circuit let every concurrent call through (BUG-20261205-52).
 
 == Vauban BCE: `HeisenbergExtension`
 
@@ -228,8 +228,8 @@ processor, a class the processor could not name, a companion of an older process
 | Annotation | Error
 | `@Asynchronous` | return type neither `Future` nor `CompletionStage` (or a subtype)
 | `@Bulkhead` | `value < 1`; `waitingTaskQueue < 0` together with `@Asynchronous`
-| `@CircuitBreaker` | `failureRatio` outside [0,1]; `requestVolumeThreshold < 1`; `successThreshold < 1`
-| `@Retry` | `maxRetries < -1`; negative `delay`, `jitter` or `maxDuration`; `0 < maxDuration < delay` (numbers compared as written, as at run time)
+| `@CircuitBreaker` | `failureRatio` outside [0,1]; `requestVolumeThreshold < 1`; `successThreshold < 1`; negative `delay` [.tag-new]#NEW#
+| `@Retry` | `maxRetries < -1`; negative `delay`, `jitter` or `maxDuration`; `0 < maxDuration < delay`, compared with their units [.tag-new]#NEW#
 | `@Timeout` | `value < 0`
 | `@Fallback` | not exactly one of `fallbackMethod` and `value`; no `fallbackMethod` of that name with identical parameter types, an assignable return type and agreeing generic arguments, visible from the bean class (bean class, superclasses, interfaces); a `FallbackHandler<X>` whose `X` does not fit the (boxed) return type
 |===

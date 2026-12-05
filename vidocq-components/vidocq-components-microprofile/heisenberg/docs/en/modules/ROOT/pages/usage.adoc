@@ -174,7 +174,7 @@ public class LlmClient {
         requestVolumeThreshold = 4,      // observe the last 4 calls
         failureRatio = 0.75,             // open at 75% failure (3 of 4)
         delay = 30_000,                  // wait 30 s in OPEN state
-        successThreshold = 2             // 2 OK probes to re-close
+        successThreshold = 2             // 2 trial calls, both OK to re-close
     )
     @Timeout(10_000)
     @Fallback(fallbackMethod = "fallbackCompletion")
@@ -294,7 +294,7 @@ With MicroProfile Metrics (xref:{page-component-version}@dirac::index.adoc[Dirac
 | `circuitBreakerResult`: `success`, `failure`, `circuitBreakerOpen`
 
 | `ft.circuitbreaker.opened.total`
-| How many times the circuit opened.
+| How many times a closed circuit opened. A failed trial call, which sends a half-open circuit back to open, is not counted [.tag-new]#NEW#.
 |
 
 | `ft.circuitbreaker.state.total`
