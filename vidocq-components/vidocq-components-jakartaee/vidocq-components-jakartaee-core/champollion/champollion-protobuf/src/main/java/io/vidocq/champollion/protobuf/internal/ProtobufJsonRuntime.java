@@ -112,19 +112,26 @@ public final class ProtobufJsonRuntime {
         }
     }
 
+    /**
+     * Writes the top-level message, at level 0. The writer counts the levels as the reader does: a message held by a
+     * field is one level further down, an {@code Any} and the message it holds are one level, and the {@code value}
+     * of a well-known type in an {@code Any} is one level further down. An {@code Any} is unpacked on the way, so
+     * its levels exist in no object of the application: past {@link #RECURSION_LIMIT}, writing one fails
+     * (BUG-20261205-89).
+     */
     private static void writeMessage(JsonBindingPlan plan, Object message, JsonGenerator gen) {
         // Well-Known Types: specific canonical encoding (non-JSON object).
         if (writeWktTopLevel(message, gen)) return;
         gen.writeStartObject();
-        writeMessageBody(plan, message, gen);
+        writeMessageBody(plan, message, gen, 0);
         gen.writeEnd();
     }
 
     /**
      * Writes the fields of a message inside an object already open: the top-level message, a nested one, or the
-     * fields an {@code Any} flattens next to its {@code @type}.
+     * fields an {@code Any} flattens next to its {@code @type}; the message is at {@code depth}.
      */
-    private static void writeMessageBody(JsonBindingPlan plan, Object message, JsonGenerator gen) {
+    private static void writeMessageBody(JsonBindingPlan plan, Object message, JsonGenerator gen, int depth) {
         // M6.9: retrieve the UnknownFieldSet to re-emit unknown enum values
         // (proto3 JSON §enum spec: preservation + re-emission as numeric).
         io.vidocq.champollion.protobuf.UnknownFieldSet unknownFields =
@@ -143,20 +150,22 @@ public final class ProtobufJsonRuntime {
             java.util.List<Long> unknownEnumVarints =
                     fb.type == FieldType.ENUM ? unknownVarintsFor(unknownFields, fb.number) : List.of();
 
-            writeField(fb, value, unknownEnumVarints, gen);
+            writeField(fb, value, unknownEnumVarints, gen, depth + 1);
         }
     }
 
     /**
      * Writes one field, or nothing when it holds neither a known value nor an unknown enum value
-     * to re-emit ({@code unknownEnumVarints} is only ever non-empty for an enum field).
+     * to re-emit ({@code unknownEnumVarints} is only ever non-empty for an enum field). A message it holds is at
+     * {@code depth}.
      */
     private static void writeField(FieldBinding fb, Object value, List<Long> unknownEnumVarints,
-                                   JsonGenerator gen) {
+                                   JsonGenerator gen, int depth) {
         if (fb.type == FieldType.MAP) {
-            if (value instanceof Map<?, ?> map && !map.isEmpty()) writeMapField(fb, map, gen); // proto3 implicit presence
+            // proto3 implicit presence
+            if (value instanceof Map<?, ?> map && !map.isEmpty()) writeMapField(fb, map, gen, depth);
         } else if (fb.repeated) {
-            writeRepeatedField(fb, (List<?>) value, unknownEnumVarints, gen);
+            writeRepeatedField(fb, (List<?>) value, unknownEnumVarints, gen, depth);
         } else if (!unknownEnumVarints.isEmpty()) {
             // M6.9: unknown enum value — the value was indeed set on the wire/JSON side,
             // just not mappable to a Java constant of the local enum. It takes precedence
@@ -165,27 +174,27 @@ public final class ProtobufJsonRuntime {
             gen.write(fb.jsonName,
                     unknownEnumVarints.get(unknownEnumVarints.size() - 1).intValue());
         } else if (value != null && (fb.explicitPresence || !isDefault(fb, value))) {
-            writeScalar(fb, value, gen, fb.jsonName); // else proto3 implicit presence
+            writeScalar(fb, value, gen, fb.jsonName, depth); // else proto3 implicit presence
         }
     }
 
-    private static void writeMapField(FieldBinding fb, Map<?, ?> map, JsonGenerator gen) {
+    private static void writeMapField(FieldBinding fb, Map<?, ?> map, JsonGenerator gen, int depth) {
         gen.writeStartObject(fb.jsonName);
         for (Map.Entry<?, ?> e : map.entrySet()) {
             String k = mapKeyAsString(fb.mapKeyType, e.getKey());
-            writeMapValue(fb.mapValueType, e.getValue(), gen, k);
+            writeMapValue(fb.mapValueType, e.getValue(), gen, k, depth);
         }
         gen.writeEnd();
     }
 
     private static void writeRepeatedField(FieldBinding fb, List<?> list, List<Long> unknownEnumVarints,
-                                           JsonGenerator gen) {
+                                           JsonGenerator gen, int depth) {
         boolean emptyKnown = list == null || list.isEmpty();
         if (emptyKnown && unknownEnumVarints.isEmpty()) return; // proto3 canonical : omet [] vide
         gen.writeStartArray(fb.jsonName);
         if (list != null) {
             for (Object item : list) {
-                if (item != null) writeScalar(fb, item, gen, null); // null: unknown enum forward-compat
+                if (item != null) writeScalar(fb, item, gen, null, depth); // null: unknown enum forward-compat
             }
         }
         // M6.9: append the numeric unknown enum values to the array.
@@ -234,7 +243,7 @@ public final class ProtobufJsonRuntime {
     }
 
     /** Writes a map value according to its FieldType. Reuses the runtime writeScalar. */
-    private static void writeMapValue(FieldType type, Object value, JsonGenerator gen, String key) {
+    private static void writeMapValue(FieldType type, Object value, JsonGenerator gen, String key, int depth) {
         if (value == null) {
             gen.writeNull(key);
             return;
@@ -250,12 +259,12 @@ public final class ProtobufJsonRuntime {
             case STRING -> gen.write(key, (String) value);
             case BYTES -> gen.write(key, java.util.Base64.getEncoder().encodeToString((byte[]) value));
             case ENUM -> gen.write(key, ((Enum<?>) value).name());
-            case MESSAGE -> writeMessageValue(value, gen, key);
+            case MESSAGE -> writeMessageValue(value, gen, key, depth);
             case MAP -> throw new IllegalStateException("Nested MAP is forbidden");
         }
     }
 
-    private static void writeScalar(FieldBinding fb, Object value, JsonGenerator gen, String key) {
+    private static void writeScalar(FieldBinding fb, Object value, JsonGenerator gen, String key, int depth) {
         switch (fb.type) {
             case INT32, SINT32, SFIXED32 -> writeJsonNumber(gen, key, (int) value);
             // Proto3 JSON canonical: uint32 must always appear as
@@ -272,16 +281,19 @@ public final class ProtobufJsonRuntime {
             case STRING -> writeJsonString(gen, key, (String) value);
             case BYTES -> writeJsonString(gen, key, Base64.getEncoder().encodeToString((byte[]) value));
             case ENUM -> writeJsonString(gen, key, ((Enum<?>) value).name());
-            case MESSAGE -> writeMessageValue(value, gen, key);
+            case MESSAGE -> writeMessageValue(value, gen, key, depth);
             case MAP -> throw new IllegalStateException("MAP type should be handled via writeMapField, not writeScalar");
         }
     }
 
-    /** A nested message: a WKT as its canonical flat value (string/number), any other one as an object. */
-    private static void writeMessageValue(Object value, JsonGenerator gen, String key) {
-        if (writeWktAsValue(value, gen, key)) return;
+    /**
+     * A nested message, at {@code depth}: a WKT as its canonical flat value (string/number), any other one as an
+     * object.
+     */
+    private static void writeMessageValue(Object value, JsonGenerator gen, String key, int depth) {
+        if (writeWktAsValue(value, gen, key, depth)) return;
         if (key != null) gen.writeStartObject(key); else gen.writeStartObject();
-        writeMessageBody(planFor(value.getClass()), value, gen);
+        writeMessageBody(planFor(value.getClass()), value, gen, depth);
         gen.writeEnd();
     }
 
@@ -309,7 +321,7 @@ public final class ProtobufJsonRuntime {
             return true;
         }
         if (message instanceof Any a) {
-            writeAny(a, gen, null);
+            writeAny(a, gen, null, 0);
             return true;
         }
         if (message instanceof io.vidocq.champollion.protobuf.wkt.Struct s) {
@@ -372,13 +384,14 @@ public final class ProtobufJsonRuntime {
         }
     }
 
-    private static boolean writeWktAsValue(Object v, JsonGenerator gen, String key) {
+    /** Writes {@code v} if it is a well-known type, at {@code depth}; returns {@code false} if it is none. */
+    private static boolean writeWktAsValue(Object v, JsonGenerator gen, String key, int depth) {
         switch (v) {
             case Empty _ -> writeEmptyObject(gen, key);
             case Timestamp t -> writeJsonString(gen, key, formatTimestamp(t));
             case Duration d -> writeJsonString(gen, key, formatDuration(d));
             case FieldMask m -> writeJsonString(gen, key, formatFieldMask(m));
-            case Any a -> writeAny(a, gen, key);
+            case Any a -> writeAny(a, gen, key, depth);
             case io.vidocq.champollion.protobuf.wkt.Struct s -> writeStructAsObject(s, gen, key);
             case io.vidocq.champollion.protobuf.wkt.ListValue lv -> writeListValueAsArray(lv, gen, key);
             case io.vidocq.champollion.protobuf.wkt.Value vv -> writeValueDynamic(vv, gen, key);
@@ -411,7 +424,12 @@ public final class ProtobufJsonRuntime {
      *       canonical but useful for opaque traversal)</li>
      * </ul>
      */
-    private static void writeAny(Any any, JsonGenerator gen, String key) {
+    private static void writeAny(Any any, JsonGenerator gen, String key, int depth) {
+        // The reader refuses an Any past the limit; here, each level unpacks a value whose own Any is still bytes,
+        // so a chain of them costs little to parse and one stack frame per level to write (BUG-20261205-89).
+        if (depth > RECURSION_LIMIT) {
+            throw new java.io.UncheckedIOException(tooDeeplyNested(RECURSION_LIMIT));
+        }
         String typeUrl = any.type_url();
         // Spec proto3 §any : Any default (typeUrl="" et value vide) → JSON object vide.
         if (typeUrl.isEmpty() && (any.value() == null || any.value().length == 0)) {
@@ -441,14 +459,14 @@ public final class ProtobufJsonRuntime {
         }
 
         if (isWktClass(type) && type != Empty.class) {
-            // WKT: a single "value" field with the WKT canonical format.
-            writeWktAsValue(wrapped, gen, ANY_VALUE);
+            // WKT: a single "value" field with the WKT canonical format, one level down.
+            writeWktAsValue(wrapped, gen, ANY_VALUE, depth + 1);
         } else if (type == Empty.class) {
             // Proto3 §any spec: Any wrapping Empty does NOT emit a "value" — only @type.
         } else {
             // Ordinary message: flatten fields at the same level as @type.
             JsonBindingPlan plan = planFor(type);
-            writeMessageBody(plan, wrapped, gen);
+            writeMessageBody(plan, wrapped, gen, depth);
         }
         gen.writeEnd();
     }

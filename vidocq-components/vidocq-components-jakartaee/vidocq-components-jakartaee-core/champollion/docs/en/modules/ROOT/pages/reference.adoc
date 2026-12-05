@@ -368,6 +368,10 @@ MyMessage m = Protobuf.parser(MyMessage.class).parseFrom(in);
   one level further down. The object of an `Any` is buffered to read `@type` first: while it is buffered, the
   level of the `Any` plus the JSON objects and arrays nested in it, the arrays of repeated fields and the objects
   of maps included, may not pass 200.
+  `ProtobufJson.toJson` counts the levels the same way when it unpacks an `Any`: the value of an `Any` is bytes,
+  unpacked only to write it, so a message read from the wire may hold any number of them nested. An `Any` more than
+  100 levels below the top one fails with an `UncheckedIOException`; what the reader accepts, the writer writes
+  (BUG-20261205-89).
   These limits are fixed.
 
 A singular message field is read in place, in one pass: when the same field occurs more than once, the occurrences

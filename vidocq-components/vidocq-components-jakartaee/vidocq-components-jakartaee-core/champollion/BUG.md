@@ -6,6 +6,42 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261205-89 — Protobuf: writing nested `Any` payloads as JSON recurses without a bound
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/champollion-protobuf-recursion`)
+
+### Symptom
+
+`ProtobufJson.toJson` of a message holding an `Any` whose value holds an `Any`, and so on, throws a
+`StackOverflowError` once the chain is a few thousand levels deep. Parsing such a message from the wire is cheap and
+passes the recursion limit: the value of an `Any` is a `bytes` field, never parsed by the binary reader. The JSON
+writer unpacks each value on a new stream whose depth starts at 0, and recurses into it with no bound.
+
+### Minimal reproduction
+
+```java
+// 20,000 Any nested in one another's value, about 900 KB
+Any deep = Protobuf.parser(Any.class).parseFrom(nestedAnyBytes(20_000));
+ProtobufJson.toJson(deep); // StackOverflowError
+```
+
+### Cause
+
+`ProtobufJsonRuntime.writeAny` parsed `Any.value` and wrote the result through `writeWktAsValue` or
+`writeMessageBody`, which reached `writeAny` again for the next `Any`, without counting levels. The JSON reader bounds
+the same chain at 100 levels (BUG-20261204-10); the writer had no counterpart.
+
+### Fix
+
+The writer counts levels as the reader does: a message held by a field is one level down, an `Any` and the message it
+flattens are one level, the `value` of a well-known type in an `Any` is one level down. An `Any` more than
+`CodedInputStream.DEFAULT_RECURSION_LIMIT` (100) levels below the top one fails with an `UncheckedIOException`
+("too many levels of nesting"). What the reader accepts, the writer writes: a chain of 100 messages each holding the
+next in an `Any` round-trips. Tests, red before the fix: `NestingDepthTest.Json.writing_*`.
+
+---
+
 ## BUG-20261205-88 — Protobuf: an unknown group recurses without a limit, and its fields become fields of the message
 
 - **Opening date**: 2026-12-05

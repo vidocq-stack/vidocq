@@ -302,6 +302,78 @@ class NestingDepthTest {
             assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Holder.class, past));
         }
 
+        @Test
+        void writing_an_any_chain_the_reader_accepts_succeeds() {
+            // The writer bounds the Any it unpacks as the reader does: an Any and the message it holds, one level.
+            String json = holderChain(CodedInputStream.DEFAULT_RECURSION_LIMIT);
+            Holder within = ProtobufJson.fromJson(Holder.class, json);
+            assertEquals(json, ProtobufJson.toJson(within));
+        }
+
+        @Test
+        void writing_an_any_chain_past_the_limit_is_rejected() {
+            Holder past = binaryHolderChain(CodedInputStream.DEFAULT_RECURSION_LIMIT + 1);
+            UncheckedIOException e = assertThrows(UncheckedIOException.class, () -> ProtobufJson.toJson(past));
+            assertTrue(e.getMessage().contains("too many levels of nesting"), e.getMessage());
+        }
+
+        @Test
+        void writing_deeply_nested_any_fails_with_the_limit_not_a_stack_overflow() throws IOException {
+            // Parsing it costs little: the value of an Any is bytes, unpacked only to write it as JSON.
+            Any deep = Protobuf.parser(Any.class).parseFrom(nestedAnyBytes(20_000));
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.toJson(deep));
+            Holder holder = new Holder(deep, 0);
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.toJson(holder));
+        }
+
+        @Test
+        void writing_well_known_types_nested_in_any_counts_their_value_one_level_down() throws IOException {
+            // An Any holding an Any writes the inner one as its "value": one level further down, as the reader reads it.
+            // The top Any is at level 0, so limit + 1 of them reach the limit.
+            int limit = CodedInputStream.DEFAULT_RECURSION_LIMIT;
+            Any within = Protobuf.parser(Any.class).parseFrom(nestedAnyBytes(limit + 1));
+            Any read = ProtobufJson.fromJson(Any.class, ProtobufJson.toJson(within));
+            assertEquals(within.type_url(), read.type_url());
+            assertArrayEquals(within.value(), read.value());
+
+            Any past = Protobuf.parser(Any.class).parseFrom(nestedAnyBytes(limit + 2));
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.toJson(past));
+        }
+
+        /** A Holder whose Any holds a Holder, {@code hops} times, built in binary; the innermost Holder sets x. */
+        private static Holder binaryHolderChain(int hops) {
+            Holder h = new Holder(null, 1);
+            for (int i = 0; i < hops; i++) {
+                h = new Holder(new Any("type.googleapis.com/champollion.test.Holder", Protobuf.toByteArray(h)), 0);
+            }
+            return h;
+        }
+
+        /**
+         * An Any holding an Any, {@code anys} of them, the innermost one empty, encoded from the inside out in one
+         * pass: building it message by message would copy the bytes at every level.
+         */
+        private static byte[] nestedAnyBytes(int anys) throws IOException {
+            byte[] url = "type.googleapis.com/google.protobuf.Any".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            java.util.ArrayDeque<byte[]> prefixes = new java.util.ArrayDeque<>();
+            int size = 0;
+            for (int i = 1; i < anys; i++) {
+                java.io.ByteArrayOutputStream prefix = new java.io.ByteArrayOutputStream();
+                CodedOutputStream out = CodedOutputStream.newInstance(prefix);
+                out.writeBytes(1, url);
+                if (size > 0) { // the empty value of the innermost Any is not written, as proto3 omits it
+                    out.writeTag(2, WireFormat.WIRETYPE_LENGTH_DELIMITED);
+                    out.writeRawVarint32(size);
+                }
+                out.flush();
+                prefixes.push(prefix.toByteArray());
+                size += prefix.size();
+            }
+            java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(size);
+            for (byte[] p : prefixes) all.write(p);
+            return all.toByteArray();
+        }
+
         /** A Holder whose Any holds a Holder, {@code hops} times; the innermost Holder sets x. */
         private static String holderChain(int hops) {
             String hop = "\"any\":{\"@type\":\"type.googleapis.com/champollion.test.Holder\",";
