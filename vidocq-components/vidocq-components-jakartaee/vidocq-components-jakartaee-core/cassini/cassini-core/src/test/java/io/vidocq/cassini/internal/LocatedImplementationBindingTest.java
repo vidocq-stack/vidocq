@@ -53,7 +53,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
  * §3.6, §6.5.2, §6.5.5: the method a sub-resource locator leads to is known by its JAX-RS annotations, often on an
  * interface or an abstract class, and runs on the object the locator returns. The annotations of the method of that
  * object's class count too: a {@code DynamicFeature} sees it, and its name bindings bind filters, whatever type the
- * locator declares (BUG-20261205-96). A class a container generates around it, a client proxy or an intercepted
+ * locator declares (BUG-20261205-100). A class a container generates around it, a client proxy or an intercepted
  * subclass, does not hide it.
  */
 class LocatedImplementationBindingTest {

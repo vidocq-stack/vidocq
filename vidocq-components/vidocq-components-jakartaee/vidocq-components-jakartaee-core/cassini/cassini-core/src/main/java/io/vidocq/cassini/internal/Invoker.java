@@ -656,7 +656,7 @@ public final class Invoker {
      * §3.6, §6.5.5: the route as the class of the object the locator chain returned knows it. A locator declares a
      * type, an interface or an abstract class often, and returns an object of a class that implements or overrides the
      * method with annotations of its own: the dynamic features see that method, and its name bindings bind filters,
-     * before the post-matching filters run (BUG-20261205-96).
+     * before the post-matching filters run (BUG-20261205-100).
      */
     private void onLocatedInstance(Invocation inv) {
         ResourceMethod onInstance = inv.route.onInstanceOf(inv.target.getClass());

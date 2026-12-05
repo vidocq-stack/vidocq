@@ -166,7 +166,7 @@ public final class FilterRegistry {
      * once, and the route that stands for a locator returning {@code Object} is no resource method: the features
      * never see it. A route on the object a locator returned is configured for each class it is also bound by, the
      * type the locator declares among them, so that the filters registered for that type bind it too
-     * (BUG-20261205-96).
+     * (BUG-20261205-100).
      */
     public void applyDynamicFeatures(io.vidocq.cassini.internal.ResourceMethod route) {
         if (dynamicFeatures.isEmpty() || route.dynamicLocator() || route.javaMethod() == null) return;

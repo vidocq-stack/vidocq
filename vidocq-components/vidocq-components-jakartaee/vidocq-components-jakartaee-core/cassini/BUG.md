@@ -1443,7 +1443,7 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   implementation carries none of `@DenyAll`, `@RolesAllowed` and `@PermitAll`, so an annotation on the interface
   method keeps working.
 - **Sub-resource locators**: this fix covered the routes of a resource class. On a route a sub-resource locator leads
-  to, the annotated method stayed the one the features saw: BUG-20261205-96, fixed.
+  to, the annotated method stayed the one the features saw: BUG-20261205-100, fixed.
 
 ## BUG-20261205-98 — A resource class that implements a generic interface has no route
 
@@ -1461,7 +1461,7 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   the parameter types of the implementation (the body is a `String`, not an `Object`), in the scanner and in the
   processor's rule (CASSINI-035).
 
-## BUG-20261205-96 — Security annotations on a sub-resource reached through a locator are ignored
+## BUG-20261205-100 — Security annotations on a sub-resource reached through a locator are ignored
 
 - **Date**: 2026-12-05
 - **Status**: FIXED (`fix/resource-binding-locators`)

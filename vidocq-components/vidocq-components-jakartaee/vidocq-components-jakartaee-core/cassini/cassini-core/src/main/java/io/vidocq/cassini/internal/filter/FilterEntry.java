@@ -150,7 +150,7 @@ public record FilterEntry<T>(
      * True if the filter applies to {@code route}: to its resource method, or to one of the classes and methods it is
      * also bound by ({@link ResourceMethod#boundAlsoBy}), those of the type a sub-resource locator declares among them.
      * A name binding read on any of them, or a dynamic target any of them is, binds it: a route on the object a locator
-     * returned never binds fewer filters than the route of the type it declares (BUG-20261205-96).
+     * returned never binds fewer filters than the route of the type it declares (BUG-20261205-100).
      */
     public boolean appliesTo(ResourceMethod route) {
         List<ResourceMethod.BindingSite> sites = route.boundAlsoBy();

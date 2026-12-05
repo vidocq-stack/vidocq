@@ -45,7 +45,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /**
- * BUG-20261205-96: what the class a sub-resource locator declares carries still counts when the locator returns a
+ * BUG-20261205-100: what the class a sub-resource locator declares carries still counts when the locator returns a
  * subclass of it. The route of a typed locator was that class, so its class-level name bindings and the filters the
  * dynamic features registered for it at startup applied; the route on the returned object keeps them, with those of
  * every class between the two. An annotation that is not {@code @Inherited}, on a class or on the method it

@@ -67,7 +67,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * BUG-20261205-96 with real Vauban objects: a sub-resource locator declared to return an interface returns
+ * BUG-20261205-100 with real Vauban objects: a sub-resource locator declared to return an interface returns
  * a CDI bean injected into the root resource. A normal-scoped bean is a real {@code <Bean>_ClientProxy}, a
  * {@code @Dependent} intercepted bean a real {@code <Bean>$$Intercepted}. The implementation carries a marker a
  * {@code DynamicFeature} turns into a 403 and a {@code @NameBinding} the interface does not: both must apply.

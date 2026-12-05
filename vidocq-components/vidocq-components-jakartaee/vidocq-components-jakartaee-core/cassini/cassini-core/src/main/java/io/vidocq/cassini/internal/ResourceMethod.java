@@ -120,7 +120,7 @@ public record ResourceMethod(
      * ({@link #classBehind}), and its implementation method the method of that class that implements or overrides
      * {@code javaMethod}. A locator declares a type, an interface or an abstract class often, and the scan saw only
      * that type: the annotations of the class the request runs, a security one among them, must count
-     * (BUG-20261205-96). Those of the type the locator declares count still, and those of every class between the two,
+     * (BUG-20261205-100). Those of the type the locator declares count still, and those of every class between the two,
      * the classes set aside included: the new route keeps them in {@link #boundAlsoBy}, so that it binds every filter
      * the former route bound. This route itself when nothing changes, or when that class is no subtype of the class
      * that declares {@code javaMethod} (a client proxy that does not extend its bean class).
