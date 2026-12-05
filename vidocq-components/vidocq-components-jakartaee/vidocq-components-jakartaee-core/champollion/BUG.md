@@ -40,6 +40,19 @@ flattens are one level, the `value` of a well-known type in an `Any` is one leve
 ("too many levels of nesting"). What the reader accepts, the writer writes: a chain of 100 messages each holding the
 next in an `Any` round-trips. Tests, red before the fix: `NestingDepthTest.Json.writing_*`.
 
+### Second defect, found in review: the copies multiply the memory
+
+Bounding the depth left the memory: each level parses the value of its `Any`, which copies every level below it, and
+all those copies stay live until the innermost level is written. A 2.1 MB wire message of 99 `Any` nested in one
+another, the payload at the bottom, kept about 200 MB live while it was written.
+
+The writer now also counts the bytes of `Any` values it unpacks along the path from the top message: at most 16 times
+the value of the outermost `Any` of the path, or 1 MiB if that is more. Past it, writing fails with an
+`UncheckedIOException` ("would unpack more than … bytes of nested Any values"), as for the depth. A large payload in a
+few `Any` still round-trips, and so do the chains of the tests above. Tests, red before the fix:
+`NestingDepthTest.Json.writing_an_any_chain_that_copies_a_large_payload_at_every_level_is_rejected`; green before and
+after: `writing_a_large_payload_in_a_few_any_round_trips`.
+
 ---
 
 ## BUG-20261205-88 — Protobuf: an unknown group recurses without a limit, and its fields become fields of the message

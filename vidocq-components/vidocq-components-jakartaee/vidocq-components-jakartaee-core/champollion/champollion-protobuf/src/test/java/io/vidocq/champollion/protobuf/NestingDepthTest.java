@@ -349,15 +349,45 @@ class NestingDepthTest {
             return h;
         }
 
+        @Test
+        void writing_an_any_chain_that_copies_a_large_payload_at_every_level_is_rejected() throws IOException {
+            // 2 MB on the wire: each level unpacks a value that copies every level below it, so writing the chain
+            // whole would keep about 200 MB live.
+            Any amplified = Protobuf.parser(Any.class).parseFrom(wrapInAnys(opaqueAny(2 << 20), 98));
+            UncheckedIOException e = assertThrows(UncheckedIOException.class, () -> ProtobufJson.toJson(amplified));
+            assertTrue(e.getMessage().contains("unpack"), e.getMessage());
+        }
+
+        @Test
+        void writing_a_large_payload_in_a_few_any_round_trips() throws IOException {
+            for (int wrappers : new int[] {0, 3}) {
+                Any any = Protobuf.parser(Any.class).parseFrom(wrapInAnys(opaqueAny(2 << 20), wrappers));
+                Any read = ProtobufJson.fromJson(Any.class, ProtobufJson.toJson(any));
+                assertArrayEquals(any.value(), read.value());
+            }
+        }
+
+        /** An Any of a type no registry knows, holding {@code size} bytes: written as base64, never unpacked. */
+        private static byte[] opaqueAny(int size) {
+            byte[] payload = new byte[size];
+            java.util.Arrays.fill(payload, (byte) 7);
+            return Protobuf.toByteArray(new Any("type.googleapis.com/champollion.test.Opaque", payload));
+        }
+
+        /** An Any holding an Any, {@code anys} of them, the innermost one empty. */
+        private static byte[] nestedAnyBytes(int anys) throws IOException {
+            return wrapInAnys(new byte[0], anys - 1);
+        }
+
         /**
-         * An Any holding an Any, {@code anys} of them, the innermost one empty, encoded from the inside out in one
+         * {@code inner}, the bytes of an Any, wrapped in {@code wrappers} Any, encoded from the inside out in one
          * pass: building it message by message would copy the bytes at every level.
          */
-        private static byte[] nestedAnyBytes(int anys) throws IOException {
+        private static byte[] wrapInAnys(byte[] inner, int wrappers) throws IOException {
             byte[] url = "type.googleapis.com/google.protobuf.Any".getBytes(java.nio.charset.StandardCharsets.UTF_8);
             java.util.ArrayDeque<byte[]> prefixes = new java.util.ArrayDeque<>();
-            int size = 0;
-            for (int i = 1; i < anys; i++) {
+            int size = inner.length;
+            for (int i = 0; i < wrappers; i++) {
                 java.io.ByteArrayOutputStream prefix = new java.io.ByteArrayOutputStream();
                 CodedOutputStream out = CodedOutputStream.newInstance(prefix);
                 out.writeBytes(1, url);
@@ -371,6 +401,7 @@ class NestingDepthTest {
             }
             java.io.ByteArrayOutputStream all = new java.io.ByteArrayOutputStream(size);
             for (byte[] p : prefixes) all.write(p);
+            all.write(inner);
             return all.toByteArray();
         }
 
