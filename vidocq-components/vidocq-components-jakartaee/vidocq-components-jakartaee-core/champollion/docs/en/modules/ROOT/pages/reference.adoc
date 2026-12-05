@@ -373,7 +373,7 @@ MyMessage m = Protobuf.parser(MyMessage.class).parseFrom(in);
   of maps included, may not pass 200.
   `ProtobufJson.toJson` counts the levels the same way when it unpacks an `Any`: the value of an `Any` is bytes,
   unpacked only to write it, so a message read from the wire may hold any number of them nested. An `Any` more than
-  100 levels below the top one fails with an `UncheckedIOException`; what the reader accepts, the writer writes
+  100 levels below the top one fails with an `UncheckedIOException`, as the reader would refuse it
   (BUG-20261205-89). Each value unpacked copies every level below it, and all of them stay in memory until the
   innermost is written: along one path from the top message, the writer unpacks at most 16 times the value of the
   outermost `Any` of the path, or 1 MiB if that is more, and fails the same way past it. A large payload in a few

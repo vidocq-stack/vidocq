@@ -37,8 +37,8 @@ the same chain at 100 levels (BUG-20261204-10); the writer had no counterpart.
 The writer counts levels as the reader does: a message held by a field is one level down, an `Any` and the message it
 flattens are one level, the `value` of a well-known type in an `Any` is one level down. An `Any` more than
 `CodedInputStream.DEFAULT_RECURSION_LIMIT` (100) levels below the top one fails with an `UncheckedIOException`
-("too many levels of nesting"). What the reader accepts, the writer writes: a chain of 100 messages each holding the
-next in an `Any` round-trips. Tests, red before the fix: `NestingDepthTest.Json.writing_*`.
+("too many levels of nesting"). A chain of 100 messages each holding the next in an `Any` round-trips, as long as
+it stays within the memory budget below. Tests, red before the fix: `NestingDepthTest.Json.writing_*`.
 
 ### Second defect, found in review: the copies multiply the memory
 
