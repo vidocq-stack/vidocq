@@ -24,10 +24,30 @@ Knock reads no configuration key. What you configure is around it: the address o
 | <<mp-health-keys>>: none is read
 |===
 
+[#keys-where]
+== Which keys work where
+
+Knock reads no key, in any stack. The keys that move the probes are those of the Vidocq HTTP server and REST extension: elsewhere, the address of the probes is the one of the REST application they are deployed with. The `mp.health.*` keys of the specification are read by no part of Knock; on a server whose own MicroProfile Health is on (Liberty's `mpHealth`, `quarkus-smallrye-health`), that implementation reads them, and xref:integration.adoc[Integration] keeps it off.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.http.port`, `vidocq.rest.context-path` and the other keys of <<vidocq-related-keys>>
+| Yes
+| No: the port and the context root of the server, then the `@ApplicationPath` of the application (<<standalone>>)
+| No: the port given to `SeBootstrap` and the `@ApplicationPath` (<<standalone>>)
+
+| `mp.health.disable-default-procedures` and the other keys of <<mp-health-keys>>
+| No: not read
+| No: not read
+| No: not read
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-knock-health-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Without any setting, the four addresses answer on `http://localhost:8080/`:
+The keys of this section are read by Vidocq only. The extension is `vidocq-runtime-knock-health-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. Without any setting, the four addresses answer on `http://localhost:8080/`:
 
 [cols="2,3"]
 |===

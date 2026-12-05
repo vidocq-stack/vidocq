@@ -21,10 +21,40 @@ Dirac has two kinds of settings: what a metric gives, its percentiles and its bu
 | <<keys-not-read>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+The `mp.metrics.*` keys of the specification are read by Dirac itself: they are the same in a Vidocq application, on another stack and from a `main`. Dirac reads them through MicroProfile Config when the application has an implementation of it, and otherwise from the system properties and `META-INF/microprofile-config.properties` only. The keys that move `/metrics` are those of the Vidocq HTTP server and REST extension: elsewhere, the address is the one of the REST application. On a server whose own MicroProfile Metrics is on (Liberty's `mpMetrics`, `quarkus-smallrye-metrics`), that implementation reads the keys, and xref:integration.adoc[Integration] keeps it off.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.http.port`, `vidocq.rest.context-path` and the other keys of <<vidocq-related-keys>>
+| Yes
+| No: the port and the context root of the server, then the `@ApplicationPath` of the application (<<standalone>>)
+| No: the port given to `SeBootstrap` and the `@ApplicationPath` (<<standalone>>)
+
+| `mp.metrics.distribution.percentiles` and the other keys of <<distribution-keys>>
+| Yes, in `vidocq.properties` or any other source
+| Yes, the same keys. On Quarkus, in `application.properties`; on Open Liberty without `mpConfig`, and on Tomcat without an implementation of MicroProfile Config, in the system properties or `META-INF/microprofile-config.properties` only
+| Yes, the same keys, in any source of the implementation of MicroProfile Config; without one, in the system properties or `META-INF/microprofile-config.properties` only
+
+| `mp.metrics.tags` (<<keys-not-read>>)
+| Yes
+| Yes, as the keys above
+| Yes, as the keys above
+
+| `mp.metrics.appName` (<<keys-not-read>>)
+| No: not read
+| No: not read
+| No: not read
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-dirac-metrics-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. No key is required. Without any, three addresses answer on `http://localhost:8080/`:
+The keys of <<vidocq-related-keys>> are read by Vidocq only; those of <<distribution-keys>> work on any stack. The extension is `vidocq-runtime-dirac-metrics-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. No key is required. Without any, three addresses answer on `http://localhost:8080/`:
 
 [cols="2,3"]
 |===

@@ -12,16 +12,43 @@ Every setting of Heisenberg, by the way you use it. A setting that needs more th
 | <<with-vidocq>>: the keys go in `vidocq.properties`
 
 | running Heisenberg with a CDI container, from a `main` or in a WAR
-| <<standalone>>: the same keys, in another file
+| <<standalone>>: the same keys, in `META-INF/microprofile-config.properties`
 
 | looking for the default of a parameter
 | <<annotation-parameters>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+Every key of this page is a key of the MicroProfile Fault Tolerance specification, read by Heisenberg itself through MicroProfile Config: the same keys in a Vidocq application, on another stack and from a `main`. Only the file they go in changes. Vidocq adds no key of its own. On a server whose own Fault Tolerance is on (Liberty's `mpFaultTolerance`, `quarkus-smallrye-fault-tolerance`), that implementation reads the keys instead of Heisenberg, and xref:integration.adoc[Integration] keeps it off.
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `<class>/<method>/<Annotation>/<parameter>` and the other keys of <<override-keys>>, for the parameters of <<annotation-parameters>>
+| Yes, in `vidocq.properties` or any other source
+| Yes, the same keys, in the MicroProfile Config of the server: `mpConfig` on Open Liberty, `application.properties` on Quarkus, Ravel on Tomcat (<<standalone>>)
+| Yes, the same keys, with an implementation of MicroProfile Config on the module path: `ravel-core` reads `META-INF/microprofile-config.properties` (<<standalone>>)
+
+| `MP_Fault_Tolerance_NonFallback_Enabled`, the `enabled` keys and `mp.fault.tolerance.interceptor.priority` (<<turn-off>>)
+| Yes
+| Yes, the same keys
+| Yes, the same keys
+
+| `MP_Fault_Tolerance_Metrics_Enabled` (<<metrics-key>>)
+| Yes
+| Yes, the same key, when Dirac or Humboldt is in the application
+| Yes, the same key, when Dirac or Humboldt is in the application
+|===
+
+Without any implementation of MicroProfile Config, the annotations decide alone: Heisenberg reads only `mp.fault.tolerance.interceptor.priority`, from `META-INF/microprofile-config.properties`.
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-heisenberg-fault-tolerance-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key of its own: the settings are the annotations of your methods and the keys of the MicroProfile Fault Tolerance specification, which go in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source. No key is required.
+The extension is `vidocq-runtime-heisenberg-fault-tolerance-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no `vidocq.*` key of its own, and every key of this section works on any other stack too: the settings are the annotations of your methods and the keys of the MicroProfile Fault Tolerance specification, which go in `src/main/resources/vidocq.properties` or in any other MicroProfile Config source. No key is required.
 
 [#override-keys]
 === Change the value of an annotation

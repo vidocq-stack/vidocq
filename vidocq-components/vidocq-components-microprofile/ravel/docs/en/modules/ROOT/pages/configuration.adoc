@@ -24,10 +24,40 @@ Ravel reads the configuration of your application. This page says where it looks
 | <<own-sources>>
 |===
 
+[#keys-where]
+== Which keys work where
+
+The three keys of the specification are read by Ravel itself: they are the same wherever Ravel runs. Vidocq adds two files and `vidocq.profile`, read by its Config extension only. Quarkus cannot run Ravel: there, its own MicroProfile Config reads the keys of the specification (xref:integration.adoc#quarkus[Integration, Quarkus]).
+
+[cols="3,2,2,2",options="header"]
+|===
+| Settings | Vidocq application | Another stack | Alone, from a `main`
+
+| `vidocq.properties`, `application.properties` and the order of <<vidocq-sources>>
+| Yes
+| No: `META-INF/microprofile-config.properties` and the sources of <<standalone>>
+| No: `META-INF/microprofile-config.properties` and the sources of <<standalone>>
+
+| `vidocq.profile`, `vidocq.startup.report` (<<vidocq-related-keys>>)
+| Yes
+| No: `mp.config.profile` for the profile
+| No: `mp.config.profile` for the profile
+
+| `mp.config.profile`, `mp.config.property.expressions.enabled`, `config_ordinal` (<<mp-keys>>)
+| Yes
+| Yes, the same keys, on Tomcat and on Open Liberty with its `mpConfig` off (xref:integration.adoc#open-liberty[Integration])
+| Yes, the same keys
+
+| A `ConfigSource` declared in `META-INF/services` (<<own-sources>>)
+| Yes
+| Yes
+| Yes
+|===
+
 [#with-vidocq]
 == With Vidocq
 
-The extension is `vidocq-runtime-ravel-config-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no key of its own, and nothing is required: put your settings in `src/main/resources/vidocq.properties`, read them with `@ConfigProperty`.
+The files and the profile key of this section are read by Vidocq only; the keys of <<mp-keys>> work here too. The extension is `vidocq-runtime-ravel-config-extension`; how to add it: xref:integration.adoc#vidocq[Integration, Vidocq]. It has no key of its own, and nothing is required: put your settings in `src/main/resources/vidocq.properties`, read them with `@ConfigProperty`.
 
 [#vidocq-sources]
 === Where a value comes from
