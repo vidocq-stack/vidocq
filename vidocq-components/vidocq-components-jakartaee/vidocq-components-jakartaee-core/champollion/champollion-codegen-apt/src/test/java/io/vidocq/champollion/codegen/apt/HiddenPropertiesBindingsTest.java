@@ -31,6 +31,7 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * A property the runtime hides stays hidden when a generated binding maps its type: the binding writes and reads
@@ -52,6 +53,118 @@ class HiddenPropertiesBindingsTest {
                         @GET @Path("static") public StaticCard staticCard() { return null; }
                         @GET @Path("secret") public WithSecret withSecret() { return null; }
                         @POST @Path("secret") public void withSecret(WithSecret w) { }
+                        @GET @Path("restricted") public Restricted restricted() { return null; }
+                        @POST @Path("restricted") public void restricted(Restricted r) { }
+                        @GET @Path("exposed") public Exposed exposed() { return null; }
+                        @POST @Path("exposed") public void exposed(Exposed e) { }
+                        @GET @Path("token") public TokenSub token() { return null; }
+                        @POST @Path("token") public void token(TokenSub t) { }
+                        @GET @Path("shadow") public Shadow shadow() { return null; }
+                        @POST @Path("shadow") public void shadow(Shadow s) { }
+                        @GET @Path("keyed") public Keyed keyed() { return null; }
+                        @POST @Path("keyed") public void keyed(Keyed k) { }
+                        @GET @Path("plain") public Plain plain() { return null; }
+                    }
+                    """),
+            Map.entry("hid.Account", """
+                    package hid;
+                    public class Account {
+                        private String name = "bob";
+                        private String role = "SECRET";
+                        public String getName() { return name; }
+                        public void setName(String name) { this.name = name; }
+                        public String getRole() { return role; }
+                        public void setRole(String role) { this.role = role; }
+                    }
+                    """),
+            Map.entry("hid.Restricted", """
+                    package hid;
+                    import jakarta.json.bind.annotation.JsonbTransient;
+                    public class Restricted extends Account {
+                        @JsonbTransient @Override public String getRole() { return super.getRole(); }
+                        @JsonbTransient @Override public void setRole(String role) { super.setRole(role); }
+                        public String hidden() { return super.getRole(); }
+                    }
+                    """),
+            Map.entry("hid.Holder", """
+                    package hid;
+                    public class Holder {
+                        protected transient String pin = "SECRET";
+                        @jakarta.json.bind.annotation.JsonbTransient protected String secret = "SECRET";
+                    }
+                    """),
+            Map.entry("hid.Exposed", """
+                    package hid;
+                    public class Exposed extends Holder {
+                        private String name = "bob";
+                        public String getName() { return name; }
+                        public void setName(String name) { this.name = name; }
+                        public String getPin() { return pin; }
+                        public void setPin(String pin) { this.pin = pin; }
+                        public String getSecret() { return secret; }
+                        public void setSecret(String secret) { this.secret = secret; }
+                        public String hidden() { return pin + "/" + secret; }
+                    }
+                    """),
+            Map.entry("hid.TokenBase", """
+                    package hid;
+                    public class TokenBase {
+                        private String name = "n";
+                        protected String token = "SECRET";
+                        public String getName() { return name; }
+                        public void setName(String name) { this.name = name; }
+                        @jakarta.json.bind.annotation.JsonbTransient public String getToken() { return token; }
+                        public void setToken(String token) { this.token = token; }
+                    }
+                    """),
+            Map.entry("hid.TokenSub", """
+                    package hid;
+                    public class TokenSub extends TokenBase {
+                        @Override public String getToken() { return token; }
+                        public String hidden() { return token; }
+                    }
+                    """),
+            Map.entry("hid.PublicBase", """
+                    package hid;
+                    public class PublicBase {
+                        public String code = "SECRET";
+                    }
+                    """),
+            Map.entry("hid.Shadow", """
+                    package hid;
+                    public class Shadow extends PublicBase {
+                        public String name = "n";
+                        protected String getCode() { return code; }
+                        public String hidden() { return code; }
+                    }
+                    """),
+            Map.entry("hid.Keyed", """
+                    package hid;
+                    public class Keyed {
+                        public static String key = "static";
+                        private String value = "SECRET";
+                        private String name = "n";
+                        public String getKey() { return value; }
+                        public void setKey(String key) { this.value = key; }
+                        public String getName() { return name; }
+                        public void setName(String name) { this.name = name; }
+                        public String hidden() { return value; }
+                    }
+                    """),
+            Map.entry("hid.Base", """
+                    package hid;
+                    public class Base {
+                        private String name = "n";
+                        public String getName() { return name; }
+                        public void setName(String name) { this.name = name; }
+                    }
+                    """),
+            Map.entry("hid.Plain", """
+                    package hid;
+                    public class Plain extends Base {
+                        private String label = "l";
+                        public String getLabel() { return label; }
+                        public void setLabel(String label) { this.label = label; }
                     }
                     """),
             Map.entry("hid.HasPin", """
@@ -142,5 +255,37 @@ class HiddenPropertiesBindingsTest {
     @Test
     void aGetterThatImplementsATransientMethodIsHidden() throws Exception {
         assertHidden("hid.WithSecret", "{\"name\":\"x\",\"secret\":\"0000\"}");
+    }
+
+    @Test
+    void accessorsASubclassOverridesAsTransientAreHidden() throws Exception {
+        assertHidden("hid.Restricted", "{\"name\":\"x\",\"role\":\"admin\"}");
+        assertTrue(sources.noted("hid.Restricted", "\"role\""), sources.notes()::toString);
+    }
+
+    @Test
+    void accessorsOverATransientFieldOfASuperclassAreHidden() throws Exception {
+        assertHidden("hid.Exposed", "{\"name\":\"x\",\"pin\":\"0000\",\"secret\":\"0000\"}");
+        assertTrue(sources.noted("hid.Exposed", "\"pin\""), sources.notes()::toString);
+    }
+
+    @Test
+    void anOverrideOfATransientGetterOfASuperclassIsHidden() throws Exception {
+        assertHidden("hid.TokenSub", "{\"name\":\"x\",\"token\":\"0000\"}");
+    }
+
+    @Test
+    void aPublicFieldOfASuperclassANonPublicGetterHidesIsHidden() throws Exception {
+        assertHidden("hid.Shadow", "{\"name\":\"x\",\"code\":\"0000\"}");
+    }
+
+    @Test
+    void accessorsOverAStaticFieldAreHidden() throws Exception {
+        assertHidden("hid.Keyed", "{\"name\":\"x\",\"key\":\"0000\"}");
+    }
+
+    @Test
+    void propertiesSpreadOverAHierarchyThatHidesNothingStillGetABinding() {
+        assertTrue(sources.hasBinding("hid.Plain"), sources.notes()::toString);
     }
 }

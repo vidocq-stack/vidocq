@@ -716,6 +716,8 @@ final class RestBindings {
     private String classProperties(TypeElement type, List<Property> properties) {
         String shape = classShape(type);
         if (shape != null) return shape;
+        String spread = hiddenAcrossHierarchy(type);
+        if (spread != null) return spread;
         Set<String> seen = new java.util.HashSet<>();
         // The runtime's order: the properties of each class of the hierarchy, from the top one down, lexicographically
         // within a class.
@@ -760,6 +762,62 @@ final class RestBindings {
             if (reason != null) return reason;
         }
         return null;
+    }
+
+    /**
+     * Why a property of {@code type} is left to the runtime because a class of the hierarchy hides or customises it
+     * while another class declares it, or a static field names it; {@code null} when none is. The generated code
+     * models one class at a time, the runtime decides over the whole hierarchy: a transient or static field, a
+     * non-public accessor or a JSON-B annotation on one class hides or changes the property the members of another
+     * class declare.
+     */
+    private static String hiddenAcrossHierarchy(TypeElement type) {
+        Map<String, Set<TypeElement>> levelsByName = new LinkedHashMap<>();
+        Set<String> marked = new java.util.HashSet<>();
+        Set<String> staticNames = new java.util.HashSet<>();
+        for (TypeElement level : hierarchy(type)) {
+            for (VariableElement f : ElementFilter.fieldsIn(level.getEnclosedElements())) {
+                String name = f.getSimpleName().toString();
+                if (f.getModifiers().contains(Modifier.STATIC)) {
+                    staticNames.add(name);
+                } else {
+                    levelsByName.computeIfAbsent(name, _ -> new java.util.HashSet<>()).add(level);
+                    if (f.getModifiers().contains(Modifier.TRANSIENT) || hasJsonbAnnotation(f)) marked.add(name);
+                }
+            }
+            for (ExecutableElement m : ElementFilter.methodsIn(level.getEnclosedElements())) {
+                String name = m.getModifiers().contains(Modifier.STATIC) ? null : accessorProperty(m);
+                if (name != null) {
+                    levelsByName.computeIfAbsent(name, _ -> new java.util.HashSet<>()).add(level);
+                    if (!m.getModifiers().contains(Modifier.PUBLIC) || hasJsonbAnnotation(m)) marked.add(name);
+                }
+            }
+        }
+        for (var e : levelsByName.entrySet()) {
+            String name = e.getKey();
+            if (staticNames.contains(name)) {
+                return QUOTED_PROPERTY + name + "\" is named by a static field, which hides it at run time";
+            }
+            if (e.getValue().size() > 1 && marked.contains(name)) {
+                return QUOTED_PROPERTY + name + "\" is declared on several classes of the hierarchy, and one of them"
+                        + " hides or customises it";
+            }
+        }
+        return null;
+    }
+
+    /** The property a getter or setter {@code m} accesses, whatever its visibility; {@code null} for another method. */
+    private static String accessorProperty(ExecutableElement m) {
+        boolean getter = isGetter(m);
+        if (!getter && !isSetter(m)) return null;
+        String n = m.getSimpleName().toString();
+        String property = n.substring(getter && n.startsWith("is") ? 2 : 3);
+        if (!Character.isUpperCase(property.charAt(0))) return null;
+        return Character.toLowerCase(property.charAt(0)) + property.substring(1);
+    }
+
+    private static boolean hasJsonbAnnotation(Element e) {
+        return e.getAnnotationMirrors().stream().anyMatch(a -> nameOf(a).startsWith(JSONB_ANNOTATIONS));
     }
 
     /** {@code type} and its superclasses but {@code Object}, the top one first. */
@@ -876,15 +934,12 @@ final class RestBindings {
     private static String accessor(ExecutableElement m, Map<String, ExecutableElement> getters,
                                    Map<String, ExecutableElement> setters, Set<String> hidden) {
         if (hasJsonbCreator(m)) return "a @JsonbCreator factory";
-        String n = m.getSimpleName().toString();
-        boolean getter = isGetter(m);
-        if (!getter && !isSetter(m)) return null;
-        String property = n.substring(getter && n.startsWith("is") ? 2 : 3);
-        if (!Character.isUpperCase(property.charAt(0))) return null;
-        if (property.length() > 1 && Character.isUpperCase(property.charAt(1))) {
-            return "accessor " + n + "(): its property name depends on decapitalisation rules";
+        String name = accessorProperty(m);
+        if (name == null) return null;
+        if (name.length() > 1 && Character.isUpperCase(name.charAt(1))) {
+            return "accessor " + m.getSimpleName() + "(): its property name depends on decapitalisation rules";
         }
-        String name = Character.toLowerCase(property.charAt(0)) + property.substring(1);
+        boolean getter = isGetter(m);
         if (!m.getModifiers().contains(Modifier.PUBLIC)) {
             hidden.add(name);
             return null;

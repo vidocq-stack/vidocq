@@ -6,6 +6,51 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261205-103 — Codegen: a generated REST binding exposes a property another class of the hierarchy hides
+
+- **Opening date**: 2026-12-05
+- **Status**: FIXED (pull request of `fix/champollion-hidden-properties`)
+
+### Symptom
+
+The `<Type>$$Binding` generated for the types REST resources exchange, used first under the default configuration,
+wrote and read properties the runtime hides when the hiding member sits on another class of the hierarchy than the
+members the binding models. The processor emitted no note.
+
+### Minimal reproduction
+
+`HiddenPropertiesBindingsTest`, each type compared with the runtime mapping of the same classes:
+
+- `Restricted extends Account` overrides `getRole()`/`setRole()` with `@JsonbTransient`: the binding wrote
+  `{"name":"bob","role":"admin"}` and read `role`; the runtime writes `{"name":"bob"}` and ignores it.
+- `Exposed extends Holder`, `Holder` declaring `transient String pin` and `@JsonbTransient String secret`, `Exposed`
+  their public accessors: the binding wrote and read both.
+- `Shadow extends PublicBase`, a protected `getCode()` over the public field `code` of `PublicBase`: the binding
+  wrote and read `code`, which the non-public getter hides at run time.
+- `Keyed`, a public static field `key` and public `getKey()`/`setKey()`: the runtime hides the property (its
+  underlying field is static), the binding ignored static fields and wrote it.
+
+### Cause
+
+`RestBindings.classProperties` models one class at a time: `levelProperties` pairs accessors with a field of the same
+class only and skips static fields, a class whose members are all transient contributes nothing to the duplicate
+check, and a non-public accessor counts only against a public field of its own class. The runtime decides over the
+whole hierarchy (`findFieldByName` walks the superclasses, the most specific accessor and the methods it overrides).
+
+### Fix
+
+`hiddenAcrossHierarchy` runs before the classes are modelled: a property whose members (field of any visibility,
+getter or setter of any visibility) sit on several classes, one of which hides or customises it (a `transient` field,
+a non-public accessor, any JSON-B annotation), or a property a static field names, leaves the type to the runtime with
+a note saying why. A property spread over a hierarchy that hides and customises nothing (a private field in a
+superclass, public accessors in a subclass) keeps its binding. A type that kept a binding with a JSON-B annotation on
+a superclass's private field now keeps the runtime, which honours that annotation (the binding ignored it).
+Tests, red before the fix: `HiddenPropertiesBindingsTest` (`accessorsASubclassOverridesAsTransientAreHidden`,
+`accessorsOverATransientFieldOfASuperclassAreHidden`, `aPublicFieldOfASuperclassANonPublicGetterHidesIsHidden`,
+`accessorsOverAStaticFieldAreHidden`).
+
+---
+
 ## BUG-20261205-102 — JSON-B: `@JsonbTransient` on an overridden or implemented accessor is lost
 
 - **Opening date**: 2026-12-05
