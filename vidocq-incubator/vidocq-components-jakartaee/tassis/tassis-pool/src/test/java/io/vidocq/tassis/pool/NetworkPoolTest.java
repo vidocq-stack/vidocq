@@ -67,6 +67,7 @@ class NetworkPoolTest {
         private final AtomicInteger accepted = new AtomicInteger();
         private final List<Socket> sockets = new CopyOnWriteArrayList<>();
 
+        @SuppressWarnings("java:S1130") // the initializer of the listener throws it
         Relay(int serverPort) throws IOException {
             this.serverPort = serverPort;
             Thread.ofVirtual().start(this::accept);

@@ -42,6 +42,7 @@ import java.util.concurrent.locks.ReentrantLock;
 @RequestScoped
 public class RequestContexts {
 
+    @SuppressWarnings("java:S6813") // a normal-scoped bean is proxied: it needs a constructor without arguments
     @Inject
     SettingsFactories settings;
 

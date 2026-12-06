@@ -361,6 +361,7 @@ public final class TassisConnectionPool
     }
 
     /** A connection opened as that identity: one that waits, or a new one if there is room. */
+    @SuppressWarnings("java:S135") // the two ways out of the wait are the two ways to get a place
     private Entry acquire(Identity identity) throws JMSException {
         long remaining = acquireTimeoutNanos;
         // Whatever the way out, what was taken out of the pool on the way is closed.
