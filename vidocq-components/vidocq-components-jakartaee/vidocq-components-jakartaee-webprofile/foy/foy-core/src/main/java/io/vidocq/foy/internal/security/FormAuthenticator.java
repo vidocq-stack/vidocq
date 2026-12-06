@@ -40,7 +40,10 @@ import java.util.Optional;
  *       rebuilt from the request URI (without {@code ;jsessionid}) and the query, never from a
  *       parameter or a header. The request is then forwarded to {@code form-login-page}, so the
  *       browser keeps the original URL. Any other method saves nothing: a protected POST is not
- *       replayed.</li>
+ *       replayed. A target longer than {@value #MAX_SAVED_TARGET_LENGTH} characters is not saved
+ *       either, and drops one saved before. The session holding the target counts against the live
+ *       session limit, and makes room for a new one while it holds no attribute or its client never
+ *       came back.</li>
  *   <li><b>{@code POST .../j_security_check}.</b> On success, the identity is bound, the session id
  *       rotated, the identity cached in the session and the client redirected (302) to the saved
  *       target, or to the context root when none is saved. The redirect carries the session id only
@@ -51,8 +54,14 @@ import java.util.Optional;
 public final class FormAuthenticator implements Authenticator {
 
     public static final String LOGIN_ACTION = "/j_security_check";
-    static final String IDENTITY_NOTE = FormAuthenticator.class.getName() + ".identity";
+    static final String IDENTITY_NOTE = HttpSessionImpl.LOGIN_NOTE;
     static final String SAVED_TARGET_NOTE = FormAuthenticator.class.getName() + ".savedTarget";
+    /**
+     * The longest target a challenge saves, in characters: a longer one is not saved, so no session is created for
+     * it, and the login lands on the context root (BUG-20261206-110). The request line alone may reach Chappe's
+     * header limit (8 KiB by default), which each anonymous session would otherwise keep.
+     */
+    static final int MAX_SAVED_TARGET_LENGTH = 4096;
 
     private final IdentityStore store;
     private final String loginPage;
@@ -85,8 +94,10 @@ public final class FormAuthenticator implements Authenticator {
             return;
         }
         String method = req.getMethod();
-        if ("GET".equals(method) || "HEAD".equals(method)) {
-            ((HttpSessionImpl) req.getSession(true)).setNote(SAVED_TARGET_NOTE, savedTarget(req));
+        String target = "GET".equals(method) || "HEAD".equals(method) ? savedTarget(req) : null;
+        if (target != null && target.length() <= MAX_SAVED_TARGET_LENGTH) {
+            // At the live session limit with nothing to evict, getSession throws TooManySessionsException: 503.
+            ((HttpSessionImpl) req.getSession(true)).setNote(SAVED_TARGET_NOTE, target);
         } else if (req.getSession(false) instanceof HttpSessionImpl session) {
             session.removeNote(SAVED_TARGET_NOTE);
         }

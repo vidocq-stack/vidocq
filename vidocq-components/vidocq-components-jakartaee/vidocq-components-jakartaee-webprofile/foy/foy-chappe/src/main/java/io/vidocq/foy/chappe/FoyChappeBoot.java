@@ -540,6 +540,22 @@ public final class FoyChappeBoot {
             return this;
         }
 
+        /**
+         * Live HTTP sessions of the application: 10,000 by default, {@code -1} for no ceiling. At the limit, a new
+         * session takes the place of the oldest idle session that holds no login and either holds no attribute or
+         * was never joined by its client (no request sent its id back), with the listeners of an expiry; a client
+         * that never sends the cookie back, as a flood of anonymous requests, so makes room only among sessions
+         * like its own. Without such a session, {@code getSession(true)} throws {@code IllegalStateException},
+         * which answers 503 when the application lets it propagate; no session in use, holding a login, or holding
+         * attributes its client joined is ever ended to make room.
+         *
+         * @throws IllegalArgumentException when {@code sessions} is {@code 0} or below {@code -1}
+         */
+        public Builder maxActiveSessions(int sessions) {
+            this.requestLimits = requestLimits.withMaxActiveSessions(sessions);
+            return this;
+        }
+
         SecuritySettings securitySettings() {
             if (identityStore != null && users != null) {
                 throw new IllegalStateException("identityStore(...) and user(...)/certificateUser(...) are exclusive");

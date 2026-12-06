@@ -49,6 +49,23 @@ public final class HttpSessionImpl implements HttpSession {
 
     private static final System.Logger LOG = System.getLogger(HttpSessionImpl.class.getName());
 
+    /**
+     * The note that holds the identity of a session-based login (FORM, or {@code HttpServletRequest.login} with
+     * it): a session holding it is never evicted to make room for another (BUG-20261206-110). Its value names the
+     * class that first owned it, so that an export of an earlier build reads back the same.
+     */
+    public static final String LOGIN_NOTE = "io.vidocq.foy.internal.security.FormAuthenticator.identity";
+
+    /** What {@link #claimEviction()} found. */
+    enum Eviction {
+        /** Claimed: the caller completes the invalidation. */
+        CLAIMED,
+        /** It could make room, but a request or an id change uses it now. */
+        IN_USE,
+        /** It never makes room: it holds a login, or attributes its client joined, or it ended. */
+        KEPT
+    }
+
     private volatile String id;
     private final ServletContext servletContext;
     private final SessionManager manager;
@@ -179,6 +196,29 @@ public final class HttpSessionImpl implements HttpSession {
         if (invalidating || invalidated || accessCount > 0 || !isIdleExpired(now)) return false;
         invalidating = true;
         return true;
+    }
+
+    /**
+     * Claims the session to make room for a new one at the live session limit (BUG-20261206-110). Only an idle
+     * session that holds no {@linkplain #LOGIN_NOTE login} and either holds no attribute or was never joined by its
+     * client (no request sent its id back) can make room: losing it costs no client a state it relies on. Claimed,
+     * the caller {@linkplain #completeInvalidation() completes} the invalidation, with the listeners of an expiry.
+     */
+    synchronized Eviction claimEviction() {
+        if (invalidating || invalidated || notes.containsKey(LOGIN_NOTE)) return Eviction.KEPT;
+        if (!newSession && !attributes.isEmpty()) return Eviction.KEPT;
+        if (accessCount > 0 || idChanges > 0) return Eviction.IN_USE;
+        invalidating = true;
+        return Eviction.CLAIMED;
+    }
+
+    /**
+     * {@code false} when {@link #claimEviction()} would keep this session: it ended, holds a login, or its client
+     * joined it while it holds attributes. The manager then stops tracking it for good, even if it empties later:
+     * a session the manager dropped is never evicted.
+     */
+    boolean mayMakeRoom() {
+        return !invalidated && !notes.containsKey(LOGIN_NOTE) && (newSession || attributes.isEmpty());
     }
 
     /** Claims the session for an invalidation that does not depend on idleness (undeploy). */

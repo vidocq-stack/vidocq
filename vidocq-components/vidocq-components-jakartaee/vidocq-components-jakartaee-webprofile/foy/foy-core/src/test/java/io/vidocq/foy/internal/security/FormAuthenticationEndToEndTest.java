@@ -20,7 +20,9 @@
 package io.vidocq.foy.internal.security;
 
 import io.vidocq.foy.internal.LogCapture;
+import io.vidocq.foy.internal.boot.DeployOptions;
 import io.vidocq.foy.internal.boot.WebAppModel;
+import io.vidocq.foy.internal.http.RequestLimits;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
 import io.vidocq.foy.internal.session.SessionManager;
 import io.vidocq.foy.internal.webxml.SecurityDefs.LoginConfigDef;
@@ -379,6 +381,101 @@ class FormAuthenticationEndToEndTest {
             var r = app.postForm("/param", withFiller("a=1", 1000));
             assertEquals(400, r.statusCode());
             assertFalse(r.body().contains("a=1"), r.body());
+        }
+    }
+
+    /** A FORM application whose live sessions are bounded to {@code maxActiveSessions}. */
+    private static SecureApp formAppWithSessionLimit(int maxActiveSessions) {
+        var model = formModel(List.of(constraint(List.of("/secure/*"), List.of(), List.of(), List.of("admin"), null)));
+        return new SecureApp(model, DeployOptions.defaults(SecureApp.class.getClassLoader())
+                .withSecurity(SecuritySettings.DEFAULTS.withIdentityStore(SecureApp.USERS))
+                .withRequestLimits(RequestLimits.DEFAULTS.withMaxActiveSessions(maxActiveSessions)));
+    }
+
+    /**
+     * BUG-20261206-110: each anonymous GET of a protected URL creates a session to save its target. Clients that
+     * never send the cookie back no longer grow the sessions beyond the limit, and never end a logged-in user's.
+     */
+    @Test
+    void anonymousChallengesCannotGrowTheSessionsBeyondTheLimit() throws Exception {
+        try (var app = formAppWithSessionLimit(5)) {
+            app.get("/put");
+            app.get("/secure/page");
+            assertEquals(302, app.postForm("/j_security_check", "j_username=alice&j_password=a-secret").statusCode());
+
+            for (int i = 0; i < 40; i++) {
+                var r = app.getWithoutCookies("/secure/page?flood=" + i);
+                assertEquals(200, r.statusCode());
+                assertEquals("LOGIN PAGE", r.body());
+                assertTrue(r.headers().firstValue("Set-Cookie").isPresent(), "each challenge still saves its target");
+            }
+
+            assertEquals(5, app.deployment.sessionManager().store().size());
+            assertEquals("user=alice type=FORM cart=1", app.get("/secure/page").body(),
+                    "the logged-in user keeps the session and its attributes");
+        }
+    }
+
+    @Test
+    void aChallengeAtTheLimitWithNothingToEvictIsServiceUnavailable() throws Exception {
+        try (var app = formAppWithSessionLimit(1)) {
+            app.get("/put");
+            app.get("/secure/page");
+            assertEquals(302, app.postForm("/j_security_check", "j_username=alice&j_password=a-secret").statusCode());
+
+            var refused = app.getWithoutCookies("/secure/page");
+
+            assertEquals(503, refused.statusCode());
+            assertTrue(refused.headers().firstValue("Set-Cookie").isEmpty());
+            assertEquals("user=alice type=FORM cart=1", app.get("/secure/page").body());
+        }
+    }
+
+    @Test
+    void aServletAskingForASessionAtTheLimitIsServiceUnavailable() throws Exception {
+        try (var app = formAppWithSessionLimit(1)) {
+            assertEquals("put", app.get("/put").body());
+            assertEquals("put", app.get("/put").body(), "the client joins its session");
+
+            assertEquals(503, app.getWithoutCookies("/put").statusCode());
+            assertEquals("put", app.get("/put").body(), "the client in keeps its session");
+        }
+    }
+
+    /** BUG-20261206-110: a target longer than 4,096 characters is not saved, so no session is made for it. */
+    @Test
+    void aTargetTooLongToSaveCreatesNoSessionAndTheLoginLandsOnTheRoot() throws Exception {
+        try (var app = formApp()) {
+            var challenge = app.get("/secure/page?x=" + "a".repeat(4_096));
+            assertEquals("LOGIN PAGE", challenge.body());
+            assertNull(app.sessionId(), "nothing to save, no session");
+
+            var login = app.postForm("/j_security_check", "j_username=alice&j_password=a-secret");
+            assertEquals(302, login.statusCode());
+            assertEquals("/", URI.create(login.headers().firstValue("Location").orElseThrow()).getPath());
+        }
+    }
+
+    @Test
+    void aTargetOfAtMost4096CharactersIsStillSaved() throws Exception {
+        try (var app = formApp()) {
+            String target = "/secure/page?x=" + "a".repeat(4_096 - "/secure/page?x=".length());
+            assertEquals(4_096, target.length());
+            app.get(target);
+            var login = app.postForm("/j_security_check", "j_username=alice&j_password=a-secret");
+            URI location = URI.create(login.headers().firstValue("Location").orElseThrow());
+            assertEquals(target, location.getRawPath() + "?" + location.getRawQuery());
+        }
+    }
+
+    /** A target too long to save drops one an earlier challenge saved: the login must not land there instead. */
+    @Test
+    void aTargetTooLongDropsTheTargetSavedBefore() throws Exception {
+        try (var app = formApp()) {
+            app.get("/secure/first");
+            app.get("/secure/page?x=" + "a".repeat(4_096));
+            var login = app.postForm("/j_security_check", "j_username=alice&j_password=a-secret");
+            assertEquals("/", URI.create(login.headers().firstValue("Location").orElseThrow()).getPath());
         }
     }
 }

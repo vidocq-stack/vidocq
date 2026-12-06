@@ -1,5 +1,43 @@
 # BUG.md — foy
 
+## BUG-20261206-110 — No limit on live HTTP sessions: every anonymous GET of a FORM-protected URL keeps one
+
+- Date: 2026-12-06.
+- Symptom: `SessionManager.createNew` stored every new session in `InMemorySessionStore` with no limit on their
+  number, and `FormAuthenticator.challenge` calls `getSession(true)` for every anonymous `GET`/`HEAD` of a protected
+  URL, saving the request URI and query (up to Chappe's header limit, 8 KiB by default) as a note. A client that
+  sends no cookie made the server keep one session per request for the whole timeout (30 minutes by default, for
+  ever with a timeout of 0 or less). Any endpoint that calls `getSession()` for anonymous clients does the same.
+  Measured on this branch's base (heap used after GC, 10,000 sessions each): about 576 bytes per session for a
+  challenge with an empty query, about 4.7 KiB with a query of 4,000 characters; over HTTP/2 a few bytes on the wire
+  keep one.
+- Repro: a throwaway `SessionFloodReproTest` (`foy-core`, not kept): 20,000 cookie-less `GET`s of a FORM-protected
+  URL left 20,000 live sessions. Kept tests: `SessionLimitTest` (`foy-core`) and
+  `FormAuthenticationEndToEndTest.anonymousChallengesCannotGrowTheSessionsBeyondTheLimit`,
+  `aChallengeAtTheLimitWithNothingToEvictIsServiceUnavailable`,
+  `aServletAskingForASessionAtTheLimitIsServiceUnavailable`, `aTargetTooLongToSaveCreatesNoSessionAndTheLoginLandsOnTheRoot`.
+- Cause: no count limit on sessions, and a saved FORM target bounded only by the request line.
+- Status: FIXED on `fix/foy-session-limit`. `RequestLimits.maxActiveSessions` (default 10,000; `-1` lifts it;
+  `FoyChappeBoot.Builder.maxActiveSessions`, Vidocq key `vidocq.servlet.max-active-sessions`) bounds the live
+  sessions, counted on creation and import, uncounted on invalidation, unchanged by an id change. At the limit, a
+  creation first ends the oldest idle session that holds no login (`HttpSessionImpl.LOGIN_NOTE`) and either holds no
+  attribute or was never joined by its client (`isNew()`), with the listeners of an expiry; the candidates are kept
+  in creation order, at most 64 are looked at per creation, and the reaper forgets those that can no longer make
+  room. Without one, `getSession(true)` throws `TooManySessionsException`, an `IllegalStateException`, which answers
+  503 when uncaught; a WARNING at most once a minute says when the limit makes sessions end, and when it refuses. A
+  request's own new session is created in use (`SessionManager.createForRequest`), so no concurrent creation ends it
+  before the request returns. `FormAuthenticator` saves no target longer than 4,096 characters, and creates no
+  session for it (the login lands on the context root). Choices: Tomcat's `maxActiveSessions` refuses every new
+  session at the limit, which lets a cookie-less flood lock out every new visitor and login for a whole timeout;
+  Undertow's `maxSessions` ends the least recently used session whatever it holds, which lets the flood log users
+  out. Here the flood only replaces sessions like its own. A short timeout for a session made by a FORM challenge was
+  not added: the limit already bounds those sessions, and a short timeout would lose the target of a user slow to
+  type, flood or not.
+- Open: a client that sends the cookie back once (two requests per session) to an application that stores an
+  attribute in every anonymous session fills the limit with sessions that cannot make room, and new sessions are
+  refused (503) until they expire; the sessions already in use, and the logged-in users, keep working. A limit per
+  client is out of Foy's reach: a rate limit in front of the server covers it.
+
 ## BUG-20261206-108 — No limit on the number of request parameters: a 2 MiB form holds about 28 times its size
 
 - Date: 2026-12-06.

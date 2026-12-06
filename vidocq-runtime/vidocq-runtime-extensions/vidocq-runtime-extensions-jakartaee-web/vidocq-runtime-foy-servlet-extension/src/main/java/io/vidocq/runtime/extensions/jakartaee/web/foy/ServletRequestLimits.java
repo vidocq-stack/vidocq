@@ -26,8 +26,9 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * Foy's container request limits, read from {@code vidocq.servlet.max-*}: a key left unset keeps Foy's
- * default. A value that is not a number, or that Foy refuses, stops the start with the key in the message.
+ * Foy's container request limits and its live session limit, read from {@code vidocq.servlet.max-*}: a key left
+ * unset keeps Foy's default. A value that is not a number, or that Foy refuses, stops the start with the key in the
+ * message.
  */
 final class ServletRequestLimits {
 
@@ -36,6 +37,7 @@ final class ServletRequestLimits {
     static final String MAX_CHUNKED_REQUEST_BODY_SIZE = "vidocq.servlet.max-chunked-request-body-size";
     static final String MAX_MULTIPART_PARTS = "vidocq.servlet.max-multipart-parts";
     static final String MAX_MULTIPART_PART_HEADER_SIZE = "vidocq.servlet.max-multipart-part-header-size";
+    static final String MAX_ACTIVE_SESSIONS = "vidocq.servlet.max-active-sessions";
 
     private ServletRequestLimits() {}
 
@@ -46,6 +48,7 @@ final class ServletRequestLimits {
         apply(config, MAX_CHUNKED_REQUEST_BODY_SIZE, Long::parseLong, builder::maxChunkedRequestBodySize);
         apply(config, MAX_MULTIPART_PARTS, Integer::parseInt, builder::maxMultipartParts);
         apply(config, MAX_MULTIPART_PART_HEADER_SIZE, Integer::parseInt, builder::maxMultipartPartHeaderSize);
+        apply(config, MAX_ACTIVE_SESSIONS, Integer::parseInt, builder::maxActiveSessions);
     }
 
     private static <T> void apply(VidocqConfig config, String key, Function<String, T> parser, Consumer<T> setter) {

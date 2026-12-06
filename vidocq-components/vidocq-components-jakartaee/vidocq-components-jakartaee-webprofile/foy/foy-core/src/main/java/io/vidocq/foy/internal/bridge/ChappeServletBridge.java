@@ -1179,6 +1179,11 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         return inCauses(thrown, TooManyParametersException.class::isInstance);
     }
 
+    /** Whether {@code thrown} (or one of its causes) is the live session limit (answered with 503). */
+    private static boolean tooManySessions(Throwable thrown) {
+        return inCauses(thrown, io.vidocq.foy.internal.session.TooManySessionsException.class::isInstance);
+    }
+
     private static boolean inCauses(Throwable thrown, java.util.function.Predicate<Throwable> test) {
         int depth = 0;
         for (Throwable t = thrown; t != null && depth++ < 16; t = t.getCause()) {
@@ -1259,7 +1264,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     /**
      * The status answering {@code thrown}: Servlet 6.1 section 2.3.3.2, an
      * {@code UnavailableException} answers 404 (permanent) or 503 (temporary) instead of the generic
-     * 500; a request body or multipart limit answers 413.
+     * 500; a request body or multipart limit answers 413, the parameter count limit 400 and the live
+     * session limit 503.
      */
     private static int errorStatus(Throwable thrown) {
         Throwable root = thrown;
@@ -1268,13 +1274,15 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         }
         if (root instanceof UnavailableException ue) return ue.isPermanent() ? 404 : 503;
         if (bodyTooLarge(thrown)) return 413;
+        if (tooManySessions(thrown)) return 503;
         return tooManyParameters(thrown) ? 400 : 500;
     }
 
     /**
      * No error page matches {@code thrown}: an {@code UnavailableException} still answers its 404
-     * or 503, a request body limit the application did not handle its 413 and the parameter count
-     * limit its 400 (the client's fault); any other failure is left to the plain 500.
+     * or 503, a request body limit the application did not handle its 413, the parameter count
+     * limit its 400 (the client's fault) and the live session limit its 503 (BUG-20261206-110); any
+     * other failure is left to the plain 500.
      */
     private static void answerWithoutErrorPage(HttpServletRequestImpl req, HttpServletResponseImpl res,
                                                Throwable thrown, int errorStatus) {
@@ -1284,7 +1292,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             try { res.sendError(errorStatus, thrown.getMessage()); }
             catch (IOException _) { /* the response is buffered: sendError cannot fail on I/O */ }
             req.setAttribute(ERROR_HANDLED, true);
-        } else if (errorStatus == 413 || errorStatus == 400) {
+        } else if (errorStatus == 413 || errorStatus == 400 || (errorStatus == 503 && tooManySessions(thrown))) {
+            // The session limit logs its own WARNING, at most once a minute (SessionManager).
             LOG.log(System.Logger.Level.DEBUG, "request limit exceeded", thrown);
             res.clearErrorState();
             res.resetBuffer();

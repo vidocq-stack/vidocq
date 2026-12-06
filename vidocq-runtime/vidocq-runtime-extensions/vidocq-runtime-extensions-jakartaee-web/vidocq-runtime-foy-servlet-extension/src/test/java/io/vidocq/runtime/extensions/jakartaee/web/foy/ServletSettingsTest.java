@@ -98,16 +98,20 @@ class ServletSettingsTest {
                 "vidocq.servlet.rotate-session-id-on-login", "vidocq.servlet.order",
                 "vidocq.servlet.max-parameter-count", "vidocq.servlet.max-form-body-size",
                 "vidocq.servlet.max-chunked-request-body-size", "vidocq.servlet.max-multipart-parts",
-                "vidocq.servlet.max-multipart-part-header-size"), extension.configKeys());
+                "vidocq.servlet.max-multipart-part-header-size", "vidocq.servlet.max-active-sessions"),
+                extension.configKeys());
     }
 
-    /** BUG-20261206-108: a request limit key is applied, so the audit never calls it read by nothing. */
+    /**
+     * BUG-20261206-108, BUG-20261206-110: a request or session limit key is applied, so the audit never calls it
+     * read by nothing.
+     */
     @Test
     void theRequestLimitKeysAreNotReportedAsReadByNothing() {
         Set<String> declared = new FoyExtension().configKeys();
         List<String> limits = List.of("vidocq.servlet.max-parameter-count", "vidocq.servlet.max-form-body-size",
                 "vidocq.servlet.max-chunked-request-body-size", "vidocq.servlet.max-multipart-parts",
-                "vidocq.servlet.max-multipart-part-header-size");
+                "vidocq.servlet.max-multipart-part-header-size", "vidocq.servlet.max-active-sessions");
 
         assertEquals(List.of(), ConfigKeyAudit.unconsumedKeys(limits, declared));
         assertEquals(List.of("vidocq.servlet.max-parameters"),

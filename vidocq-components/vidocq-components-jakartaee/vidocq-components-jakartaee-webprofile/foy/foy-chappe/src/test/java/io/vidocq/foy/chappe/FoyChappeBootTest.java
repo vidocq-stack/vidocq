@@ -164,6 +164,18 @@ class FoyChappeBootTest {
         }
     }
 
+    /** BUG-20261206-110: the live session limit is set on the builder and reaches the session manager. */
+    @Test
+    void theLiveSessionLimitIsConfigurableAndReachesTheSessionManager() throws Exception {
+        try (var mounted = plainApp(null).contextPath("/").build().orElseThrow()) {
+            assertEquals(10_000, mounted.deployment().sessionManager().maxActiveSessions());
+        }
+        try (var mounted = plainApp(null).contextPath("/").maxActiveSessions(25).build().orElseThrow()) {
+            assertEquals(25, mounted.deployment().servletContext().requestLimits().maxActiveSessions());
+            assertEquals(25, mounted.deployment().sessionManager().maxActiveSessions());
+        }
+    }
+
     @Test
     void invalidRequestLimitsAreRejectedAtTheCallSite() {
         var b = plainApp(null);
@@ -172,8 +184,9 @@ class FoyChappeBootTest {
         assertThrows(IllegalArgumentException.class, () -> b.maxMultipartParts(0));
         assertThrows(IllegalArgumentException.class, () -> b.maxMultipartPartHeaderSize(0));
         assertThrows(IllegalArgumentException.class, () -> b.maxParameterCount(0));
+        assertThrows(IllegalArgumentException.class, () -> b.maxActiveSessions(0));
         assertDoesNotThrow(() -> b.maxChunkedRequestBodySize(-1).maxFormBodySize(-1).maxMultipartParts(-1)
-                .maxParameterCount(-1));
+                .maxParameterCount(-1).maxActiveSessions(-1));
     }
 
     @Test

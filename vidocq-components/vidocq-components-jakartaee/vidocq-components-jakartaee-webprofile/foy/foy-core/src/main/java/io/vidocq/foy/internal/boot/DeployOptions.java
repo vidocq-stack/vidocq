@@ -45,7 +45,8 @@ import java.util.function.Consumer;
  * @param virtualServerName    {@code ServletContext.getVirtualServerName()}; {@code null} gives {@code "vidocq"}
  * @param tempDirRoot          directory under which the context temp dir is created; {@code null} gives
  *                             {@code java.io.tmpdir}
- * @param requestLimits        container ceilings on request bodies; {@code null} gives {@link RequestLimits#DEFAULTS}
+ * @param requestLimits        container ceilings on request bodies and live sessions; {@code null} gives
+ *                             {@link RequestLimits#DEFAULTS}
  * @param applicationLoader    the application's class loader: {@code ServletContext.getClassLoader()} and the
  *                             thread context class loader while Foy runs application code (BUG-20261022-06);
  *                             {@code null} leaves the context class loader untouched

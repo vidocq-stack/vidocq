@@ -232,6 +232,24 @@ class FoyExtensionTest {
         }
     }
 
+    /** BUG-20261206-110: the live session limit is configurable on the runtime, and keeps Foy's default unset. */
+    @Test
+    void theLiveSessionLimitComesFromTheConfiguration(@TempDir Path root) throws Exception {
+        try (FoyChappeBoot.Mounted defaults = FoyDeployments.deploy(null, loaderWith(root, WEB_XML), null,
+                1800, "UTF-8", config(Map.of())).orElseThrow()) {
+            assertEquals(10_000, defaults.deployment().sessionManager().maxActiveSessions());
+        }
+        try (FoyChappeBoot.Mounted mounted = FoyDeployments.deploy(null, loaderWith(root, WEB_XML), null,
+                1800, "UTF-8", config(Map.of("vidocq.servlet.max-active-sessions", "50000"))).orElseThrow()) {
+            assertEquals(50_000, mounted.deployment().sessionManager().maxActiveSessions());
+        }
+        ClassLoader loader = loaderWith(root, WEB_XML);
+        VidocqConfig zero = config(Map.of("vidocq.servlet.max-active-sessions", "0"));
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> FoyDeployments.deploy(null, loader, null, 1800, "UTF-8", zero));
+        assertTrue(refused.getMessage().startsWith("vidocq.servlet.max-active-sessions: "), refused.getMessage());
+    }
+
     @Test
     void anInvalidRequestLimitStopsTheDeploymentAndNamesItsKey(@TempDir Path root) throws Exception {
         ClassLoader loader = loaderWith(root, WEB_XML);

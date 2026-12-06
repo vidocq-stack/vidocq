@@ -1175,8 +1175,9 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
             if (existing.getId().equals(id)) return existing;
         }
         if (!create) return null;
-        HttpSessionImpl created = sessionManager.createNew();
-        created.beginAccess();
+        // In use by this request from the start: no other creation at the session limit can end it meanwhile.
+        // At the limit with no session to end, it throws TooManySessionsException (503 when uncaught).
+        HttpSessionImpl created = sessionManager.createForRequest();
         accessedSessions.add(created);
         currentSession = created;
         issuedSessionId = created.getId();

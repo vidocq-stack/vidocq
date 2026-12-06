@@ -22,6 +22,7 @@ package io.vidocq.foy.internal.session;
 import io.vidocq.foy.spi.session.SessionStore;
 
 import io.vidocq.foy.internal.container.ContextLoaderScope;
+import io.vidocq.foy.internal.http.RequestLimits;
 import io.vidocq.foy.internal.listener.ListenerRegistry;
 import io.vidocq.foy.internal.session.SessionExport.ExportedSession;
 import io.vidocq.foy.internal.session.SessionExport.ValueReader;
@@ -40,9 +41,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.function.LongSupplier;
@@ -66,6 +70,14 @@ import java.util.function.Supplier;
  * loader before it serves a request. A session that moves fires {@code sessionWillPassivate} and
  * {@code sessionDidActivate} (Servlet 6.1 section 7.7.2), and no lifecycle, attribute or binding
  * event. The export is a private format of this Foy version that never leaves the process.</p>
+ * <p>Live sessions are bounded by {@code maxActiveSessions} (BUG-20261206-110). At the limit, a
+ * creation first ends the oldest idle session that holds no login and either holds no attribute or
+ * was never joined by its client (no request sent its id back): a client that never sends the
+ * cookie back, as a flood of anonymous requests, only makes room among its own sessions. Ended
+ * that way, a session fires the listeners of an expiry. With no such session, the creation is
+ * refused with {@link TooManySessionsException}: a session in use, holding a login, or holding
+ * attributes its client joined is never taken away. Imported sessions count, even above the
+ * limit, and are no longer new. A session id change keeps the count.</p>
  */
 public final class SessionManager implements AutoCloseable {
 
@@ -125,11 +137,44 @@ public final class SessionManager implements AutoCloseable {
     /** The clock that dates an export and an import; a test seam. */
     private final AtomicReference<LongSupplier> clock = new AtomicReference<>(System::currentTimeMillis);
 
+    /** At most this many candidates are looked at to make room for one session. */
+    private static final int EVICTION_SCAN = 64;
+    /** The shortest time between two WARNING lines about the session limit. */
+    private static final long LIMIT_WARNING_PERIOD_MILLIS = 60_000;
+
+    /** The most live sessions; {@code -1}: no limit. */
+    private final int maxActiveSessions;
+    /** Live sessions: created or imported, not yet invalidated nor departed. */
+    private final AtomicInteger live = new AtomicInteger();
+    /**
+     * The sessions that may make room at the limit, oldest first: every session created or imported while there is
+     * a limit.
+     * A session that can no longer make room ({@link HttpSessionImpl#mayMakeRoom()}) leaves it when a creation at
+     * the limit meets it, or at the reaper's next scan.
+     */
+    private final ConcurrentLinkedQueue<HttpSessionImpl> candidates = new ConcurrentLinkedQueue<>();
+    private final AtomicLong lastEvictionWarning = new AtomicLong(Long.MIN_VALUE);
+    private final AtomicLong lastRefusalWarning = new AtomicLong(Long.MIN_VALUE);
+
+    /** A manager with {@link RequestLimits#DEFAULT_MAX_ACTIVE_SESSIONS} live sessions at most. */
     public SessionManager(SessionStore store, ServletContext servletContext,
                           int defaultMaxInactiveSeconds) {
+        this(store, servletContext, defaultMaxInactiveSeconds, RequestLimits.DEFAULT_MAX_ACTIVE_SESSIONS);
+    }
+
+    /**
+     * @param maxActiveSessions the most live sessions, at least 1; {@code -1}: no limit
+     * @throws IllegalArgumentException when {@code maxActiveSessions} is {@code 0} or below {@code -1}
+     */
+    public SessionManager(SessionStore store, ServletContext servletContext,
+                          int defaultMaxInactiveSeconds, int maxActiveSessions) {
+        if (maxActiveSessions != -1 && maxActiveSessions < 1) {
+            throw new IllegalArgumentException("maxActiveSessions must be -1 or at least 1: " + maxActiveSessions);
+        }
         this.store = store;
         this.servletContext = servletContext;
         this.defaultMaxInactiveSeconds = defaultMaxInactiveSeconds;
+        this.maxActiveSessions = maxActiveSessions;
         // Built during deployment: the application's class loader, set as the context class loader
         // of the reaper while it fires listeners.
         // The deployment's loader, or none (the reaper then leaves the context loader untouched).
@@ -175,21 +220,124 @@ public final class SessionManager implements AutoCloseable {
     }
 
     /**
-     * Creates a new session and stores it.
+     * Creates a new session and stores it, idle.
      *
+     * @throws TooManySessionsException at the live session limit, when no session can make room
      * @throws IllegalStateException once the manager is {@linkplain #close() closed} (the
      *         application is being undeployed): {@code getSession(true)} then throws it too
      */
     public HttpSessionImpl createNew() {
+        return create(false);
+    }
+
+    /**
+     * Creates a new session for the calling request, which has begun an access to it before any other thread can
+     * see it (the request must {@linkplain HttpSessionImpl#endAccess() end} it): until then, it never makes room
+     * for another.
+     *
+     * @throws TooManySessionsException at the live session limit, when no session can make room
+     * @throws IllegalStateException once the manager is {@linkplain #close() closed}
+     */
+    public HttpSessionImpl createForRequest() {
+        return create(true);
+    }
+
+    private HttpSessionImpl create(boolean forRequest) {
         beginCreation();
         try {
-            HttpSessionImpl s = new HttpSessionImpl(generateId(), servletContext, this, defaultMaxInactiveSeconds);
-            store.put(s);
+            reservePlace();
+            HttpSessionImpl s;
+            try {
+                s = new HttpSessionImpl(generateId(), servletContext, this, defaultMaxInactiveSeconds);
+                if (forRequest) s.beginAccess();
+                store.put(s);
+            } catch (RuntimeException e) {
+                live.decrementAndGet();
+                throw e;
+            }
             listenerRegistry.fireSessionCreated(s);
+            // Announced first: a session never makes room before its sessionCreated listeners ran.
+            if (maxActiveSessions != -1) candidates.offer(s);
             return s;
         } finally {
             endCreation();
         }
+    }
+
+    /**
+     * Counts a session about to be created: below the limit at once, else after ending a session that makes room.
+     *
+     * @throws TooManySessionsException when no session makes room
+     */
+    private void reservePlace() {
+        if (maxActiveSessions == -1) {
+            live.incrementAndGet();
+            return;
+        }
+        while (true) {
+            int count = live.get();
+            if (count < maxActiveSessions) {
+                if (live.compareAndSet(count, count + 1)) return;
+            } else if (!evictOne()) {
+                warnAtMostEveryMinute(lastRefusalWarning, () -> "The web application " + contextName()
+                        + " has " + maxActiveSessions + " live HTTP sessions, its maxActiveSessions, and none of"
+                        + " them can make room: they are in use, hold a login, or hold attributes their client"
+                        + " joined. New sessions are refused (503) until some end; raise the limit"
+                        + " (vidocq.servlet.max-active-sessions, FoyChappeBoot.Builder.maxActiveSessions) if the"
+                        + " application really serves that many clients.");
+                throw new TooManySessionsException(maxActiveSessions);
+            }
+        }
+    }
+
+    /**
+     * Ends the oldest idle session that can make room, with the listeners of an expiry. A session in use goes back
+     * to the end of the candidates; one that can no longer make room leaves them. Returns {@code false} when none
+     * was found among the next {@value #EVICTION_SCAN} candidates.
+     */
+    private boolean evictOne() {
+        for (int scanned = 0; scanned < EVICTION_SCAN; scanned++) {
+            HttpSessionImpl candidate = candidates.poll();
+            if (candidate == null) return false;
+            switch (candidate.claimEviction()) {
+                case CLAIMED -> {
+                    candidate.completeInvalidation();
+                    warnAtMostEveryMinute(lastEvictionWarning, () -> "The web application " + contextName()
+                            + " reached its limit of " + maxActiveSessions + " live HTTP sessions: the oldest"
+                            + " sessions that hold nothing, or that no client came back to, end to make room for"
+                            + " new ones. A client that never sends its session cookie back (a crawler, a flood of"
+                            + " anonymous requests) creates one at each request.");
+                    return true;
+                }
+                case IN_USE -> candidates.offer(candidate);
+                case KEPT -> {
+                    // It holds a login, or attributes its client joined, or it ended: no longer a candidate.
+                }
+            }
+        }
+        return false;
+    }
+
+    private static void warnAtMostEveryMinute(AtomicLong last, Supplier<String> message) {
+        long now = System.currentTimeMillis();
+        long previous = last.get();
+        if (previous != Long.MIN_VALUE && now - previous < LIMIT_WARNING_PERIOD_MILLIS) return;
+        if (last.compareAndSet(previous, now)) LOG.log(System.Logger.Level.WARNING, message);
+    }
+
+    private String contextName() {
+        String path = servletContext == null ? null : servletContext.getContextPath();
+        return path == null || path.isEmpty() ? "/" : path;
+    }
+
+    /** The most live sessions; {@code -1}: no limit. */
+    public int maxActiveSessions() {
+        return maxActiveSessions;
+    }
+
+    /** Test seam: the sessions tracked as candidates to make room, live or not. */
+    int evictionCandidates() {
+        return candidates.size();
     }
 
     /**
@@ -272,6 +420,7 @@ public final class SessionManager implements AutoCloseable {
         synchronized (renameLock) {
             store.remove(session.getId());
         }
+        live.decrementAndGet();
     }
 
     /** Expires {@code session} when it is idle beyond its interval and unused; reports it. */
@@ -308,12 +457,16 @@ public final class SessionManager implements AutoCloseable {
         return reaper != null && !reaper.isShutdown();
     }
 
-    /** Invalidates every expired, unused session of the store. */
+    /**
+     * Invalidates every expired, unused session of the store, then forgets the candidates to make room that can no
+     * longer make it, so that they never pile up while the limit is not reached.
+     */
     void reap() {
         long now = System.currentTimeMillis();
         for (HttpSession s : store.sessions()) {
             if (s instanceof HttpSessionImpl impl) expireIfIdle(impl, now);
         }
+        candidates.removeIf(candidate -> !candidate.mayMakeRoom());
     }
 
     private void reapSafely() {
@@ -548,8 +701,12 @@ public final class SessionManager implements AutoCloseable {
         HttpSessionImpl session = HttpSessionImpl.imported(servletContext, this, exported, attributes,
                 readNotes(exported, values));
         store.put(session);
+        // Counted against the limit, even above it: an import refuses no session. As it is no longer new, it makes
+        // room only while it holds no attribute and no login.
+        live.incrementAndGet();
         notifyActivationListeners(session, attributes, "sessionDidActivate",
                 HttpSessionActivationListener::sessionDidActivate);
+        if (maxActiveSessions != -1) candidates.offer(session);
         tally.imported++;
     }
 

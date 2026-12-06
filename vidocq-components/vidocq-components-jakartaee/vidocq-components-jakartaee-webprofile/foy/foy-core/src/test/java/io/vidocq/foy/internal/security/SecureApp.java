@@ -79,7 +79,7 @@ final class SecureApp implements AutoCloseable {
         this(model, DeployOptions.defaults(SecureApp.class.getClassLoader()).withSecurity(settings));
     }
 
-    private SecureApp(WebAppModel model, DeployOptions options) {
+    SecureApp(WebAppModel model, DeployOptions options) {
         deployment = WebAppDeployer.deploy(model, options);
         var started = io.vidocq.foy.internal.TestServerLauncherAccess.start(deployment.handler());
         server = started.server();
@@ -142,6 +142,12 @@ final class SecureApp implements AutoCloseable {
         cookie.setVersion(0);
         jar.getCookieStore().add(URI.create("http://127.0.0.1:" + port + "/"), cookie);
         return HttpClient.newBuilder().cookieHandler(jar).followRedirects(HttpClient.Redirect.NEVER).build()
+                .send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    /** A GET from a separate client that keeps no cookie: it never sends a session id back. */
+    HttpResponse<String> getWithoutCookies(String path) throws Exception {
+        return HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).build()
                 .send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 

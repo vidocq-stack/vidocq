@@ -63,4 +63,25 @@ class RequestLimitsTest {
     void theFourLimitConstructorKeepsTheDefaultParameterCount() {
         assertEquals(RequestLimits.DEFAULTS, new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024));
     }
+
+    /** BUG-20261206-110: the live HTTP sessions of an application are bounded by default. */
+    @Test
+    void theLiveSessionCountIsBoundedByDefault() {
+        assertEquals(10_000, RequestLimits.DEFAULTS.maxActiveSessions());
+        assertEquals(-1, RequestLimits.DEFAULTS.withMaxActiveSessions(-1).maxActiveSessions());
+        assertEquals(1, RequestLimits.DEFAULTS.withMaxActiveSessions(1).maxActiveSessions());
+        assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxActiveSessions(0));
+        assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxActiveSessions(-2));
+        var other = RequestLimits.DEFAULTS.withMaxActiveSessions(7);
+        assertEquals(7, other.withMaxFormBodySize(1).withMaxChunkedRequestBodySize(1).withMaxMultipartParts(1)
+                .withMaxMultipartPartHeaderSize(1).withMaxParameterCount(1).maxActiveSessions(),
+                "the other withers keep it");
+        assertEquals(3, RequestLimits.DEFAULTS.withMaxParameterCount(3).withMaxActiveSessions(5).maxParameterCount());
+    }
+
+    @Test
+    void theFiveLimitConstructorKeepsTheDefaultSessionCount() {
+        assertEquals(RequestLimits.DEFAULTS,
+                new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024, 1000));
+    }
 }

@@ -288,6 +288,18 @@ Three exception types of `foy-core` appear in stack traces: `MultipartLimitExcep
 
 An uncaught limit thrown from a `Runnable` given to `AsyncContext.start` still answers `500`, not `413`.
 
+[#session-limit]
+=== Live session limit [.tag-new]#NEW#
+
+`maxActiveSessions` (default `10000`, `-1` lifts it, `0` or below `-1` makes the setter throw `IllegalArgumentException`; Vidocq key `vidocq.servlet.max-active-sessions`, xref:configuration.adoc#session-limit[Configuration]) bounds the live HTTP sessions of the application, created or imported by a swap. Below it nothing changes. At it, a creation (`getSession(true)`, `getSession()`, a FORM challenge, a FORM login, a CDI `@SessionScoped` bean's first use) first ends the oldest session that can make room:
+
+* *Can make room*: no request uses it, it holds no login (the identity a FORM login or a `login()` under FORM keeps in the session), and it holds no attribute *or* no request ever sent its id back (`isNew()` still `true`).
+* *Never makes room*: a session in use by a request, a logged-in session, a session whose client came back while it holds attributes. A session that the container stopped tracking as a candidate once it held attributes stays out even if it empties later.
+* *How it ends*: as on an expiry, with `sessionDestroyed`, `valueUnbound` and `attributeRemoved`. Its client's next request finds no session.
+* *Without one*: `getSession(true)` throws `TooManySessionsException`, an `IllegalStateException` of the internal package `io.vidocq.foy.internal.session`; uncaught on a synchronous dispatch it answers `503`, and an error page for `503` applies. No session is created and no cookie is sent. A WARNING line, at most once a minute, says the limit was reached and that new sessions are refused; another, at most once a minute too, says when sessions end to make room.
+
+A session id change (`changeSessionId`, a login) keeps the count. Sessions imported by a swap count, even above the limit; they are no longer new, so they make room only while they hold no attribute and no login. The candidates are kept in creation order: making room costs a few steps, not a scan of every session.
+
 == Public SPI (`foy-api`)
 
 [cols="1,3",options="header"]
@@ -402,7 +414,7 @@ The roles are application role names, used as they are by the constraints and by
 | `login-config/realm-name`, or `Restricted` by default, in `WWW-Authenticate: Basic realm="..."`.
 
 | FORM challenge
-| The request is forwarded to `form-login-page` (the browser keeps its URL). Only a `GET` or `HEAD` target is saved, server-side in the session, rebuilt from the request URI and query; a protected `POST` is not replayed. A FORM `login-config` without a login page answers `403`. The login and error pages are sent with `Cache-Control: no-store` and `Pragma: no-cache`, so no cache keeps the login page at the protected URL; a page that sets those headers itself, or calls `reset()`, replaces them.
+| The request is forwarded to `form-login-page` (the browser keeps its URL). Only a `GET` or `HEAD` target is saved, server-side in the session, rebuilt from the request URI and query; a protected `POST` is not replayed. A target longer than 4,096 characters is not saved, and drops one saved before: no session is created for it, and the login lands on the context root [.tag-new]#NEW#. The session that holds the target counts against `maxActiveSessions`; while its client never came back, it makes room for a new one at the limit (<<session-limit>>), and when nothing can make room the challenge answers `503` [.tag-new]#NEW#. A FORM `login-config` without a login page answers `403`. The login and error pages are sent with `Cache-Control: no-store` and `Pragma: no-cache`, so no cache keeps the login page at the protected URL; a page that sets those headers itself, or calls `reset()`, replaces them.
 
 | `j_security_check`
 | `POST` only (`405` with `Allow: POST` otherwise), on any path ending in `/j_security_check`. On success: identity bound, session id rotated, identity kept in the session, `302` to the saved target or the context root. The redirect carries the session id only when the client sent it in the URL. On failure: forward to `form-error-page`, or `403` without one. Over plain HTTP it is accepted unless a CONFIDENTIAL constraint covers its path.
@@ -581,6 +593,9 @@ Where to set the timeout and the cookie, with the lines to copy: xref:configurat
 
 | Timeout
 | `<session-timeout>` (minutes), `ServletContext.setSessionTimeout` (also from a `ServletContainerInitializer`) or `FoyChappeBoot.Builder.sessionTimeoutSeconds`; zero or less never expires. A virtual-thread reaper runs every `min(60 s, max(1 s, timeout / 2))` and fires `sessionDestroyed`; any request carrying a session id accesses (and so extends) the session.
+
+| Live sessions [.tag-new]#NEW#
+| At most `maxActiveSessions` (10,000 by default): at the limit, an idle session that holds nothing, or that no client came back to, makes room; otherwise `503`. See <<session-limit>>.
 
 | `getLastAccessedTime()`
 | Time of the previous request.

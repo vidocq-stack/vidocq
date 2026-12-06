@@ -67,6 +67,11 @@ The `vidocq.servlet.*`, `vidocq.websocket.*` and `vidocq.http.mount.*` keys are 
 | Yes, the methods of the builder
 | Yes, the methods of the builder
 
+| The live session limit (<<session-limit>>) [.tag-new]#NEW#
+| Yes, the key `vidocq.servlet.max-active-sessions`
+| Yes, `maxActiveSessions(int)` of the builder
+| Yes, `maxActiveSessions(int)` of the builder
+
 | `Session.setMaxIdleTimeout(...)` and the other calls of the WebSocket API (<<websocket>>)
 | Yes
 | Yes
@@ -708,6 +713,39 @@ var server = Server.builder()
 ====
 
 What each limit counts exactly: xref:reference.adoc#request-body-limits[Reference, Request body limits].
+
+[#session-limit]
+=== Live sessions [.tag-new]#NEW#
+
+Each session costs memory, and a client that never sends the session cookie back gets a new one at each request that asks for a session: a FORM-protected page does, for every anonymous `GET`. The number of live sessions of the application is therefore bounded.
+
+[cols="3,3,2,5"]
+|===
+| Method | Vidocq key | Default | Description
+
+| `maxActiveSessions(int)`
+| `vidocq.servlet.max-active-sessions`
+| `10000`
+| The most live HTTP sessions. At the limit, a new session takes the place of the oldest idle session that holds no login and either holds no attribute or was never joined by its client; without one, `getSession(true)` throws an `IllegalStateException`, a `503` when nobody catches it. `-1`: no limit.
+|===
+
+[source,properties]
+----
+# An application that keeps more than 10,000 clients in session at once
+vidocq.servlet.max-active-sessions=50000
+----
+
+[#session-limit-explained%collapsible]
+.Which sessions make room, and why 10,000?
+====
+*What makes room.* A session no request is using, holding no login, and either empty or never joined: no request ever sent its id back. Losing it costs no client a state it relies on: an empty session holds nothing, and a session never joined was seen by one response only. A flood of anonymous requests that ignore the cookie thus only replaces its own sessions. A session in use, a logged-in session (FORM, or `login()` with it) and a session whose client came back while it holds attributes (a cart, a `@SessionScoped` bean) are never ended to make room. A session that makes room ends as on an expiry: `sessionDestroyed` and `valueUnbound` fire.
+
+*When it refuses.* When every live session is one of those, a new one is refused, and one WARNING line a minute at most says so. The clients already in keep their sessions; new ones get `503` until sessions expire. Raise the limit if the application really serves that many clients in one session timeout.
+
+*Why 10,000.* An empty session costs about 600 bytes, and one that saves a FORM target of 4 KiB about 4.7 KiB: 10,000 sessions of a flood hold at most about 47 MiB. A FORM challenge saves no target longer than 4,096 characters (xref:reference.adoc#security[Reference, Security]).
+
+*Elsewhere.* Tomcat's `maxActiveSessions` is unlimited by default and, when set, refuses every new session at the limit; Undertow's `maxSessions` ends, by default, the least recently used session, whatever it holds; Jetty's session cache does not count sessions. Foy refuses only to protect the sessions a client relies on, and lets the others make room.
+====
 
 [#websocket]
 == WebSocket, without Vidocq
