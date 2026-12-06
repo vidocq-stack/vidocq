@@ -40,7 +40,7 @@ import java.util.Deque;
  * what it inserts.</p>
  *
  * <p>The default is raised, or lowered, by the system property {@link #MAX_COPY_SIZE}, read at each {@code apply}. A
- * value that is no positive integer is ignored and the default applies.</p>
+ * value that is no positive decimal integer is ignored and the default applies.</p>
  */
 final class PatchLimits {
 
@@ -52,10 +52,19 @@ final class PatchLimits {
 
     private PatchLimits() {}
 
-    /** The largest sum of copied sizes one {@code apply} accepts. */
+    /**
+     * The largest sum of copied sizes one {@code apply} accepts. The property is read as a decimal number only, not
+     * with {@code Long.getLong}, which reads {@code 010} as eight and {@code 0x10} as sixteen.
+     */
     static long maxCopySize() {
-        Long value = Long.getLong(MAX_COPY_SIZE);
-        return value == null || value <= 0 ? DEFAULT_MAX_COPY_SIZE : value;
+        String text = System.getProperty(MAX_COPY_SIZE);
+        if (text == null) return DEFAULT_MAX_COPY_SIZE;
+        try {
+            long value = Long.parseLong(text.strip());
+            return value > 0 ? value : DEFAULT_MAX_COPY_SIZE;
+        } catch (NumberFormatException _) {
+            return DEFAULT_MAX_COPY_SIZE;
+        }
     }
 
     /**

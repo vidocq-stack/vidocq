@@ -65,6 +65,10 @@ class PatchCopyLimitTest {
         return new ChampollionJsonPatch(ops.build());
     }
 
+    private static ChampollionJsonPatch copyOnce(String from) {
+        return new ChampollionJsonPatch((JsonArray) read("[{\"op\":\"copy\",\"from\":\"" + from + "\",\"path\":\"/c\"}]"));
+    }
+
     private static ChampollionJsonPatch copyTwice(String from) {
         return new ChampollionJsonPatch((JsonArray) read("[{\"op\":\"copy\",\"from\":\"" + from + "\",\"path\":\"/c\"},"
                 + "{\"op\":\"copy\",\"from\":\"" + from + "\",\"path\":\"/d\"}]"));
@@ -109,24 +113,43 @@ class PatchCopyLimitTest {
             JsonObject again = copyTwice("/v").apply((JsonObject) doc);
             assertEquals(again.get("v"), again.get("c"));
         });
-        withProperty(LIMIT, "27", () -> assertThrows(JsonException.class, () -> copyTwice("/v").apply(doc)));
+        var patch = copyTwice("/v");
+        withProperty(LIMIT, "27", () -> assertThrows(JsonException.class, () -> patch.apply(doc)));
     }
 
     @Test
     void theSystemPropertyRaisesTheLimit() {
         var doc = read("{\"z\":[0]}");
-        assertThrows(JsonException.class, () -> doublings(20).apply(doc));
+        var patch = doublings(20);
+        assertThrows(JsonException.class, () -> patch.apply(doc));
         withProperty(LIMIT, "10000000", () -> {
-            JsonObject result = doublings(20).apply((JsonObject) doc);
+            JsonObject result = patch.apply((JsonObject) doc);
             assertEquals(4 * (1 << 20) - 1, result.getJsonArray("z").toString().length());
         });
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "-1", "many"})
-    void aSystemPropertyThatIsNoPositiveNumberLeavesTheDefault(String value) {
+    @ValueSource(strings = {"0", "-1", "many", "0x7fffffffffffffff", "#7fffffffffffffff", "1e9"})
+    void aSystemPropertyThatIsNoPositiveDecimalNumberLeavesTheDefault(String value) {
         var doc = read("{\"z\":[0]}");
-        withProperty(LIMIT, value, () -> assertThrows(JsonException.class, () -> doublings(20).apply(doc)));
+        var patch = doublings(20);
+        withProperty(LIMIT, value, () -> assertThrows(JsonException.class, () -> patch.apply(doc)));
+    }
+
+    /** {@code Long.getLong} would read {@code 010} as eight and {@code 0x10} as sixteen; the property is decimal. */
+    @Test
+    void theSystemPropertyIsReadAsADecimalNumber() {
+        // [1,2,3,4] is 9 characters: it fits ten, not eight.
+        var nine = read("{\"v\":[1,2,3,4]}");
+        var copyNine = copyOnce("/v");
+        withProperty(LIMIT, "010", () -> assertEquals(nine.getValue("/v"), copyNine.apply(nine).getValue("/c")));
+        withProperty(LIMIT, " 10 ", () -> assertEquals(nine.getValue("/v"), copyNine.apply(nine).getValue("/c")));
+        withProperty(LIMIT, "8", () -> assertThrows(JsonException.class, () -> copyNine.apply(nine)));
+        // [1,2,3,4,5,6,7,8] is 17 characters: hexadecimal 16 would refuse it, the default takes it.
+        var seventeen = read("{\"v\":[1,2,3,4,5,6,7,8]}");
+        var copySeventeen = copyOnce("/v");
+        withProperty(LIMIT, "0x10", () -> assertEquals(seventeen.getValue("/v"),
+                copySeventeen.apply(seventeen).getValue("/c")));
     }
 
     /** The size of a copied value is measured without recursion: a deep value does not overflow the stack. */
@@ -172,6 +195,32 @@ class PatchCopyLimitTest {
         assertTrue(message.startsWith("Test op failed at /z: expected {\"k\":\"xxx"), message);
         assertTrue(message.contains("..., got [0,[0],[0,[0]],"), message);
         assertTrue(message.endsWith("..."), message);
+    }
+
+    /** A cut that falls inside a surrogate pair keeps neither half: the message holds no half character. */
+    @Test
+    void aFailingTestNeverCutsACharacterInHalf() {
+        String emoji = "😀";
+        // The path "/" + 98 letters is 99 characters, and so is the quote + 98 letters of the value: the pair of the
+        // emoji that follows falls across the cut at 100.
+        String key = "a".repeat(98) + emoji + "b";
+        JsonObject doc = Json.createObjectBuilder().add(key, "a".repeat(98) + emoji + "bbb").build();
+        var patch = new ChampollionJsonPatch(Json.createArrayBuilder()
+                .add(Json.createObjectBuilder().add("op", "test").add("path", "/" + key).add("value", 2))
+                .build());
+        var e = assertThrows(JsonException.class, () -> patch.apply(doc));
+        String message = e.getMessage();
+        assertEquals("Test op failed at /" + "a".repeat(98) + "...: expected 2, got \"" + "a".repeat(98) + "...",
+                message);
+        for (int i = 0; i < message.length(); i++) {
+            char c = message.charAt(i);
+            if (Character.isHighSurrogate(c)) {
+                assertTrue(i + 1 < message.length() && Character.isLowSurrogate(message.charAt(i + 1)), message);
+            }
+            if (Character.isLowSurrogate(c)) {
+                assertTrue(i > 0 && Character.isHighSurrogate(message.charAt(i - 1)), message);
+            }
+        }
     }
 
     private static void withProperty(String name, String value, Runnable action) {

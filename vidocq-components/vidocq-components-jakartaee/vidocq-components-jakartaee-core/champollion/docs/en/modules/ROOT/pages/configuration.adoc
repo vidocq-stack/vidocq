@@ -476,6 +476,6 @@ A `copy` operation of a JSON Patch inserts its value by reference: it costs noth
 | The characters of JSON the `copy` operations of one `apply` insert, all of them summed. Each call of `apply` starts again from zero.
 |===
 
-`add`, `replace` and `test` are not counted: their value is written in the patch, which costs its own size already; `move` removes what it inserts. The property is read at each `apply`; a value that is no positive integer is ignored, and the default applies. Eclipse Parsson has no such limit.
+`add`, `replace` and `test` are not counted: their value is written in the patch, which costs its own size already; `move` removes what it inserts. The property is read at each `apply`, as a decimal number; a value that is no positive decimal integer, `0x10` for one, is ignored, and the default applies. Eclipse Parsson has no such limit.
 
 A failing `test` operation names the path and both values in its `JsonException`, cut after 100 characters each.

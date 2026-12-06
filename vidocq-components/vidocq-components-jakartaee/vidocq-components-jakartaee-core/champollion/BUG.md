@@ -23,10 +23,11 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Correction** : the values the copies of one `apply` insert are summed, each weighed by the length of its compact
   JSON text (strings and keys without their escapes), measured by an iterative walk that stops at the limit; beyond
   1,000,000 characters the patch is refused with a `JsonException` naming the system property
-  `io.vidocq.champollion.jsonp.maxPatchCopySize`, which raises it (a value that is no positive integer is ignored).
-  `add`, `replace` and `test` are not counted: their value is in the patch and costs its own text; `move` removes
-  what it inserts. The `test` failure message keeps 100 characters of each value and of the path; an unknown
-  operation name is cut the same way.
+  `io.vidocq.champollion.jsonp.maxPatchCopySize`, which raises it. The property is read as a decimal number
+  (`Long.parseLong`, not `Long.getLong`, which reads `010` as 8 and `0x10` as 16); a value that is no positive
+  decimal integer is ignored. `add`, `replace` and `test` are not counted: their value is in the patch and costs its
+  own text; `move` removes what it inserts. The `test` failure message keeps 100 characters of each value and of the
+  path, one less when the cut would split a surrogate pair; an unknown operation name is cut the same way.
 - **Change of behaviour** : a patch whose copies insert more than a million characters of JSON in one `apply` is
   refused, where it applied. The `test` failure message is unchanged for short values.
 - **Reste ouvert** : each `add`, `copy`, `move` or `remove` copies the container it changes (the values are

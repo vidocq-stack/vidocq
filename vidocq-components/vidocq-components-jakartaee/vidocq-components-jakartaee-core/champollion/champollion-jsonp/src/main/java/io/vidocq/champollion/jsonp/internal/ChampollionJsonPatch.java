@@ -148,7 +148,8 @@ public final class ChampollionJsonPatch implements JsonPatch {
 
     /** {@code text}, cut after {@link #MESSAGE_TEXT_LENGTH} characters. */
     private static String abbreviate(String text) {
-        return text.length() <= MESSAGE_TEXT_LENGTH ? text : text.substring(0, MESSAGE_TEXT_LENGTH) + "...";
+        if (text.length() <= MESSAGE_TEXT_LENGTH) return text;
+        return text.substring(0, cutIndex(text, MESSAGE_TEXT_LENGTH)) + "...";
     }
 
     /**
@@ -159,44 +160,57 @@ public final class ChampollionJsonPatch implements JsonPatch {
         var out = new StringBuilder();
         render(value, out);
         if (out.length() <= MESSAGE_TEXT_LENGTH) return out.toString();
-        out.setLength(MESSAGE_TEXT_LENGTH);
+        out.setLength(cutIndex(out, MESSAGE_TEXT_LENGTH));
         return out.append("...").toString();
+    }
+
+    /**
+     * Where to cut {@code text} to keep at most {@code length} characters: one earlier when the last one kept would
+     * be the first half of a surrogate pair, so that the cut never leaves half a character.
+     */
+    private static int cutIndex(CharSequence text, int length) {
+        return Character.isHighSurrogate(text.charAt(length - 1)) ? length - 1 : length;
     }
 
     /** Writes {@code value} into {@code out} and stops once {@code out} passes the length of a message. */
     private static void render(JsonValue value, StringBuilder out) {
         switch (value.getValueType()) {
-            case OBJECT -> {
-                out.append('{');
-                boolean first = true;
-                for (var member : ((JsonObject) value).entrySet()) {
-                    if (out.length() > MESSAGE_TEXT_LENGTH) return;
-                    if (!first) out.append(',');
-                    first = false;
-                    out.append(JsonStringEscaper.quote(clip(member.getKey()))).append(':');
-                    render(member.getValue(), out);
-                }
-                out.append('}');
-            }
-            case ARRAY -> {
-                out.append('[');
-                boolean first = true;
-                for (JsonValue item : (JsonArray) value) {
-                    if (out.length() > MESSAGE_TEXT_LENGTH) return;
-                    if (!first) out.append(',');
-                    first = false;
-                    render(item, out);
-                }
-                out.append(']');
-            }
+            case OBJECT -> renderObject((JsonObject) value, out);
+            case ARRAY -> renderArray((JsonArray) value, out);
             case STRING -> out.append(JsonStringEscaper.quote(clip(((JsonString) value).getString())));
             default -> out.append(value);
         }
     }
 
+    private static void renderObject(JsonObject object, StringBuilder out) {
+        out.append('{');
+        boolean first = true;
+        for (var member : object.entrySet()) {
+            if (out.length() > MESSAGE_TEXT_LENGTH) return;
+            if (!first) out.append(',');
+            first = false;
+            out.append(JsonStringEscaper.quote(clip(member.getKey()))).append(':');
+            render(member.getValue(), out);
+        }
+        out.append('}');
+    }
+
+    private static void renderArray(JsonArray array, StringBuilder out) {
+        out.append('[');
+        boolean first = true;
+        for (JsonValue item : array) {
+            if (out.length() > MESSAGE_TEXT_LENGTH) return;
+            if (!first) out.append(',');
+            first = false;
+            render(item, out);
+        }
+        out.append(']');
+    }
+
     /** {@code text} cut one character past the length of a message, enough to show it was cut. */
     private static String clip(String text) {
-        return text.length() <= MESSAGE_TEXT_LENGTH ? text : text.substring(0, MESSAGE_TEXT_LENGTH + 1);
+        if (text.length() <= MESSAGE_TEXT_LENGTH) return text;
+        return text.substring(0, cutIndex(text, MESSAGE_TEXT_LENGTH + 1));
     }
 
     /**
