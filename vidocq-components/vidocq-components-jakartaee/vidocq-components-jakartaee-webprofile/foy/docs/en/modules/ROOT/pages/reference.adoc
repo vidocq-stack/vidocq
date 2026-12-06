@@ -269,7 +269,7 @@ Container ceilings, applied to every application of the deployment on top of eac
 | `maxParameterCount` [.tag-new]#NEW#
 | 1000
 | The request parameters, counted while they are parsed: the query string, then an `application/x-www-form-urlencoded` body or the multipart form fields (file parts do not count). Each value counts, so `a=1&a=2` is two; a pair with an empty name is no parameter and does not count. The default is Tomcat's `maxParameterCount` and Jetty's `maxFormKeys`. `-1` lifts it.
-| The first `getParameter*` call throws `IllegalStateException`; the source that went over is dropped whole. Over in the body: later calls see the query-string parameters only. Over in the query string alone: later calls see no parameter, and the body is left unread. Uncaught on a synchronous dispatch, FORM login included: `400`.
+| The first `getParameter*` call throws `IllegalStateException`; the source that went over is dropped whole. Over in the body: later calls see the query-string parameters only. Over in the query string alone: later calls see no parameter, and the body is left unread. Uncaught on a synchronous dispatch, FORM login included: `400`. One case throws nothing: when the parameters were read before `getParts()` parsed the body (a multipart request other than a `POST`, a `PUT` for instance) and the fields `getParts()` then merges go over, the fields stay out of the parameters silently, as fields above `maxFormBodySize` do there; `getParts()` still returns every part. A forward or an include whose query string, added to the caller's parameters, goes over is refused the same way: the target's first `getParameter*` call throws and it sees the caller's parameters alone [.tag-new]#NEW#.
 
 | `maxMultipartParts`
 | 50
@@ -282,7 +282,7 @@ Container ceilings, applied to every application of the deployment on top of eac
 | `getParts()` / `getPart()` throw `IllegalStateException`. Uncaught on a synchronous dispatch: `413`.
 |===
 
-The same limits reach a deployment made without `FoyChappeBoot` through the internal `DeployOptions.withRequestLimits`.
+The same limits reach a deployment made without `FoyChappeBoot` through the internal `DeployOptions.withRequestLimits`. On Vidocq, they are the keys `vidocq.servlet.max-chunked-request-body-size`, `max-form-body-size`, `max-parameter-count`, `max-multipart-parts` and `max-multipart-part-header-size` [.tag-new]#NEW# (xref:configuration.adoc#body-limits[Configuration]).
 
 Three exception types of `foy-core` appear in stack traces: `MultipartLimitException`, an `IllegalStateException` (a multipart limit), `TooManyParametersException`, an `IllegalStateException` (`maxParameterCount`), and `MalformedMultipartException`, an `IOException` (a malformed body). All three live in `io.vidocq.foy.internal.http`, an internal package that is not part of the public API and may change without notice: catch `IllegalStateException` and `IOException`, the types the specification names.
 

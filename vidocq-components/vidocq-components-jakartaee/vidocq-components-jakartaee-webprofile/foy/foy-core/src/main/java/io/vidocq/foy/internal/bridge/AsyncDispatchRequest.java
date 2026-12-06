@@ -51,7 +51,7 @@ public final class AsyncDispatchRequest extends HttpServletRequestWrapper {
                                 ServletContext overrideContext, String overrideContextPath) {
         super(original);
         this.target = target;
-        this.parameters = new DispatchParameters.View(super::getParameterMap, target.queryString(),
+        this.parameters = new DispatchParameters.View(original, super::getParameterMap, target.queryString(),
                 java.nio.charset.StandardCharsets.UTF_8);
         this.overrideContext = overrideContext;
         this.overrideContextPath = overrideContextPath;

@@ -419,7 +419,7 @@ FoyChappeBoot.builder()
         // ...
 ----
 
-With Vidocq, the defaults apply. To accept a body of more than 10 MiB, the limit of the Chappe server goes up too: xref:configuration.adoc#chunked-explained[Configuration]. What each one bounds and what happens when it is exceeded: xref:reference.adoc#request-body-limits[Request body limits].
+With Vidocq, the `vidocq.servlet.max-*` keys set them [.tag-new]#NEW# (`vidocq.servlet.max-parameter-count=5000`, xref:configuration.adoc#body-limits[Configuration]); unset, the defaults apply. To accept a body of more than 10 MiB, the limit of the Chappe server goes up too: xref:configuration.adoc#chunked-explained[Configuration]. What each one bounds and what happens when it is exceeded: xref:reference.adoc#request-body-limits[Request body limits].
 
 == Sessions
 

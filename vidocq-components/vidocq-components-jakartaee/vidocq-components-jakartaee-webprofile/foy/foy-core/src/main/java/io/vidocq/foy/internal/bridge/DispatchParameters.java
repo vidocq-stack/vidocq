@@ -20,8 +20,12 @@
 package io.vidocq.foy.internal.bridge;
 
 import io.vidocq.foy.internal.container.VidocqServletContext;
+import io.vidocq.foy.internal.http.RequestLimits;
+import io.vidocq.foy.internal.http.TooManyParametersException;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.ServletContext;
+import jakarta.servlet.ServletRequest;
+import jakarta.servlet.ServletRequestWrapper;
 
 import java.nio.charset.Charset;
 import java.util.ArrayList;
@@ -44,14 +48,24 @@ final class DispatchParameters {
     private DispatchParameters() {}
 
     /**
-     * Merges the dispatch query string into the caller's parameters, the query's values first.
+     * Merges the dispatch query string into the caller's parameters, the query's values first. The
+     * values of both count against {@code maxParameterCount}, as the query string and the body of a
+     * request do (BUG-20261206-108): a dispatch query string cannot bring back what the request refused.
      *
-     * @param original    the caller's parameters (query string and form body)
-     * @param queryString the dispatch query string, may be {@code null}
+     * @param original          the caller's parameters (query string and form body)
+     * @param queryString       the dispatch query string, may be {@code null}
+     * @param maxParameterCount the request's {@link RequestLimits#maxParameterCount()}, {@code -1} for none
      * @return an unmodifiable merged view; {@code original} itself when the query adds nothing
+     * @throws TooManyParametersException when the caller's values and the query's go over the limit
      */
-    static Map<String, String[]> merge(Map<String, String[]> original, String queryString, Charset charset) {
-        Map<String, List<String>> query = parse(queryString, charset);
+    static Map<String, String[]> merge(Map<String, String[]> original, String queryString, Charset charset,
+                                       int maxParameterCount) {
+        if (queryString == null || queryString.isEmpty()) return original;
+        int callers = 0;
+        for (String[] v : original.values()) callers += v.length;
+        var query = new LinkedHashMap<String, List<String>>();
+        HttpServletRequestImpl.decodeInto(query, queryString, charset,
+                new HttpServletRequestImpl.ParameterCount(maxParameterCount, callers));
         if (query.isEmpty()) return original;
         var out = new LinkedHashMap<String, String[]>();
         for (var e : query.entrySet()) {
@@ -64,26 +78,37 @@ final class DispatchParameters {
         return Collections.unmodifiableMap(out);
     }
 
-    private static Map<String, List<String>> parse(String qs, Charset charset) {
-        var out = new LinkedHashMap<String, List<String>>();
-        if (qs == null || qs.isEmpty()) return out;
-        for (String pair : qs.split("&", -1)) {
-            int eq = pair.indexOf('=');
-            String k = eq < 0 ? pair : pair.substring(0, eq);
-            // A malformed %-encoding skips this pair only, like the request parser.
-            if (!k.isEmpty()) HttpServletRequestImpl.addDecoded(out, k, eq < 0 ? "" : pair.substring(eq + 1), charset);
+    /**
+     * The {@link RequestLimits#maxParameterCount()} of the container request under {@code request} and
+     * its wrappers; the default when the chain does not end on one.
+     */
+    static int maxParameterCount(ServletRequest request) {
+        ServletRequest r = request;
+        for (int depth = 0; r != null && depth < 64; depth++) {
+            if (r instanceof HttpServletRequestImpl impl) return impl.maxParameterCount();
+            r = r instanceof ServletRequestWrapper w ? w.getRequest() : null;
         }
-        return out;
+        return RequestLimits.DEFAULTS.maxParameterCount();
     }
 
-    /** The merged parameters of one dispatch, computed on first use and only once. */
+    /**
+     * The merged parameters of one dispatch, computed on first use and only once. When the dispatch
+     * query string goes over the parameter limit, the first call throws, as on the request itself, and
+     * the target sees the caller's parameters alone from then on.
+     */
     static final class View {
+        private final ServletRequest request;
         private final Supplier<Map<String, String[]>> original;
         private final String queryString;
         private final Charset charset;
         private Map<String, String[]> merged;
 
-        View(Supplier<Map<String, String[]>> original, String queryString, Charset charset) {
+        /**
+         * @param request  the request the dispatch wraps: its container request gives the parameter limit
+         * @param original the caller's parameters
+         */
+        View(ServletRequest request, Supplier<Map<String, String[]>> original, String queryString, Charset charset) {
+            this.request = request;
             this.original = original;
             this.queryString = queryString;
             this.charset = charset;
@@ -91,7 +116,16 @@ final class DispatchParameters {
 
         Map<String, String[]> map() {
             Map<String, String[]> m = merged;
-            if (m == null) merged = m = merge(original.get(), queryString, charset);
+            if (m != null) return m;
+            // A refusal of the caller's own parameters propagates without caching anything here.
+            Map<String, String[]> callers = original.get();
+            try {
+                m = merge(callers, queryString, charset, maxParameterCount(request));
+            } catch (TooManyParametersException e) {
+                merged = callers;
+                throw e;
+            }
+            merged = m;
             return m;
         }
 

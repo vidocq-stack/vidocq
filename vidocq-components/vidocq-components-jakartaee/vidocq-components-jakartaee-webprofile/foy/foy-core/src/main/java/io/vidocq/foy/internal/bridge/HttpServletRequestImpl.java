@@ -565,8 +565,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      *
      * @throws TooManyParametersException when {@code count} refuses a pair
      */
-    private static void decodeInto(Map<String, List<String>> out, String encoded, Charset cs,
-                                   ParameterCount count) {
+    static void decodeInto(Map<String, List<String>> out, String encoded, Charset cs, ParameterCount count) {
         if (encoded == null || encoded.isEmpty()) return;
         int length = encoded.length();
         int start = 0;
@@ -600,9 +599,10 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
 
     /**
      * The parameter values of one request counted against {@link RequestLimits#maxParameterCount()}
-     * ({@code -1}: no limit), across the query string and the body.
+     * ({@code -1}: no limit), across the query string and the body, and across a dispatch query string
+     * and the parameters it is merged with ({@link DispatchParameters}).
      */
-    private static final class ParameterCount {
+    static final class ParameterCount {
         private final int max;
         private int count;
 
@@ -766,6 +766,11 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     /** The ceilings the embedder configured for this context. */
     private RequestLimits limits() {
         return servletContext instanceof VidocqServletContext v ? v.requestLimits() : RequestLimits.DEFAULTS;
+    }
+
+    /** {@link RequestLimits#maxParameterCount()} of this request's context, for its dispatch views. */
+    int maxParameterCount() {
+        return limits().maxParameterCount();
     }
 
     /**

@@ -52,7 +52,7 @@ public final class IncludedRequest extends HttpServletRequestWrapper {
     public IncludedRequest(HttpServletRequest original, DispatchTarget target) {
         super(original);
         this.target = target;
-        this.parameters = new DispatchParameters.View(super::getParameterMap,
+        this.parameters = new DispatchParameters.View(original, super::getParameterMap,
                 target.named() ? null : target.queryString(), StandardCharsets.UTF_8);
         if (!target.named()) {
             String ctx = original.getContextPath();

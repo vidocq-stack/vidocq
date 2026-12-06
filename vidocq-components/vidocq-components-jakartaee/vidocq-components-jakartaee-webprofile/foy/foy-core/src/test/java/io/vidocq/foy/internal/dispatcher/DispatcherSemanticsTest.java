@@ -24,6 +24,8 @@ import io.vidocq.chappe.api.Server;
 import io.vidocq.foy.internal.TestServerLauncherAccess;
 import io.vidocq.foy.internal.bridge.ChappeServletBridge;
 import io.vidocq.foy.internal.container.VidocqServletContext;
+import io.vidocq.foy.internal.http.RequestLimits;
+import io.vidocq.foy.internal.http.TooManyParametersException;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
 import jakarta.servlet.GenericServlet;
@@ -64,6 +66,7 @@ class DispatcherSemanticsTest {
 
     private Server server;
     private int port;
+    private VidocqServletContext context;
     private final List<String> events = new CopyOnWriteArrayList<>();
 
     @AfterEach
@@ -137,6 +140,76 @@ class DispatcherSemanticsTest {
         start(map("/C", servlet((req, resp) -> req.getRequestDispatcher("/T?testname=x").forward(req, resp)), "C"),
                 map("/T", paramReporter(), "T"));
         assertEquals("[x|x,caller|2]", get("/C?testname=caller"));
+    }
+
+    // ---- Parameter count (BUG-20261206-108) ----
+
+    private static final String FOUR = "a=1&b=2&c=3&d=4";
+
+    /** The parameter count of {@code req}, or {@code refused} when getParameterMap() throws the limit. */
+    private static String count(ServletRequest req) {
+        try {
+            return Integer.toString(req.getParameterMap().size());
+        } catch (TooManyParametersException _) {
+            return "refused";
+        }
+    }
+
+    /** The caller reads its refused parameters, then forwards or includes with its own query string. */
+    private static HttpServlet redispatcher(boolean forward) {
+        return servlet((req, resp) -> {
+            req.setAttribute("caller", count(req) + "," + count(req));
+            var rd = req.getRequestDispatcher("/T?" + req.getQueryString());
+            if (forward) rd.forward(req, resp);
+            else rd.include(req, resp);
+        });
+    }
+
+    private static HttpServlet countReporter() {
+        return servlet((req, resp) -> resp.getWriter().write(req.getAttribute("caller") + "|"
+                + count(req) + "," + count(req)));
+    }
+
+    @Test
+    void aForwardCannotBringBackAQueryStringTheRequestRefused() throws Exception {
+        start(map("/C", redispatcher(true), "C"), map("/T", countReporter(), "T"));
+        context.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(3));
+        assertEquals("refused,0|refused,0", get("/C?" + FOUR));
+    }
+
+    @Test
+    void anIncludeCannotBringBackAQueryStringTheRequestRefused() throws Exception {
+        start(map("/C", redispatcher(false), "C"), map("/T", countReporter(), "T"));
+        context.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(3));
+        assertEquals("refused,0|refused,0", get("/C?" + FOUR));
+    }
+
+    @Test
+    void anAsyncDispatchToTheOriginalUriCannotBringBackARefusedQueryString() throws Exception {
+        start(map("/C", servlet((req, resp) -> {
+            if (req.getDispatcherType() == DispatcherType.ASYNC) {
+                resp.getWriter().write(req.getAttribute("caller") + "|" + count(req) + "," + count(req));
+                return;
+            }
+            req.setAttribute("caller", count(req) + "," + count(req));
+            req.startAsync().dispatch();
+        }), "C"));
+        context.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(3));
+        assertEquals("refused,0|refused,0", get("/C?" + FOUR));
+    }
+
+    @Test
+    void theDispatchQueryStringCountsWithTheCallersParameters() throws Exception {
+        start(map("/C", servlet((req, resp) -> {
+            req.setAttribute("caller", count(req) + "," + count(req));
+            req.getRequestDispatcher("/T?x=1&y=2").forward(req, resp);
+        }), "C"), map("/T", servlet((req, resp) -> resp.getWriter().write(req.getAttribute("caller") + "|"
+                + count(req) + "," + values(req, "q") + "," + values(req, "x"))), "T"));
+        context.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(3));
+        assertEquals("2,2|refused,1,null", get("/C?q=1&r=2"),
+                "2 + 2 values go over 3: the dispatch query is dropped whole, the caller's stay");
+        context.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(4));
+        assertEquals("2,2|4,1,1", get("/C?q=1&r=2"));
     }
 
     @Test
@@ -737,6 +810,7 @@ class DispatcherSemanticsTest {
 
     private void startWith(List<FilterMapping> filters, ServletDispatcher.Mapping... mappings) {
         var ctx = new VidocqServletContext("/");
+        this.context = ctx;
         var bridge = new ChappeServletBridge(new ServletDispatcher(List.of(mappings)),
                 new FilterRegistry(filters), TestSecurity.permitAll(ctx), null, "/");
         var r = TestServerLauncherAccess.start(bridge);

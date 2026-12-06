@@ -6,8 +6,8 @@
 - Symptom: `HttpServletRequestImpl.decodeInto` split the query string and the urlencoded body on `&` with no cap on
   the number of pairs; each distinct name cost a `String`, a map entry and a list sized for ten values.
   `RequestLimits` bounded the body size (2 MiB), not the count. A 2,097,138-byte body of 245,361 distinct names,
-  read with `getParameterMap()`, retained about 57 MiB after GC while the request held it (measured during the
-  triage); about 18 such requests in parallel fill a 1 GiB heap. FORM login reads `j_username` before any
+  read with `getParameterMap()`, retained about 57 MiB after GC while the request held it (measured on that 2 MiB
+  form); about 18 such requests in parallel fill a 1 GiB heap. FORM login reads `j_username` before any
   authentication, so no application code is needed where FORM is configured.
 - Repro: `RequestParameterCountTest` (`foy-core`): with `maxParameterCount` 3, a query string plus a form body of
   four values, or a query string of four, gave every parameter. `MultipartParametersTest.multipartFieldsCountAgainstMaxParameterCount`
@@ -26,9 +26,19 @@
   query string only (as for a body above `maxFormBodySize`); over in the query string alone, later calls see no
   parameter and the body is left unread. Uncaught on a synchronous dispatch, FORM login included, it answers 400.
   `RequestLimits` keeps its four-argument constructor (default count) for existing callers.
-- Open: the query string of a dispatch (`DispatchParameters`, including `AsyncContext.dispatch()` to the original
-  URI) is parsed without the count; it comes from the application or from the request line, which Chappe bounds
-  (`maxHeaderSize`).
+- Follow-up (review of the first fix): the query string of a dispatch (`DispatchParameters`) was still split
+  without the count. An application that caught the first refusal and then forwarded or included to
+  `"/x?" + request.getQueryString()`, or called the zero-argument `AsyncContext.dispatch()` (the original URI),
+  got back in the target every parameter the request had refused (1,500 names of a query string). Repro:
+  `DispatcherSemanticsTest.aForwardCannotBringBackAQueryStringTheRequestRefused` and the three tests after it. A
+  dispatch query string now goes through the same parser, its values counted after the caller's: over the limit,
+  the target's first `getParameter*` call throws `TooManyParametersException` and the target then sees the
+  caller's parameters alone. Also, the Vidocq runtime could not change any of the request limits: the Servlet
+  extension now reads `vidocq.servlet.max-parameter-count`, `max-form-body-size`,
+  `max-chunked-request-body-size`, `max-multipart-parts` and `max-multipart-part-header-size`
+  (`FoyExtensionTest.theRequestLimitsComeFromTheConfiguration`).
+- Note: fields that `getParts()` merges into parameters read before it (a multipart `PUT`) and that go over the
+  limit stay out of the parameters without an exception, as fields above `maxFormBodySize` do in that case.
 
 ## BUG-20261206-106 — A session id change sends the new id to the other requests in flight on the old id
 

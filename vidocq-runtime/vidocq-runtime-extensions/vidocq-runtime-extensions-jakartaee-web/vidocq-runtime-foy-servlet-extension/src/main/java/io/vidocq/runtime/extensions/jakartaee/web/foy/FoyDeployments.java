@@ -92,7 +92,8 @@ final class FoyDeployments {
      * @param contextPath {@code null}: the descriptors' {@code <default-context-path>}, else {@code /}
      * @param responseCharacterEncoding the context's default response encoding when no descriptor
      *                    declares one
-     * @param config      read for the {@linkplain ServletSecurity security settings}
+     * @param config      read for the {@linkplain ServletSecurity security settings} and the
+     *                    {@linkplain ServletRequestLimits request limits}
      * @return empty when the application has no servlet, filter, listener nor initializer
      */
     static Optional<FoyChappeBoot.Mounted> deploy(BeanManager beanManager, ClassLoader loader,
@@ -140,6 +141,7 @@ final class FoyDeployments {
         // annotated component only; a war without either, which Vidocq did not build, is named by the runtime.
         builder.applicationRoot(sources.applicationRoots().toArray(URL[]::new));
         ServletSecurity.from(config).applyTo(builder, ServletSecurity.identityStoreBean(beanManager), httpsPort());
+        ServletRequestLimits.applyTo(config, builder);
         requestAuthentication(java.util.ServiceLoader.load(ServletAuthentication.class), beanManager)
                 .ifPresent(builder::requestAuthentication);
         accessControl(java.util.ServiceLoader.load(ServletAuthentication.class), beanManager)

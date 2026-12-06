@@ -62,8 +62,8 @@ The `vidocq.servlet.*`, `vidocq.websocket.*` and `vidocq.http.mount.*` keys are 
 | Yes
 | Yes
 
-| The request body limits (<<body-limits>>)
-| No: the defaults, no key
+| The request body and parameter limits (<<body-limits>>)
+| Yes, the `vidocq.servlet.max-*` keys [.tag-new]#NEW#
 | Yes, the methods of the builder
 | Yes, the methods of the builder
 
@@ -647,32 +647,43 @@ var mounted = FoyChappeBoot.builder()
 [#body-limits]
 === Request bodies
 
-They protect the memory of the server. With Vidocq the defaults apply, and cannot be changed.
+They protect the memory of the server. Alone, they are methods of the builder; with Vidocq, keys [.tag-new]#NEW#: up to now the defaults applied there and could not be changed. An unset key keeps the default; a value that is not a number, or that the method refuses, stops the start with the key in the message.
 
-[cols="3,2,5"]
+[cols="3,3,2,5"]
 |===
-| Method | Default | Description
+| Method | Vidocq key | Default | Description
 
 | `maxFormBodySize(long)`
+| `vidocq.servlet.max-form-body-size`
 | 2 MiB
-| The largest form (`application/x-www-form-urlencoded`) read into parameters. Beyond: `getParameter` throws an `IllegalStateException`, a `500` when nobody catches it. `-1`: no limit.
+| The largest form (`application/x-www-form-urlencoded`) read into parameters, in bytes. Beyond: `getParameter` throws an `IllegalStateException`, a `500` when nobody catches it. `-1`: no limit.
 
 | `maxParameterCount(int)` [.tag-new]#NEW#
+| `vidocq.servlet.max-parameter-count`
 | `1000`
 | The most request parameters, query string, form and multipart fields together, each value counting once. Beyond: `getParameter` throws an `IllegalStateException`, a `400` when nobody catches it. `-1`: no limit.
 
 | `maxMultipartParts(int)`
+| `vidocq.servlet.max-multipart-parts`
 | `50`
 | The most parts an upload may have. `-1`: no limit.
 
 | `maxMultipartPartHeaderSize(int)`
+| `vidocq.servlet.max-multipart-part-header-size`
 | 8 KiB
-| The largest header of one part.
+| The largest header of one part, in bytes.
 
 | `maxChunkedRequestBodySize(long)`
+| `vidocq.servlet.max-chunked-request-body-size`
 | 10 MiB
-| The largest body sent without a `Content-Length`. `-1`: no limit. <<chunked-explained,Not enough alone>>
+| The largest body sent without a `Content-Length`, in bytes. `-1`: no limit. <<chunked-explained,Not enough alone>>
 |===
+
+[source,properties]
+----
+# An application that posts forms of more than 1,000 fields
+vidocq.servlet.max-parameter-count=5000
+----
 
 [#chunked-explained%collapsible]
 .How do I accept a body of more than 10 MiB?

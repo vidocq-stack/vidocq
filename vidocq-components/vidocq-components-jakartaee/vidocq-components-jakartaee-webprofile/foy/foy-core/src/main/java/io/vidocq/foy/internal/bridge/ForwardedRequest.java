@@ -59,7 +59,7 @@ public final class ForwardedRequest extends HttpServletRequestWrapper {
     public ForwardedRequest(HttpServletRequest original, DispatchTarget target) {
         super(original);
         this.target = target;
-        this.parameters = new DispatchParameters.View(super::getParameterMap,
+        this.parameters = new DispatchParameters.View(original, super::getParameterMap,
                 target.named() ? null : target.queryString(), StandardCharsets.UTF_8);
         if (!target.named() && original.getAttribute(RequestDispatcher.FORWARD_REQUEST_URI) == null) {
             forwardAttributes.put(RequestDispatcher.FORWARD_REQUEST_URI, original.getRequestURI());

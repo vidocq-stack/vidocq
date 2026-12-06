@@ -207,6 +207,43 @@ class FoyExtensionTest {
                 + "on their next request", records.getFirst().getMessage());
     }
 
+    /** BUG-20261206-108: Foy's request limits are configurable on the runtime, and keep Foy's defaults unset. */
+    @Test
+    void theRequestLimitsComeFromTheConfiguration(@TempDir Path root) throws Exception {
+        try (FoyChappeBoot.Mounted defaults = FoyDeployments.deploy(null, loaderWith(root, WEB_XML), null,
+                1800, "UTF-8", config(Map.of())).orElseThrow()) {
+            var limits = defaults.deployment().servletContext().requestLimits();
+            assertEquals(1000, limits.maxParameterCount());
+            assertEquals(2L * 1024 * 1024, limits.maxFormBodySize());
+        }
+        try (FoyChappeBoot.Mounted mounted = FoyDeployments.deploy(null, loaderWith(root, WEB_XML), null,
+                1800, "UTF-8", config(Map.of(
+                        "vidocq.servlet.max-parameter-count", "5000",
+                        "vidocq.servlet.max-form-body-size", "-1",
+                        "vidocq.servlet.max-chunked-request-body-size", "1024",
+                        "vidocq.servlet.max-multipart-parts", "7",
+                        "vidocq.servlet.max-multipart-part-header-size", " 512 "))).orElseThrow()) {
+            var limits = mounted.deployment().servletContext().requestLimits();
+            assertEquals(5000, limits.maxParameterCount());
+            assertEquals(-1, limits.maxFormBodySize());
+            assertEquals(1024, limits.maxChunkedRequestBodySize());
+            assertEquals(7, limits.maxMultipartParts());
+            assertEquals(512, limits.maxMultipartPartHeaderSize());
+        }
+    }
+
+    @Test
+    void anInvalidRequestLimitStopsTheDeploymentAndNamesItsKey(@TempDir Path root) throws Exception {
+        ClassLoader loader = loaderWith(root, WEB_XML);
+        var notANumber = assertThrows(IllegalArgumentException.class, () -> FoyDeployments.deploy(null, loader, null,
+                1800, "UTF-8", config(Map.of("vidocq.servlet.max-parameter-count", "lots"))));
+        assertTrue(notANumber.getMessage().startsWith("vidocq.servlet.max-parameter-count must be a number"),
+                notANumber.getMessage());
+        var refused = assertThrows(IllegalArgumentException.class, () -> FoyDeployments.deploy(null, loader, null,
+                1800, "UTF-8", config(Map.of("vidocq.servlet.max-parameter-count", "0"))));
+        assertTrue(refused.getMessage().startsWith("vidocq.servlet.max-parameter-count: "), refused.getMessage());
+    }
+
     @Test
     void anUndeployWithoutSessionsSaysNothingAboutThem(@TempDir Path root) throws Exception {
         FoyDeployments deployments = new FoyDeployments();
