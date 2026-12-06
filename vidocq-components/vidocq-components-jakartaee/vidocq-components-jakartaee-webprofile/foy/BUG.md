@@ -1,5 +1,35 @@
 # BUG.md — foy
 
+## BUG-20261206-108 — No limit on the number of request parameters: a 2 MiB form holds about 28 times its size
+
+- Date: 2026-12-06.
+- Symptom: `HttpServletRequestImpl.decodeInto` split the query string and the urlencoded body on `&` with no cap on
+  the number of pairs; each distinct name cost a `String`, a map entry and a list sized for ten values.
+  `RequestLimits` bounded the body size (2 MiB), not the count. A 2,097,138-byte body of 245,361 distinct names,
+  read with `getParameterMap()`, retained about 57 MiB after GC while the request held it (measured during the
+  triage); about 18 such requests in parallel fill a 1 GiB heap. FORM login reads `j_username` before any
+  authentication, so no application code is needed where FORM is configured.
+- Repro: `RequestParameterCountTest` (`foy-core`): with `maxParameterCount` 3, a query string plus a form body of
+  four values, or a query string of four, gave every parameter. `MultipartParametersTest.multipartFieldsCountAgainstMaxParameterCount`
+  and `fieldsMergedByGetPartsCountAgainstMaxParameterCount`: the same with multipart fields.
+  `FormAuthenticationEndToEndTest.aLoginFormAboveTheParameterLimitIsABadRequest`: a login form of 1,001 parameters
+  was validated and logged in (302); `aServletThatReadsTooManyParametersAnswersABadRequest`: a servlet reading a
+  form of 1,001 parameters answered 200.
+- Cause: no count limit, and a parse that split the whole text into an array of pairs before looking at any.
+- Status: FIXED on `fix/foy-request-parameter-limit`. `RequestLimits.maxParameterCount` (default 1,000, the default
+  of Tomcat's `maxParameterCount` and Jetty's `maxFormKeys`; `-1` lifts it; `FoyChappeBoot.Builder.maxParameterCount`)
+  bounds the values of the query string, the form body and the multipart fields together (file parts do not
+  count, `maxMultipartParts` bounds them). The parser walks the text one pair at a time and counts each named pair
+  before it copies the name and the value, so it stops at the first pair over the limit; value lists start with
+  room for one. Beyond the limit the first `getParameter*` call throws `TooManyParametersException`, an
+  `IllegalStateException`, and the source that went over is dropped whole: over in the body, later calls see the
+  query string only (as for a body above `maxFormBodySize`); over in the query string alone, later calls see no
+  parameter and the body is left unread. Uncaught on a synchronous dispatch, FORM login included, it answers 400.
+  `RequestLimits` keeps its four-argument constructor (default count) for existing callers.
+- Open: the query string of a dispatch (`DispatchParameters`, including `AsyncContext.dispatch()` to the original
+  URI) is parsed without the count; it comes from the application or from the request line, which Chappe bounds
+  (`maxHeaderSize`).
+
 ## BUG-20261206-106 — A session id change sends the new id to the other requests in flight on the old id
 
 - Date: 2026-12-06.

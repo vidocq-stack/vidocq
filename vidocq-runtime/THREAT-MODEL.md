@@ -50,7 +50,7 @@ the build machine; the documentation sites; the CI infrastructure (see §6, supp
 | Threat | Mitigation today | Source | Gap |
 |---|---|---|---|
 | Slow or stalled clients (slowloris), handshakes that never end | `idleTimeout` 60 s, bounding the whole TLS handshake too; `readTimeout` 30 s per body read; `writeTimeout` 30 s per write | chappe `reference.adoc` (CHAPPE-028) | only two slowloris tests; no chaos suite (#273) |
-| Oversized headers and bodies | `maxHeaderSize` 8 KiB (431); `maxRequestSize` 10 MiB (413); `maxDrainSize` 1 MiB; Foy `maxChunkedRequestBodySize`, `maxFormBodySize`, `maxMultipartParts`, `maxMultipartPartHeaderSize` | chappe and foy `reference.adoc` | limits not exercised by fuzzing (#271) |
+| Oversized headers and bodies | `maxHeaderSize` 8 KiB (431); `maxRequestSize` 10 MiB (413); `maxDrainSize` 1 MiB; Foy `maxChunkedRequestBodySize`, `maxFormBodySize`, `maxMultipartParts`, `maxMultipartPartHeaderSize`, `maxParameterCount` 1000 (400) | chappe and foy `reference.adoc` | limits not exercised by fuzzing (#271) |
 | HTTP/2 abuse (stream floods, HPACK bombs, large header blocks) | header block and decoded list bounds with `GOAWAY(ENHANCE_YOUR_CALM)`; HPACK table bounded; per-stream flow control | chappe `reference.adoc` (RFC 9113 §10.5) | no fuzzing of the frame and HPACK decoders (#271) |
 | Unbounded buffering in non-blocking I/O | none: bytes still waiting at the end of a cycle are sent in blocking mode, bounded only by `writeTimeout` | foy BUG-20261010-03 | to fix or bound (#273) |
 | Thread exhaustion | one virtual thread per connection | chappe design | behaviour at the connection ceiling not documented as a limit (#273) |

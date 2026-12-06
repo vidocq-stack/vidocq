@@ -25,6 +25,7 @@ import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.internal.http.MultipartLimitException;
 import io.vidocq.foy.internal.http.RequestLimits;
+import io.vidocq.foy.internal.http.TooManyParametersException;
 import jakarta.servlet.MultipartConfigElement;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.http.HttpServlet;
@@ -167,6 +168,38 @@ class MultipartParametersTest {
         ctx.setRequestLimits(RequestLimits.DEFAULTS.withMaxFormBodySize(4));
         var req = request(HttpMethod.POST, null, CONFIG, field("a", "1234") + file("f", "f.txt", "a large file") + end());
         assertEquals("1234", req.getParameter("a"));
+        req.releaseParts();
+    }
+
+    /** BUG-20261206-108: the fields count against maxParameterCount with the query string. */
+    @Test
+    void multipartFieldsCountAgainstMaxParameterCount() throws Exception {
+        ctx.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(2));
+        var req = request(HttpMethod.POST, "q=1", CONFIG, field("a", "1") + field("b", "2") + end());
+        assertThrows(TooManyParametersException.class, () -> req.getParameter("a"));
+        assertNull(req.getParameter("a"), "thrown once, then the query string only");
+        assertEquals("1", req.getParameter("q"));
+        assertEquals(2, req.getParts().size(), "the parts are unaffected");
+        req.releaseParts();
+    }
+
+    @Test
+    void fileUploadsDoNotCountAgainstMaxParameterCount() {
+        ctx.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(2));
+        var req = request(HttpMethod.POST, "q=1", CONFIG, field("a", "1") + file("f", "f.txt", "x")
+                + file("g", "g.txt", "y") + end());
+        assertEquals("1", req.getParameter("a"));
+        req.releaseParts();
+    }
+
+    @Test
+    void fieldsMergedByGetPartsCountAgainstMaxParameterCount() throws Exception {
+        ctx.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(2));
+        var req = request(HttpMethod.PUT, "q=1", CONFIG, field("a", "1") + field("b", "2") + end());
+        assertEquals("1", req.getParameter("q"), "parameters cached, query string only");
+        assertEquals(2, req.getParts().size(), "no exception: the parse succeeded");
+        assertNull(req.getParameter("a"), "the merge went over the limit: the fields stay out");
+        assertEquals("1", req.getParameter("q"));
         req.releaseParts();
     }
 

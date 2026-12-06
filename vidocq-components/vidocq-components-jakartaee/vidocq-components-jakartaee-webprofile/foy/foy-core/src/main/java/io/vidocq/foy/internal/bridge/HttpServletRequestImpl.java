@@ -30,6 +30,7 @@ import io.vidocq.foy.internal.http.MultipartParser;
 import io.vidocq.foy.internal.http.PartImpl;
 import io.vidocq.foy.internal.http.PartStorage;
 import io.vidocq.foy.internal.http.RequestLimits;
+import io.vidocq.foy.internal.http.TooManyParametersException;
 import io.vidocq.foy.internal.security.CredentialCheck;
 import io.vidocq.foy.internal.security.SecuritySettings;
 import io.vidocq.foy.internal.security.WebSecurity;
@@ -405,6 +406,11 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     /** A body read for the parameters failed: it propagated once and is never attempted again. */
     private boolean paramsBodyFailed;
     /**
+     * The query string alone went over {@link RequestLimits#maxParameterCount()}: it propagated once,
+     * and the request has no parameter from then on (its body is left unread).
+     */
+    private boolean paramsQueryFailed;
+    /**
      * True once the container consumed the body itself (form parameters, and multipart parts):
      * getInputStream()/getReader() then return an empty stream (section 3.1.1).
      */
@@ -417,15 +423,25 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * feeds them when it is a POST to a servlet with a multipart configuration, or once getParts()
      * parsed it. Read before any servlet runs (a request listener, a FORM login check), a multipart
      * POST gives the query-string parameters without caching them, so the servlet later sees its fields.
+     * The query string and the body together give at most {@link RequestLimits#maxParameterCount()}
+     * values: the source that goes over is refused as a whole ({@link TooManyParametersException}).
      */
     private Map<String, List<String>> parameters() {
         var cached = parsedParams;
         if (cached != null) return cached;
         var out = new java.util.LinkedHashMap<String, List<String>>();
-        decodeInto(out, fromChappe(Request::query), StandardCharsets.UTF_8);
+        if (paramsQueryFailed) return publishParams(out);
+        var count = new ParameterCount(limits().maxParameterCount(), 0);
+        try {
+            decodeInto(out, fromChappe(Request::query), StandardCharsets.UTF_8, count);
+        } catch (TooManyParametersException e) {
+            paramsQueryFailed = true;
+            paramsBodyFailed = true;
+            throw e;
+        }
         if (paramsBodyFailed) return publishParams(out);
         try {
-            if (!addBodyParameters(out)) return out; // no servlet yet: decide once one runs (F-05)
+            if (!addBodyParameters(out, count)) return out; // no servlet yet: decide once one runs (F-05)
         } catch (IOException e) {
             paramsBodyFailed = true;
             throw new java.io.UncheckedIOException("cannot read the multipart body", e);
@@ -444,20 +460,21 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * body, or a multipart POST to a servlet with a multipart configuration. {@code false} when a
      * multipart POST is read before any servlet runs: its fields wait for the servlet (F-05).
      */
-    private boolean addBodyParameters(Map<String, List<String>> out) throws IOException, ServletException {
+    private boolean addBodyParameters(Map<String, List<String>> out, ParameterCount count)
+            throws IOException, ServletException {
         if (parsedParts != null) {
-            appendPartFields(out);
+            appendPartFields(out, count);
             return true;
         }
         if (inputStream != null || reader != null || bodyConsumedByContainer) return true;
         if (isFormPost()) {
-            decodeInto(out, readFormBody(), formBodyCharset());
+            decodeInto(out, readFormBody(), formBodyCharset(), count);
             return true;
         }
         if (partsFailure != null || !"POST".equalsIgnoreCase(getMethod()) || !isMultipart()) return true;
         if (multipartConfig() == null) return executingServletName() != null;
         parts();
-        appendPartFields(out);
+        appendPartFields(out, count);
         return true;
     }
 
@@ -541,12 +558,28 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         return (semi < 0 ? ct : ct.substring(0, semi)).trim();
     }
 
-    private static void decodeInto(Map<String, List<String>> out, String encoded, Charset cs) {
+    /**
+     * Decodes the {@code &}-separated pairs of {@code encoded} into {@code out}, one pair at a time:
+     * nothing is allocated for a pair before {@code count} accepted it, and the parse stops at the
+     * first pair over the limit. A pair with an empty name is no parameter and is not counted.
+     *
+     * @throws TooManyParametersException when {@code count} refuses a pair
+     */
+    private static void decodeInto(Map<String, List<String>> out, String encoded, Charset cs,
+                                   ParameterCount count) {
         if (encoded == null || encoded.isEmpty()) return;
-        for (String pair : encoded.split("&", -1)) {
-            int eq = pair.indexOf('=');
-            String k = eq < 0 ? pair : pair.substring(0, eq);
-            if (!k.isEmpty()) addDecoded(out, k, eq < 0 ? "" : pair.substring(eq + 1), cs);
+        int length = encoded.length();
+        int start = 0;
+        while (start <= length) {
+            int amp = encoded.indexOf('&', start);
+            int end = amp < 0 ? length : amp;
+            int eq = encoded.indexOf('=', start, end);
+            int nameEnd = eq < 0 ? end : eq;
+            if (nameEnd > start) {
+                count.add();
+                addDecoded(out, encoded.substring(start, nameEnd), eq < 0 ? "" : encoded.substring(eq + 1, end), cs);
+            }
+            start = end + 1;
         }
     }
 
@@ -561,7 +594,31 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         } catch (IllegalArgumentException _) {
             return;
         }
-        out.computeIfAbsent(name, _ -> new ArrayList<>()).add(value);
+        // Most names carry one value: a list sized for one, not the default ten.
+        out.computeIfAbsent(name, _ -> new ArrayList<>(1)).add(value);
+    }
+
+    /**
+     * The parameter values of one request counted against {@link RequestLimits#maxParameterCount()}
+     * ({@code -1}: no limit), across the query string and the body.
+     */
+    private static final class ParameterCount {
+        private final int max;
+        private int count;
+
+        ParameterCount(int max, int already) {
+            this.max = max;
+            this.count = already;
+        }
+
+        /**
+         * Counts one more value.
+         *
+         * @throws TooManyParametersException when it goes over the limit
+         */
+        void add() {
+            if (max >= 0 && ++count > max) throw new TooManyParametersException(max);
+        }
     }
 
     @Override public String getParameter(String name) {
@@ -1377,8 +1434,12 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         var current = parsedParams;
         if (partFieldsMerged || paramsBodyFailed || current == null) return;
         var merged = new java.util.LinkedHashMap<String, List<String>>();
-        current.forEach((k, v) -> merged.put(k, new ArrayList<>(v)));
-        appendPartFields(merged);
+        int values = 0;
+        for (var e : current.entrySet()) {
+            merged.put(e.getKey(), new ArrayList<>(e.getValue()));
+            values += e.getValue().size();
+        }
+        appendPartFields(merged, new ParameterCount(limits().maxParameterCount(), values));
         // The plain flag before the volatile publish: a reader that sees the map sees the flag.
         partFieldsMerged = true;
         parsedParams = merged;
@@ -1387,11 +1448,14 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     /**
      * Appends to {@code out} the value of every part without a file name, in part order. The fields
      * are read whole into memory, so their total size is checked against
-     * {@link RequestLimits#maxFormBodySize()} before any of them is read.
+     * {@link RequestLimits#maxFormBodySize()} before any of them is read, and each one is counted
+     * against {@link RequestLimits#maxParameterCount()} before it is read. {@code out} changes only
+     * once every field was read.
      *
      * @throws IllegalStateException when the fields exceed maxFormBodySize, as an oversized form body
+     * @throws TooManyParametersException when the fields take the parameter count over its limit
      */
-    private void appendPartFields(Map<String, List<String>> out) throws IOException {
+    private void appendPartFields(Map<String, List<String>> out, ParameterCount count) throws IOException {
         long cap = limits().maxFormBodySize();
         if (cap >= 0) {
             long total = 0;
@@ -1408,7 +1472,8 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         var fields = new java.util.LinkedHashMap<String, List<String>>();
         for (PartImpl p : parsedParts) {
             if (p.getSubmittedFileName() != null) continue;
-            fields.computeIfAbsent(p.getName(), _ -> new ArrayList<>()).add(p.text(p.charset(fallback)));
+            count.add();
+            fields.computeIfAbsent(p.getName(), _ -> new ArrayList<>(1)).add(p.text(p.charset(fallback)));
         }
         fields.forEach((k, v) -> out.computeIfAbsent(k, _ -> new ArrayList<>()).addAll(v));
     }

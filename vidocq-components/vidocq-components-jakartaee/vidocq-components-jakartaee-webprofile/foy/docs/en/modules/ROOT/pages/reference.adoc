@@ -266,6 +266,11 @@ Container ceilings, applied to every application of the deployment on top of eac
 | An `application/x-www-form-urlencoded` body parsed into request parameters, and the total size of the multipart form fields (parts without a file name) exposed as request parameters, checked before any field is read. File parts do not count.
 | The first `getParameter*` call throws `IllegalStateException`; later calls see the query-string parameters only. Uncaught: `500`.
 
+| `maxParameterCount` [.tag-new]#NEW#
+| 1000
+| The request parameters, counted while they are parsed: the query string, then an `application/x-www-form-urlencoded` body or the multipart form fields (file parts do not count). Each value counts, so `a=1&a=2` is two; a pair with an empty name is no parameter and does not count. The default is Tomcat's `maxParameterCount` and Jetty's `maxFormKeys`. `-1` lifts it.
+| The first `getParameter*` call throws `IllegalStateException`; the source that went over is dropped whole. Over in the body: later calls see the query-string parameters only. Over in the query string alone: later calls see no parameter, and the body is left unread. Uncaught on a synchronous dispatch, FORM login included: `400`.
+
 | `maxMultipartParts`
 | 50
 | The parts of one `multipart/form-data` body, dropped parts included (CVE-2023-24998). `-1` lifts it.
@@ -279,7 +284,7 @@ Container ceilings, applied to every application of the deployment on top of eac
 
 The same limits reach a deployment made without `FoyChappeBoot` through the internal `DeployOptions.withRequestLimits`.
 
-Two exception types of `foy-core` appear in stack traces: `MultipartLimitException`, an `IllegalStateException` (a multipart limit), and `MalformedMultipartException`, an `IOException` (a malformed body). Both live in `io.vidocq.foy.internal.http`, an internal package that is not part of the public API and may change without notice: catch `IllegalStateException` and `IOException`, the types the specification names.
+Three exception types of `foy-core` appear in stack traces: `MultipartLimitException`, an `IllegalStateException` (a multipart limit), `TooManyParametersException`, an `IllegalStateException` (`maxParameterCount`), and `MalformedMultipartException`, an `IOException` (a malformed body). All three live in `io.vidocq.foy.internal.http`, an internal package that is not part of the public API and may change without notice: catch `IllegalStateException` and `IOException`, the types the specification names.
 
 An uncaught limit thrown from a `Runnable` given to `AsyncContext.start` still answers `500`, not `413`.
 

@@ -46,4 +46,21 @@ class RequestLimitsTest {
         assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxMultipartParts(0));
         assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxMultipartPartHeaderSize(0));
     }
+
+    @Test
+    void theParameterCountIsBoundedByDefault() {
+        assertEquals(1000, RequestLimits.DEFAULTS.maxParameterCount());
+        assertEquals(-1, RequestLimits.DEFAULTS.withMaxParameterCount(-1).maxParameterCount());
+        assertEquals(1, RequestLimits.DEFAULTS.withMaxParameterCount(1).maxParameterCount());
+        assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxParameterCount(0));
+        assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxParameterCount(-2));
+        var other = RequestLimits.DEFAULTS.withMaxParameterCount(7);
+        assertEquals(7, other.withMaxFormBodySize(1).withMaxChunkedRequestBodySize(1).withMaxMultipartParts(1)
+                .withMaxMultipartPartHeaderSize(1).maxParameterCount(), "the other withers keep it");
+    }
+
+    @Test
+    void theFourLimitConstructorKeepsTheDefaultParameterCount() {
+        assertEquals(RequestLimits.DEFAULTS, new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024));
+    }
 }

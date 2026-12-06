@@ -159,8 +159,8 @@ class FoyChappeBootTest {
             assertEquals(RequestLimits.DEFAULTS, mounted.deployment().servletContext().requestLimits());
         }
         try (var mounted = plainApp(null).contextPath("/").maxChunkedRequestBodySize(1024).maxFormBodySize(512)
-                .maxMultipartParts(5).maxMultipartPartHeaderSize(256).build().orElseThrow()) {
-            assertEquals(new RequestLimits(1024, 512, 5, 256), mounted.deployment().servletContext().requestLimits());
+                .maxMultipartParts(5).maxMultipartPartHeaderSize(256).maxParameterCount(20).build().orElseThrow()) {
+            assertEquals(new RequestLimits(1024, 512, 5, 256, 20), mounted.deployment().servletContext().requestLimits());
         }
     }
 
@@ -171,7 +171,9 @@ class FoyChappeBootTest {
         assertThrows(IllegalArgumentException.class, () -> b.maxFormBodySize(-2));
         assertThrows(IllegalArgumentException.class, () -> b.maxMultipartParts(0));
         assertThrows(IllegalArgumentException.class, () -> b.maxMultipartPartHeaderSize(0));
-        assertDoesNotThrow(() -> b.maxChunkedRequestBodySize(-1).maxFormBodySize(-1).maxMultipartParts(-1));
+        assertThrows(IllegalArgumentException.class, () -> b.maxParameterCount(0));
+        assertDoesNotThrow(() -> b.maxChunkedRequestBodySize(-1).maxFormBodySize(-1).maxMultipartParts(-1)
+                .maxParameterCount(-1));
     }
 
     @Test

@@ -61,7 +61,8 @@ per url-pattern, `deny-uncovered-http-methods`, the transport guarantee, BASIC a
 or an `IdentityStore` (57/59 security tests). Phase 7 streams multipart bodies (RFC 7578, parts
 above `fileSizeThreshold` in owner-only temporary files deleted at the end of the request, form
 fields as parameters) and bounds request bodies (`maxChunkedRequestBodySize`, `maxFormBodySize`,
-`maxMultipartParts`, `maxMultipartPartHeaderSize` on `FoyChappeBoot`); the API signature test
+`maxMultipartParts`, `maxMultipartPartHeaderSize`, and the parameter count `maxParameterCount` on
+`FoyChappeBoot`); the API signature test
 passes. CLIENT-CERT authenticates from the TLS client certificate (`certificateUser`, or an
 `IdentityStore` overriding `validate(X509Certificate[])`), and the Servlet 6.1 section 3.10
 TLS request attributes are set. The remaining gaps are JSP (3, plus 2 FORM tests whose error

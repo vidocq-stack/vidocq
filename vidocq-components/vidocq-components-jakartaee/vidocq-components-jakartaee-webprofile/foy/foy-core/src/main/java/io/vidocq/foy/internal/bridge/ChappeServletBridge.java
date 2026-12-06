@@ -48,6 +48,7 @@ import io.vidocq.foy.internal.http.CookieCodec;
 import io.vidocq.foy.internal.http.MultipartLimitException;
 import io.vidocq.foy.internal.http.RequestBodyTooLargeException;
 import io.vidocq.foy.internal.http.RequestPaths;
+import io.vidocq.foy.internal.http.TooManyParametersException;
 import io.vidocq.foy.internal.listener.ListenerRegistry;
 import io.vidocq.foy.internal.session.SessionManager;
 import io.vidocq.foy.internal.session.VidocqSessionCookieConfig;
@@ -1169,12 +1170,19 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * container multipart limit (answered with 413).
      */
     private static boolean bodyTooLarge(Throwable thrown) {
+        return inCauses(thrown, t -> t instanceof RequestBodyTooLargeException || t instanceof MultipartLimitException
+                || t instanceof io.vidocq.chappe.api.RequestBodyTooLargeException);
+    }
+
+    /** Whether {@code thrown} (or one of its causes) is the parameter count limit (answered with 400). */
+    private static boolean tooManyParameters(Throwable thrown) {
+        return inCauses(thrown, TooManyParametersException.class::isInstance);
+    }
+
+    private static boolean inCauses(Throwable thrown, java.util.function.Predicate<Throwable> test) {
         int depth = 0;
         for (Throwable t = thrown; t != null && depth++ < 16; t = t.getCause()) {
-            if (t instanceof RequestBodyTooLargeException || t instanceof MultipartLimitException
-                    || t instanceof io.vidocq.chappe.api.RequestBodyTooLargeException) {
-                return true;
-            }
+            if (test.test(t)) return true;
         }
         return false;
     }
@@ -1259,13 +1267,14 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             root = root.getCause();
         }
         if (root instanceof UnavailableException ue) return ue.isPermanent() ? 404 : 503;
-        return bodyTooLarge(thrown) ? 413 : 500;
+        if (bodyTooLarge(thrown)) return 413;
+        return tooManyParameters(thrown) ? 400 : 500;
     }
 
     /**
      * No error page matches {@code thrown}: an {@code UnavailableException} still answers its 404
-     * or 503, and a request body limit the application did not handle its 413 (the client's fault);
-     * any other failure is left to the plain 500.
+     * or 503, a request body limit the application did not handle its 413 and the parameter count
+     * limit its 400 (the client's fault); any other failure is left to the plain 500.
      */
     private static void answerWithoutErrorPage(HttpServletRequestImpl req, HttpServletResponseImpl res,
                                                Throwable thrown, int errorStatus) {
@@ -1275,11 +1284,11 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             try { res.sendError(errorStatus, thrown.getMessage()); }
             catch (IOException _) { /* the response is buffered: sendError cannot fail on I/O */ }
             req.setAttribute(ERROR_HANDLED, true);
-        } else if (errorStatus == 413) {
-            LOG.log(System.Logger.Level.DEBUG, "request body limit exceeded", thrown);
+        } else if (errorStatus == 413 || errorStatus == 400) {
+            LOG.log(System.Logger.Level.DEBUG, "request limit exceeded", thrown);
             res.clearErrorState();
             res.resetBuffer();
-            try { res.sendError(413); }
+            try { res.sendError(errorStatus); }
             catch (IOException _) { /* the response is buffered: sendError cannot fail on I/O */ }
             req.setAttribute(ERROR_HANDLED, true);
         }

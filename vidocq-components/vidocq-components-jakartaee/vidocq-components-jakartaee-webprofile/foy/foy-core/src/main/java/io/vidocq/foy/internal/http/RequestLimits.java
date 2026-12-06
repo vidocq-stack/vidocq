@@ -35,43 +35,72 @@ package io.vidocq.foy.internal.http;
  *                                   with {@link MultipartLimitException}
  * @param maxMultipartPartHeaderSize bytes of the header section of one part (CRLFs included); beyond,
  *                                   the parse fails with {@link MultipartLimitException}
+ * @param maxParameterCount          request parameters, query string, form body and multipart fields
+ *                                   together (each value counts); beyond, the first {@code getParameter*}
+ *                                   call throws {@link TooManyParametersException} and the parameters of
+ *                                   the source that went over are dropped whole
  */
 public record RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize, int maxMultipartParts,
-                            int maxMultipartPartHeaderSize) {
+                            int maxMultipartPartHeaderSize, int maxParameterCount) {
 
-    /** 10 MiB (chappe's Content-Length default), 2 MiB, 50 parts, 8 KiB of headers per part. */
+    /**
+     * 1,000 parameters by default: the default of Jetty's {@code maxFormKeys} and of Tomcat's
+     * {@code maxParameterCount}. A 2 MiB form of short names otherwise holds hundreds of thousands of them.
+     */
+    public static final int DEFAULT_MAX_PARAMETER_COUNT = 1000;
+
+    /** 10 MiB (chappe's Content-Length default), 2 MiB, 50 parts, 8 KiB of headers per part, 1,000 parameters. */
     public static final RequestLimits DEFAULTS =
-            new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024);
+            new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024, DEFAULT_MAX_PARAMETER_COUNT);
 
     public RequestLimits {
         checkSize("maxChunkedRequestBodySize", maxChunkedRequestBodySize);
         checkSize("maxFormBodySize", maxFormBodySize);
-        if (maxMultipartParts != -1 && maxMultipartParts < 1) {
-            throw new IllegalArgumentException("maxMultipartParts must be -1 or at least 1: " + maxMultipartParts);
-        }
+        checkCount("maxMultipartParts", maxMultipartParts);
         if (maxMultipartPartHeaderSize < 1) {
             throw new IllegalArgumentException("maxMultipartPartHeaderSize must be at least 1: "
                     + maxMultipartPartHeaderSize);
         }
+        checkCount("maxParameterCount", maxParameterCount);
+    }
+
+    /** The four limits of the first releases, with {@link #DEFAULT_MAX_PARAMETER_COUNT} parameters. */
+    public RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize, int maxMultipartParts,
+                         int maxMultipartPartHeaderSize) {
+        this(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts, maxMultipartPartHeaderSize,
+                DEFAULT_MAX_PARAMETER_COUNT);
     }
 
     private static void checkSize(String name, long bytes) {
         if (bytes < -1) throw new IllegalArgumentException(name + " must be -1 or a byte count: " + bytes);
     }
 
+    private static void checkCount(String name, int count) {
+        if (count != -1 && count < 1) throw new IllegalArgumentException(name + " must be -1 or at least 1: " + count);
+    }
+
     public RequestLimits withMaxChunkedRequestBodySize(long bytes) {
-        return new RequestLimits(bytes, maxFormBodySize, maxMultipartParts, maxMultipartPartHeaderSize);
+        return new RequestLimits(bytes, maxFormBodySize, maxMultipartParts, maxMultipartPartHeaderSize,
+                maxParameterCount);
     }
 
     public RequestLimits withMaxFormBodySize(long bytes) {
-        return new RequestLimits(maxChunkedRequestBodySize, bytes, maxMultipartParts, maxMultipartPartHeaderSize);
+        return new RequestLimits(maxChunkedRequestBodySize, bytes, maxMultipartParts, maxMultipartPartHeaderSize,
+                maxParameterCount);
     }
 
     public RequestLimits withMaxMultipartParts(int parts) {
-        return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, parts, maxMultipartPartHeaderSize);
+        return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, parts, maxMultipartPartHeaderSize,
+                maxParameterCount);
     }
 
     public RequestLimits withMaxMultipartPartHeaderSize(int bytes) {
-        return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts, bytes);
+        return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts, bytes,
+                maxParameterCount);
+    }
+
+    public RequestLimits withMaxParameterCount(int parameters) {
+        return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts,
+                maxMultipartPartHeaderSize, parameters);
     }
 }

@@ -657,6 +657,10 @@ They protect the memory of the server. With Vidocq the defaults apply, and canno
 | 2 MiB
 | The largest form (`application/x-www-form-urlencoded`) read into parameters. Beyond: `getParameter` throws an `IllegalStateException`, a `500` when nobody catches it. `-1`: no limit.
 
+| `maxParameterCount(int)` [.tag-new]#NEW#
+| `1000`
+| The most request parameters, query string, form and multipart fields together, each value counting once. Beyond: `getParameter` throws an `IllegalStateException`, a `400` when nobody catches it. `-1`: no limit.
+
 | `maxMultipartParts(int)`
 | `50`
 | The most parts an upload may have. `-1`: no limit.

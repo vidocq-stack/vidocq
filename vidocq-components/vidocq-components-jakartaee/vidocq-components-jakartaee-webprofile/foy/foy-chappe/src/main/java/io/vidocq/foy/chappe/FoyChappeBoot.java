@@ -525,6 +525,21 @@ public final class FoyChappeBoot {
             return this;
         }
 
+        /**
+         * Request parameters, the query string, a form body and multipart fields together, each value
+         * counting once: 1,000 by default (Tomcat's {@code maxParameterCount}, Jetty's
+         * {@code maxFormKeys}), {@code -1} for no ceiling. Beyond, {@code getParameter*} throws
+         * {@code IllegalStateException} once, which answers 400 when the application lets it
+         * propagate; the parameters of the source that went over (the body, else the query string)
+         * are dropped whole.
+         *
+         * @throws IllegalArgumentException when {@code parameters} is {@code 0} or below {@code -1}
+         */
+        public Builder maxParameterCount(int parameters) {
+            this.requestLimits = requestLimits.withMaxParameterCount(parameters);
+            return this;
+        }
+
         SecuritySettings securitySettings() {
             if (identityStore != null && users != null) {
                 throw new IllegalStateException("identityStore(...) and user(...)/certificateUser(...) are exclusive");

@@ -57,6 +57,7 @@ class FormAuthenticationEndToEndTest {
                 case "/login" -> w.write("LOGIN PAGE");
                 case "/error" -> w.write("LOGIN ERROR");
                 case "/put" -> { req.getSession().setAttribute("cart", "1"); w.write("put"); }
+                case "/param" -> w.write("a=" + req.getParameter("a"));
                 case "/held" -> {
                     held.countDown();
                     try {
@@ -80,7 +81,7 @@ class FormAuthenticationEndToEndTest {
     private static WebAppModel formModel(List<SecurityConstraintDef> constraints) {
         return WebAppModel.builder("/")
                 .servlet(new ServletDecl("page", Page.class, Page::new,
-                        List.of("/login", "/error", "/put", "/open", "/held", "/secure/*"), Map.of(), -1, false))
+                        List.of("/login", "/error", "/put", "/open", "/held", "/param", "/secure/*"), Map.of(), -1, false))
                 .securityConstraints(constraints)
                 .loginConfig(new LoginConfigDef("FORM", null, "/login", "/error"))
                 .build();
@@ -335,6 +336,49 @@ class FormAuthenticationEndToEndTest {
             for (String w : logged) {
                 assertFalse(w.contains("a-secret") || w.contains("wrong-secret"), w);
             }
+        }
+    }
+
+    /** {@code count} filler pairs after {@code head}: a form of {@code count} parameters more. */
+    private static String withFiller(String head, int count) {
+        var form = new StringBuilder(head);
+        for (int i = 0; i < count; i++) form.append("&f").append(i).append('=');
+        return form.toString();
+    }
+
+    /**
+     * BUG-20261206-108: the login form is parsed before any authentication, so it meets the
+     * parameter limit first. Within the limit the login works; beyond, the client gets 400 and the
+     * credentials are never validated.
+     */
+    @Test
+    void aLoginFormAboveTheParameterLimitIsABadRequest() throws Exception {
+        var calls = new AtomicInteger();
+        IdentityStore counting = (user, password) -> {
+            calls.incrementAndGet();
+            return SecureApp.USERS.validate(user, password);
+        };
+        var model = formModel(List.of(constraint(List.of("/secure/*"), List.of(), List.of(), List.of("admin"), null)));
+        try (var app = new SecureApp(model, SecuritySettings.DEFAULTS.withIdentityStore(counting))) {
+            app.get("/secure/page");
+            var refused = app.postForm("/j_security_check", withFiller("j_username=alice&j_password=a-secret", 999));
+            assertEquals(400, refused.statusCode());
+            assertEquals(0, calls.get(), "the credentials are never validated");
+            assertEquals("LOGIN PAGE", app.get("/secure/page").body(), "not logged in");
+
+            var accepted = app.postForm("/j_security_check", withFiller("j_username=alice&j_password=a-secret", 998));
+            assertEquals(302, accepted.statusCode(), "1,000 parameters are within the default limit");
+            assertEquals("user=alice type=FORM cart=null", app.get("/secure/page").body());
+        }
+    }
+
+    @Test
+    void aServletThatReadsTooManyParametersAnswersABadRequest() throws Exception {
+        try (var app = formApp()) {
+            assertEquals("a=1", app.postForm("/param", withFiller("a=1", 999)).body());
+            var r = app.postForm("/param", withFiller("a=1", 1000));
+            assertEquals(400, r.statusCode());
+            assertFalse(r.body().contains("a=1"), r.body());
         }
     }
 }
