@@ -84,6 +84,7 @@ import org.junit.jupiter.api.Test;
  * connection (part 2 §2.2 and §2.4, part 5 §5.3), sessions (§2.5), links, credit and the
  * transfer of messages (§2.6), and what the broker does of a client that goes away.
  */
+@SuppressWarnings({"java:S2925", "java:S5778"}) // the test lets real time pass: a delay, a time-out or a lease; the other calls in the lambda cannot throw the expected exception
 class TassisServerTest {
 
     // The server announces ten seconds to open a connection: some slack for a busy machine.

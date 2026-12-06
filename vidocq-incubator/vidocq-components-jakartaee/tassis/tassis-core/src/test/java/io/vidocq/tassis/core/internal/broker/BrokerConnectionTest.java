@@ -60,6 +60,7 @@ import org.junit.jupiter.api.Test;
  * undone, which is what a lost connection looks like (Jakarta Messaging 3.1 §6.1.8, §6.2.10,
  * §6.2.11).
  */
+@SuppressWarnings({"java:S2925"}) // the test lets real time pass: a delay, a time-out or a lease
 class BrokerConnectionTest {
 
     private static final long NOT_AT_ALL = 0;

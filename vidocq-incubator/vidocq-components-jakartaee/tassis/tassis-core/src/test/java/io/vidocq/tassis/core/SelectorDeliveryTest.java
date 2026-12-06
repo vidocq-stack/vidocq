@@ -46,6 +46,7 @@ import org.junit.jupiter.api.Test;
  * What a selector does to delivery (Jakarta Messaging 3.1 §4.1.2 for queues,
  * §4.2.2 and §8.3 for topics).
  */
+@SuppressWarnings({"java:S2925"}) // the test lets real time pass: a delay, a time-out or a lease
 class SelectorDeliveryTest {
 
     private static final long SOON = 5_000;

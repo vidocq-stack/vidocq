@@ -48,6 +48,7 @@ import org.junit.jupiter.api.Timeout;
  * application sees is what it saw when they waited in the queue among the others.
  */
 @Timeout(30)
+@SuppressWarnings({"java:S2925"}) // the test lets real time pass: a delay, a time-out or a lease
 class DelayedMessagesTest {
 
     private static final long SOON = TimeUnit.SECONDS.toNanos(10);

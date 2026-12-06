@@ -36,6 +36,7 @@ import org.junit.jupiter.api.Test;
  * The format of a message (AMQP 1.0 part 3, §3.2): its sections, one after the other, in the
  * order the specification gives them, with one of three kinds of body.
  */
+@SuppressWarnings({"java:S5778"}) // the other calls in the lambda cannot throw the expected exception
 class AmqpMessageTest {
 
     private static byte[] hex(String octets) {

@@ -50,6 +50,7 @@ import org.junit.jupiter.api.Timeout;
  * what most of these tests are about (Jakarta Messaging 3.1 §4.1, §4.2, §6.1.4, §8.8).
  */
 @Timeout(30)
+@SuppressWarnings({"java:S2925"}) // the test lets real time pass: a delay, a time-out or a lease
 class WaitingReceiveTest {
 
     private static final long SOON = TimeUnit.SECONDS.toNanos(10);

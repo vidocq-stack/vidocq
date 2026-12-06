@@ -58,6 +58,7 @@ import org.junit.jupiter.api.Test;
  * itself are in a package that is not opened, so these tests also show that the generated code
  * is enough for them.
  */
+@SuppressWarnings({"java:S5778"}) // the other calls in the lambda cannot throw the expected exception
 class JmsContextInjectionTest {
 
     private static final long SOON = 5_000;

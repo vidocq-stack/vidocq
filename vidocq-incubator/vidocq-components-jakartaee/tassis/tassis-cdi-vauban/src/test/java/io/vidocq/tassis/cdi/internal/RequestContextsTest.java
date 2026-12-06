@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Test;
  * hold when a request runs on several threads, as its structured subtasks do, and when a
  * context fails to close.
  */
+@SuppressWarnings({"java:S2925"}) // the test lets real time pass: a delay, a time-out or a lease
 class RequestContextsTest {
 
     private static final ContextKey DEFAULT = new ContextKey(null, null, null, JMSContext.AUTO_ACKNOWLEDGE);

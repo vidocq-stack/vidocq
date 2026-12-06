@@ -52,6 +52,7 @@ import org.junit.jupiter.api.Test;
  * subscription (§8.3), client identifiers (§6.1.2), temporary topics (§6.2.2)
  * and the legacy topic API (§2.9, §9.2).
  */
+@SuppressWarnings({"java:S5783"}) // each call in the lambda is a separate case of the same refusal
 class PublishSubscribeTest {
 
     private static final long SOON = 5_000;

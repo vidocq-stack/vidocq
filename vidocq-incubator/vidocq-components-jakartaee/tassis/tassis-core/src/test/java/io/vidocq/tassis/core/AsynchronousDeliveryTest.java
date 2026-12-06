@@ -55,6 +55,7 @@ import org.junit.jupiter.api.Test;
  * Asynchronous delivery to message listeners (Jakarta Messaging 3.1 §8.7, §6.2.13),
  * what may be called from a callback (§6.1, §6.2), and asynchronous send (§7.3).
  */
+@SuppressWarnings({"java:S5778"}) // the other calls in the lambda cannot throw the expected exception
 class AsynchronousDeliveryTest {
 
     private static final long SOON = 5;

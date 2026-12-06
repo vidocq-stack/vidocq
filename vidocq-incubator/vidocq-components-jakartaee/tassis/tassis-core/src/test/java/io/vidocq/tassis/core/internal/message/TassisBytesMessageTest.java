@@ -35,6 +35,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** {@code BytesMessage} body: a stream of uninterpreted bytes (Jakarta Messaging 3.1 §3.11). */
+@SuppressWarnings({"java:S5778"}) // the other calls in the lambda cannot throw the expected exception
 class TassisBytesMessageTest {
 
     private final TassisBytesMessage message = new TassisBytesMessage();

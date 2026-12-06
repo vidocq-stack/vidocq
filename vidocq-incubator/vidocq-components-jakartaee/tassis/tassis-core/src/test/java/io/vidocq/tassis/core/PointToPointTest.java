@@ -55,6 +55,7 @@ import org.junit.jupiter.api.Test;
  * Point-to-point messaging through the classic API on an in-VM queue (Jakarta
  * Messaging 3.1 §4.1, §6.1, §7 and §8). Each test runs against its own broker.
  */
+@SuppressWarnings({"java:S2925", "java:S5778"}) // the test lets real time pass: a delay, a time-out or a lease; the other calls in the lambda cannot throw the expected exception
 class PointToPointTest {
 
     /** Upper bound for a receive that is expected to succeed. */

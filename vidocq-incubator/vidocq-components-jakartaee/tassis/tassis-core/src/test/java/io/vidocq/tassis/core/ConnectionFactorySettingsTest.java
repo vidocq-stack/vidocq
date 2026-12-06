@@ -43,6 +43,7 @@ import org.junit.jupiter.params.provider.ValueSource;
  * administered object of Jakarta Messaging 3.1 §5.3 is "created by an
  * administrator", which here means from keys an application does not hard-code.
  */
+@SuppressWarnings({"java:S5778"}) // the other calls in the lambda cannot throw the expected exception
 class ConnectionFactorySettingsTest {
 
     private static final long SOON = 5_000;

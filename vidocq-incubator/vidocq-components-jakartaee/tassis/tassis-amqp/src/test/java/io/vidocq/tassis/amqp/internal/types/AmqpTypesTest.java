@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
  * a value, the octets the specification prescribes for it, and checks both directions. The
  * encoder writes the shortest encoding; the decoder reads them all.
  */
+@SuppressWarnings({"java:S5778"}) // the other calls in the lambda cannot throw the expected exception
 class AmqpTypesTest {
 
     private static byte[] hex(String octets) {

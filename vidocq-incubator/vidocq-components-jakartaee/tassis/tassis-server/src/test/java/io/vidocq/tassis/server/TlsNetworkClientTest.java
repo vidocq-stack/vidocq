@@ -43,6 +43,7 @@ import org.junit.jupiter.api.Test;
  * client only talks to a broker whose certificate it trusts and that bears the name it asked for
  * (RFC 2818).
  */
+@SuppressWarnings({"java:S2925"}) // the test lets real time pass: a delay, a time-out or a lease
 class TlsNetworkClientTest extends NetworkClientTest {
 
     private static final TestCertificates LOCALHOST = TestCertificates.issuedTo("localhost");

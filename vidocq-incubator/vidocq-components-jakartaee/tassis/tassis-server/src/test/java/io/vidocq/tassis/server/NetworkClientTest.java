@@ -64,6 +64,7 @@ import org.junit.jupiter.api.Test;
  * {@code tassis:amqp://...} reaches a broker a {@code TassisServer} opens, and an application
  * sees no difference with the broker of its JVM (Jakarta Messaging 3.1; ROADMAP M11.3d).
  */
+@SuppressWarnings({"java:S2925", "java:S5783"}) // the test lets real time pass: a delay, a time-out or a lease; each call in the lambda is a separate case of the same refusal
 class NetworkClientTest {
 
     private static final long SIXTY_DAYS = 60L * 24 * 60 * 60 * 1000;

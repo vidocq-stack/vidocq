@@ -60,6 +60,7 @@ import org.junit.jupiter.api.Test;
  * The simplified API (Jakarta Messaging 3.1 §2.8): {@code JMSContext},
  * {@code JMSProducer} and {@code JMSConsumer}, and their unchecked exceptions (§10.2).
  */
+@SuppressWarnings({"java:S2925", "java:S5778"}) // the test lets real time pass: a delay, a time-out or a lease; the other calls in the lambda cannot throw the expected exception
 class SimplifiedApiTest {
 
     private static final long SOON = 5_000;

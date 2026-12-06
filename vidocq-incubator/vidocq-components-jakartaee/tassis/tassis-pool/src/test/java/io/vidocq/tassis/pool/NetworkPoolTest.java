@@ -54,6 +54,7 @@ import org.junit.jupiter.api.Test;
  * The pool over a socket, which is what it is for: the Tassis client, a relay that counts the
  * connections and can cut them, a {@link TassisServer}.
  */
+@SuppressWarnings({"java:S2925", "java:S5783"}) // the test lets real time pass: a delay, a time-out or a lease; each call in the lambda is a separate case of the same refusal
 class NetworkPoolTest {
 
     private static final long SOON = 5_000;

@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Test;
  * frame that keeps a connection alive (§2.4.5), the maximum frame size (§2.7.1), and the
  * protocol headers that open a connection (§2.2, part 5 §5.2 and §5.3).
  */
+@SuppressWarnings({"java:S5778"}) // the other calls in the lambda cannot throw the expected exception
 class FrameCodecTest {
 
     private static final long UNLIMITED = 0xFFFF_FFFFL;
