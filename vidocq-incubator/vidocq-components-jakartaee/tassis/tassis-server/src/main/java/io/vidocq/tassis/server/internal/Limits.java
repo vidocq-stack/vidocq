@@ -26,7 +26,7 @@ package io.vidocq.tassis.server.internal;
 final class Limits {
 
     /** The largest frame the server accepts, announced in its open (part 2, §2.7.1). */
-    static final long MAX_FRAME_SIZE = 256 * 1024;
+    static final long MAX_FRAME_SIZE = 256L * 1024;
 
     /** The largest frame of the security layer, which comes before any negotiation (§2.7.1). */
     static final long MAX_SASL_FRAME_SIZE = 512;

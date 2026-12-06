@@ -136,11 +136,13 @@ public final class AmqpConnection {
     private long unfinishedOctets;
 
     // Set by the reader before any pump exists, then only read.
+    @SuppressWarnings("java:S3077") // set once by the reader before any pump exists; the object is thread-safe
     private volatile BrokerConnection link;
     private volatile long peerMaxFrameSize = Limits.MAX_SASL_FRAME_SIZE;
     // How often the writer sends a frame when it has nothing to say, in milliseconds; 0 for never.
     private volatile int heartbeat;
     private volatile boolean ended;
+    @SuppressWarnings("java:S3077") // a reference to a thread, replaced as a whole
     private volatile Thread writer;
     // Counted down once the connection has given back to the broker what it held.
     private final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
@@ -214,6 +216,7 @@ public final class AmqpConnection {
 
     // ---- the writer ----------------------------------------------------------
 
+    @SuppressWarnings("java:S2095") // the stream of the socket: the writer closes the socket when it is done
     private void write() {
         try {
             OutputStream out = new BufferedOutputStream(socket.getOutputStream());
@@ -285,15 +288,17 @@ public final class AmqpConnection {
             }
             opening.countDown();
             socket.setSoTimeout(2 * Limits.IDLE_TIME_OUT);
-            while (true) {
+            boolean open = true;
+            while (open) {
                 Frame frame = readFrame(in, Limits.MAX_FRAME_SIZE);
                 if (frame.isEmpty()) {
                     continue;
                 }
                 if (frame.body() instanceof Close) {
-                    break;
+                    open = false;
+                } else {
+                    handle(frame);
                 }
-                handle(frame);
             }
         } catch (AmqpFailure failure) {
             why = failure.error();
@@ -392,6 +397,7 @@ public final class AmqpConnection {
     // ---- opening: protocol headers, SASL, open (part 2 §2.2, part 5 §5.3) ------
 
     /** Returns false if the connection ended before it was open, with nothing more to do. */
+    @SuppressWarnings("java:S3776") // a sequence of protocol steps, each a refusal or an answer
     private boolean handshake(InputStream in) throws IOException, AmqpDecodeException, AmqpFailure {
         ProtocolHeader header = readHeader(in);
         if (header.equals(ProtocolHeader.SASL)) {
@@ -454,7 +460,7 @@ public final class AmqpConnection {
         }
         if (open.idleTimeOut() != null && open.idleTimeOut() > 0) {
             // Half of what the client allows, which is what it asks for (§2.4.5).
-            heartbeat = (int) Math.max(1, Math.min(open.idleTimeOut() / 2, Integer.MAX_VALUE));
+            heartbeat = Math.clamp(open.idleTimeOut() / 2, 1, Integer.MAX_VALUE);
             // Wakes a writer that started waiting without a pace.
             queue(FrameCodec.encode(Frame.EMPTY, FrameCodec.MIN_MAX_FRAME_SIZE));
         }
@@ -806,6 +812,7 @@ public final class AmqpConnection {
     }
 
     /** The client receives by this link. */
+    @SuppressWarnings("java:S3776") // a sequence of protocol steps, each a refusal or an answer
     private void attachOutgoing(AmqpSession session, Attach attach) throws AmqpFailure {
         if (attach.source() == null) {
             lookUp(session, attach);
@@ -933,38 +940,45 @@ public final class AmqpConnection {
         }
     }
 
+    /** Sends or prepares the next frame of a browser. False when there is nothing more to send now. */
+    private boolean feedNext(AmqpSession session, BrowserLink browser) {
+        byte[] frame = browser.frames.poll();
+        if (frame != null) {
+            session.nextOutgoingId = SerialNumbers.add(session.nextOutgoingId, 1);
+            session.remoteIncomingWindow--;
+            queue(frame);
+            return true;
+        }
+        if (browser.credit == 0 || browser.next >= browser.messages.size()) {
+            return false;
+        }
+        TassisMessage message = browser.messages.get(browser.next++);
+        byte[] octets;
+        try {
+            octets = JmsMessageCodec.toAmqp(message).encode();
+        } catch (JMSException | RuntimeException e) {
+            LOG.log(System.Logger.Level.ERROR, "a message could not be written for a browser: it is skipped", e);
+            return true;
+        }
+        // Given its identifier with room for its first frame: identifiers follow the wire.
+        long id = session.nextDeliveryId;
+        session.nextDeliveryId = SerialNumbers.add(id, 1);
+        browser.credit--;
+        browser.deliveryCount = SerialNumbers.add(browser.deliveryCount, 1);
+        Transfer first = new Transfer(browser.handle, id, new Binary(AmqpEncoder.encode(id)), 0L, true, null, null,
+                null, null, null, null);
+        browser.frames.addAll(split(session.channel, first, octets));
+        return true;
+    }
+
     /**
      * Sends a browser what its credit and the window of the session allow, one frame at a time:
      * what the window has no room for waits in the link for the next flow. Under the lock.
      */
     private void feed(AmqpSession session, BrowserLink browser) {
-        while (session.remoteIncomingWindow > 0) {
-            byte[] frame = browser.frames.poll();
-            if (frame != null) {
-                session.nextOutgoingId = SerialNumbers.add(session.nextOutgoingId, 1);
-                session.remoteIncomingWindow--;
-                queue(frame);
-                continue;
-            }
-            if (browser.credit == 0 || browser.next >= browser.messages.size()) {
-                break;
-            }
-            TassisMessage message = browser.messages.get(browser.next++);
-            byte[] octets;
-            try {
-                octets = JmsMessageCodec.toAmqp(message).encode();
-            } catch (JMSException | RuntimeException e) {
-                LOG.log(System.Logger.Level.ERROR, "a message could not be written for a browser: it is skipped", e);
-                continue;
-            }
-            // Given its identifier with room for its first frame: identifiers follow the wire.
-            long id = session.nextDeliveryId;
-            session.nextDeliveryId = SerialNumbers.add(id, 1);
-            browser.credit--;
-            browser.deliveryCount = SerialNumbers.add(browser.deliveryCount, 1);
-            Transfer first = new Transfer(browser.handle, id, new Binary(AmqpEncoder.encode(id)), 0L, true, null, null,
-                    null, null, null, null);
-            browser.frames.addAll(split(session.channel, first, octets));
+        boolean more = true;
+        while (more && session.remoteIncomingWindow > 0) {
+            more = feedNext(session, browser);
         }
         if (browser.draining && browser.frames.isEmpty()
                 && (browser.credit == 0 || browser.next >= browser.messages.size())) {
@@ -1065,6 +1079,7 @@ public final class AmqpConnection {
 
     // ---- flow control (§2.6.7) ---------------------------------------------------
 
+    @SuppressWarnings("java:S3776") // one decision per flow field, in the order of the specification
     private void flow(AmqpSession session, Flow flow) throws AmqpFailure {
         OutgoingLink pump = null;
         boolean withdrawn = false;
@@ -1154,6 +1169,7 @@ public final class AmqpConnection {
     // ---- to the client (§2.6.12) -------------------------------------------------
 
     /** Sends a message the pump took. If the client no longer has credit for it, it goes back unseen. */
+    @SuppressWarnings("java:S3776") // a sequence of protocol steps, each a refusal or an answer
     void deliver(OutgoingLink pump, BrokerConnection.Delivery delivery) {
         byte[] octets;
         try {

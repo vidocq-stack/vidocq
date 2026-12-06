@@ -171,8 +171,10 @@ public final class TassisServer implements AutoCloseable {
          *
          * @throws UncheckedIOException if the address cannot be listened on
          */
+        @SuppressWarnings("java:S2095") // the listener belongs to the server, which closes it in close()
         public TassisServer start() {
-            int listeningPort = port >= 0 ? port : tls == null ? DEFAULT_PORT : DEFAULT_TLS_PORT;
+            int defaultPort = tls == null ? DEFAULT_PORT : DEFAULT_TLS_PORT;
+            int listeningPort = port >= 0 ? port : defaultPort;
             try {
                 InetAddress address = host == null ? InetAddress.getLoopbackAddress() : InetAddress.getByName(host);
                 ServerSocket listener = new ServerSocket();
@@ -276,6 +278,7 @@ public final class TassisServer implements AutoCloseable {
         return room;
     }
 
+    @SuppressWarnings("java:S2095") // the socket belongs to the connection, which closes it when it ends
     private void serve(Socket accepted, Broker broker) throws IOException {
         prepared(accepted);
         AmqpConnection connection = new AmqpConnection(encrypted(accepted), accepted, broker, connections::remove);

@@ -52,6 +52,7 @@ final class OutgoingLink implements Runnable {
     boolean draining;
     boolean closed;
 
+    @SuppressWarnings("java:S107") // the state of a link, set once: a builder would add nothing
     OutgoingLink(AmqpConnection connection, AmqpSession session, long handle, String name,
             BrokerConnection.Consumer consumer, boolean presettled, String durableName, boolean global) {
         this.connection = connection;
@@ -74,44 +75,46 @@ final class OutgoingLink implements Runnable {
         }
     }
 
-    private void pump() throws JMSException {
-        while (true) {
-            boolean drain;
-            connection.lock.lock();
-            try {
-                while (!closed && credit <= 0) {
-                    connection.changed.awaitUninterruptibly();
-                }
-                if (closed) {
-                    return;
-                }
-                drain = draining;
-            } finally {
-                connection.lock.unlock();
-            }
+    /** Whether the credit was a drain when the pump last woke up: read and written by the pump alone. */
+    private boolean drainSeen;
 
-            BrokerConnection.Delivery delivery;
-            if (drain) {
-                // §2.6.7: what is there now, and nothing is waited for.
-                delivery = consumer.receive(0, false);
-                if (delivery == null) {
-                    connection.creditGivenUp(this);
-                    continue;
-                }
-            } else {
-                long period = consumer.listen(true);
-                // Looked at again once listening: whoever withdraws the credit ends the period
-                // after changing the state, so one of the two is seen here or in take().
-                if (!connection.mayDeliver(this)) {
-                    continue;
-                }
-                delivery = consumer.take(period);
-                if (delivery == null) {
-                    // The credit was withdrawn, or the consumer closed: the loop finds out which.
-                    continue;
-                }
+    private void pump() throws JMSException {
+        while (awaitCredit()) {
+            BrokerConnection.Delivery delivery = next();
+            if (delivery != null) {
+                connection.deliver(this, delivery);
             }
-            connection.deliver(this, delivery);
         }
+    }
+
+    /** Waits for credit; false if the link closed meanwhile. */
+    private boolean awaitCredit() {
+        connection.lock.lock();
+        try {
+            while (!closed && credit <= 0) {
+                connection.changed.awaitUninterruptibly();
+            }
+            drainSeen = draining;
+            return !closed;
+        } finally {
+            connection.lock.unlock();
+        }
+    }
+
+    /** The next message to send, or null if the state changed and the pump has to look again. */
+    private BrokerConnection.Delivery next() throws JMSException {
+        if (drainSeen) {
+            // §2.6.7: what is there now, and nothing is waited for.
+            BrokerConnection.Delivery delivery = consumer.receive(0, false);
+            if (delivery == null) {
+                connection.creditGivenUp(this);
+            }
+            return delivery;
+        }
+        long period = consumer.listen(true);
+        // Looked at again once listening: whoever withdraws the credit ends the period
+        // after changing the state, so one of the two is seen here or in take().
+        // A null from take: the credit was withdrawn, or the consumer closed: the loop finds out which.
+        return connection.mayDeliver(this) ? consumer.take(period) : null;
     }
 }
