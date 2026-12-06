@@ -1,0 +1,300 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    tassis-tck: runs the official Jakarta Messaging TCK (jakarta.tck:jms-tck, JUnit 5,
+    "Jakarta Messaging Outside container") against Tassis.
+
+    In-reactor module gated by the `tck` Maven profile of tassis-parent: a plain
+    `mvn install` neither downloads nor runs anything TCK-related. Use
+    run-official-tck-messaging-3.1.sh at the repository root.
+
+    The TCK jars are not Java modules, so this module has no module-info and its
+    tests run on the class path. Everything here is test scope and never released.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.tassis</groupId>
+        <artifactId>tassis-parent</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>tassis-tck</artifactId>
+    <name>Tassis :: TCK</name>
+    <description>Official Jakarta Messaging TCK runner (jakarta.tck:jms-tck) for Tassis</description>
+
+    <properties>
+        <!-- Never released as a dependency: skip every release-time attachment. -->
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <maven.install.skip>true</maven.install.skip>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <maven.source.skip>true</maven.source.skip>
+        <gpg.skip>true</gpg.skip>
+
+        <jakarta.tck.jms.version>11.0.3</jakarta.tck.jms.version>
+        <!--
+            jms-tck 11.0.3 declares jakarta.tck:common 11.0.0-RC4, whose
+            BytesMessageTestImpl never creates its output stream: writeBoolean() fails with a
+            NullPointerException before the provider is involved (foreignMsg* tests). Later
+            releases of the same line fix it. Recorded in TCK.md.
+        -->
+        <jakarta.tck.common.version>11.0.8</jakarta.tck.common.version>
+        <jakarta.tck.sigtest.version>2.7</jakarta.tck.sigtest.version>
+        <!-- How long a TCK test waits for a message, in milliseconds (the TCK's own default is 10000). -->
+        <tck.jms.timeout>3000</tck.jms.timeout>
+        <!--
+            How the TCK reaches the broker: vm, the broker of the test JVM, or amqp, the same
+            broker through a TassisServer and a socket (run-official-tck-messaging-3.1.sh network).
+        -->
+        <tassis.tck.transport>vm</tassis.tck.transport>
+        <!-- Through the network, how many messages a consumer fetches ahead (tassis.prefetch): 1 is
+             one at a time, the default of a factory. -->
+        <tassis.tck.prefetch>1</tassis.tck.prefetch>
+
+        <!--
+            What the TCK run executes: the packages Tassis is expected to pass. A test of one
+            of them that needs a later milestone is negated here by name (!Class#method) and
+            listed in TCK.md.
+            Override with -Dtck.test=... to run something else.
+        -->
+        <tck.test>
+            PortingSmokeTest,
+            **/core/queuetests/*IT,
+            **/core/bytesMsgQueue/*IT,
+            **/core/mapMsgQueue/*IT,
+            **/core/streamMsgQueue/*IT,
+            **/core/objectMsgQueue/*IT,
+            **/core/messageQueue/*IT,
+            **/core/queueMsgHeaders/*IT,
+            **/core/queueMsgProperties/*IT,
+            **/core/foreignMsgQueue/*IT,
+            **/core/queueConnection/*IT,
+            **/core/closedQueueConnection/*IT,
+            **/core/closedQueueReceiver/*IT,
+            **/core/closedQueueSender/*IT,
+            **/core/closedQueueSession/*IT,
+            **/core/exceptionQueue/*IT,
+            **/core/messageProducer/*IT,
+            **/core/sessiontests/*IT,
+            **/core/topictests/*IT,
+            **/core/bytesMsgTopic/*IT,
+            **/core/mapMsgTopic/*IT,
+            **/core/streamMsgTopic/*IT,
+            **/core/objectMsgTopic/*IT,
+            **/core/messageTopic/*IT,
+            **/core/topicMsgHeaders/*IT,
+            **/core/topicMsgProperties/*IT,
+            **/core/foreignMsgTopic/*IT,
+            **/core/topicConnection/*IT,
+            **/core/closedTopicConnection/*IT,
+            **/core/closedTopicPublisher/*IT,
+            **/core/closedTopicSession/*IT,
+            **/core/closedTopicSubscriber/*IT,
+            **/core/exceptionTopic/*IT,
+            **/core/exceptiontests/*IT,
+            **/core/selectorQueue/*IT,
+            **/core/selectorTopic/*IT,
+            **/core/appclient/*/*IT,
+            **/core20/*/*IT,
+            **/core20/appclient/*/*IT
+        </tck.test>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.tassis</groupId>
+            <artifactId>tassis-core</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- For the run through the network: the client transport, and the server it talks to. -->
+        <dependency>
+            <groupId>io.vidocq.tassis</groupId>
+            <artifactId>tassis-amqp</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.tassis</groupId>
+            <artifactId>tassis-server</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.tck</groupId>
+            <artifactId>jms-tck</artifactId>
+            <version>${jakarta.tck.jms.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.tck</groupId>
+            <artifactId>common</artifactId>
+            <version>${jakarta.tck.common.version}</version>
+            <scope>test</scope>
+            <!-- Harness leftovers the standalone Messaging tests never load. -->
+            <exclusions>
+                <exclusion>
+                    <groupId>org.apache.derby</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>org.apache.ant</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+                <exclusion>
+                    <groupId>commons-httpclient</groupId>
+                    <artifactId>commons-httpclient</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <configuration>
+                    <skipPublishing>true</skipPublishing>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-resources-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>tck-harness-properties</id>
+                        <phase>process-test-resources</phase>
+                        <goals>
+                            <goal>copy-resources</goal>
+                        </goals>
+                        <configuration>
+                            <outputDirectory>${project.build.directory}/tck-tmp</outputDirectory>
+                            <resources>
+                                <resource>
+                                    <directory>src/test/tck</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- The tests live in the TCK jar, not in this module. -->
+                    <dependenciesToScan>
+                        <dependency>jakarta.tck:jms-tck</dependency>
+                    </dependenciesToScan>
+                    <test>${tck.test}</test>
+                    <!--
+                        Some TCK classes depend on the order of their tests: one test leaves a
+                        durable subscription behind and a later one reuses its name. JUnit's
+                        default order trips over it, the alphabetical one does not. See TCK.md.
+                        The timeout turns a test that waits for ever on a listener into a failure.
+                    -->
+                    <properties>
+                        <configurationParameters>
+                            junit.jupiter.testmethod.order.default = org.junit.jupiter.api.MethodOrderer$MethodName
+                            junit.jupiter.execution.timeout.default = 2 m
+                        </configurationParameters>
+                    </properties>
+                    <systemPropertyVariables>
+                        <!-- Where the TCK harness looks for its property file: see src/test/tck. -->
+                        <java.io.tmpdir>${project.build.directory}/tck-tmp</java.io.tmpdir>
+                        <user.name>tassis</user.name>
+                        <platform.mode>standalone</platform.mode>
+                        <!-- Read by the simplified API tests to tell a container from a Java SE client. -->
+                        <vehicle>standalone</vehicle>
+                        <jms_timeout>${tck.jms.timeout}</jms_timeout>
+                        <user>j2ee</user>
+                        <password>j2ee</password>
+                        <tassis.tck.transport>${tassis.tck.transport}</tassis.tck.transport>
+                        <tassis.tck.prefetch>${tassis.tck.prefetch}</tassis.tck.prefetch>
+                    </systemPropertyVariables>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <!--
+            The signature test of the TCK: the API that tassis-api exposes must be exactly
+            the jakarta.jms API of the specification, no member missing and none added.
+
+            The signature file ships in the JavaTest distribution of the TCK only, under the
+            Eclipse Foundation TCK License, so it is not kept in this repository:
+            run-official-tck-messaging-3.1.sh signature downloads the distribution, extracts
+            the file and passes its path as tck.signature.file.
+        -->
+        <profile>
+            <id>signature</id>
+            <properties>
+                <skipTests>true</skipTests>
+                <tck.signature.classes>${project.build.directory}/signature-classes</tck.signature.classes>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-dependency-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>unpack-the-api-under-test</id>
+                                <phase>process-test-classes</phase>
+                                <goals>
+                                    <goal>unpack</goal>
+                                </goals>
+                                <configuration>
+                                    <artifactItems>
+                                        <artifactItem>
+                                            <groupId>jakarta.jms</groupId>
+                                            <artifactId>jakarta.jms-api</artifactId>
+                                            <version>${jakarta.jms.version}</version>
+                                            <outputDirectory>${tck.signature.classes}</outputDirectory>
+                                        </artifactItem>
+                                    </artifactItems>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                    <plugin>
+                        <groupId>jakarta.tck</groupId>
+                        <artifactId>sigtest-maven-plugin</artifactId>
+                        <version>${jakarta.tck.sigtest.version}</version>
+                        <executions>
+                            <execution>
+                                <id>signature-test</id>
+                                <phase>test</phase>
+                                <goals>
+                                    <goal>check</goal>
+                                </goals>
+                                <configuration>
+                                    <sigfile>${tck.signature.file}</sigfile>
+                                    <packages>jakarta.jms</packages>
+                                    <classes>${tck.signature.classes}</classes>
+                                    <action>strictcheck</action>
+                                    <failOnError>true</failOnError>
+                                    <!--
+                                        The signature file was recorded on a JDK where
+                                        Object.finalize() was not yet deprecated for removal;
+                                        every class inherits that one difference, which is the
+                                        JDK's, not the API's. Nothing else is ignored.
+                                    -->
+                                    <ignoreJDKClasses>
+                                        <ignoreJDKClass>java.lang.Object</ignoreJDKClass>
+                                    </ignoreJDKClasses>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+</project>

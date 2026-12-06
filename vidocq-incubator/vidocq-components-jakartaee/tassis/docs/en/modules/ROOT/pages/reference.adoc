@@ -1,0 +1,558 @@
+= Reference
+:description: Maven coordinates, Java modules, the administered objects of Tassis, its configuration keys, the supported API surface and the limits a user must know.
+
+[.lead]
+This page lists what Tassis publishes, the classes an application names, the settings of a connection factory, what of the Jakarta Messaging API is supported, and the limits of the current development line.
+
+== Maven coordinates
+
+Not released: build from source (see xref:getting-started.adoc[Getting started]). All artifacts share the version `{project-version}` under the group `io.vidocq.tassis`.
+
+[cols="2,3",options="header"]
+|===
+| Artifact | Role
+
+| `io.vidocq.tassis:tassis-core:{project-version}`
+| The provider. The one dependency an application declares.
+
+| `io.vidocq.tassis:tassis-api:{project-version}`
+| Aggregator of the specification API. A dependency of `tassis-core`; it brings `jakarta.jms:jakarta.jms-api:3.1.0`.
+
+| `io.vidocq.tassis:tassis-server:{project-version}`
+| `TassisServer`, which opens a broker to the network with AMQP 1.0. Declared in addition to `tassis-core` by the application that hosts a broker for others. It brings `tassis-amqp`. See xref:usage.adoc#network[Usage].
+
+| `io.vidocq.tassis:tassis-amqp:{project-version}`
+| AMQP 1.0, written for Tassis, and the transport by which a `TassisConnectionFactory` reaches a broker of the network (`tassis:amqp://host`). A dependency of `tassis-server`; declared in addition to `tassis-core` by an application that only connects to a broker elsewhere. An application names no class of it.
+
+| `io.vidocq.tassis:tassis-pool:{project-version}`
+| `TassisConnectionPool`, a connection factory that keeps its connections and lends them. Declared in addition to `tassis-core` by an application that pools. See xref:usage.adoc#pool[Usage].
+
+| `io.vidocq.tassis:tassis-cdi-vauban:{project-version}`
+| The injection of `JMSContext` with CDI, for an application on Vauban. Declared in addition to `tassis-core` by the applications that inject. See xref:usage.adoc#injection[Usage].
+
+| `io.vidocq.tassis:tassis-jta:{project-version}`
+| The enlistment of sessions in Jakarta Transactions. Declared in addition to `tassis-core` by an application that sends or receives in a transaction of a transaction manager. See xref:usage.adoc#jta[Usage].
+|===
+
+== Java modules
+
+[cols="1,2",options="header"]
+|===
+| Module | Declares
+
+| `io.vidocq.tassis.api`
+| `requires transitive jakarta.messaging`. No package of its own.
+
+| `io.vidocq.tassis.core`
+| `requires transitive io.vidocq.tassis.api`, `requires transitive java.transaction.xa` (a module of the JDK, for the `XAResource` of xref:usage.adoc#xa[distributed transactions]) and `exports io.vidocq.tassis.core`. No other package is exported to applications, and no package is opened. Internal packages are exported by name to the two modules of the network transport and to the module of the pool, and it `uses` the transport service one of them provides.
+
+| `io.vidocq.tassis.server`
+| `requires io.vidocq.tassis.core` and `io.vidocq.tassis.amqp`, `exports io.vidocq.tassis.server`. No package is opened.
+
+| `io.vidocq.tassis.amqp`
+| `requires io.vidocq.tassis.core`, and provides the transport `amqp` to it. Its packages are exported to `io.vidocq.tassis.server` only.
+
+| `io.vidocq.tassis.pool`
+| `requires transitive io.vidocq.tassis.core`, `exports io.vidocq.tassis.pool`. No package is opened.
+
+| `io.vidocq.tassis.cdi.vauban`
+| `requires transitive io.vidocq.tassis.core`, `requires static` the CDI, injection and annotation APIs and `io.vidocq.vauban.api`, `exports io.vidocq.tassis.cdi`, and provides a `VaubanComponentProvider`. No package is opened.
+
+| `io.vidocq.tassis.jta`
+| `requires transitive io.vidocq.tassis.core` and `jakarta.transaction`, `requires static` `io.vidocq.tassis.cdi.vauban`, the CDI and injection APIs and `io.vidocq.vauban.api`, `exports io.vidocq.tassis.jta`, and provides a `VaubanComponentProvider`. No package is opened.
+|===
+
+An application module declares `requires io.vidocq.tassis.core;`, `requires io.vidocq.tassis.cdi.vauban;` as well when it injects `JMSContext`, and `requires io.vidocq.tassis.server;` when it opens a broker to the network, `requires io.vidocq.tassis.pool;` when it pools its connections, and `requires io.vidocq.tassis.jta;` when it takes part in Jakarta Transactions. One that only connects to a broker of the network declares `requires io.vidocq.tassis.amqp;`: nothing else would bring the module that provides the transport into the module graph.
+
+== Administered objects
+
+Three of the four public classes of the package `io.vidocq.tassis.core`; the fourth is <<tassis-broker,`TassisBroker`>>. A Java SE application creates them with `new`. They are immutable.
+
+=== `TassisConnectionFactory`
+
+Implements `ConnectionFactory`, `QueueConnectionFactory` and `TopicConnectionFactory`.
+
+[cols="2,3",options="header"]
+|===
+| Member | Description
+
+| `TassisConnectionFactory()`
+| A factory for the broker named `default`.
+
+| `TassisConnectionFactory(String brokerName)`
+| A factory for the broker of that name in this JVM, created on first use. Throws `NullPointerException` if the name is null, `IllegalArgumentException` if it is empty.
+
+| `static from(Map<String, String> settings)`, `static from(Properties properties)`
+| A factory configured by the settings whose key starts with `tassis.`; the other entries are ignored. See <<configuration>>.
+
+| `static named(String name, Map<String, String> settings)`, `static named(String name, Properties properties)`
+| The factory of that name: its settings are the keys `tassis.factory.<name>.<key>`, completed by the settings that carry no name.
+
+| `static fromUrl(String url)`
+| A factory configured by a connection URL.
+
+| `String toUrl()`, `toString()`
+| The connection URL of the factory. `fromUrl` of that string gives an equivalent factory.
+
+| `DEFAULT_BROKER`
+| The constant `"default"`: the name the no-argument constructor uses.
+
+| `TassisConnectionFactory withClientID(String clientId)`
+| Returns a new factory for the same broker whose connections are created with this client identifier. Such a connection rejects `setClientID`, and only one of them can be open at a time. Throws `NullPointerException` if the identifier is null, `IllegalArgumentException` if it is empty.
+
+| `TassisConnectionFactory withSslContext(SSLContext context)`
+| A factory whose encrypted connections (`tassis:amqps://`) trust what that context trusts, instead of what the JVM trusts. Not part of `toUrl()`. Throws `NullPointerException` if the context is null.
+
+| `TassisConnectionFactory withMaxListenerDeliveries(int maximum)`
+| Returns a new factory whose sessions deliver a message at most that many times to a listener that keeps failing. Throws `IllegalArgumentException` below 1.
+
+| `createConnection()`, `createConnection(userName, password)`
+| A connection for the classic API, created stopped.
+
+| `createQueueConnection(...)`, `createTopicConnection(...)`
+| A connection for the legacy domain-specific API.
+
+| `createContext()`, `createContext(userName, password)`
+| An automatically acknowledged `JMSContext` on a connection of its own.
+
+| `createContext(int sessionMode)`, `createContext(userName, password, sessionMode)`
+| A `JMSContext` in that session mode. An unknown mode throws `JMSRuntimeException`.
+|===
+
+Every form that takes a user name and a password ignores them: see <<limits>>.
+
+Every call creates a new connection. With a factory obtained from `withClientID`, creating a connection while another one is open throws `InvalidClientIDException` (`InvalidClientIDRuntimeException` from `createContext`).
+
+=== `TassisQueue`
+
+Implements `Queue`.
+
+[cols="2,3",options="header"]
+|===
+| Member | Description
+
+| `TassisQueue(String name)`
+| The queue of that name. Throws `NullPointerException` if the name is null, `IllegalArgumentException` if it is empty.
+
+| `getQueueName()`, `toString()`
+| The name.
+
+| `equals`, `hashCode`
+| Two `TassisQueue` objects are equal when their names are.
+|===
+
+`Session.createQueue(name)` and `JMSContext.createQueue(name)` return a `TassisQueue`.
+
+=== `TassisTopic`
+
+Implements `Topic`.
+
+[cols="2,3",options="header"]
+|===
+| Member | Description
+
+| `TassisTopic(String name)`
+| The topic of that name. Throws `NullPointerException` if the name is null, `IllegalArgumentException` if it is empty.
+
+| `getTopicName()`, `toString()`
+| The name.
+
+| `equals`, `hashCode`
+| Two `TassisTopic` objects are equal when their names are. A `TassisTopic` is never equal to a `TassisQueue`.
+|===
+
+`Session.createTopic(name)` and `JMSContext.createTopic(name)` return a `TassisTopic`.
+
+[#tassis-server]
+== `TassisServer`
+
+In the module `tassis-server`, package `io.vidocq.tassis.server`. See xref:usage.adoc#network[Opening a broker to the network].
+
+[cols="2,3",options="header"]
+|===
+| Member | Description
+
+| `TassisServer.forBroker(String brokerName)`
+| Starts describing a server for the broker of that name in this JVM. Throws `NullPointerException` if the name is null, `IllegalArgumentException` if it is empty.
+
+| `port(int)` (on the builder)
+| The port to listen on: `TassisServer.DEFAULT_PORT` (5672) by default, `TassisServer.DEFAULT_TLS_PORT` (5671) for a server that encrypts, 0 for any free port. Throws `IllegalArgumentException` outside 0..65535.
+
+| `tls(SSLContext)` (on the builder)
+| Encrypts the connections with TLS, from their first octet: the server shows the certificate of that context, and clients connect with `amqps`. Clients are asked for no certificate.
+
+| `host(String)` (on the builder)
+| The address to listen on: the loopback address by default.
+
+| `maxConnections(int)` (on the builder)
+| How many connections the server holds at once: 256 by default. See <<limits-connections>>. Throws `IllegalArgumentException` below 1.
+
+| `start()` (on the builder)
+| Starts listening and returns the `TassisServer`. Throws `UncheckedIOException` if the address cannot be listened on.
+
+| `port()`
+| The port the server listens on.
+
+| `brokerName()`
+| The name of the broker.
+
+| `close()`
+| Stops listening and ends the connections of the clients. When it returns the port is free: no client connects to it any more, and another server can be started on it. What the clients had not acknowledged goes back to its queue; the broker and its messages stay.
+|===
+
+What the server announces to a client, and accepts from it, is not configurable yet:
+
+[cols="2,1",options="header"]
+|===
+| Limit | Value
+
+| Largest frame accepted | 256 KiB
+| Largest message accepted | 16 MiB
+| Messages of a connection still arriving in several frames, added up | 64 MiB: beyond it the connection is closed with `amqp:resource-limit-exceeded`
+| Transactions of a connection that are not committed or rolled back yet | 1024
+| Messages sent in one transaction before it ends | 64 MiB
+| Sessions of a connection | 1024
+| Idle time-out announced to the client | 60 s: a client silent for twice as long is given up
+| Time to authenticate and open a connection | 10 s
+| SASL frame, which carries the user name and the password | 512 octets, fixed by AMQP 1.0: see xref:usage.adoc#network-credentials[the length of credentials]
+| Authentication mechanisms | `PLAIN`; `ANONYMOUS` if the broker accepts connections without credentials
+|===
+
+[#tassis-pool]
+== `TassisConnectionPool`
+
+In the module `tassis-pool`, package `io.vidocq.tassis.pool`. A `ConnectionFactory`, `QueueConnectionFactory` and `TopicConnectionFactory` that is also `AutoCloseable`. See xref:usage.adoc#pool[Pooling the connections].
+
+[cols="2,3",options="header"]
+|===
+| Member | Description
+
+| `TassisConnectionPool.over(TassisConnectionFactory)`
+| Starts describing a pool whose connections are those of that factory. Throws `IllegalArgumentException` if the factory assigns a client identifier.
+
+| `maxSize(int)` (on the builder)
+| The connections to the broker open at most, lent or not, whatever the credentials: `TassisConnectionPool.DEFAULT_MAX_SIZE` (10) by default. Throws `IllegalArgumentException` below 1.
+
+| `acquireTimeout(Duration)` (on the builder)
+| How long a borrower waits when every connection is lent: `TassisConnectionPool.DEFAULT_ACQUIRE_TIMEOUT` (5 s) by default. Throws `IllegalArgumentException` if zero or negative.
+
+| `idleTimeout(Duration)` (on the builder)
+| How long a connection nobody uses is kept: `TassisConnectionPool.DEFAULT_IDLE_TIMEOUT` (10 min) by default, zero for as long as the pool lasts. Throws `IllegalArgumentException` if negative.
+
+| `maxLifetime(Duration)` (on the builder)
+| How long a connection is kept at all: `TassisConnectionPool.DEFAULT_MAX_LIFETIME` (30 min) by default, zero for as long as the pool lasts. Past that age a connection is closed as soon as nobody uses it. Throws `IllegalArgumentException` if negative.
+
+| `leakThreshold(Duration)` (on the builder)
+| How long a connection may be lent before it is reported in the log: never by default. Throws `IllegalArgumentException` if negative.
+
+| `build()` (on the builder)
+| Returns the pool. No connection is opened yet.
+
+| `TassisConnectionPool.suits(TassisConnectionFactory)`
+| Whether the connections of that factory are worth a pool and can have one: it reaches a broker of the network, assigns no client identifier, and its settings do not say `tassis.pool.enabled=false`. What the CDI integration asks.
+
+| `createConnection(...)`, `createQueueConnection(...)`, `createTopicConnection(...)`
+| Lend a connection; `close()` on it gives it back. Throw `ResourceAllocationException` when none comes back in time, `IllegalStateException` once the pool is closed, and what a factory throws when the broker refuses or cannot be reached.
+
+| `createContext(...)`
+| The same for the simplified API, with the unchecked counterparts of those exceptions.
+
+| `size()`
+| The connections to the broker that are open, lent or not.
+
+| `idle()`
+| Those that are lent to nobody.
+
+| `close()`
+| Closes the connections nobody is using, makes the borrowers that wait fail and lends nothing any more. A connection that is lent stays usable and is closed when it is given back.
+|===
+
+The builder starts from the settings `tassis.pool.*` of the factory (see <<configuration>>), and has the last word.
+
+[#tassis-broker]
+== `TassisBroker`
+
+The administration of a broker: its user registry. See xref:usage.adoc#authentication[Authentication] for the rules. Unlike the administered objects it is a handle on shared state: two `TassisBroker` of the same name administer the same broker. Its methods may be called from any thread.
+
+[cols="2,3",options="header"]
+|===
+| Member | Description
+
+| `TassisBroker.named(String name)`
+| The administration of the broker of that name in this JVM, which is created if nothing has used it yet. Throws `NullPointerException` if the name is null, `IllegalArgumentException` if it is empty.
+
+| `name()`
+| The name of the broker.
+
+| `addUser(String userName, String password)`
+| Declares a user, which secures the broker, or changes the password of a user already declared. Returns the `TassisBroker`. Throws `NullPointerException` if either is null, `IllegalArgumentException` if either is empty.
+
+| `removeUser(String userName)`
+| Removes a user and says whether there was one. Its open connections stay open; the broker stays secured.
+
+| `users()`
+| The names of the declared users, as an immutable copy.
+
+| `isSecured()`
+| Whether a user has ever been declared, so that credentials are checked.
+
+| `allowAnonymous(boolean allowed)`
+| Whether a secured broker accepts the connections created without credentials. It does not by default. Returns the `TassisBroker`.
+
+| `isAnonymousAllowed()`
+| What `allowAnonymous` last said.
+|===
+
+== Defaults
+
+[cols="2,3",options="header"]
+|===
+| Setting | Value
+
+| Broker name | `default` (`TassisConnectionFactory.DEFAULT_BROKER`)
+| Client identifier | None, unless the factory was obtained from `withClientID` or the application calls `setClientID`
+| Session mode | `AUTO_ACKNOWLEDGE`
+| Delivery mode | `Message.DEFAULT_DELIVERY_MODE`, which is `PERSISTENT`
+| Priority | `Message.DEFAULT_PRIORITY`; a priority outside 0 to 9 throws `JMSException`
+| Time to live | `Message.DEFAULT_TIME_TO_LIVE`: no expiration
+| Delivery delay | `Message.DEFAULT_DELIVERY_DELAY`: none
+| Maximum deliveries to a failing listener of an automatically acknowledged session | 10
+|===
+
+The broker name, the client identifier and the maximum number of deliveries are settings of the connection factory: see <<configuration>>. The others are the defaults of the Jakarta Messaging API, set per producer or per send.
+
+[#configuration]
+== Configuration
+
+A connection factory is configured in code, by settings, or by a connection URL. The three say the same things.
+
+[cols="2,2,1,3",options="header"]
+|===
+| Key | In a URL | Default | Meaning
+
+| `tassis.url`
+|
+|
+| A connection URL holding the settings below. A setting given by its own key overrides what the URL says.
+
+| `tassis.broker`
+| `tassis:vm:<broker>`
+| `default`
+| The name of the in-VM broker.
+
+| `tassis.server`
+| `tassis:amqp://<host>[:<port>]`
+| none
+| A broker of the network, opened by a `TassisServer`: `amqp://<host>[:<port>]`, port 5672 when left out, or over TLS `amqps://<host>[:<port>]`, port 5671; an IPv6 address in brackets. When set, the factory connects there instead of to the in-VM broker. Needs `tassis-amqp`.
+
+| `tassis.clientId`
+| `clientId`
+| none
+| The client identifier of the connections the factory creates.
+
+| `tassis.listener.maxDeliveries`
+| `listener.maxDeliveries`
+| `10`
+| How many times a message is delivered to a listener that keeps failing, in an automatically acknowledged session, before the message is dropped. At least 1.
+
+| `tassis.prefetch`
+| `prefetch`
+| `1`
+| How many messages a consumer has a broker of the network send it ahead of the application asking for them. `1` is one at a time, asked for when the application asks. At least 1; ignored by the broker of the JVM. See xref:usage.adoc#prefetch[Fetching ahead] for what more costs.
+
+| `tassis.pool.enabled`
+| `pool.enabled`
+| `true`
+| Whether the CDI integration pools the connections of this factory when it reaches a broker of the network. `true` or `false`.
+
+| `tassis.pool.maxSize`
+| `pool.maxSize`
+| `10`
+| How many connections to the broker a pool opens at most. At least 1.
+
+| `tassis.pool.acquireTimeout`
+| `pool.acquireTimeout`
+| `PT5S`
+| How long a borrower waits when every connection is lent. More than zero.
+
+| `tassis.pool.idleTimeout`
+| `pool.idleTimeout`
+| `PT10M`
+| How long a connection nobody uses is kept. `PT0S` for as long as the pool lasts.
+
+| `tassis.pool.maxLifetime`
+| `pool.maxLifetime`
+| `PT30M`
+| How long a connection is kept at all. `PT0S` for as long as the pool lasts.
+
+| `tassis.pool.leakThreshold`
+| `pool.leakThreshold`
+| `PT0S`
+| How long a connection may be lent before it is reported in the log. `PT0S` for never.
+|===
+
+The settings `tassis.pool.*` are what a <<tassis-pool,`TassisConnectionPool`>> built over the factory starts from: a factory carries them and makes no use of them itself. Their durations are written as ISO-8601 says: `PT30S`, `PT10M`, `PT1H30M`. A pool takes a very long one, from the settings or from the builder: past about 292 years (`Long.MAX_VALUE` nanoseconds) it counts as that. One too long for a `java.time.Duration` to hold is refused when the settings are read.
+
+=== Settings by key
+
+`TassisConnectionFactory.from` takes a `Map<String, String>` or a `java.util.Properties`.
+
+* Only the keys that start with `tassis.` are read. The system properties, or a property file that holds other things, can therefore be passed as they are: `TassisConnectionFactory.from(System.getProperties())`.
+* Among the `tassis.` keys, an unknown key or an invalid value throws `IllegalArgumentException` with the name of the key.
+* Tassis reads nothing by itself. It looks up no file and consults no system property: the application chooses the source and hands it over.
+
+=== Connection URL
+
+`tassis:vm:<broker>[?<parameter>=<value>&...]` or `tassis:amqp://<host>[:<port>][?<parameter>=<value>&...]` (`amqps` for TLS), where a parameter is any key of the table but the first three, without `tassis.`: `clientId`, `listener.maxDeliveries`, `pool.maxSize`
+
+* What follows `tassis:` is the transport: `vm`, the broker of this JVM, or `amqp`, a broker of the network, `amqps` when the connection is encrypted. Another transport is rejected.
+* Values are percent-encoded.
+* An unknown parameter, a parameter given twice or a value that is not valid throws `IllegalArgumentException`.
+
+=== Named factories
+
+Several factories can be defined in one set of settings, under `tassis.factory.<name>.<key>`:
+
+[source,properties]
+----
+tassis.broker=orders
+tassis.factory.audit.broker=audit
+tassis.factory.audit.listener.maxDeliveries=2
+tassis.factory.reader.clientId=reader
+----
+
+`TassisConnectionFactory.named("audit", settings)` connects to the broker `audit`; `named("reader", settings)` connects to `orders` with the client identifier `reader`, because a named factory takes from the settings that carry no name those it does not define itself. `from(settings)` ignores the `tassis.factory.` keys.
+
+=== What is not configurable
+
+* **Environment variables** are not read, and their names could not be the keys above, which contain dots.
+* **MicroProfile Config** is not integrated.
+* **Destinations** have no configuration: a queue or a topic exists from its first use and is its name.
+
+No milestone plans these today.
+
+`ConnectionMetaData` reports the Jakarta Messaging version `3.1` and the provider name `Tassis`. `getJMSXPropertyNames()` lists `JMSXDeliveryCount`, `JMSXGroupID` and `JMSXGroupSeq`. The first is set by Tassis on every delivery. The other two are carried like any property: Tassis attaches no delivery guarantee to them.
+
+== Supported API surface
+
+[cols="3,1",options="header"]
+|===
+| Jakarta Messaging API | Status
+
+| Classic API: `Connection`, `Session`, `MessageProducer`, `MessageConsumer` | Supported
+| Simplified API: `JMSContext`, `JMSProducer`, `JMSConsumer` | Supported
+| Legacy domain-specific API: `QueueConnection`, `QueueSession`, `QueueSender`, `QueueReceiver`, `TopicConnection`, `TopicSession`, `TopicPublisher`, `TopicSubscriber` | Supported
+| The five message body types and `Message` without a body; `getBody`, `isBodyAssignableTo` | Supported
+| Queues, topics, temporary queues and topics, `QueueBrowser` | Supported
+| Unshared and shared subscriptions, durable or not; `noLocal`; `unsubscribe` | Supported
+| The four session modes; local transactions; `recover` | Supported
+| Message selectors | Supported
+| `MessageListener`; asynchronous send with `CompletionListener` | Supported
+| Message expiration, delivery delay, priority | Supported
+| `ExceptionListener` | Stored and returned, never called: the in-VM broker has no connection to lose
+| `Session.setMessageListener`, `Session.getMessageListener`, `Session.run`, the `createConnectionConsumer` family | Not implemented: `UnsupportedOperationException`. They are the optional application server facilities of chapter 11 of the specification, and are not on the roadmap.
+| XA: `XAConnectionFactory`, `XAConnection`, `XASession`, `XAJMSContext` and their queue and topic variants, `XAResource` | Supported for a broker of the JVM: see xref:usage.adoc#xa[Distributed transactions]. Not through the network.
+| Enlistment in a Jakarta Transactions transaction (`@Transactional`, `UserTransaction`) | Supported with `tassis-jta`, for a broker of the JVM: see xref:usage.adoc#jta[Jakarta Transactions].
+| `JMSContext` injection with CDI (§12.4) | Supported on Vauban, in the request scope, and in the transaction scope with `tassis-jta`. `SESSION_TRANSACTED` and `CLIENT_ACKNOWLEDGE` give `AUTO_ACKNOWLEDGE`.
+| Authentication (§6.1.1) | Supported: a user registry per broker, administered with `TassisBroker`. No authorization.
+|===
+
+[#limits]
+== Limits
+
+What a user must know before relying on Tassis. Each limit names the roadmap milestone that addresses it, where there is one. The milestones are described in `ROADMAP.md` at the root of the repository.
+
+=== Messages and durable subscriptions do not survive the JVM
+
+The broker keeps everything in memory. When the JVM stops, every message is lost, whatever its delivery mode, and so is every durable subscription. `DeliveryMode.PERSISTENT` is accepted but changes nothing. A durable subscription survives the connection that created it, not the JVM.
+
+This is a design decision: the broker is entirely in memory and writes nothing to the file system. No milestone will change it, and the memory of the JVM bounds what a broker holds. An application that needs its messages to survive a restart needs another provider.
+
+=== A broker accepts anyone until a user is declared
+
+A broker nobody administers is open: `createConnection(userName, password)`, `createContext(userName, password)` and the other forms that take credentials accept any, and never throw `JMSSecurityException`. Declaring a user with `TassisBroker` secures the broker: see xref:usage.adoc#authentication[Authentication].
+
+=== Authentication without authorization
+
+A secured broker checks who connects, and gives every user the same rights: there is no permission by destination, and no milestone plans one. A password is kept in memory as a salted digest, never written anywhere.
+
+=== The network transport is partial
+
+A broker lives in the JVM that created it, and `TassisServer` opens it to AMQP 1.0 clients: see xref:usage.adoc#network[Opening a broker to the network]. A network client has the whole of Jakarta Messaging, short of XA. What is missing:
+
+* **No encryption unless asked.** A server without a TLS context speaks in clear, messages and passwords alike; it listens on the loopback address by default. See xref:usage.adoc#tls[Encrypting the connection].
+* **No certificate for the client.** Over TLS the server proves who it is; a client is who its user name and password say.
+* **No reconnection.** A Tassis client whose connection is lost is told through its `ExceptionListener` and creates another connection itself.
+* **Against another broker than Tassis, the Tassis client is tried on one.** It is run against Apache ActiveMQ Artemis: see xref:usage.adoc#third-party[A broker that is not Tassis]. The conventions of Jakarta Messaging over AMQP 1.0 are no standard, and another broker may read them otherwise.
+
+Distributed transactions do not go through the network: AMQP 1.0 leaves them unspecified, and the factory of a broker of the network refuses `createXAConnection()`. Local transactions do.
+
+A message a network client rejects, or declares undeliverable to itself, is dropped: there is no dead-letter queue.
+
+[#limits-connections]
+=== A server bounds its connections, not its memory
+
+A `TassisServer` holds 256 connections at once, unless `maxConnections(int)` says otherwise. A connection counts from the moment it is accepted, before authentication, until it has ended. The server closes at once a connection that arrives beyond, without a word of AMQP, and logs a warning when it starts doing so.
+
+* **Size the heap with the number.** Each connection can make the server keep a frame of up to 256 KiB being received: 64 MiB for 256 connections, apart from everything else the server holds. Lower the number for a small heap.
+* **Places are not reserved.** Any client that reaches the port can occupy them, authenticated or not: one that does not open its connection is cut after 10 s, and can connect again. The limit protects the memory of the JVM, not the access of other clients.
+* **No limit by user or by address.**
+
+=== What the connection pool does not do
+
+`TassisConnectionPool` lends connections, bounds their number and their age: see xref:usage.adoc#pool[Pooling the connections]. What it does not do:
+
+* **It does not probe a connection before lending it.** A connection that is gone and not yet known to be is lent once: AMQP has no exchange every broker answers that would tell.
+* **It does not check the credentials again with a broker of the network**, a `TassisServer` included: only `maxLifetime` bounds how long a kept connection outlives them. See xref:usage.adoc#pool-credentials[Credentials].
+* **It keeps no minimum of connections open**, and opens none ahead of need: it cannot know as whom.
+* **It does not take back a connection that is never given back**: it reports it, if asked to.
+* **Sessions are not pooled.** Whether they should be waits for the measurements of M12.
+
+=== A message is dropped after 10 failed deliveries to a listener
+
+In an automatically acknowledged session, a message whose listener throws is redelivered at once. When the listener throws on a delivery whose `JMSXDeliveryCount` has reached 10, the message is dropped and an error is logged through `System.Logger`. There is **no dead-letter queue**: the message is gone. The number is the setting `tassis.listener.maxDeliveries` (see <<configuration>>); it cannot be made unlimited.
+
+In the other cases there is no limit at all: a message that is always rolled back or recovered is redelivered for ever, with no delay between two deliveries.
+
+No milestone plans a dead-letter queue or a redelivery delay today.
+
+=== What distributed transactions do not do
+
+A session of the broker of the JVM takes part in a distributed transaction through its `XAResource`: see xref:usage.adoc#xa[Distributed transactions]. What to know:
+
+* **A prepared branch does not survive the JVM of the broker.** It is in memory, like the messages. Two-phase commit covers the failure of the other resources and of the transaction manager, not the loss of the broker.
+* **Not through the network.** A broker reached over AMQP has local transactions only.
+* **Not through the connection pool.** `TassisConnectionPool` is a `ConnectionFactory`, not an `XAConnectionFactory`.
+* **A session the application opened is enlisted in the transaction it was created in, and in no later one.** Used in another transaction, it sends and acknowledges at once. Create it inside each transaction, or inject the `JMSContext`.
+* **A session of the application stays with its transaction while that one is suspended** (`REQUIRES_NEW`).
+* **The other restrictions of §12.2 on a container are not enforced** on the objects of the application.
+* **Each session is its own resource manager** (`isSameRM`): two sessions in one transaction are two branches, and neither sees what the other did before the commit.
+* **A message for a temporary destination deleted after the branch was prepared is dropped** at the commit, which can no longer fail.
+* **The timeout of a transaction is rounded to the second**, as the XA interface has it, and none applies unless the transaction manager sets one.
+
+[WARNING]
+.Deploying on an application server
+====
+`tassis-jta` is for a transaction manager the application or the server provides: it depends on the Jakarta Transactions API, in `provided` scope. That API requires the CDI and Interceptor API jars, which an application outside a server adds itself. A server has a messaging provider of its own: turn its messaging features off before deploying Tassis. Deployment on a server is not tested.
+====
+
+=== No JNDI
+
+The administered objects cannot be bound in or looked up from a JNDI context: they are created with `new`. The resource definition annotations of Jakarta EE (`@JMSConnectionFactoryDefinition`, `@JMSDestinationDefinition`) are not processed. No milestone plans it.
+
+=== No message-driven beans
+
+Tassis is a Java SE provider. It has no message-driven beans, and CDI message listeners are out of the scope of its roadmap. Asynchronous consumption is done with `MessageConsumer.setMessageListener`.
+
+=== Other choices to be aware of
+
+* A selector may nest parentheses, `NOT` and signs 100 levels deep, and use 100 arithmetic operators: beyond that it is refused with `InvalidSelectorException`. The number of conditions joined by `AND` or `OR` is not limited.
+* `DUPS_OK_ACKNOWLEDGE` behaves exactly like `AUTO_ACKNOWLEDGE`.
+* `ObjectMessage` deserialises its body with a plain `ObjectInputStream`, without a deserialization filter.
+* A broker, once created, is never removed, and neither is a queue that is not temporary.
+* Expired messages are only removed from a queue or a subscription when a consumer of a started connection receives from it. Until then they stay in memory, undelivered.
+
+== Bugs and benchmarks
+
+* `BUG.md`, at the root of the repository: reproducible bugs, with their cause and their status.
+* `BENCH.md`, at the root of the repository: benchmark runs, with the machine, the exact command and the raw results. The xref:performance.adoc[Performance] page is a reading of it.
