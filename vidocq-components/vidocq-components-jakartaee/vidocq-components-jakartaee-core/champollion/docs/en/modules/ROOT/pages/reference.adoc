@@ -221,6 +221,11 @@ Static bindings are discovered automatically via `ServiceLoader` (`META-INF/serv
 
 The length of a number and the exponent it may have when it is written out are bounded, with two system properties: xref:configuration.adoc#number-limits[Configuration, Limits on numbers].
 
+[[patch-limits]]
+== Limit on JSON Patch copies [.tag-new]#NEW#
+
+The values the `copy` operations of one `JsonPatch.apply` insert are bounded to a million characters of JSON, with a system property to raise it: xref:configuration.adoc#patch-limits[Configuration, Limit on JSON Patch copies].
+
 == `JsonProvider` & `JsonbProvider`
 
 Auto-discovered via `ServiceLoader`:

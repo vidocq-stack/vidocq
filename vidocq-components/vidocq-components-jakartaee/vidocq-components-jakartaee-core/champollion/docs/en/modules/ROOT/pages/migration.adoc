@@ -31,6 +31,8 @@ Parsson is the Eclipse Reference Implementation of JSON-P 2.1. The swap is mecha
 
 Nothing changes. Application code only uses `jakarta.json.*` (the spec) — `JsonProvider` resolution goes through `ServiceLoader`.
 
+Champollion bounds what an untrusted document can cost where Parsson does not, or less: the length and scale of numbers (xref:configuration.adoc#number-limits[Limits on numbers]) and the values the `copy` operations of one JSON Patch insert, a million characters of JSON (xref:configuration.adoc#patch-limits[Limit on JSON Patch copies]). A patch that copies more is refused with a `JsonException`; a system property raises the limit.
+
 === Expected performance
 
 Measured parser figures, with the hardware and the exact command of each run, are recorded in link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/champollion/BENCH.md[BENCH.md]. They depend on the payload size and on the JVM; run the benchmark on your own workload.

@@ -421,6 +421,10 @@ They apply wherever Champollion runs. Champollion, or the JSON-P API for `jakart
 | `1000`
 | How far the exponent of a number may go when it is written out in full. See <<number-limits>>.
 
+| `io.vidocq.champollion.jsonp.maxPatchCopySize` [.tag-new]#NEW#
+| `1000000`
+| The characters of JSON the `copy` operations of one JSON Patch may insert. See <<patch-limits>>.
+
 | `jakarta.json.provider`
 | none
 | The JSON-P implementation, when several are there: `io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider`. A property of the JSON-P API. JSON-B has none: xref:integration.adoc#which-provider[Which implementation wins].
@@ -457,3 +461,21 @@ JsonReaderFactory factory = Json.createReaderFactory(
 The scale limit does not apply to `getBigDecimal()`, `doubleValue()`, `intValue()`, `longValue()` and their exact forms: they never expand the exponent. An application that computes with a `BigDecimal` of a document itself must check `scale()` first: `toBigInteger()`, `toPlainString()` and `setScale()` expand it, and so do `add()` and `subtract()` between numbers of distant scales.
 
 The nesting of protobuf messages has a limit of its own: xref:reference.adoc#protobuf-nesting-limit[Nesting limit of protobuf messages].
+
+[#patch-limits]
+=== Limit on JSON Patch copies [.tag-new]#NEW#
+
+A `copy` operation of a JSON Patch inserts its value by reference: it costs nothing to apply, but the document it leaves holds the value twice, and everything that later walks the document, `toString()`, a writer, `equals()` and `hashCode()`, walks both. Thirty operations `{"op":"copy","from":"/z","path":"/z/-"}`, a patch of 1.3 KB, double `/z` thirty times and name a document of 17 GB of text. `JsonPatch.apply` therefore sums the values its `copy` operations insert, each weighed by the length of its compact JSON text (strings and keys without their escapes), and refuses the patch with a `JsonException` beyond the limit:
+
+[cols="3,1,4"]
+|===
+| System property | Default | Bounds
+
+| `io.vidocq.champollion.jsonp.maxPatchCopySize`
+| `1000000`
+| The characters of JSON the `copy` operations of one `apply` insert, all of them summed. Each call of `apply` starts again from zero.
+|===
+
+`add`, `replace` and `test` are not counted: their value is written in the patch, which costs its own size already; `move` removes what it inserts. The property is read at each `apply`; a value that is no positive integer is ignored, and the default applies. Eclipse Parsson has no such limit.
+
+A failing `test` operation names the path and both values in its `JsonException`, cut after 100 characters each.

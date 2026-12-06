@@ -24,6 +24,7 @@ import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonPatch;
 import jakarta.json.JsonPointer;
+import jakarta.json.JsonString;
 import jakarta.json.JsonStructure;
 import jakarta.json.JsonValue;
 
@@ -41,6 +42,9 @@ public final class ChampollionJsonPatch implements JsonPatch {
     /** RFC 6902 operation member carrying the value of add, replace and test. */
     private static final String VALUE_MEMBER = "value";
 
+    /** The longest text of a value, a path or an operation name an exception message holds. */
+    private static final int MESSAGE_TEXT_LENGTH = 100;
+
     private final JsonArray operations;
 
     public ChampollionJsonPatch(JsonArray operations) {
@@ -50,11 +54,12 @@ public final class ChampollionJsonPatch implements JsonPatch {
 
     @Override public <T extends JsonStructure> T apply(T target) {
         JsonStructure current = target;
+        var budget = new CopyBudget(PatchLimits.maxCopySize());
         for (JsonValue op : operations) {
             if (!(op instanceof JsonObject opObj)) {
                 throw new JsonException("Patch operation must be an object");
             }
-            current = applyOne(current, opObj);
+            current = applyOne(current, opObj, budget);
         }
         @SuppressWarnings("unchecked")
         T result = (T) current;
@@ -63,16 +68,16 @@ public final class ChampollionJsonPatch implements JsonPatch {
 
     @Override public JsonArray toJsonArray() { return operations; }
 
-    private JsonStructure applyOne(JsonStructure target, JsonObject op) {
+    private JsonStructure applyOne(JsonStructure target, JsonObject op, CopyBudget budget) {
         String name = requireString(op, "op");
         return switch (name) {
             case "add" -> applyAdd(target, op);
             case "remove" -> applyRemove(target, op);
             case "replace" -> applyReplace(target, op);
             case "move" -> applyMove(target, op);
-            case "copy" -> applyCopy(target, op);
+            case "copy" -> applyCopy(target, op, budget);
             case "test" -> applyTest(target, op);
-            default -> throw new JsonException("Unknown patch op: " + name);
+            default -> throw new JsonException("Unknown patch op: " + abbreviate(name));
         };
     }
 
@@ -101,10 +106,11 @@ public final class ChampollionJsonPatch implements JsonPatch {
         return path.add(removed, moved);
     }
 
-    private JsonStructure applyCopy(JsonStructure target, JsonObject op) {
+    private JsonStructure applyCopy(JsonStructure target, JsonObject op, CopyBudget budget) {
         var from = pointerOf(op, "from");
         var path = pointerOf(op, "path");
         JsonValue copied = from.getValue(target);
+        budget.charge(copied);
         return path.add(target, copied);
     }
 
@@ -113,9 +119,84 @@ public final class ChampollionJsonPatch implements JsonPatch {
         JsonValue expected = requireMember(op, VALUE_MEMBER);
         JsonValue actual = path.getValue(target);
         if (!equalsByValue(actual, expected)) {
-            throw new JsonException("Test op failed at " + path + ": expected " + expected + ", got " + actual);
+            throw new JsonException("Test op failed at " + abbreviate(path.toString()) + ": expected "
+                    + abbreviate(expected) + ", got " + abbreviate(actual));
         }
         return target;
+    }
+
+    /**
+     * The sizes of the values the copies of one {@code apply} insert, summed against the limit of
+     * {@link PatchLimits#MAX_COPY_SIZE} (BUG-20261206-107).
+     */
+    private static final class CopyBudget {
+        private final long max;
+        private long used;
+
+        CopyBudget(long max) {
+            this.max = max;
+        }
+
+        void charge(JsonValue copied) {
+            used += PatchLimits.size(copied, max - used);
+            if (used > max) {
+                throw new JsonException("JSON Patch refused: its copy operations insert more than " + max
+                        + " characters of JSON (system property " + PatchLimits.MAX_COPY_SIZE + ")");
+            }
+        }
+    }
+
+    /** {@code text}, cut after {@link #MESSAGE_TEXT_LENGTH} characters. */
+    private static String abbreviate(String text) {
+        return text.length() <= MESSAGE_TEXT_LENGTH ? text : text.substring(0, MESSAGE_TEXT_LENGTH) + "...";
+    }
+
+    /**
+     * The compact JSON text of {@code value}, cut after {@link #MESSAGE_TEXT_LENGTH} characters: the value of a
+     * document may be shared many times over, and its whole text may be far larger than the document in memory.
+     */
+    private static String abbreviate(JsonValue value) {
+        var out = new StringBuilder();
+        render(value, out);
+        if (out.length() <= MESSAGE_TEXT_LENGTH) return out.toString();
+        out.setLength(MESSAGE_TEXT_LENGTH);
+        return out.append("...").toString();
+    }
+
+    /** Writes {@code value} into {@code out} and stops once {@code out} passes the length of a message. */
+    private static void render(JsonValue value, StringBuilder out) {
+        switch (value.getValueType()) {
+            case OBJECT -> {
+                out.append('{');
+                boolean first = true;
+                for (var member : ((JsonObject) value).entrySet()) {
+                    if (out.length() > MESSAGE_TEXT_LENGTH) return;
+                    if (!first) out.append(',');
+                    first = false;
+                    out.append(JsonStringEscaper.quote(clip(member.getKey()))).append(':');
+                    render(member.getValue(), out);
+                }
+                out.append('}');
+            }
+            case ARRAY -> {
+                out.append('[');
+                boolean first = true;
+                for (JsonValue item : (JsonArray) value) {
+                    if (out.length() > MESSAGE_TEXT_LENGTH) return;
+                    if (!first) out.append(',');
+                    first = false;
+                    render(item, out);
+                }
+                out.append(']');
+            }
+            case STRING -> out.append(JsonStringEscaper.quote(clip(((JsonString) value).getString())));
+            default -> out.append(value);
+        }
+    }
+
+    /** {@code text} cut one character past the length of a message, enough to show it was cut. */
+    private static String clip(String text) {
+        return text.length() <= MESSAGE_TEXT_LENGTH ? text : text.substring(0, MESSAGE_TEXT_LENGTH + 1);
     }
 
     /**
@@ -165,7 +246,7 @@ public final class ChampollionJsonPatch implements JsonPatch {
 
     private static String requireString(JsonObject op, String name) {
         JsonValue v = requireMember(op, name);
-        if (!(v instanceof jakarta.json.JsonString s)) {
+        if (!(v instanceof JsonString s)) {
             throw new JsonException("Member '" + name + "' must be a string");
         }
         return s.getString();

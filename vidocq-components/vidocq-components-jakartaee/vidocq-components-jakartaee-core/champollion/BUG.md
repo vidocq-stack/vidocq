@@ -6,6 +6,33 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261206-107 — JSON-P: a JSON Patch `copy` makes a kilobyte patch name a document of billions of values
+
+- **Date** : 2026-12-06
+- **Statut** : FIXED.
+- **Module touché** : `champollion-jsonp` (`ChampollionJsonPatch`, new `PatchLimits`).
+- **Symptôme** : `copy` inserts its value by reference, with no bound. On `{"z":[0]}`, n operations
+  `{"op":"copy","from":"/z","path":"/z/-"}` each double the text of `/z` and apply in under a millisecond, but every
+  later traversal (`toString`, a writer, `equals`, `hashCode`) visits all of it: 262,149 characters for n = 16 (a
+  641-byte patch), 16,777,221 for n = 22 (881 bytes), about 17 GB for n = 32 (1.3 KB). A failing `test` also wrote
+  both whole values into its exception message, so a `test` on such a value built all that text.
+- **Reproduction minimale** : `PatchCopyLimitTest` (`aPatchThatDoublesAnArrayAgainAndAgainIsRefused`,
+  `aFailingTestShortensLongValuesInItsMessage`).
+- **Cause** : no bound on what the `copy` operations of one `apply` insert; `toString()` of both values in the `test`
+  failure message.
+- **Correction** : the values the copies of one `apply` insert are summed, each weighed by the length of its compact
+  JSON text (strings and keys without their escapes), measured by an iterative walk that stops at the limit; beyond
+  1,000,000 characters the patch is refused with a `JsonException` naming the system property
+  `io.vidocq.champollion.jsonp.maxPatchCopySize`, which raises it (a value that is no positive integer is ignored).
+  `add`, `replace` and `test` are not counted: their value is in the patch and costs its own text; `move` removes
+  what it inserts. The `test` failure message keeps 100 characters of each value and of the path; an unknown
+  operation name is cut the same way.
+- **Change of behaviour** : a patch whose copies insert more than a million characters of JSON in one `apply` is
+  refused, where it applied. The `test` failure message is unchanged for short values.
+- **Reste ouvert** : each `add`, `copy`, `move` or `remove` copies the container it changes (the values are
+  immutable), so a patch of many operations on one large array costs the product of their number and the array's
+  size. That cost is bounded by the size of the patch and of the document, not amplified by `copy`.
+
 ## BUG-20261205-103 — Codegen: a generated REST binding exposes a property another class of the hierarchy hides
 
 - **Opening date**: 2026-12-05

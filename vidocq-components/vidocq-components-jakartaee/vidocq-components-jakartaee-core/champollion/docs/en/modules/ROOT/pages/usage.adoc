@@ -86,6 +86,8 @@ JsonPatch patch = Json.createPatchBuilder()
 JsonObject after = patch.apply(before);
 ----
 
+The `copy` operations of one `apply` may insert a million characters of JSON at most; a patch that copies more is refused with a `JsonException`. The limit and how to raise it: xref:configuration.adoc#patch-limits[Limit on JSON Patch copies].
+
 == JSON Merge Patch (RFC 7396)
 
 [source,java]
