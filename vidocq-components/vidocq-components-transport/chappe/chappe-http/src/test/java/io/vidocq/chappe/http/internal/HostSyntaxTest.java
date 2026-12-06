@@ -144,4 +144,51 @@ class HostSyntaxTest {
         assertFalse(HostSyntax.isScheme(scheme), scheme);
         assertFalse(HostSyntax.isScheme(null));
     }
+
+    /**
+     * An HTTP/2 {@code :authority} and a {@code Host} field name the same entity after the normalization of
+     * RFC 3986 §6.2 (RFC 9113 §8.3.1, BUG-20261206-01): the host case-insensitive, a percent-encoding equal whatever
+     * the case of its hex digits, the port a number whatever its leading zeros, the default port of the scheme dropped.
+     */
+    @Test
+    void twoSpellingsOfTheSameEntityAreTheSameEntity() {
+        for (String[] triplet : new String[][] {
+            {"http", "example.org", "example.org"},
+            {"http", "example.org:80", "EXAMPLE.ORG"},
+            {"HTTPS", "example.org:443", "EXAMPLE.ORG"},
+            {"http", "example.org", "example.org:00080"},
+            {"http", "example.org:", "example.org"},
+            {"ftp", "example.org:21", "example.org:00021"},
+            {"http", "caf%C3%A9.example", "caf%c3%a9.example"},
+            {"http", "[2001:DB8::7]:8443", "[2001:db8::7]:8443"},
+            {null, "example.org:8080", "EXAMPLE.ORG:8080"},
+        }) {
+            assertTrue(HostSyntax.sameEntity(triplet[0], triplet[1], triplet[2]), java.util.Arrays.toString(triplet));
+        }
+    }
+
+    @Test
+    void twoEntitiesAreNotTheSameEntity() {
+        for (String[] triplet : new String[][] {
+            {"http", "127.0.0.1", "evil.example"},
+            {"http", "example.org:8080", "example.org:8081"},
+            {"http", "example.org", "example.org:8080"},
+            {"http", "example.org:8080", "example.org"},
+            {"https", "example.org:80", "example.org"}, // 80 is not the default port of https
+            {"http", "[::1]:8443", "[::1]"},
+            {"http", "example.org", "example.org:0"},
+            {"http", "exam%70le.example", "exam%71le.example"}, // two different percent-encodings
+        }) {
+            assertFalse(HostSyntax.sameEntity(triplet[0], triplet[1], triplet[2]), java.util.Arrays.toString(triplet));
+        }
+    }
+
+    @Test
+    void noEntityIsNotTheSameEntity() {
+        assertFalse(HostSyntax.sameEntity("http", null, "example.org"));
+        assertFalse(HostSyntax.sameEntity("http", "example.org", null));
+        assertFalse(HostSyntax.sameEntity("http", "x y", "example.org"));
+        assertFalse(HostSyntax.sameEntity("http", "example.org", "x y"));
+        assertFalse(HostSyntax.sameEntity("http", "example.org:000080", "example.org")); // a port of six digits
+    }
 }

@@ -22,12 +22,11 @@ package io.vidocq.chappe.http;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ReadableByteChannel;
-import java.util.Locale;
-import java.util.Set;
 import java.util.function.Consumer;
 
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.RequestBodyTooLargeException;
+import io.vidocq.chappe.http.internal.HeaderSectionOnly;
 
 /**
  * InputStream decoding chunked transfer encoding (RFC 9112, Section 7.1).
@@ -70,22 +69,6 @@ final class ChunkedInputStream extends RequestBodyInputStream {
 
     /** Most fields of a trailer section, as of a request head (BUG-20261205-84). */
     static final int MAX_TRAILER_FIELDS = HttpRequestParser.MAX_HEADER_COUNT;
-
-    /**
-     * The fields, lower-cased, that frame the message, route it or control the connection: their value is needed
-     * before the content, so only the header section may carry them (RFC 9110 §6.5.1). Sent as trailers they are
-     * read, counted against the bounds of the section, and dropped (BUG-20261205-85).
-     */
-    static final Set<String> HEADER_SECTION_ONLY = Set.of(
-            "content-length",
-            "transfer-encoding",
-            "host",
-            "connection",
-            "keep-alive",
-            "proxy-connection",
-            "te",
-            "trailer",
-            "upgrade");
 
     private enum ChunkState {
         READ_SIZE,
@@ -440,7 +423,7 @@ final class ChunkedInputStream extends RequestBodyInputStream {
      * Adds the field {@code line} holds to {@code trailers}, created on the first one, its value without the
      * optional whitespace around it. The line must be {@code token ":" OWS field-value OWS}, with no other control
      * byte than HTAB in the value: no whitespace before the colon or at the start of the line (no obs-fold, RFC 9112
-     * §5.2), no line without a colon. A field that {@link #HEADER_SECTION_ONLY only the header section may carry} is
+     * §5.2), no line without a colon. A field that {@link HeaderSectionOnly only the header section may carry} is
      * dropped, never delivered: nothing can merge it into the headers.
      */
     private static Headers.Builder addTrailer(Headers.Builder trailers, StringBuilder line) throws IOException {
@@ -449,7 +432,7 @@ final class ChunkedInputStream extends RequestBodyInputStream {
         if (colon == 0 || colon == line.length() || line.charAt(colon) != ':') throw invalidTrailer();
         String value = fieldValue(line, colon + 1);
         String name = line.substring(0, colon);
-        if (HEADER_SECTION_ONLY.contains(name.toLowerCase(Locale.ROOT))) return trailers;
+        if (HeaderSectionOnly.contains(name)) return trailers;
         Headers.Builder builder = trailers != null ? trailers : Headers.builder();
         builder.add(name, value);
         return builder;

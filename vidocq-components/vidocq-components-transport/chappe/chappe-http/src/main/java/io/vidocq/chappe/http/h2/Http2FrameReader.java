@@ -113,6 +113,11 @@ public final class Http2FrameReader {
             case Http2Frame.TYPE_DATA -> readDataFrame(streamId, flags, length);
             case Http2Frame.TYPE_HEADERS -> readHeadersFrame(streamId, flags, length);
             case Http2Frame.TYPE_PRIORITY -> {
+                // RFC 9113 §6.3: a PRIORITY frame with a length other than 5 is a frame size error.
+                if (length != 5) {
+                    throw new Http2ConnectionException(
+                            Http2ErrorCode.FRAME_SIZE_ERROR, "PRIORITY frame: length " + length + " is not 5");
+                }
                 skipBytes(length);
                 yield null;
             }
@@ -135,6 +140,13 @@ public final class Http2FrameReader {
         int padding = 0;
 
         if ((flags & Http2Frame.FLAG_PADDED) != 0) {
+            // The pad-length byte is mandatory frame data (RFC 9113 §4.2, §6.1): a frame too
+            // small to hold it is a frame size error, not a read past the frame (BUG-20261206-01).
+            if (length < 1) {
+                throw new Http2ConnectionException(
+                        Http2ErrorCode.FRAME_SIZE_ERROR,
+                        "DATA frame: PADDED flag set but the frame is too small to hold the pad-length byte");
+            }
             padding = buffer.get() & 0xFF;
             consumed += 1;
         }
@@ -154,15 +166,28 @@ public final class Http2FrameReader {
     }
 
     private Http2Frame.HeadersFrame readHeadersFrame(int streamId, int flags, int length) throws IOException {
+        boolean padded = (flags & Http2Frame.FLAG_PADDED) != 0;
+        boolean hasPriority = (flags & Http2Frame.FLAG_PRIORITY) != 0;
+
+        // The pad-length byte and the stream-dependency/weight pair are mandatory frame data
+        // (RFC 9113 §4.2, §6.2): a frame too small to hold them is a frame size error, not a
+        // read past the frame (BUG-20261206-01).
+        int mandatory = (padded ? 1 : 0) + (hasPriority ? 5 : 0);
+        if (length < mandatory) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.FRAME_SIZE_ERROR,
+                    "HEADERS frame: length " + length + " is smaller than the " + mandatory
+                            + " bytes its flags make mandatory");
+        }
+
         int consumed = 0;
         int padding = 0;
 
-        if ((flags & Http2Frame.FLAG_PADDED) != 0) {
+        if (padded) {
             padding = buffer.get() & 0xFF;
             consumed += 1;
         }
 
-        boolean hasPriority = (flags & Http2Frame.FLAG_PRIORITY) != 0;
         int streamDependency = 0;
         int weight = 0;
 

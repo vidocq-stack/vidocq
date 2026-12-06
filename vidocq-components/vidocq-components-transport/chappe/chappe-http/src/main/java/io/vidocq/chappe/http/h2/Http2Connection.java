@@ -45,6 +45,7 @@ import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
+import io.vidocq.chappe.http.internal.HeaderSectionOnly;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.HttpTokens;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
@@ -695,7 +696,11 @@ public final class Http2Connection {
                     throw new Http2ConnectionException(
                             Http2ErrorCode.PROTOCOL_ERROR, "Pseudo-header '" + name + "' not allowed in trailers");
                 }
-                trailersBuilder.add(name, value);
+                // A field only the header section may carry is dropped, never delivered, whatever its case
+                // (RFC 9110 §6.5.1); it still counted against the limit, decoded above (BUG-20261206-01).
+                if (!HeaderSectionOnly.contains(name)) {
+                    trailersBuilder.add(name, value);
+                }
             });
             if (!withinLimit) {
                 // Trailers past the advertised limit: the response may already be under way, so no
@@ -1710,20 +1715,34 @@ public final class Http2Connection {
      * request properties, then removes them from the header list. The authority becomes the
      * {@code host} header unless the request carries one (RFC 9113 §8.3.1, CHAPPE-047).
      *
-     * @return {@code null} when the request is well-formed: its {@code :method} a token, its
-     *         {@code :scheme} a scheme, its {@code :authority} and its single {@code host} field, when
-     *         it has them, {@code host[:port]}, its {@code :path} an origin-form or the {@code *} of an
-     *         {@code OPTIONS} (BUG-20261205-86), and its method one Chappe implements; otherwise the
-     *         status it is answered with on its stream alone, 400 for a malformed request, 501 for a
-     *         method of another name or case (BUG-20261205-104)
+     * @return {@code null} when the request is well-formed: its fields hold the syntax of RFC 9113 §8.2.1, its
+     *         {@code :method} a token, its {@code :scheme} a scheme, its {@code :authority} and its single
+     *         {@code host} field, when it has them, {@code host[:port]} naming the same entity (RFC 9113 §8.3.1),
+     *         its {@code :path} an origin-form or the {@code *} of an {@code OPTIONS} (BUG-20261205-86), and its
+     *         method one Chappe implements; otherwise the status it is answered with on its stream alone, 400 for
+     *         a malformed request, 501 for a method of another name or case (BUG-20261205-104, BUG-20261206-01)
      */
     private static StatusCode extractPseudoHeaders(HttpRequestImpl request) throws Http2ConnectionException {
         // Walk headers: validate ordering, duplicates, forbidden headers (RFC 9113 §8.2.2, §8.3)
         int count = request.headerCount();
         int seen = 0;
+        boolean malformed = false;
         for (int i = 0; i < count; i++) {
             String name = request.headerName(i);
-            if (name != null) seen = checkField(name, request.headerValue(i), seen);
+            if (name == null) {
+                // A reclaimed slot holds no field: nothing to check, nothing to compact (BUG-20261206-01).
+                continue;
+            }
+            String value = request.headerValue(i);
+            if (name.isEmpty() || (name.charAt(0) != ':' && (!isFieldName(name) || !isFieldValueSyntax(value)))) {
+                // A field with no name, or a regular field breaking the field syntax of RFC 9113 §8.2.1 — a name
+                // a token without an uppercase and without a colon, a value without NUL, CR or LF and without a
+                // leading or trailing whitespace — is malformed; it used to end the connection with INTERNAL_ERROR
+                // and a WARNING per frame, at name.charAt(0) (BUG-20261206-01).
+                malformed = true;
+            } else {
+                seen = checkField(name, value, seen);
+            }
         }
 
         // :method and :path are required (RFC 9113 §8.3.1)
@@ -1734,7 +1753,33 @@ public final class Http2Connection {
             throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Missing required :path pseudo-header");
         }
 
-        return applyPseudoHeaders(request, count);
+        return applyPseudoHeaders(request, count, malformed);
+    }
+
+    /**
+     * Whether {@code name} is a regular field name (RFC 9113 §8.2.1): a token — so no control byte, no space and no
+     * colon — without an uppercase character. {@link #FORBIDDEN_HEADERS} is case-sensitive, so "Connection" used to
+     * be served (BUG-20261206-01).
+     */
+    private static boolean isFieldName(String name) {
+        if (!HttpTokens.isToken(name)) return false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c >= 'A' && c <= 'Z') return false;
+        }
+        return true;
+    }
+
+    /**
+     * Whether {@code value} is a field value (RFC 9113 §8.2.1): {@link HeaderFields#isFieldValue}, so no NUL, no CR
+     * and no LF, without a leading or trailing SP or HTAB. An empty value is a valid field value.
+     */
+    private static boolean isFieldValueSyntax(String value) {
+        if (!HeaderFields.isFieldValue(value)) return false;
+        if (value.isEmpty()) return true;
+        char first = value.charAt(0);
+        char last = value.charAt(value.length() - 1);
+        return first != ' ' && first != '\t' && last != ' ' && last != '\t';
     }
 
     /**
@@ -1790,23 +1835,27 @@ public final class Http2Connection {
      * The {@code host} header from {@code :authority} is added once the list is compacted: added
      * before, it fell past the new end of the list and was lost (CHAPPE-047).
      *
+     * @param malformed whether a field of the list broke the field syntax of RFC 9113 §8.2.1
      * @return {@code null} when the {@code :method}, the {@code :scheme}, the {@code :authority}, the
      *         {@code host} fields and the {@code :path} are well-formed and the method is one Chappe
      *         implements; 400 when one is malformed: {@code uri()} is built from the host and the path,
      *         and a {@code /}, {@code ?} or {@code #} in the host, or a path of no form, moved its path
-     *         away from the one the router matched (BUG-20261205-86); 501 for a method token Chappe does
-     *         not implement, matched case-sensitively: {@code get} was served as {@code GET}, and
-     *         {@code BREW} failed the whole connection (BUG-20261205-104)
+     *         away from the one the router matched (BUG-20261205-86); a {@code host} field naming another
+     *         entity than the {@code :authority} is malformed too (RFC 9113 §8.3.1, BUG-20261206-01);
+     *         501 for a method token Chappe does not implement, matched case-sensitively: {@code get}
+     *         was served as {@code GET}, and {@code BREW} failed the whole connection (BUG-20261205-104)
      */
-    private static StatusCode applyPseudoHeaders(HttpRequestImpl request, int count) {
+    private static StatusCode applyPseudoHeaders(HttpRequestImpl request, int count, boolean malformed) {
         String authority = null;
+        String scheme = null;
         String path = null;
         String method = null;
-        boolean wellFormed = true;
+        boolean wellFormed = !malformed;
         int write = 0;
         for (int read = 0; read < count; read++) {
             String name = request.headerName(read);
-            if (name == null) continue; // a dropped field: its slot is reclaimed
+            // A dropped field: its slot is reclaimed. The empty name never reaches charAt(0) (BUG-20261206-01).
+            if (name == null || name.isEmpty()) continue;
             String value = request.headerValue(read);
             if (name.charAt(0) != ':') {
                 request.setHeaderName(write, name);
@@ -1814,15 +1863,18 @@ public final class Http2Connection {
                 write++;
             } else if (PSEUDO_AUTHORITY.equals(name)) {
                 authority = value;
-                wellFormed &= HostSyntax.isHost(value);
+                wellFormed &= HostSyntax.isHost(value) && isFieldValueSyntax(value);
             } else if (PSEUDO_SCHEME.equals(name)) {
-                // Checked, not applied: the scheme of uri() is the connection's.
-                wellFormed &= HostSyntax.isScheme(value);
+                // The scheme of uri() is the connection's; kept to normalize an authority against its host field.
+                scheme = value;
+                wellFormed &= HostSyntax.isScheme(value) && isFieldValueSyntax(value);
             } else if (PSEUDO_PATH.equals(name)) {
                 path = value;
+                wellFormed &= isFieldValueSyntax(value);
                 request.setRawUri(value);
             } else { // :method
                 method = value;
+                wellFormed &= isFieldValueSyntax(value);
             }
         }
         // Clear trailing slots
@@ -1832,11 +1884,33 @@ public final class Http2Connection {
         }
         request.setHeaderCount(write);
 
+        return methodAndPathStatus(
+                request, method, path, wellFormed && hostAndAuthorityAgree(request, scheme, authority));
+    }
+
+    /**
+     * Adds the {@code host} header the {@code :authority} names once the header list is compacted, or checks the
+     * single {@code host} field of the request against it (RFC 9113 §8.3.1).
+     *
+     * @return {@code false} when a {@code host} field names another entity than the {@code :authority} — it used
+     *         to win over the authority and be served, whatever entity it named (BUG-20261206-01) — when the
+     *         request carries more than one {@code host} field, or when one of them is of no
+     *         {@code host[:port]} form
+     */
+    private static boolean hostAndAuthorityAgree(HttpRequestImpl request, String scheme, String authority) {
         int hosts = hostFields(request);
-        if (authority != null && hosts == 0) {
+        if (authority == null) return hosts >= 0 && hosts <= 1;
+        if (hosts == 0) {
             request.addHeader("host", authority);
+            return true;
         }
-        return methodAndPathStatus(request, method, path, wellFormed && hosts >= 0 && hosts <= 1);
+        if (hosts != 1) return false; // -1: a host field of no host[:port] form; 2 or more: duplicate host fields
+        for (int i = 0; i < request.headerCount(); i++) {
+            if ("host".equalsIgnoreCase(request.headerName(i))) {
+                return HostSyntax.sameEntity(scheme, authority, request.headerValue(i));
+            }
+        }
+        return true; // hosts == 1: the field is there
     }
 
     /**

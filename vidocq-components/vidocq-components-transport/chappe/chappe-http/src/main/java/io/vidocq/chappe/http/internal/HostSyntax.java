@@ -47,6 +47,64 @@ public final class HostSyntax {
         return end == value.length() || (value.charAt(end) == ':' && isPort(value, end + 1, value.length()));
     }
 
+    /**
+     * Whether {@code authority} (an HTTP/2 {@code :authority}) and {@code host} (a {@code Host} field) name the same
+     * entity (RFC 9113 §8.3.1), after the normalization of RFC 3986 §6.2: the host lower-cased, its percent-encodings
+     * upper-cased, the port read as a number so leading zeros drop, and the default port of {@code scheme} dropped
+     * (80 for {@code http}, 443 for {@code https}, whatever the case of {@code scheme}). An IPv6 literal is compared
+     * as written: no compression is expanded. {@code false} when either is not {@code uri-host [":" port]}.
+     */
+    public static boolean sameEntity(String scheme, String authority, String host) {
+        if (!isHost(authority) || !isHost(host)) return false;
+        int defaultPort = defaultPort(scheme);
+        return normalizeHostPort(authority, defaultPort).equals(normalizeHostPort(host, defaultPort));
+    }
+
+    /** The default port of {@code scheme} (RFC 3986 §6.2.3): 80 for http, 443 for https, -1 for any other. */
+    private static int defaultPort(String scheme) {
+        if (scheme == null) return -1;
+        if (scheme.equalsIgnoreCase("http")) return 80;
+        if (scheme.equalsIgnoreCase("https")) return 443;
+        return -1;
+    }
+
+    /**
+     * {@code hostPort}, an authority or a host that {@link #isHost} accepts, in one comparable string: the host
+     * lower-cased, its percent-encodings upper-cased, the port a number when it is not the default port, and nothing
+     * for an absent or empty port.
+     */
+    private static String normalizeHostPort(String hostPort, int defaultPort) {
+        int end = hostPort.startsWith("[") ? ipLiteralEnd(hostPort) : regNameEnd(hostPort); // just after the host
+        var normalized = new StringBuilder(end + 7);
+        // The hex digits of a percent-encoding of three characters (regNameCharEnd) are case-insensitive: the
+        // two characters after a '%' keep the encoding's upper case, the loop never skipping ahead of them.
+        int hexDigits = 0;
+        for (int i = 0; i < end; i++) {
+            char c = hostPort.charAt(i);
+            if (c == '%') {
+                normalized.append('%');
+                hexDigits = 2;
+            } else if (hexDigits > 0) {
+                normalized.append(toUpperHex(c));
+                hexDigits--;
+            } else {
+                normalized.append(Character.toLowerCase(c));
+            }
+        }
+        if (end == hostPort.length() || end + 1 == hostPort.length())
+            return normalized.toString(); // no port, or "host:"
+        int port = 0;
+        for (int i = end + 1; i < hostPort.length(); i++) {
+            port = port * 10 + (hostPort.charAt(i) - '0'); // isPort: digits only, at most 65535
+        }
+        if (port != defaultPort) normalized.append(':').append(port);
+        return normalized.toString();
+    }
+
+    private static char toUpperHex(char c) {
+        return c >= 'a' && c <= 'f' ? (char) (c - 'a' + 'A') : c;
+    }
+
     /** The index just after the IPv6 literal in brackets that starts {@code value}; -1 when it is none. */
     private static int ipLiteralEnd(String value) {
         int close = value.indexOf(']');

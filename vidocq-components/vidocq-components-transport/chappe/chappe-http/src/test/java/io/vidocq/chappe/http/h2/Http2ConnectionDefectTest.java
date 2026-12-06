@@ -26,6 +26,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.WritableByteChannel;
+import java.nio.charset.StandardCharsets;
 
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.ServerConfig;
@@ -74,6 +75,42 @@ class Http2ConnectionDefectTest {
         connection.run();
 
         assertEquals(Http2ErrorCode.INTERNAL_ERROR.code(), goawayErrorCode(wire.toByteArray()));
+    }
+
+    @Test
+    void aFrameTooSmallForItsFlagsEndsTheConnectionWithFrameSizeError() {
+        // DATA, PADDED, length 0: the pad-length byte is mandatory frame data (RFC 9113 §4.2, §6.1).
+        // The read used to go past the frame and end the connection with INTERNAL_ERROR plus a
+        // WARNING log per frame a client chooses; it is a FRAME_SIZE_ERROR now (BUG-20261206-01).
+        byte[] preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+        byte[] emptySettings = {0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00};
+        byte[] paddedDataOfLengthZero = {0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x01};
+        var wire = new ByteArrayOutputStream();
+        var connection = new Http2Connection(
+                FrameChannels.finite(concat(preface, emptySettings, paddedDataOfLengthZero)),
+                (WritableByteChannel) Channels.newChannel(wire),
+                new ConnectionInfo(0, null, null, null),
+                _ -> Response.ok("unused"),
+                ServerConfig.DEFAULT,
+                ByteBuffer.allocate(1024).flip()); // empty, in read mode
+
+        connection.run();
+
+        assertEquals(Http2ErrorCode.FRAME_SIZE_ERROR.code(), goawayErrorCode(wire.toByteArray()));
+    }
+
+    private static byte[] concat(byte[]... parts) {
+        int total = 0;
+        for (byte[] part : parts) {
+            total += part.length;
+        }
+        var joined = new byte[total];
+        int at = 0;
+        for (byte[] part : parts) {
+            System.arraycopy(part, 0, joined, at, part.length);
+            at += part.length;
+        }
+        return joined;
     }
 
     /** The error code of the GOAWAY frame written, or -1. */

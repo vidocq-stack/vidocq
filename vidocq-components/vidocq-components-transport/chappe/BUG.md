@@ -5,6 +5,60 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261206-01 — HTTP/2: four malformed-input holes — short frames, a `host` field naming another entity, header-section-only trailers, field syntax
+
+- **Date**: 2026-12-06
+- **Status**: FIXED on `fix/chappe-h2-malformed-input`
+- **Module**: `chappe-http` (`Http2FrameReader`, `Http2Connection`, `HostSyntax`, `ChunkedInputStream`, new
+  `HeaderSectionOnly`), `chappe-tests`
+- **Origin**: security review `Vidocq/vidocq-security-scans`, issues #20, #108, #109 and #113
+- **Symptom**:
+  - **(#20)** A DATA frame flagged PADDED with a length below 1, a HEADERS frame shorter than its flags require
+    (PADDED: 1 byte, PRIORITY: 5), and a PRIORITY frame whose length is not 5 reached the frame reader without a
+    check: `BufferUnderflowException` inside `Http2FrameReader` and a null PRIORITY frame. Each ended the whole
+    connection with `GOAWAY(INTERNAL_ERROR)` and a `WARNING` per frame instead of a `FRAME_SIZE_ERROR` stream error.
+  - **(#108)** A `host` field identifying an entity differing from the `:authority` pseudo-header (`:authority:
+    127.0.0.1` with `host: evil.example`, `example.org:8080` with `example.org:8081`, `[::1]:8443` with `[::1]`)
+    was served `200`: the host field won over the authority and `uri()` was built from it (BUG-20261205-86 path).
+    RFC 9113 §8.3.1: "A server SHOULD treat a request as malformed if it contains a Host header field that
+    identifies an entity that differs from the entity in the ':authority' pseudo-header field."
+  - **(#109)** A trailer carrying a field only the header section may carry (`Content-Length`,
+    `Transfer-Encoding`, `Host`, `Connection`, `Keep-Alive`, `Proxy-Connection`, `Te`, `Trailer`, `Upgrade`, RFC
+    9110 §6.5.1) was delivered to the handler over HTTP/2: the HTTP/1.1 chunked path drops them (BUG-20261205-85),
+    the HTTP/2 trailer section did not, whatever the case of the name.
+  - **(#113)** The field syntax of RFC 9113 §8.2.1 was not checked on the HTTP/2 request head: a field with an
+    empty name threw `StringIndexOutOfBoundsException` at `name.charAt(0)` — the whole connection ended with
+    `GOAWAY(INTERNAL_ERROR)` and a `WARNING` flood; an uppercase name (`X-Foo`, and `Connection` past the
+    case-sensitive `FORBIDDEN_HEADERS` set), a colon or a space in a regular name, a control byte in a name or a
+    value, a value starting or ending with SP or HTAB were all served `200`.
+- **Minimal repro**: `Http2ShortFrameTest` (6 cases, 4 red before the fix), `Http2ConnectionDefectTest`
+  (GOAWAY `FRAME_SIZE_ERROR`); `HostAuthorityValidationTest.anHttp2HostThatNamesAnotherEntityThanTheAuthorityIsRefused`
+  (`200` before the fix) and `…IsServed` (guards, green before); `Http2TrailersTest.aHeaderSectionOnlyTrailerIsDroppedWhateverItsCase`
+  (the 9 fields delivered before the fix); `HostAuthorityValidationTest.anHttp2FieldOfNoSyntaxIsRefusedOnItsStreamAlone`
+  (`GOAWAY (error 2)` before the fix), `…anHttp2PseudoHeaderValueOfNoSyntaxIsRefused` (guards, the dedicated
+  validators already refuse them); `HostSyntaxTest` for `sameEntity`.
+- **Cause**: the frame reader read the padded and priority bytes without pre-checking the frame length; the
+  pseudo-header walk applied the pseudo-headers without ever comparing the `host` field to the `:authority`
+  (`:scheme` was checked and dropped, its default port never known); the HTTP/2 trailer callback added every
+  decoded field to the builder; the field walk called `name.charAt(0)` and `checkField` on any name, with no
+  syntax check at all.
+- **Fix**: `Http2FrameReader` pre-checks the frame length before the pad and priority reads: DATA with PADDED
+  below 1 byte, HEADERS below the bytes its flags require, PRIORITY not exactly 5 — each a `FRAME_SIZE_ERROR`
+  (RFC 9113 §4.3, §6.2, §6.3). `HostSyntax.sameEntity(scheme, authority, host)` compares two authorities after
+  the normalization of RFC 3986 §6.2 — the host lower-cased, its percent-encodings upper-cased, the port a number
+  so leading zeros drop, the default port of the scheme dropped (80 http, 443 https, whatever the case of the
+  scheme); `applyPseudoHeaders` keeps `:scheme` and, when the request carries one `host` field with an
+  `:authority`, answers `400` on the stream when they name different entities. New `HeaderSectionOnly` (in
+  `io.vidocq.chappe.http.internal`) holds the nine fields with a case-insensitive `contains`; `ChunkedInputStream`
+  delegates to it and the HTTP/2 trailer callback drops a matching field, never delivering it — the field still
+  counts against the header-block limit, decoded before the callback. The field walk flags a malformed field —
+  empty name, name that is not a token without an uppercase and without a colon, value that is not a field value
+  without a leading or trailing SP or HTAB (`HeaderFields.isToken`, `isFieldValue`) — drops it from the compacted
+  list and answers `400` on the stream through the existing refusal path; the pseudo-header values are value-checked
+  too, and both walks guard the empty name before `charAt(0)`. No public API change.
+
+---
+
 ## BUG-20261205-104 — HTTP/1.1: a bare CR or a control byte in the request head was dropped instead of refused (request smuggling)
 
 - **Date**: 2026-12-05

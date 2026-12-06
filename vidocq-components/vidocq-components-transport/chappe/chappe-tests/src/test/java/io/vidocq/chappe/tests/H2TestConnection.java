@@ -57,6 +57,7 @@ final class H2TestConnection implements AutoCloseable {
     static final int PROTOCOL_ERROR = 0x1;
     static final int FLOW_CONTROL_ERROR = 0x3;
     static final int STREAM_CLOSED = 0x5;
+    static final int FRAME_SIZE_ERROR = 0x6;
     static final int REFUSED_STREAM = 0x7;
     static final int CANCEL = 0x8;
     static final int COMPRESSION_ERROR = 0x9;

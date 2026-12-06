@@ -356,6 +356,117 @@ class HostAuthorityValidationTest {
         }
     }
 
+    /**
+     * A {@code host} field that identifies an entity differing from the {@code :authority} makes the request malformed
+     * (RFC 9113 §8.3.1): 400 on its stream alone. The host used to win over the authority and be served (the server
+     * built {@code uri()} from it, BUG-20261205-86), whatever entity it named (BUG-20261206-01).
+     */
+    @Test
+    void anHttp2HostThatNamesAnotherEntityThanTheAuthorityIsRefused() throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            int stream = 1;
+            for (String[] pair : new String[][] {
+                {"127.0.0.1", "evil.example"},
+                {"example.org:8080", "example.org:8081"},
+                {"example.org", "example.org:8080"},
+                {"[::1]:8443", "[::1]"},
+            }) {
+                h2.headers(stream, true, concat(block("http", pair[0]), literalWithoutIndexing("host", pair[1])));
+                h2.flush();
+                assertEquals("400", h2.reply(stream).status(), pair[0] + " vs " + pair[1]);
+                stream += 2;
+            }
+            // The connection lives on: a well-formed request on it is served.
+            h2.headers(stream, true, block("http", "127.0.0.1"));
+            h2.flush();
+            assertEquals("200", h2.reply(stream).status());
+        }
+        assertEquals(1, calls.get(), "only the well-formed request reaches the handler");
+    }
+
+    /**
+     * The same entity spelled differently is served (RFC 9113 §8.3.1, scheme-based normalization of RFC 3986 §6.2):
+     * the host case-insensitive, the default port of the scheme dropped, the port a number whatever its leading zeros.
+     */
+    @Test
+    void anHttp2HostThatNamesTheSameEntityAsTheAuthorityIsServed() throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            int stream = 1;
+            for (String[] pair : new String[][] {
+                {"example.org:80", "EXAMPLE.ORG"},
+                {"example.org", "example.org:00080"},
+                {"EXAMPLE.ORG:80", "example.org"},
+                {"[2001:DB8::7]:8443", "[2001:db8::7]:8443"},
+            }) {
+                h2.headers(stream, true, concat(block("http", pair[0]), literalWithoutIndexing("host", pair[1])));
+                h2.flush();
+                var reply = h2.reply(stream);
+                assertEquals("200", reply.status(), pair[0] + " vs " + pair[1]);
+                assertEquals(pair[1] + "|" + TARGET + "|" + TARGET, reply.body());
+                stream += 2;
+            }
+        }
+        assertEquals(4, calls.get(), "every request reaches the handler");
+    }
+
+    /**
+     * A field whose name or value breaks the HTTP/2 field syntax (RFC 9113 §8.2.1) makes the request malformed: 400
+     * on its stream alone. An empty name used to end the whole connection with {@code GOAWAY(INTERNAL_ERROR)} and a
+     * {@code WARNING} per frame ({@code StringIndexOutOfBounds} at {@code name.charAt(0)}), and an uppercase name or a
+     * control byte in a value was served (BUG-20261206-01).
+     */
+    @Test
+    void anHttp2FieldOfNoSyntaxIsRefusedOnItsStreamAlone() throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            int stream = 1;
+            for (String[] field : new String[][] {
+                {"", "x"}, // no name at all
+                {"X-Foo", "bar"}, // an uppercase name
+                {"Connection", "close"}, // an uppercase connection-specific name
+                {"x:y", "v"}, // a colon in a regular name
+                {"x y", "v"}, // a space in a name
+                {"x", "a\u0000b"}, // NUL in a value
+                {"x", "a\r\nb"}, // CR and LF in a value
+                {"x", " a"}, // a value starting with SP
+                {"x", "a\t"}, // a value ending with HTAB
+            }) {
+                h2.headers(
+                        stream, true, concat(block("http", "127.0.0.1"), literalWithoutIndexing(field[0], field[1])));
+                h2.flush();
+                assertEquals("400", h2.reply(stream).status(), "'" + field[0] + "': '" + field[1] + "'");
+                stream += 2;
+            }
+            // The connection lives on: a well-formed request on it is served.
+            h2.headers(stream, true, block("http", "127.0.0.1"));
+            h2.flush();
+            assertEquals("200", h2.reply(stream).status());
+        }
+        assertEquals(1, calls.get(), "only the well-formed request reaches the handler");
+    }
+
+    /**
+     * A pseudo-header value that breaks the field syntax (RFC 9113 §8.2.1) makes the request malformed too, on its
+     * stream alone: the dedicated checks of :method, :path, :scheme and :authority already refuse most of them, and
+     * the value syntax closes the rest (BUG-20261206-01).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"a\u0000b", "a\r\nb", " a", "a "})
+    void anHttp2PseudoHeaderValueOfNoSyntaxIsRefused(String value) throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(
+                    1,
+                    true,
+                    concat(
+                            literalWithoutIndexing(":method", "GET"),
+                            literalWithoutIndexing(":scheme", "http"),
+                            literalWithoutIndexing(":authority", "127.0.0.1"),
+                            literalWithoutIndexing(":path", value)));
+            h2.flush();
+            assertEquals("400", h2.reply(1).status());
+        }
+        assertEquals(0, calls.get(), "the handler must not run");
+    }
+
     /** A GET of {@link #TARGET} with this {@code :scheme} and {@code :authority}. */
     private static byte[] block(String scheme, String authority) {
         return concat(

@@ -161,6 +161,76 @@ class Http2TrailersTest {
         }
     }
 
+    /**
+     * A field only the header section may carry, sent as a trailer, is read and dropped, never delivered to the
+     * handler (RFC 9110 §6.5.1, RFC 9112 §8.1), whatever its case: field names are case-insensitive, so a
+     * {@code Content-Length} trailer frames the message just the same. The HTTP/1.1 chunked path already dropped
+     * them (BUG-20261205-85); the HTTP/2 trailer section delivered them (BUG-20261206-01).
+     */
+    @Test
+    void aHeaderSectionOnlyTrailerIsDroppedWhateverItsCase() throws Exception {
+        var receivedTrailers = new AtomicReference<Map<String, String>>();
+        startServer(req -> {
+            try {
+                req.body().asInputStream().readAllBytes();
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+            var snap = new LinkedHashMap<String, String>();
+            for (var entry : req.trailers()) {
+                snap.put(entry.name(), entry.value());
+            }
+            receivedTrailers.set(snap);
+            return Response.ok();
+        });
+
+        try (var socket = new Socket()) {
+            socket.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 5000);
+            socket.setSoTimeout(5000);
+            var in = new DataInputStream(socket.getInputStream());
+            var out = new DataOutputStream(socket.getOutputStream());
+
+            sendPrefaceAndSettings(in, out);
+
+            // POST / with body and trailers
+            byte[] headerBlock = encodeRequestHeaders("POST", "/", "5");
+            writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS, 1, headerBlock);
+            writeFrame(out, TYPE_DATA, 0, 1, "hello".getBytes(StandardCharsets.UTF_8));
+
+            // The nine header-section-only fields, some in mixed case, plus one valid trailer.
+            var dropped = new LinkedHashMap<String, String>();
+            dropped.put("Content-Length", "99");
+            dropped.put("transfer-encoding", "chunked");
+            dropped.put("HOST", "evil.example");
+            dropped.put("Connection", "close");
+            dropped.put("keep-alive", "timeout=5");
+            dropped.put("Proxy-Connection", "keep-alive");
+            dropped.put("Te", "trailers");
+            dropped.put("Trailer", "Expires");
+            dropped.put("Upgrade", "h2c");
+            dropped.put("x-client-status", "42");
+            writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, encodeTrailers(dropped));
+            out.flush();
+
+            readUntilEndStream(in, 1);
+
+            var trailers = receivedTrailers.get();
+            assertNotNull(trailers, "handler did not observe trailers");
+            assertEquals(
+                    Map.of("x-client-status", "42"),
+                    trailers,
+                    "only the valid trailer must reach the handler, whatever the case of a dropped one");
+
+            // The connection lives on: the next request is served on a new stream.
+            writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS, 3, encodeRequestHeaders("POST", "/", "5"));
+            writeFrame(out, TYPE_DATA, 0, 3, "hello".getBytes(StandardCharsets.UTF_8));
+            writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 3, encodeTrailers(Map.of("x-last", "1")));
+            out.flush();
+
+            readUntilEndStream(in, 3);
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Helpers H2 client minimal
     // -------------------------------------------------------------------------
