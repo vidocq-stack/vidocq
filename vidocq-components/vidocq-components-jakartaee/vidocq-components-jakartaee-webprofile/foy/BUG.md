@@ -30,14 +30,25 @@
     it to its end and the stream lasts as long as the pipeline; its release (a reset, the end of the connection)
     makes the next write or flush fail with an `IOException`. Over HTTP/1.x it keeps its length
     (`Content-Length: 0` is still sent).
-  - Over HTTP/1.x the release of a committed body waits for the end of the pipeline (`ExchangeHold`), and for the
-    threads `AsyncContext.start` ran, which may outlive their cycle (a write failure ends the cycle with an error
-    while the thread still runs): Chappe neither resets the `Request` nor parses the next request before then. It
-    returns earlier in one case only: a live body, for a request without a body, on a connection Chappe closes after
-    the response (HTTP/1.0 without `keep-alive`, `Connection: close`). Its client gets the end of the connection at
-    once, as before, and Chappe parses no next request, so the `Request` stays as the servlet reads it. A request
-    with a body waits: the servlet may still read it, and Chappe would drain it and give the connection's buffer
-    back to its pool (Chappe's BUG-20261205-105). `ExchangeHoldConnectionReuseTest` pins that reading of the
+  - Over HTTP/1.x the release of a committed body waits for the end of the pipeline (`ExchangeHold`): Chappe
+    neither resets the `Request` nor parses the next request before then. It returns earlier in one case only: a
+    live body, for a request without a body, on a connection Chappe closes after the response (HTTP/1.0 without
+    `keep-alive`, `Connection: close`). Its client gets the end of the connection at once, as before, and Chappe
+    parses no next request, so the `Request` stays as the servlet reads it. A request with a body waits, so its
+    client sees the end of the connection only once the servlet returned: the servlet may still read the body, and
+    Chappe would drain it and give the connection's buffer back to its pool (Chappe's BUG-20261205-105).
+  - A thread of the application may outlive the pipeline: one `AsyncContext.start` ran for a cycle that completed,
+    timed out or failed, or a thread of the application's own after `complete()`. Nothing waits for it: when the
+    pipeline ends, a request that opened an async cycle swaps Chappe's `Request` for a copy of what it reads of it
+    (`HttpServletRequestImpl.keepOwnCopy`, `RequestCopy`), before Chappe may recycle it, so such a thread reads its
+    own request while the connection serves the next. A `StampedLock` orders the swap with the reads: a read that
+    overlapped it is read again from the copy. The copy costs one `Headers` built from the request's headers, once
+    per async request over HTTP/1.x; the reads cost two volatile reads and a fence, no lock. The body of the copy is
+    the exchange's own, which Chappe detaches once the exchange ended: reading it then fails. Repro:
+    `ExchangeEndsWithPipelineEndToEndTest.http11AThreadThatOutlivesItsRequestReadsItsOwnWhileTheNextIsServed` (a
+    `HEAD` whose `AsyncContext.start` thread completes and keeps running; an async timeout with a buffered error
+    response; the application's own thread after `complete()`, buffered and committed). Before this fix all three
+    read `GET /next Bearer bob-token` (the last two since before this bug). `ExchangeHoldConnectionReuseTest` pins that reading of the
     `Connection` header to Chappe's on the wire. While it waits, it arms Chappe's disconnect probe
     (`Request.onDisconnect`): a client that leaves, or that left before the head was written, closes the body, so
     the servlet's next write fails, and the wait goes on. A client that half-closed behind pipelined requests gets
@@ -48,7 +59,9 @@
     running (it read `GET /next Bearer bob-token`), and a client that simply left had the `Request` reset under it
     (`getMethod()` threw a `NullPointerException`). The second made Chappe close the connection once its probe
     fired, which lost the requests of a client that half-closed after pipelining them, and hid that an async cycle
-    ended by a write failure ended the wait while its `AsyncContext.start` thread still read the request. Repro:
+    ended by a write failure ended the wait while its `AsyncContext.start` thread still read the request. The third
+    joined those threads, so a thread that kept running after `complete()` held the keep-alive connection, and its
+    pipelined requests, as long as it ran. Repro:
     `ExchangeEndsWithPipelineEndToEndTest.http11AClientThatHalfCloses*` (async variants included) and
     `http11TheRequestOfARunningServletOutlivesItsClient`; for the early return on a request with a body,
     `http1AServletThatReadsItsBodyAfterAnsweringReadsItsOwnClientOnly` (it read another client's response).
@@ -58,7 +71,9 @@
     for a request with a body (a `204` answering a `POST`), a client that leaves while the servlet still runs is not
     seen: the pipeline keeps its connection (one per connection, the next request waits) until it returns. Over
     HTTP/1.1, a servlet that writes past a declared `Content-Length` sees no client leave either: Chappe waits on
-    the body, which writes nothing more to the socket.
+    the body, which writes nothing more to the socket. A request that opened no async cycle keeps no copy: a
+    servlet that hands its request to a thread of its own without `startAsync()` (outside the lifetime the Servlet
+    specification gives the request object) still reads Chappe's recycled `Request` from that thread once it returned.
 
 ## BUG-20261205-83 — Two end-to-end tests read what the server records after the response, before it records it
 

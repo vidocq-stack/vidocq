@@ -78,7 +78,20 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class HttpServletRequestImpl implements HttpServletRequest {
 
+    /**
+     * The request chappe handed over: over HTTP/1.x, chappe recycles it for the next request of the
+     * connection. Only the TLS session, read when the request is built and for the peer certificates,
+     * is read from it directly: it belongs to the connection, and nothing recycles it. The rest goes
+     * through {@link #fromChappe}.
+     */
     private final Request chappe;
+    /**
+     * What this request reads: {@link #chappe}, or its copy once the exchange ended
+     * ({@link #keepOwnCopy()}). Only read through {@link #fromChappe}.
+     */
+    private volatile Request source;
+    /** Orders the swap to the copy with the reads of {@link #source} (BUG-20261205-87). */
+    private final java.util.concurrent.locks.StampedLock sourceSwap = new java.util.concurrent.locks.StampedLock();
     private final String contextPath;
     private final String servletPath;
     private final String pathInfo;
@@ -101,6 +114,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
                                   String contextPath, String servletPath, String pathInfo,
                                   SessionManager sessionManager) {
         this.chappe = chappe;
+        this.source = chappe;
         this.servletContext = ctx;
         this.contextPath = contextPath;
         this.servletPath = servletPath;
@@ -112,6 +126,51 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     /** The request chappe handed over, as the handlers in front of the bridge made it; {@code null} in a test. */
     Request chappeRequest() {
         return chappe;
+    }
+
+    /**
+     * What {@code reader} reads of the request: of chappe's request while the exchange runs, of its copy
+     * afterwards. A read that overlapped the swap to the copy is read again from the copy, so it never
+     * returns what chappe's recycled request holds then: the next request of the connection. The
+     * common case costs two volatile reads and a fence, with no lock taken. {@code reader} must return
+     * a value that no longer reads the request (a {@code String}, a copied list), never a view of it.
+     */
+    private <T> T fromChappe(java.util.function.Function<Request, T> reader) {
+        long stamp = sourceSwap.tryOptimisticRead();
+        if (stamp != 0L) {
+            try {
+                T value = reader.apply(source);
+                if (sourceSwap.validate(stamp)) return value;
+            } catch (RuntimeException e) {
+                // chappe's request was reset under the read: read the copy instead
+                if (sourceSwap.validate(stamp)) throw e;
+            }
+        }
+        long held = sourceSwap.readLock(); // the swap is in progress, or happened during the read
+        try {
+            return reader.apply(source);
+        } finally {
+            sourceSwap.unlockRead(held);
+        }
+    }
+
+    /**
+     * The exchange ends (the pipeline is done with the request), before chappe may reset its request
+     * or parse the next request into it: when a thread of the application may still read this request
+     * (it opened an async cycle, so a thread of that cycle or of the application's own may outlive
+     * it), the request keeps a copy of what it reads of chappe's from now on (BUG-20261205-87). The
+     * copy costs one {@link io.vidocq.chappe.api.Headers} built from the request's headers, once per
+     * async request over HTTP/1.x; HTTP/2 hands each stream a request of its own, which nothing
+     * recycles.
+     */
+    void keepOwnCopy() {
+        if (chappe == null || !asyncOpened || chappe.version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return;
+        long held = sourceSwap.writeLock();
+        try {
+            if (source == chappe) source = RequestCopy.of(chappe);
+        } finally {
+            sourceSwap.unlockWrite(held);
+        }
     }
 
     /**
@@ -230,28 +289,31 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     // ---- Request line & URI ----
 
     @Override public String getAuthType() { return authType; }
-    @Override public String getMethod() { return chappe.method().name(); }
+    @Override public String getMethod() { return fromChappe(r -> r.method().name()); }
     /** {@code protocol/major.minor}, as the Servlet Javadoc requires: HTTP/2 is {@code HTTP/2.0}. */
     @Override public String getProtocol() {
-        return switch (chappe.version()) {
+        return switch (version()) {
             case HTTP_1_0 -> "HTTP/1.0";
             case HTTP_1_1 -> "HTTP/1.1";
             case HTTP_2 -> "HTTP/2.0";
         };
     }
-    @Override public String getScheme() { return chappe.scheme(); }
-    @Override public boolean isSecure() { return chappe.isSecure(); }
+    /** The HTTP version of the request: connection-level, so read from chappe's request at any time. */
+    private io.vidocq.chappe.api.HttpVersion version() { return fromChappe(Request::version); }
+    @Override public String getScheme() { return fromChappe(Request::scheme); }
+    @Override public boolean isSecure() { return fromChappe(Request::isSecure); }
     /** The request URI as received: neither decoded nor normalised, path parameters included. */
-    @Override public String getRequestURI() { return chappe.path(); }
+    @Override public String getRequestURI() { return fromChappe(Request::path); }
     @Override public StringBuffer getRequestURL() {
         StringBuffer sb = new StringBuffer();
-        sb.append(chappe.scheme()).append("://").append(getServerName());
+        String scheme = getScheme();
+        sb.append(scheme).append("://").append(getServerName());
         int port = getServerPort();
-        if (("http".equals(chappe.scheme()) && port != 80)
-                || ("https".equals(chappe.scheme()) && port != 443)) {
+        if (("http".equals(scheme) && port != 80)
+                || ("https".equals(scheme) && port != 443)) {
             sb.append(':').append(port);
         }
-        sb.append(chappe.path());
+        sb.append(getRequestURI());
         return sb;
     }
     @Override public String getContextPath() {
@@ -264,7 +326,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     @Override public String getPathInfo() { return pathInfo; }
     @Override public String getPathTranslated() { return null; }
     @Override public String getQueryString() {
-        String q = chappe.query();
+        String q = fromChappe(Request::query);
         return q == null || q.isEmpty() ? null : q;
     }
     /** Source of {@link #getRequestId()}: unique within the JVM, never reused. */
@@ -277,22 +339,24 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
 
     /** {@code ""} on HTTP/1.x; on HTTP/2, the stream identifier Chappe reports. */
     @Override public String getProtocolRequestId() {
-        var stream = chappe.streamId();
+        var stream = fromChappe(Request::streamId);
         return stream.isPresent() ? Integer.toString(stream.getAsInt()) : "";
     }
 
     // ---- Headers ----
 
     @Override public String getHeader(String name) {
-        return chappe.headers().first(name).orElse(null);
+        return fromChappe(r -> r.headers().firstOrNull(name));
     }
     @Override public Enumeration<String> getHeaders(String name) {
-        return Collections.enumeration(chappe.headers().all(name));
+        return Collections.enumeration(fromChappe(r -> List.copyOf(r.headers().all(name))));
     }
     @Override public Enumeration<String> getHeaderNames() {
-        List<String> names = new ArrayList<>();
-        for (var e : chappe.headers()) names.add(e.name());
-        return Collections.enumeration(names);
+        return Collections.enumeration(fromChappe(r -> {
+            List<String> names = new ArrayList<>();
+            for (var e : r.headers()) names.add(e.name());
+            return names;
+        }));
     }
     @Override public int getIntHeader(String name) {
         String v = getHeader(name);
@@ -348,7 +412,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         var cached = parsedParams;
         if (cached != null) return cached;
         var out = new java.util.LinkedHashMap<String, List<String>>();
-        decodeInto(out, chappe.query(), StandardCharsets.UTF_8);
+        decodeInto(out, fromChappe(Request::query), StandardCharsets.UTF_8);
         if (paramsBodyFailed) return publishParams(out);
         try {
             if (!addBodyParameters(out)) return out; // no servlet yet: decide once one runs (F-05)
@@ -604,7 +668,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         }
         if (s != null) s.close();
         var body = trackedBody;
-        if (body != null) body.endNonBlocking(chappe.version() == io.vidocq.chappe.api.HttpVersion.HTTP_2);
+        if (body != null) body.endNonBlocking(version() == io.vidocq.chappe.api.HttpVersion.HTTP_2);
     }
 
     /**
@@ -612,7 +676,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * unread body is drained on the connection after the response; HTTP/2 needs no hand-back).
      */
     boolean needsInputHandBack() {
-        if (chappe.version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return false;
+        if (version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return false;
         var body = trackedBody;
         return body != null && body.pumpAlive();
     }
@@ -624,7 +688,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * interrupted, which closes the connection. No-op without a pump.
      */
     void handBackInput() {
-        if (chappe.version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return;
+        if (version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return;
         var body = trackedBody;
         if (body != null) body.handBack();
     }
@@ -640,9 +704,9 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * only Content-Length bodies ({@code ServerConfig.maxRequestSize}).
      */
     private java.io.InputStream bodySource() {
-        java.io.InputStream raw = chappe.body().asInputStream();
+        java.io.InputStream raw = fromChappe(Request::body).asInputStream();
         long cap = limits().maxChunkedRequestBodySize();
-        if (cap < 0 || chappe.headers().firstOrNull("Content-Length") != null) return raw;
+        if (cap < 0 || getHeader("Content-Length") != null) return raw;
         return new BoundedInputStream(raw, cap);
     }
 
@@ -682,7 +746,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     // ---- Trailer fields (Servlet 6.1, HTTP/1.1 chunked + HTTP/2) ----
 
     @Override public Map<String, String> getTrailerFields() {
-        var trailers = chappe.trailers();
+        var trailers = fromChappe(Request::trailers);
         if (trailers.isEmpty()) return Map.of();
         var out = new java.util.LinkedHashMap<String, String>();
         for (var e : trailers) {
@@ -696,7 +760,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         // Ready unless a chunked body is still being decoded: chappe delivers
         // the parsed trailers when the terminal chunk has been consumed, i.e.
         // exactly when the body stream reaches EOF.
-        if (!"chunked".equalsIgnoreCase(chappe.headers().firstOrNull("Transfer-Encoding"))) {
+        if (!"chunked".equalsIgnoreCase(getHeader("Transfer-Encoding"))) {
             return true;
         }
         var container = containerStream;
@@ -750,8 +814,16 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
             int idx = portSeparator(host);
             return idx < 0 ? host : host.substring(0, idx);
         }
-        return chappe.localAddress() != null ? chappe.localAddress().getHostString() : "localhost";
+        var local = localAddress();
+        return local != null ? local.getHostString() : "localhost";
     }
+
+    /*
+     * The addresses go through fromChappe too: a handler in front of the bridge may hand over a request
+     * whose addresses come from its headers (a forwarding proxy's), which chappe recycles.
+     */
+    private java.net.InetSocketAddress localAddress() { return fromChappe(Request::localAddress); }
+    private java.net.InetSocketAddress remoteAddress() { return fromChappe(Request::remoteAddress); }
     /**
      * The port of the {@code Host} header. A {@code Host} without a port is on the default port of the scheme
      * (RFC 9110 section 4.2), the one the client reached: behind a reverse proxy or a port mapping, that is not
@@ -762,11 +834,12 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         String host = getHeader("Host");
         if (host != null) {
             int idx = portSeparator(host);
-            if (idx < 0 || idx == host.length() - 1) return chappe.isSecure() ? 443 : 80;
+            if (idx < 0 || idx == host.length() - 1) return isSecure() ? 443 : 80;
             int port = portOf(host, idx + 1);
             if (port >= 0) return port;
         }
-        return chappe.localAddress() != null ? chappe.localAddress().getPort() : -1;
+        var local = localAddress();
+        return local != null ? local.getPort() : -1;
     }
 
     /** The index of the {@code ':'} before the port of a {@code Host} value, after the brackets of an IPv6
@@ -788,27 +861,27 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         return port <= 65_535 ? port : -1;
     }
     @Override public String getRemoteAddr() {
-        var addr = chappe.remoteAddress();
+        var addr = remoteAddress();
         return addr == null ? "" : addr.getAddress().getHostAddress();
     }
     @Override public String getRemoteHost() {
-        var addr = chappe.remoteAddress();
+        var addr = remoteAddress();
         return addr == null ? "" : addr.getHostString();
     }
     @Override public int getRemotePort() {
-        var addr = chappe.remoteAddress();
+        var addr = remoteAddress();
         return addr == null ? -1 : addr.getPort();
     }
     @Override public String getLocalAddr() {
-        var addr = chappe.localAddress();
+        var addr = localAddress();
         return addr == null ? "" : addr.getAddress().getHostAddress();
     }
     @Override public String getLocalName() {
-        var addr = chappe.localAddress();
+        var addr = localAddress();
         return addr == null ? "" : addr.getHostString();
     }
     @Override public int getLocalPort() {
-        var addr = chappe.localAddress();
+        var addr = localAddress();
         return addr == null ? -1 : addr.getPort();
     }
 
@@ -1344,7 +1417,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     @Override public <T extends HttpUpgradeHandler> T upgrade(Class<T> handlerClass)
             throws IOException, jakarta.servlet.ServletException {
         java.util.Objects.requireNonNull(handlerClass, "handlerClass");
-        if (chappe.version() != io.vidocq.chappe.api.HttpVersion.HTTP_1_1) {
+        if (version() != io.vidocq.chappe.api.HttpVersion.HTTP_1_1) {
             throw new IOException("HTTP upgrade is not supported over " + getProtocol());
         }
         if (upgradeHandler != null) throw new IllegalStateException("the request is already upgraded");
@@ -1425,20 +1498,11 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     }
     public io.vidocq.foy.internal.async.AsyncContextImpl asyncContextInternal() { return asyncContext; }
 
-    /** Every async cycle this request opened, in order. */
-    private final java.util.List<io.vidocq.foy.internal.async.AsyncContextImpl> cycles =
-            new java.util.concurrent.CopyOnWriteArrayList<>();
-
     /**
-     * The threads {@code AsyncContext.start} ran for any cycle of this request. They may outlive their
-     * cycle (one ended by an error while the thread still runs), and still read the request: the
-     * connection waits for them before it reads another request (BUG-20261205-87).
+     * Whether this request opened an async cycle: a thread of that cycle, or of the application's own,
+     * may then outlive the request and still read it ({@link #keepOwnCopy()}).
      */
-    java.util.List<Thread> asyncStartedThreads() {
-        var threads = new java.util.ArrayList<Thread>();
-        for (var cycle : cycles) threads.addAll(cycle.startedThreads());
-        return threads;
-    }
+    private volatile boolean asyncOpened;
     /**
      * The cycle that ended with an ASYNC dispatch, kept until the dispatched target either opens a
      * new cycle ({@code onStartAsync} on its listeners) or returns (the bridge ends it).
@@ -1485,7 +1549,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         ServletContext context = currentContext();
         var started = new io.vidocq.foy.internal.async.AsyncContextImpl(req, res, context, original);
         this.asyncContext = started;
-        cycles.add(started);
+        asyncOpened = true;
         // Section 13.3: threads outside the dispatch (AsyncContext.start) resolve role refs against
         // the servlet executing now, whatever the dispatch thread does afterwards.
         ServletScope scope = servletScope;
@@ -1523,15 +1587,15 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * is correct for HTTP/1.x and HTTP/2 alike.
      */
     @Override public ServletConnection getServletConnection() {
-        var remote = chappe.remoteAddress();
-        var local = chappe.localAddress();
-        var connectionId = chappe.connectionId();
+        var remote = remoteAddress();
+        var local = localAddress();
+        var connectionId = fromChappe(Request::connectionId);
         String id = connectionId.isPresent() ? Long.toString(connectionId.getAsLong())
                 : endpoint(remote) + "-" + endpoint(local);
         // The connection, not the request: behind a proxy that ended TLS the request is secure and its last
         // hop is not (ServletConnection.isSecure).
-        boolean encrypted = chappe.tls().isPresent();
-        String protocol = switch (chappe.version()) {
+        boolean encrypted = fromChappe(r -> r.tls().isPresent());
+        String protocol = switch (version()) {
             case HTTP_1_0 -> "http/1.0";
             case HTTP_1_1 -> "http/1.1";
             case HTTP_2 -> encrypted ? "h2" : "h2c";

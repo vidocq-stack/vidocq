@@ -25,8 +25,6 @@ import io.vidocq.chappe.api.Request;
 import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
-import java.util.function.Supplier;
-import java.util.List;
 
 /**
  * What runs before chappe releases the body of a response committed over HTTP/1.x: it parks
@@ -50,6 +48,11 @@ import java.util.List;
  * fails, and the wait goes on until the pipeline ended. Only then does chappe parse the requests the
  * client pipelined before it half-closed. The probe is chappe's best effort: plaintext connections
  * without a request body only.</p>
+ *
+ * <p>It never waits for a thread of the application that outlives the pipeline (one
+ * {@code AsyncContext.start} ran for a cycle that completed or timed out, or a thread of the
+ * application's own): such a thread could hold the connection for good. It reads the copy of the
+ * request the pipeline kept when it ended ({@link HttpServletRequestImpl#keepOwnCopy()}).</p>
  */
 final class ExchangeHold implements Runnable {
 
@@ -57,33 +60,21 @@ final class ExchangeHold implements Runnable {
     private final ResponsePipe pipe;
     private final boolean bodyless;
     private final CompletableFuture<Void> pipelineEnded;
-    private final Supplier<List<Thread>> applicationThreads;
 
-    /**
-     * @param applicationThreads the threads {@code AsyncContext.start} ran for the request, read once
-     *                           the pipeline ended: they may outlive the async cycle that started them
-     */
-    ExchangeHold(Request request, ResponsePipe pipe, boolean bodyless, CompletableFuture<Void> pipelineEnded,
-                 Supplier<List<Thread>> applicationThreads) {
+    ExchangeHold(Request request, ResponsePipe pipe, boolean bodyless, CompletableFuture<Void> pipelineEnded) {
         this.request = request;
         this.pipe = pipe;
         this.bodyless = bodyless;
         this.pipelineEnded = pipelineEnded;
-        this.applicationThreads = applicationThreads;
     }
 
     @Override
     public void run() {
-        if (pipelineEnded.isDone() && applicationThreads.get().stream().noneMatch(Thread::isAlive)) return;
+        if (pipelineEnded.isDone()) return;
         if (!bodyless && !connectionReused(request) && request.body().contentLength() == 0) return;
         request.onDisconnect(this::failWrites);
         try {
             pipelineEnded.get();
-            // A thread of an async cycle that ended (an error, a timeout) may still run, and read
-            // the request: the connection waits for it too.
-            for (Thread thread : applicationThreads.get()) {
-                if (thread != Thread.currentThread()) thread.join();
-            }
         } catch (InterruptedException _) {
             // The server stops: the release closes the body, the servlet's next write fails, and
             // chappe closes a connection whose thread was interrupted.

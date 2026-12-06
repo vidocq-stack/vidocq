@@ -275,6 +275,9 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             // The container's temporary part files go with the request (section 3.2).
             try { r.releaseParts(); }
             catch (RuntimeException e) { LOG.log(System.Logger.Level.WARNING, "deleting the multipart files failed", e); }
+            // Before chappe may recycle its request (the head is not settled yet, and the release of a
+            // committed body waits for pipelineEnded): a thread that outlives the request reads a copy.
+            r.keepOwnCopy();
         }
     }
 
@@ -348,8 +351,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         // its pump, after the response went out and before chappe drains the request body; and it
         // first waits for the pipeline.
         if (!http2) {
-            response = handBack(response, requests,
-                    new ExchangeHold(request, pipe, bodyless, pipelineEnded, () -> asyncStartedThreads(requests)));
+            response = handBack(response, requests, new ExchangeHold(request, pipe, bodyless, pipelineEnded));
         }
         if (!head.complete(response)) {
             // chappe stopped waiting (server stop): fail the servlet's next write.
@@ -380,12 +382,6 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         return new InputHandBackResponse(response, beforeRelease, () -> handBackInputs(requests));
     }
 
-    /** The threads {@code AsyncContext.start} ran for {@code requests}, once the pipeline ended. */
-    private static List<Thread> asyncStartedThreads(List<HttpServletRequestImpl> requests) {
-        var threads = new ArrayList<Thread>();
-        for (HttpServletRequestImpl r : List.copyOf(requests)) threads.addAll(r.asyncStartedThreads());
-        return threads;
-    }
 
     private static void handBackInputs(List<HttpServletRequestImpl> requests) {
         for (HttpServletRequestImpl r : List.copyOf(requests)) r.handBackInput();

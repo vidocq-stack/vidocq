@@ -139,8 +139,41 @@ class ExchangeEndsWithPipelineEndToEndTest {
             raw.shutdownOutput();
             assertTrue(raw.readHead().startsWith("HTTP/1.1 "));
             client.countDown();
-            assertEquals(method + " /stay Bearer alice during=false", seen.get(30, TimeUnit.SECONDS));
+            String recorded = seen.get(30, TimeUnit.SECONDS);
+            if (target.contains("async")) {
+                // The failed write ended the async cycle: the next request may be served while the
+                // cycle's thread still runs, and that thread still reads its own request.
+                assertTrue(recorded.startsWith(method + " /stay Bearer alice during="), recorded);
+            } else {
+                assertEquals(method + " /stay Bearer alice during=false", recorded);
+            }
             raw.readUntil("next-body");
+        }
+    }
+
+    /**
+     * HTTP/1.1: a thread of the application that outlives the request (one {@code AsyncContext.start}
+     * ran, which completes the cycle or sees it time out; a thread of the application's own that
+     * completes it) neither holds the connection nor reads the next request: the next request is served
+     * while it runs, and it still reads its own request (BUG-20261205-87). A committed response whose
+     * cycle times out is aborted, so its connection serves no next request: that case is not here.
+     */
+    @ParameterizedTest(name = "{0} {1}")
+    @CsvSource({
+            "HEAD, /outlive",
+            "GET, /outlive?how=timeout",
+            "HEAD, /outlive?how=executor",
+            "GET, /outlive?how=executor",
+            "GET, /outlive?how=executor&commit=true"
+    })
+    void http11AThreadThatOutlivesItsRequestReadsItsOwnWhileTheNextIsServed(String method, String target)
+            throws Exception {
+        int port = start(client);
+        try (var raw = new RawClient(port)) {
+            raw.send(method + " " + target + " HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer alice\r\n\r\n"
+                    + NEXT_REQUEST);
+            raw.readUntil("next-body");
+            assertEquals(method + " /outlive Bearer alice during=true", seen.get(30, TimeUnit.SECONDS));
         }
     }
 
@@ -411,6 +444,29 @@ class ExchangeEndsWithPipelineEndToEndTest {
                 resp.getWriter().write("VICTIM-SECRET body");
             }
         };
+        // /outlive: a thread that outlives the request reads it once the next request was served.
+        HttpServlet outlive = new HttpServlet() {
+            @Override
+            protected void service(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+                if ("HEAD".equals(req.getMethod()) || req.getParameter("commit") != null) resp.flushBuffer();
+                var async = req.startAsync();
+                Runnable late = () -> perform(() -> recordRequest(req, nextServed, BOUND_MILLIS));
+                switch (String.valueOf(req.getParameter("how"))) {
+                    case "timeout" -> {
+                        async.setTimeout(200);
+                        async.start(late);
+                    }
+                    case "executor" -> Thread.ofVirtual().start(() -> {
+                        async.complete();
+                        late.run();
+                    });
+                    default -> async.start(() -> {
+                        async.complete();
+                        late.run();
+                    });
+                }
+            }
+        };
         HttpServlet next = new HttpServlet() {
             @Override
             protected void service(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -426,6 +482,7 @@ class ExchangeEndsWithPipelineEndToEndTest {
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/stay"), stay, "stay"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/early"), early, "early"),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/victim"), victim, "victim"),
+                new ServletDispatcher.Mapping(UrlPatternMatcher.of("/outlive"), outlive, "outlive", true),
                 new ServletDispatcher.Mapping(UrlPatternMatcher.of("/next"), next, "next"));
         var bridge = new ChappeServletBridge(new ServletDispatcher(mappings),
                 new FilterRegistry(List.of()), TestSecurity.permitAll(new VidocqServletContext("/")), null, "/");
