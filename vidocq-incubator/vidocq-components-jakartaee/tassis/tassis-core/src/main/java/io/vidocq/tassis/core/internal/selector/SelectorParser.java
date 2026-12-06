@@ -317,6 +317,7 @@ final class SelectorParser {
         return primary();
     }
 
+    @SuppressWarnings("java:S6916") // a guard is not allowed on an enum constant
     private Expression primary() throws InvalidSelectorException {
         Token current = token;
         if (accept(Type.SYMBOL, "(")) {

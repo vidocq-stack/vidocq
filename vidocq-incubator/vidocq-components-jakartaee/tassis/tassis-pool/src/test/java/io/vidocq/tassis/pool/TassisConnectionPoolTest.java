@@ -339,7 +339,7 @@ class TassisConnectionPoolTest {
     void aBorrowerOfAnExhaustedPoolWaitsThenFails() throws JMSException {
         TassisConnectionPool pool = pool(2);
 
-        try (Connection _ = pool.createConnection(); Connection _ = pool.createConnection()) {
+        try (var _ = pool.createConnection(); var _ = pool.createConnection()) {
             long start = System.nanoTime();
             ResourceAllocationException exhausted =
                     assertThrows(ResourceAllocationException.class, pool::createConnection);
@@ -449,7 +449,7 @@ class TassisConnectionPoolTest {
         TassisConnectionPool pool = pool(1);
         pool.createConnection("alice", "a-secret").close();
 
-        try (Connection _ = pool.createConnection("bob", "b-secret")) {
+        try (var _ = pool.createConnection("bob", "b-secret")) {
             assertEquals(1, pool.size());
             assertEquals(0, pool.idle());
         }
@@ -629,7 +629,7 @@ class TassisConnectionPoolTest {
                 + "?pool.maxSize=1&pool.acquireTimeout=PT0.2S&pool.idleTimeout=PT0.15S");
         TassisConnectionPool pool = built(TassisConnectionPool.over(configured));
 
-        try (Connection _ = pool.createConnection()) {
+        try (var _ = pool.createConnection()) {
             long start = System.nanoTime();
             assertThrows(ResourceAllocationException.class, pool::createConnection);
             assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(3), "after 200 ms, not the default");
@@ -643,7 +643,7 @@ class TassisConnectionPoolTest {
                 TassisConnectionFactory.from(java.util.Map.of("tassis.broker", broker, "tassis.pool.maxSize", "1"));
         TassisConnectionPool pool = built(TassisConnectionPool.over(configured).maxSize(2));
 
-        try (Connection _ = pool.createConnection(); Connection _ = pool.createConnection()) {
+        try (var _ = pool.createConnection(); var _ = pool.createConnection()) {
             assertEquals(2, pool.size());
         }
     }

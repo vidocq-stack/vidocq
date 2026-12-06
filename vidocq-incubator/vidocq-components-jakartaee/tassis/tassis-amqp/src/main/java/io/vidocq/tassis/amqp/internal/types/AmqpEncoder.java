@@ -105,7 +105,7 @@ public final class AmqpEncoder {
     private void write(Object value) {
         switch (value) {
             case null -> out.u8(0x40);
-            case Boolean b -> out.u8(b ? 0x41 : 0x42);
+            case Boolean b -> out.u8(b.booleanValue() ? 0x41 : 0x42);
             case UByte(byte bits) -> {
                 out.u8(0x50);
                 out.u8(bits);
@@ -167,7 +167,7 @@ public final class AmqpEncoder {
             case Binary b -> variable(0xA0, b.array());
             case byte[] b -> variable(0xA0, b);
             case String s -> variable(0xA1, s.getBytes(StandardCharsets.UTF_8));
-            case Symbol s -> variable(0xA3, s.value().getBytes(StandardCharsets.US_ASCII));
+            case Symbol(String name) -> variable(0xA3, name.getBytes(StandardCharsets.US_ASCII));
             case List<?> list -> list(list);
             case Map<?, ?> map -> map(map);
             case AmqpArray array -> array(array);
@@ -302,10 +302,11 @@ public final class AmqpEncoder {
      * Writes the constructor shared by the elements, then the elements. All of them take the
      * same encoding, hence the full-width one for the types that have a shorter form.
      */
+    @SuppressWarnings("java:S1612") // method references to the writer are ambiguous between the boxed and primitive overloads
     private void elements(AmqpType type, List<?> elements) {
         switch (type) {
             case NULL -> nulls(type, elements);
-            case BOOLEAN -> fixed(0x56, type, Boolean.class, elements, b -> out.u8(b ? 1 : 0));
+            case BOOLEAN -> fixed(0x56, type, Boolean.class, elements, b -> out.u8(b.booleanValue() ? 1 : 0));
             case UBYTE -> fixed(0x50, type, UByte.class, elements, u -> out.u8(u.bits()));
             case USHORT -> fixed(0x60, type, UShort.class, elements, u -> out.u16(u.bits()));
             case UINT -> fixed(0x70, type, UInt.class, elements, u -> out.u32(u.bits()));

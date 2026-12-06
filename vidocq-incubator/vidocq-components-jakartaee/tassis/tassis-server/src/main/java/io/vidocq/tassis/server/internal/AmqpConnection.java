@@ -191,6 +191,7 @@ public final class AmqpConnection {
      * Waits until the connection has ended and given back to the broker what its client held,
      * which follows {@link #abort()} shortly.
      */
+    @SuppressWarnings("java:S899") // whether it ended in time is not asked: the caller goes on either way
     public void awaitEnd(long timeoutMillis) {
         try {
             done.await(timeoutMillis, TimeUnit.MILLISECONDS);
@@ -216,7 +217,7 @@ public final class AmqpConnection {
 
     // ---- the writer ----------------------------------------------------------
 
-    @SuppressWarnings("java:S2095") // the stream of the socket: the writer closes the socket when it is done
+    @SuppressWarnings({"java:S2095", "java:S2093"}) // the stream of the socket: the writer closes the socket when it is done
     private void write() {
         try {
             OutputStream out = new BufferedOutputStream(socket.getOutputStream());
@@ -459,7 +460,7 @@ public final class AmqpConnection {
             return false;
         }
         if (open.idleTimeOut() != null && open.idleTimeOut() > 0) {
-            // Half of what the client allows, which is what it asks for (§2.4.5).
+            // The client asks for half of the time-out it allows (§2.4.5).
             heartbeat = Math.clamp(open.idleTimeOut() / 2, 1, Integer.MAX_VALUE);
             // Wakes a writer that started waiting without a pace.
             queue(FrameCodec.encode(Frame.EMPTY, FrameCodec.MIN_MAX_FRAME_SIZE));
@@ -593,8 +594,8 @@ public final class AmqpConnection {
         try {
             sessions.remove(session.channel);
             links = new ArrayList<>(session.outgoing.values());
-            for (OutgoingLink link : links) {
-                link.closed = true;
+            for (OutgoingLink pump : links) {
+                pump.closed = true;
             }
             for (AmqpSession.Sent sent : session.unsettled.values()) {
                 unsettled.add(sent.delivery());
@@ -613,8 +614,8 @@ public final class AmqpConnection {
         } finally {
             lock.unlock();
         }
-        for (OutgoingLink link : links) {
-            link.consumer.close();
+        for (OutgoingLink pump : links) {
+            pump.consumer.close();
         }
         // What the client had received and not settled is delivered again (§2.6.12).
         this.link.redeliver(unsettled);
@@ -674,7 +675,7 @@ public final class AmqpConnection {
             return;
         }
         // role: true when the peer is the receiving end of the link
-        if (attach.role()) {
+        if (attach.role().booleanValue()) {
             attachOutgoing(session, attach);
         } else {
             attachIncoming(session, attach);
@@ -702,7 +703,7 @@ public final class AmqpConnection {
             lock.unlock();
         }
         send(session.channel, new Attach(attach.name(), attach.handle(), !attach.role(), null, null, null, null, null,
-                null, attach.role() ? 0L : null, null, null, null, null));
+                null, attach.role().booleanValue() ? 0L : null, null, null, null, null));
         send(session.channel, new Detach(attach.handle(), true, new AmqpError(condition, reason, null)));
     }
 
@@ -762,7 +763,7 @@ public final class AmqpConnection {
             refuse(session, attach, AmqpFailure.INVALID_FIELD, "a sending link says where its messages go");
             return;
         } else if (Boolean.TRUE.equals(target.dynamic())) {
-            // A node created for the client: how a temporary destination is asked for (§3.5.4).
+            // The node is created for the client: that is how a temporary destination is asked for (§3.5.4).
             boolean topic = has(target.capabilities(), CAPABILITY_TEMPORARY_TOPIC, CAPABILITY_TOPIC);
             String created;
             try {
@@ -812,8 +813,8 @@ public final class AmqpConnection {
     }
 
     /** The client receives by this link. */
-    @SuppressWarnings("java:S3776") // a sequence of protocol steps, each a refusal or an answer
-    private void attachOutgoing(AmqpSession session, Attach attach) throws AmqpFailure {
+    @SuppressWarnings({"java:S3776", "java:S6541"}) // a sequence of protocol steps, each a refusal or an answer
+    private void attachOutgoing(AmqpSession session, Attach attach) {
         if (attach.source() == null) {
             lookUp(session, attach);
             return;
@@ -1241,7 +1242,7 @@ public final class AmqpConnection {
     }
 
     private void disposition(AmqpSession session, Disposition disposition) {
-        if (!disposition.role()) {
+        if (!disposition.role().booleanValue()) {
             // From the sending end of a link: about messages the client sent, which the server
             // settles as it accepts them. Nothing is waiting for this.
             return;
@@ -1261,8 +1262,8 @@ public final class AmqpConnection {
             if (state instanceof TransactionalState transactional) {
                 // In a transaction that is over, or never was, an outcome holds for nothing:
                 // the message is delivered again, as after a rollback.
-                state = transaction == null ? null
-                        : transactional.outcome() == null ? new Accepted() : transactional.outcome();
+                Object held = transactional.outcome() == null ? new Accepted() : transactional.outcome();
+                state = transaction == null ? null : held;
             }
             for (Map.Entry<Long, AmqpSession.Sent> entry : named.entrySet()) {
                 apply(state, transaction, entry.getValue().delivery());

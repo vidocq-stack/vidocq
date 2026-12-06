@@ -1061,7 +1061,7 @@ public final class Broker {
     }
 
     /** Waits for the storage of a consumer to change, for {@code wait} nanoseconds at most. */
-    @SuppressWarnings("java:S899") // what is left is worked out again from the start at each turn of the loop
+    @SuppressWarnings({"java:S899", "java:S2274"}) // the caller loops: what is left is worked out again from the start at each turn of the loop
     private void awaitChange(Consumer consumer, long wait) throws InterruptedException {
         waiting++;
         try {

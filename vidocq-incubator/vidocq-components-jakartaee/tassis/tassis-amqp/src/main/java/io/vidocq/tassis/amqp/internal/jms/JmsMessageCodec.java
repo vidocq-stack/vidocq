@@ -605,15 +605,15 @@ public final class JmsMessageCodec {
             case Float f -> f;
             case Double d -> d;
             case String s -> s;
-            case AmqpChar c -> Character.isBmpCodePoint(c.codePoint()) ? (Object) (char) c.codePoint()
-                    : Character.toString(c.codePoint());
+            case AmqpChar(int codePoint) -> Character.isBmpCodePoint(codePoint) ? (Object) (char) codePoint
+                    : Character.toString(codePoint);
             case Binary b -> b.bytes();
             case UByte u -> (short) u.value();
             case UShort u -> u.value();
             case UInt u -> u.value();
             case ULong u -> u.bits() >= 0 ? (Object) u.bits() : u.toString();
-            case Symbol s -> s.value();
-            case Timestamp t -> t.millis();
+            case Symbol(String name) -> name;
+            case Timestamp(long millis) -> millis;
             case UUID u -> u.toString();
             default -> UNSUPPORTED;
         };

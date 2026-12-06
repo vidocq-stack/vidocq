@@ -205,6 +205,7 @@ public final class TassisServer implements AutoCloseable {
      * handshake is not made here but at the first read, by the thread that serves the
      * connection and within the time a client has to open one.
      */
+    @SuppressWarnings("java:S2095") // the TLS socket belongs to the connection, which closes it when it ends
     private Socket encrypted(Socket accepted) throws IOException {
         if (tls == null) {
             return accepted;

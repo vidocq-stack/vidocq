@@ -48,9 +48,10 @@ public final class Conventions {
     /** The property of an open that says the connection is about to be refused. */
     public static final Symbol CONNECTION_ESTABLISHMENT_FAILED = Symbol.of("amqp:connection-establishment-failed");
 
-    /** What a source or a target says it is, by a capability. */
     /** What follows that separator in the name of a link whose subscription name is the broker's. */
     public static final String GLOBAL_SUFFIX = "global";
+
+    /** What a source or a target says it is, by a capability. */
 
     public static final Symbol CAPABILITY_QUEUE = Symbol.of("queue");
     public static final Symbol CAPABILITY_TOPIC = Symbol.of("topic");
