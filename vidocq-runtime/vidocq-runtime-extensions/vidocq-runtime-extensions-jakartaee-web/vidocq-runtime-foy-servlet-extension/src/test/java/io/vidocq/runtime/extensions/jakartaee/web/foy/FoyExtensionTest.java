@@ -235,12 +235,14 @@ class FoyExtensionTest {
     @Test
     void anInvalidRequestLimitStopsTheDeploymentAndNamesItsKey(@TempDir Path root) throws Exception {
         ClassLoader loader = loaderWith(root, WEB_XML);
-        var notANumber = assertThrows(IllegalArgumentException.class, () -> FoyDeployments.deploy(null, loader, null,
-                1800, "UTF-8", config(Map.of("vidocq.servlet.max-parameter-count", "lots"))));
+        VidocqConfig lots = config(Map.of("vidocq.servlet.max-parameter-count", "lots"));
+        VidocqConfig zero = config(Map.of("vidocq.servlet.max-parameter-count", "0"));
+        var notANumber = assertThrows(IllegalArgumentException.class,
+                () -> FoyDeployments.deploy(null, loader, null, 1800, "UTF-8", lots));
         assertTrue(notANumber.getMessage().startsWith("vidocq.servlet.max-parameter-count must be a number"),
                 notANumber.getMessage());
-        var refused = assertThrows(IllegalArgumentException.class, () -> FoyDeployments.deploy(null, loader, null,
-                1800, "UTF-8", config(Map.of("vidocq.servlet.max-parameter-count", "0"))));
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> FoyDeployments.deploy(null, loader, null, 1800, "UTF-8", zero));
         assertTrue(refused.getMessage().startsWith("vidocq.servlet.max-parameter-count: "), refused.getMessage());
     }
 
