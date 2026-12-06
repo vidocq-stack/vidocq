@@ -463,7 +463,7 @@ class TassisServerTest {
 
             long sent = 0;
             for (int round = 0; round < 3; round++) {
-                // A producer never sends more than it has credit for (§2.6.7).
+                // A producer never sends more than it has credit for, see §2.6.7.
                 for (long i = 0; i < credit; i++, sent++) {
                     wire.send(Frame.amqp(0, new Transfer(0L, sent, Binary.of((int) sent), 0L, true, null, null, null,
                             null, null, null), new Binary(text("m" + sent).encode())));

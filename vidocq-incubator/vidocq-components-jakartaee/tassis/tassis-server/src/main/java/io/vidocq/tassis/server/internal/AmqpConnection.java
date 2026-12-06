@@ -763,7 +763,7 @@ public final class AmqpConnection {
             refuse(session, attach, AmqpFailure.INVALID_FIELD, "a sending link says where its messages go");
             return;
         } else if (Boolean.TRUE.equals(target.dynamic())) {
-            // The node is created for the client: that is how a temporary destination is asked for (§3.5.4).
+            // The node is created for the client, which is how a temporary destination is asked for, see §3.5.4.
             boolean topic = has(target.capabilities(), CAPABILITY_TEMPORARY_TOPIC, CAPABILITY_TOPIC);
             String created;
             try {

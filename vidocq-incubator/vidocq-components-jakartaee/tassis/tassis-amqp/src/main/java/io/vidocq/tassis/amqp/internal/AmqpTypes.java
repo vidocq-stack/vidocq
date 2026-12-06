@@ -74,6 +74,7 @@ import java.util.Map;
  * error: the value stays a {@link Described}, as the specification asks of what one does not
  * understand.
  */
+@SuppressWarnings("java:S6548") // one immutable registry, shared by every codec
 public final class AmqpTypes implements DescribedTypes {
 
     /** Every type of the transport, messaging, transactions and security parts. */

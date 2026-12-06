@@ -365,7 +365,7 @@ class JmsMessageCodecTest {
         }
     }
 
-    private static String idOf(Object id) throws AmqpDecodeException, JMSException {
+    private static String idOf(Object id) throws AmqpDecodeException {
         return JmsMessageCodec.toJms(foreign(
                 new Properties(id, null, null, null, null, null, null, null, null, null, null, null, null), null))
                 .getJMSMessageID();

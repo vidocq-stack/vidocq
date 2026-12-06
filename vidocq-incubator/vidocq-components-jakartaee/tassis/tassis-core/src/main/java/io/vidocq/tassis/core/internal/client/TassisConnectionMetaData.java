@@ -25,6 +25,7 @@ import java.util.Enumeration;
 import java.util.List;
 
 /** What the provider says about itself (Jakarta Messaging 3.1 §6.1.6). */
+@SuppressWarnings("java:S6548") // one immutable description of the provider, shared by every connection
 final class TassisConnectionMetaData implements ConnectionMetaData {
 
     static final TassisConnectionMetaData INSTANCE = new TassisConnectionMetaData();
