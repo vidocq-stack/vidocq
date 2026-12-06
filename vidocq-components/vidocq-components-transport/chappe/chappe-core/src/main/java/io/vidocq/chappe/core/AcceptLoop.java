@@ -1,0 +1,200 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.chappe.core;
+
+import java.io.IOException;
+import java.net.StandardSocketOptions;
+import java.nio.channels.ClosedChannelException;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
+import java.util.function.BooleanSupplier;
+
+/**
+ * The accept loop of a {@link ChappeServer}: accepts the connections of a blocking listener, sets each one up and
+ * hands it to a {@link Dispatcher}, until the listener is closed, the thread is interrupted or the dispatcher refuses.
+ *
+ * <h2>A connection whose setup fails</h2>
+ * A failure of {@code configureBlocking}, {@code TCP_NODELAY} or {@code SO_TIMEOUT} on an accepted socket (macOS fails
+ * {@code setOption} with {@code EINVAL} on a connection reset before {@code accept()} returned) is the client's: the
+ * socket is closed, the failure logged at {@code DEBUG}, and the loop accepts the next one at once. Such a socket used
+ * to stay open, one descriptor per reset connection (BUG-20261206-111).
+ *
+ * <h2>A failing {@code accept()}</h2>
+ * When {@code accept()} itself fails, out of descriptors ({@code EMFILE}, {@code ENFILE}) or out of kernel memory, a
+ * new call fails the same way until something is freed. The loop pauses before it calls again, {@value
+ * #FIRST_PAUSE_MILLIS} ms after the first failure, twice as long after each next one, at most {@value
+ * #MAX_PAUSE_MILLIS} ms, and starts from {@value #FIRST_PAUSE_MILLIS} ms again once a call succeeds, as Tomcat's
+ * acceptor does. It logs the first failure of such an episode at {@code WARNING}, the next ones at {@code DEBUG}, and its
+ * end at {@code INFO} with the number of failed calls. It used to call {@code accept()} again at once and log a
+ * {@code WARNING} with its stack trace at each failure: a busy loop flooding the log (BUG-20261206-112). A pause ends
+ * at once when the thread is interrupted, which ends the loop: {@link ChappeServer#stop()} interrupts it.
+ */
+final class AcceptLoop implements Runnable {
+
+    /** The pause after the first failed {@code accept()} of an episode, in milliseconds. */
+    static final long FIRST_PAUSE_MILLIS = 50;
+
+    /** The longest pause between two failed {@code accept()} calls, in milliseconds. */
+    static final long MAX_PAUSE_MILLIS = 1000;
+
+    /** Takes an accepted, set up connection. */
+    @FunctionalInterface
+    interface Dispatcher {
+        /**
+         * Hands the connection over; on {@code false}, or on any exception, the dispatcher has closed it.
+         *
+         * @return whether the loop goes on
+         */
+        boolean dispatch(SocketChannel accepted);
+    }
+
+    /** Waits between two failed {@code accept()} calls; the production one is {@link Thread#sleep(long)}. */
+    @FunctionalInterface
+    interface Pause {
+        void pause(long millis) throws InterruptedException;
+    }
+
+    private final ServerSocketChannel listener;
+    private final int soTimeoutMillis;
+    private final BooleanSupplier running;
+    private final Dispatcher dispatcher;
+    private final Pause pause;
+    private final System.Logger log;
+
+    /** The failed {@code accept()} calls of the current episode; 0 when the last call succeeded. */
+    private long failures;
+
+    /** The pause after the next failed {@code accept()}. */
+    private long nextPauseMillis = FIRST_PAUSE_MILLIS;
+
+    AcceptLoop(
+            ServerSocketChannel listener,
+            int soTimeoutMillis,
+            BooleanSupplier running,
+            Dispatcher dispatcher,
+            Pause pause,
+            System.Logger log) {
+        this.listener = listener;
+        this.soTimeoutMillis = soTimeoutMillis;
+        this.running = running;
+        this.dispatcher = dispatcher;
+        this.pause = pause;
+        this.log = log;
+    }
+
+    @Override
+    public void run() {
+        boolean accepting = true;
+        while (accepting && running.getAsBoolean()) {
+            accepting = acceptOne();
+        }
+    }
+
+    /** Accepts one connection and dispatches it; {@code false} when the loop must stop. */
+    private boolean acceptOne() {
+        SocketChannel accepted;
+        try {
+            accepted = listener.accept();
+        } catch (ClosedChannelException _) {
+            // Closed by stop(): AsynchronousCloseException while blocked in accept(), ClosedByInterruptException
+            // when interrupted, ClosedChannelException when closed between two calls.
+            return false;
+        } catch (IOException e) {
+            return acceptFailed(e);
+        }
+        recovered();
+        if (!setUp(accepted)) {
+            return true;
+        }
+        return dispatcher.dispatch(accepted);
+    }
+
+    /**
+     * Sets the accepted socket up; closes it when that fails, which is the client's problem, not the server's.
+     *
+     * @return whether it is set up
+     */
+    private boolean setUp(SocketChannel accepted) {
+        try {
+            accepted.configureBlocking(true);
+            // Critical optimization for latency/throughput benchmarks
+            accepted.setOption(StandardSocketOptions.TCP_NODELAY, true);
+            // Configure read timeout (idle/read timeout)
+            accepted.socket().setSoTimeout(soTimeoutMillis);
+            return true;
+        } catch (IOException | RuntimeException e) {
+            log.log(System.Logger.Level.DEBUG, () -> "Closing an accepted connection whose setup failed: " + e);
+            close(accepted);
+            return false;
+        }
+    }
+
+    /**
+     * Logs a failed {@code accept()} and pauses before the next one.
+     *
+     * @return whether the loop goes on
+     */
+    private boolean acceptFailed(IOException e) {
+        if (!running.getAsBoolean()) {
+            return false; // stop() is under way
+        }
+        failures++;
+        long pauseMillis = nextPauseMillis;
+        nextPauseMillis = Math.min(nextPauseMillis * 2, MAX_PAUSE_MILLIS);
+        if (failures == 1) {
+            log.log(
+                    System.Logger.Level.WARNING,
+                    "Accept failed; retrying with a pause of " + FIRST_PAUSE_MILLIS + " ms up to " + MAX_PAUSE_MILLIS
+                            + " ms, logged again once it recovers",
+                    e);
+        } else {
+            long failed = failures;
+            log.log(
+                    System.Logger.Level.DEBUG,
+                    () -> "Accept failed again (" + failed + " in a row), pausing " + pauseMillis + " ms: " + e);
+        }
+        try {
+            pause.pause(pauseMillis);
+            return true;
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** Ends an episode of failed {@code accept()} calls, if one is under way. */
+    private void recovered() {
+        if (failures == 0) {
+            return;
+        }
+        long failed = failures;
+        failures = 0;
+        nextPauseMillis = FIRST_PAUSE_MILLIS;
+        log.log(System.Logger.Level.INFO, () -> "Accept recovered after " + failed + " failed calls");
+    }
+
+    private static void close(SocketChannel channel) {
+        try {
+            channel.close();
+        } catch (IOException _) {
+            // best-effort: the connection is dropped anyway
+        }
+    }
+}

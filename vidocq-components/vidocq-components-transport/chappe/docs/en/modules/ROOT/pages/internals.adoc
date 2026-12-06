@@ -59,6 +59,12 @@ H2 ..> Pool
 
 No application-side `Selector`. The VM handles multiplexing virtual threads on platform carrier threads.
 
+[#accept-failures]
+=== When a connection or `accept()` fails [.tag-new]#NEW#
+
+* **A socket whose setup fails is closed.** Setting `TCP_NODELAY` or the read timeout on an accepted socket can fail when the client reset the connection before `accept()` returned (macOS answers `EINVAL`). The acceptor closes that socket, logs it at `DEBUG` and accepts the next one at once. A connection whose thread fails before its protocol runs (no memory for its buffers, an `SSLContext` that cannot create an engine) is closed as well. Such sockets used to stay open, one descriptor each.
+* **A failing `accept()` backs off.** When `accept()` itself fails, typically because the process ran out of file descriptors (`EMFILE`, `ENFILE`), calling it again at once fails the same way. The acceptor pauses 50 ms, twice as long after each next failure, at most 1 s, and starts from 50 ms again once a connection is accepted. It logs the first failure of such an episode at `WARNING`, the next ones at `DEBUG`, and `Accept recovered after N failed calls` at `INFO` once it ends. While it pauses, the clients wait in the listen backlog. `Server.stop()` ends a pause at once. A server out of descriptors is a capacity problem: raise the limit (`ulimit -n`) or bound the connections a client may hold open (`readTimeout`, `idleTimeout`).
+
 == Protocol detection
 
 [mermaid]

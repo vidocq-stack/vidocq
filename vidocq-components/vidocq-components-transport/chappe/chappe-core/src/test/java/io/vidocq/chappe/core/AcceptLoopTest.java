@@ -1,0 +1,423 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.chappe.core;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketAddress;
+import java.net.SocketException;
+import java.net.SocketOption;
+import java.nio.ByteBuffer;
+import java.nio.channels.AsynchronousCloseException;
+import java.nio.channels.ClosedChannelException;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.channels.SocketChannel;
+import java.nio.channels.spi.SelectorProvider;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.ResourceBundle;
+import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Supplier;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/**
+ * The accept loop with a scripted listener and scripted accepted sockets: no socket, no clock, no sleep.
+ * BUG-20261206-111 (a socket whose setup fails is closed) and BUG-20261206-112 (a failing {@code accept()} backs off
+ * and logs once per episode).
+ */
+@Timeout(30)
+class AcceptLoopTest {
+
+    private static final int SO_TIMEOUT = 30_000;
+
+    private final List<Long> pauses = new ArrayList<>();
+    private final List<SocketChannel> dispatched = new ArrayList<>();
+    private final RecordingLogger log = new RecordingLogger();
+    private final AtomicBoolean running = new AtomicBoolean(true);
+
+    /** The step of the setup of an accepted socket that fails. */
+    enum FailingStep {
+        TCP_NODELAY,
+        SO_TIMEOUT,
+        TCP_NODELAY_UNCHECKED
+    }
+
+    @ParameterizedTest
+    @EnumSource(FailingStep.class)
+    void anAcceptedSocketWhoseSetupFailsIsClosedAndTheLoopGoesOn(FailingStep step) {
+        var broken = new ScriptedSocket(step);
+        var healthy = new ScriptedSocket(null);
+        var listener = new ScriptedListener(broken, healthy);
+
+        loop(listener).run();
+
+        assertFalse(broken.isOpen(), "the socket whose setup failed must be closed");
+        assertEquals(List.of(healthy), dispatched, "only the healthy socket is dispatched");
+        assertTrue(healthy.isOpen());
+        assertEquals(SO_TIMEOUT, healthy.soTimeout);
+        assertEquals(List.of(), pauses, "a failed setup is the client's: no pause");
+        assertEquals(0, log.count(System.Logger.Level.WARNING), "a failed setup is the client's: no WARNING");
+        assertEquals(3, listener.accepts, "accepted both sockets, then saw the listener closed");
+    }
+
+    @Test
+    void aFailingAcceptBacksOffUpToABoundAndStartsAgainOnceItSucceeds() {
+        var first = new ScriptedSocket(null);
+        var second = new ScriptedSocket(null);
+        var script = new ArrayList<Object>();
+        for (int i = 0; i < 8; i++) {
+            script.add(new IOException("Too many open files"));
+        }
+        script.add(first);
+        script.add(new IOException("Too many open files"));
+        script.add(new IOException("Too many open files"));
+        script.add(second);
+        var listener = new ScriptedListener(script.toArray());
+
+        loop(listener).run();
+
+        assertEquals(List.of(50L, 100L, 200L, 400L, 800L, 1000L, 1000L, 1000L, 50L, 100L), pauses);
+        assertEquals(List.of(first, second), dispatched);
+        assertEquals(2, log.count(System.Logger.Level.WARNING), "one WARNING per episode");
+        assertEquals(8, log.count(System.Logger.Level.DEBUG), "the next failures of an episode at DEBUG");
+        assertEquals(
+                List.of("Accept recovered after 8 failed calls", "Accept recovered after 2 failed calls"),
+                log.messages(System.Logger.Level.INFO));
+        var warning = log.entries.stream()
+                .filter(e -> e.level() == System.Logger.Level.WARNING)
+                .findFirst()
+                .orElseThrow();
+        assertEquals("Too many open files", warning.thrown().getMessage());
+    }
+
+    @Test
+    void anInterruptDuringAPauseEndsTheLoop() throws InterruptedException {
+        var listener = new ScriptedListener(new IOException("Too many open files"), new ScriptedSocket(null));
+        var pausing = new CountDownLatch(1);
+        var interruptedAfterwards = new AtomicBoolean();
+        AcceptLoop.Pause blockUntilInterrupted = _ -> {
+            pausing.countDown();
+            new CountDownLatch(1).await();
+        };
+        var acceptLoop = new AcceptLoop(listener, SO_TIMEOUT, running::get, this::dispatch, blockUntilInterrupted, log);
+        var thread = Thread.ofVirtual().start(() -> {
+            acceptLoop.run();
+            interruptedAfterwards.set(Thread.currentThread().isInterrupted());
+        });
+
+        assertTrue(pausing.await(10, TimeUnit.SECONDS), "the loop pauses after the failed accept()");
+        thread.interrupt();
+        assertTrue(thread.join(java.time.Duration.ofSeconds(10)), "the loop ends when interrupted in its pause");
+
+        assertEquals(1, listener.accepts, "no accept() after the interrupt");
+        assertEquals(List.of(), dispatched);
+        assertTrue(interruptedAfterwards.get(), "the interrupt status is kept");
+    }
+
+    @Test
+    void aFailedAcceptWhileStoppingEndsTheLoopWithoutAWarning() {
+        var listener = new ScriptedListener(new IOException("Bad file descriptor"));
+        listener.onAccept = () -> running.set(false);
+
+        loop(listener).run();
+
+        assertEquals(1, listener.accepts);
+        assertEquals(List.of(), pauses);
+        assertEquals(List.of(), log.entries);
+    }
+
+    @Test
+    void aClosedListenerEndsTheLoop() {
+        var listener = new ScriptedListener(new ClosedChannelException(), new ScriptedSocket(null));
+
+        loop(listener).run();
+
+        assertEquals(1, listener.accepts);
+        assertEquals(List.of(), pauses);
+        assertEquals(List.of(), log.entries);
+    }
+
+    @Test
+    void aDispatcherThatRefusesEndsTheLoop() {
+        var listener = new ScriptedListener(new ScriptedSocket(null), new ScriptedSocket(null));
+        var acceptLoop = new AcceptLoop(listener, SO_TIMEOUT, running::get, _ -> false, pauses::add, log);
+
+        acceptLoop.run();
+
+        assertEquals(1, listener.accepts);
+    }
+
+    private AcceptLoop loop(ScriptedListener listener) {
+        return new AcceptLoop(listener, SO_TIMEOUT, running::get, this::dispatch, pauses::add, log);
+    }
+
+    private boolean dispatch(SocketChannel accepted) {
+        dispatched.add(accepted);
+        return true;
+    }
+
+    /** A listener that returns or throws what its script says, then reports itself closed. */
+    private static final class ScriptedListener extends ServerSocketChannel {
+
+        private final Deque<Object> script;
+        private Runnable onAccept = () -> {};
+        private int accepts;
+
+        ScriptedListener(Object... script) {
+            super(SelectorProvider.provider());
+            this.script = new ArrayDeque<>(List.of(script));
+        }
+
+        @Override
+        public SocketChannel accept() throws IOException {
+            accepts++;
+            onAccept.run();
+            Object next = script.poll();
+            if (next == null) {
+                throw new AsynchronousCloseException();
+            }
+            if (next instanceof IOException e) {
+                throw e;
+            }
+            return (SocketChannel) next;
+        }
+
+        @Override
+        public ServerSocketChannel bind(SocketAddress local, int backlog) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <T> ServerSocketChannel setOption(SocketOption<T> name, T value) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <T> T getOption(SocketOption<T> name) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Set<SocketOption<?>> supportedOptions() {
+            return Set.of();
+        }
+
+        @Override
+        public ServerSocket socket() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SocketAddress getLocalAddress() {
+            return null;
+        }
+
+        @Override
+        protected void implCloseSelectableChannel() {
+            // nothing to release
+        }
+
+        @Override
+        protected void implConfigureBlocking(boolean block) {
+            // always blocking
+        }
+    }
+
+    /** An accepted socket that fails one step of its setup, or none. */
+    private static final class ScriptedSocket extends SocketChannel {
+
+        private final FailingStep failing;
+        private int soTimeout = -1;
+
+        ScriptedSocket(FailingStep failing) {
+            super(SelectorProvider.provider());
+            this.failing = failing;
+        }
+
+        @Override
+        protected void implConfigureBlocking(boolean block) {
+            // an accepted socket is already blocking: configureBlocking(true) does not get here
+        }
+
+        @Override
+        public <T> SocketChannel setOption(SocketOption<T> name, T value) throws IOException {
+            if (failing == FailingStep.TCP_NODELAY) {
+                // what macOS answers for a connection reset before accept() returned
+                throw new SocketException("Invalid argument");
+            }
+            if (failing == FailingStep.TCP_NODELAY_UNCHECKED) {
+                throw new UnsupportedOperationException("TCP_NODELAY");
+            }
+            return this;
+        }
+
+        @Override
+        public Socket socket() {
+            return new Socket() {
+                @Override
+                public void setSoTimeout(int timeout) throws SocketException {
+                    if (failing == FailingStep.SO_TIMEOUT) {
+                        throw new SocketException("Socket is closed");
+                    }
+                    soTimeout = timeout;
+                }
+            };
+        }
+
+        @Override
+        protected void implCloseSelectableChannel() {
+            // nothing to release
+        }
+
+        @Override
+        public SocketChannel bind(SocketAddress local) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public <T> T getOption(SocketOption<T> name) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Set<SocketOption<?>> supportedOptions() {
+            return Set.of();
+        }
+
+        @Override
+        public SocketChannel shutdownInput() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SocketChannel shutdownOutput() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean isConnected() {
+            return isOpen();
+        }
+
+        @Override
+        public boolean isConnectionPending() {
+            return false;
+        }
+
+        @Override
+        public boolean connect(SocketAddress remote) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean finishConnect() {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SocketAddress getRemoteAddress() {
+            return null;
+        }
+
+        @Override
+        public int read(ByteBuffer dst) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long read(ByteBuffer[] dsts, int offset, int length) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public int write(ByteBuffer src) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public long write(ByteBuffer[] srcs, int offset, int length) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public SocketAddress getLocalAddress() {
+            return null;
+        }
+    }
+
+    /** Records every call, whatever its level. */
+    private static final class RecordingLogger implements System.Logger {
+
+        record Entry(Level level, String message, Throwable thrown) {}
+
+        private final List<Entry> entries = new CopyOnWriteArrayList<>();
+
+        long count(Level level) {
+            return entries.stream().filter(e -> e.level() == level).count();
+        }
+
+        List<String> messages(Level level) {
+            return entries.stream()
+                    .filter(e -> e.level() == level)
+                    .map(Entry::message)
+                    .toList();
+        }
+
+        @Override
+        public String getName() {
+            return "test";
+        }
+
+        @Override
+        public boolean isLoggable(Level level) {
+            return true;
+        }
+
+        @Override
+        public void log(Level level, Supplier<String> msgSupplier) {
+            entries.add(new Entry(level, msgSupplier.get(), null));
+        }
+
+        @Override
+        public void log(Level level, ResourceBundle bundle, String msg, Throwable thrown) {
+            entries.add(new Entry(level, msg, thrown));
+        }
+
+        @Override
+        public void log(Level level, ResourceBundle bundle, String format, Object... params) {
+            entries.add(new Entry(level, format, null));
+        }
+    }
+}

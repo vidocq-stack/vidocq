@@ -23,7 +23,6 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
-import java.nio.channels.AsynchronousCloseException;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.time.Duration;
@@ -244,9 +243,11 @@ final class ChappeServer implements Server {
             }
         }
 
-        // 2. Wait for accept thread termination
+        // 2. Wait for accept thread termination. The interrupt ends a pause between two failed
+        //    accept() calls at once (BUG-20261206-112); the closed channel ends a blocked accept().
         var th = acceptThread.getAndSet(null);
         if (th != null) {
+            th.interrupt();
             try {
                 th.join(5000);
             } catch (InterruptedException _) {
@@ -342,89 +343,82 @@ final class ChappeServer implements Server {
         var exec = executor.get();
         if (ch == null || exec == null) return;
 
-        int timeoutMs = soTimeoutMillis(config.idleTimeout());
-        boolean accepting = true;
-        while (accepting && running.get()) {
-            accepting = acceptOne(ch, exec, timeoutMs);
-        }
+        // Thread::sleep as the pause between failed accept() calls: stop() interrupts this thread (BUG-20261206-112)
+        new AcceptLoop(
+                        ch,
+                        soTimeoutMillis(config.idleTimeout()),
+                        running::get,
+                        clientChannel -> dispatch(exec, clientChannel),
+                        Thread::sleep,
+                        LOG)
+                .run();
     }
 
-    /** Accepts one connection and hands it to the executor; {@code false} when the loop must stop. */
-    private boolean acceptOne(ServerSocketChannel ch, ExecutorService exec, int timeoutMs) {
+    /**
+     * Registers an accepted connection and submits it to the executor; {@code false} when the server stops. A
+     * connection that is not submitted, whatever the reason, is deregistered and closed (BUG-20261206-111).
+     */
+    private boolean dispatch(ExecutorService exec, SocketChannel clientChannel) {
+        // Track for stop()-time force-close. Registering BEFORE submitting
+        // avoids a race where stop() runs between submit and the handler's
+        // own add: the handler removes itself in its finally block.
+        activeConnections.add(clientChannel);
+        boolean submitted = false;
         try {
-            SocketChannel clientChannel = ch.accept();
-            clientChannel.configureBlocking(true);
-            // Critical optimization for latency/throughput benchmarks
-            clientChannel.setOption(java.net.StandardSocketOptions.TCP_NODELAY, true);
-            // Configure read timeout (idle/read timeout)
-            clientChannel.socket().setSoTimeout(timeoutMs);
-            // Track for stop()-time force-close. Registering BEFORE submitting
-            // avoids a race where stop() runs between submit and the handler's
-            // own add: the handler removes itself in its finally block.
-            activeConnections.add(clientChannel);
             // Race: stop() may have already iterated the live set and is now in
             // the middle of shutdownNow(). Re-check `running`: if stop() has
             // started, drop the freshly accepted client ourselves so its bytes
             // can never reach the OS layer of a sibling Server (CHAPPE-004).
             if (!running.get()) {
-                dropAccepted(clientChannel);
                 return false;
             }
-            return dispatch(exec, clientChannel);
-        } catch (AsynchronousCloseException _) {
-            return false;
-        } catch (IOException e) {
-            if (running.get()) {
-                LOG.log(System.Logger.Level.WARNING, "Accept error", e);
-            }
-            return true;
-        }
-    }
-
-    /** Submits the connection to the executor; {@code false} when the executor was already shut down. */
-    private boolean dispatch(ExecutorService exec, SocketChannel clientChannel) {
-        try {
             exec.execute(() -> handleConnection(clientChannel));
+            submitted = true;
             return true;
         } catch (java.util.concurrent.RejectedExecutionException _) {
             // Executor was shut down between our `running` check and submit.
-            // Same remediation: deregister + close.
-            dropAccepted(clientChannel);
             return false;
+        } finally {
+            if (!submitted) {
+                dropAccepted(clientChannel);
+            }
         }
     }
 
-    /** Deregisters and closes a connection accepted while the server stops. */
+    /** Deregisters and closes an accepted connection that is not handed to a handler thread. */
     private void dropAccepted(SocketChannel clientChannel) {
         activeConnections.remove(clientChannel);
-        try {
-            clientChannel.close();
-        } catch (IOException _) {
-            // best-effort
-        }
+        closeQuietly(clientChannel);
     }
 
     private void handleConnection(SocketChannel channel) {
-        ByteBuffer readBuffer = bufferPool.acquire();
-        ByteBuffer writeBuffer = bufferPool.acquire();
+        ByteBuffer readBuffer = null;
+        ByteBuffer writeBuffer = null;
         // Whether nothing can touch the buffers any more: a request body read on another thread holds
         // the read buffer of its HTTP/1.x connection until it is detached (BUG-20261205-105).
         boolean reusable = false;
+        // Whether the connection ran to its end, or was closed on an I/O error. Anything else thrown (an
+        // OutOfMemoryError from a direct buffer, an SSLContext that cannot create an engine, a connection
+        // that cannot be built) leaves it open: it is closed below (BUG-20261206-111).
+        boolean ended = false;
         try {
+            readBuffer = bufferPool.acquire();
+            writeBuffer = bufferPool.acquire();
             reusable = config.tlsEnabled()
                     ? handleTlsConnection(channel, readBuffer, writeBuffer)
                     : handleCleartextConnection(channel, readBuffer, writeBuffer);
+            ended = true;
         } catch (IOException e) {
             // Thrown before an HTTP/1.x connection ran (HttpConnection.run() throws none), or by an
             // HTTP/2 connection, whose buffers only its own thread uses.
             reusable = true;
+            ended = true;
             LOG.log(System.Logger.Level.DEBUG, () -> "I/O error on connection, closing: " + e.getMessage());
-            try {
-                channel.close();
-            } catch (IOException _) {
-                // best-effort, connection already lost
-            }
+            closeQuietly(channel);
         } finally {
+            if (!ended) {
+                closeQuietly(channel);
+            }
             // Deregister BEFORE returning the buffers so stop() never sees a
             // channel that this thread is about to release a buffer for.
             activeConnections.remove(channel);
@@ -432,6 +426,14 @@ final class ChappeServer implements Server {
                 bufferPool.release(readBuffer);
                 bufferPool.release(writeBuffer);
             }
+        }
+    }
+
+    private static void closeQuietly(SocketChannel channel) {
+        try {
+            channel.close();
+        } catch (IOException _) {
+            // best-effort, connection already lost
         }
     }
 

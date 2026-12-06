@@ -5,6 +5,58 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261206-112 — Accept loop: a failing `accept()` spun and logged a WARNING at each call (descriptor exhaustion)
+
+- **Date**: 2026-12-06
+- **Status**: FIXED on `fix/chappe-accept-loop`
+- **Module**: `chappe-core` (`ChappeServer`, new `AcceptLoop`)
+- **Origin**: code reading of the accept loop while reviewing BUG-20261206-111; reproduced with a scripted listener
+- **Symptom**: `ChappeServer.acceptOne` caught any `IOException` of `accept()`, `EMFILE` and `ENFILE` included, logged
+  it at `WARNING` with its stack trace and called `accept()` again at once. Once a client had used up the process's
+  descriptors (idle connections, silent WebSocket sessions), the accept thread spun on a core and wrote one stack trace
+  per call until a descriptor was freed. A `ClosedChannelException` that was not an `AsynchronousCloseException` (the
+  listener closed between two calls) went through the same path and only ended because `running` was already false.
+- **Minimal repro**: `AcceptLoopTest.aFailingAcceptBacksOffUpToABoundAndStartsAgainOnceItSucceeds` (8 failures, a
+  success, 2 failures: no pause and 10 `WARNING`s before the fix), `aClosedListenerEndsTheLoop` (three `accept()` calls
+  after the listener reported itself closed), `anInterruptDuringAPauseEndsTheLoop`; red on the former logic.
+- **Cause**: no back-off and no episode in the error path of the loop.
+- **Fix**: the loop moves to `AcceptLoop`. After a failed `accept()` it pauses 50 ms, twice as long after each next
+  failure, at most 1 s, and starts from 50 ms again after a success, as Tomcat's acceptor does. The first failure of an
+  episode is logged at `WARNING` with its exception, the next ones at `DEBUG`, the end of the episode at `INFO` with
+  the number of failed calls. A `ClosedChannelException` of any kind ends the loop. `stop()` interrupts the accept
+  thread after closing the listener, which ends a pause at once; an interrupt ends the loop and keeps the thread's
+  interrupt status. The pause is injected (`Thread::sleep` in the server), so the tests never sleep. No public API
+  change.
+
+## BUG-20261206-111 — Accept loop: an accepted socket leaked when its setup failed
+
+- **Date**: 2026-12-06
+- **Status**: FIXED on `fix/chappe-accept-loop`
+- **Module**: `chappe-core` (`ChappeServer`, new `AcceptLoop`)
+- **Origin**: security review of the accept loop; the kernel half seen on macOS, the leak reproduced with a scripted
+  socket and end to end over TLS
+- **Symptom**: in `ChappeServer.acceptOne`, a failure of `configureBlocking`, `setOption(TCP_NODELAY)` or
+  `setSoTimeout` was logged at `WARNING` and the accepted channel was neither closed nor registered: macOS fails
+  `setOption` with `EINVAL` (`SocketException: Invalid argument`) on a connection reset before `accept()` returned, so
+  a client leaked one descriptor per reset connection. In `handleConnection`, both `bufferPool.acquire()` calls stood
+  before the `try` (an `OutOfMemoryError` of `allocateDirect` left the channel open and in `activeConnections`), and
+  anything but an `IOException` thrown by the connection's setup (an `SSLContext` that cannot create an engine, a
+  connection object that cannot be built) deregistered the channel without closing it: the client waited for good,
+  and `stop()` no longer knew the socket.
+- **Minimal repro**: `AcceptLoopTest.anAcceptedSocketWhoseSetupFailsIsClosedAndTheLoopGoesOn` (`TCP_NODELAY` failing
+  with `EINVAL` or an unchecked exception, `SO_TIMEOUT` failing: the socket stayed open, the unchecked one ended the
+  accept loop); `ConnectionSetupFailureTest.aTlsConnectionWhoseEngineCannotBeCreatedIsClosed` (a TLS server on an
+  `SSLContext` never initialised: the client's read timed out after 10 s instead of seeing the end of the stream).
+- **Cause**: the error paths after `accept()` returned did not own the socket.
+- **Fix**: `AcceptLoop` closes an accepted socket whose setup fails (`IOException` or unchecked), logs it at `DEBUG`
+  (it is the client's failure) and accepts the next one at once, without the back-off of BUG-20261206-112.
+  `ChappeServer.dispatch` registers the socket and closes and deregisters it whenever it is not submitted to the
+  executor. `handleConnection` acquires its buffers inside the `try` and closes the channel in `finally` unless the
+  connection ran to its end or was closed on an `IOException`; what it throws still reaches the thread's uncaught
+  exception handler, as before. Chappe keeps no connection counter, so nothing else had to be given back. No public
+  API change. The leak from `setOption` was not reproduced with a real reset socket: the window between the reset and
+  `accept()` cannot be held open from a test.
+
 ## BUG-20261205-104 — HTTP/1.1: a bare CR or a control byte in the request head was dropped instead of refused (request smuggling)
 
 - **Date**: 2026-12-05
