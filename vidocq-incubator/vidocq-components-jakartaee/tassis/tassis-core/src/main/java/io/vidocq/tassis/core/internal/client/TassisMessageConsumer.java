@@ -51,8 +51,10 @@ final class TassisMessageConsumer implements QueueReceiver, TopicSubscriber, Ses
     private volatile boolean closed;
     // The broker is told whether there is one (attachment.listen): the dispatcher's wait for a
     // message ends when there is none any more.
+    @SuppressWarnings("java:S3077") // replaced whole by setMessageListener, never changed through the field
     private volatile MessageListener listener;
     // The virtual thread that takes messages for the listener; null when there is no listener.
+    @SuppressWarnings("java:S3077") // a thread is started or ended, never changed through the field
     private volatile Thread dispatcher;
 
     TassisMessageConsumer(TassisSession session, Destination destination, boolean noLocal, Selector selector,
@@ -130,6 +132,7 @@ final class TassisMessageConsumer implements QueueReceiver, TopicSubscriber, Ses
      *         acknowledged session then behaves as if the call had not been made: the message
      *         stays where it was. In the other modes the message counts as delivered.
      */
+    @SuppressWarnings("java:S1181") // an Error is handled like any other failure: the delivery must end up somewhere
     <T> T receiveBody(Class<T> c, long timeoutNanos) throws JMSException {
         checkSynchronous();
         // Not settled on delivery, whatever the mode: the message may still have to be given back.
@@ -221,7 +224,7 @@ final class TassisMessageConsumer implements QueueReceiver, TopicSubscriber, Ses
                 // No call of the application is there to fail.
                 session.consumerEnded(ended);
             }
-        } catch (JMSException interrupted) {
+        } catch (JMSException _) {
             // Only an interrupt ends a wait this way; nothing was taken from the broker.
         } finally {
             // Whatever ended it, a later setMessageListener must be able to start another one.
@@ -236,6 +239,7 @@ final class TassisMessageConsumer implements QueueReceiver, TopicSubscriber, Ses
      * returned (§8.8). A listener of this session that ends the dispatching is not made to wait:
      * it holds the session's turn, so no other listener of the session can be running.
      */
+    @SuppressWarnings("java:S2142") // the interrupt is restored once the thread has ended
     private void awaitDispatcher() {
         Thread running = dispatcher;
         if (running == null) {
@@ -248,7 +252,7 @@ final class TassisMessageConsumer implements QueueReceiver, TopicSubscriber, Ses
                 try {
                     running.join();
                     break;
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     interrupted = true;
                 }
             }

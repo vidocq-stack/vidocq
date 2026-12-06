@@ -320,8 +320,8 @@ public final class TassisConnectionFactory
         String reason = e.getMessage();
         String code = e.getErrorCode();
         return switch (e) {
-            case InvalidClientIDException x -> new InvalidClientIDRuntimeException(reason, code, e);
-            case JMSSecurityException x -> new JMSSecurityRuntimeException(reason, code, e);
+            case InvalidClientIDException _ -> new InvalidClientIDRuntimeException(reason, code, e);
+            case JMSSecurityException _ -> new JMSSecurityRuntimeException(reason, code, e);
             default -> new JMSRuntimeException(reason, code, e);
         };
     }

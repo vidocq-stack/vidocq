@@ -395,7 +395,7 @@ public final class TassisConnectionPool
                     }
                     try {
                         remaining = changed.awaitNanos(remaining);
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                         throw new JMSException("interrupted while waiting for a connection of the pool");
                     }
@@ -579,7 +579,7 @@ public final class TassisConnectionPool
                         } else {
                             tick.awaitNanos(wait);
                         }
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         return;
                     }
                     continue;
@@ -595,7 +595,7 @@ public final class TassisConnectionPool
                     LOG.log(System.Logger.Level.WARNING, "a connection of the " + this
                             + " has been lent for more than " + Duration.ofNanos(leakThresholdNanos)
                             + " and is not given back: was it closed?", borrower);
-                } catch (RuntimeException unreported) {
+                } catch (RuntimeException _) {
                     // A log that fails must not stop the housekeeping.
                 }
             }
@@ -637,7 +637,7 @@ public final class TassisConnectionPool
         for (Entry entry : entries) {
             try {
                 entry.physical().close();
-            } catch (RuntimeException alreadyBroken) {
+            } catch (RuntimeException _) {
                 // The others must be closed all the same, and nobody is waiting for this one.
             }
         }

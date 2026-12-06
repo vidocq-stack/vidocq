@@ -161,7 +161,7 @@ class HostileInputTest {
             random.nextBytes(octets);
             try {
                 AmqpDecoder.decode(octets);
-            } catch (AmqpDecodeException expected) {
+            } catch (AmqpDecodeException _) {
                 refused++;
             }
         }
@@ -182,7 +182,7 @@ class HostileInputTest {
             }
             try {
                 AmqpDecoder.decode(mutated);
-            } catch (AmqpDecodeException expected) {
+            } catch (AmqpDecodeException _) {
                 // the only failure allowed
             }
         }

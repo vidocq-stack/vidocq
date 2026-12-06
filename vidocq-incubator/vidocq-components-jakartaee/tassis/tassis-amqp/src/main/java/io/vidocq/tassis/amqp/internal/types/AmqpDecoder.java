@@ -146,6 +146,7 @@ public final class AmqpDecoder {
     }
 
     /** Reads the data of a value whose format code is {@code code} (§1.6). */
+    @SuppressWarnings("java:S1479") // one case per format code of the specification (§1.6)
     private Object primitive(int code) throws AmqpDecodeException {
         switch (code) {
             case 0x40:
@@ -253,7 +254,7 @@ public final class AmqpDecoder {
             CharBuffer text = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(octets));
             return text.toString();
-        } catch (CharacterCodingException e) {
+        } catch (CharacterCodingException _) {
             throw new AmqpDecodeException("a string that is not UTF-8");
         }
     }

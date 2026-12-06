@@ -353,6 +353,7 @@ final class SelectorParser {
                 }
             }
             default -> {
+                // Anything else is refused below.
             }
         }
         throw invalid(current.type == Type.END ? "the selector ends too soon" : "unexpected '" + quotable(current.text) + "'",
@@ -412,7 +413,7 @@ final class SelectorParser {
             }
             // The sign is parsed with the digits: -9223372036854775808 has no positive half.
             return new Literal(Long.parseLong(negative ? "-" + digits : digits), Kind.NUMBER);
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException _) {
             throw invalid("'" + quotable(text) + "' is not a number in the range of long or double", at);
         }
     }
@@ -492,24 +493,32 @@ final class SelectorParser {
                 && Character.isDigit(selector.charAt(position + 1))) {
             token = new Token(Type.NUMBER, numberText(), start);
         } else if (Character.isJavaIdentifierStart(c)) {
-            position++;
-            while (position < selector.length() && Character.isJavaIdentifierPart(selector.charAt(position))) {
-                position++;
-            }
-            String word = selector.substring(start, position);
-            String keyword = word.toUpperCase(Locale.ROOT);
-            token = KEYWORDS.contains(keyword)
-                    ? new Token(Type.KEYWORD, keyword, start)
-                    : new Token(Type.IDENTIFIER, word, start);
+            token = word(start);
         } else {
-            String two = selector.substring(position, Math.min(position + 2, selector.length()));
-            String symbol = two.equals("<>") || two.equals("<=") || two.equals(">=") ? two : String.valueOf(c);
-            if ("=<>()+-*/,".indexOf(c) < 0) {
-                throw invalid("unexpected character '" + c + "'", start);
-            }
-            position += symbol.length();
-            token = new Token(Type.SYMBOL, symbol, start);
+            token = symbol(c, start);
         }
+    }
+
+    private Token word(int start) {
+        position++;
+        while (position < selector.length() && Character.isJavaIdentifierPart(selector.charAt(position))) {
+            position++;
+        }
+        String word = selector.substring(start, position);
+        String keyword = word.toUpperCase(Locale.ROOT);
+        return KEYWORDS.contains(keyword)
+                ? new Token(Type.KEYWORD, keyword, start)
+                : new Token(Type.IDENTIFIER, word, start);
+    }
+
+    private Token symbol(char c, int start) throws InvalidSelectorException {
+        String two = selector.substring(position, Math.min(position + 2, selector.length()));
+        String symbol = two.equals("<>") || two.equals("<=") || two.equals(">=") ? two : String.valueOf(c);
+        if ("=<>()+-*/,".indexOf(c) < 0) {
+            throw invalid("unexpected character '" + c + "'", start);
+        }
+        position += symbol.length();
+        return new Token(Type.SYMBOL, symbol, start);
     }
 
     /** A quote inside a string literal is written twice. */

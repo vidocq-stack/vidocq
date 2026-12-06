@@ -39,7 +39,7 @@ public record DeleteOnNoLinksOrMessages() implements LifetimePolicy, DescribedTy
 
     /** Builds it from the list of fields a peer sent. */
     public static DeleteOnNoLinksOrMessages of(Object described) throws AmqpDecodeException {
-        Fields fields = Fields.of("delete-on-no-links-or-messages", described);
+        Fields.of("delete-on-no-links-or-messages", described);
         return new DeleteOnNoLinksOrMessages();
     }
 

@@ -39,7 +39,7 @@ public record Released() implements Outcome, DescribedType {
 
     /** Builds it from the list of fields a peer sent. */
     public static Released of(Object described) throws AmqpDecodeException {
-        Fields fields = Fields.of("released", described);
+        Fields.of("released", described);
         return new Released();
     }
 

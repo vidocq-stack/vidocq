@@ -146,7 +146,9 @@ public final class FrameCodec {
     }
 
     private static String describe(Object body) {
-        return body instanceof DescribedType described ? described.descriptorName().toString()
-                : body == null ? "null" : body.getClass().getSimpleName();
+        if (body instanceof DescribedType described) {
+            return described.descriptorName().toString();
+        }
+        return body == null ? "null" : body.getClass().getSimpleName();
     }
 }

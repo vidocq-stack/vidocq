@@ -97,13 +97,15 @@ public final class Messages {
             case StreamMessage stream -> {
                 stream.reset();
                 TassisStreamMessage copy = new TassisStreamMessage();
-                try {
-                    while (true) {
+                boolean more = true;
+                while (more) {
+                    try {
                         copy.writeObject(stream.readObject());
+                    } catch (MessageEOFException _) {
+                        more = false;
                     }
-                } catch (MessageEOFException endOfStream) {
-                    stream.reset();
                 }
+                stream.reset();
                 return copy;
             }
             default -> {

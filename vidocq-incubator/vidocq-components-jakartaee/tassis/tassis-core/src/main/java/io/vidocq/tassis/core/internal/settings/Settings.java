@@ -111,11 +111,11 @@ public record Settings(String broker, String server, String clientId, int maxLis
 
     public static final String PREFIX = "tassis.";
     public static final String URL = PREFIX + "url";
-    public static final String BROKER = PREFIX + "broker";
-    public static final String SERVER = PREFIX + "server";
+    public static final String BROKER_KEY = PREFIX + "broker";
+    public static final String SERVER_KEY = PREFIX + "server";
     public static final String CLIENT_ID = PREFIX + "clientId";
     public static final String MAX_LISTENER_DELIVERIES = PREFIX + "listener.maxDeliveries";
-    public static final String PREFETCH = PREFIX + "prefetch";
+    public static final String PREFETCH_KEY = PREFIX + "prefetch";
     public static final String POOL_ENABLED = PREFIX + "pool.enabled";
     public static final String POOL_MAX_SIZE = PREFIX + "pool.maxSize";
     public static final String POOL_ACQUIRE_TIMEOUT = PREFIX + "pool.acquireTimeout";
@@ -137,7 +137,7 @@ public record Settings(String broker, String server, String clientId, int maxLis
     /** The transports to a broker of the network, and the port each uses unless told otherwise. */
     private static final Map<String, Integer> SERVER_TRANSPORTS = Map.of("amqp", 5672, "amqps", 5671);
 
-    private static final Set<String> KEYS = Set.of(URL, BROKER, SERVER, CLIENT_ID, MAX_LISTENER_DELIVERIES, PREFETCH,
+    private static final Set<String> KEYS = Set.of(URL, BROKER_KEY, SERVER_KEY, CLIENT_ID, MAX_LISTENER_DELIVERIES, PREFETCH_KEY,
             POOL_ENABLED, POOL_MAX_SIZE, POOL_ACQUIRE_TIMEOUT, POOL_IDLE_TIMEOUT, POOL_MAX_LIFETIME,
             POOL_LEAK_THRESHOLD);
 
@@ -146,7 +146,7 @@ public record Settings(String broker, String server, String clientId, int maxLis
 
     public Settings {
         if (broker == null || broker.isEmpty()) {
-            throw new IllegalArgumentException(BROKER + " must not be empty");
+            throw new IllegalArgumentException(BROKER_KEY + " must not be empty");
         }
         if (server != null) {
             server = normalizedServer(server);
@@ -159,7 +159,7 @@ public record Settings(String broker, String server, String clientId, int maxLis
                     MAX_LISTENER_DELIVERIES + " must be at least 1, not " + maxListenerDeliveries);
         }
         if (prefetch < 1) {
-            throw new IllegalArgumentException(PREFETCH + " must be at least 1, not " + prefetch);
+            throw new IllegalArgumentException(PREFETCH_KEY + " must be at least 1, not " + prefetch);
         }
         Objects.requireNonNull(pool, "pool");
     }
@@ -203,46 +203,56 @@ public record Settings(String broker, String server, String clientId, int maxLis
         return Integer.parseInt(server.substring(server.lastIndexOf(':') + 1));
     }
 
+    /** Where the host of {@code address} ends: after the closing bracket of an IPv6 address, else before the port. */
+    private static int hostEnd(String address) {
+        if (address.startsWith("[")) {
+            // An IPv6 address is written in brackets, as in a URL: its colons are not the port's.
+            int end = address.indexOf(']');
+            return end < 0 ? 0 : end + 1;
+        }
+        int colon = address.indexOf(':');
+        return colon < 0 ? address.length() : colon;
+    }
+
+    private static boolean validHost(String host) {
+        if (host.startsWith("[")) {
+            return host.length() > 2 && host.substring(1, host.length() - 1).chars()
+                    .allMatch(c -> Character.digit(c, 16) >= 0 || c == ':' || c == '.');
+        }
+        return !host.isEmpty() && host.chars().allMatch(c -> Character.isLetterOrDigit(c) || c == '.' || c == '-');
+    }
+
+    /** The port written as {@code :<number>}, or -1 if it is not. */
+    private static int port(String rest) {
+        if (!rest.startsWith(":")) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(rest.substring(1));
+        } catch (NumberFormatException _) {
+            return -1;
+        }
+    }
+
     /** Checks a server address and gives it its port if it has none: {@code <transport>://<host>:<port>}. */
     private static String normalizedServer(String server) {
         int separator = server.indexOf("://");
         String transport = separator < 0 ? "" : server.substring(0, separator);
         Integer defaultPort = SERVER_TRANSPORTS.get(transport);
         if (defaultPort == null) {
-            throw new IllegalArgumentException(SERVER + " is <transport>://<host>[:<port>] with a transport among "
+            throw new IllegalArgumentException(SERVER_KEY + " is <transport>://<host>[:<port>] with a transport among "
                     + SERVER_TRANSPORTS.keySet().stream().sorted().toList() + ", unlike '" + server + "'");
         }
         String address = server.substring(separator + 3);
-        String host;
-        String rest;
-        boolean valid;
-        if (address.startsWith("[")) {
-            // An IPv6 address is written in brackets, as in a URL: its colons are not the port's.
-            int end = address.indexOf(']');
-            host = end < 0 ? "" : address.substring(0, end + 1);
-            rest = end < 0 ? "" : address.substring(end + 1);
-            valid = end > 1 && host.substring(1, end).chars()
-                    .allMatch(c -> Character.digit(c, 16) >= 0 || c == ':' || c == '.');
-        } else {
-            int colon = address.indexOf(':');
-            host = colon < 0 ? address : address.substring(0, colon);
-            rest = colon < 0 ? "" : address.substring(colon);
-            valid = !host.isEmpty()
-                    && host.chars().allMatch(c -> Character.isLetterOrDigit(c) || c == '.' || c == '-');
+        int hostEnd = hostEnd(address);
+        String host = address.substring(0, hostEnd);
+        String rest = address.substring(hostEnd);
+        if (!validHost(host)) {
+            throw new IllegalArgumentException(SERVER_KEY + " names no host a connection can be made to: '" + server + "'");
         }
-        if (!valid) {
-            throw new IllegalArgumentException(SERVER + " names no host a connection can be made to: '" + server + "'");
-        }
-        int port = defaultPort;
-        if (!rest.isEmpty()) {
-            try {
-                port = rest.startsWith(":") ? Integer.parseInt(rest.substring(1)) : -1;
-            } catch (NumberFormatException e) {
-                port = -1;
-            }
-            if (port < 1 || port > 65_535) {
-                throw new IllegalArgumentException(SERVER + " has no valid port in '" + server + "'");
-            }
+        int port = rest.isEmpty() ? defaultPort : port(rest);
+        if (port < 1 || port > 65_535) {
+            throw new IllegalArgumentException(SERVER_KEY + " has no valid port in '" + server + "'");
         }
         return transport + "://" + host + ":" + port;
     }
@@ -276,6 +286,7 @@ public record Settings(String broker, String server, String clientId, int maxLis
         return apply(apply(DEFAULTS, own, ""), named, factory == null ? "" : "factory." + factory + ".");
     }
 
+    @SuppressWarnings("java:S3776") // a flat list of independent keys: splitting it would only scatter it
     private static Settings apply(Settings base, Map<String, String> keys, String shownPrefix) {
         for (String key : keys.keySet()) {
             if (!KEYS.contains(key)) {
@@ -288,11 +299,11 @@ public record Settings(String broker, String server, String clientId, int maxLis
         if (keys.containsKey(URL)) {
             result = fromUrl(keys.get(URL), result);
         }
-        if (keys.containsKey(BROKER)) {
-            result = result.withBroker(keys.get(BROKER));
+        if (keys.containsKey(BROKER_KEY)) {
+            result = result.withBroker(keys.get(BROKER_KEY));
         }
-        if (keys.containsKey(SERVER)) {
-            result = result.withServer(keys.get(SERVER));
+        if (keys.containsKey(SERVER_KEY)) {
+            result = result.withServer(keys.get(SERVER_KEY));
         }
         if (keys.containsKey(CLIENT_ID)) {
             result = result.withClientId(keys.get(CLIENT_ID));
@@ -301,8 +312,8 @@ public record Settings(String broker, String server, String clientId, int maxLis
             result = result.withMaxListenerDeliveries(
                     number(shown(MAX_LISTENER_DELIVERIES, shownPrefix), keys.get(MAX_LISTENER_DELIVERIES)));
         }
-        if (keys.containsKey(PREFETCH)) {
-            result = result.withPrefetch(number(shown(PREFETCH, shownPrefix), keys.get(PREFETCH)));
+        if (keys.containsKey(PREFETCH_KEY)) {
+            result = result.withPrefetch(number(shown(PREFETCH_KEY, shownPrefix), keys.get(PREFETCH_KEY)));
         }
         Pool pool = result.pool();
         if (keys.containsKey(POOL_ENABLED)) {
@@ -345,7 +356,7 @@ public record Settings(String broker, String server, String clientId, int maxLis
         Duration duration;
         try {
             duration = Duration.parse(value.trim());
-        } catch (DateTimeParseException e) {
+        } catch (DateTimeParseException _) {
             throw new IllegalArgumentException(
                     key + " must be a duration such as PT30S or PT10M (ISO-8601), not '" + value + "'");
         }
@@ -366,7 +377,7 @@ public record Settings(String broker, String server, String clientId, int maxLis
                 throw new IllegalArgumentException(key + " must be at least 1, not " + value);
             }
             return number;
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException _) {
             throw new IllegalArgumentException(key + " must be a whole number, not '" + value + "'");
         }
     }
@@ -400,7 +411,7 @@ public record Settings(String broker, String server, String clientId, int maxLis
                 throw new IllegalArgumentException("'" + parameter + "' is not a name=value parameter in " + url);
             }
             String key = PREFIX + parameter.substring(0, equals);
-            if (key.equals(URL) || key.equals(BROKER) || key.equals(SERVER) || !KEYS.contains(key)) {
+            if (key.equals(URL) || key.equals(BROKER_KEY) || key.equals(SERVER_KEY) || !KEYS.contains(key)) {
                 throw new IllegalArgumentException(
                         "unknown parameter '" + parameter.substring(0, equals) + "' in " + url);
             }
@@ -415,7 +426,7 @@ public record Settings(String broker, String server, String clientId, int maxLis
     private static String decode(String url, String encoded) {
         try {
             return URLDecoder.decode(encoded.replace("+", "%2B"), StandardCharsets.UTF_8);
-        } catch (IllegalArgumentException e) {
+        } catch (IllegalArgumentException _) {
             throw new IllegalArgumentException("'" + encoded + "' is not correctly percent-encoded in " + url);
         }
     }

@@ -882,7 +882,7 @@ class NetworkClientTest {
                 first.countDown();
                 try {
                     removed.await(SOON, TimeUnit.MILLISECONDS);
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
             });
@@ -893,7 +893,7 @@ class NetworkClientTest {
             Thread.ofVirtual().start(() -> {
                 try {
                     Thread.sleep(BRIEFLY);
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
                 removed.countDown();

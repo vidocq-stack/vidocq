@@ -94,7 +94,7 @@ class NetworkPoolTest {
                     accepted.incrementAndGet();
                     Thread.ofVirtual().start(() -> pass(client, server));
                     Thread.ofVirtual().start(() -> pass(server, client));
-                } catch (IOException closed) {
+                } catch (IOException _) {
                     return;
                 }
             }
@@ -109,7 +109,7 @@ class NetworkPoolTest {
                     out.write(octets, 0, read);
                     out.flush();
                 }
-            } catch (IOException over) {
+            } catch (IOException _) {
                 // one side is gone: the try closes the other
             }
         }

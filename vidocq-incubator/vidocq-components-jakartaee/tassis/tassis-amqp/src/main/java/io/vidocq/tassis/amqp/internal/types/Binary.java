@@ -40,6 +40,7 @@ public final class Binary {
     }
 
     /** @param mine a marker to tell this constructor, which keeps the array, from the public one */
+    @SuppressWarnings("java:S1172") // the marker only tells this constructor from the public one
     private Binary(byte[] bytes, Void mine) {
         this.bytes = bytes;
     }

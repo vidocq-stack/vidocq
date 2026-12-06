@@ -39,7 +39,7 @@ public record DeleteOnNoLinks() implements LifetimePolicy, DescribedType {
 
     /** Builds it from the list of fields a peer sent. */
     public static DeleteOnNoLinks of(Object described) throws AmqpDecodeException {
-        Fields fields = Fields.of("delete-on-no-links", described);
+        Fields.of("delete-on-no-links", described);
         return new DeleteOnNoLinks();
     }
 

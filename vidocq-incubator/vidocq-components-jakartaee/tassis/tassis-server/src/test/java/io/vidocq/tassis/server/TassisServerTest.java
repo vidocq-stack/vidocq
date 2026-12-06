@@ -1292,7 +1292,7 @@ class TassisServerTest {
     @Test
     void theSocketOfAClientSendsItsFramesWithoutWaiting() throws Exception {
         try (java.net.ServerSocket listener = new java.net.ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress());
-                java.net.Socket client = new java.net.Socket(listener.getInetAddress(), listener.getLocalPort());
+                java.net.Socket _ = new java.net.Socket(listener.getInetAddress(), listener.getLocalPort());
                 java.net.Socket accepted = listener.accept()) {
             assertFalse(accepted.getTcpNoDelay(), "what a socket does unless told otherwise");
 

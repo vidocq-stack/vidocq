@@ -35,7 +35,7 @@ import java.util.List;
  */
 public record SaslOutcome(Integer code, Binary additionalData) implements SaslBody, DescribedType {
 
-    public static final ULong CODE = ULong.of(0x44);
+    public static final ULong DESCRIPTOR_CODE = ULong.of(0x44);
     public static final Symbol NAME = Symbol.of("amqp:sasl-outcome:list");
 
     public SaslOutcome {
@@ -53,7 +53,7 @@ public record SaslOutcome(Integer code, Binary additionalData) implements SaslBo
 
     @Override
     public ULong descriptorCode() {
-        return CODE;
+        return DESCRIPTOR_CODE;
     }
 
     @Override

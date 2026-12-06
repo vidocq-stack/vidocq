@@ -53,7 +53,6 @@ import jakarta.jms.JMSException;
 import jakarta.jms.MessageEOFException;
 import jakarta.jms.Queue;
 import jakarta.jms.Topic;
-import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
@@ -223,6 +222,7 @@ public final class JmsMessageCodec {
             Object value = message.getObjectProperty(name);
             switch (name) {
                 case DELIVERY_COUNT -> {
+                    // Not an application property: the delivery count travels in the header.
                 }
                 case GROUP_ID -> groupId = value == null ? null : value.toString();
                 case GROUP_SEQUENCE -> groupSequence =
@@ -395,17 +395,27 @@ public final class JmsMessageCodec {
             }
             try {
                 message.setObjectProperty(name, value);
-            } catch (JMSException | IllegalArgumentException notAProperty) {
+            } catch (JMSException | IllegalArgumentException _) {
                 // A name no selector could use, or a value no property can hold: the rest
                 // of the message is still worth delivering.
             }
         }
     }
 
+    /** The type of a message whose body is a data section: its content type says. */
+    private static byte typeOfData(Symbol contentType) {
+        if (SERIALIZED_OBJECT.equals(contentType)) {
+            return TYPE_OBJECT;
+        }
+        String type = contentType == null ? "" : contentType.value();
+        return type.startsWith("text/") ? TYPE_TEXT : TYPE_BYTES;
+    }
+
     /** Which JMS message type a message is: what its annotation says, or else what its body looks like. */
     private static byte typeOf(Object annotation, List<Section> body, Symbol contentType) throws AmqpDecodeException {
         switch (annotation) {
             case null -> {
+                // No annotation: the type comes from the body, below.
             }
             case Byte type -> {
                 return type;
@@ -422,18 +432,14 @@ public final class JmsMessageCodec {
             return TYPE_MESSAGE;
         }
         return switch (body.get(0)) {
-            case Data data -> {
-                String type = contentType == null ? "" : contentType.value();
-                yield SERIALIZED_OBJECT.equals(contentType) ? TYPE_OBJECT
-                        : type.startsWith("text/") ? TYPE_TEXT : TYPE_BYTES;
-            }
-            case AmqpSequence sequence -> TYPE_STREAM;
+            case Data _ -> typeOfData(contentType);
+            case AmqpSequence _ -> TYPE_STREAM;
             case AmqpValue value -> switch (value.value()) {
                 case null -> TYPE_TEXT;
-                case String text -> TYPE_TEXT;
-                case Binary binary -> TYPE_BYTES;
-                case Map<?, ?> map -> TYPE_MAP;
-                case List<?> list -> TYPE_STREAM;
+                case String _ -> TYPE_TEXT;
+                case Binary _ -> TYPE_BYTES;
+                case Map<?, ?> _ -> TYPE_MAP;
+                case List<?> _ -> TYPE_STREAM;
                 default -> throw new AmqpDecodeException(
                         "a body of type " + value.value().getClass().getSimpleName() + " is no JMS message");
             };
@@ -557,7 +563,7 @@ public final class JmsMessageCodec {
         try {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(octets)).toString();
-        } catch (CharacterCodingException e) {
+        } catch (CharacterCodingException _) {
             throw new AmqpDecodeException("a text body that is not UTF-8");
         }
     }
@@ -668,7 +674,7 @@ public final class JmsMessageCodec {
             if (rest.startsWith(BINARY_PREFIX)) {
                 return new Binary(HexFormat.of().parseHex(rest.substring(BINARY_PREFIX.length())));
             }
-        } catch (IllegalArgumentException notWhatItSays) {
+        } catch (IllegalArgumentException _) {
             // An application may well write such a text itself: it then travels as the string it is.
             return id;
         }

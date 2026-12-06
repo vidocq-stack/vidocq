@@ -45,7 +45,7 @@ final class TassisConnectionMetaData implements ConnectionMetaData {
     private static int number(String[] parts, int index) {
         try {
             return index < parts.length ? Integer.parseInt(parts[index]) : 0;
-        } catch (NumberFormatException e) {
+        } catch (NumberFormatException _) {
             return 0;
         }
     }

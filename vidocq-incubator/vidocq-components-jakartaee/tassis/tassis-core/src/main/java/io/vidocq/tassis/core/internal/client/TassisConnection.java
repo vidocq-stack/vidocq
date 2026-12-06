@@ -58,7 +58,10 @@ public sealed class TassisConnection implements QueueConnection, TopicConnection
     private volatile boolean closed;
     private volatile String clientId;
     // Whether anything was done with the connection: after that, setClientID is too late (§6.1.2).
+    private static final String CREATE_CONNECTION_CONSUMER = "createConnectionConsumer";
+
     private volatile boolean used;
+    @SuppressWarnings("java:S3077") // replaced whole by the application, never changed through the field
     private volatile ExceptionListener exceptionListener;
     private final ReentrantLock telling = new ReentrantLock();
     // Serialises the calls to setClientID: the identifier is set once. The broker gives it back
@@ -198,7 +201,7 @@ public sealed class TassisConnection implements QueueConnection, TopicConnection
     private static void discard(Unchecked.Action deletion) {
         try {
             deletion.run();
-        } catch (JMSException | RuntimeException gone) {
+        } catch (JMSException | RuntimeException _) {
             // deleted by the close that was under way
         }
     }
@@ -256,6 +259,7 @@ public sealed class TassisConnection implements QueueConnection, TopicConnection
         switch (sessionMode) {
             case Session.AUTO_ACKNOWLEDGE, Session.DUPS_OK_ACKNOWLEDGE, Session.CLIENT_ACKNOWLEDGE,
                     Session.SESSION_TRANSACTED -> {
+                // A mode the specification names: nothing to refuse.
             }
             default -> throw new JMSException("unknown session mode " + sessionMode);
         }
@@ -428,7 +432,7 @@ public sealed class TassisConnection implements QueueConnection, TopicConnection
                 if (!reusable) {
                     try {
                         link.close();
-                    } catch (RuntimeException alreadyBroken) {
+                    } catch (RuntimeException _) {
                         // nothing more can be done for it
                     }
                 }
@@ -453,7 +457,7 @@ public sealed class TassisConnection implements QueueConnection, TopicConnection
                 }
             }
             return true;
-        } catch (JMSException | RuntimeException e) {
+        } catch (JMSException | RuntimeException _) {
             return false;
         }
     }
@@ -461,7 +465,7 @@ public sealed class TassisConnection implements QueueConnection, TopicConnection
     // ---- connection consumers: optional (§11), and not for a QueueConnection (§9.2) ----
 
     private UnsupportedOperationException optional(String method) throws IllegalStateException {
-        if (domain == Domain.QUEUE && !method.equals("createConnectionConsumer")) {
+        if (domain == Domain.QUEUE && !method.equals(CREATE_CONNECTION_CONSUMER)) {
             throw new IllegalStateException(method + " is not available on a QueueConnection");
         }
         return new UnsupportedOperationException(method + ": optional (§11), not on the ROADMAP");
@@ -470,19 +474,19 @@ public sealed class TassisConnection implements QueueConnection, TopicConnection
     @Override
     public ConnectionConsumer createConnectionConsumer(Queue queue, String messageSelector,
             ServerSessionPool sessionPool, int maxMessages) throws JMSException {
-        throw optional("createConnectionConsumer");
+        throw optional(CREATE_CONNECTION_CONSUMER);
     }
 
     @Override
     public ConnectionConsumer createConnectionConsumer(Topic topic, String messageSelector,
             ServerSessionPool sessionPool, int maxMessages) throws JMSException {
-        throw optional("createConnectionConsumer");
+        throw optional(CREATE_CONNECTION_CONSUMER);
     }
 
     @Override
     public ConnectionConsumer createConnectionConsumer(Destination destination, String messageSelector,
             ServerSessionPool sessionPool, int maxMessages) throws JMSException {
-        throw optional("createConnectionConsumer");
+        throw optional(CREATE_CONNECTION_CONSUMER);
     }
 
     @Override

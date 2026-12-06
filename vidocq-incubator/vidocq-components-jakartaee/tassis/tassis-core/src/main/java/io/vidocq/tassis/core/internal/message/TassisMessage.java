@@ -128,6 +128,7 @@ public class TassisMessage implements Message {
 
     /** Copies this message's body into {@code target}, a fresh instance of the same type. */
     void copyBodyTo(TassisMessage target) {
+        // A message without a body has nothing to copy: the types that have one override this.
     }
 
     // ---- header fields -------------------------------------------------
@@ -446,7 +447,7 @@ public class TassisMessage implements Message {
         Object body;
         try {
             body = body();
-        } catch (MessageFormatException e) {
+        } catch (MessageFormatException _) {
             return false;
         }
         return body == null || c.isAssignableFrom(bodyType(body));
@@ -464,6 +465,7 @@ public class TassisMessage implements Message {
 
     /** Empties the body. */
     void clearBodyContent() {
+        // A message without a body has nothing to empty: the types that have one override this.
     }
 
     /** Switches the body to read-only; stream-like bodies also rewind. */

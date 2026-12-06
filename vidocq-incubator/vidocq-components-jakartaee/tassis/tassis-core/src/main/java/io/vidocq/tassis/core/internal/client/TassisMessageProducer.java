@@ -220,13 +220,13 @@ final class TassisMessageProducer implements QueueSender, TopicPublisher, Sessio
 
     @Override
     public void publish(Topic topic, Message message) throws JMSException {
-        send((Destination) topic, message);
+        send(topic, message);
     }
 
     @Override
     public void publish(Topic topic, Message message, int deliveryMode, int priority, long timeToLive)
             throws JMSException {
-        send((Destination) topic, message, deliveryMode, priority, timeToLive);
+        send(topic, message, deliveryMode, priority, timeToLive);
     }
 
     private void deliver(Destination target, Message message, int deliveryMode, int priority, long timeToLive)

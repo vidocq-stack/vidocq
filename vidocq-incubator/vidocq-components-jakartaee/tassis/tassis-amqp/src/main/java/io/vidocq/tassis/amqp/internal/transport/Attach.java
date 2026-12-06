@@ -39,7 +39,7 @@ public record Attach(String name, Long handle, Boolean role, Integer sndSettleMo
         List<Symbol> desiredCapabilities, Map<Symbol, Object> properties) implements Performative, DescribedType {
 
     public static final ULong CODE = ULong.of(0x12);
-    public static final Symbol NAME = Symbol.of("amqp:attach:list");
+    public static final Symbol DESCRIPTOR = Symbol.of("amqp:attach:list");
 
     public Attach {
         if (name == null) {
@@ -79,7 +79,7 @@ public record Attach(String name, Long handle, Boolean role, Integer sndSettleMo
 
     @Override
     public Symbol descriptorName() {
-        return NAME;
+        return DESCRIPTOR;
     }
 
     @Override

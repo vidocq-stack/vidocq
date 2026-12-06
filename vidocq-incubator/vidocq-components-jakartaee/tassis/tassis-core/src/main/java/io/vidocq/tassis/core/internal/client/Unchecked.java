@@ -86,16 +86,16 @@ public final class Unchecked {
         String reason = e.getMessage();
         String code = e.getErrorCode();
         return switch (e) {
-            case IllegalStateException x -> new IllegalStateRuntimeException(reason, code, e);
-            case InvalidClientIDException x -> new InvalidClientIDRuntimeException(reason, code, e);
-            case InvalidDestinationException x -> new InvalidDestinationRuntimeException(reason, code, e);
-            case InvalidSelectorException x -> new InvalidSelectorRuntimeException(reason, code, e);
-            case JMSSecurityException x -> new JMSSecurityRuntimeException(reason, code, e);
-            case MessageFormatException x -> new MessageFormatRuntimeException(reason, code, e);
-            case MessageNotWriteableException x -> new MessageNotWriteableRuntimeException(reason, code, e);
-            case ResourceAllocationException x -> new ResourceAllocationRuntimeException(reason, code, e);
-            case TransactionInProgressException x -> new TransactionInProgressRuntimeException(reason, code, e);
-            case TransactionRolledBackException x -> new TransactionRolledBackRuntimeException(reason, code, e);
+            case IllegalStateException _ -> new IllegalStateRuntimeException(reason, code, e);
+            case InvalidClientIDException _ -> new InvalidClientIDRuntimeException(reason, code, e);
+            case InvalidDestinationException _ -> new InvalidDestinationRuntimeException(reason, code, e);
+            case InvalidSelectorException _ -> new InvalidSelectorRuntimeException(reason, code, e);
+            case JMSSecurityException _ -> new JMSSecurityRuntimeException(reason, code, e);
+            case MessageFormatException _ -> new MessageFormatRuntimeException(reason, code, e);
+            case MessageNotWriteableException _ -> new MessageNotWriteableRuntimeException(reason, code, e);
+            case ResourceAllocationException _ -> new ResourceAllocationRuntimeException(reason, code, e);
+            case TransactionInProgressException _ -> new TransactionInProgressRuntimeException(reason, code, e);
+            case TransactionRolledBackException _ -> new TransactionRolledBackRuntimeException(reason, code, e);
             default -> new JMSRuntimeException(reason, code, e);
         };
     }

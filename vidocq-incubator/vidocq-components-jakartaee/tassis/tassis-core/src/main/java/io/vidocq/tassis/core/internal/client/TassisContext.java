@@ -93,6 +93,7 @@ public sealed class TassisContext implements JMSContext permits TassisXAContext 
     public static void checkSessionMode(int sessionMode) {
         switch (sessionMode) {
             case AUTO_ACKNOWLEDGE, CLIENT_ACKNOWLEDGE, DUPS_OK_ACKNOWLEDGE, SESSION_TRANSACTED -> {
+                // A mode the specification names: nothing to refuse.
             }
             default -> throw new JMSRuntimeException("unknown session mode " + sessionMode);
         }

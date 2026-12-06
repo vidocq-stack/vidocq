@@ -23,7 +23,6 @@ import io.vidocq.tassis.amqp.internal.AmqpTypes;
 import io.vidocq.tassis.amqp.internal.types.AmqpDecodeException;
 import io.vidocq.tassis.amqp.internal.types.AmqpDecoder;
 import io.vidocq.tassis.amqp.internal.types.AmqpEncoder;
-import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -101,15 +100,15 @@ public record AmqpMessage(Header header, DeliveryAnnotations deliveryAnnotations
     /** Where each kind of section comes in a message; the three kinds of body share a place. */
     private static int place(Section section) {
         return switch (section) {
-            case Header h -> 0;
-            case DeliveryAnnotations d -> 1;
-            case MessageAnnotations m -> 2;
-            case Properties p -> 3;
-            case ApplicationProperties a -> 4;
-            case Data d -> 5;
-            case AmqpSequence s -> 5;
-            case AmqpValue v -> 5;
-            case Footer f -> 6;
+            case Header _ -> 0;
+            case DeliveryAnnotations _ -> 1;
+            case MessageAnnotations _ -> 2;
+            case Properties _ -> 3;
+            case ApplicationProperties _ -> 4;
+            case Data _ -> 5;
+            case AmqpSequence _ -> 5;
+            case AmqpValue _ -> 5;
+            case Footer _ -> 6;
         };
     }
 

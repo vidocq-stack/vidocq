@@ -39,7 +39,7 @@ public record DeleteOnNoMessages() implements LifetimePolicy, DescribedType {
 
     /** Builds it from the list of fields a peer sent. */
     public static DeleteOnNoMessages of(Object described) throws AmqpDecodeException {
-        Fields fields = Fields.of("delete-on-no-messages", described);
+        Fields.of("delete-on-no-messages", described);
         return new DeleteOnNoMessages();
     }
 

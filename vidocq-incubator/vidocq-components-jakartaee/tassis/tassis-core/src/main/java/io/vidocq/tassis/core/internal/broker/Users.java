@@ -52,6 +52,7 @@ public final class Users {
     private volatile boolean secured;
     private volatile boolean anonymousAllowed;
 
+    @SuppressWarnings("java:S6218") // never compared nor printed: it stays in the registry
     private record Credential(byte[] salt, byte[] digest) {
 
         static Credential of(String password) {

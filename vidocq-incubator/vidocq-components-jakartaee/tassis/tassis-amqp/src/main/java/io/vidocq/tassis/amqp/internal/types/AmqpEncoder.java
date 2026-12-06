@@ -24,6 +24,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 /**
  * Writes values in the encodings of AMQP 1.0 (part 1, §1.6), always the shortest one the value
@@ -76,19 +77,19 @@ public final class AmqpEncoder {
         }
 
         void u8(int value) {
-            write(value);
+            super.write(value);
         }
 
         void u16(int value) {
-            write(value >>> 8);
-            write(value);
+            super.write(value >>> 8);
+            super.write(value);
         }
 
         void u32(long value) {
-            write((int) (value >>> 24));
-            write((int) (value >>> 16));
-            write((int) (value >>> 8));
-            write((int) value);
+            super.write((int) (value >>> 24));
+            super.write((int) (value >>> 16));
+            super.write((int) (value >>> 8));
+            super.write((int) value);
         }
 
         void u64(long value) {
@@ -97,7 +98,7 @@ public final class AmqpEncoder {
         }
 
         void bytes(byte[] bytes) {
-            write(bytes, 0, bytes.length);
+            super.write(bytes, 0, bytes.length);
         }
     }
 
@@ -105,38 +106,16 @@ public final class AmqpEncoder {
         switch (value) {
             case null -> out.u8(0x40);
             case Boolean b -> out.u8(b ? 0x41 : 0x42);
-            case UByte u -> {
+            case UByte(byte bits) -> {
                 out.u8(0x50);
-                out.u8(u.bits());
+                out.u8(bits);
             }
-            case UShort u -> {
+            case UShort(short bits) -> {
                 out.u8(0x60);
-                out.u16(u.bits());
+                out.u16(bits);
             }
-            case UInt u -> {
-                long v = u.value();
-                if (v == 0) {
-                    out.u8(0x43);
-                } else if (v <= 0xFF) {
-                    out.u8(0x52);
-                    out.u8((int) v);
-                } else {
-                    out.u8(0x70);
-                    out.u32(v);
-                }
-            }
-            case ULong u -> {
-                long v = u.bits();
-                if (v == 0) {
-                    out.u8(0x44);
-                } else if (v > 0 && v <= 0xFF) {
-                    out.u8(0x53);
-                    out.u8((int) v);
-                } else {
-                    out.u8(0x80);
-                    out.u64(v);
-                }
-            }
+            case UInt u -> unsignedInt(u.value());
+            case ULong(long bits) -> unsignedLong(bits);
             case Byte b -> {
                 out.u8(0x51);
                 out.u8(b);
@@ -145,24 +124,8 @@ public final class AmqpEncoder {
                 out.u8(0x61);
                 out.u16(s);
             }
-            case Integer i -> {
-                if (i >= Byte.MIN_VALUE && i <= Byte.MAX_VALUE) {
-                    out.u8(0x54);
-                    out.u8(i);
-                } else {
-                    out.u8(0x71);
-                    out.u32(i);
-                }
-            }
-            case Long l -> {
-                if (l >= Byte.MIN_VALUE && l <= Byte.MAX_VALUE) {
-                    out.u8(0x55);
-                    out.u8((int) (long) l);
-                } else {
-                    out.u8(0x81);
-                    out.u64(l);
-                }
-            }
+            case Integer i -> signedInt(i);
+            case Long l -> signedLong(l);
             case Float f -> {
                 out.u8(0x72);
                 out.u32(Float.floatToRawIntBits(f));
@@ -171,30 +134,30 @@ public final class AmqpEncoder {
                 out.u8(0x82);
                 out.u64(Double.doubleToRawLongBits(d));
             }
-            case Decimal32 d -> {
+            case Decimal32(int bits) -> {
                 out.u8(0x74);
-                out.u32(d.bits());
+                out.u32(bits);
             }
-            case Decimal64 d -> {
+            case Decimal64(long bits) -> {
                 out.u8(0x84);
-                out.u64(d.bits());
+                out.u64(bits);
             }
-            case Decimal128 d -> {
+            case Decimal128(long most, long least) -> {
                 out.u8(0x94);
-                out.u64(d.mostSignificantBits());
-                out.u64(d.leastSignificantBits());
+                out.u64(most);
+                out.u64(least);
             }
-            case AmqpChar c -> {
+            case AmqpChar(int codePoint) -> {
                 out.u8(0x73);
-                out.u32(c.codePoint());
+                out.u32(codePoint);
             }
             case Character c -> {
                 out.u8(0x73);
                 out.u32(c);
             }
-            case Timestamp t -> {
+            case Timestamp(long millis) -> {
                 out.u8(0x83);
-                out.u64(t.millis());
+                out.u64(millis);
             }
             case UUID u -> {
                 out.u8(0x98);
@@ -208,10 +171,10 @@ public final class AmqpEncoder {
             case List<?> list -> list(list);
             case Map<?, ?> map -> map(map);
             case AmqpArray array -> array(array);
-            case Described described -> {
+            case Described(Object descriptor, Object content) -> {
                 out.u8(0x00);
-                write(described.descriptor());
-                write(described.value());
+                write(descriptor);
+                write(content);
             }
             case DescribedType described -> {
                 out.u8(0x00);
@@ -220,6 +183,54 @@ public final class AmqpEncoder {
             }
             default -> throw new IllegalArgumentException(
                     value.getClass().getName() + " has no AMQP encoding");
+        }
+    }
+
+    /** A uint in its smallest form: the empty one for zero, then one octet, then four (§1.6.3). */
+    private void unsignedInt(long v) {
+        if (v == 0) {
+            out.u8(0x43);
+        } else if (v <= 0xFF) {
+            out.u8(0x52);
+            out.u8((int) v);
+        } else {
+            out.u8(0x70);
+            out.u32(v);
+        }
+    }
+
+    /** A ulong in its smallest form: the empty one for zero, then one octet, then eight (§1.6.5). */
+    private void unsignedLong(long v) {
+        if (v == 0) {
+            out.u8(0x44);
+        } else if (v > 0 && v <= 0xFF) {
+            out.u8(0x53);
+            out.u8((int) v);
+        } else {
+            out.u8(0x80);
+            out.u64(v);
+        }
+    }
+
+    /** An int in its smallest form: one octet when it fits, else four (§1.6.7). */
+    private void signedInt(int i) {
+        if (i >= Byte.MIN_VALUE && i <= Byte.MAX_VALUE) {
+            out.u8(0x54);
+            out.u8(i);
+        } else {
+            out.u8(0x71);
+            out.u32(i);
+        }
+    }
+
+    /** A long in its smallest form: one octet when it fits, else eight (§1.6.9). */
+    private void signedLong(long l) {
+        if (l >= Byte.MIN_VALUE && l <= Byte.MAX_VALUE) {
+            out.u8(0x55);
+            out.u8((int) l);
+        } else {
+            out.u8(0x81);
+            out.u64(l);
         }
     }
 
@@ -293,120 +304,30 @@ public final class AmqpEncoder {
      */
     private void elements(AmqpType type, List<?> elements) {
         switch (type) {
-            case NULL -> {
-                out.u8(0x40);
-                for (Object element : elements) {
-                    if (element != null) {
-                        throw mismatch(type, element);
-                    }
-                }
-            }
-            case BOOLEAN -> {
-                out.u8(0x56);
-                for (Object element : elements) {
-                    out.u8(as(Boolean.class, type, element) ? 1 : 0);
-                }
-            }
-            case UBYTE -> {
-                out.u8(0x50);
-                for (Object element : elements) {
-                    out.u8(as(UByte.class, type, element).bits());
-                }
-            }
-            case USHORT -> {
-                out.u8(0x60);
-                for (Object element : elements) {
-                    out.u16(as(UShort.class, type, element).bits());
-                }
-            }
-            case UINT -> {
-                out.u8(0x70);
-                for (Object element : elements) {
-                    out.u32(as(UInt.class, type, element).bits());
-                }
-            }
-            case ULONG -> {
-                out.u8(0x80);
-                for (Object element : elements) {
-                    out.u64(as(ULong.class, type, element).bits());
-                }
-            }
-            case BYTE -> {
-                out.u8(0x51);
-                for (Object element : elements) {
-                    out.u8(as(Byte.class, type, element));
-                }
-            }
-            case SHORT -> {
-                out.u8(0x61);
-                for (Object element : elements) {
-                    out.u16(as(Short.class, type, element));
-                }
-            }
-            case INT -> {
-                out.u8(0x71);
-                for (Object element : elements) {
-                    out.u32(as(Integer.class, type, element));
-                }
-            }
-            case LONG -> {
-                out.u8(0x81);
-                for (Object element : elements) {
-                    out.u64(as(Long.class, type, element));
-                }
-            }
-            case FLOAT -> {
-                out.u8(0x72);
-                for (Object element : elements) {
-                    out.u32(Float.floatToRawIntBits(as(Float.class, type, element)));
-                }
-            }
-            case DOUBLE -> {
-                out.u8(0x82);
-                for (Object element : elements) {
-                    out.u64(Double.doubleToRawLongBits(as(Double.class, type, element)));
-                }
-            }
-            case DECIMAL32 -> {
-                out.u8(0x74);
-                for (Object element : elements) {
-                    out.u32(as(Decimal32.class, type, element).bits());
-                }
-            }
-            case DECIMAL64 -> {
-                out.u8(0x84);
-                for (Object element : elements) {
-                    out.u64(as(Decimal64.class, type, element).bits());
-                }
-            }
-            case DECIMAL128 -> {
-                out.u8(0x94);
-                for (Object element : elements) {
-                    Decimal128 decimal = as(Decimal128.class, type, element);
-                    out.u64(decimal.mostSignificantBits());
-                    out.u64(decimal.leastSignificantBits());
-                }
-            }
-            case CHAR -> {
-                out.u8(0x73);
-                for (Object element : elements) {
-                    out.u32(as(AmqpChar.class, type, element).codePoint());
-                }
-            }
-            case TIMESTAMP -> {
-                out.u8(0x83);
-                for (Object element : elements) {
-                    out.u64(as(Timestamp.class, type, element).millis());
-                }
-            }
-            case UUID -> {
-                out.u8(0x98);
-                for (Object element : elements) {
-                    UUID uuid = as(UUID.class, type, element);
-                    out.u64(uuid.getMostSignificantBits());
-                    out.u64(uuid.getLeastSignificantBits());
-                }
-            }
+            case NULL -> nulls(type, elements);
+            case BOOLEAN -> fixed(0x56, type, Boolean.class, elements, b -> out.u8(b ? 1 : 0));
+            case UBYTE -> fixed(0x50, type, UByte.class, elements, u -> out.u8(u.bits()));
+            case USHORT -> fixed(0x60, type, UShort.class, elements, u -> out.u16(u.bits()));
+            case UINT -> fixed(0x70, type, UInt.class, elements, u -> out.u32(u.bits()));
+            case ULONG -> fixed(0x80, type, ULong.class, elements, u -> out.u64(u.bits()));
+            case BYTE -> fixed(0x51, type, Byte.class, elements, b -> out.u8(b));
+            case SHORT -> fixed(0x61, type, Short.class, elements, v -> out.u16(v));
+            case INT -> fixed(0x71, type, Integer.class, elements, v -> out.u32(v));
+            case LONG -> fixed(0x81, type, Long.class, elements, v -> out.u64(v));
+            case FLOAT -> fixed(0x72, type, Float.class, elements, f -> out.u32(Float.floatToRawIntBits(f)));
+            case DOUBLE -> fixed(0x82, type, Double.class, elements, d -> out.u64(Double.doubleToRawLongBits(d)));
+            case DECIMAL32 -> fixed(0x74, type, Decimal32.class, elements, d -> out.u32(d.bits()));
+            case DECIMAL64 -> fixed(0x84, type, Decimal64.class, elements, d -> out.u64(d.bits()));
+            case DECIMAL128 -> fixed(0x94, type, Decimal128.class, elements, d -> {
+                out.u64(d.mostSignificantBits());
+                out.u64(d.leastSignificantBits());
+            });
+            case CHAR -> fixed(0x73, type, AmqpChar.class, elements, c -> out.u32(c.codePoint()));
+            case TIMESTAMP -> fixed(0x83, type, Timestamp.class, elements, t -> out.u64(t.millis()));
+            case UUID -> fixed(0x98, type, UUID.class, elements, uuid -> {
+                out.u64(uuid.getMostSignificantBits());
+                out.u64(uuid.getLeastSignificantBits());
+            });
             case BINARY -> variableElements(0xA0,
                     elements.stream().map(element -> as(Binary.class, type, element).array()).toList());
             case STRING -> variableElements(0xA1, elements.stream()
@@ -414,47 +335,58 @@ public final class AmqpEncoder {
             case SYMBOL -> variableElements(0xA3, elements.stream()
                     .map(element -> as(Symbol.class, type, element).value().getBytes(StandardCharsets.US_ASCII))
                     .toList());
-            case LIST -> {
-                out.u8(0xD0);
-                for (Object element : elements) {
-                    Output items = new Output(64);
-                    AmqpEncoder nested = new AmqpEncoder(items);
-                    List<?> list = as(List.class, type, element);
-                    for (Object item : list) {
-                        nested.write(item);
-                    }
-                    wide(list.size(), items);
-                }
-            }
-            case MAP -> {
-                out.u8(0xD1);
-                for (Object element : elements) {
-                    Output items = new Output(64);
-                    AmqpEncoder nested = new AmqpEncoder(items);
-                    Map<?, ?> map = as(Map.class, type, element);
-                    for (Map.Entry<?, ?> entry : map.entrySet()) {
-                        nested.write(entry.getKey());
-                        nested.write(entry.getValue());
-                    }
-                    wide(map.size() * 2, items);
-                }
-            }
-            case ARRAY -> {
-                out.u8(0xF0);
-                for (Object element : elements) {
-                    AmqpArray array = as(AmqpArray.class, type, element);
-                    Output body = new Output(64);
-                    AmqpEncoder nested = new AmqpEncoder(body);
-                    if (array.descriptor() != null) {
-                        body.u8(0x00);
-                        nested.write(array.descriptor());
-                    }
-                    nested.elements(array.elementType(), array.elements());
-                    wide(array.elements().size(), body);
-                }
-            }
+            case LIST -> fixed(0xD0, type, List.class, elements, this::wideList);
+            case MAP -> fixed(0xD1, type, Map.class, elements, this::wideMap);
+            case ARRAY -> fixed(0xF0, type, AmqpArray.class, elements, this::wideArray);
             default -> throw new IllegalArgumentException("no encoding for an array of " + type);
         }
+    }
+
+    private void nulls(AmqpType type, List<?> elements) {
+        out.u8(0x40);
+        for (Object element : elements) {
+            if (element != null) {
+                throw mismatch(type, element);
+            }
+        }
+    }
+
+    /** The constructor {@code code}, then each element, checked to be a {@code expected}, as {@code each} writes it. */
+    private <T> void fixed(int code, AmqpType type, Class<T> expected, List<?> elements, Consumer<T> each) {
+        out.u8(code);
+        for (Object element : elements) {
+            each.accept(as(expected, type, element));
+        }
+    }
+
+    private void wideList(List<?> list) {
+        Output items = new Output(64);
+        AmqpEncoder nested = new AmqpEncoder(items);
+        for (Object item : list) {
+            nested.write(item);
+        }
+        wide(list.size(), items);
+    }
+
+    private void wideMap(Map<?, ?> map) {
+        Output items = new Output(64);
+        AmqpEncoder nested = new AmqpEncoder(items);
+        for (Map.Entry<?, ?> entry : map.entrySet()) {
+            nested.write(entry.getKey());
+            nested.write(entry.getValue());
+        }
+        wide(map.size() * 2, items);
+    }
+
+    private void wideArray(AmqpArray array) {
+        Output body = new Output(64);
+        AmqpEncoder nested = new AmqpEncoder(body);
+        if (array.descriptor() != null) {
+            body.u8(0x00);
+            nested.write(array.descriptor());
+        }
+        nested.elements(array.elementType(), array.elements());
+        wide(array.elements().size(), body);
     }
 
     /** The size and count of a compound in their four-octet form, then its content. */

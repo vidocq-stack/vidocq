@@ -39,6 +39,7 @@ import javax.net.ssl.SSLContext;
 public final class ConnectionSource {
 
     // Set by TassisConnectionFactory when it is loaded: nobody can ask before having a factory.
+    @SuppressWarnings("java:S3077") // set once, when the factory class is loaded, and never changed through the field
     private static volatile Function<TassisConnectionFactory, SSLContext> tlsOf;
 
     private final Settings settings;

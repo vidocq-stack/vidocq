@@ -167,7 +167,7 @@ class AsynchronousDeliveryTest {
             entered.countDown();
             try {
                 release.await();
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
         });
@@ -342,7 +342,7 @@ class AsynchronousDeliveryTest {
             entered.countDown();
             try {
                 release.await();
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
             }
         });
@@ -538,7 +538,7 @@ class AsynchronousDeliveryTest {
             public void onCompletion(Message message) {
                 try {
                     release.await(BRIEFLY, TimeUnit.MILLISECONDS);
-                } catch (InterruptedException e) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                 }
                 returned.incrementAndGet();

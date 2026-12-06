@@ -109,9 +109,11 @@ public sealed class TassisSession implements QueueSession, TopicSession permits 
     // was started, or its consumer was closed or lost its listener.
     private final Condition lookAgain = listeners.newCondition();
     // The thread currently inside a callback of this session, to refuse what callbacks may not do.
+    @SuppressWarnings("java:S3077") // a thread is entered and left, never changed through the field
     private volatile Thread listenerThread;
     // The consumer whose listener is running, kept even if that listener removes itself.
     private final AtomicReference<TassisMessageConsumer> listeningConsumer = new AtomicReference<>();
+    @SuppressWarnings("java:S3077") // a thread is started or ended, never changed through the field
     private volatile Thread completionThread;
 
     // Completion callbacks run one at a time, in send order, on a thread of their own (§7.3.8).
@@ -564,6 +566,7 @@ public sealed class TassisSession implements QueueSession, TopicSession permits 
      * Hands a delivery to a consumer's listener, in turn with the other listeners of the session
      * and only while the connection is started. Called by the consumer's dispatcher thread.
      */
+    @SuppressWarnings("java:S1181") // an Error is handled like any other failure: the message must not stay in limbo
     void dispatch(TassisMessageConsumer consumer, BrokerConnection.Delivery delivery) {
         listeners.lock();
         try {

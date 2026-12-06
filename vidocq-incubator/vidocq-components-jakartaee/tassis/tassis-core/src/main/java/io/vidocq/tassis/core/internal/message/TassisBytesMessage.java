@@ -135,6 +135,7 @@ public final class TassisBytesMessage extends TassisMessage implements BytesMess
     }
 
     @Override
+    @SuppressWarnings("java:S1612") // DataInputStream::readUTF is ambiguous: static readUTF(DataInput) and readUTF()
     public String readUTF() throws JMSException {
         return read(stream -> stream.readUTF());
     }
@@ -241,10 +242,10 @@ public final class TassisBytesMessage extends TassisMessage implements BytesMess
         in.mark(0);
         try {
             return read.from(in);
-        } catch (EOFException e) {
+        } catch (EOFException _) {
             rewindToMark();
             throw new MessageEOFException("end of the bytes message reached");
-        } catch (UTFDataFormatException e) {
+        } catch (UTFDataFormatException _) {
             rewindToMark();
             throw new MessageFormatException("the bytes at this position are not a modified UTF-8 string");
         } catch (IOException e) {

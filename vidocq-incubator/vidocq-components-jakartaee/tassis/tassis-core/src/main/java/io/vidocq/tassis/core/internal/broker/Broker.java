@@ -181,8 +181,8 @@ public final class Broker {
             }
             List<Stored> expired = new ArrayList<>();
             long next = Long.MAX_VALUE;
-            for (TreeSet<Stored> held : List.of(messages, delayed)) {
-                for (Stored stored : held) {
+            for (TreeSet<Stored> aside : List.of(messages, delayed)) {
+                for (Stored stored : aside) {
                     long expiration = stored.message.getJMSExpiration();
                     if (expiration != 0 && expiration <= now) {
                         expired.add(stored);
@@ -1009,6 +1009,74 @@ public final class Broker {
     }
 
     /**
+     * The first message a consumer may take. Through its view a consumer only meets the messages
+     * its selector accepts; what the subscription no longer selects is dropped on the way.
+     */
+    private Stored pick(Consumer consumer) {
+        TreeSet<Stored> candidates = consumer.view != null ? consumer.view.messages : consumer.storage.messages;
+        Stored taken = null;
+        List<Stored> gone = new ArrayList<>();
+        for (Stored next : candidates) {
+            examined++;
+            if (noLongerSelected(consumer.subscription, next)) {
+                gone.add(next);
+            } else if (admits(consumer, next)) {
+                taken = next;
+                break;
+            }
+        }
+        gone.forEach(consumer.storage::remove);
+        return taken;
+    }
+
+    /**
+     * Whether a consumer without a view takes a message. A selector on the delivery count is
+     * checked each time: when it refuses, the message stays where it is.
+     */
+    private static boolean admits(Consumer consumer, Stored next) {
+        return consumer.view != null || consumer.selector == null
+                || consumer.selector.matches(next.message, next.deliveryCount + 1);
+    }
+
+    /** Takes a message out of its storage for a consumer, in a copy of its own: the stored one may be delivered again. */
+    private static Delivery deliver(Consumer consumer, Stored taken, boolean settleOnDelivery) {
+        TassisMessage delivered = taken.message.copy();
+        delivered.markDelivered(++taken.deliveryCount);
+        consumer.storage.remove(taken);
+        Delivery delivery = new Delivery(taken, delivered);
+        if (!settleOnDelivery) {
+            consumer.connection.unsettled.add(delivery);
+            consumer.storage.held++;
+        }
+        return delivery;
+    }
+
+    /** How long a receive may still wait: what its time-out leaves, or less when a message falls due sooner. */
+    private static long timeLeft(long timeoutNanos, long start, long nextDeliveryTime, long now) {
+        long wait = timeoutNanos == FOREVER ? FOREVER : timeoutNanos - (System.nanoTime() - start);
+        if (wait > 0 && nextDeliveryTime != Long.MAX_VALUE) {
+            wait = Math.min(wait, TimeUnit.MILLISECONDS.toNanos(nextDeliveryTime - now));
+        }
+        return wait;
+    }
+
+    /** Waits for the storage of a consumer to change, for {@code wait} nanoseconds at most. */
+    @SuppressWarnings("java:S899") // what is left is worked out again from the start at each turn of the loop
+    private void awaitChange(Consumer consumer, long wait) throws InterruptedException {
+        waiting++;
+        try {
+            if (wait == FOREVER) {
+                consumer.storage.changed.await();
+            } else {
+                consumer.storage.changed.awaitNanos(wait);
+            }
+        } finally {
+            waiting--;
+        }
+        awakenings++;
+    }
+
+    /**
      * Takes the next message the consumer is attached to.
      *
      * @param timeoutNanos how long to wait for one: 0 not at all, {@link #FOREVER} without limit
@@ -1033,64 +1101,22 @@ public final class Broker {
                 long nextDeliveryTime = Long.MAX_VALUE;
                 // A stopped connection delivers nothing, but its receive timers keep running (§6.1.5).
                 if (consumer.connection.started) {
-                    // Through its view a consumer only meets the messages its selector accepts.
-                    TreeSet<Stored> candidates =
-                            consumer.view != null ? consumer.view.messages : consumer.storage.messages;
                     consumer.storage.sweepExpired(now);
                     // Whatever is not due is aside: the wait below ends when the next of it is.
                     nextDeliveryTime = consumer.storage.release(now);
-                    Stored taken = null;
-                    List<Stored> gone = new ArrayList<>();
-                    for (Stored next : candidates) {
-                        examined++;
-                        TassisMessage message = next.message;
-                        if (noLongerSelected(consumer.subscription, next)) {
-                            gone.add(next);
-                        } else if (consumer.view == null && consumer.selector != null
-                                && !consumer.selector.matches(message, next.deliveryCount + 1)) {
-                            // A selector on the delivery count, checked each time. Not for this
-                            // consumer: the message stays where it is.
-                            continue;
-                        } else {
-                            taken = next;
-                            break;
-                        }
-                    }
-                    gone.forEach(consumer.storage::remove);
+                    Stored taken = pick(consumer);
                     if (taken != null) {
-                        // Each delivery gets its own copy: the stored message may be delivered again.
-                        TassisMessage delivered = taken.message.copy();
-                        delivered.markDelivered(++taken.deliveryCount);
-                        consumer.storage.remove(taken);
-                        Delivery delivery = new Delivery(taken, delivered);
-                        if (!settleOnDelivery) {
-                            consumer.connection.unsettled.add(delivery);
-                            consumer.storage.held++;
-                        }
-                        return delivery;
+                        return deliver(consumer, taken, settleOnDelivery);
                     }
                 }
-                long wait = timeoutNanos == FOREVER ? FOREVER : timeoutNanos - (System.nanoTime() - start);
+                long wait = timeLeft(timeoutNanos, start, nextDeliveryTime, now);
                 if (wait <= 0) {
                     return null;
                 }
-                if (nextDeliveryTime != Long.MAX_VALUE) {
-                    wait = Math.min(wait, TimeUnit.MILLISECONDS.toNanos(nextDeliveryTime - now));
-                }
-                waiting++;
-                try {
-                    if (wait == FOREVER) {
-                        consumer.storage.changed.await();
-                    } else {
-                        consumer.storage.changed.awaitNanos(wait);
-                    }
-                } finally {
-                    waiting--;
-                }
-                awakenings++;
+                awaitChange(consumer, wait);
             }
             return null;
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             throw new JMSException("interrupted while waiting for a message");
         } finally {

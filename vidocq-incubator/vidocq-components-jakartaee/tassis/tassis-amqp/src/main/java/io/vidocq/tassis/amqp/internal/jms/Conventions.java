@@ -49,12 +49,15 @@ public final class Conventions {
     public static final Symbol CONNECTION_ESTABLISHMENT_FAILED = Symbol.of("amqp:connection-establishment-failed");
 
     /** What a source or a target says it is, by a capability. */
+    /** What follows that separator in the name of a link whose subscription name is the broker's. */
+    public static final String GLOBAL_SUFFIX = "global";
+
     public static final Symbol CAPABILITY_QUEUE = Symbol.of("queue");
     public static final Symbol CAPABILITY_TOPIC = Symbol.of("topic");
     public static final Symbol CAPABILITY_TEMPORARY_QUEUE = Symbol.of("temporary-queue");
     public static final Symbol CAPABILITY_TEMPORARY_TOPIC = Symbol.of("temporary-topic");
     public static final Symbol CAPABILITY_SHARED = Symbol.of("shared");
-    public static final Symbol CAPABILITY_GLOBAL = Symbol.of("global");
+    public static final Symbol CAPABILITY_GLOBAL = Symbol.of(GLOBAL_SUFFIX);
 
     /** The distribution mode of a link that looks at a queue without consuming it. */
     public static final Symbol DISTRIBUTION_COPY = Symbol.of("copy");
@@ -71,9 +74,6 @@ public final class Conventions {
 
     /** What separates the name of a subscription from what tells its links apart, in a link name. */
     public static final char SUBSCRIPTION_NAME_END = '|';
-    /** What follows that separator in the name of a link whose subscription name is the broker's. */
-    public static final String GLOBAL_SUFFIX = "global";
-
     /** How a Tassis broker names the temporary destinations it creates. */
     public static final String TEMPORARY_QUEUE_NAME = "temporary-queue:";
     public static final String TEMPORARY_TOPIC_NAME = "temporary-topic:";

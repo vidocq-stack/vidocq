@@ -130,7 +130,7 @@ final class Wire implements AutoCloseable {
         try {
             next();
             return false;
-        } catch (SocketTimeoutException nothing) {
+        } catch (SocketTimeoutException _) {
             return true;
         } finally {
             socket.setSoTimeout(5_000);
@@ -141,7 +141,7 @@ final class Wire implements AutoCloseable {
     boolean closedByServer() throws IOException {
         try {
             return in.read() < 0;
-        } catch (java.net.SocketException reset) {
+        } catch (java.net.SocketException _) {
             return true;
         }
     }

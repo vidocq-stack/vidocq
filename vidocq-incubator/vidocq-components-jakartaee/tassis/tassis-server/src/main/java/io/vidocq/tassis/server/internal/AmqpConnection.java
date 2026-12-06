@@ -192,7 +192,7 @@ public final class AmqpConnection {
     public void awaitEnd(long timeoutMillis) {
         try {
             done.await(timeoutMillis, TimeUnit.MILLISECONDS);
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
     }
@@ -235,7 +235,7 @@ public final class AmqpConnection {
             }
         } catch (IOException e) {
             LOG.log(System.Logger.Level.DEBUG, "a client stopped reading", e);
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         } finally {
             hangUp();
@@ -360,7 +360,7 @@ public final class AmqpConnection {
                 if (writing != null && !writing.join(java.time.Duration.ofMillis(Limits.LAST_WORDS_TIME_OUT))) {
                     abort();
                 }
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
                 abort();
             }
@@ -405,7 +405,7 @@ public final class AmqpConnection {
             // No security layer: a client nobody vouches for, which only some brokers accept.
             try {
                 link = broker.connect(null, null);
-            } catch (JMSSecurityException refused) {
+            } catch (JMSSecurityException _) {
                 // §2.2: answer with the header of what is required, then close.
                 queue(ProtocolHeader.SASL.octets());
                 ended = true;
@@ -553,10 +553,10 @@ public final class AmqpConnection {
             case Transfer transfer -> transfer(session, transfer, frame.payload());
             case Disposition disposition -> disposition(session, disposition);
             case Detach detach -> detach(session, detach);
-            case End end -> end(session);
-            case Open open -> throw new AmqpFailure(AmqpFailure.NOT_ALLOWED, "the connection is already open");
-            case Begin begin -> throw new IllegalStateException();
-            case Close close -> throw new IllegalStateException();
+            case End _ -> end(session);
+            case Open _ -> throw new AmqpFailure(AmqpFailure.NOT_ALLOWED, "the connection is already open");
+            case Begin _ -> throw new IllegalStateException();
+            case Close _ -> throw new IllegalStateException();
         }
     }
 
@@ -1266,18 +1266,18 @@ public final class AmqpConnection {
     private void apply(Object state, Transaction transaction, BrokerConnection.Delivery delivery) {
         switch (state) {
             // Not seen by the application: as if it had not been delivered.
-            case Released released -> link.returnUndelivered(delivery);
+            case Released _ -> link.returnUndelivered(delivery);
             case Modified modified when Boolean.TRUE.equals(modified.undeliverableHere()) ->
                 // The client will never take it, and there is nowhere else to send it.
                 link.settle(delivery);
             case Modified modified when Boolean.TRUE.equals(modified.deliveryFailed()) ->
                 link.redeliver(List.of(delivery));
-            case Modified modified -> link.returnUndelivered(delivery);
+            case Modified _ -> link.returnUndelivered(delivery);
             // Consumed when the transaction commits, delivered again if it does not.
-            case Accepted accepted when transaction != null -> transaction.consumed.add(delivery);
-            case Accepted accepted -> link.settle(delivery);
+            case Accepted _ when transaction != null -> transaction.consumed.add(delivery);
+            case Accepted _ -> link.settle(delivery);
             // Invalid for the client: delivering it again would change nothing.
-            case Rejected rejected -> link.settle(delivery);
+            case Rejected _ -> link.settle(delivery);
             // Settled without saying what became of it: nothing shows it was consumed.
             case null, default -> link.redeliver(List.of(delivery));
         }

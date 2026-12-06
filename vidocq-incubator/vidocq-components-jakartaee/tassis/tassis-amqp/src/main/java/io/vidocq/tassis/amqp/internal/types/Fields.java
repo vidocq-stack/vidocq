@@ -96,6 +96,7 @@ public final class Fields {
      * A field that takes several symbols: an array of them, or one alone. No value and an empty
      * array mean the same, and both are returned as {@code null} (§1.4).
      */
+    @SuppressWarnings("java:S1168") // no value and an empty array are one thing, null (§1.4)
     public List<Symbol> symbols(int index, String name) throws AmqpDecodeException {
         Object value = any(index);
         switch (value) {
@@ -118,6 +119,7 @@ public final class Fields {
     }
 
     /** A field of type {@code fields}: a map whose keys are symbols (§2.8.13). */
+    @SuppressWarnings("java:S1168") // a field left out is null: the codec gives back what it was given
     public Map<Symbol, Object> symbolKeyed(int index, String name) throws AmqpDecodeException {
         Map<?, ?> map = get(index, name, Map.class);
         if (map == null) {
@@ -136,7 +138,7 @@ public final class Fields {
 
     @SuppressWarnings("unchecked")
     public Map<Object, Object> map(int index, String name) throws AmqpDecodeException {
-        return (Map<Object, Object>) get(index, name, Map.class);
+        return get(index, name, Map.class);
     }
 
     // ---- writing -----------------------------------------------------------

@@ -91,7 +91,7 @@ public final class AmqpTypes implements DescribedTypes {
     private AmqpTypes() {
         register(Open.CODE, Open.NAME, Open::of);
         register(Begin.CODE, Begin.NAME, Begin::of);
-        register(Attach.CODE, Attach.NAME, Attach::of);
+        register(Attach.CODE, Attach.DESCRIPTOR, Attach::of);
         register(Flow.CODE, Flow.NAME, Flow::of);
         register(Transfer.CODE, Transfer.NAME, Transfer::of);
         register(Disposition.CODE, Disposition.NAME, Disposition::of);
@@ -121,7 +121,7 @@ public final class AmqpTypes implements DescribedTypes {
         register(SaslInit.CODE, SaslInit.NAME, SaslInit::of);
         register(SaslChallenge.CODE, SaslChallenge.NAME, SaslChallenge::of);
         register(SaslResponse.CODE, SaslResponse.NAME, SaslResponse::of);
-        register(SaslOutcome.CODE, SaslOutcome.NAME, SaslOutcome::of);
+        register(SaslOutcome.DESCRIPTOR_CODE, SaslOutcome.NAME, SaslOutcome::of);
         register(DeliveryAnnotations.CODE, DeliveryAnnotations.NAME, DeliveryAnnotations::of);
         register(MessageAnnotations.CODE, MessageAnnotations.NAME, MessageAnnotations::of);
         register(ApplicationProperties.CODE, ApplicationProperties.NAME, ApplicationProperties::of);

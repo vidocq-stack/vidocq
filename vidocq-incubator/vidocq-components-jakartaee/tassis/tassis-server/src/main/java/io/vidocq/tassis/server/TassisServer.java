@@ -256,7 +256,7 @@ public final class TassisServer implements AutoCloseable {
                 LOG.log(System.Logger.Level.WARNING, "a connection to " + brokerName + " could not be accepted", e);
                 try {
                     Thread.sleep(ACCEPT_RETRY_MILLIS);
-                } catch (InterruptedException interrupted) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                     return;
                 }

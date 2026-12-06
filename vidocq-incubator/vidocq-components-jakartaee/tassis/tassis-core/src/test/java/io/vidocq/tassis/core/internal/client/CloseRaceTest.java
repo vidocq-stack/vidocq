@@ -51,7 +51,7 @@ class CloseRaceTest {
                     while (true) {
                         session.createConsumer(queue);
                     }
-                } catch (JMSException | InterruptedException closed) {
+                } catch (JMSException | InterruptedException _) {
                     // The session was closed under us: the expected way out.
                 }
             });

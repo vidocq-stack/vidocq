@@ -39,7 +39,7 @@ public record Accepted() implements Outcome, DescribedType {
 
     /** Builds it from the list of fields a peer sent. */
     public static Accepted of(Object described) throws AmqpDecodeException {
-        Fields fields = Fields.of("accepted", described);
+        Fields.of("accepted", described);
         return new Accepted();
     }
 

@@ -136,7 +136,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
     private static final System.Logger LOG = System.getLogger(AmqpBrokerConnection.class.getName());
 
     /** The largest frame the client accepts, announced in its open (part 2, §2.7.1). */
-    private static final long MAX_FRAME_SIZE = 256 * 1024;
+    private static final long MAX_FRAME_SIZE = 256L * 1024;
     /** What the client announces as its idle time-out: a broker silent for twice as long is given up (§2.4.5). */
     private static final int IDLE_TIME_OUT = 60_000;
     /** How long the client waits for the broker to accept a connection, then for each step of its opening. */
@@ -287,6 +287,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
      * @throws JMSSecurityException if the broker rejects the credentials
      * @throws InvalidClientIDException if another connection holds that client identifier
      */
+    @SuppressWarnings({"java:S107"}) // the parameters are what a connection factory holds: one value each, no grouping that would be read once
     AmqpBrokerConnection(String host, int port, boolean encrypted, SSLContext tls, String clientId, String user,
             String password, int prefetch) throws JMSException {
         this.prefetch = prefetch;
@@ -300,6 +301,11 @@ public final class AmqpBrokerConnection implements BrokerConnection {
         this.clientId = clientId;
     }
 
+    /** How a message names the broker it talks about. */
+    private String broker() {
+        return "the broker at " + host + ":" + port;
+    }
+
     // ---- opening (part 2 §2.2 and §2.4, part 5 §5.3) --------------------------
 
     /**
@@ -309,6 +315,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
      *
      * @param identifier the client identifier to hold, alone, or {@code null} for none
      */
+    @SuppressWarnings({"java:S3776", "java:S6541", "java:S2093"}) // the opening is one sequence of the protocol; its try releases the socket and the wire it installed, which are not AutoCloseable together
     private void establish(String identifier) throws JMSException {
         Socket transport = new Socket();
         Socket socket = transport;
@@ -341,7 +348,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
             out.flush();
 
             if (!readHeader(in).equals(ProtocolHeader.AMQP)) {
-                throw new JMSException("the broker at " + host + ":" + port + " does not speak AMQP 1.0");
+                throw new JMSException(broker() + " does not speak AMQP 1.0");
             }
             Open open = expect(in, Open.class);
             if (open.properties() != null && open.properties().containsKey(CONNECTION_ESTABLISHMENT_FAILED)) {
@@ -352,14 +359,14 @@ public final class AmqpBrokerConnection implements BrokerConnection {
 
             Wire opened = new Wire(socket, transport);
             long peerMax = open.maxFrameSize() == null ? MAX_FRAME_SIZE : open.maxFrameSize();
-            opened.peerMaxFrameSize = Math.max(FrameCodec.MIN_MAX_FRAME_SIZE, Math.min(peerMax, Integer.MAX_VALUE));
+            opened.peerMaxFrameSize = Math.clamp(peerMax, FrameCodec.MIN_MAX_FRAME_SIZE, Integer.MAX_VALUE);
             if (open.idleTimeOut() != null && open.idleTimeOut() > 0) {
-                // Half of what the broker allows, which is what it asks for (§2.4.5).
-                opened.heartbeat = (int) Math.max(1, Math.min(open.idleTimeOut() / 2, Integer.MAX_VALUE));
+                // Half of what the broker allows, which is what it asks for, says §2.4.5.
+                opened.heartbeat = Math.clamp(open.idleTimeOut() / 2, 1, Integer.MAX_VALUE);
             }
             opened.echoes = open.offeredCapabilities() != null && open.offeredCapabilities().contains(FLOW_ECHO);
             if (open.offeredCapabilities() == null || !open.offeredCapabilities().contains(ANONYMOUS_RELAY)) {
-                throw new JMSException("the broker at " + host + ":" + port
+                throw new JMSException(broker()
                         + " does not let a client send by a link without an address (ANONYMOUS-RELAY)");
             }
             transport.setSoTimeout(2 * IDLE_TIME_OUT);
@@ -399,14 +406,14 @@ public final class AmqpBrokerConnection implements BrokerConnection {
         } catch (SSLException e) {
             if (aboutTheCertificate(e)) {
                 // Not one the client trusts, or issued to another name than the one asked for.
-                throw problem("the broker at " + host + ":" + port + " is not trusted: " + e.getMessage(), e);
+                throw problem(broker() + " is not trusted: " + e.getMessage(), e);
             }
-            throw problem("the broker at " + host + ":" + port
+            throw problem(broker()
                     + " and the client could not make an encrypted connection (TLS): " + e.getMessage(), e);
         } catch (IOException e) {
-            throw problem("the broker at " + host + ":" + port + " cannot be reached: " + e.getMessage(), e);
+            throw problem(broker() + " cannot be reached: " + e.getMessage(), e);
         } catch (AmqpDecodeException e) {
-            throw problem("the broker at " + host + ":" + port + " does not speak AMQP 1.0: " + e.getMessage(), e);
+            throw problem(broker() + " does not speak AMQP 1.0: " + e.getMessage(), e);
         } finally {
             if (!established) {
                 if (installed != null) {
@@ -441,6 +448,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
      *
      * @return the encrypted socket, layered on the one given, which stays the one to close in haste
      */
+    @SuppressWarnings({"java:S2095"}) // the caller closes the plain socket under this one, which is the way to cut a TLS connection
     private SSLSocket secured(Socket transport) throws IOException {
         SSLContext context;
         try {
@@ -472,7 +480,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
         out.write(ProtocolHeader.SASL.octets());
         out.flush();
         if (!readHeader(in).equals(ProtocolHeader.SASL)) {
-            throw new JMSException("the broker at " + host + ":" + port + " does not speak AMQP 1.0 with SASL");
+            throw new JMSException(broker() + " does not speak AMQP 1.0 with SASL");
         }
         List<Symbol> offered = expect(in, SaslMechanisms.class).saslServerMechanisms();
         SaslInit init;
@@ -580,6 +588,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
 
     // ---- the writer and the reader --------------------------------------------
 
+    @SuppressWarnings({"java:S2093"}) // the finally cuts the wire, which is not a resource of this method
     private void write(Wire wire, OutputStream raw) {
         try {
             OutputStream out = new BufferedOutputStream(raw);
@@ -598,7 +607,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
             }
         } catch (IOException e) {
             LOG.log(System.Logger.Level.DEBUG, "the broker stopped reading", e);
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         } finally {
             // Ends the reader, if it has not ended already: it is the reader that says so. A TLS
@@ -618,7 +627,8 @@ public final class AmqpBrokerConnection implements BrokerConnection {
         String why = "the broker closed the connection";
         Exception cause = null;
         try {
-            while (true) {
+            boolean open = true;
+            while (open) {
                 Frame frame = readFrame(in);
                 if (frame.isEmpty()) {
                     continue;
@@ -628,9 +638,10 @@ public final class AmqpBrokerConnection implements BrokerConnection {
                         why = close.error().condition() + ": " + close.error().description();
                     }
                     answerClose(wire);
-                    break;
+                    open = false;
+                } else {
+                    handle(wire, frame);
                 }
-                handle(wire, frame);
             }
         } catch (IOException | AmqpDecodeException | RuntimeException e) {
             why = String.valueOf(e.getMessage());
@@ -694,7 +705,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
                 while (!ending.ended && remaining > 0) {
                     try {
                         remaining = changed.awaitNanos(remaining);
-                    } catch (InterruptedException e) {
+                    } catch (InterruptedException _) {
                         Thread.currentThread().interrupt();
                         break;
                     }
@@ -708,7 +719,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
             if (ending.writer != null && !ending.writer.join(java.time.Duration.ofMillis(CLOSE_TIME_OUT))) {
                 ending.cut();
             }
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
         }
         ending.cut();
@@ -1360,7 +1371,8 @@ public final class AmqpBrokerConnection implements BrokerConnection {
     private static void check(Object state) throws JMSException {
         Object outcome = state instanceof TransactionalState transactional ? transactional.outcome() : state;
         switch (outcome) {
-            case Accepted accepted -> {
+            case Accepted _ -> {
+                // Nothing to do: the broker took the message.
             }
             case Rejected rejected -> throw failure(rejected.error());
             case null, default -> throw new JMSException("the broker did not accept the message: " + outcome);
@@ -1547,6 +1559,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
 
     // ---- consuming ------------------------------------------------------------------
 
+    @SuppressWarnings({"java:S1168"}) // null is the absence of a filter, which the attach says by leaving the field out
     private static Map<Symbol, Object> filter(Selector selector, boolean noLocal) {
         if (selector == null && !noLocal) {
             return null;
@@ -1699,7 +1712,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
             Attach found = lookUp(name, global);
             detach(found.handle(), false);
             return found.source() instanceof Source source && source.address() instanceof String topic ? topic : null;
-        } catch (JMSException none) {
+        } catch (JMSException _) {
             return null;
         } finally {
             lock.unlock();
@@ -1764,7 +1777,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
             try {
                 link = attachReceiver("tassis-browser-" + names++, new Source(queue, null, null, null, null, null,
                         DISTRIBUTION_COPY, filter(selector, false), null, null, null), queue, null, false, true);
-            } catch (InvalidDestinationException gone) {
+            } catch (InvalidDestinationException _) {
                 return List.of();
             }
             List<TassisMessage> messages = new ArrayList<>();
@@ -2028,7 +2041,7 @@ public final class AmqpBrokerConnection implements BrokerConnection {
         private void grant() {
             long ahead = credit + arrived.size();
             if (!draining && ahead * 2 <= prefetch) {
-                credit = prefetch - arrived.size();
+                credit = (long) prefetch - arrived.size();
                 flow(false);
             }
         }
