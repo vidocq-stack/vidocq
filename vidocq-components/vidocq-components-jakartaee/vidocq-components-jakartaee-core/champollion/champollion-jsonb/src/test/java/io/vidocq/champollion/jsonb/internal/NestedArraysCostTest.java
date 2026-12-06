@@ -41,7 +41,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 @DisplayName("JSON-B — nested arrays cost what shallow ones do (BUG-20261204-09)")
 class NestedArraysCostTest {
 
-    private static final int DEEP = 1000;
+    /** Below the parser's nesting limit of a thousand levels (BUG-20261206-109), with the two the body adds. */
+    private static final int DEEP = 990;
     private static final int DEEP_RECORDS = 400;
 
     public record Node(String name, List<Node> children) {}

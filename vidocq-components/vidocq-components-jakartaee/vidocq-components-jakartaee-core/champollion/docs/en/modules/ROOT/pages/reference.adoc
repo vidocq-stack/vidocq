@@ -221,6 +221,11 @@ Static bindings are discovered automatically via `ServiceLoader` (`META-INF/serv
 
 The length of a number and the exponent it may have when it is written out are bounded, with two system properties: xref:configuration.adoc#number-limits[Configuration, Limits on numbers].
 
+[[nesting-limit]]
+== Limit on nesting [.tag-new]#NEW#
+
+A parsed document may open a thousand objects and arrays one in the other at most; a deeper one is refused with a `JsonParsingException`, through JSON-P, JSON-B and the generated bindings alike. A system property, or a property of a JSON-P factory, raises or lowers the limit: xref:configuration.adoc#nesting-limit[Configuration, Limit on nesting].
+
 [[patch-limits]]
 == Limit on JSON Patch copies [.tag-new]#NEW#
 

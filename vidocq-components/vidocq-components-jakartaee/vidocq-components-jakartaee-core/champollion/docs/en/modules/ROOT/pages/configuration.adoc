@@ -21,7 +21,7 @@ Every setting of Champollion, by the way you use it. A setting that needs more t
 | <<processor-options>> and <<maven-plugin>>
 
 | reading documents you do not trust
-| <<number-limits>>
+| <<number-limits>>, <<nesting-limit>> and <<patch-limits>>
 |===
 
 [#keys-where]
@@ -326,6 +326,10 @@ JsonReaderFactory readers = Json.createReaderFactory(
 | `io.vidocq.champollion.jsonp.maxNumberLength` [.tag-new]#NEW#
 | parser, reader
 | The longest number accepted, for the readers of this factory. See <<number-limits>>.
+
+| `io.vidocq.champollion.jsonp.maxNestingDepth` [.tag-new]#NEW#
+| parser, reader
+| The most objects and arrays open one in the other, for the readers of this factory. See <<nesting-limit>>.
 |===
 
 A property the factory does not know is ignored; `getConfigInUse()` lists those it keeps.
@@ -421,6 +425,10 @@ They apply wherever Champollion runs. Champollion, or the JSON-P API for `jakart
 | `1000`
 | How far the exponent of a number may go when it is written out in full. See <<number-limits>>.
 
+| `io.vidocq.champollion.jsonp.maxNestingDepth` [.tag-new]#NEW#
+| `1000`
+| The objects and arrays a document may open one in the other. See <<nesting-limit>>.
+
 | `io.vidocq.champollion.jsonp.maxPatchCopySize` [.tag-new]#NEW#
 | `1000000`
 | The characters of JSON the `copy` operations of one JSON Patch may insert. See <<patch-limits>>.
@@ -459,6 +467,32 @@ JsonReaderFactory factory = Json.createReaderFactory(
 ----
 
 The scale limit does not apply to `getBigDecimal()`, `doubleValue()`, `intValue()`, `longValue()` and their exact forms: they never expand the exponent. An application that computes with a `BigDecimal` of a document itself must check `scale()` first: `toBigInteger()`, `toPlainString()` and `setScale()` expand it, and so do `add()` and `subtract()` between numbers of distant scales.
+
+[#nesting-limit]
+=== Limit on nesting [.tag-new]#NEW#
+
+The parser keeps one bit per open object or array and follows any depth, but what reads above it goes one call deeper per level: the object model (`getValue()`, `getObject()`, `getArray()`), the JSON-B readers, the bindings generated for `@JsonbStatic` records and for the types of REST resources, and `JsonbDeserializer` code. A body of a few hundred kilobytes of brackets overflowed their stack with a `StackOverflowError`. The parser therefore refuses to open an object or an array beyond the limit, with a `JsonParsingException` that names the property and the location; every reader above it stops there, with that exception or a `JsonbException` around it:
+
+[cols="3,1,4"]
+|===
+| Property | Default | Bounds
+
+| `io.vidocq.champollion.jsonp.maxNestingDepth`
+| `1000`
+| The objects and arrays open one in the other at any point of a document: `[[]]` has two levels, `[[],[]]` two as well. The document of the limit is read; one more level is refused where it opens.
+|===
+
+The default is that of Eclipse Parsson and of Jackson. At that depth, every reader of Champollion fits the stack of a virtual thread of the default size.
+
+The system property is read each time a parser starts a document, so a `Jsonb` that keeps its parser follows it too; a value that is no positive decimal integer, `0x10` for one, is ignored, and the default applies. The limit may also be set on one JSON-P factory, with the same name as a property of `Json.createParserFactory` or `Json.createReaderFactory`; there, a value that is no positive integer is refused with an `IllegalArgumentException`:
+
+[source,java]
+----
+JsonParserFactory factory = Json.createParserFactory(
+        Map.of("io.vidocq.champollion.jsonp.maxNestingDepth", 5000));
+----
+
+The limit applies to what is parsed from text. A structure built in memory, with the builders, `JsonPointer.add` or a `JsonPatch`, is not checked: walking a structure much deeper than the limit, with `toString()`, a writer, `equals()` or `hashCode()`, may still overflow the stack.
 
 The nesting of protobuf messages has a limit of its own: xref:reference.adoc#protobuf-nesting-limit[Nesting limit of protobuf messages].
 

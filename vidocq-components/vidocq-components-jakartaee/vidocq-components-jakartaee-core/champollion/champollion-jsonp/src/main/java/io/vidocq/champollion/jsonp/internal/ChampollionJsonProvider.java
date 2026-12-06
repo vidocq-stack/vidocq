@@ -253,16 +253,17 @@ public final class ChampollionJsonProvider extends JsonProvider {
     }
 
     @Override public JsonParserFactory createParserFactory(Map<String, ?> config) {
-        // JSON-P 2.1 defines no parser property; the number limit is Champollion's.
-        Map<String, ?> snapshot = filterSupported(config, java.util.Set.of(NumberLimits.MAX_NUMBER_LENGTH));
-        Integer maxNumberLength = maxNumberLengthOf(config);
+        // JSON-P 2.1 defines no parser property; the number and nesting limits are Champollion's.
+        Map<String, ?> snapshot = filterSupported(config,
+                java.util.Set.of(NumberLimits.MAX_NUMBER_LENGTH, NestingLimits.MAX_NESTING_DEPTH));
+        ParserLimits limits = ParserLimits.of(config);
         return new JsonParserFactory() {
-            @Override public JsonParser createParser(Reader reader) { return parser(reader, maxNumberLength); }
+            @Override public JsonParser createParser(Reader reader) { return limits.parser(reader); }
             @Override public JsonParser createParser(InputStream in) {
-                return parser(autoDetectingReader(in), maxNumberLength);
+                return limits.parser(autoDetectingReader(in));
             }
             @Override public JsonParser createParser(InputStream in, Charset charset) {
-                return parser(new InputStreamReader(in, charset), maxNumberLength);
+                return limits.parser(new InputStreamReader(in, charset));
             }
             @Override public JsonParser createParser(JsonObject obj) {
                 return new JsonValueParser(obj);
@@ -313,38 +314,57 @@ public final class ChampollionJsonProvider extends JsonProvider {
 
     @Override public JsonReaderFactory createReaderFactory(Map<String, ?> config) {
         Map<String, ?> snapshot = filterSupported(config,
-                java.util.Set.of(jakarta.json.JsonConfig.KEY_STRATEGY, NumberLimits.MAX_NUMBER_LENGTH));
+                java.util.Set.of(jakarta.json.JsonConfig.KEY_STRATEGY, NumberLimits.MAX_NUMBER_LENGTH,
+                        NestingLimits.MAX_NESTING_DEPTH));
         jakarta.json.JsonConfig.KeyStrategy ks = keyStrategyOf(config);
-        Integer maxNumberLength = maxNumberLengthOf(config);
+        ParserLimits limits = ParserLimits.of(config);
         return new JsonReaderFactory() {
             @Override public JsonReader createReader(Reader reader) {
-                return new ChampollionJsonReader(parser(reader, maxNumberLength), ks);
+                return new ChampollionJsonReader(limits.parser(reader), ks);
             }
             @Override public JsonReader createReader(InputStream in) {
-                return new ChampollionJsonReader(parser(autoDetectingReader(in), maxNumberLength), ks);
+                return new ChampollionJsonReader(limits.parser(autoDetectingReader(in)), ks);
             }
             @Override public JsonReader createReader(InputStream in, Charset charset) {
-                return new ChampollionJsonReader(parser(new InputStreamReader(in, charset), maxNumberLength), ks);
+                return new ChampollionJsonReader(limits.parser(new InputStreamReader(in, charset)), ks);
             }
             @Override public Map<String, ?> getConfigInUse() { return snapshot; }
         };
     }
 
-    /** A parser of a factory, with the factory's number limit when it has one. */
-    private static ChampollionJsonParser parser(Reader reader, Integer maxNumberLength) {
-        var parser = new ChampollionJsonParser(reader);
-        return maxNumberLength == null ? parser : parser.limitingNumberLength(maxNumberLength);
-    }
+    /**
+     * The limits a parser or reader factory sets on its parsers, each {@code null} when the factory leaves it to the
+     * system property.
+     */
+    private record ParserLimits(Integer maxNumberLength, Integer maxNestingDepth) {
 
-    /** The {@link NumberLimits#MAX_NUMBER_LENGTH} property of a factory, or {@code null} without one. */
-    private static Integer maxNumberLengthOf(Map<String, ?> config) {
-        Object v = config == null ? null : config.get(NumberLimits.MAX_NUMBER_LENGTH);
-        if (v == null) return null;
-        int max = v instanceof Integer i ? i : Integer.parseInt(v.toString());
-        if (max <= 0) {
-            throw new IllegalArgumentException(NumberLimits.MAX_NUMBER_LENGTH + " must be positive: " + v);
+        static ParserLimits of(Map<String, ?> config) {
+            return new ParserLimits(positiveOf(config, NumberLimits.MAX_NUMBER_LENGTH),
+                    positiveOf(config, NestingLimits.MAX_NESTING_DEPTH));
         }
-        return max;
+
+        /** A parser of the factory, with the factory's limits where it has them. */
+        ChampollionJsonParser parser(Reader reader) {
+            var parser = new ChampollionJsonParser(reader);
+            if (maxNumberLength != null) parser.limitingNumberLength(maxNumberLength);
+            if (maxNestingDepth != null) parser.limitingNestingDepth(maxNestingDepth);
+            return parser;
+        }
+
+        /**
+         * The property {@code name} of a factory, or {@code null} without one.
+         *
+         * @throws IllegalArgumentException when it is no positive integer
+         */
+        private static Integer positiveOf(Map<String, ?> config, String name) {
+            Object v = config == null ? null : config.get(name);
+            if (v == null) return null;
+            int max = v instanceof Integer i ? i : Integer.parseInt(v.toString());
+            if (max <= 0) {
+                throw new IllegalArgumentException(name + " must be positive: " + v);
+            }
+            return max;
+        }
     }
 
     /** Lit la property {@code JsonConfig.KEY_STRATEGY} (JSON-P 2.1 §4.6). */

@@ -6,6 +6,37 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261206-109 — JSON: no nesting depth limit, a deep body ends in StackOverflowError
+
+- **Date**: 2026-12-06
+- **Status**: FIXED.
+- **Modules**: `champollion-jsonp` (`ChampollionJsonParser`, `ChampollionJsonProvider`, new `NestingLimits`); every
+  reader above the parser is bounded through it.
+- **Symptom**: the parser follows any depth (one bit per open container), but the readers above it recurse once per
+  level: `getValue()` / `getObject()` / `getArray()`, the JSON-B runtime readers (`RuntimeReadRegistry`, records,
+  beans, `Object`, `List`, `Map`, `JsonValue`), the bindings generated for REST resource types (`RestBindingEmitter`)
+  and for `@JsonbStatic` records (`JsonbStaticProcessor`). A body of a few hundred kilobytes nesting a record 20,000
+  levels deep ended in `StackOverflowError` on a virtual thread. `JsonReader.read()` builds iteratively and read a
+  document a million levels deep, which every later `toString`, writer, `equals` or `hashCode` then overflowed on.
+- **Minimal reproduction**: `DeepBodyBindingsTest` (champollion-codegen-apt: generated, `@JsonbStatic` and runtime
+  readers, 40,000 levels), `JsonbNestingLimitsTest` (champollion-jsonb, 100,000 levels), `NestingLimitsTest`
+  (champollion-jsonp). With the limit lifted, the first two fail with `StackOverflowError`.
+- **Cause**: no bound on the nesting depth of a parsed document.
+- **Fix**: the parser refuses to open an object or an array beyond 1,000 levels (the default of Parsson and Jackson)
+  with a `JsonParsingException` naming the property `io.vidocq.champollion.jsonp.maxNestingDepth` and the location.
+  The system property is read when a parser is created and at each `reset`, so the parser a `Jsonb` keeps follows it;
+  it is read as a decimal number, and a value that is no positive decimal integer is ignored. The same name is a
+  property of `Json.createParserFactory` and `Json.createReaderFactory` (listed by `getConfigInUse()`); there, a value
+  that is no positive integer is refused with an `IllegalArgumentException`. At 1,000 levels every reader fits the
+  default stack of a virtual thread (tested).
+- **Change of behaviour**: a document nesting more than 1,000 objects and arrays is refused where it was read (by
+  `JsonReader`, by the event API, and by JSON-B up to the depth its stack held). JSON-B gives the parser's
+  `JsonParsingException` as is, or as the cause of a `JsonbException` where a property reader wraps it.
+- **Still open**: the limit applies to text that is parsed. A structure built in memory (builders,
+  `JsonPointer.add`, `JsonPatch`, whose pointers may have 10,000 tokens and whose `copy` operations may nest the
+  document in itself within `maxPatchCopySize`) is not checked; `toString()`, `equals()`, `hashCode()` and the writers
+  recurse on it and may still overflow on a structure much deeper than the limit (read only, not reproduced).
+
 ## BUG-20261206-107 — JSON-P: a JSON Patch `copy` makes a kilobyte patch name a document of billions of values
 
 - **Date** : 2026-12-06

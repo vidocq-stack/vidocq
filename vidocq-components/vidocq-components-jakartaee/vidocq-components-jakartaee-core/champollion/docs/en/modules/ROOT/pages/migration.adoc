@@ -31,7 +31,7 @@ Parsson is the Eclipse Reference Implementation of JSON-P 2.1. The swap is mecha
 
 Nothing changes. Application code only uses `jakarta.json.*` (the spec) — `JsonProvider` resolution goes through `ServiceLoader`.
 
-Champollion bounds what an untrusted document can cost where Parsson does not, or less: the length and scale of numbers (xref:configuration.adoc#number-limits[Limits on numbers]) and the values the `copy` operations of one JSON Patch insert, a million characters of JSON (xref:configuration.adoc#patch-limits[Limit on JSON Patch copies]). A patch that copies more is refused with a `JsonException`; a system property raises the limit.
+Champollion bounds what an untrusted document can cost where Parsson does not, or less: the length and scale of numbers (xref:configuration.adoc#number-limits[Limits on numbers]) and the values the `copy` operations of one JSON Patch insert, a million characters of JSON (xref:configuration.adoc#patch-limits[Limit on JSON Patch copies]). A patch that copies more is refused with a `JsonException`; a system property raises the limit. A parsed document may nest a thousand objects and arrays, as with Parsson, under a property of Champollion's own, `io.vidocq.champollion.jsonp.maxNestingDepth`: a document deeper than that is refused with a `JsonParsingException` (xref:configuration.adoc#nesting-limit[Limit on nesting]).
 
 === Expected performance
 

@@ -61,6 +61,8 @@ public final class ChampollionJsonParser implements JsonParser {
     private long[] nestBits = new long[1];
     /** Number of open containers. */
     private int depth = 0;
+    /** Most containers open at once, beyond which a document is refused (BUG-20261206-109). */
+    private int maxDepth = NestingLimits.maxNestingDepth();
 
     private Event next;
     private boolean nextReady;
@@ -87,6 +89,15 @@ public final class ChampollionJsonParser implements JsonParser {
      */
     ChampollionJsonParser limitingNumberLength(int max) {
         tokenizer.maxNumberLength(max);
+        return this;
+    }
+
+    /**
+     * Bounds the nesting of this parser to {@code max} levels instead of {@link NestingLimits#maxNestingDepth()}.
+     * For the factories; a {@link #reset} reads the system property again.
+     */
+    ChampollionJsonParser limitingNestingDepth(int max) {
+        this.maxDepth = max;
         return this;
     }
 
@@ -124,12 +135,21 @@ public final class ChampollionJsonParser implements JsonParser {
     private void clearState() {
         this.state = Scope.ROOT;
         this.depth = 0;
+        this.maxDepth = NestingLimits.maxNestingDepth();
         this.next = null;
         this.nextReady = false;
         this.lastEvent = null;
     }
 
+    /**
+     * Opens a container, refused beyond {@link #maxDepth}: the parser keeps one bit per level and would follow any
+     * depth, but the object model, JSON-B and the generated bindings above it recurse once per level.
+     */
     private void pushNest(boolean object) {
+        if (depth >= maxDepth) {
+            throw parsing("JSON nested deeper than " + maxDepth + " levels (property "
+                    + NestingLimits.MAX_NESTING_DEPTH + ")");
+        }
         int idx = depth >>> 6;
         if (idx == nestBits.length) {
             nestBits = java.util.Arrays.copyOf(nestBits, nestBits.length * 2);
