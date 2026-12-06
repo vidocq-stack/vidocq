@@ -37,23 +37,26 @@
     parses no next request, so the `Request` stays as the servlet reads it. A request with a body waits, so its
     client sees the end of the connection only once the servlet returned: the servlet may still read the body, and
     Chappe would drain it and give the connection's buffer back to its pool (Chappe's BUG-20261205-105).
+    `ExchangeHoldConnectionReuseTest` pins that reading of the `Connection` header to Chappe's on the wire. While it
+    waits, it arms Chappe's disconnect probe (`Request.onDisconnect`): a client that leaves, or that left before the
+    head was written, closes the body, so the servlet's next write fails, and the wait goes on. A client that
+    half-closed behind pipelined requests gets them served once the wait ended. Chappe now allows the probe to be
+    armed from `Body.release()` and stops it once the release returns (`HttpConnection`, `DisconnectProbeTest`;
+    Chappe's BUG-20261205-101).
   - A thread of the application may outlive the pipeline: one `AsyncContext.start` ran for a cycle that completed,
     timed out or failed, or a thread of the application's own after `complete()`. Nothing waits for it: when the
     pipeline ends, a request that opened an async cycle swaps Chappe's `Request` for a copy of what it reads of it
     (`HttpServletRequestImpl.keepOwnCopy`, `RequestCopy`), before Chappe may recycle it, so such a thread reads its
     own request while the connection serves the next. A `StampedLock` orders the swap with the reads: a read that
     overlapped it is read again from the copy. The copy costs one `Headers` built from the request's headers, once
-    per async request over HTTP/1.x; the reads cost two volatile reads and a fence, no lock. The body of the copy is
-    the exchange's own, which Chappe detaches once the exchange ended: reading it then fails. Repro:
+    per async request over HTTP/1.x; a read costs three volatile reads and a fence, no lock. The body of the copy is
+    the exchange's own, which Chappe detaches once the exchange ended: reading it then fails. A copy that cannot
+    be taken leaves an `EndedRequest`, whose reads throw `IllegalStateException`, and the end of the exchange
+    never throws, so the head Chappe waits on is still settled (`RequestAfterTheExchangeTest`). Repro:
     `ExchangeEndsWithPipelineEndToEndTest.http11AThreadThatOutlivesItsRequestReadsItsOwnWhileTheNextIsServed` (a
     `HEAD` whose `AsyncContext.start` thread completes and keeps running; an async timeout with a buffered error
     response; the application's own thread after `complete()`, buffered and committed). Before this fix all three
-    read `GET /next Bearer bob-token` (the last two since before this bug). `ExchangeHoldConnectionReuseTest` pins that reading of the
-    `Connection` header to Chappe's on the wire. While it waits, it arms Chappe's disconnect probe
-    (`Request.onDisconnect`): a client that leaves, or that left before the head was written, closes the body, so
-    the servlet's next write fails, and the wait goes on. A client that half-closed behind pipelined requests gets
-    them served once the wait ended. Chappe now allows the probe to be armed from `Body.release()` and stops it once
-    the release returns (`HttpConnection`, `DisconnectProbeTest`; Chappe's BUG-20261205-101).
+    read `GET /next Bearer bob-token` (the last two since before this bug).
   - Earlier versions of this fix, before any release: the first ended the wait when the probe fired, so a client
     that half-closed behind a pipelined request had that request parsed into the `Request` of the servlet still
     running (it read `GET /next Bearer bob-token`), and a client that simply left had the `Request` reset under it
@@ -74,6 +77,10 @@
     the body, which writes nothing more to the socket. A request that opened no async cycle keeps no copy: a
     servlet that hands its request to a thread of its own without `startAsync()` (outside the lifetime the Servlet
     specification gives the request object) still reads Chappe's recycled `Request` from that thread once it returned.
+    An `EndedRequest` at the end of the pipeline would not do for those requests: Chappe evaluates a response's
+    trailer supplier, application code that may read the request, after the pipeline ended, and the only point after
+    it and before Chappe recycles the request is the release of the response body, which a buffered response has
+    only when it is wrapped (which hides a file body from `sendfile`).
 
 ## BUG-20261205-83 — Two end-to-end tests read what the server records after the response, before it records it
 

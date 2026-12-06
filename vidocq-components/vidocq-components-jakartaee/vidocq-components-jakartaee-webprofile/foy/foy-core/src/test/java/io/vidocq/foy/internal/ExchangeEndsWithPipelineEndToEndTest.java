@@ -213,7 +213,7 @@ class ExchangeEndsWithPipelineEndToEndTest {
                     + "Content-Length: 3000000\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
             // 1.5 MiB, past the drain budget (1 MiB): sent from another thread, since nothing reads it
             // while the servlet waits
-            CompletableFuture.runAsync(() -> sendQuietly(first, 24));
+            Thread.ofVirtual().start(() -> sendQuietly(first, 24));
             var firstEnded = CompletableFuture.runAsync(() -> readQuietly(first));
             try {
                 firstEnded.get(2 * WINDOW_MILLIS, TimeUnit.MILLISECONDS); // closed at once when nothing waits

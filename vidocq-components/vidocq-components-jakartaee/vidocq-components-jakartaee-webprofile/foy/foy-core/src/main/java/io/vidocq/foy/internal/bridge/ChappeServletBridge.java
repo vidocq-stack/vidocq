@@ -277,7 +277,10 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             catch (RuntimeException e) { LOG.log(System.Logger.Level.WARNING, "deleting the multipart files failed", e); }
             // Before chappe may recycle its request (the head is not settled yet, and the release of a
             // committed body waits for pipelineEnded): a thread that outlives the request reads a copy.
-            r.keepOwnCopy();
+            // It throws nothing (a copy that fails leaves a request whose reads throw); guarded as its
+            // siblings are all the same, since the head chappe waits on must still be settled.
+            try { r.keepOwnCopy(); }
+            catch (RuntimeException e) { LOG.log(System.Logger.Level.WARNING, "keeping the request failed", e); }
         }
     }
 

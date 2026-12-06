@@ -85,11 +85,12 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * through {@link #fromChappe}.
      */
     private final Request chappe;
+    private static final System.Logger LOG = System.getLogger(HttpServletRequestImpl.class.getName());
     /**
      * What this request reads: {@link #chappe}, or its copy once the exchange ended
      * ({@link #keepOwnCopy()}). Only read through {@link #fromChappe}.
      */
-    private volatile Request source;
+    private final java.util.concurrent.atomic.AtomicReference<Request> source;
     /** Orders the swap to the copy with the reads of {@link #source} (BUG-20261205-87). */
     private final java.util.concurrent.locks.StampedLock sourceSwap = new java.util.concurrent.locks.StampedLock();
     private final String contextPath;
@@ -114,7 +115,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
                                   String contextPath, String servletPath, String pathInfo,
                                   SessionManager sessionManager) {
         this.chappe = chappe;
-        this.source = chappe;
+        this.source = new java.util.concurrent.atomic.AtomicReference<>(chappe);
         this.servletContext = ctx;
         this.contextPath = contextPath;
         this.servletPath = servletPath;
@@ -132,14 +133,14 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * What {@code reader} reads of the request: of chappe's request while the exchange runs, of its copy
      * afterwards. A read that overlapped the swap to the copy is read again from the copy, so it never
      * returns what chappe's recycled request holds then: the next request of the connection. The
-     * common case costs two volatile reads and a fence, with no lock taken. {@code reader} must return
+     * common case costs three volatile reads and a fence, with no lock taken. {@code reader} must return
      * a value that no longer reads the request (a {@code String}, a copied list), never a view of it.
      */
     private <T> T fromChappe(java.util.function.Function<Request, T> reader) {
         long stamp = sourceSwap.tryOptimisticRead();
         if (stamp != 0L) {
             try {
-                T value = reader.apply(source);
+                T value = reader.apply(source.get());
                 if (sourceSwap.validate(stamp)) return value;
             } catch (RuntimeException e) {
                 // chappe's request was reset under the read: read the copy instead
@@ -148,7 +149,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         }
         long held = sourceSwap.readLock(); // the swap is in progress, or happened during the read
         try {
-            return reader.apply(source);
+            return reader.apply(source.get());
         } finally {
             sourceSwap.unlockRead(held);
         }
@@ -161,13 +162,22 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * it), the request keeps a copy of what it reads of chappe's from now on (BUG-20261205-87). The
      * copy costs one {@link io.vidocq.chappe.api.Headers} built from the request's headers, once per
      * async request over HTTP/1.x; HTTP/2 hands each stream a request of its own, which nothing
-     * recycles.
+     * recycles. A copy that cannot be taken leaves an {@link EndedRequest} instead, whose reads throw
+     * {@link IllegalStateException}: this method never throws, since the pipeline must still settle
+     * the head chappe waits on.
      */
     void keepOwnCopy() {
         if (chappe == null || !asyncOpened || chappe.version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return;
         long held = sourceSwap.writeLock();
         try {
-            if (source == chappe) source = RequestCopy.of(chappe);
+            Request kept;
+            try {
+                kept = RequestCopy.of(chappe);
+            } catch (RuntimeException e) {
+                LOG.log(System.Logger.Level.WARNING, "the request could not be copied when its exchange ended", e);
+                kept = EndedRequest.INSTANCE;
+            }
+            source.compareAndSet(chappe, kept); // only the first end of the exchange swaps
         } finally {
             sourceSwap.unlockWrite(held);
         }
@@ -676,7 +686,9 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * unread body is drained on the connection after the response; HTTP/2 needs no hand-back).
      */
     boolean needsInputHandBack() {
-        if (version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return false;
+        // The container asks once the pipeline ended, before chappe may recycle its request: read it
+        // directly, whatever the request reads now (an EndedRequest throws).
+        if (chappe.version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return false;
         var body = trackedBody;
         return body != null && body.pumpAlive();
     }
@@ -688,7 +700,8 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * interrupted, which closes the connection. No-op without a pump.
      */
     void handBackInput() {
-        if (version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return;
+        // On chappe's thread, while it releases the response body: its request is not recycled yet.
+        if (chappe.version() == io.vidocq.chappe.api.HttpVersion.HTTP_2) return;
         var body = trackedBody;
         if (body != null) body.handBack();
     }
