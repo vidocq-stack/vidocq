@@ -185,6 +185,7 @@ class SimplifiedApiTest {
 
             @Override
             public void onException(Message message, Exception exception) {
+                // Not under test: the exception is not looked at.
             }
         };
         JMSProducer producer = context.createProducer().setAsync(listener);

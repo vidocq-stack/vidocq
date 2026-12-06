@@ -547,6 +547,7 @@ class AsynchronousDeliveryTest {
 
             @Override
             public void onException(Message message, Exception exception) {
+                // Not under test: the exception is not looked at.
             }
         });
 
@@ -572,6 +573,7 @@ class AsynchronousDeliveryTest {
 
                 @Override
                 public void onException(Message message, Exception exception) {
+                    // Not under test: the exception is not looked at.
                 }
             });
 

@@ -30,6 +30,7 @@ import jakarta.jms.Queue;
  * the broker stays. A pool is a connection factory, so nothing else changes in the code that
  * sends and receives.
  */
+@SuppressWarnings({"java:S106", "java:S1172", "java:S2095"}) // an example: it prints to the console, main() has its fixed signature, and the program ends right after
 public final class PooledHello {
 
     private PooledHello() {

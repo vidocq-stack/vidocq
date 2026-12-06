@@ -68,7 +68,7 @@ import org.junit.jupiter.api.Test;
  * borrower finds. Jakarta Messaging does not define pooling; the sections cited are those a
  * borrowed connection must still honour.
  */
-@SuppressWarnings({"java:S2925", "java:S5778", "java:S5783"}) // the test lets real time pass: a delay, a time-out or a lease; the other calls in the lambda cannot throw the expected exception; each call in the lambda is a separate case of the same refusal
+@SuppressWarnings({"java:S2925", "java:S5778", "java:S5783", "java:S1612"}) // method references to createConnection are ambiguous for submit; the test lets real time pass: a delay, a time-out or a lease; the other calls in the lambda cannot throw the expected exception; each call in the lambda is a separate case of the same refusal
 class TassisConnectionPoolTest {
 
     private static final long SOON = 2_000;
@@ -582,10 +582,12 @@ class TassisConnectionPoolTest {
 
             @Override
             public void flush() {
+                // Nothing is buffered.
             }
 
             @Override
             public void close() {
+                // Nothing to release.
             }
         };
         java.util.logging.Logger logger = java.util.logging.Logger.getLogger(TassisConnectionPool.class.getName());

@@ -25,6 +25,7 @@ import jakarta.jms.JMSContext;
 import jakarta.jms.Queue;
 
 /** Sends a message to a queue and receives it, with the simplified API. */
+@SuppressWarnings({"java:S106", "java:S1172", "java:S2095"}) // an example: it prints to the console, main() has its fixed signature, and the program ends right after
 public final class SimplifiedHello {
 
     private SimplifiedHello() {

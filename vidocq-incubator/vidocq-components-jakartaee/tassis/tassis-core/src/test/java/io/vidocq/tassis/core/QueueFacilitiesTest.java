@@ -179,6 +179,6 @@ class QueueFacilitiesTest {
     void queueDestinationsAreEqualByName() throws JMSException {
         assertEquals(session.createQueue("orders"), new TassisQueue("orders"));
         assertEquals("orders", session.createQueue("orders").getQueueName());
-        assertTrue(session.createTemporaryQueue().getQueueName().length() > 0);
+        assertFalse(session.createTemporaryQueue().getQueueName().isEmpty());
     }
 }

@@ -26,6 +26,7 @@ import io.vidocq.tassis.core.TassisConnectionFactory;
  * {@code -Dtassis.broker=orders -Dtassis.clientId=reader}: only the keys under
  * {@code tassis.} are read, so the system properties can be passed as they are.
  */
+@SuppressWarnings({"java:S106", "java:S1172", "java:S2095"}) // an example: it prints to the console, main() has its fixed signature, and the program ends right after
 public final class ConfiguredHello {
 
     private ConfiguredHello() {

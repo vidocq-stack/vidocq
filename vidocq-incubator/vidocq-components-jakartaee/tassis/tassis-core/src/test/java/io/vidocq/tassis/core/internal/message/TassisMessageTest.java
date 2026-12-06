@@ -45,7 +45,7 @@ class TassisMessageTest {
     private final TassisMessage message = new TassisMessage();
 
     @Test
-    void headerFieldsRoundTrip() throws JMSException {
+    void headerFieldsRoundTrip() {
         message.setJMSMessageID("ID:1");
         message.setJMSTimestamp(10L);
         message.setJMSCorrelationID("corr");
@@ -68,7 +68,7 @@ class TassisMessageTest {
     }
 
     @Test
-    void newMessageCarriesTheDefaultDeliveryModeAndPriority() throws JMSException {
+    void newMessageCarriesTheDefaultDeliveryModeAndPriority() {
         assertEquals(Message.DEFAULT_DELIVERY_MODE, message.getJMSDeliveryMode());
         assertEquals(Message.DEFAULT_PRIORITY, message.getJMSPriority());
         assertNull(message.getJMSDestination());
@@ -76,7 +76,7 @@ class TassisMessageTest {
     }
 
     @Test
-    void correlationIdIsReadableAsBytesAndAsString() throws JMSException {
+    void correlationIdIsReadableAsBytesAndAsString() {
         byte[] id = "corr".getBytes(StandardCharsets.UTF_8);
 
         message.setJMSCorrelationIDAsBytes(id);
@@ -172,7 +172,7 @@ class TassisMessageTest {
     }
 
     @Test
-    void headersOfAReceivedMessageStayWritable() throws JMSException {
+    void headersOfAReceivedMessageStayWritable() {
         message.markReceived();
 
         message.setJMSType("still writable");

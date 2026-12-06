@@ -113,7 +113,7 @@ class FrameCodecTest {
 
     @Test
     void anExtendedHeaderIsSkipped() throws AmqpDecodeException {
-        // doff 3: four octets of extended header, which 1.0 defines no use for (§2.3.1)
+        // Data offset of 3: four octets of extended header, which 1.0 defines no use for (§2.3.1)
         assertEquals(Frame.amqp(0, new Close(null)), decode("00 00 00 10 03 00 00 00 aa bb cc dd 00 53 18 45"));
     }
 

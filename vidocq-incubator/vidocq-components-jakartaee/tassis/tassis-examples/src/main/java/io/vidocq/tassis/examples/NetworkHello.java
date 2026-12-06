@@ -28,6 +28,7 @@ import jakarta.jms.ConnectionFactory;
  * here in one. The process that hosts the broker starts a {@code TassisServer}; the other one
  * only changes the URL of its connection factory.
  */
+@SuppressWarnings({"java:S106", "java:S1172", "java:S2095"}) // an example: it prints to the console, main() has its fixed signature, and the program ends right after
 public final class NetworkHello {
 
     private NetworkHello() {

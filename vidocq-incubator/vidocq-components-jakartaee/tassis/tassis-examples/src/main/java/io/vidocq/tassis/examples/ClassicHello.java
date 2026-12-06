@@ -30,6 +30,7 @@ import jakarta.jms.Session;
 import jakarta.jms.TextMessage;
 
 /** Sends a message to a queue and receives it, with the classic API. */
+@SuppressWarnings({"java:S106", "java:S1172", "java:S2095"}) // an example: it prints to the console, main() has its fixed signature, and the program ends right after
 public final class ClassicHello {
 
     private ClassicHello() {

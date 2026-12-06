@@ -799,7 +799,7 @@ class NetworkClientTest {
     }
 
     @Test
-    void aDurableSubscriberThatFetchesAheadLosesNothingWhenItComesBack() throws Exception {
+    void aDurableSubscriberThatFetchesAheadLosesNothingWhenItComesBack() {
         TassisConnectionFactory reader = network.withPrefetch(4).withClientID("reader");
         try (JMSContext context = reader.createContext()) {
             context.createDurableConsumer(context.createTopic("news"), "all").close();
