@@ -32,9 +32,11 @@ import io.vidocq.foy.internal.boot.WebAppDeployer;
 import io.vidocq.foy.internal.boot.WebAppModel;
 import io.vidocq.foy.internal.boot.WebAppModel.ListenerDecl;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
+import io.vidocq.foy.internal.bridge.HttpServletRequestImpl;
 import io.vidocq.foy.internal.container.VidocqServletContext;
 import io.vidocq.foy.internal.listener.ListenerRegistry;
 import io.vidocq.foy.internal.webxml.WebAppDescriptor.CookieConfigDef;
+import io.vidocq.foy.spi.session.SessionStore;
 import jakarta.servlet.ServletContextEvent;
 import jakarta.servlet.ServletContextListener;
 import jakarta.servlet.SessionTrackingMode;
@@ -64,6 +66,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -129,6 +132,10 @@ class SessionCoreTest {
                     HttpSession s = req.getSession(true);
                     out.write("LA=" + s.getLastAccessedTime() + "|CT=" + s.getCreationTime());
                 }
+                case "createchange" -> {
+                    String created = req.getSession(true).getId();
+                    out.write("CREATED=" + created + "|NEW=" + req.changeSessionId());
+                }
                 case "untouched" -> out.write("UNTOUCHED");
                 default -> out.write("?");
             }
@@ -137,7 +144,8 @@ class SessionCoreTest {
         /**
          * Waits for {@link #release} after signalling {@link #held}, then does what {@code then}
          * names with the session: {@code get}, {@code create}, {@code encode} (writes
-         * {@code encodeURL("page")}), anything else leaves it untouched. With {@code early=1} the
+         * {@code encodeURL("page")}), {@code change} (writes the new id, or {@code ISE}), anything
+         * else leaves it untouched. With {@code early=1} the
          * servlet takes the session before waiting.
          */
         private static void hold(HttpServletRequest req, HttpServletResponse resp) throws IOException {
@@ -153,6 +161,13 @@ class SessionCoreTest {
                 case "get" -> idOf(req.getSession(false));
                 case "create" -> idOf(req.getSession(true));
                 case "encode" -> resp.encodeURL("page");
+                case "change" -> {
+                    try {
+                        yield req.changeSessionId();
+                    } catch (IllegalStateException _) {
+                        yield "ISE";
+                    }
+                }
                 default -> "UNTOUCHED";
             };
             resp.getWriter().write("EARLY=" + idOf(early) + "|" + then.toUpperCase(Locale.ROOT) + "=" + result);
@@ -354,6 +369,89 @@ class SessionCoreTest {
         var early = rotateWhileHeld("early=1&then=encode", true);
         assertEquals("EARLY=" + early.newId() + "|ENCODE=page", early.held().body());
         assertEquals(List.of(), early.held().headers("Set-Cookie"), early.held().head());
+    }
+
+    /**
+     * A request that held the session on the old id cannot change the id again once another
+     * request changed it: it would get the session (with its attributes) under an id of its own,
+     * and the other request's client would lose it.
+     */
+    @Test
+    void aRequestThatHeldTheSessionCannotChangeAnIdAnotherRequestChanged() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        var r = rotateWhileHeld("early=1&then=change", false);
+        assertEquals("EARLY=" + r.newId() + "|CHANGE=ISE", r.held().body());
+        assertEquals(List.of(), r.held().headers("Set-Cookie"), r.held().head());
+        assertEquals("REQ=" + r.newId() + "|S=" + r.newId(), get("/ctx/s/peek", "JSESSIONID=" + r.newId()).body(),
+                "the other request's id still names the session");
+    }
+
+    /** The request that created a session may change its id, and sends the last one. */
+    @Test
+    void theRequestThatCreatedTheSessionMayChangeItsId() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        var r = get("/ctx/s/createchange", null);
+        String fresh = r.value("NEW");
+        assertNotEquals(r.value("CREATED"), fresh);
+        assertEquals(1, r.headers("Set-Cookie").size(), r.head());
+        assertTrue(r.headers("Set-Cookie").getFirst().startsWith("JSESSIONID=" + fresh + ";"), r.head());
+    }
+
+    /** A store whose look-up of {@code armed} pauses after it found the session, until {@code resume}. */
+    private static final class PausingStore implements SessionStore {
+        private final InMemorySessionStore delegate = new InMemorySessionStore();
+        final CountDownLatch found = new CountDownLatch(1);
+        final CountDownLatch resume = new CountDownLatch(1);
+        volatile String armed;
+
+        @Override public Optional<HttpSession> get(String id) {
+            var result = delegate.get(id);
+            if (id.equals(armed)) {
+                armed = null;
+                found.countDown();
+                try {
+                    if (!resume.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("never resumed");
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            return result;
+        }
+        @Override public void put(HttpSession session) { delegate.put(session); }
+        @Override public void remove(String id) { delegate.remove(id); }
+        @Override public int size() { return delegate.size(); }
+        @Override public void rename(String oldId, HttpSession session) { delegate.rename(oldId, session); }
+    }
+
+    /**
+     * Another request changes the id between the look-up of the requested session and its
+     * return: the request on the old id does not get it.
+     */
+    @Test
+    void anIdChangedDuringTheLookUpIsNotHandedOut() throws Exception {
+        var store = new PausingStore();
+        var ctx = new VidocqServletContext("/");
+        manager = new SessionManager(store, ctx, 1800);
+        HttpSessionImpl session = manager.createNew();
+        String old = session.getId();
+        var req = new HttpServletRequestImpl(new FakeRequest("/x", false), ctx, "", "/x",
+                null, manager);
+        req.setUrlSessionId(old);
+        store.armed = old;
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var got = executor.submit(() -> req.getSession(false));
+            try {
+                assertTrue(store.found.await(10, TimeUnit.SECONDS), "the look-up found the session");
+                String fresh = manager.changeSessionId(session);
+                store.resume.countDown();
+                assertNull(got.get(10, TimeUnit.SECONDS), "the session now under " + fresh + " is not handed out");
+                assertNull(req.getSession(false));
+                assertNull(req.sessionIdToSend());
+            } finally {
+                store.resume.countDown();
+            }
+        }
+        req.endSessionAccess();
     }
 
     // ---- last accessed time ----

@@ -1109,7 +1109,8 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         if (existing != null) {
             accessedSessions.add(existing);
             currentSession = existing;
-            return existing;
+            // Another request may have changed the id between the look-up and now.
+            if (existing.getId().equals(id)) return existing;
         }
         if (!create) return null;
         HttpSessionImpl created = sessionManager.createNew();
@@ -1120,9 +1121,15 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         return created;
     }
     @Override public HttpSession getSession() { return getSession(true); }
+    /**
+     * Section 7.3. Refused with {@link IllegalStateException}, as without a session, when the
+     * session no longer carries the id this request's client holds ({@link #clientSessionId}):
+     * another request changed it, and changing it again would hand this client the session under
+     * an id the other request's client does not know (BUG-20261206-106).
+     */
     @Override public String changeSessionId() {
         if (!(getSession(false) instanceof HttpSessionImpl s)) throw new IllegalStateException("no session");
-        String id = sessionManager.changeSessionId(s);
+        String id = sessionManager.changeSessionId(s, clientSessionId());
         issuedSessionId = id;
         return id;
     }

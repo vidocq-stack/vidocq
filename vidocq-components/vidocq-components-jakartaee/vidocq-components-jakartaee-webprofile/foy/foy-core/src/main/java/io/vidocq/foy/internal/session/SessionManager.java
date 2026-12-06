@@ -231,10 +231,24 @@ public final class SessionManager implements AutoCloseable {
      * re-inserted under its new id. Lock order: session monitor, then {@code renameLock}.</p>
      */
     public String changeSessionId(HttpSessionImpl session) {
+        return changeSessionId(session, null);
+    }
+
+    /**
+     * {@link #changeSessionId(HttpSessionImpl)}, refused with {@link IllegalStateException} unless
+     * {@code session} still carries {@code expectedId} ({@code null}: any id). The check is made
+     * under the session's monitor, with the change: of two requests that change the id of the
+     * same session at once, the second one, which still holds the first id, is refused, so it
+     * never obtains (nor sends its client) the id the first one made (BUG-20261206-106).
+     */
+    public String changeSessionId(HttpSessionImpl session, String expectedId) {
         String oldId;
         String newId;
         synchronized (session) {
             if (!session.isLive()) throw new IllegalStateException("session invalidated");
+            if (expectedId != null && !expectedId.equals(session.getId())) {
+                throw new IllegalStateException("the session id changed on another request");
+            }
             oldId = session.getId();
             synchronized (renameLock) {
                 do {

@@ -28,9 +28,24 @@
   id that is no longer valid. A request that already got the session from `getSession` keeps it until it ends, as
   on Tomcat. The FORM mechanism's look-up of the cached identity at the start of the request
   (`WebSecurity.restoreIdentity`) does not hand the session out.
+- Follow-up (review of the first fix): a request that had already got the session on the old id could still call
+  `changeSessionId()` after another request changed the id, and was then sent the id it made, for the same session
+  with its attributes, while the other request's id stopped naming it. Reachable through a login on that request
+  (`request.login` once a filter used the session, Kerckhoffs' `AutoApplySessionSupport`, which takes the session at
+  the start of every request and changes its id) or an application that changes the id itself. `changeSessionId()`
+  now throws `IllegalStateException`, as without a session, unless the session still carries the id this request's
+  client holds (the one it sent, or one it issued); the check is made under the session's monitor, with the change
+  (`SessionManager.changeSessionId(session, expectedId)`). A login on such a request therefore fails with that
+  exception instead of rotating the other client's session. Repro:
+  `SessionCoreTest.aRequestThatHeldTheSessionCannotChangeAnIdAnotherRequestChanged`. Also, `getSession` no longer
+  hands out a session whose id another request changed between the store look-up and the return
+  (`anIdChangedDuringTheLookUpIsNotHandedOut`, with a store that pauses after the look-up).
+- Rule: only a request whose client holds the session's current id (it sent it, or this request created the
+  session or changed its id) is sent that id, in a cookie or a URL, and may change it. A request on an older id
+  never receives a newer one.
 - Open: a `RequestAuthentication` hook (Jakarta Security through Kerckhoffs) that calls `getSession` while it
   validates a request hands the session out to that request, which then keeps it across a later id change (as
-  Tomcat would); it still never receives the new id.
+  Tomcat would); it is not sent the new id and cannot change it again.
 
 ## BUG-20261205-87 — A HEAD, 204 or 304 commit ends the exchange while the servlet still runs
 
