@@ -21,7 +21,8 @@
     { "tag": "HUMBOLDT", "path": "vidocq-components/vidocq-components-microprofile/humboldt", "group": "microprofile", "level": "stable" },
     { "tag": "GRIMM", "path": "vidocq-components/vidocq-components-microprofile/grimm", "group": "microprofile", "level": "stable" },
     { "tag": "NOETHER", "path": "vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether", "group": "jakartaee-webprofile", "level": "preview" },
-    { "tag": "KERCKHOFFS", "path": "vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/kerckhoffs", "group": "jakartaee-webprofile", "level": "preview" }
+    { "tag": "KERCKHOFFS", "path": "vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/kerckhoffs", "group": "jakartaee-webprofile", "level": "preview" },
+    { "tag": "TASSIS", "path": "vidocq-incubator/vidocq-components-jakartaee/tassis", "group": "jakartaee", "level": "incubator" }
   ],
   "other_tags": [
     { "tag": "BOM", "paths": ["vidocq-runtime/vidocq-runtime-bom"] },

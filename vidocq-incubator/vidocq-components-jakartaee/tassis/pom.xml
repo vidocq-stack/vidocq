@@ -9,7 +9,7 @@
         <groupId>io.vidocq</groupId>
         <artifactId>vidocq-parent</artifactId>
         <version>0.6.0-SNAPSHOT</version>
-        <relativePath/>
+        <relativePath>../../../vidocq-parent/pom.xml</relativePath>
     </parent>
 
     <groupId>io.vidocq.tassis</groupId>
@@ -19,7 +19,7 @@
 
     <name>Tassis</name>
     <description>Jakarta Messaging 3.1 provider: zero third-party dependency, in-VM broker, virtual threads, strict Java Modules</description>
-    <url>https://codefloe.com/Vidocq/tassis</url>
+    <url>https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-incubator/vidocq-components-jakartaee/tassis</url>
 
     <developers>
         <developer>
@@ -54,9 +54,9 @@
     </licenses>
 
     <scm>
-        <url>https://codefloe.com/Vidocq/tassis</url>
-        <connection>scm:git:https://codefloe.com/Vidocq/tassis.git</connection>
-        <developerConnection>scm:git:git@codefloe.com:Vidocq/tassis.git</developerConnection>
+        <url>https://codefloe.com/Vidocq/vidocq/src/branch/main/vidocq-incubator/vidocq-components-jakartaee/tassis</url>
+        <connection>scm:git:https://codefloe.com/Vidocq/vidocq.git</connection>
+        <developerConnection>scm:git:ssh://git@codefloe.com/Vidocq/vidocq.git</developerConnection>
     </scm>
 
     <properties>
@@ -82,7 +82,7 @@
             (people copy examples) but out of the coverage, and may print to System.out (rule
             java:S106).
         -->
-        <sonar.coverage.jacoco.xmlReportPaths>${maven.multiModuleProjectDirectory}/tassis-coverage/target/site/jacoco-aggregate/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
+        <sonar.coverage.jacoco.xmlReportPaths>${maven.multiModuleProjectDirectory}/vidocq-incubator/vidocq-components-jakartaee/tassis/tassis-coverage/target/site/jacoco-aggregate/jacoco.xml,${maven.multiModuleProjectDirectory}/tassis-coverage/target/site/jacoco-aggregate/jacoco.xml,target/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
         <sonar.coverage.exclusions>**/tassis-examples/**</sonar.coverage.exclusions>
         <sonar.issue.ignore.multicriteria>examples</sonar.issue.ignore.multicriteria>
         <sonar.issue.ignore.multicriteria.examples.ruleKey>java:S106</sonar.issue.ignore.multicriteria.examples.ruleKey>

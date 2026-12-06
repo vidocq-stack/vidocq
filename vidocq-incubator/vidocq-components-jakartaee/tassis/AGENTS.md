@@ -1,5 +1,10 @@
 # AGENTS.md
 
+Tassis lives in the Vidocq monorepo (`vidocq-incubator/vidocq-components-jakartaee/tassis`, PR title tag
+`[TASSIS]`) since its import from `Vidocq/tassis`. The ecosystem rules (Java Modules, zero dependency, TDD,
+signed commits, SonarQube before a push) are in the monorepo's `AGENTS.md`, summarised from
+`vidocq-workspace/AGENTS.md`, which prevails. Build from the monorepo root with its `./mvnw`.
+
 Contributor guidance for agents working on this repository. See also the companion `CLAUDE.md` file.
 
 ## Documentation (Antora) conventions

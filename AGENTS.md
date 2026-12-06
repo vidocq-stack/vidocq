@@ -8,7 +8,7 @@ precedence there.
 
 See `README.md`. In short: `vidocq-parent/` (the parent of every module), `vidocq-components/` (stable bricks by
 family), `vidocq-preview/` (usable, not complete or not certified: kerckhoffs, noether), `vidocq-incubator/` (built
-and tested, never released), `vidocq-runtime/` (the runtime, its extensions, Maven plugin, CLI and BOM).
+and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensions, Maven plugin, CLI and BOM).
 `components.json` lists every component with its PR title tag, folder and maturity level.
 
 ## Build

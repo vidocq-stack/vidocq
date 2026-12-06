@@ -17,5 +17,7 @@
     <name>Vidocq Incubator</name>
 
     <!-- Not usable, never released, not in the BOM: a module here repeats the folder tree of vidocq-components/. -->
-    <modules/>
+    <modules>
+        <module>vidocq-components-jakartaee</module>
+    </modules>
 </project>
