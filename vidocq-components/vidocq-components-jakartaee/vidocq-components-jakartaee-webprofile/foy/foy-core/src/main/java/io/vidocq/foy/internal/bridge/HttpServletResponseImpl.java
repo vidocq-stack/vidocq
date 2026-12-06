@@ -714,22 +714,40 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
      * {@code url} when the effective tracking modes contain {@code URL}, the request has a
      * session, the client does not already send its id in a cookie, and {@code url} targets this
      * application (a relative URL, or one whose path is under the context path and, when
-     * absolute, on the request's scheme, host and port). Otherwise {@code url} is unchanged.
+     * absolute, on the request's scheme, host and port). Otherwise {@code url} is unchanged. A
+     * session whose id another request changed (a login) is not encoded: only the request that
+     * changed it names the new id (BUG-20261206-106).
      */
     @Override public String encodeURL(String url) {
         if (url == null || boundRequest == null) return url;
         var ctx = boundRequest.getServletContext();
         if (ctx == null || !ctx.getEffectiveSessionTrackingModes()
                 .contains(SessionTrackingMode.URL)) return url;
-        var session = boundRequest.getSession(false);
-        if (session == null || boundRequest.isRequestedSessionIdFromCookie()) return url;
-        if (!targetsThisApplication(url)) return url;
+        if (boundRequest.isRequestedSessionIdFromCookie()) return url;
+        String id = sessionIdForUrls();
+        if (id == null || !targetsThisApplication(url)) return url;
         int end = url.length();
         int q = url.indexOf('?');
         if (q >= 0) end = q;
         int f = url.indexOf('#');
         if (f >= 0 && f < end) end = f;
-        return url.substring(0, end) + ";jsessionid=" + session.getId() + url.substring(end);
+        return url.substring(0, end) + ";jsessionid=" + id + url.substring(end);
+    }
+
+    /**
+     * The id {@link #encodeURL} writes: that of the request's live session, only while it is the
+     * id the client holds. Looking it up does not hand the session out to the request
+     * ({@link HttpServletRequestImpl#sessionForContainer}).
+     */
+    private String sessionIdForUrls() {
+        if (!(boundRequest instanceof HttpServletRequestImpl impl)) {
+            var session = boundRequest.getSession(false);
+            return session == null ? null : session.getId();
+        }
+        var session = impl.sessionForContainer();
+        if (session == null) return null;
+        String id = session.getId();
+        return id.equals(impl.clientSessionId()) ? id : null;
     }
 
     /** Same rule as {@link #encodeURL}: Foy does not distinguish redirect targets. */

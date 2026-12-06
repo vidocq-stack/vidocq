@@ -1,5 +1,37 @@
 # BUG.md — foy
 
+## BUG-20261206-106 — A session id change sends the new id to the other requests in flight on the old id
+
+- Date: 2026-12-06.
+- Symptom: `changeSessionId` re-keys the same `HttpSessionImpl` in place, and every request that names a valid
+  session binds it when it arrives (section 7.6 access). At the end of each request the bridge sent `Set-Cookie`
+  with the session's current id whenever it differed from the id the request sent, and `encodeURL` encoded the
+  session's current id. A request still in flight on the pre-login id when the user logged in on another request
+  therefore received the new, authenticated id, in its cookie or in its URLs, and could keep using the
+  authenticated session (`getSession` returned it). With a planted pre-login id (URL tracking is on by default, or
+  an injected cookie) and any request held open on it (a slow endpoint, a trickled body), the attacker got the
+  session the login had just rotated: the session fixation defence of the login was void.
+- Repro: `SessionCoreTest` (`foy-core`), `aRequestInFlightOnTheOldIdIsNotSentTheNewId` and the three tests after
+  it: a request on the old id, held in a servlet, released after another request called `changeSessionId()`,
+  answered `Set-Cookie: JSESSIONID=<new id>`, rewrote its URLs with the new id and got the session from
+  `getSession(false)`. `FormAuthenticationEndToEndTest.aRequestHeldOnThePreLoginIdGetsNeitherTheNewIdNorTheSession`:
+  the same across a FORM login.
+- Cause: the cookie and URL rules compared the session's current id with the id the request sent, so they could
+  not tell the request that changed the id from one that merely shared the session object; and the session bound
+  by the container at the start of a request stayed reachable under the new id.
+- Status: FIXED on `fix/foy-session-rotation`. `HttpServletRequestImpl` records the id it issued (a session it
+  created, the new id of a `changeSessionId` it called). The session cookie carries that id only, and only while
+  the session is alive under it (`sessionIdToSend`); `encodeURL` encodes the session's id only when it is the id the
+  client holds (`clientSessionId`: the issued one, else the one it sent). A session bound by the access at the
+  start of the request is handed out by `getSession` only while it keeps the id the request named: after another
+  request changed it, `getSession(false)` answers `null` and `getSession(true)` creates a new session, as for an
+  id that is no longer valid. A request that already got the session from `getSession` keeps it until it ends, as
+  on Tomcat. The FORM mechanism's look-up of the cached identity at the start of the request
+  (`WebSecurity.restoreIdentity`) does not hand the session out.
+- Open: a `RequestAuthentication` hook (Jakarta Security through Kerckhoffs) that calls `getSession` while it
+  validates a request hands the session out to that request, which then keeps it across a later id change (as
+  Tomcat would); it still never receives the new id.
+
 ## BUG-20261205-87 — A HEAD, 204 or 304 commit ends the exchange while the servlet still runs
 
 - Date: 2026-12-05.

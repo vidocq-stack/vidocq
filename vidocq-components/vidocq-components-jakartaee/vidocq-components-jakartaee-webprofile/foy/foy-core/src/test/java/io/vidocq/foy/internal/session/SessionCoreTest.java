@@ -62,8 +62,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
@@ -90,8 +92,10 @@ class SessionCoreTest {
                     String fresh = req.changeSessionId();
                     out.write("OLD=" + old + "|NEW=" + fresh + "|ID=" + s.getId() + "|A=" + s.getAttribute("a")
                             + "|CT=" + (created == s.getCreationTime())
-                            + "|SAME=" + s.equals(req.getSession(false)));
+                            + "|SAME=" + s.equals(req.getSession(false))
+                            + "|REL=" + resp.encodeURL("page"));
                 }
+                case "hold" -> hold(req, resp);
                 case "nochange" -> {
                     try {
                         req.changeSessionId();
@@ -129,7 +133,39 @@ class SessionCoreTest {
                 default -> out.write("?");
             }
         }
+
+        /**
+         * Waits for {@link #release} after signalling {@link #held}, then does what {@code then}
+         * names with the session: {@code get}, {@code create}, {@code encode} (writes
+         * {@code encodeURL("page")}), anything else leaves it untouched. With {@code early=1} the
+         * servlet takes the session before waiting.
+         */
+        private static void hold(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+            HttpSession early = "1".equals(req.getParameter("early")) ? req.getSession(false) : null;
+            held.countDown();
+            try {
+                if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("never released");
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+            String then = String.valueOf(req.getParameter("then"));
+            String result = switch (then) {
+                case "get" -> idOf(req.getSession(false));
+                case "create" -> idOf(req.getSession(true));
+                case "encode" -> resp.encodeURL("page");
+                default -> "UNTOUCHED";
+            };
+            resp.getWriter().write("EARLY=" + idOf(early) + "|" + then.toUpperCase(Locale.ROOT) + "=" + result);
+        }
+
+        private static String idOf(HttpSession s) {
+            return s == null ? null : s.getId();
+        }
     }
+
+    /** The {@code hold} operation: signalled once it holds, waits for {@link #release}. */
+    static volatile CountDownLatch held = new CountDownLatch(0);
+    static volatile CountDownLatch release = new CountDownLatch(0);
 
     /** Records id changes and session destructions. */
     public static class Recorder implements HttpSessionIdListener, HttpSessionListener {
@@ -232,6 +268,92 @@ class SessionCoreTest {
     void changeSessionIdWithoutSessionThrows() throws Exception {
         deploy(WebAppModel.builder("/ctx").servlet(ops()));
         assertEquals("ISE", get("/ctx/s/nochange", null).body());
+    }
+
+    // ---- an id change reaches only the request that made it (BUG-20261206-106) ----
+
+    /** A reply to a request held on the session's old id, released once another request changed the id. */
+    private record Rotated(Reply held, String oldId, String newId) {}
+
+    /**
+     * Opens a {@code hold} request with {@code query} on a new session, lets another request change
+     * the session id once the first one is held, then releases it. {@code url} sends the id as a
+     * {@code ;jsessionid=} path parameter, otherwise as a cookie.
+     */
+    private Rotated rotateWhileHeld(String query, boolean url) throws Exception {
+        String id = get("/ctx/s/create", null).value("ID");
+        held = new CountDownLatch(1);
+        release = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var reply = executor.submit(() -> url
+                    ? get("/ctx/s/hold;jsessionid=" + id + "?" + query, null)
+                    : get("/ctx/s/hold?" + query, "JSESSIONID=" + id));
+            try {
+                assertTrue(held.await(10, TimeUnit.SECONDS), "the held request reached the servlet");
+                var change = url ? get("/ctx/s/change;jsessionid=" + id, null)
+                        : get("/ctx/s/change", "JSESSIONID=" + id);
+                String fresh = change.value("NEW");
+                assertNotEquals(id, fresh, change.body());
+                assertTrue(change.headers("Set-Cookie").stream()
+                                .anyMatch(c -> c.startsWith("JSESSIONID=" + fresh + ";")),
+                        "the request that changed the id sends it: " + change.head());
+                if (url) assertEquals("page;jsessionid=" + fresh, change.value("REL"), "and rewrites its URLs with it");
+                release.countDown();
+                return new Rotated(reply.get(10, TimeUnit.SECONDS), id, fresh);
+            } finally {
+                release.countDown();
+            }
+        }
+    }
+
+    /** The request in flight on the old id is not sent the new id, which only the login request may hand out. */
+    @Test
+    void aRequestInFlightOnTheOldIdIsNotSentTheNewId() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        var r = rotateWhileHeld("then=none", false);
+        assertEquals("EARLY=null|NONE=UNTOUCHED", r.held().body());
+        assertEquals(List.of(), r.held().headers("Set-Cookie"), r.held().head());
+    }
+
+    /**
+     * The old id is no longer valid: a request on it that had not used the session yet does not
+     * reach it after the change, and a session it creates is a new one, sent under its own id.
+     */
+    @Test
+    void aRequestInFlightOnTheOldIdNoLongerReachesTheSession() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        var get = rotateWhileHeld("then=get", false);
+        assertEquals("EARLY=null|GET=null", get.held().body());
+        assertEquals(List.of(), get.held().headers("Set-Cookie"), get.held().head());
+
+        var create = rotateWhileHeld("then=create", false);
+        String created = create.held().value("CREATE");
+        assertNotEquals(create.oldId(), created);
+        assertNotEquals(create.newId(), created);
+        assertEquals(List.of(created), create.held().headers("Set-Cookie").stream()
+                .map(c -> c.substring("JSESSIONID=".length(), c.indexOf(';'))).toList(), create.held().head());
+    }
+
+    /** A request that already held the session keeps it (as Tomcat), but is still not sent the new id. */
+    @Test
+    void aRequestThatAlreadyHeldTheSessionKeepsItWithoutBeingSentTheNewId() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        var r = rotateWhileHeld("early=1&then=get", false);
+        assertEquals("EARLY=" + r.newId() + "|GET=" + r.newId(), r.held().body());
+        assertEquals(List.of(), r.held().headers("Set-Cookie"), r.held().head());
+    }
+
+    /** With URL tracking, the request in flight on the old id does not rewrite its URLs with the new id. */
+    @Test
+    void aRequestInFlightOnTheOldIdDoesNotEncodeTheNewIdInUrls() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()));
+        var untouched = rotateWhileHeld("then=encode", true);
+        assertEquals("EARLY=null|ENCODE=page", untouched.held().body());
+        assertEquals(List.of(), untouched.held().headers("Set-Cookie"), untouched.held().head());
+
+        var early = rotateWhileHeld("early=1&then=encode", true);
+        assertEquals("EARLY=" + early.newId() + "|ENCODE=page", early.held().body());
+        assertEquals(List.of(), early.held().headers("Set-Cookie"), early.held().head());
     }
 
     // ---- last accessed time ----

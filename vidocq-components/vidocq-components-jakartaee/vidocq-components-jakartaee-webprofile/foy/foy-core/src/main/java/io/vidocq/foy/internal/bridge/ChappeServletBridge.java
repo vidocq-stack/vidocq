@@ -49,7 +49,6 @@ import io.vidocq.foy.internal.http.MultipartLimitException;
 import io.vidocq.foy.internal.http.RequestBodyTooLargeException;
 import io.vidocq.foy.internal.http.RequestPaths;
 import io.vidocq.foy.internal.listener.ListenerRegistry;
-import io.vidocq.foy.internal.session.HttpSessionImpl;
 import io.vidocq.foy.internal.session.SessionManager;
 import io.vidocq.foy.internal.session.VidocqSessionCookieConfig;
 import io.vidocq.foy.internal.container.VidocqServletContext;
@@ -1383,8 +1382,9 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     }
 
     /**
-     * Emits the session cookie when the request ends bound to a session the client does not know
-     * by that id yet (a new session, or a {@code changeSessionId}). Nothing is emitted when the
+     * Emits the session cookie when the request created its session or changed its id
+     * ({@link HttpServletRequestImpl#sessionIdToSend}); a request that merely shares the session
+     * with the one that changed its id is never sent the new id (BUG-20261206-106). Nothing is emitted when the
      * effective tracking modes leave out {@code COOKIE} (section 7.1.1). The cookie is
      * {@code Secure} on a secure request unless the application set the flag explicitly
      * ({@link SessionCookieConfig#setSecure}, {@code <secure>} in the descriptor), and
@@ -1397,13 +1397,11 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
 
     /** The {@code Set-Cookie} value {@link #maybeAttachSessionCookie} emits, or {@code null}. */
     private String sessionCookieHeader(HttpServletRequestImpl req) {
-        HttpSessionImpl session = req.boundSession();
-        if (session == null || session.isInvalidated()) return null;
+        String id = req.sessionIdToSend();
+        if (id == null) return null;
         if (!servletContext.getEffectiveSessionTrackingModes().contains(SessionTrackingMode.COOKIE)) return null;
-        String requested = req.getRequestedSessionId();
-        if (session.getId().equals(requested)) return null;
         VidocqSessionCookieConfig cfg = servletContext.sessionCookieConfigInternal();
-        Cookie c = new Cookie(cfg.getName(), session.getId());
+        Cookie c = new Cookie(cfg.getName(), id);
         c.setPath(cookiePath(cfg.getPath()));
         if (cfg.getDomain() != null) c.setDomain(cfg.getDomain());
         if (cfg.getMaxAge() >= 0) c.setMaxAge(cfg.getMaxAge());

@@ -1066,15 +1066,45 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     }
     private boolean requestedSessionIdResolved;
     private boolean requestedSessionIdFromUrl;
+
+    /**
+     * The session id this request gave the client: that of a session it created, or the new id of
+     * a {@code changeSessionId} it called. {@code null} while it gave none: the client then holds
+     * the id it sent (BUG-20261206-106).
+     */
+    private String issuedSessionId;
+
+    /**
+     * Whether {@link #getSession} handed {@link #currentSession} out (to the application, or to
+     * the container on its behalf); the access the container begins at the start of the request
+     * ({@link #accessRequestedSession}) does not count.
+     */
+    private boolean sessionHandedOut;
+
     @Override public HttpSession getSession(boolean create) {
-        if (currentSession != null && !currentSession.isInvalidated()) return currentSession;
+        HttpSessionImpl s = resolveSession(create);
+        if (s != null) sessionHandedOut = true;
+        return s;
+    }
+
+    /**
+     * {@link #getSession}, without handing the session out. A session bound at the start of the
+     * request whose id another request changed since (a login) before this one asked for it is not
+     * reached any more: the id this request named is no longer valid, as after an invalidation
+     * (BUG-20261206-106). A request that already held the session keeps it (as Tomcat).
+     */
+    private HttpSessionImpl resolveSession(boolean create) {
+        if (currentSession != null && !currentSession.isInvalidated()
+                && (sessionHandedOut || currentSession.getId().equals(clientSessionId()))) {
+            return currentSession;
+        }
         if (sessionManager == null) {
             if (create) throw new IllegalStateException("no SessionManager bound");
             return null;
         }
         String id = getRequestedSessionId();
         // Only the requested session is looked up, and once: after it was invalidated in this
-        // request, only a new one can be bound.
+        // request, or its id changed by another request, only a new one can be bound.
         HttpSessionImpl existing = id == null || currentSession != null ? null : sessionManager.find(id);
         if (existing != null) {
             accessedSessions.add(existing);
@@ -1086,12 +1116,46 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         created.beginAccess();
         accessedSessions.add(created);
         currentSession = created;
+        issuedSessionId = created.getId();
         return created;
     }
     @Override public HttpSession getSession() { return getSession(true); }
     @Override public String changeSessionId() {
         if (!(getSession(false) instanceof HttpSessionImpl s)) throw new IllegalStateException("no session");
-        return sessionManager.changeSessionId(s);
+        String id = sessionManager.changeSessionId(s);
+        issuedSessionId = id;
+        return id;
+    }
+
+    /**
+     * The session id the client of this request holds once it ends: the one this request issued
+     * ({@code getSession} creating a session, {@code changeSessionId}), otherwise the one it sent.
+     * A session whose id is another (changed by another request) is never named to this client,
+     * neither in a cookie nor in a URL (BUG-20261206-106).
+     */
+    public String clientSessionId() {
+        return issuedSessionId != null ? issuedSessionId : getRequestedSessionId();
+    }
+
+    /**
+     * The id the session cookie must carry at the end of this request, or {@code null}: only a
+     * request that created its session or changed its id sends one, and only while its session
+     * is alive and still under that id. A request merely sharing the session object with the
+     * request that changed its id is never sent the new id (BUG-20261206-106).
+     */
+    public String sessionIdToSend() {
+        HttpSessionImpl s = currentSession;
+        String issued = issuedSessionId;
+        if (s == null || issued == null || s.isInvalidated() || !issued.equals(s.getId())) return null;
+        return issued.equals(getRequestedSessionId()) ? null : issued;
+    }
+
+    /**
+     * The live session of this request for the container's own use (the identity cached by a
+     * session-based login, URL rewriting), without handing it out: see {@link #resolveSession}.
+     */
+    public HttpSessionImpl sessionForContainer() {
+        return resolveSession(false);
     }
     @Override public boolean isRequestedSessionIdValid() {
         String id = getRequestedSessionId();
@@ -1117,18 +1181,17 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         return null;
     }
 
-    public HttpSessionImpl boundSession() { return currentSession; }
-
     /**
      * Section 7.6: "the session is considered to be accessed when a request that is part of the
      * session is first handled by the container". Called by the bridge once the request is set
      * up, before any filter or servlet runs: the session the client named (if valid) begins an
      * access now, whether or not the application calls {@code getSession}, so that the end of this
-     * request becomes its last-accessed time and it cannot expire while the request runs.
+     * request becomes its last-accessed time and it cannot expire while the request runs. The
+     * session is not handed out by this access ({@link #resolveSession}).
      */
     public void accessRequestedSession() {
         if (sessionManager != null && currentSession == null && getRequestedSessionId() != null) {
-            getSession(false);
+            resolveSession(false);
         }
     }
 

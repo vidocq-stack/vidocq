@@ -39,6 +39,9 @@ import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static io.vidocq.foy.internal.security.SecureApp.constraint;
@@ -54,16 +57,30 @@ class FormAuthenticationEndToEndTest {
                 case "/login" -> w.write("LOGIN PAGE");
                 case "/error" -> w.write("LOGIN ERROR");
                 case "/put" -> { req.getSession().setAttribute("cart", "1"); w.write("put"); }
+                case "/held" -> {
+                    held.countDown();
+                    try {
+                        if (!release.await(10, TimeUnit.SECONDS)) throw new IllegalStateException("never released");
+                    } catch (InterruptedException _) {
+                        Thread.currentThread().interrupt();
+                    }
+                    var s = req.getSession(false);
+                    w.write("user=" + req.getRemoteUser() + " session=" + (s == null ? null : s.getId()));
+                }
                 default -> w.write("user=" + req.getRemoteUser() + " type=" + req.getAuthType()
                         + " cart=" + (req.getSession(false) == null ? null : req.getSession(false).getAttribute("cart")));
             }
         }
     }
 
+    /** {@code /held}: signalled once it holds, waits for {@link #release}. */
+    static volatile CountDownLatch held = new CountDownLatch(0);
+    static volatile CountDownLatch release = new CountDownLatch(0);
+
     private static WebAppModel formModel(List<SecurityConstraintDef> constraints) {
         return WebAppModel.builder("/")
                 .servlet(new ServletDecl("page", Page.class, Page::new,
-                        List.of("/login", "/error", "/put", "/open", "/secure/*"), Map.of(), -1, false))
+                        List.of("/login", "/error", "/put", "/open", "/held", "/secure/*"), Map.of(), -1, false))
                 .securityConstraints(constraints)
                 .loginConfig(new LoginConfigDef("FORM", null, "/login", "/error"))
                 .build();
@@ -124,6 +141,38 @@ class FormAuthenticationEndToEndTest {
             assertEquals("user=alice type=FORM cart=1", page.body());
             assertEquals("LOGIN PAGE", app.getWithSession("/secure/page", before).body(),
                     "the old id no longer authenticates");
+        }
+    }
+
+    /**
+     * BUG-20261206-106: a request held open on the pre-login id (a planted one) while the victim
+     * logs in neither receives the new id nor reaches the authenticated session, although the
+     * FORM mechanism looked for a cached identity in that session when the request arrived.
+     */
+    @Test
+    void aRequestHeldOnThePreLoginIdGetsNeitherTheNewIdNorTheSession() throws Exception {
+        try (var app = formApp(); var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            app.get("/put");
+            app.get("/secure/page");
+            String before = app.sessionId();
+            held = new CountDownLatch(1);
+            release = new CountDownLatch(1);
+            try {
+                var heldReply = executor.submit(() -> app.getWithSession("/held", before));
+                assertTrue(held.await(10, TimeUnit.SECONDS), "the held request reached the servlet");
+                var login = app.postForm("/j_security_check", "j_username=alice&j_password=a-secret");
+                assertEquals(302, login.statusCode());
+                String after = app.sessionId();
+                assertNotEquals(before, after, "session id rotated");
+                release.countDown();
+                var r = heldReply.get(10, TimeUnit.SECONDS);
+                assertEquals("user=null session=null", r.body());
+                assertEquals(List.of(), r.headers().allValues("Set-Cookie"));
+                assertEquals("user=alice type=FORM cart=1", app.get("/secure/page").body(),
+                        "the victim stays logged in");
+            } finally {
+                release.countDown();
+            }
         }
     }
 

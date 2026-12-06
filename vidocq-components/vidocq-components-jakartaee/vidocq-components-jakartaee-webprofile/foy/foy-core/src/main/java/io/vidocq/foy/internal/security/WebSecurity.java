@@ -277,10 +277,15 @@ public final class WebSecurity {
     /** A session-based identity (section 13.7), cached by {@link #loggedIn}. */
     record CachedIdentity(Identity identity, String authType) implements java.io.Serializable {}
 
-    /** Binds the identity cached in the session, if any, to a request that has none yet. */
+    /**
+     * Binds the identity cached in the session, if any, to a request that has none yet. The
+     * session is read without handing it out to the request, so a request on an id that a later
+     * login changes stops reaching the session (BUG-20261206-106).
+     */
     void restoreIdentity(HttpServletRequestImpl req) {
         if (!authenticator.sessionBased() || req.identity() != null) return;
-        if (req.getSession(false) instanceof HttpSessionImpl s
+        HttpSessionImpl s = req.sessionForContainer();
+        if (s != null
                 && s.note(FormAuthenticator.IDENTITY_NOTE) instanceof CachedIdentity(var identity, var authType)) {
             req.bindIdentity(identity, authType);
         }
