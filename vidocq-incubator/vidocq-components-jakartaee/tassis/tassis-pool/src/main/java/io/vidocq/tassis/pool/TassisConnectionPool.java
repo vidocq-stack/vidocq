@@ -526,6 +526,8 @@ public final class TassisConnectionPool
         }
     }
 
+    @SuppressWarnings({"java:S3776", "java:S6541", "java:S135", "java:S899", "java:S2142", "java:S3626"})
+    // one pass over the idle and lent connections under one lock: split, it would take the lock twice
     private void watch() {
         while (true) {
             List<Entry> toClose;
