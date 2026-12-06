@@ -19,10 +19,12 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.web.foy;
 
+import io.vidocq.runtime.core.config.ConfigKeyAudit;
 import io.vidocq.runtime.extensions.essentials.chappe.ChappeListener;
 import io.vidocq.runtime.extensions.essentials.chappe.spi.MountOrder;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -93,6 +95,23 @@ class ServletSettingsTest {
         assertEquals(Set.of("vidocq.servlet.context-path", "vidocq.servlet.listener",
                 "vidocq.servlet.session-timeout", "vidocq.servlet.response-character-encoding",
                 "vidocq.servlet.users.*", "vidocq.servlet.confidential-port",
-                "vidocq.servlet.rotate-session-id-on-login", "vidocq.servlet.order"), extension.configKeys());
+                "vidocq.servlet.rotate-session-id-on-login", "vidocq.servlet.order",
+                "vidocq.servlet.max-parameter-count", "vidocq.servlet.max-form-body-size",
+                "vidocq.servlet.max-chunked-request-body-size", "vidocq.servlet.max-multipart-parts",
+                "vidocq.servlet.max-multipart-part-header-size"), extension.configKeys());
+    }
+
+    /** BUG-20261206-108: a request limit key is applied, so the audit never calls it read by nothing. */
+    @Test
+    void theRequestLimitKeysAreNotReportedAsReadByNothing() {
+        Set<String> declared = new FoyExtension().configKeys();
+        List<String> limits = List.of("vidocq.servlet.max-parameter-count", "vidocq.servlet.max-form-body-size",
+                "vidocq.servlet.max-chunked-request-body-size", "vidocq.servlet.max-multipart-parts",
+                "vidocq.servlet.max-multipart-part-header-size");
+
+        assertEquals(List.of(), ConfigKeyAudit.unconsumedKeys(limits, declared));
+        assertEquals(List.of("vidocq.servlet.max-parameters"),
+                ConfigKeyAudit.unconsumedKeys(List.of("vidocq.servlet.max-parameters"), declared),
+                "a mistyped key under the namespace is still reported");
     }
 }

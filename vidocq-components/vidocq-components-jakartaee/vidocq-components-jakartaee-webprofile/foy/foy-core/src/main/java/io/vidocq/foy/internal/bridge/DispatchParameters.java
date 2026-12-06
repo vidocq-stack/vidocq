@@ -49,23 +49,24 @@ final class DispatchParameters {
 
     /**
      * Merges the dispatch query string into the caller's parameters, the query's values first. The
-     * values of both count against {@code maxParameterCount}, as the query string and the body of a
-     * request do (BUG-20261206-108): a dispatch query string cannot bring back what the request refused.
+     * dispatch query string is counted on its own against {@code maxParameterCount}, as the query
+     * string of a request is (BUG-20261206-108): one the request refused, over the limit alone, is
+     * refused again, while the client's own query string carried by a zero-argument
+     * {@code AsyncContext.dispatch()} or a forward to {@code "?" + getQueryString()} is not counted twice.
+     * The merged view thus holds at most twice the limit.
      *
-     * @param original          the caller's parameters (query string and form body)
+     * @param original          the caller's parameters (query string and form body), already bounded
      * @param queryString       the dispatch query string, may be {@code null}
      * @param maxParameterCount the request's {@link RequestLimits#maxParameterCount()}, {@code -1} for none
      * @return an unmodifiable merged view; {@code original} itself when the query adds nothing
-     * @throws TooManyParametersException when the caller's values and the query's go over the limit
+     * @throws TooManyParametersException when the dispatch query string alone goes over the limit
      */
     static Map<String, String[]> merge(Map<String, String[]> original, String queryString, Charset charset,
                                        int maxParameterCount) {
         if (queryString == null || queryString.isEmpty()) return original;
-        int callers = 0;
-        for (String[] v : original.values()) callers += v.length;
         var query = new LinkedHashMap<String, List<String>>();
         HttpServletRequestImpl.decodeInto(query, queryString, charset,
-                new HttpServletRequestImpl.ParameterCount(maxParameterCount, callers));
+                new HttpServletRequestImpl.ParameterCount(maxParameterCount, 0));
         if (query.isEmpty()) return original;
         var out = new LinkedHashMap<String, String[]>();
         for (var e : query.entrySet()) {
@@ -80,7 +81,8 @@ final class DispatchParameters {
 
     /**
      * The {@link RequestLimits#maxParameterCount()} of the container request under {@code request} and
-     * its wrappers; the default when the chain does not end on one.
+     * its wrappers; when the chain does not end on one, that of the context {@code request} names, else
+     * the default.
      */
     static int maxParameterCount(ServletRequest request) {
         ServletRequest r = request;
@@ -88,7 +90,14 @@ final class DispatchParameters {
             if (r instanceof HttpServletRequestImpl impl) return impl.maxParameterCount();
             r = r instanceof ServletRequestWrapper w ? w.getRequest() : null;
         }
-        return RequestLimits.DEFAULTS.maxParameterCount();
+        ServletContext context;
+        try {
+            context = request == null ? null : request.getServletContext();
+        } catch (RuntimeException _) {
+            context = null; // an application request object that has no context
+        }
+        return context instanceof VidocqServletContext vidocq ? vidocq.requestLimits().maxParameterCount()
+                : RequestLimits.DEFAULTS.maxParameterCount();
     }
 
     /**

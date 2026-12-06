@@ -199,17 +199,49 @@ class DispatcherSemanticsTest {
     }
 
     @Test
-    void theDispatchQueryStringCountsWithTheCallersParameters() throws Exception {
+    void aDispatchQueryStringOverTheLimitAloneIsDroppedWholeAndTheCallersStay() throws Exception {
         start(map("/C", servlet((req, resp) -> {
             req.setAttribute("caller", count(req) + "," + count(req));
-            req.getRequestDispatcher("/T?x=1&y=2").forward(req, resp);
+            req.getRequestDispatcher("/T?" + FOUR).forward(req, resp);
         }), "C"), map("/T", servlet((req, resp) -> resp.getWriter().write(req.getAttribute("caller") + "|"
-                + count(req) + "," + values(req, "q") + "," + values(req, "x"))), "T"));
+                + count(req) + "," + values(req, "q") + "," + values(req, "a"))), "T"));
         context.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(3));
-        assertEquals("2,2|refused,1,null", get("/C?q=1&r=2"),
-                "2 + 2 values go over 3: the dispatch query is dropped whole, the caller's stay");
-        context.setRequestLimits(RequestLimits.DEFAULTS.withMaxParameterCount(4));
-        assertEquals("2,2|4,1,1", get("/C?q=1&r=2"));
+        assertEquals("2,2|refused,1,null", get("/C?q=1&r=2"));
+    }
+
+    /** {@code count} pairs {@code p0=v&p1=v...}: a query string of {@code count} parameters. */
+    private static String pairs(int count) {
+        var query = new StringBuilder();
+        for (int i = 0; i < count; i++) query.append(i == 0 ? "" : "&").append('p').append(i).append("=v");
+        return query.toString();
+    }
+
+    /**
+     * The client's own query string, carried again by a forward to {@code "?" + getQueryString()}: more
+     * than half the default limit, it is counted once, not once for the caller and once for the dispatch.
+     */
+    @Test
+    void aForwardWithTheClientsOwnQueryStringIsNotCountedTwice() throws Exception {
+        start(map("/C", servlet((req, resp) -> {
+            req.setAttribute("caller", count(req));
+            req.getRequestDispatcher("/T?" + req.getQueryString()).forward(req, resp);
+        }), "C"), map("/T", servlet((req, resp) -> resp.getWriter().write(req.getAttribute("caller") + "|"
+                + count(req) + "," + values(req, "p599"))), "T"));
+        assertEquals("600|600,v,v", get("/C?" + pairs(600)));
+        assertEquals("1000|1000,v,v", get("/C?" + pairs(1000)));
+    }
+
+    @Test
+    void aZeroArgumentAsyncDispatchIsNotCountedTwice() throws Exception {
+        start(map("/C", servlet((req, resp) -> {
+            if (req.getDispatcherType() == DispatcherType.ASYNC) {
+                resp.getWriter().write(req.getAttribute("caller") + "|" + count(req) + "," + values(req, "p599"));
+                return;
+            }
+            req.setAttribute("caller", count(req));
+            req.startAsync().dispatch();
+        }), "C"));
+        assertEquals("600|600,v,v", get("/C?" + pairs(600)));
     }
 
     @Test

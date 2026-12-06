@@ -31,12 +31,17 @@
   `"/x?" + request.getQueryString()`, or called the zero-argument `AsyncContext.dispatch()` (the original URI),
   got back in the target every parameter the request had refused (1,500 names of a query string). Repro:
   `DispatcherSemanticsTest.aForwardCannotBringBackAQueryStringTheRequestRefused` and the three tests after it. A
-  dispatch query string now goes through the same parser, its values counted after the caller's: over the limit,
-  the target's first `getParameter*` call throws `TooManyParametersException` and the target then sees the
-  caller's parameters alone. Also, the Vidocq runtime could not change any of the request limits: the Servlet
-  extension now reads `vidocq.servlet.max-parameter-count`, `max-form-body-size`,
+  dispatch query string now goes through the same parser, counted on its own: over the limit alone, the
+  target's first `getParameter*` call throws `TooManyParametersException` and the target then sees the caller's
+  parameters alone. A first version counted it after the caller's values, which counted the client's query
+  string twice on a zero-argument `AsyncContext.dispatch()` or a forward to `"?" + getQueryString()`: 600
+  parameters, accepted by the request, were refused (400) after the dispatch
+  (`aForwardWithTheClientsOwnQueryStringIsNotCountedTwice`, `aZeroArgumentAsyncDispatchIsNotCountedTwice`).
+  Counted alone, the merged view holds at most twice the limit. Also, the Vidocq runtime could not change any of
+  the request limits: the Servlet extension now reads `vidocq.servlet.max-parameter-count`, `max-form-body-size`,
   `max-chunked-request-body-size`, `max-multipart-parts` and `max-multipart-part-header-size`
-  (`FoyExtensionTest.theRequestLimitsComeFromTheConfiguration`).
+  (`FoyExtensionTest.theRequestLimitsComeFromTheConfiguration`), and declares them, so the key audit does not
+  report them as read by nothing (`ServletSettingsTest.theRequestLimitKeysAreNotReportedAsReadByNothing`).
 - Note: fields that `getParts()` merges into parameters read before it (a multipart `PUT`) and that go over the
   limit stay out of the parameters without an exception, as fields above `maxFormBodySize` do in that case.
 
