@@ -122,15 +122,20 @@ public record ResourceMethod(
      * that type: the annotations of the class the request runs, a security one among them, must count
      * (BUG-20261205-100). Those of the type the locator declares count still, and those of every class between the two,
      * the classes set aside included: the new route keeps them in {@link #boundAlsoBy}, so that it binds every filter
-     * the former route bound. This route itself when nothing changes, or when that class is no subtype of the class
-     * that declares {@code javaMethod} (a client proxy that does not extend its bean class).
+     * the former route bound. This route itself when nothing changes (the object is of its resource class, which no
+     * container generated, and its implementation method is that class's), or when that class is no subtype of the
+     * class that declares {@code javaMethod} (a client proxy that does not extend its bean class). A route scanned on
+     * the class of a client proxy, which a locator returning {@code Object} gives, does change: its resource class
+     * becomes the bean class, whose class-level {@code @RolesAllowed} or name binding must count (BUG-20261207-01).
      */
     public ResourceMethod onInstanceOf(Class<?> runtimeClass) {
         if (javaMethod == null || runtimeClass == null) return this;
         Class<?> behind = classBehind(runtimeClass);
         if (!javaMethod.getDeclaringClass().isAssignableFrom(behind)) return this;
         Method implementation = implementationOf(behind, javaMethod);
-        if (runtimeClass == beanClass && implementation.equals(implementationMethod)) return this;
+        if (runtimeClass == beanClass && behind == runtimeClass && implementation.equals(implementationMethod)) {
+            return this;
+        }
         Set<BindingSite> sites = new LinkedHashSet<>(boundAlsoBy);
         for (Class<?> c = runtimeClass; c != null && c != Object.class && beanClass.isAssignableFrom(c);
                 c = c.getSuperclass()) {

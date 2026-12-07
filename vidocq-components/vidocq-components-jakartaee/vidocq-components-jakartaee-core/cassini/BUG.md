@@ -1515,3 +1515,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `addBean(Object.class).type(<the interface>)`, which hid the bug there.
 - **Fix**: an interface is no resource class: `BeansByClass.beanClasses()` leaves it out. A class that implements an
   interface with `@Path` is a resource as before.
+
+## BUG-20261207-01 — A locator returning `Object` hides the class-level security of a client-proxied sub-resource
+
+- **Date**: 2026-12-07
+- **Status**: FIXED (fix/cassini-locator-proxy-class)
+- **Severity**: medium (authorization bypass; vidocq-security-scans#117, scan finding `20261203-F26`)
+- **Symptom**: a sub-resource locator that returns `Object` and hands back a CDI client proxy of a bean whose class
+  carries `@RolesAllowed`, `@DenyAll` or a `@NameBinding`, with no such annotation on its methods: the method ran for
+  any caller, and the bound filters did not run. A locator that declares the bean type was not affected, nor a
+  method-level annotation (BUG-20261205-100).
+- **Minimal repro**: `LocatedClassLevelBindingTest` (one bean class per locator, so that no path configures the method
+  another reaches).
+- **Cause**: the dynamic path scans the class of the returned object, the proxy, so its route has the proxy as
+  resource class and the bean's method as implementation. `ResourceMethod.onInstanceOf` returned that route unchanged
+  when the runtime class was its resource class and the method its implementation, without checking that the class was
+  one a container generated: `ResourceInfo.getResourceClass()` and the name bindings kept reading the proxy, whose class
+  carries no annotation.
+- **Fix**: `onInstanceOf` keeps the route only when the object is of its resource class and that class is no generated
+  one (`classBehind` returns it); otherwise the route moves to the bean class, as on the typed path.
