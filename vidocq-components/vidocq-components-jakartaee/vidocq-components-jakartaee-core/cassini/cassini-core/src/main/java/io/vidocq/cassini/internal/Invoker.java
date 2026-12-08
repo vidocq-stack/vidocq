@@ -60,6 +60,8 @@ public final class Invoker {
     /** Exchange attribute key for the matched-instance chain (M2h). */
     public static final String ATTR_MATCHED_RESOURCES = "cassini.matched_resources";
 
+    private static final System.Logger LOG = System.getLogger(Invoker.class.getName());
+
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String HTTP_PREFIX = "http://";
     private static final String HTTPS_PREFIX = "https://";
@@ -104,8 +106,10 @@ public final class Invoker {
     /** Optional — allows de-proxying a CDI bean (real contextual instance)
      *  before {@code @Context} injection. {@code null} in {@code newInstance} mode. */
     private io.vidocq.cassini.spi.bean.BeanProvider beanProvider;
-    /** §3.1.1: the resource classes whose instance concurrent requests share ({@link #setSharedResources}). */
-    private java.util.Set<Class<?>> sharedResources = java.util.Set.of();
+    /** §3.1.1: the classes of the resource instances the application or the builder gave ({@link #setSingletonResources}). */
+    private java.util.Set<Class<?>> singletonResources = java.util.Set.of();
+    /** §3.1.1: whether concurrent requests share the instance of a resource class, decided at its first request. */
+    private final Map<Class<?>, Boolean> sharedResources = new java.util.concurrent.ConcurrentHashMap<>();
     // §3.4.1 dynamic sub-resource dispatch (extracted - this class stays the facade)
     private final DynamicLocatorDispatch dynamicDispatch = new DynamicLocatorDispatch(this);
     // Entity I/O + response-writing pipeline (extracted - this class stays the facade)
@@ -117,13 +121,37 @@ public final class Invoker {
     public void setApplication(jakarta.ws.rs.core.Application app) { this.application = app; }
 
     /**
-     * §3.1.1, §9.1: the resource classes whose instance lives longer than one request, so that concurrent requests
-     * share it: the classes of the {@code Application.getSingletons()} instances, the beans of a scope wider than the
-     * request. Their {@code @Context} fields get values that resolve the request being processed, and their
-     * {@code @*Param} fields are left alone (vidocq-security-scans, scan findings {@code 20261203-F10} and {@code F16}).
+     * §3.1.1: the classes of the resource instances the application or the builder gave, such as those of
+     * {@code Application.getSingletons()}: concurrent requests share them ({@link #sharedResource}).
      */
-    public void setSharedResources(java.util.Set<Class<?>> classes) {
-        this.sharedResources = classes == null ? java.util.Set.of() : java.util.Set.copyOf(classes);
+    public void setSingletonResources(java.util.Set<Class<?>> classes) {
+        this.singletonResources = classes == null ? java.util.Set.of() : java.util.Set.copyOf(classes);
+    }
+
+    /**
+     * §3.1.1, §9.1: whether concurrent requests share the instance of the resource class {@code beanClass}: one the
+     * application gave ({@link #setSingletonResources}), or a bean the bean provider keeps longer than one request
+     * ({@code BeanProvider.sharedAcrossRequests}). Its {@code @Context} fields then get values that resolve the request
+     * being processed, and its {@code @*Param} fields are left alone (vidocq-security-scans, scan findings
+     * {@code 20261203-F10} and {@code F16}), which §3.2 asks to warn about: once per class. Decided when a request
+     * first reaches the class, after the bean provider resolved it for that request: asking at boot made the bean
+     * provider load at start what the first request was to load, such as a client proxy.
+     */
+    boolean sharedResource(Class<?> beanClass) {
+        return sharedResources.computeIfAbsent(beanClass, c -> {
+            boolean shared = singletonResources.contains(c)
+                    || (beanProvider != null && beanProvider.sharedAcrossRequests(c));
+            if (shared) warnParamFields(c);
+            return shared;
+        });
+    }
+
+    private static void warnParamFields(Class<?> shared) {
+        List<String> fields = InjectableFields.paramFields(shared);
+        if (fields.isEmpty() || !LOG.isLoggable(System.Logger.Level.WARNING)) return;
+        LOG.log(System.Logger.Level.WARNING, "Resource class " + shared.getName() + " is shared by concurrent"
+                + " requests: its fields " + String.join(", ", fields) + " are not injected (Jakarta REST 4.0 §3.2)."
+                + " Read the values as resource method parameters, or make the resource request scoped.");
     }
 
     /**
@@ -981,14 +1009,14 @@ public final class Invoker {
      * Injects the {@code @Context}, {@code @BeanParam} and {@code @*Param} fields of a resource
      * instance (§3.2, §9.2) into its contextual instance ({@link #injectionTarget}). A class that
      * declares none, the common case, costs neither the injection nor the bean provider lookup. The instance of a
-     * shared resource ({@link #setSharedResources}) gets only its {@code @Context} fields, as values that resolve the
+     * shared resource ({@link #sharedResource}) gets only its {@code @Context} fields, as values that resolve the
      * request being processed (§3.2, §9.1).
      */
     void injectResourceFields(Class<?> beanClass, Object resolved, MatchResult match, CassiniHttpExchange request) {
         if (resolved == null) return;
         if (!InjectableFields.declaredBy(beanClass) && !InjectableFields.declaredBy(resolved.getClass())) return;
         Object target = injectionTarget(beanClass, resolved);
-        if (!sharedResources.contains(beanClass)) {
+        if (!sharedResource(beanClass)) {
             injectFields(beanClass, target, match, request, true);
             return;
         }

@@ -1596,14 +1596,16 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Cause**: the injection assumed a resource made for each request (`FieldInjector`'s Javadoc said so); Jakarta REST
   4.0 §9.1 requires a value injected into an object that outlives the request to resolve the request being processed,
   and §3.2 supports `@*Param` fields only on per-request resources.
-- **Fix**: `CassiniStackBuilderImpl` tells the shared resources apart when it builds the stack: the classes of the
-  `Application.getSingletons()` instances and of the providers that are also resources, and the beans the bean
-  provider keeps longer than one request (`BeanProvider.sharedAcrossRequests`, a default method answering `false`;
+- **Fix**: `Invoker` tells a shared resource apart when a request first reaches its class: one of the
+  `Application.getSingletons()` instances or of the providers that are also resources, or a bean the bean provider
+  keeps longer than one request (`BeanProvider.sharedAcrossRequests`, a default method answering `false`;
   `VaubanBeanProvider` and `CdiBeanProvider` answer from the bean's scope, any but `@RequestScoped` and `@Dependent`).
-  Their `@Context` fields get the objects of `ProviderContexts`, one per type for the whole application, which resolve
-  the request whose resource method is processed (`Holder.RESOURCE`: the request's match, not what the last provider
-  was injected for); used outside a request, they fail. Their `@*Param` and `@BeanParam` fields are left alone, and a
-  warning names them once per class when the stack is built (§3.2). The `Application` gets the same shared injection.
+  Not at boot: resolving the beans then made Vauban load at start the client proxies the first requests were to load,
+  which `AppLayerBrokenSourcesIT` (dev mode, `-Dvidocq.dev.preloadClasses=false`) caught. Their `@Context` fields get
+  the objects of `ProviderContexts`, one per type for the whole application, which resolve the request whose resource
+  method is processed (`Holder.RESOURCE`: the request's match, not what the last provider was injected for); used
+  outside a request, they fail. Their `@*Param` and `@BeanParam` fields are left alone, and a warning names them once
+  per class, at its first request (§3.2). The `Application` gets the same shared injection.
 - **Open**: an object a sub-resource locator returns gets its `@Context` fields per request, as the locator's caller
   cannot tell whether it is shared. A `@Context ContainerRequestContext` field, which Jakarta REST does not define for
   resources, still gets a per-request value. A `ResourceFactory` decides the lifetime of what it creates and is not
