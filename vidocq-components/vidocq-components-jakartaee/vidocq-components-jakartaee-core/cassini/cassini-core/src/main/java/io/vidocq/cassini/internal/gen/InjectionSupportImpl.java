@@ -47,16 +47,32 @@ public final class InjectionSupportImpl implements InjectionSupport {
 
     private final MatchResult match;
     private final CassiniHttpExchange request;
+    private final boolean provider;
 
     public InjectionSupportImpl(MatchResult match, CassiniHttpExchange request) {
+        this(match, request, false);
+    }
+
+    private InjectionSupportImpl(MatchResult match, CassiniHttpExchange request, boolean provider) {
         this.match = match;
         this.request = request;
+        this.provider = provider;
+    }
+
+    /**
+     * §9.1: the support that injects the {@code @Context} fields of a provider, a singleton that concurrent requests
+     * share: a value that depends on the request is the shared object that resolves the current one
+     * ({@link io.vidocq.cassini.internal.ProviderContexts}), never the value of the request that ran the injection.
+     */
+    public static InjectionSupportImpl forProvider(MatchResult match, CassiniHttpExchange request) {
+        return new InjectionSupportImpl(match, request, true);
     }
 
     @SuppressWarnings("unchecked")
     @Override
     public <T> T context(Class<T> type) {
-        return (T) FieldInjector.resolveContext(type, match, request);
+        return (T) (provider ? io.vidocq.cassini.internal.ProviderContexts.forProvider(type, match, request)
+                : FieldInjector.resolveContext(type, match, request));
     }
 
     @Override

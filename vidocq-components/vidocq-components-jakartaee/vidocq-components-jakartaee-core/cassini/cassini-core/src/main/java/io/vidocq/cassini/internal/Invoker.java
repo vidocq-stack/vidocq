@@ -559,10 +559,8 @@ public final class Invoker {
     private CassiniHttpResponse runPostMatchingFilters(Invocation inv) throws IOException {
         if (filters.postMatching().isEmpty() && filters.responseFilters().isEmpty()) return null;
         inv.rctx = postMatchingContext(inv.match, inv.request);
-        // §9.2: publish match/request in the scope so injectProviderContexts can
-        // populate provider @Context fields (ResourceInfo, UriInfo, etc.).
-        // Note: for singleton filters, in-place writes to shared fields
-        // are not thread-safe — acceptable as long as we have no per-thread proxy.
+        // §9.2: publish match/request in the scope: the @Context values of a provider (ResourceInfo, UriInfo, etc.)
+        // resolve the current request through it when they are used (§9.1, ProviderContexts).
         publishCurrent(inv.match, inv.request);
         for (var fe : filters.postMatching()) {
             if (fe.appliesTo(inv.route)) {
@@ -945,15 +943,22 @@ public final class Invoker {
         CassiniHttpExchange req = requestOpt != null ? requestOpt : currentRequest();
         if (req == null) return;
         MatchResult match = matchOpt != null ? matchOpt : UNMATCHED;
+        // §9.1: the shared @Context values of the provider answer for this match and this request, which the request's
+        // own scope keeps: a concurrent request has its own scope, so it can no longer change them (ProviderContexts).
+        var scope = RequestScope.current();
+        if (scope != null) {
+            scope.providerMatch = match;
+            scope.providerRequest = req;
+        }
         // M5a: prefer generated adapter (VarHandle, no per-request reflection); fall back
         // to FieldInjector when the adapter cannot be generated (private cross-package field,
         // module closure, etc.).
         var adapter = AdapterRegistry.lookup(cls);
         try {
             if (adapter.isPresent()) {
-                adapter.get().injectFields(provider, new InjectionSupportImpl(match, req), false);
+                adapter.get().injectFields(provider, InjectionSupportImpl.forProvider(match, req), false);
             } else {
-                FieldInjector.inject(provider, match, req);
+                FieldInjector.injectProvider(provider, match, req);
             }
         } catch (RuntimeException _) {
             // A provider whose fields cannot be injected keeps them as they are.

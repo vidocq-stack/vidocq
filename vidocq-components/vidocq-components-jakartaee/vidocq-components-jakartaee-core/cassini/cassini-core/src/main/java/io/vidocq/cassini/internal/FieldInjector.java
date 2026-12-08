@@ -75,20 +75,37 @@ public final class FieldInjector {
      *  (injectParams=false) — @*Param fields keep their initial
      *  value (typically null). */
     public static void inject(Object target, MatchResult match, CassiniHttpExchange request, boolean injectParams) {
+        inject(target, match, request, injectParams, false);
+    }
+
+    /**
+     * §9.1: injects the {@code @Context} fields of a provider, a singleton that concurrent requests share: a value
+     * that depends on the request is the shared object that resolves the current one ({@link ProviderContexts}).
+     */
+    public static void injectProvider(Object provider, MatchResult match, CassiniHttpExchange request) {
+        inject(provider, match, request, false, true);
+    }
+
+    private static void inject(Object target, MatchResult match, CassiniHttpExchange request, boolean injectParams,
+                               boolean provider) {
         if (target == null) return;
         Class<?> cls = target.getClass();
         while (cls != null && cls != Object.class) {
             for (Field f : cls.getDeclaredFields()) {
                 if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
-                Object value = resolveFieldValue(f, match, request, injectParams);
+                Object value = resolveFieldValue(f, match, request, injectParams, provider);
                 if (value != null) setField(target, f, value);
             }
             cls = cls.getSuperclass();
         }
     }
 
-    private static Object resolveFieldValue(Field f, MatchResult match, CassiniHttpExchange request, boolean injectParams) {
-        if (f.getAnnotation(Context.class) != null) return resolveContext(f.getType(), match, request);
+    private static Object resolveFieldValue(Field f, MatchResult match, CassiniHttpExchange request, boolean injectParams,
+                                            boolean provider) {
+        if (f.getAnnotation(Context.class) != null) {
+            return provider ? ProviderContexts.forProvider(f.getType(), match, request)
+                    : resolveContext(f.getType(), match, request);
+        }
         if (!injectParams) return null;
         if (f.getAnnotation(BeanParam.class) != null) return beanParam(f, match, request);
         return paramValue(f, match, request);
@@ -188,6 +205,20 @@ public final class FieldInjector {
                 io.vidocq.cassini.internal.filter.CassiniRequestContext.ATTR_SECURITY_CONTEXT);
         return filterSc != null ? filterSc : new CassiniSecurityContext(request);
     }
+
+    /**
+     * §9.1: the {@code ResourceInfo} of a provider, shared by every request: it answers for the request being processed
+     * ({@link ProviderContexts}). Here rather than there because it hands out a {@link java.lang.reflect.Method}, which
+     * only the reflective resource model may.
+     */
+    static final jakarta.ws.rs.container.ResourceInfo CURRENT_RESOURCE_INFO = new jakarta.ws.rs.container.ResourceInfo() {
+        @Override public java.lang.reflect.Method getResourceMethod() {
+            return ProviderContexts.current(jakarta.ws.rs.container.ResourceInfo.class).getResourceMethod();
+        }
+        @Override public Class<?> getResourceClass() {
+            return ProviderContexts.current(jakarta.ws.rs.container.ResourceInfo.class).getResourceClass();
+        }
+    };
 
     /** §6.7.1: no method and no class when no resource method is matched ({@code route} null). */
     private static jakarta.ws.rs.container.ResourceInfo resourceInfo(ResourceMethod route) {

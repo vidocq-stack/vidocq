@@ -53,6 +53,10 @@ public final class RequestScope {
     // Mutable per-request slots — written by the request virtual thread.
     MatchResult match;
     CassiniHttpExchange request;
+    /** §9.1, §6.7.1: what the provider about to run is injected for, which its shared {@code @Context} values
+     *  ({@link ProviderContexts}) answer for: the match, or none when no resource method is matched. */
+    MatchResult providerMatch;
+    CassiniHttpExchange providerRequest;
     jakarta.ws.rs.ext.Providers providers;
     List<jakarta.ws.rs.ext.ParamConverterProvider> paramConverterProviders;
     jakarta.ws.rs.core.Application application;

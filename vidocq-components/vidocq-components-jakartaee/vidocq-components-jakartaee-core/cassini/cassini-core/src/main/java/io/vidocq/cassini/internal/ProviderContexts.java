@@ -1,0 +1,166 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.cassini.internal;
+
+import io.vidocq.cassini.spi.http.CassiniHttpExchange;
+import jakarta.ws.rs.container.ResourceContext;
+import jakarta.ws.rs.container.ResourceInfo;
+import jakarta.ws.rs.core.Cookie;
+import jakarta.ws.rs.core.EntityTag;
+import jakarta.ws.rs.core.HttpHeaders;
+import jakarta.ws.rs.core.MediaType;
+import jakarta.ws.rs.core.MultivaluedMap;
+import jakarta.ws.rs.core.PathSegment;
+import jakarta.ws.rs.core.Request;
+import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.SecurityContext;
+import jakarta.ws.rs.core.UriBuilder;
+import jakarta.ws.rs.core.UriInfo;
+import jakarta.ws.rs.core.Variant;
+
+import java.net.URI;
+import java.security.Principal;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.function.Predicate;
+
+/**
+ * Jakarta REST 4.0 §9.1: the {@code @Context} values of a provider. A provider is a singleton that concurrent requests
+ * share, so a value injected into one of its fields must resolve the request being processed when it is used, not the
+ * request that ran the injection. Each value here is one object for the whole application: every call looks up the
+ * current request in {@link RequestScope} and delegates to the value {@link FieldInjector#resolveContext} builds for
+ * it, so a request that runs between the injection and the provider's read can no longer hand its own values to
+ * another (vidocq-security-scans#122, scan findings {@code 20261203-F8} and {@code F9}). Outside a request, a call
+ * fails rather than answer for another request.
+ */
+public final class ProviderContexts {
+
+    private ProviderContexts() {
+    }
+
+    /** What a provider's fields are resolved against when no resource method is matched (§6.7.1). */
+    private static final MatchResult UNMATCHED = new MatchResult(null, Map.of());
+
+    private static final Map<Class<?>, Object> VALUES = Map.of(
+            ResourceInfo.class, FieldInjector.CURRENT_RESOURCE_INFO,
+            HttpHeaders.class, new CurrentHttpHeaders(),
+            UriInfo.class, new CurrentUriInfo(),
+            Request.class, new CurrentRequest(),
+            SecurityContext.class, new CurrentSecurityContext(),
+            ResourceContext.class, new CurrentResourceContext());
+
+    /**
+     * The value of a {@code @Context} field of type {@code type} in a provider: the shared object that resolves the
+     * current request for a type whose value depends on it, else the value {@link FieldInjector#resolveContext}
+     * gives, which the request does not change ({@code Providers}, {@code Application}, {@code Configuration}).
+     */
+    public static Object forProvider(Class<?> type, MatchResult match, CassiniHttpExchange request) {
+        Object shared = VALUES.get(type);
+        return shared != null ? shared : FieldInjector.resolveContext(type, match, request);
+    }
+
+    /**
+     * The value of {@code type} for the request being processed, as the provider that runs was injected for it
+     * ({@code Invoker.injectProviderContexts}): with no resource method when none is matched (§6.7.1), else the
+     * request's match.
+     */
+    static <T> T current(Class<T> type) {
+        RequestScope scope = RequestScope.current();
+        if (scope == null || (scope.providerRequest == null && scope.request == null)) {
+            throw new IllegalStateException("A @Context " + type.getSimpleName()
+                    + " of a provider is used while no request is processed (Jakarta REST 4.0 §9.1)");
+        }
+        boolean injected = scope.providerRequest != null;
+        CassiniHttpExchange request = injected ? scope.providerRequest : scope.request;
+        MatchResult match = injected ? scope.providerMatch : scope.match;
+        return type.cast(FieldInjector.resolveContext(type, match == null ? UNMATCHED : match, request));
+    }
+
+    private static final class CurrentHttpHeaders implements HttpHeaders {
+        private static HttpHeaders headers() { return current(HttpHeaders.class); }
+        @Override public List<String> getRequestHeader(String name) { return headers().getRequestHeader(name); }
+        @Override public String getHeaderString(String name) { return headers().getHeaderString(name); }
+        @Override public boolean containsHeaderString(String name, String valueSeparatorRegex, Predicate<String> valuePredicate) {
+            return headers().containsHeaderString(name, valueSeparatorRegex, valuePredicate);
+        }
+        @Override public boolean containsHeaderString(String name, Predicate<String> valuePredicate) {
+            return headers().containsHeaderString(name, valuePredicate);
+        }
+        @Override public MultivaluedMap<String, String> getRequestHeaders() { return headers().getRequestHeaders(); }
+        @Override public List<MediaType> getAcceptableMediaTypes() { return headers().getAcceptableMediaTypes(); }
+        @Override public List<Locale> getAcceptableLanguages() { return headers().getAcceptableLanguages(); }
+        @Override public MediaType getMediaType() { return headers().getMediaType(); }
+        @Override public Locale getLanguage() { return headers().getLanguage(); }
+        @Override public Map<String, Cookie> getCookies() { return headers().getCookies(); }
+        @Override public Date getDate() { return headers().getDate(); }
+        @Override public int getLength() { return headers().getLength(); }
+    }
+
+    private static final class CurrentUriInfo implements UriInfo {
+        private static UriInfo uriInfo() { return current(UriInfo.class); }
+        @Override public String getPath() { return uriInfo().getPath(); }
+        @Override public String getPath(boolean decode) { return uriInfo().getPath(decode); }
+        @Override public List<PathSegment> getPathSegments() { return uriInfo().getPathSegments(); }
+        @Override public List<PathSegment> getPathSegments(boolean decode) { return uriInfo().getPathSegments(decode); }
+        @Override public URI getRequestUri() { return uriInfo().getRequestUri(); }
+        @Override public UriBuilder getRequestUriBuilder() { return uriInfo().getRequestUriBuilder(); }
+        @Override public URI getAbsolutePath() { return uriInfo().getAbsolutePath(); }
+        @Override public UriBuilder getAbsolutePathBuilder() { return uriInfo().getAbsolutePathBuilder(); }
+        @Override public URI getBaseUri() { return uriInfo().getBaseUri(); }
+        @Override public UriBuilder getBaseUriBuilder() { return uriInfo().getBaseUriBuilder(); }
+        @Override public MultivaluedMap<String, String> getPathParameters() { return uriInfo().getPathParameters(); }
+        @Override public MultivaluedMap<String, String> getPathParameters(boolean decode) { return uriInfo().getPathParameters(decode); }
+        @Override public MultivaluedMap<String, String> getQueryParameters() { return uriInfo().getQueryParameters(); }
+        @Override public MultivaluedMap<String, String> getQueryParameters(boolean decode) { return uriInfo().getQueryParameters(decode); }
+        @Override public List<String> getMatchedURIs() { return uriInfo().getMatchedURIs(); }
+        @Override public String getMatchedResourceTemplate() { return uriInfo().getMatchedResourceTemplate(); }
+        @Override public List<String> getMatchedURIs(boolean decode) { return uriInfo().getMatchedURIs(decode); }
+        @Override public List<Object> getMatchedResources() { return uriInfo().getMatchedResources(); }
+        @Override public URI resolve(URI uri) { return uriInfo().resolve(uri); }
+        @Override public URI relativize(URI uri) { return uriInfo().relativize(uri); }
+    }
+
+    private static final class CurrentRequest implements Request {
+        private static Request request() { return current(Request.class); }
+        @Override public String getMethod() { return request().getMethod(); }
+        @Override public Variant selectVariant(List<Variant> variants) { return request().selectVariant(variants); }
+        @Override public Response.ResponseBuilder evaluatePreconditions(EntityTag eTag) { return request().evaluatePreconditions(eTag); }
+        @Override public Response.ResponseBuilder evaluatePreconditions(Date lastModified) { return request().evaluatePreconditions(lastModified); }
+        @Override public Response.ResponseBuilder evaluatePreconditions(Date lastModified, EntityTag eTag) {
+            return request().evaluatePreconditions(lastModified, eTag);
+        }
+        @Override public Response.ResponseBuilder evaluatePreconditions() { return request().evaluatePreconditions(); }
+    }
+
+    private static final class CurrentSecurityContext implements SecurityContext {
+        private static SecurityContext securityContext() { return current(SecurityContext.class); }
+        @Override public Principal getUserPrincipal() { return securityContext().getUserPrincipal(); }
+        @Override public boolean isUserInRole(String role) { return securityContext().isUserInRole(role); }
+        @Override public boolean isSecure() { return securityContext().isSecure(); }
+        @Override public String getAuthenticationScheme() { return securityContext().getAuthenticationScheme(); }
+    }
+
+    private static final class CurrentResourceContext implements ResourceContext {
+        @Override public <T> T getResource(Class<T> resourceClass) { return current(ResourceContext.class).getResource(resourceClass); }
+        @Override public <T> T initResource(T resource) { return current(ResourceContext.class).initResource(resource); }
+    }
+}

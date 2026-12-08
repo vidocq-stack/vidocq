@@ -1550,3 +1550,29 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   runs, so no log line could be forged through this transport; it lets a TAB through.
 - **Fix**: both lines pass the method through `ResponseHeaders.printable`, as they do the path: quoted, every char
   outside printable ASCII escaped.
+
+## BUG-20261208-02 — A request could hand its `@Context` values to the provider another request was running
+
+- **Date**: 2026-12-08
+- **Status**: FIXED (fix/cassini-context-proxies)
+- **Severity**: medium (authorization bypass, identity or data across users; vidocq-security-scans#122, scan findings
+  `20261203-F8` and `F9`)
+- **Symptom**: on every request, `Invoker.injectProviderContexts` wrote objects bound to that request (`ResourceInfo`,
+  `HttpHeaders`, `UriInfo`, `Request`, `SecurityContext`, `ResourceContext`) into the `@Context` fields of the one
+  instance of each filter, interceptor and entity provider. A request that ran between the injection and the
+  provider's read gave it its own values: an authorization filter reading `@Context ResourceInfo` judged a request by
+  another's method.
+- **Minimal repro**: `SharedProviderContextTest`, which forces the interleaving: request A, to a denied method, waits
+  inside the filter while request B, to an open one, runs through it; A's filter then read B's method and let A in.
+- **Cause**: the provider fields held per-request objects, which Jakarta REST 4.0 §9.1 forbids for a singleton: an
+  injected value must resolve the request being processed.
+- **Fix**: a provider's `@Context` fields get one object per type for the whole application (`ProviderContexts`, and
+  `FieldInjector.CURRENT_RESOURCE_INFO`), which resolves on each call what the provider runs for: the match and the
+  exchange `injectProviderContexts` records in the request's own `RequestScope`, so that no request can change them for
+  another, and a response filter with no matched method still sees none (§6.7.1, CASSINI-054). Used outside a request,
+  a value fails instead of answering for another one. `Providers`, `Application` and `Configuration` do not depend on
+  the request and are unchanged.
+- **Open**: the `@Context` and `@*Param` fields of singleton resources (`Application.getSingletons()`,
+  `@ApplicationScoped`, `@Singleton`) are still written per request (`20261203-F10`, `F16`): a separate fix. A
+  `@Context ContainerRequestContext` field in a provider, which Jakarta REST does not define, still gets a per-request
+  value.
