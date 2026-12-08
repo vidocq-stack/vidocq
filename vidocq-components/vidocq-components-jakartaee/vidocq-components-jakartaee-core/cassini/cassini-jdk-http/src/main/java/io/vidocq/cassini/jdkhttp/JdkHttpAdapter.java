@@ -97,7 +97,8 @@ public final class JdkHttpAdapter {
                 || cause instanceof java.util.concurrent.CompletionException) && cause.getCause() != null) {
             cause = cause.getCause();
         }
-        String request = jdkEx.getRequestMethod() + " "
+        // The method and the path come from the client's request line: both escaped, never raw (CWE-117).
+        String request = ResponseHeaders.printable(jdkEx.getRequestMethod()) + " "
                 + ResponseHeaders.printable(jdkEx.getRequestURI().getPath());
         if (cause instanceof ResponseHeaders.Rejected rejected) {
             LOG.log(System.Logger.Level.ERROR, "Response header " + ResponseHeaders.printable(rejected.name())

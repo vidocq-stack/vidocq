@@ -121,7 +121,7 @@ public final class JdkHttpExchange implements CassiniHttpExchange {
         } catch (ResponseHeaders.Rejected rejected) {
             // cassini#58: nothing is sent yet; no sink means "fall back to buffered mode" for the caller.
             LOG.log(System.Logger.Level.ERROR, "Response header " + ResponseHeaders.printable(rejected.name())
-                    + " of " + exchange.getRequestMethod() + " "
+                    + " of " + ResponseHeaders.printable(exchange.getRequestMethod()) + " "
                     + ResponseHeaders.printable(exchange.getRequestURI().getPath()) + " cannot be sent ("
                     + rejected.reason() + "); streaming is not opened. The value is not logged. "
                     + ResponseHeaders.RULE);

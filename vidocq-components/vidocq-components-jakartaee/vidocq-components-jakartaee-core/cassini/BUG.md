@@ -1534,3 +1534,19 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   carries no annotation.
 - **Fix**: `onInstanceOf` keeps the route only when the object is of its resource class and that class is no generated
   one (`classBehind` returns it); otherwise the route moves to the bean class, as on the typed path.
+
+## BUG-20261208-01 — The JDK transport writes the request method raw into its error lines
+
+- **Date**: 2026-12-08
+- **Status**: FIXED (fix/cassini-jdk-log-method)
+- **Severity**: low (log forging, CWE-117; vidocq-security-scans#118, scan finding `20261203-F29`)
+- **Symptom**: `JdkHttpAdapter.failed` (a response that cannot be written, a response header refused) and
+  `JdkHttpExchange.openForStreaming` (a response header refused before streaming) wrote the request method into their
+  ERROR line as the client sent it, next to the path, which they escape.
+- **Minimal repro**: `JdkHttpAdapterFailureTest.the_failure_line_carries_the_method_escaped` and
+  `the_streaming_refusal_line_carries_the_method_escaped`: a method holding a TAB, on a raw request line.
+- **Cause**: the method was concatenated as is; only the path went through `ResponseHeaders.printable`.
+- **Impact checked**: the JDK 25 server answers 400 itself to a method that holds CR, LF or ESC, before any handler
+  runs, so no log line could be forged through this transport; it lets a TAB through.
+- **Fix**: both lines pass the method through `ResponseHeaders.printable`, as they do the path: quoted, every char
+  outside printable ASCII escaped.

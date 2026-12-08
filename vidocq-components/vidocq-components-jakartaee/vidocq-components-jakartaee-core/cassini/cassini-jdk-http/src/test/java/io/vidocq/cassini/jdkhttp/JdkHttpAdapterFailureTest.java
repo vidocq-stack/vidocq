@@ -192,6 +192,56 @@ class JdkHttpAdapterFailureTest {
     }
 
     /**
+     * The request method comes from the client's request line, as the path does: the error lines carry it escaped,
+     * never raw (CWE-117, scan finding {@code 20261203-F29} of vidocq-security-scans). The JDK server refuses CR, LF
+     * and ESC in a method with a 400 of its own, but lets a TAB through: it stands for any byte it may accept.
+     */
+    private static final String TAB_METHOD = "GE\tT";
+    private static final String TAB_METHOD_LOGGED = "\"GE\\u0009T\"";
+
+    /** Sends {@code method} on a raw request line, since no HTTP client sends a method that is no token. */
+    private static String rawRequest(URI uri, String method) throws IOException {
+        try (var socket = new java.net.Socket(uri.getHost(), uri.getPort())) {
+            socket.setSoTimeout(5000);
+            String head = method + " " + uri.getPath() + " HTTP/1.1\r\nHost: " + uri.getHost()
+                    + "\r\nConnection: close\r\n\r\n";
+            socket.getOutputStream().write(head.getBytes(StandardCharsets.ISO_8859_1));
+            var in = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(socket.getInputStream(), StandardCharsets.ISO_8859_1));
+            return in.readLine();
+        }
+    }
+
+    @Test
+    void the_failure_line_carries_the_method_escaped() throws Exception {
+        URI uri = serve(answering(exchange -> exchange.responseHeaders()
+                .computeIfAbsent("X-Poison", n -> new java.util.ArrayList<>()).add(SECRET + "\u0001")));
+        try (var logs = LogCapture.of(LOGGER)) {
+            String status = rawRequest(uri, TAB_METHOD);
+            assertTrue(status.contains(" 500 "), status);
+            LogRecord r = singleError(logs);
+            assertTrue(r.getMessage().contains(TAB_METHOD_LOGGED), r.getMessage());
+            assertFalse(r.getMessage().contains("\t"), "the method was logged raw: " + r.getMessage());
+            assertSecretNotLogged(r);
+        }
+    }
+
+    @Test
+    void the_streaming_refusal_line_carries_the_method_escaped() throws Exception {
+        URI uri = serve(exchange -> {
+            exchange.openForStreaming(200, java.util.Map.of("X-Poison", List.of(SECRET + " €")));
+            return CompletableFuture.completedFuture(null);
+        });
+        try (var logs = LogCapture.of(JdkHttpExchange.class.getName())) {
+            rawRequest(uri, TAB_METHOD);
+            LogRecord r = singleError(logs);
+            assertTrue(r.getMessage().contains(TAB_METHOD_LOGGED), r.getMessage());
+            assertFalse(r.getMessage().contains("\t"), "the method was logged raw: " + r.getMessage());
+            assertSecretNotLogged(r);
+        }
+    }
+
+    /**
      * A dispatch interrupted while the handler waits for it answers a 500, and the handler gives the thread its
      * interrupt status back instead of swallowing it.
      */
