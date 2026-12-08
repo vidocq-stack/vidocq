@@ -128,6 +128,22 @@ public final class VaubanBeanProvider implements BeanProvider {
         }
     }
 
+    @Override
+    public boolean sharedAcrossRequests(Class<?> type) {
+        try {
+            Resolution resolution = resolution(type);
+            return resolution.bean() != null && sharedScope(resolution.bean().getScope());
+        } catch (RuntimeException _) {
+            // Not managed by Vauban: getRequestBean fails for it too, and the resource is made per request.
+            return false;
+        }
+    }
+
+    /** A scope whose instance outlives one request: any but {@code @RequestScoped} and {@code @Dependent}. */
+    static boolean sharedScope(Class<? extends java.lang.annotation.Annotation> scope) {
+        return scope != jakarta.enterprise.context.RequestScoped.class && scope != Dependent.class;
+    }
+
     /**
      * De-proxies: for a normal-scoped bean, returns the real contextual instance to which
      * the client proxy delegates in the active scope, so that Cassini's {@code @Context}

@@ -84,6 +84,22 @@ public interface BeanProvider {
     }
 
     /**
+     * Whether the instance of the resource class {@code type} that {@link #getRequestBean} gives is shared by
+     * concurrent requests: one of a scope that outlives a request, {@code @ApplicationScoped}, {@code @Singleton} or
+     * a custom one, rather than {@code @RequestScoped} or {@code @Dependent}. Cassini then injects into its
+     * {@code @Context} fields values that resolve the request being processed when they are used, and leaves its
+     * {@code @*Param} fields alone, since one field cannot hold the values of concurrent requests (Jakarta REST 4.0
+     * §3.1.1, §9.1).
+     *
+     * <p>Default implementation: {@code false}, as for a provider that hands out a new instance per request.</p>
+     *
+     * @since 0.6
+     */
+    default boolean sharedAcrossRequests(Class<?> type) {
+        return false;
+    }
+
+    /**
      * Returns a managed instance of a resource class for the request being processed, with what ends it: Cassini
      * runs {@link RequestInstance#release()} once the request is over, before the request scope ends. A
      * {@code @Dependent} resource is destroyed there, its {@code @PreDestroy} run, instead of living as long as the

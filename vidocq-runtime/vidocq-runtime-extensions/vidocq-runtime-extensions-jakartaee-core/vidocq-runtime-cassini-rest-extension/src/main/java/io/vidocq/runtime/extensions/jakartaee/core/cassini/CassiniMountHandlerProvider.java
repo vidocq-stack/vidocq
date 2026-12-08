@@ -169,6 +169,11 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
             return delegate.contextualInstance(type, bean);
         }
 
+        @Override
+        public boolean sharedAcrossRequests(Class<?> type) {
+            return delegate.sharedAcrossRequests(type);
+        }
+
         /**
          * The resources of the packages the mount serves, and every provider.
          *

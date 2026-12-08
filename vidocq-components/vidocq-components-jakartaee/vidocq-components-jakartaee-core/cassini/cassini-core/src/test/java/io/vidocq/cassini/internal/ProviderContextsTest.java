@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -231,6 +232,47 @@ class ProviderContextsTest {
             var things = new Things();
             assertSame(things, shared.initResource(things));
         });
+    }
+
+    private static <T> T sharedByAResource(Class<T> type) {
+        return type.cast(ProviderContexts.forHolder(ProviderContexts.Holder.RESOURCE, type, null, null));
+    }
+
+    /**
+     * A shared resource answers for the resource method being processed: the request's match, not what the last
+     * provider was injected for, a pre-matching filter with no match for instance (§6.7.1).
+     */
+    @Test
+    void theValuesOfASharedResourceAnswerForTheMatchedRequest() throws Exception {
+        var match = match();
+        var exchange = exchange();
+        inRequest(match, exchange, () -> {
+            var scope = RequestScope.current();
+            scope.providerMatch = null;
+            scope.providerRequest = InMemoryExchange.get("/elsewhere").header("X-Multi", "c");
+            assertEquals(Things.class, sharedByAResource(ResourceInfo.class).getResourceClass());
+            assertEquals(match.method().implementationMethod(), sharedByAResource(ResourceInfo.class).getResourceMethod());
+            assertEquals("a,b", sharedByAResource(HttpHeaders.class).getHeaderString("X-Multi"));
+            assertEquals(direct(UriInfo.class, match, exchange).getPath(), sharedByAResource(UriInfo.class).getPath());
+            assertNull(shared(ResourceInfo.class).getResourceClass(), "the provider answers for its own injection");
+        });
+    }
+
+    @Test
+    void aSharedResourceHasItsOwnValues() throws Exception {
+        for (Class<?> type : List.of(ResourceInfo.class, HttpHeaders.class, UriInfo.class, Request.class,
+                SecurityContext.class, ResourceContext.class)) {
+            assertNotSame(shared(type), sharedByAResource(type), type::getName);
+            assertSame(sharedByAResource(type), ProviderContexts.forHolder(ProviderContexts.Holder.RESOURCE, type,
+                    match(), exchange()), type::getName);
+        }
+    }
+
+    @Test
+    void aValueOfASharedResourceUsedOutsideARequestFails() {
+        var headers = sharedByAResource(HttpHeaders.class);
+        var failure = assertThrows(IllegalStateException.class, () -> headers.getHeaderString("X-Multi"));
+        assertTrue(failure.getMessage().contains("shared resource"), failure.getMessage());
     }
 
     @Test

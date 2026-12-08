@@ -44,29 +44,50 @@ import java.util.Map;
 import java.util.function.Predicate;
 
 /**
- * Jakarta REST 4.0 §9.1: the {@code @Context} values of a provider. A provider is a singleton that concurrent requests
- * share, so a value injected into one of its fields must resolve the request being processed when it is used, not the
- * request that ran the injection. Each value here is one object for the whole application: every call looks up the
- * current request in {@link RequestScope} and delegates to the value {@link FieldInjector#resolveContext} builds for
- * it, so a request that runs between the injection and the provider's read can no longer hand its own values to
- * another (vidocq-security-scans#122, scan findings {@code 20261203-F8} and {@code F9}). Outside a request, a call
- * fails rather than answer for another request.
+ * Jakarta REST 4.0 §9.1: the {@code @Context} values of an object that concurrent requests share: a provider, or a
+ * resource that lives longer than one request (an {@code Application.getSingletons()} instance, a CDI bean of a scope
+ * wider than the request, §3.1.1). A value injected into one of its fields must resolve the request being processed
+ * when it is used, not the request that ran the injection. Each value here is one object for the whole application:
+ * every call looks up the current request in {@link RequestScope} and delegates to the value
+ * {@link FieldInjector#resolveContext} builds for it, so a request that runs between the injection and the read can no
+ * longer hand its own values to another (vidocq-security-scans#122, scan findings {@code 20261203-F8}, {@code F9},
+ * {@code F10} and {@code F16}). Outside a request, a call fails rather than answer for another request.
  */
 public final class ProviderContexts {
 
     private ProviderContexts() {
     }
 
+    /** What shares the values, which decides the request state they answer for. */
+    public enum Holder {
+        /** A provider: the match and the request it was injected for last ({@code Invoker.injectProviderContexts}),
+         *  with no resource method when none is matched (§6.7.1). */
+        PROVIDER("a provider"),
+        /** A shared resource: the match and the request of the resource method being processed. */
+        RESOURCE("a shared resource");
+
+        private final String description;
+
+        Holder(String description) {
+            this.description = description;
+        }
+    }
+
     /** What a provider's fields are resolved against when no resource method is matched (§6.7.1). */
     private static final MatchResult UNMATCHED = new MatchResult(null, Map.of());
 
-    private static final Map<Class<?>, Object> VALUES = Map.of(
-            ResourceInfo.class, FieldInjector.CURRENT_RESOURCE_INFO,
-            HttpHeaders.class, new CurrentHttpHeaders(),
-            UriInfo.class, new CurrentUriInfo(),
-            Request.class, new CurrentRequest(),
-            SecurityContext.class, new CurrentSecurityContext(),
-            ResourceContext.class, new CurrentResourceContext());
+    private static final Map<Class<?>, Object> PROVIDER_VALUES = values(Holder.PROVIDER);
+    private static final Map<Class<?>, Object> RESOURCE_VALUES = values(Holder.RESOURCE);
+
+    private static Map<Class<?>, Object> values(Holder holder) {
+        return Map.of(
+                ResourceInfo.class, FieldInjector.currentResourceInfo(holder),
+                HttpHeaders.class, new CurrentHttpHeaders(holder),
+                UriInfo.class, new CurrentUriInfo(holder),
+                Request.class, new CurrentRequest(holder),
+                SecurityContext.class, new CurrentSecurityContext(holder),
+                ResourceContext.class, new CurrentResourceContext(holder));
+    }
 
     /**
      * The value of a {@code @Context} field of type {@code type} in a provider: the shared object that resolves the
@@ -74,29 +95,36 @@ public final class ProviderContexts {
      * gives, which the request does not change ({@code Providers}, {@code Application}, {@code Configuration}).
      */
     public static Object forProvider(Class<?> type, MatchResult match, CassiniHttpExchange request) {
-        Object shared = VALUES.get(type);
+        return forHolder(Holder.PROVIDER, type, match, request);
+    }
+
+    /** As {@link #forProvider}, for what {@code holder} names: a provider, or a resource that requests share. */
+    public static Object forHolder(Holder holder, Class<?> type, MatchResult match, CassiniHttpExchange request) {
+        Object shared = (holder == Holder.PROVIDER ? PROVIDER_VALUES : RESOURCE_VALUES).get(type);
         return shared != null ? shared : FieldInjector.resolveContext(type, match, request);
     }
 
-    /**
-     * The value of {@code type} for the request being processed, as the provider that runs was injected for it
-     * ({@code Invoker.injectProviderContexts}): with no resource method when none is matched (§6.7.1), else the
-     * request's match.
-     */
-    static <T> T current(Class<T> type) {
+    /** The value of {@code type} for the request being processed, as {@code holder} sees it ({@link Holder}). */
+    static <T> T current(Class<T> type, Holder holder) {
         RequestScope scope = RequestScope.current();
-        if (scope == null || (scope.providerRequest == null && scope.request == null)) {
-            throw new IllegalStateException("A @Context " + type.getSimpleName()
-                    + " of a provider is used while no request is processed (Jakarta REST 4.0 §9.1)");
+        if (scope != null && holder == Holder.PROVIDER && scope.providerRequest != null) {
+            return resolve(type, scope.providerMatch, scope.providerRequest);
         }
-        boolean injected = scope.providerRequest != null;
-        CassiniHttpExchange request = injected ? scope.providerRequest : scope.request;
-        MatchResult match = injected ? scope.providerMatch : scope.match;
+        if (scope == null || scope.request == null) {
+            throw new IllegalStateException("A @Context " + type.getSimpleName() + " of " + holder.description
+                    + " is used while no request is processed (Jakarta REST 4.0 §9.1)");
+        }
+        return resolve(type, scope.match, scope.request);
+    }
+
+    private static <T> T resolve(Class<T> type, MatchResult match, CassiniHttpExchange request) {
         return type.cast(FieldInjector.resolveContext(type, match == null ? UNMATCHED : match, request));
     }
 
     private static final class CurrentHttpHeaders implements HttpHeaders {
-        private static HttpHeaders headers() { return current(HttpHeaders.class); }
+        private final Holder holder;
+        CurrentHttpHeaders(Holder holder) { this.holder = holder; }
+        private HttpHeaders headers() { return current(HttpHeaders.class, holder); }
         @Override public List<String> getRequestHeader(String name) { return headers().getRequestHeader(name); }
         @Override public String getHeaderString(String name) { return headers().getHeaderString(name); }
         @Override public boolean containsHeaderString(String name, String valueSeparatorRegex, Predicate<String> valuePredicate) {
@@ -116,7 +144,9 @@ public final class ProviderContexts {
     }
 
     private static final class CurrentUriInfo implements UriInfo {
-        private static UriInfo uriInfo() { return current(UriInfo.class); }
+        private final Holder holder;
+        CurrentUriInfo(Holder holder) { this.holder = holder; }
+        private UriInfo uriInfo() { return current(UriInfo.class, holder); }
         @Override public String getPath() { return uriInfo().getPath(); }
         @Override public String getPath(boolean decode) { return uriInfo().getPath(decode); }
         @Override public List<PathSegment> getPathSegments() { return uriInfo().getPathSegments(); }
@@ -140,7 +170,9 @@ public final class ProviderContexts {
     }
 
     private static final class CurrentRequest implements Request {
-        private static Request request() { return current(Request.class); }
+        private final Holder holder;
+        CurrentRequest(Holder holder) { this.holder = holder; }
+        private Request request() { return current(Request.class, holder); }
         @Override public String getMethod() { return request().getMethod(); }
         @Override public Variant selectVariant(List<Variant> variants) { return request().selectVariant(variants); }
         @Override public Response.ResponseBuilder evaluatePreconditions(EntityTag eTag) { return request().evaluatePreconditions(eTag); }
@@ -152,7 +184,9 @@ public final class ProviderContexts {
     }
 
     private static final class CurrentSecurityContext implements SecurityContext {
-        private static SecurityContext securityContext() { return current(SecurityContext.class); }
+        private final Holder holder;
+        CurrentSecurityContext(Holder holder) { this.holder = holder; }
+        private SecurityContext securityContext() { return current(SecurityContext.class, holder); }
         @Override public Principal getUserPrincipal() { return securityContext().getUserPrincipal(); }
         @Override public boolean isUserInRole(String role) { return securityContext().isUserInRole(role); }
         @Override public boolean isSecure() { return securityContext().isSecure(); }
@@ -160,7 +194,9 @@ public final class ProviderContexts {
     }
 
     private static final class CurrentResourceContext implements ResourceContext {
-        @Override public <T> T getResource(Class<T> resourceClass) { return current(ResourceContext.class).getResource(resourceClass); }
-        @Override public <T> T initResource(T resource) { return current(ResourceContext.class).initResource(resource); }
+        private final Holder holder;
+        CurrentResourceContext(Holder holder) { this.holder = holder; }
+        @Override public <T> T getResource(Class<T> resourceClass) { return current(ResourceContext.class, holder).getResource(resourceClass); }
+        @Override public <T> T initResource(T resource) { return current(ResourceContext.class, holder).initResource(resource); }
     }
 }

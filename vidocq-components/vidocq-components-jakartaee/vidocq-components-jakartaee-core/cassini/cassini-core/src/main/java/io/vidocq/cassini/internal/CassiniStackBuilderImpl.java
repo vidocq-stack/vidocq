@@ -44,6 +44,8 @@ import java.util.function.Function;
  */
 final class CassiniStackBuilderImpl implements CassiniStack.Builder {
 
+    private static final System.Logger LOG = System.getLogger(CassiniStackBuilderImpl.class.getName());
+
     private Application application;
     private ResourceFactory resourceFactory;
     private BeanProvider beanProvider;
@@ -127,10 +129,35 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         // §9.2.1 / §10.2: @Context Application and the @ApplicationPath of the matched
         // resource template come from the deployment's Application (CASSINI-028).
         if (application != null) invoker.setApplication(application);
+        invoker.setSharedResources(sharedResources(pathClasses, resourceSingletons));
 
         RequestStatistics counters = statistics ? new RequestStatistics() : null;
         var adapter = new DefaultCassiniHttpAdapter(router, invoker, counters);
         return new CassiniStackImpl(adapter, router.routes(), counters);
+    }
+
+    /**
+     * §3.1.1: the resource classes whose instance concurrent requests share: an instance the application or the
+     * builder gave, or a bean the bean provider keeps longer than one request. Their {@code @*Param} fields are left
+     * alone, which §3.2 asks to warn about, once per class.
+     */
+    private Set<Class<?>> sharedResources(Set<Class<?>> pathClasses, Map<Class<?>, Object> singletons) {
+        Set<Class<?>> shared = new LinkedHashSet<>();
+        for (Class<?> c : pathClasses) {
+            if (singletons.containsKey(c) || (beanProvider != null && beanProvider.sharedAcrossRequests(c))) {
+                shared.add(c);
+                warnParamFields(c);
+            }
+        }
+        return shared;
+    }
+
+    private static void warnParamFields(Class<?> shared) {
+        List<String> fields = InjectableFields.paramFields(shared);
+        if (fields.isEmpty() || !LOG.isLoggable(System.Logger.Level.WARNING)) return;
+        LOG.log(System.Logger.Level.WARNING, "Resource class " + shared.getName() + " is shared by concurrent"
+                + " requests: its fields " + String.join(", ", fields) + " are not injected (Jakarta REST 4.0 §3.2)."
+                + " Read the values as resource method parameters, or make the resource request scoped.");
     }
 
     /** The registries a provider instance is added to. */

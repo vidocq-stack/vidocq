@@ -104,6 +104,8 @@ public final class Invoker {
     /** Optional — allows de-proxying a CDI bean (real contextual instance)
      *  before {@code @Context} injection. {@code null} in {@code newInstance} mode. */
     private io.vidocq.cassini.spi.bean.BeanProvider beanProvider;
+    /** §3.1.1: the resource classes whose instance concurrent requests share ({@link #setSharedResources}). */
+    private java.util.Set<Class<?>> sharedResources = java.util.Set.of();
     // §3.4.1 dynamic sub-resource dispatch (extracted - this class stays the facade)
     private final DynamicLocatorDispatch dynamicDispatch = new DynamicLocatorDispatch(this);
     // Entity I/O + response-writing pipeline (extracted - this class stays the facade)
@@ -113,6 +115,16 @@ public final class Invoker {
     public FilterRegistry filters() { return filters; }
     public void setBeanProvider(io.vidocq.cassini.spi.bean.BeanProvider bp) { this.beanProvider = bp; }
     public void setApplication(jakarta.ws.rs.core.Application app) { this.application = app; }
+
+    /**
+     * §3.1.1, §9.1: the resource classes whose instance lives longer than one request, so that concurrent requests
+     * share it: the classes of the {@code Application.getSingletons()} instances, the beans of a scope wider than the
+     * request. Their {@code @Context} fields get values that resolve the request being processed, and their
+     * {@code @*Param} fields are left alone (vidocq-security-scans, scan findings {@code 20261203-F10} and {@code F16}).
+     */
+    public void setSharedResources(java.util.Set<Class<?>> classes) {
+        this.sharedResources = classes == null ? java.util.Set.of() : java.util.Set.copyOf(classes);
+    }
 
     /**
      * {@code @Context} injection target for a resolved instance: the real
@@ -968,12 +980,24 @@ public final class Invoker {
     /**
      * Injects the {@code @Context}, {@code @BeanParam} and {@code @*Param} fields of a resource
      * instance (§3.2, §9.2) into its contextual instance ({@link #injectionTarget}). A class that
-     * declares none, the common case, costs neither the injection nor the bean provider lookup.
+     * declares none, the common case, costs neither the injection nor the bean provider lookup. The instance of a
+     * shared resource ({@link #setSharedResources}) gets only its {@code @Context} fields, as values that resolve the
+     * request being processed (§3.2, §9.1).
      */
     void injectResourceFields(Class<?> beanClass, Object resolved, MatchResult match, CassiniHttpExchange request) {
         if (resolved == null) return;
         if (!InjectableFields.declaredBy(beanClass) && !InjectableFields.declaredBy(resolved.getClass())) return;
-        injectFields(beanClass, injectionTarget(beanClass, resolved), match, request, true);
+        Object target = injectionTarget(beanClass, resolved);
+        if (!sharedResources.contains(beanClass)) {
+            injectFields(beanClass, target, match, request, true);
+            return;
+        }
+        var adapter = AdapterRegistry.lookup(beanClass);
+        if (adapter.isPresent()) {
+            adapter.get().injectFields(target, InjectionSupportImpl.forSharedResource(match, request), false);
+        } else {
+            FieldInjector.injectSharedResource(target, match, request);
+        }
     }
 
     /**

@@ -1573,6 +1573,38 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   a value fails instead of answering for another one. `Providers`, `Application` and `Configuration` do not depend on
   the request and are unchanged.
 - **Open**: the `@Context` and `@*Param` fields of singleton resources (`Application.getSingletons()`,
-  `@ApplicationScoped`, `@Singleton`) are still written per request (`20261203-F10`, `F16`): a separate fix. A
+  `@ApplicationScoped`, `@Singleton`) are still written per request (`20261203-F10`, `F16`): a separate fix
+  (BUG-20261208-03). A
   `@Context ContainerRequestContext` field in a provider, which Jakarta REST does not define, still gets a per-request
   value.
+
+## BUG-20261208-03 — A request could read the `@Context` and `@*Param` values of another in a shared resource
+
+- **Date**: 2026-12-08
+- **Status**: FIXED (fix/cassini-singleton-resources)
+- **Severity**: medium (identity or data across users; vidocq-security-scans#123, scan findings `20261203-F10` and
+  `F16`)
+- **Symptom**: on every request, `Invoker.injectResourceFields` wrote that request's `@Context` objects (`HttpHeaders`,
+  `SecurityContext`, `UriInfo`, ...) and its `@*Param` values into the fields of the resource instance, even when
+  concurrent requests share that instance: an `Application.getSingletons()` resource, an `@ApplicationScoped` or
+  `@Singleton` bean. A request that ran between the injection and the method's read gave it its own values, and a
+  `@*Param` field kept the value of a previous request that the current one did not send. `ParamExtractor.application`
+  did the same to the deployment's `Application`, `@*Param` fields included.
+- **Minimal repro**: `SharedResourceFieldsTest`, which forces the interleaving: request A waits inside the method of a
+  singleton resource while request B runs through it; A then read B's `X-User` header. A request without `?who=` read
+  the `who` of the previous request.
+- **Cause**: the injection assumed a resource made for each request (`FieldInjector`'s Javadoc said so); Jakarta REST
+  4.0 §9.1 requires a value injected into an object that outlives the request to resolve the request being processed,
+  and §3.2 supports `@*Param` fields only on per-request resources.
+- **Fix**: `CassiniStackBuilderImpl` tells the shared resources apart when it builds the stack: the classes of the
+  `Application.getSingletons()` instances and of the providers that are also resources, and the beans the bean
+  provider keeps longer than one request (`BeanProvider.sharedAcrossRequests`, a default method answering `false`;
+  `VaubanBeanProvider` and `CdiBeanProvider` answer from the bean's scope, any but `@RequestScoped` and `@Dependent`).
+  Their `@Context` fields get the objects of `ProviderContexts`, one per type for the whole application, which resolve
+  the request whose resource method is processed (`Holder.RESOURCE`: the request's match, not what the last provider
+  was injected for); used outside a request, they fail. Their `@*Param` and `@BeanParam` fields are left alone, and a
+  warning names them once per class when the stack is built (§3.2). The `Application` gets the same shared injection.
+- **Open**: an object a sub-resource locator returns gets its `@Context` fields per request, as the locator's caller
+  cannot tell whether it is shared. A `@Context ContainerRequestContext` field, which Jakarta REST does not define for
+  resources, still gets a per-request value. A `ResourceFactory` decides the lifetime of what it creates and is not
+  asked.

@@ -327,10 +327,10 @@ public final class ParamExtractor {
     private static Application application(MatchResult match, CassiniHttpExchange request) {
         Application app = currentApplication();
         if (app == null) return new Application();
-        // §9.2: @Context fields on the Application subclass must
-        // expose the current context (per-request proxy injection).
+        // §9.2: @Context fields on the Application subclass must expose the current context. Every request shares
+        // the application: they get the values that resolve the request being processed, never its own (§9.1).
         try {
-            io.vidocq.cassini.internal.FieldInjector.inject(app, match, request);
+            io.vidocq.cassini.internal.FieldInjector.injectSharedResource(app, match, request);
         } catch (RuntimeException _) {
             // An Application whose fields cannot be injected is still the application.
         }

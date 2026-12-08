@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -197,6 +198,33 @@ class VaubanBeanProviderResolutionTest {
         assertAll(() -> assertNull(first.release(), "a @Singleton resource is released"),
                 () -> assertEquals(0, SingletonResource.DESTROYED.get(), "destroyed"),
                 () -> assertSame(first.instance(), second.instance(), "one instance"));
+    }
+
+    /**
+     * §3.1.1: concurrent requests share the instance of a resource whose scope is wider than the request, whose
+     * {@code @*Param} fields Cassini then leaves alone and whose {@code @Context} fields resolve the current request
+     * (vidocq-security-scans, scan findings {@code 20261203-F10} and {@code F16}). Both providers say which.
+     */
+    @Test
+    void theResourcesOfAScopeWiderThanTheRequestAreSharedAcrossRequests() {
+        for (BeanProvider beans : java.util.List.of(provider,
+                new CdiBeanProvider(jakarta.enterprise.inject.spi.CDI.current()))) {
+            String name = beans.getClass().getSimpleName();
+            assertAll(name,
+                    () -> assertTrue(beans.sharedAcrossRequests(AppResource.class), "@ApplicationScoped"),
+                    () -> assertTrue(beans.sharedAcrossRequests(SingletonResource.class), "@Singleton"),
+                    () -> assertFalse(beans.sharedAcrossRequests(RequestResource.class), "@RequestScoped"),
+                    () -> assertFalse(beans.sharedAcrossRequests(DependentResource.class), "@Dependent"),
+                    () -> assertFalse(beans.sharedAcrossRequests(Unmanaged.class), "not a bean"));
+        }
+        assertFalse(new BeanProvider() {
+            @Override public <T> T getBean(Class<T> type) { return null; }
+            @Override public java.util.Set<Class<?>> getResourceClasses() { return java.util.Set.of(); }
+        }.sharedAcrossRequests(AppResource.class), "a bean provider that does not say");
+    }
+
+    /** A class no container knows. */
+    public static class Unmanaged {
     }
 
     @Test

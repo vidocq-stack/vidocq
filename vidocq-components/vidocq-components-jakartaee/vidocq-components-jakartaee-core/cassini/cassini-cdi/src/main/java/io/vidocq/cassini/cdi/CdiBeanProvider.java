@@ -148,6 +148,23 @@ public final class CdiBeanProvider implements BeanProvider {
     }
 
     @Override
+    public boolean sharedAcrossRequests(Class<?> type) {
+        try {
+            var instance = cdi.select(type);
+            Bean<?> bean = instance.isResolvable() ? instance.getHandle().getBean() : null;
+            if (bean == null) {
+                BeanOfClass found = byBeanClass(type).found();
+                bean = found == null ? null : found.bean();
+            }
+            return bean != null && bean.getScope() != jakarta.enterprise.context.RequestScoped.class
+                    && bean.getScope() != Dependent.class;
+        } catch (RuntimeException _) {
+            // Not resolvable: getRequestBean fails for it too, and the resource is made per request.
+            return false;
+        }
+    }
+
+    @Override
     public Object contextualInstance(Class<?> type, Object bean) {
         if (bean == null) return null;
         BeanManager bm = cdi.getBeanManager();

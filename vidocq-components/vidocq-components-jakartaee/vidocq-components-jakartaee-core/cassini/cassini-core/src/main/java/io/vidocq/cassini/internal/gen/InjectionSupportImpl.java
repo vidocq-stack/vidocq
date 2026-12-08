@@ -22,6 +22,7 @@ package io.vidocq.cassini.internal.gen;
 import io.vidocq.cassini.internal.FieldInjector;
 import io.vidocq.cassini.internal.MatchResult;
 import io.vidocq.cassini.internal.ParamValueConverter;
+import io.vidocq.cassini.internal.ProviderContexts;
 import io.vidocq.cassini.internal.RequestText;
 import io.vidocq.cassini.spi.gen.InjectionSupport;
 import io.vidocq.cassini.spi.gen.ParamKind;
@@ -47,31 +48,41 @@ public final class InjectionSupportImpl implements InjectionSupport {
 
     private final MatchResult match;
     private final CassiniHttpExchange request;
-    private final boolean provider;
+    /** What shares the injected object across requests; {@code null} when only this request uses it. */
+    private final ProviderContexts.Holder shared;
 
     public InjectionSupportImpl(MatchResult match, CassiniHttpExchange request) {
-        this(match, request, false);
+        this(match, request, null);
     }
 
-    private InjectionSupportImpl(MatchResult match, CassiniHttpExchange request, boolean provider) {
+    private InjectionSupportImpl(MatchResult match, CassiniHttpExchange request, ProviderContexts.Holder shared) {
         this.match = match;
         this.request = request;
-        this.provider = provider;
+        this.shared = shared;
     }
 
     /**
      * §9.1: the support that injects the {@code @Context} fields of a provider, a singleton that concurrent requests
      * share: a value that depends on the request is the shared object that resolves the current one
-     * ({@link io.vidocq.cassini.internal.ProviderContexts}), never the value of the request that ran the injection.
+     * ({@link ProviderContexts}), never the value of the request that ran the injection.
      */
     public static InjectionSupportImpl forProvider(MatchResult match, CassiniHttpExchange request) {
-        return new InjectionSupportImpl(match, request, true);
+        return new InjectionSupportImpl(match, request, ProviderContexts.Holder.PROVIDER);
+    }
+
+    /**
+     * §3.1.1, §9.1: as {@link #forProvider}, for a resource that concurrent requests share (an
+     * {@code Application.getSingletons()} instance, a CDI bean of a scope wider than the request). Inject with
+     * {@code injectParams} false: its {@code @*Param} fields would carry the values of one request to another.
+     */
+    public static InjectionSupportImpl forSharedResource(MatchResult match, CassiniHttpExchange request) {
+        return new InjectionSupportImpl(match, request, ProviderContexts.Holder.RESOURCE);
     }
 
     @SuppressWarnings("unchecked")
     @Override
     public <T> T context(Class<T> type) {
-        return (T) (provider ? io.vidocq.cassini.internal.ProviderContexts.forProvider(type, match, request)
+        return (T) (shared != null ? ProviderContexts.forHolder(shared, type, match, request)
                 : FieldInjector.resolveContext(type, match, request));
     }
 

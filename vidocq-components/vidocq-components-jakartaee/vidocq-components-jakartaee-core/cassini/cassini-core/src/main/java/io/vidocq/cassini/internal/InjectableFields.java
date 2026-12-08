@@ -31,6 +31,7 @@ import jakarta.ws.rs.core.Context;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -63,6 +64,23 @@ final class InjectableFields {
     /** True when an instance of {@code type} has at least one field to inject. */
     static boolean declaredBy(Class<?> type) {
         return DECLARED.get(type);
+    }
+
+    /**
+     * The instance fields of {@code type} or its superclasses annotated {@code @BeanParam} or {@code @*Param}, as
+     * {@code DeclaringClass.field}: those that Cassini leaves alone in a resource that concurrent requests share
+     * (§3.2).
+     */
+    static List<String> paramFields(Class<?> type) {
+        List<String> fields = new ArrayList<>();
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field f : c.getDeclaredFields()) {
+                if (!Modifier.isStatic(f.getModifiers()) && injected(f) && !f.isAnnotationPresent(Context.class)) {
+                    fields.add(c.getSimpleName() + "." + f.getName());
+                }
+            }
+        }
+        return fields;
     }
 
     private static boolean injected(Field f) {

@@ -56,9 +56,10 @@ import java.util.Map;
  * level (§3.2 / §9).
  *
  * <p>For each request the declared fields are iterated and their values set
- * via reflection. Since JAX-RS instances are typically {@code @RequestScoped}
- * (i.e. a new backing instance per request on the CDI side), this
- * re-injection is safe.</p>
+ * via reflection. A resource instance created for one request gets that
+ * request's values. An object that concurrent requests share (a provider, a
+ * singleton resource, §3.1.1) gets only its {@code @Context} fields, as values
+ * that resolve the request being processed ({@link ProviderContexts}).</p>
  */
 public final class FieldInjector {
 
@@ -75,7 +76,7 @@ public final class FieldInjector {
      *  (injectParams=false) — @*Param fields keep their initial
      *  value (typically null). */
     public static void inject(Object target, MatchResult match, CassiniHttpExchange request, boolean injectParams) {
-        inject(target, match, request, injectParams, false);
+        inject(target, match, request, injectParams, null);
     }
 
     /**
@@ -83,17 +84,32 @@ public final class FieldInjector {
      * that depends on the request is the shared object that resolves the current one ({@link ProviderContexts}).
      */
     public static void injectProvider(Object provider, MatchResult match, CassiniHttpExchange request) {
-        inject(provider, match, request, false, true);
+        inject(provider, match, request, false, ProviderContexts.Holder.PROVIDER);
     }
 
+    /**
+     * §3.1.1, §3.2, §9.1: injects the {@code @Context} fields of a resource that concurrent requests share (an
+     * {@code Application.getSingletons()} instance, a CDI bean of a scope wider than the request) as values that
+     * resolve the request being processed ({@link ProviderContexts}). Its {@code @*Param} and {@code @BeanParam} fields
+     * are left alone: the value of one request would be read by another (vidocq-security-scans, scan finding
+     * {@code 20261203-F16}).
+     */
+    public static void injectSharedResource(Object resource, MatchResult match, CassiniHttpExchange request) {
+        inject(resource, match, request, false, ProviderContexts.Holder.RESOURCE);
+    }
+
+    /**
+     * @param shared what shares {@code target} across requests, which gets shared {@code @Context} values; {@code null}
+     *               for an object that only the request {@code request} uses
+     */
     private static void inject(Object target, MatchResult match, CassiniHttpExchange request, boolean injectParams,
-                               boolean provider) {
+                               ProviderContexts.Holder shared) {
         if (target == null) return;
         Class<?> cls = target.getClass();
         while (cls != null && cls != Object.class) {
             for (Field f : cls.getDeclaredFields()) {
                 if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) continue;
-                Object value = resolveFieldValue(f, match, request, injectParams, provider);
+                Object value = resolveFieldValue(f, match, request, injectParams, shared);
                 if (value != null) setField(target, f, value);
             }
             cls = cls.getSuperclass();
@@ -101,9 +117,9 @@ public final class FieldInjector {
     }
 
     private static Object resolveFieldValue(Field f, MatchResult match, CassiniHttpExchange request, boolean injectParams,
-                                            boolean provider) {
+                                            ProviderContexts.Holder shared) {
         if (f.getAnnotation(Context.class) != null) {
-            return provider ? ProviderContexts.forProvider(f.getType(), match, request)
+            return shared != null ? ProviderContexts.forHolder(shared, f.getType(), match, request)
                     : resolveContext(f.getType(), match, request);
         }
         if (!injectParams) return null;
@@ -207,18 +223,20 @@ public final class FieldInjector {
     }
 
     /**
-     * §9.1: the {@code ResourceInfo} of a provider, shared by every request: it answers for the request being processed
-     * ({@link ProviderContexts}). Here rather than there because it hands out a {@link java.lang.reflect.Method}, which
-     * only the reflective resource model may.
+     * §9.1: the {@code ResourceInfo} of an object that every request shares, a provider or a shared resource: it
+     * answers for the request being processed, as {@code holder} sees it ({@link ProviderContexts}). Here rather than
+     * there because it hands out a {@link java.lang.reflect.Method}, which only the reflective resource model may.
      */
-    static final jakarta.ws.rs.container.ResourceInfo CURRENT_RESOURCE_INFO = new jakarta.ws.rs.container.ResourceInfo() {
-        @Override public java.lang.reflect.Method getResourceMethod() {
-            return ProviderContexts.current(jakarta.ws.rs.container.ResourceInfo.class).getResourceMethod();
-        }
-        @Override public Class<?> getResourceClass() {
-            return ProviderContexts.current(jakarta.ws.rs.container.ResourceInfo.class).getResourceClass();
-        }
-    };
+    static jakarta.ws.rs.container.ResourceInfo currentResourceInfo(ProviderContexts.Holder holder) {
+        return new jakarta.ws.rs.container.ResourceInfo() {
+            @Override public java.lang.reflect.Method getResourceMethod() {
+                return ProviderContexts.current(jakarta.ws.rs.container.ResourceInfo.class, holder).getResourceMethod();
+            }
+            @Override public Class<?> getResourceClass() {
+                return ProviderContexts.current(jakarta.ws.rs.container.ResourceInfo.class, holder).getResourceClass();
+            }
+        };
+    }
 
     /** §6.7.1: no method and no class when no resource method is matched ({@code route} null). */
     private static jakarta.ws.rs.container.ResourceInfo resourceInfo(ResourceMethod route) {
