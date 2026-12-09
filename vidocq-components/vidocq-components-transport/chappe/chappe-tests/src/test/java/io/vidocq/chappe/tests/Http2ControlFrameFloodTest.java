@@ -106,6 +106,19 @@ class Http2ControlFrameFloodTest {
         }
     }
 
+    /**
+     * A GOAWAY(NO_ERROR) leaves the connection open (BUG-20261209-114), and each one costs the server a frame of up to
+     * SETTINGS_MAX_FRAME_SIZE of debug data: every GOAWAY after the first counts against the budget. Before that,
+     * 20,000 of them left the connection alive.
+     */
+    @Test
+    void aFloodOfGoawaysEndsTheConnection() throws Exception {
+        int port = start(this::holdOrCount);
+        try (var h2 = H2TestConnection.open(port)) {
+            assertFloodEndsTheConnection(h2, () -> h2.frame(TYPE_GOAWAY, 0, 0, new byte[8]));
+        }
+    }
+
     /** CVE-2019-9515: each SETTINGS costs the server an acknowledgement. */
     @Test
     void aFloodOfSettingsEndsTheConnection() throws Exception {

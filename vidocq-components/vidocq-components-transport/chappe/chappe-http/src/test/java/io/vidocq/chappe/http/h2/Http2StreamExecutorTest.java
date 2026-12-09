@@ -58,7 +58,14 @@ class Http2StreamExecutorTest {
         var wire = new ByteArrayOutputStream();
         connection(clientFrames(), wire, task -> {
                     tasks.incrementAndGet();
-                    task.run(); // on the connection thread: the response is written before the loop reads EOF
+                    // On a thread of its own, which the task names, waited for: the response is written before the
+                    // loop reads EOF, and the JUnit thread keeps its name.
+                    var thread = Thread.ofVirtual().start(task);
+                    try {
+                        thread.join();
+                    } catch (InterruptedException _) {
+                        Thread.currentThread().interrupt();
+                    }
                 })
                 .run();
 

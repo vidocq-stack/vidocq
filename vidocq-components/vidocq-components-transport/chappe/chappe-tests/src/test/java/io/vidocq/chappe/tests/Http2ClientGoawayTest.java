@@ -113,6 +113,30 @@ class Http2ClientGoawayTest {
         }
     }
 
+    /**
+     * A GOAWAY on a stream other than 0 is a connection error PROTOCOL_ERROR (RFC 9113 §6.8). Once a GOAWAY(NO_ERROR)
+     * no longer ended the connection, one on stream 1 was taken as a graceful shutdown and the PING after it
+     * acknowledged (BUG-20261209-114). Both frames go in one write, so the server has read the PING when it closes and
+     * no reset discards its GOAWAY.
+     */
+    @Test
+    void aGoawayOnAStreamIsAConnectionError() throws Exception {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.together(() -> {
+                h2.frame(TYPE_GOAWAY, 0, 1, goaway(0, NO_ERROR));
+                h2.frame(TYPE_PING_FRAME, 0, 0, new byte[8]);
+            });
+            while (true) {
+                Frame f = h2.read();
+                if (f.type() == TYPE_PING_FRAME && (f.flags() & FLAG_ACK) != 0) fail("the PING was acknowledged");
+                if (f.type() == TYPE_GOAWAY) {
+                    assertEquals(PROTOCOL_ERROR, f.goawayErrorCode());
+                    return;
+                }
+            }
+        }
+    }
+
     /** A GOAWAY payload: the last stream id, then the error code (RFC 9113 §6.8). */
     private static byte[] goaway(int lastStreamId, int errorCode) {
         return ByteBuffer.allocate(8).putInt(lastStreamId).putInt(errorCode).array();

@@ -102,9 +102,15 @@ cause hypothesis, and status.
 - **Fix**: a GOAWAY(NO_ERROR) changes nothing: the frame loop goes on, the streams in flight are served, and the
   connection ends when the client closes it, or `idleTimeout` after its last stream. A GOAWAY with an error code
   still ends the connection at once (`aGoawayWithAnErrorEndsTheConnectionAtOnce`): the client closes it after. The
-  last stream id of the client's GOAWAY names streams the server opened, and Chappe opens none. Open: a client that
-  half-closes its side (FIN) after its GOAWAY still has its streams cancelled, as any end of the read side does. No
-  public API change.
+  last stream id of the client's GOAWAY names streams the server opened, and Chappe opens none. No public API change.
+- **Fix, second part (review)**: once a GOAWAY(NO_ERROR) no longer ended the connection, two gaps showed that the
+  former behaviour had masked. A GOAWAY on a stream other than 0 was taken as a graceful shutdown; it is now a
+  connection error `PROTOCOL_ERROR` (RFC 9113 §6.8; `Http2ClientGoawayTest.aGoawayOnAStreamIsAConnectionError`, where
+  the PING after it was acknowledged). Repeated GOAWAY frames were free, each with debug data up to the frame size
+  (20,000 left the connection alive); every GOAWAY after the first now counts against the budget of frames that serve
+  no request (`Http2ControlFrameFloodTest.aFloodOfGoawaysEndsTheConnection`). Both red before this part.
+- **Open**: a client that half-closes its side (FIN) after its GOAWAY still has its streams cancelled, as any end of
+  the read side does.
 
 ## BUG-20261209-113 — HTTP/2: `Server.stop()` neither interrupted nor waited for the handlers of streams
 

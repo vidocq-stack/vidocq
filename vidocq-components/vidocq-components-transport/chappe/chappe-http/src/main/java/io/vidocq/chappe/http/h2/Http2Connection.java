@@ -178,6 +178,9 @@ public final class Http2Connection {
     private volatile int lastStreamId = 0;
     private volatile boolean goawaySent = false;
 
+    // Whether the peer sent a GOAWAY: each one after the first is a control frame (connection thread only).
+    private boolean goawayReceived;
+
     // Streams this endpoint reset or refused: frames already in flight on them are ignored (RFC 9113 §5.1)
     private final ResetStreams resetStreams = new ResetStreams(REMEMBERED_RESET_STREAMS);
 
@@ -1125,9 +1128,17 @@ public final class Http2Connection {
      * stream id names streams this endpoint opened, and a server opens none. Ending the connection here cancelled
      * the streams in flight, and the peer lost their responses. A peer that never closes is ended by
      * {@code idleTimeout} once its last stream is served. Any other code is a connection error of the peer, which
-     * closes the connection after it (§5.4.1): the loop ends, without a GOAWAY of its own.
+     * closes the connection after it (§5.4.1): the loop ends, without a GOAWAY of its own. A GOAWAY on a stream
+     * is a connection error PROTOCOL_ERROR (§6.8). The first GOAWAY is free; a peer may send more to lower its last
+     * stream id, but each one after it, with its debug data, serves no request and counts as a control frame.
      */
-    private void handleGoaway(Http2Frame.GoawayFrame frame) {
+    private void handleGoaway(Http2Frame.GoawayFrame frame) throws Http2ConnectionException {
+        if (frame.streamId() != 0) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.PROTOCOL_ERROR, "GOAWAY frame on non-zero stream " + frame.streamId());
+        }
+        if (goawayReceived) countControlFrame();
+        goawayReceived = true;
         if (frame.errorCode() != Http2ErrorCode.NO_ERROR.code()) goawaySent = true;
     }
 
@@ -1740,6 +1751,8 @@ public final class Http2Connection {
     // Pseudo-headers
     // -------------------------------------------------------------------------
 
+    private static final String HOST = "host";
+
     private static final java.util.Set<String> FORBIDDEN_HEADERS =
             java.util.Set.of("connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade");
 
@@ -1749,7 +1762,7 @@ public final class Http2Connection {
      * the trailers malformed instead, they are the fields HTTP/1.1 drops from its trailers (BUG-20261209-117).
      */
     private static final java.util.Set<String> HEADER_SECTION_ONLY =
-            java.util.Set.of("content-length", "host", "te", "trailer");
+            java.util.Set.of("content-length", HOST, "te", "trailer");
 
     /**
      * Collects the fields of a trailer section (RFC 9113 §8.1). A pseudo-header is a connection error. A
@@ -1954,14 +1967,22 @@ public final class Http2Connection {
         request.setHeaderCount(write);
 
         int hosts = hostFields(request);
-        if (authority != null && hosts == 0) {
-            request.addHeader("host", authority);
-        } else if (authority != null && hosts == 1) {
-            // A host field that names another authority than :authority is malformed (RFC 9113 §8.3.1): the
-            // handler would read a Host the request contradicts (BUG-20261209-116).
-            wellFormed &= sameAuthority(authority, hostField(request), scheme);
-        }
+        wellFormed &= reconcileHost(request, authority, hosts, scheme);
         return methodAndPathStatus(request, method, path, wellFormed && hosts >= 0 && hosts <= 1);
+    }
+
+    /**
+     * Adds the {@code host} field from {@code authority} when the request carries none (CHAPPE-047), and tells
+     * whether its single {@code host} field, when it carries one, names the same authority: one that names another
+     * is malformed (RFC 9113 §8.3.1), as the handler would read a Host the request contradicts (BUG-20261209-116).
+     */
+    private static boolean reconcileHost(HttpRequestImpl request, String authority, int hosts, String scheme) {
+        if (authority == null) return true;
+        if (hosts == 0) {
+            request.addHeader(HOST, authority);
+            return true;
+        }
+        return hosts != 1 || sameAuthority(authority, hostField(request), scheme);
     }
 
     /**
@@ -1986,7 +2007,7 @@ public final class Http2Connection {
     /** The value of the request's first {@code host} field. */
     private static String hostField(HttpRequestImpl request) {
         for (int i = 0; i < request.headerCount(); i++) {
-            if ("host".equalsIgnoreCase(request.headerName(i))) return request.headerValue(i);
+            if (HOST.equalsIgnoreCase(request.headerName(i))) return request.headerValue(i);
         }
         return "";
     }
@@ -2012,7 +2033,7 @@ public final class Http2Connection {
     private static int hostFields(HttpRequestImpl request) {
         int hosts = 0;
         for (int i = 0; i < request.headerCount(); i++) {
-            if (!"host".equalsIgnoreCase(request.headerName(i))) continue;
+            if (!HOST.equalsIgnoreCase(request.headerName(i))) continue;
             if (!HostSyntax.isHost(request.headerValue(i))) return -1;
             hosts++;
         }
