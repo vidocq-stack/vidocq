@@ -395,6 +395,35 @@ are merged as proto3 requires, without buffering the field's bytes (BUG-20261204
 runtime copied the bytes of each singular message field and read them on a new stream whose depth started at 0: no
 limit applied to a chain of singular messages, and the memory grew with the depth times the size of the message.
 
+[[protobuf-size-limit]]
+== Size limit of protobuf streams [.tag-new]#NEW#
+
+A `CodedInputStream` over an array knows how many bytes it holds, and refuses a length that declares more. One over an
+`InputStream`, the one `Parser.parseFrom(InputStream)` creates, cannot know it, so it bounds what a peer can make it
+hold (BUG-20261209-123):
+
+* a value longer than its buffer (4 KiB by default) is read in chunks and joined at the end: the memory grows with the
+  bytes that arrive, not with the length the peer declares. A 5-byte message declaring a 48 MiB `bytes` field fails as
+  truncated without allocating it; it allocated the 48 MiB first. A large value read from a stream costs about twice
+  its size while it is read;
+* the bytes read in all are bounded: 64 MiB by default (`CodedInputStream.DEFAULT_SIZE_LIMIT`). A length that would
+  pass the limit is refused before any of its bytes is read, and a stream that goes on past it is refused when the
+  reader gets there, with a `MalformedProtobufException` ("size limit"). The system property
+  `io.vidocq.champollion.protobuf.maxStreamSize` sets the limit of the streams created after it, as a positive
+  decimal number of bytes (any other value is ignored); `setSizeLimit` sets it for one stream:
++
+[source,java]
+----
+CodedInputStream in = CodedInputStream.newInstance(inputStream);
+in.setSizeLimit(256 << 20);
+MyMessage m = Protobuf.parser(MyMessage.class).parseFrom(in);
+----
+* an unknown length-delimited field of a message that keeps no unknown fields is skipped, not copied.
+
+A length that, added to the position, passed `Integer.MAX_VALUE` wrapped around: the embedded message it declared read
+as empty, and the bytes it claimed as fields of the enclosing message, from an array and from a stream alike. Such a
+length now fails as truncated, as in protobuf-java.
+
 == Compatibility
 
 * **Java**: 25 (LTS).

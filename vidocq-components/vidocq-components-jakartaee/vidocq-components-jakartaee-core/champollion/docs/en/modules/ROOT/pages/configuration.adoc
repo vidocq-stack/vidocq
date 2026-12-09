@@ -433,6 +433,10 @@ They apply wherever Champollion runs. Champollion, or the JSON-P API for `jakart
 | `1000000`
 | The characters of JSON the `copy` operations of one JSON Patch may insert. See <<patch-limits>>.
 
+| `io.vidocq.champollion.protobuf.maxStreamSize` [.tag-new]#NEW#
+| `67108864`
+| The bytes a protobuf message read from an `InputStream` may take, 64 MiB. See xref:reference.adoc#protobuf-size-limit[Size limit of protobuf streams].
+
 | `jakarta.json.provider`
 | none
 | The JSON-P implementation, when several are there: `io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider`. A property of the JSON-P API. JSON-B has none: xref:integration.adoc#which-provider[Which implementation wins].

@@ -6,6 +6,39 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261209-123 — Protobuf: the stream decoder allocates the length a peer declares, and has no size limit
+
+- **Date**: 2026-12-09
+- **Status**: FIXED (branch `fix/champollion-protobuf-limits`).
+- **Module**: `champollion-protobuf` (`CodedInputStream`, `MalformedProtobufException`).
+- **Symptom**: `Parser.parseFrom(InputStream)` allocated `new byte[size]` for a length-delimited field as soon as it
+  read the length, before any byte of the value: a 6-byte message declaring 256 MiB allocated 256 MiB, then failed as
+  truncated. The array decoder checks the bytes present first; the stream decoder cannot, and had no limit on the
+  bytes it reads in all (`getBytesUntilLimit()` is `Integer.MAX_VALUE` at the top level). It was reached from string
+  and bytes fields, from `skipField` (an unknown field was copied even when nothing recorded it) and from unknown
+  groups. Past 2 GiB read, its position counter would also wrap.
+- **Minimal reproduction**: `StreamDecoderMemoryTest`. Before the fix, four 5-byte messages declaring 48 MiB allocated
+  1 GiB; a stream had no size limit.
+- **Cause**: `StreamDecoder.readRawBytes` sized its array from the declared length; no total bound.
+- **Fix**: a value longer than the buffer is read in chunks of 4 KiB straight from the stream and joined at the end,
+  so memory grows with the bytes received (as protobuf-java does above its buffer size); a value within the buffer
+  size is allocated at once. A stream decoder reads 64 MiB at most (`CodedInputStream.DEFAULT_SIZE_LIMIT`, the
+  former default of protobuf-java): a length that would pass it is refused before it is read, and a stream that goes
+  on past it is refused when the reader gets there (one byte is read to tell its end from more), with a
+  `MalformedProtobufException` ("size limit"). `CodedInputStream.setSizeLimit(int)` (new) sets it for one stream, the
+  system property `io.vidocq.champollion.protobuf.maxStreamSize` for the streams created after it (a positive
+  decimal integer; any other value is ignored). `skipField` skips an unknown length-delimited field with
+  `skipRawBytes` when no recorder is given.
+- **Second defect, found while fixing**: `pushLimit` added the declared length to the position before comparing it
+  with the current limit. A length near `Integer.MAX_VALUE` wrapped the sum to a negative limit, accepted: the
+  embedded message read as empty, its limit was popped, and the bytes it claimed were read as fields of the enclosing
+  message, from an array and from a stream (`a_length_that_overflows_the_position_is_truncated_not_an_empty_message`:
+  a message whose nested length wraps set the outer `flag` from the nested bytes). protobuf-java refuses it. Both
+  decoders now compare the length with what is left before the limit, and fail as truncated.
+- **Change of behaviour**: a message read from an `InputStream` larger than 64 MiB is refused unless the limit is
+  raised. Reading a large value from a stream costs about twice its size while it is read (chunks, then the joined
+  array), where it cost its size. New API: `setSizeLimit`, `DEFAULT_SIZE_LIMIT`, `SIZE_LIMIT_PROPERTY`; no break.
+
 ## BUG-20261206-109 — JSON: no nesting depth limit, a deep body ends in StackOverflowError
 
 - **Date**: 2026-12-06

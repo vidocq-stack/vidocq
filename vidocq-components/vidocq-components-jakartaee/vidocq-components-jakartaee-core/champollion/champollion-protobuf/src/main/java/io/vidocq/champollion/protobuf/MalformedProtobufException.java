@@ -78,4 +78,12 @@ public final class MalformedProtobufException extends IOException {
                 "Protocol message had too many levels of nesting. May be malicious. "
                         + "Use CodedInputStream.setRecursionLimit() to increase the depth limit.");
     }
+
+    /** The stream holds more than its size limit of {@code limit} bytes (BUG-20261209-123). */
+    static MalformedProtobufException sizeLimitExceeded(int limit) {
+        return new MalformedProtobufException(
+                "Protocol message was too large (size limit " + limit + " bytes). May be malicious. "
+                        + "Use CodedInputStream.setSizeLimit() or the system property "
+                        + CodedInputStream.SIZE_LIMIT_PROPERTY + " to increase the size limit.");
+    }
 }

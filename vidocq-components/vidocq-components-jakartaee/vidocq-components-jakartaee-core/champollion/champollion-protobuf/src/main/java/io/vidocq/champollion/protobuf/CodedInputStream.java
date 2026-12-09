@@ -45,8 +45,22 @@ public abstract sealed class CodedInputStream {
     /** Default recursion limit for embedded messages — stack overflow protection. */
     public static final int DEFAULT_RECURSION_LIMIT = 100;
 
+    /**
+     * Default limit on the bytes a decoder over an {@link InputStream} reads in all: 64 MiB, the default of
+     * protobuf-java before it lifted it. {@link #setSizeLimit(int)} changes it for one stream, the system property
+     * {@value #SIZE_LIMIT_PROPERTY} for every stream created after it is set.
+     */
+    public static final int DEFAULT_SIZE_LIMIT = 64 << 20;
+
+    /**
+     * System property naming the size limit of a decoder over an {@link InputStream} when it is created, as a positive
+     * decimal integer; any other value is ignored.
+     */
+    public static final String SIZE_LIMIT_PROPERTY = "io.vidocq.champollion.protobuf.maxStreamSize";
+
     int recursionDepth = 0;
     int recursionLimit = DEFAULT_RECURSION_LIMIT;
+    int sizeLimit = DEFAULT_SIZE_LIMIT;
     int lastTag = 0;
 
     public static CodedInputStream newInstance(byte[] data) {
@@ -84,6 +98,23 @@ public abstract sealed class CodedInputStream {
         }
         int old = recursionLimit;
         recursionLimit = newLimit;
+        return old;
+    }
+
+    /**
+     * Sets the most bytes a decoder over an {@link InputStream} reads in all, {@link #DEFAULT_SIZE_LIMIT} unless the
+     * property {@value #SIZE_LIMIT_PROPERTY} said otherwise when it was created; returns the previous limit. A value
+     * whose declared length passes it is refused before any of its bytes is read. A decoder over an array is bounded
+     * by its array, and ignores this limit.
+     *
+     * @throws IllegalArgumentException if {@code newLimit} is negative
+     */
+    public int setSizeLimit(int newLimit) {
+        if (newLimit < 0) {
+            throw new IllegalArgumentException("sizeLimit must be >= 0");
+        }
+        int old = sizeLimit;
+        sizeLimit = newLimit;
         return old;
     }
 
@@ -335,8 +366,11 @@ public abstract sealed class CodedInputStream {
             case WireFormat.WIRETYPE_LENGTH_DELIMITED -> {
                 int size = readRawVarint32();
                 if (size < 0) throw MalformedProtobufException.negativeSize();
-                byte[] bytes = readRawBytes(size);
-                if (unknownFields != null) unknownFields.recordLengthDelimited(WireFormat.getTagFieldNumber(tag), bytes);
+                if (unknownFields == null) {
+                    skipRawBytes(size);
+                } else {
+                    unknownFields.recordLengthDelimited(WireFormat.getTagFieldNumber(tag), readRawBytes(size));
+                }
                 return true;
             }
             case WireFormat.WIRETYPE_FIXED32 -> {
@@ -512,10 +546,11 @@ public abstract sealed class CodedInputStream {
         @Override
         public int pushLimit(int byteLimit) throws IOException {
             if (byteLimit < 0) throw MalformedProtobufException.negativeSize();
-            int newAbsoluteLimit = position + byteLimit;
+            // Compared with what is left, never added to the position first: a length near Integer.MAX_VALUE
+            // wrapped the sum, set a negative limit, and the embedded message read as empty (BUG-20261209-123).
+            if (byteLimit > limit - position) throw MalformedProtobufException.truncated();
             int old = limit;
-            if (newAbsoluteLimit > old) throw MalformedProtobufException.truncated();
-            limit = newAbsoluteLimit;
+            limit = position + byteLimit;
             return old;
         }
 
@@ -649,7 +684,16 @@ public abstract sealed class CodedInputStream {
         }
     }
 
+    /**
+     * Reads from an {@link InputStream}, which cannot tell how many bytes it holds: a declared length is checked
+     * against the limits only, and a value longer than the buffer is read in chunks, so that memory grows with the
+     * bytes received, not with the length a peer declares. The bytes read in all are bounded by
+     * {@link #setSizeLimit(int)} (BUG-20261209-123).
+     */
     static final class StreamDecoder extends CodedInputStream {
+        /** The chunk a value longer than the buffer is read by, straight from the stream. */
+        private static final int CHUNK_SIZE = 4096;
+
         private final InputStream in;
         private final byte[] buffer;
         private int bufferPos;
@@ -663,12 +707,29 @@ public abstract sealed class CodedInputStream {
             this.buffer = new byte[bufferSize];
             this.bufferPos = 0;
             this.bufferSize = 0;
+            this.sizeLimit = configuredSizeLimit();
+        }
+
+        /** The size limit {@value #SIZE_LIMIT_PROPERTY} names, if it is a positive decimal integer. */
+        private static int configuredSizeLimit() {
+            String text = System.getProperty(SIZE_LIMIT_PROPERTY);
+            if (text == null) return DEFAULT_SIZE_LIMIT;
+            try {
+                int value = Integer.parseInt(text.strip());
+                return value > 0 ? value : DEFAULT_SIZE_LIMIT;
+            } catch (NumberFormatException _) {
+                return DEFAULT_SIZE_LIMIT;
+            }
         }
 
         private int totalBytesRead() {
             return totalBytesRetired + bufferPos;
         }
 
+        /**
+         * Reads the next bytes into the buffer, up to the current limit; {@code false} at the end of the stream or of
+         * the limit. Past the size limit, one byte is read to tell the end of the stream from a stream too large.
+         */
         private boolean refill() throws IOException {
             if (eof) return false;
             // Before refilling, archive the fully consumed buffer.
@@ -678,14 +739,23 @@ public abstract sealed class CodedInputStream {
             // Do not read past the current limit.
             int remainingBeforeLimit = currentLimit - totalBytesRetired;
             if (remainingBeforeLimit <= 0) return false;
-            int toRead = Math.min(buffer.length, remainingBeforeLimit);
+            int remainingBeforeSizeLimit = sizeLimit - totalBytesRetired;
+            int toRead = Math.min(buffer.length, Math.min(remainingBeforeLimit, Math.max(remainingBeforeSizeLimit, 1)));
             int read = in.read(buffer, 0, toRead);
             if (read <= 0) {
                 eof = true;
                 return false;
             }
+            if (remainingBeforeSizeLimit <= 0) throw MalformedProtobufException.sizeLimitExceeded(sizeLimit);
             bufferSize = read;
             return true;
+        }
+
+        /** Refuses {@code size} more bytes past the current limit or the size limit, before any is read. */
+        private void checkReadable(int size) throws MalformedProtobufException {
+            if (size < 0) throw MalformedProtobufException.negativeSize();
+            if (size > sizeLimit - totalBytesRead()) throw MalformedProtobufException.sizeLimitExceeded(sizeLimit);
+            if (size > currentLimit - totalBytesRead()) throw MalformedProtobufException.truncated();
         }
 
         @Override
@@ -697,10 +767,10 @@ public abstract sealed class CodedInputStream {
         @Override
         public int pushLimit(int byteLimit) throws IOException {
             if (byteLimit < 0) throw MalformedProtobufException.negativeSize();
-            int newAbsoluteLimit = totalBytesRead() + byteLimit;
+            // Compared with what is left, never added to the position first (see ArrayDecoder.pushLimit).
+            if (byteLimit > currentLimit - totalBytesRead()) throw MalformedProtobufException.truncated();
             int old = currentLimit;
-            if (newAbsoluteLimit > old) throw MalformedProtobufException.truncated();
-            currentLimit = newAbsoluteLimit;
+            currentLimit = totalBytesRead() + byteLimit;
             return old;
         }
 
@@ -726,9 +796,10 @@ public abstract sealed class CodedInputStream {
 
         @Override
         public byte[] readRawBytes(int size) throws IOException {
-            if (size < 0) throw MalformedProtobufException.negativeSize();
-            if (size > getBytesUntilLimit()) throw MalformedProtobufException.truncated();
+            checkReadable(size);
             if (size == 0) return EMPTY_BYTES;
+            if (size > buffer.length) return readLargeRawBytes(size);
+            // At most the size of the buffer: allocated at once.
             byte[] out = new byte[size];
             int filled = 0;
             while (filled < size) {
@@ -745,10 +816,44 @@ public abstract sealed class CodedInputStream {
             return out;
         }
 
+        /**
+         * A value longer than the buffer, within the limits already: what the buffer holds, then chunks read straight
+         * from the stream, joined once they are all there. A stream that ends early costs the bytes it sent.
+         */
+        private byte[] readLargeRawBytes(int size) throws IOException {
+            byte[] head = Arrays.copyOfRange(buffer, bufferPos, bufferSize);
+            totalBytesRetired += bufferSize;
+            bufferPos = 0;
+            bufferSize = 0;
+            java.util.List<byte[]> chunks = new java.util.ArrayList<>();
+            int remaining = size - head.length;
+            while (remaining > 0) {
+                byte[] chunk = new byte[Math.min(remaining, CHUNK_SIZE)];
+                int filled = 0;
+                while (filled < chunk.length) {
+                    int read = in.read(chunk, filled, chunk.length - filled);
+                    if (read <= 0) {
+                        eof = true;
+                        throw MalformedProtobufException.truncated();
+                    }
+                    filled += read;
+                    totalBytesRetired += read;
+                }
+                chunks.add(chunk);
+                remaining -= chunk.length;
+            }
+            byte[] out = Arrays.copyOf(head, size);
+            int position = head.length;
+            for (byte[] chunk : chunks) {
+                System.arraycopy(chunk, 0, out, position, chunk.length);
+                position += chunk.length;
+            }
+            return out;
+        }
+
         @Override
         public void skipRawBytes(int size) throws IOException {
-            if (size < 0) throw MalformedProtobufException.negativeSize();
-            if (size > getBytesUntilLimit()) throw MalformedProtobufException.truncated();
+            checkReadable(size);
             int remaining = size;
             while (remaining > 0) {
                 int available = bufferSize - bufferPos;
