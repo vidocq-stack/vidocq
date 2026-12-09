@@ -81,7 +81,6 @@ class AsteriskFormTargetTest {
     private static final String LOOPBACK = "127.0.0.1";
     private static final String NO_SERVLET = "the application's / servlet never runs for *";
     private static final byte[] H2_PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
-    private static final int TYPE_DATA = 0x0;
     private static final int TYPE_HEADERS = 0x1;
     private static final int TYPE_SETTINGS = 0x4;
     private static final int TYPE_PING = 0x6;
