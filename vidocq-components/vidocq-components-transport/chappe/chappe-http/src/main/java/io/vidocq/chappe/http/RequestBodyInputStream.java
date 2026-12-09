@@ -38,6 +38,7 @@ abstract class RequestBodyInputStream extends InputStream {
 
     private volatile boolean failed;
     private volatile boolean tooLarge;
+    private volatile IOException readFailure;
 
     /**
      * Held by every read and by {@link #detach}: a read runs whole before the connection takes its
@@ -127,8 +128,18 @@ abstract class RequestBodyInputStream extends InputStream {
         if (detached) throw new IOException("The connection of this request body ended");
     }
 
+    /**
+     * The first {@link IOException} a read of this body threw ({@code null} when none did): the very exception, so
+     * that the connection can tell it, escaping the handler, from another failure of the application
+     * (BUG-20261209-120).
+     */
+    final IOException readFailure() {
+        return readFailure;
+    }
+
     private void recordFailure(Exception e) {
         if (e instanceof RequestBodyTooLargeException) tooLarge = true;
+        if (e instanceof IOException io && readFailure == null) readFailure = io;
         failed = true;
     }
 

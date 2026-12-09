@@ -132,6 +132,29 @@ cause hypothesis, and status.
   (`Http2StreamExecutorTest`). The other constructors keep a virtual thread per stream. The thread keeps its name,
   `chappe-h2-stream-<id>`. No public API change.
 
+## BUG-20261209-120 — HTTP/1.1: a request body cut short was answered `500` and logged at `WARNING` with its stack trace
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h1-target-framing`
+- **Module**: `chappe-http` (`HttpConnection`, `RequestBodyInputStream`)
+- **Origin**: left open by BUG-20261205-85 (third part); reproduced
+- **Symptom**: a fixed-length or chunked body that ended early (the client half-closed or closed: an `EOFException`)
+  failed the handler's read; when that failure escaped the handler, Chappe answered `500` and logged a `WARNING`
+  with the stack trace, once per request. A client that opens connections, sends part of a body and drops them
+  fills the logs; a reset or a read deadline went the same way.
+- **Minimal repro**: `BodyCutShortTest.aBodyCutShortIsA400LoggedAtDebug` (`chappe-tests`): `POST` with
+  `Content-Length: 10` and 5 bytes, as is or wrapped in an `UncheckedIOException`, and a chunked body cut inside a
+  chunk or before the last chunk, then a half-close: `500` before the fix, 4 cases red.
+- **Cause**: `HttpConnection.dispatch` took only a `MalformedBodyException` for the client's failure; an
+  `EOFException` is not one.
+- **Fix**: `RequestBodyInputStream` keeps the first `IOException` a read of the body threw. When that very exception
+  (by identity, not by class) escapes the handler, as is or among the causes of another exception, the request is
+  answered `400` and logged at `DEBUG`; the response carries `Connection: close`, as after any failed body read. This
+  covers a body cut short, a reset and a read deadline. A handler that caught the failure and then throws an exception
+  of its own that does not carry it keeps its `500` and its `WARNING`
+  (`BodyCutShortTest.anUnrelatedFailureAfterACutBodyIsStillA500`); an `EOFException` of the application (another
+  stream) is not taken for the body's. No API change. HTTP/2 is not changed here.
+
 ## BUG-20261209-119 — HTTP/1.1: an absolute-form request target kept its whole URI as `path()`, and `Host` its client value
 
 - **Date**: 2026-12-09
@@ -368,7 +391,7 @@ cause hypothesis, and status.
   `WARNING`: a first version took the failed read alone for the reason, and hid such a bug of the application
   behind a `400` (`Http11SmugglingTest.anUnrelatedFailureAfterABrokenBodyIsStillA500`). Every response after a
   failed body read, the handler's own, a `400`, a `413` or a `500`, now carries `Connection: close`. No public API
-  change. A body cut short (an `EOFException`) still gets `500` at `WARNING`.
+  change. A body cut short (an `EOFException`) still gets `500` at `WARNING` (since fixed: BUG-20261209-120).
 - **Not changed, seen while fixing**: the request head parser (`HttpRequestParser`) drops a CR anywhere in the
   version and in a header value (`Content-Length: 1 CR 0` reads `10`, `Transfer-Encoding: chun CR ked` reads
   `chunked`) and accepts a bare LF as line end. It is not the chunked framing: left for its own fix (the bare CR is

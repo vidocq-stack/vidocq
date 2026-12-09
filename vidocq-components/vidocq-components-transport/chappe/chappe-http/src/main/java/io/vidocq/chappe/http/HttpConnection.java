@@ -413,6 +413,17 @@ public final class HttpConnection {
                                 + e.getMessage() + "), answered 400");
                 return Response.of(StatusCode.BAD_REQUEST);
             }
+            // A body cut short (an EOFException: the client closed before the end its framing announced), or a read
+            // the connection failed (a reset, a read deadline), is the client's failure too: 400 and a line at
+            // DEBUG, not a 500 and a stack trace at WARNING for each request of a client that drops its connections
+            // (BUG-20261209-120). Only when the very exception that failed the read escapes, as is or wrapped.
+            if (bodyStream != null && holdsCause(e, bodyStream.readFailure())) {
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        () -> "The request body of " + request.method() + " " + request.path() + " could not be read ("
+                                + e.getMessage() + "), answered 400");
+                return Response.of(StatusCode.BAD_REQUEST);
+            }
             LOG.log(
                     System.Logger.Level.WARNING,
                     "The handler of " + request.method() + " " + request.path() + " failed, answered 500",
@@ -590,6 +601,16 @@ public final class HttpConnection {
         Throwable t = failure;
         for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
             if (type.isInstance(t)) return true;
+        }
+        return false;
+    }
+
+    /** Whether {@code failure} or one of its causes, 16 deep at most, is {@code cause} itself; never for a null one. */
+    private static boolean holdsCause(Throwable failure, Throwable cause) {
+        if (cause == null) return false;
+        Throwable t = failure;
+        for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
+            if (t == cause) return true;
         }
         return false;
     }
