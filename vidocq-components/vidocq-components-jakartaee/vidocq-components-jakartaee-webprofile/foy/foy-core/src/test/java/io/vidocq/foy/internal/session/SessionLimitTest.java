@@ -235,12 +235,10 @@ class SessionLimitTest {
         assertFalse(created.isInvalidated());
     }
 
-    /** A flood while every session holds a login scans the sessions once, not at each refused creation. */
-    @Test
-    void refusalsDoNotScanTheSessionsAgainUntilOneMayMakeRoom() {
-        var scans = new java.util.concurrent.atomic.AtomicInteger();
+    /** A manager of {@code limit} sessions whose store counts its scans in {@code scans}. */
+    private SessionManager scanCounting(int limit, java.util.concurrent.atomic.AtomicInteger scans) {
         var inner = store;
-        var manager = new SessionManager(new io.vidocq.foy.spi.session.SessionStore() {
+        return new SessionManager(new io.vidocq.foy.spi.session.SessionStore() {
             @Override public java.util.Optional<jakarta.servlet.http.HttpSession> get(String id) { return inner.get(id); }
             @Override public void put(jakarta.servlet.http.HttpSession session) { inner.put(session); }
             @Override public void remove(String id) { inner.remove(id); }
@@ -249,21 +247,77 @@ class SessionLimitTest {
                 scans.incrementAndGet();
                 return inner.sessions();
             }
-        }, new VidocqServletContext("/"), 1800, 2);
-        var alice = manager.createForRequest();
-        alice.markAuthenticated();
-        alice.endAccess();
-        var bob = manager.createForRequest();
-        bob.markAuthenticated();
-        bob.endAccess();
+        }, new VidocqServletContext("/"), 1800, limit);
+    }
 
-        for (int i = 0; i < 100; i++) assertThrows(TooManySessionsException.class, manager::createNew);
-        assertEquals(1, scans.get());
+    /** A session a request created and that request ended authenticated, as {@code endSessionAccess} leaves it. */
+    private static HttpSessionImpl loggedIn(SessionManager manager) {
+        var session = manager.createForRequest();
+        session.markAuthenticated();
+        session.endAccess();
+        return session;
+    }
+
+    /**
+     * A flood while every session holds a login scans the sessions once, not at each refused creation, even while
+     * the logged-in users keep sending requests between the refusals.
+     */
+    @Test
+    void refusalsDoNotScanTheSessionsAgainWhileOnlyLoggedInRequestsEnd() {
+        var scans = new java.util.concurrent.atomic.AtomicInteger();
+        var manager = scanCounting(2, scans);
+        var alice = loggedIn(manager);
+        var bob = loggedIn(manager);
+
+        for (int i = 0; i < 100; i++) {
+            assertThrows(TooManySessionsException.class, manager::createNew);
+            var request = manager.find(alice.getId());
+            request.markAuthenticated();
+            request.endAccess();
+        }
+        assertEquals(1, scans.get(), "the requests of a logged-in user make no session a candidate");
 
         bob.forgetLogin();
         assertDoesNotThrow(manager::createNew, "a logout lets the next creation look again");
         assertTrue(bob.isInvalidated());
         assertFalse(alice.isInvalidated());
+    }
+
+    /** A request that ends while its session holds no login does make it a candidate again. */
+    @Test
+    void aSessionThatEndsItsRequestWithoutALoginIsFoundByTheNextCreation() {
+        var scans = new java.util.concurrent.atomic.AtomicInteger();
+        var manager = scanCounting(2, scans);
+        var alice = loggedIn(manager);
+        var cart = manager.createForRequest();
+        cart.setAttribute("cart", "1");
+
+        assertThrows(TooManySessionsException.class, manager::createNew, "the cart is in use");
+        assertThrows(TooManySessionsException.class, manager::createNew);
+        assertEquals(1, scans.get());
+
+        cart.endAccess();
+        assertDoesNotThrow(manager::createNew);
+        assertTrue(cart.isInvalidated());
+        assertFalse(alice.isInvalidated());
+    }
+
+    /** Removing the login note directly is a logout too: the next creation looks again. */
+    @Test
+    void removingTheLoginNoteLetsTheNextCreationLookAgain() {
+        var scans = new java.util.concurrent.atomic.AtomicInteger();
+        var manager = scanCounting(1, scans);
+        var session = manager.createNew();
+        join(manager, session);
+        session.setAttribute("cart", "1");
+        session.setNote(HttpSessionImpl.LOGIN_NOTE, "alice");
+        assertThrows(TooManySessionsException.class, manager::createNew);
+
+        session.removeNote(HttpSessionImpl.LOGIN_NOTE);
+
+        assertDoesNotThrow(manager::createNew);
+        assertTrue(session.isInvalidated());
+        assertEquals(2, scans.get());
     }
 
     /** Point of the review: an invalidated session leaves the candidates without waiting for the reaper. */

@@ -1279,12 +1279,16 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * session limit (BUG-20261206-110). A logout removes the mark.
      */
     public void endSessionAccess() {
-        HttpSessionImpl own = currentSession;
-        if (own != null && !own.isInvalidated() && (identity != null || runtimeHoldsLogin(own))) {
-            own.markAuthenticated();
+        try {
+            HttpSessionImpl own = currentSession;
+            if (own != null && !own.isInvalidated() && (identity != null || runtimeHoldsLogin(own))) {
+                own.markAuthenticated();
+            }
+        } finally {
+            // Whatever happened above, the accesses end: a session left in use never expires nor makes room.
+            for (HttpSessionImpl s : accessedSessions) s.endAccess();
+            accessedSessions.clear();
         }
-        for (HttpSessionImpl s : accessedSessions) s.endAccess();
-        accessedSessions.clear();
     }
 
     /** Asks the installed {@code RequestAuthentication}; one that fails counts as no login, and ends nothing. */

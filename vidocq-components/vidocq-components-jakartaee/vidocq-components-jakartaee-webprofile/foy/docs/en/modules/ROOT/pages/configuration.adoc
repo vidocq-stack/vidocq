@@ -746,6 +746,8 @@ vidocq.servlet.max-active-sessions=50000
 
 *When it refuses.* When every live session is in use or holds a login, a new one is refused, and one WARNING line a minute at most says so. The clients already in keep their sessions; new ones get `503` until sessions expire or log out. Raise the limit if the application really serves that many clients in one session timeout.
 
+*What it does not stop.* A logged-in session never makes room, so one valid account is enough to fill the limit: a client that logs in 10,000 times without sending the cookie back holds every place for a whole session timeout, at the cost of 10,000 password checks. Foy sets no limit per account: rate-limit the login in front of the server (per client address, per account), or shorten the session timeout.
+
 *Why 10,000.* An empty session costs about 600 bytes, and one that saves a FORM target of 4 KiB about 4.7 KiB: 10,000 sessions of a flood hold at most about 47 MiB. A FORM challenge saves no target longer than 4,096 characters (xref:reference.adoc#security[Reference, Security]).
 
 *Elsewhere.* Tomcat's `maxActiveSessions` is unlimited by default and, when set, refuses every new session at the limit; Undertow's `maxSessions` ends, by default, the least recently used session, whatever it holds; Jetty's session cache does not count sessions. Foy ends the anonymous sessions first, the least valuable first, and refuses only to protect the logged-in users.

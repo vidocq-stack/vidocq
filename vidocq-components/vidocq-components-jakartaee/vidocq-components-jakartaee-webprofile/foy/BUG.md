@@ -49,8 +49,10 @@
     protected `GET` as an attribute (so does any `@SessionScoped` bean). The policy now has a second choice: without
     a session that holds nothing or that no client joined, the least recently used idle session that holds no login
     makes room, attributes included (a global use sequence orders them; one scan of the store collects the 64 least
-    recently used, and a scan that found none is not repeated until an access ends, an id change ends, a session is
-    announced or a login ends). Refused only when every session is in use or holds a login.
+    recently used, and a scan that found none is not repeated until a session becomes a second choice: created or
+    imported idle, or its access or id change ended, or it logged out, while it holds no login and no request uses
+    it; the requests of logged-in users never cause a scan). Refused only when every session is in use or holds a
+    login.
   - A login is now neutral to the mechanism: `HttpSessionImpl.holdsLogin()` is the container's FORM identity note, or
     `AUTHENTICATED_NOTE`, set when a request that used the session ends authenticated (any mechanism, the
     `RequestAuthentication` hook included) or when the hook's new `RequestAuthentication.holdsLogin(HttpSession)`
@@ -64,10 +66,17 @@
   - Invalidated sessions stayed among the candidates until the reaper ran (up to a minute): the candidates are now
     pruned once every `maxActiveSessions` creations too, so they never hold much more than the live sessions.
     Removing each at its invalidation would cost a scan of the queue per invalidation.
+  - Second review: every ended access woke the scan, so a busy server paid a scan of every session per refused
+    creation as soon as one logged-in request ended between two (measured: about 176 us at a limit of 10,000, 2.7 ms
+    at 100,000, against a few us quiet). Only a session that becomes a second choice wakes it now
+    (`HttpSessionImpl.signalIfSecondChoice`), and removing a login note by `removeNote` wakes it as `forgetLogin`
+    does. `endSessionAccess` ends the accesses in a `finally`, after marking the login.
 - Open: with a `SessionStore` that does not list its sessions (`SessionStore.sessions()` answers an empty list by
-  default), there is no second choice and the first fix's refusal applies. A client that logs in many times (an
-  open sign-up) can still fill the limit with logged-in sessions; a limit per client is out of Foy's reach: a rate
-  limit in front of the server covers it.
+  default), there is no second choice and the first fix's refusal applies. One account holder can lock every new
+  session out for a whole session timeout: 10,000 cookie-less logins make 10,000 sessions that hold a login and never
+  make room, at the cost of one password check each (an open sign-up makes the account free). New clients then get
+  503; the users already in keep working. Mitigations: a rate limit on the login in front of the server (per client
+  address, per account), a shorter session timeout; a cap of sessions per principal is not implemented.
 
 ## BUG-20261206-108 — No limit on the number of request parameters: a 2 MiB form holds about 28 times its size
 

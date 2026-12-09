@@ -115,7 +115,14 @@ public final class HttpSessionImpl implements HttpSession {
 
     public Object note(String key) { return notes.get(key); }
     public void setNote(String key, Object value) { notes.put(key, value); }
-    public Object removeNote(String key) { return notes.remove(key); }
+    /** Removes a note; removing a login note is a {@linkplain #forgetLogin() logout} of that note. */
+    public Object removeNote(String key) {
+        Object removed = notes.remove(key);
+        if (removed != null && (LOGIN_NOTE.equals(key) || AUTHENTICATED_NOTE.equals(key))) {
+            signalIfSecondChoice();
+        }
+        return removed;
+    }
 
     public HttpSessionImpl(String id, ServletContext ctx, SessionManager manager, int maxInactiveSeconds) {
         this(id, ctx, manager, maxInactiveSeconds, System.currentTimeMillis());
@@ -189,10 +196,31 @@ public final class HttpSessionImpl implements HttpSession {
         long now = System.currentTimeMillis();
         thisAccessedTime = now;
         lastAccessedTime = now;
-        if (accessCount == 0) secondChoiceMayHaveChanged();
+        if (accessCount == 0 && isSecondChoice()) signalSecondChoice();
     }
 
-    private void secondChoiceMayHaveChanged() {
+    /**
+     * Whether the session may make room as the least recently used one now: announced, idle, not ending, holding
+     * no login. Guarded by {@code this}.
+     */
+    private boolean isSecondChoice() {
+        return announced && !invalidating && !invalidated && accessCount == 0 && idChanges == 0 && !holdsLogin();
+    }
+
+    /**
+     * Tells the manager that this session may make room as the least recently used one, when it may: a scan of the
+     * sessions that found none is then worth running again. A session in use, or holding a login, never wakes it,
+     * so the requests of logged-in users cost the refused creations no scan (BUG-20261206-110).
+     */
+    void signalIfSecondChoice() {
+        boolean candidate;
+        synchronized (this) {
+            candidate = isSecondChoice();
+        }
+        if (candidate) signalSecondChoice();
+    }
+
+    private void signalSecondChoice() {
         if (manager != null) manager.secondChoiceMayHaveChanged();
     }
 
@@ -235,7 +263,10 @@ public final class HttpSessionImpl implements HttpSession {
         return notes.containsKey(LOGIN_NOTE) || notes.containsKey(AUTHENTICATED_NOTE);
     }
 
-    /** A request that used this session ended authenticated: the session now {@linkplain #holdsLogin() holds a login}. */
+    /**
+     * A request that used this session ended authenticated: the session now {@linkplain #holdsLogin() holds a
+     * login}.
+     */
     public void markAuthenticated() {
         if (!invalidated) notes.put(AUTHENTICATED_NOTE, Boolean.TRUE);
     }
@@ -244,7 +275,7 @@ public final class HttpSessionImpl implements HttpSession {
     public void forgetLogin() {
         notes.remove(LOGIN_NOTE);
         notes.remove(AUTHENTICATED_NOTE);
-        secondChoiceMayHaveChanged();
+        signalIfSecondChoice();
     }
 
     /**
@@ -283,10 +314,7 @@ public final class HttpSessionImpl implements HttpSession {
      * login), the position of its latest use ({@link #lastUse}); {@code -1} otherwise.
      */
     synchronized long idleSince() {
-        if (!announced || invalidating || invalidated || accessCount > 0 || idChanges > 0 || holdsLogin()) {
-            return -1;
-        }
-        return lastUse;
+        return isSecondChoice() ? lastUse : -1;
     }
 
     /**
@@ -388,7 +416,7 @@ public final class HttpSessionImpl implements HttpSession {
             if (complete) destructionDeferred = false;
         }
         if (complete) completeInvalidation();
-        else secondChoiceMayHaveChanged();
+        else signalIfSecondChoice();
     }
 
     /** Re-keys the session ({@link SessionManager#changeSessionId}, under this session's monitor). */

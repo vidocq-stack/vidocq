@@ -169,8 +169,9 @@ public final class SessionManager implements AutoCloseable {
     /** Serialises the scans of the store that refill {@link #leastRecentlyUsed}. */
     private final java.util.concurrent.locks.ReentrantLock lruScan = new java.util.concurrent.locks.ReentrantLock();
     /**
-     * Counts the events after which a session may have become a second choice: an access or an id change ended, a
-     * logout, a session announced. A scan of the store that found none is trusted until it moves.
+     * Counts the sessions that became a second choice: announced idle, or whose access or id change ended, or that
+     * logged out, while idle and holding no login. A scan of the store that found none is trusted until it moves:
+     * the requests of logged-in users, and of sessions still in use, never move it.
      */
     private final AtomicLong secondChoiceEvents = new AtomicLong();
     /**
@@ -287,7 +288,7 @@ public final class SessionManager implements AutoCloseable {
             }
             announce(s, forRequest);
             s.announced();
-            secondChoiceMayHaveChanged();
+            s.signalIfSecondChoice();
             if (maxActiveSessions != -1) {
                 // Announced first: a session never makes room before its sessionCreated listeners ran.
                 candidates.offer(s);
@@ -548,8 +549,8 @@ public final class SessionManager implements AutoCloseable {
     }
 
     /**
-     * Callback from a session that may have just become a second choice to make room: no request uses it any more,
-     * or it logged out.
+     * Callback from a session that just became a second choice to make room
+     * ({@link HttpSessionImpl#signalIfSecondChoice()}).
      */
     void secondChoiceMayHaveChanged() {
         secondChoiceEvents.incrementAndGet();
@@ -849,7 +850,7 @@ public final class SessionManager implements AutoCloseable {
         notifyActivationListeners(session, attributes, "sessionDidActivate",
                 HttpSessionActivationListener::sessionDidActivate);
         session.announced();
-        secondChoiceMayHaveChanged();
+        session.signalIfSecondChoice();
         if (maxActiveSessions != -1) candidates.offer(session);
         tally.imported++;
     }
