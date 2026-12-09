@@ -47,6 +47,7 @@ import io.vidocq.chappe.http.ws.WebSocketHandshake;
 public final class HttpConnection {
 
     private static final System.Logger LOG = System.getLogger(HttpConnection.class.getName());
+    private static final String HOST = "Host";
 
     private static final int BUFFER_SIZE = 16 * 1024; // 16 KB
 
@@ -362,9 +363,9 @@ public final class HttpConnection {
     private static String absoluteFormHostError(HttpRequestImpl request) {
         String targetAuthority = RequestTargets.absoluteFormAuthority(request.rawUri);
         if (targetAuthority == null) return null;
-        String host = request.headers().firstOrNull("Host");
+        String host = request.headers().firstOrNull(HOST);
         if (host == null) {
-            request.addHeader("Host", targetAuthority);
+            request.addHeader(HOST, targetAuthority);
             return null;
         }
         return RequestTargets.hostNamesTargetAuthority(host, request.rawUri)
@@ -374,7 +375,7 @@ public final class HttpConnection {
 
     /** Why the {@code Host} header of {@code request} is refused, or {@code null} when it is fine. */
     private static String hostError(HttpRequestImpl request) {
-        var hostValues = request.headers().all("Host");
+        var hostValues = request.headers().all(HOST);
         if (hostValues.isEmpty()) {
             return request.version() == HttpVersion.HTTP_1_1 ? "Missing Host header" : null;
         }

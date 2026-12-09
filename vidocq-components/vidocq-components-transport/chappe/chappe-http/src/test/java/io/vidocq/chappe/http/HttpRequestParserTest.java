@@ -94,7 +94,10 @@ class HttpRequestParserTest {
                 "POST / HTTP/1.0\nContent-Length: 0\n\n"
             })
     void refusesABareLf(String sent) {
-        var e = assertThrows(ParseException.class, () -> parse(emptyBuffer(), new SlicedChannel(sent, 3)));
+        var buffer = emptyBuffer();
+        var channel = new SlicedChannel(sent, 3);
+
+        var e = assertThrows(ParseException.class, () -> parse(buffer, channel));
         assertEquals(400, e.statusCode().code());
     }
 

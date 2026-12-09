@@ -226,9 +226,10 @@ public final class HttpRequestImpl implements Request, Headers {
         // path(), "/" when it has none (BUG-20261209-119).
         String absoluteAuthority = RequestTargets.absoluteFormAuthority(rawUri);
         if (absoluteAuthority != null) {
-            String targetScheme = rawUri.substring(0, rawUri.indexOf(':')).toLowerCase(Locale.ROOT);
-            return URI.create(
-                    targetScheme + "://" + absoluteAuthority + RequestTargets.absoluteFormPathAndQuery(rawUri));
+            // "http://" or "https://", in lower case
+            String schemeAndSlashes =
+                    rawUri.substring(0, rawUri.indexOf(':') + 3).toLowerCase(Locale.ROOT);
+            return URI.create(schemeAndSlashes + absoluteAuthority + RequestTargets.absoluteFormPathAndQuery(rawUri));
         }
         String host = firstOrNull("Host");
         String authority = host != null && !host.isEmpty() && HostSyntax.isHost(host) ? host : null;
