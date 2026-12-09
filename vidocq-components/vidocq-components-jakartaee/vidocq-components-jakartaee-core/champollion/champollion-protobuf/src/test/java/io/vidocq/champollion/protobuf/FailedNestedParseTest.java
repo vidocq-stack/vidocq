@@ -117,7 +117,7 @@ class FailedNestedParseTest {
     }
 
     @Test
-    void a_failed_map_value_gives_back_its_depth() throws IOException {
+    void a_failed_map_value_gives_back_its_depth() {
         byte[] bad = withBadLeaf(Node.chain(20, false));
         Keyed keyed = new Keyed(Map.of(), Map.of(), Map.of(1, Node.chain(20, false)));
         byte[] good = Protobuf.toByteArray(keyed);

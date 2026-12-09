@@ -752,8 +752,8 @@ public abstract sealed class CodedInputStream {
             long remainingBeforeLimit = (long) currentLimit - totalBytesRetired;
             if (remainingBeforeLimit <= 0) return false;
             long remainingBeforeSizeLimit = (long) sizeLimit - totalBytesRetired;
-            int toRead = (int) Math.min(buffer.length,
-                    Math.min(remainingBeforeLimit, Math.max(remainingBeforeSizeLimit, 1)));
+            // At least one byte, past the size limit too: it tells the end of the stream from a stream too large.
+            int toRead = Math.clamp(remainingBeforeSizeLimit, 1, (int) Math.min(buffer.length, remainingBeforeLimit));
             int read = in.read(buffer, 0, toRead);
             if (read <= 0) {
                 eof = true;

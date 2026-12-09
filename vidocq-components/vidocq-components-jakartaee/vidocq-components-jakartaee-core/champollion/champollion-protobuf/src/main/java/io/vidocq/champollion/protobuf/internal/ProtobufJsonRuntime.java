@@ -576,10 +576,28 @@ public final class ProtobufJsonRuntime {
      * the inner type URL to the wrappers of the inner one, and the chain is encoded once, at the top: encoding each
      * level as it was read copied every level below it (BUG-20261209-124).
      */
-    private record AnyParts(String typeUrl, byte[] payload, List<String> wrappers) {
+    record AnyParts(String typeUrl, byte[] payload, List<String> wrappers) {
 
         static AnyParts of(String typeUrl, byte[] value) {
             return new AnyParts(typeUrl, value, new ArrayList<>());
+        }
+
+        /** By the content of the payload, not by the identity of its array. */
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof AnyParts(String url, byte[] bytes, List<String> around)
+                    && typeUrl.equals(url) && java.util.Arrays.equals(payload, bytes) && wrappers.equals(around);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * (31 * typeUrl.hashCode() + java.util.Arrays.hashCode(payload)) + wrappers.hashCode();
+        }
+
+        @Override
+        public String toString() {
+            return "AnyParts[typeUrl=" + typeUrl + ", payload=" + java.util.Arrays.toString(payload)
+                    + ", wrappers=" + wrappers + "]";
         }
 
         /** This {@code Any} as the value of an {@code Any} of {@code outerTypeUrl}. */
@@ -631,10 +649,8 @@ public final class ProtobufJsonRuntime {
                         length);
     }
 
-    private static AnyParts readAnyParts(JsonObject obj, int depth) throws java.io.IOException {
-        checkDepth(depth);
-        // Spec: empty Any {} = default Any (type_url="", value=byte[0]).
-        if (obj.isEmpty()) return AnyParts.of("", new byte[0]);
+    /** The {@code @type} of a non-empty {@code Any} object, checked; {@code null} for {@code {"@type": ""}} alone. */
+    private static String anyTypeUrl(JsonObject obj) throws IOException {
         if (!obj.containsKey(ANY_TYPE)) {
             throw new java.io.IOException("Any object must contain @type");
         }
@@ -648,12 +664,19 @@ public final class ProtobufJsonRuntime {
         // Also: empty @type with other fields present = invalid (a partial Any
         // is ambiguous).
         if (typeUrl.indexOf('/') < 0) {
-            if (typeUrl.isEmpty() && obj.size() == 1) {
-                // {"@type": ""} seul = Any default.
-                return AnyParts.of("", new byte[0]);
-            }
+            if (typeUrl.isEmpty() && obj.size() == 1) return null;
             throw new java.io.IOException("Any.@type invalid: '" + typeUrl + "' (expected base/full.name)");
         }
+        return typeUrl;
+    }
+
+    private static AnyParts readAnyParts(JsonObject obj, int depth) throws java.io.IOException {
+        checkDepth(depth);
+        // Spec: empty Any {} = default Any (type_url="", value=byte[0]).
+        if (obj.isEmpty()) return AnyParts.of("", new byte[0]);
+        String typeUrl = anyTypeUrl(obj);
+        // {"@type": ""} seul = Any default.
+        if (typeUrl == null) return AnyParts.of("", new byte[0]);
         String fullName = TypeRegistry.fullNameFromTypeUrl(typeUrl);
         Class<?> type = TypeRegistry.lookup(fullName);
 
