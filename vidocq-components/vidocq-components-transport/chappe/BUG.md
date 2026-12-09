@@ -5,6 +5,24 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261209-116 — HTTP/2: a `host` field that differed from `:authority` was served
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h2-hardening`
+- **Module**: `chappe-http` (`Http2Connection`)
+- **Origin**: review of BUG-20261205-86; reproduced end to end
+- **Symptom**: an HTTP/2 request with `:authority: example.com` and `host: other.example` reached the handler, which
+  read `Host: other.example` (and `req.uri()` was built from it). RFC 9113 §8.3.1 says a server should treat such a
+  request as malformed. A front proxy that routes on `:authority` and an application that trusts `Host` saw two
+  different authorities.
+- **Minimal repro**: `Http2RequestFieldsTest.aHostThatDiffersFromTheAuthorityIsRefused` (five pairs, among them
+  another host, another port, and the default port of the other scheme: all `200`); red before the fix.
+- **Cause**: `applyPseudoHeaders` checked that each was `host[:port]`, never that they agreed.
+- **Fix**: when a request carries both, they must name the same authority, the host compared without regard to case
+  and the default port of `:scheme`, or an empty port, counted as none (`example.com:443` agrees with `example.com`
+  over `https`, not over `http`); otherwise `400` on the stream, before the handler runs
+  (`aHostThatNamesTheAuthorityIsServed` for the pairs that agree). No public API change.
+
 ## BUG-20261209-115 — HTTP/2: a field of an empty name failed the connection with a WARNING and INTERNAL_ERROR
 
 - **Date**: 2026-12-09

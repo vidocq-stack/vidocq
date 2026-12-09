@@ -110,7 +110,7 @@ Without TLS, Chappe supports HTTP/2 cleartext (h2c) with **prior knowledge** onl
 
 A response's connection-specific fields (`Connection`, `Keep-Alive`, `Proxy-Connection`, `Transfer-Encoding`, `Upgrade`, and `TE` other than `trailers`) are not sent over HTTP/2: RFC 9113 §8.2.2 makes a message carrying one malformed. Chappe leaves them out of the headers and the trailers, and trims leading and trailing spaces and tabs from every value (§8.2.1). Over HTTP/1.1 they are sent as set.
 
-An HTTP/2 request carries its authority in the `:authority` pseudo-header, not in a `Host` field (RFC 9113 §8.3.1). Chappe hands it to the handler as the `host` header, unless the request carries one, so `req.header("Host")` and `req.uri()` read the same on both protocols (CHAPPE-047).
+An HTTP/2 request carries its authority in the `:authority` pseudo-header, not in a `Host` field (RFC 9113 §8.3.1). Chappe hands it to the handler as the `host` header, unless the request carries one, so `req.header("Host")` and `req.uri()` read the same on both protocols (CHAPPE-047). A request that carries both must name the same authority in each, the host compared without regard to case and the default port of its `:scheme` the same as none; otherwise it is answered `400 Bad Request` on its stream, before any handler runs (RFC 9113 §8.3.1, BUG-20261209-116).
 
 Not supported over HTTP/2:
 

@@ -32,6 +32,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The fields of an HTTP/2 request that RFC 9113 §8.2.1 and §8.3.1 make malformed are answered {@code 400} on their
@@ -68,6 +70,54 @@ class Http2RequestFieldsTest {
     @Test
     void aFieldOfAnEmptyNameIsRefusedOnItsStreamAlone() throws IOException {
         assertRefusedThenServed(requestHeaders("GET", "/", "", "value"));
+    }
+
+    /**
+     * A {@code host} field that names another authority than {@code :authority} is malformed (RFC 9113 §8.3.1). It
+     * used to be served, the handler reading a {@code Host} the request's {@code :authority} contradicts
+     * (BUG-20261209-116).
+     */
+    @ParameterizedTest
+    @CsvSource({
+        "http, example.com, other.example",
+        "http, example.com, example.com:8080",
+        "http, example.com:8080, example.com",
+        "https, example.com, example.com:80",
+        "http, example.com:80, example.com:443"
+    })
+    void aHostThatDiffersFromTheAuthorityIsRefused(String scheme, String authority, String host) throws IOException {
+        assertRefusedThenServed(request(scheme, authority, "host", host));
+    }
+
+    /** The same authority, spelt in another case or with the default port of the scheme, is served. */
+    @ParameterizedTest
+    @CsvSource({
+        "http, example.com, example.com",
+        "http, example.com, EXAMPLE.com",
+        "http, example.com, example.com:80",
+        "http, example.com:80, example.com",
+        "https, example.com:443, example.com",
+        "https, [::1], [::1]:443"
+    })
+    void aHostThatNamesTheAuthorityIsServed(String scheme, String authority, String host) throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, request(scheme, authority, "host", host));
+            h2.flush();
+            assertEquals(new Reply("200", host), h2.reply(1));
+        }
+    }
+
+    /** A GET of {@code /} with this {@code :scheme} and {@code :authority}, then {@code extra} name/value pairs. */
+    private static byte[] request(String scheme, String authority, String... extra) {
+        var block = concat(
+                literalWithoutIndexing(":method", "GET"),
+                literalWithoutIndexing(":scheme", scheme),
+                literalWithoutIndexing(":authority", authority),
+                literalWithoutIndexing(":path", "/"));
+        for (int i = 0; i < extra.length; i += 2) {
+            block = concat(block, literalWithoutIndexing(extra[i], extra[i + 1]));
+        }
+        return block;
     }
 
     /** Sends {@code block} on stream 1, expects {@code 400}, then a valid GET on stream 3 served. */

@@ -1859,6 +1859,7 @@ public final class Http2Connection {
      */
     private static StatusCode applyPseudoHeaders(HttpRequestImpl request, int count, boolean fieldsWellFormed) {
         String authority = null;
+        String scheme = null;
         String path = null;
         String method = null;
         boolean wellFormed = fieldsWellFormed;
@@ -1876,6 +1877,7 @@ public final class Http2Connection {
                 wellFormed &= HostSyntax.isHost(value);
             } else if (PSEUDO_SCHEME.equals(name)) {
                 // Checked, not applied: the scheme of uri() is the connection's.
+                scheme = value;
                 wellFormed &= HostSyntax.isScheme(value);
             } else if (PSEUDO_PATH.equals(name)) {
                 path = value;
@@ -1894,8 +1896,39 @@ public final class Http2Connection {
         int hosts = hostFields(request);
         if (authority != null && hosts == 0) {
             request.addHeader("host", authority);
+        } else if (authority != null && hosts == 1) {
+            // A host field that names another authority than :authority is malformed (RFC 9113 §8.3.1): the
+            // handler would read a Host the request contradicts (BUG-20261209-116).
+            wellFormed &= sameAuthority(authority, hostField(request), scheme);
         }
         return methodAndPathStatus(request, method, path, wellFormed && hosts >= 0 && hosts <= 1);
+    }
+
+    /**
+     * Whether {@code authority} and {@code host} name the same authority: the host is case-insensitive (RFC 3986
+     * §3.2.2), and the default port of {@code scheme}, or an empty port, is the same as none (§6.2.3).
+     */
+    private static boolean sameAuthority(String authority, String host, String scheme) {
+        return withoutDefaultPort(authority, scheme).equalsIgnoreCase(withoutDefaultPort(host, scheme));
+    }
+
+    /** {@code authority} without the default port of {@code scheme}, nor an empty port. */
+    private static String withoutDefaultPort(String authority, String scheme) {
+        String defaultPort;
+        if ("https".equalsIgnoreCase(scheme)) defaultPort = ":443";
+        else if ("http".equalsIgnoreCase(scheme)) defaultPort = ":80";
+        else defaultPort = null;
+        String s = authority;
+        if (defaultPort != null && s.endsWith(defaultPort)) s = s.substring(0, s.length() - defaultPort.length());
+        return s.endsWith(":") ? s.substring(0, s.length() - 1) : s;
+    }
+
+    /** The value of the request's first {@code host} field. */
+    private static String hostField(HttpRequestImpl request) {
+        for (int i = 0; i < request.headerCount(); i++) {
+            if ("host".equalsIgnoreCase(request.headerName(i))) return request.headerValue(i);
+        }
+        return "";
     }
 
     /**
