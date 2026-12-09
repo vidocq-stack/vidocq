@@ -48,6 +48,7 @@ import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpConnection;
 import io.vidocq.chappe.http.SslHandler;
 import io.vidocq.chappe.http.h2.Http2Connection;
+import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
 
 /**
@@ -90,9 +91,11 @@ final class ChappeServer implements Server {
     /**
      * The HTTP/2 stream handlers still running after their connection ended, by peer, shared by
      * every HTTP/2 connection of this server: a peer cannot escape its handler limit by closing its
-     * connection and opening another (BUG-20261204-02).
+     * connection and opening another (BUG-20261204-02). The handlers of the streams run on the server's executor
+     * (BUG-20261209-113).
      */
-    private final OrphanedHandlers orphanedHandlers = new OrphanedHandlers();
+    private final Http2ServerResources http2Resources =
+            new Http2ServerResources(new OrphanedHandlers(), this::executeStream);
 
     ChappeServer(ServerConfig config, Handler handler) {
         this.config = config;
@@ -359,9 +362,9 @@ final class ChappeServer implements Server {
     /**
      * Runs the handler of an HTTP/2 stream on the server's executor, as the connections run: {@link #stop()}
      * interrupts it and waits for it up to {@code shutdownGracePeriod} (BUG-20261209-113). Rejected once the
-     * server stops, which refuses the stream.
+     * server stops, which refuses the stream. Package-private for its test.
      */
-    private void executeStream(Runnable task) {
+    void executeStream(Runnable task) {
         var exec = executor.get();
         if (exec == null) throw new RejectedExecutionException("The server is stopped");
         exec.execute(task);
@@ -484,15 +487,7 @@ final class ChappeServer implements Server {
             // HTTP/2 via ALPN — no pre-read, Http2Connection handles the preface
             readBuffer.clear();
             readBuffer.flip(); // empty
-            new Http2Connection(
-                            sslHandler,
-                            sslHandler,
-                            connectionInfo,
-                            handler,
-                            config,
-                            readBuffer,
-                            orphanedHandlers,
-                            this::executeStream)
+            new Http2Connection(sslHandler, sslHandler, connectionInfo, handler, config, readBuffer, http2Resources)
                     .run();
             return true;
         }
@@ -561,8 +556,7 @@ final class ChappeServer implements Server {
                             handler,
                             config,
                             readBuffer,
-                            orphanedHandlers,
-                            this::executeStream)
+                            http2Resources)
                     .run();
             return true;
         }

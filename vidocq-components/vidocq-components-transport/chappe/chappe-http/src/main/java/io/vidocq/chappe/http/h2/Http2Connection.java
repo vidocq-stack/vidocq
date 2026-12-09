@@ -48,6 +48,7 @@ import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
 import io.vidocq.chappe.http.internal.HostSyntax;
+import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.HttpTokens;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
 import io.vidocq.chappe.http.internal.RequestTargets;
@@ -295,16 +296,16 @@ public final class Http2Connection {
                 handler,
                 config,
                 readBuffer,
-                orphanedHandlers,
-                Http2Connection::startStreamThread);
+                new Http2ServerResources(orphanedHandlers, Http2Connection::startStreamThread));
     }
 
     /**
-     * Constructor of a server's connection whose stream handlers run on {@code streamExecutor}, one task per
-     * stream: the server's executor, so that stopping the server interrupts them and waits for them, as it
-     * does for the connections themselves (BUG-20261209-113). The executor must run each task on a thread of
-     * its own: a handler may block. A task it rejects (the server stopping) is a stream refused,
-     * RST_STREAM(REFUSED_STREAM). Like the constructor above, only {@code io.vidocq.chappe.core} can call it.
+     * Constructor of a server's connection: the handlers it leaves running are charged as above, and its stream
+     * handlers run on the executor of {@code server}, one task per stream: the server's executor, so that stopping
+     * the server interrupts them and waits for them, as it does for the connections themselves (BUG-20261209-113).
+     * The executor must run each task on a thread of its own: a handler may block. A task it rejects (the server
+     * stopping) is a stream refused, RST_STREAM(REFUSED_STREAM). The type of {@code server} is exported to
+     * {@code io.vidocq.chappe.core} alone, so no other module can call this constructor.
      */
     public Http2Connection(
             ReadableByteChannel readChannel,
@@ -313,10 +314,9 @@ public final class Http2Connection {
             Handler handler,
             ServerConfig config,
             ByteBuffer readBuffer,
-            OrphanedHandlers orphanedHandlers,
-            Executor streamExecutor) {
-        this.streamExecutor = java.util.Objects.requireNonNull(streamExecutor, "streamExecutor");
-        this.orphanedHandlers = java.util.Objects.requireNonNull(orphanedHandlers, "orphanedHandlers");
+            Http2ServerResources server) {
+        this.streamExecutor = server.streamExecutor();
+        this.orphanedHandlers = server.orphanedHandlers();
         this.peer = connectionInfo == null ? null : OrphanedHandlers.peerOf(connectionInfo.remoteAddress());
         this.readChannel = readChannel;
         this.writeChannel = writeChannel;
