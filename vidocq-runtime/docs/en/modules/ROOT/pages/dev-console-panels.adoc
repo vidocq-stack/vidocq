@@ -794,9 +794,11 @@ override {"key":"vidocq.pool.maxSize","value":"8","$shape":{"value":{"type":"int
 |===
 
 A current value that is not among a list's values is added at its end, and a number field falls back to text for a
-value that is no number, so the button never loses what it fills. The shape changes the field only: the action checks
-the value it receives as it checks any argument. An argument with allowed values keeps its list, and a `"$shape"`
-naming an argument the action does not have is ignored. The `config` panel's override uses it
+value that is no number, so the button never loses what it fills. An empty value, or the `"***"` of a masked one,
+starts a list with an empty choice for the user to make: the mask is never offered. A replay without a shape gives
+the argument back its text field, whatever an earlier replay made of it. The shape changes the field only: the
+action checks the value it receives as it checks any argument. An argument with allowed values keeps its list, and
+a `"$shape"` naming an argument the action does not have is ignored. The `config` panel's override uses it
 (xref:dev-console.adoc#config-override[Override a key]).
 
 [#selector]

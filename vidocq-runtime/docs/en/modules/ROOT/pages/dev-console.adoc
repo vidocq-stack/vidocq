@@ -334,14 +334,17 @@ An override is a system property: it wins over the application's files and the e
 
 What is refused, in one line and without a reload:
 
-* a value the key's type does not take: `not overridden: 'abc' is not an int`, or a value outside its allowed values. A key of no known type takes any value;
-* a key the dev launch or the console rests on: `vidocq.dev.*`, `vidocq.app.*`, `vidocq.devconsole.*`, `vidocq.launch.mode`, and the JVM's `java.*`, `jdk.*` and `sun.*`;
+* a value the key's type does not take: `not overridden: 'abc' is not an int`, or a value outside its allowed values;
+* for a key of any type but a plain `string`, an empty value or white space around it, `not overridden: ' 8080' has white space around it: the key takes a value of type int without it`: MicroProfile Config reads an empty value as a missing one, and neither the runtime's converters nor Ravel's trim a value, so either would fail the boot. A plain `string` takes both as they are, and a key of no known type takes any value, an empty one included: that is how a property clears an optional key;
+* a key the launch mode or the console rests on, however it is spelled — with a `%profile.` prefix, quoted segments, `[0]` indexes, in capitals: `vidocq.launch.mode`, `vidocq.profile` and `mp.config.profile`, which could boot a `prod` or `test` launch without the console; `vidocq.config.*`, which names a configuration file that could switch it off; `vidocq.dev.*`, `vidocq.app.*`, `vidocq.devconsole.*`, and the JVM's `java.*`, `jdk.*` and `sun.*`;
 * an override in a launch without a reload loop, such as `vidocq:run`: the value would apply at the next start only;
 * a reset of a key that is not overridden.
 
-The reply names the key and the value, without a URL's credentials, and never the value of a <<config-panel,secret>> key: `app.password overridden: the application reloads`. The console's log line repeats that reply.
+The reply names the key and the value, without a URL's credentials, and never the value of a <<config-panel,secret>> key, nor any part of it in a refusal: `app.password overridden: the application reloads`. A key is a secret by its last segment without its quotes and indexes, so `app.api-key[0]` and `"db.password"` are secrets too. The console's log line repeats that reply.
 
-A value the application cannot boot with, such as a port another process holds, stops the boot, and the JVM with it: the console goes too, so the override cannot be reset from the page. `vidocq:dev` says so — `The application stopped with exit code 1, and the dev console with it` — and the next change of the sources starts the application in a new JVM, without any override.
+A value the application cannot boot with, such as a port another process holds, stops the boot, and the JVM with it: the console goes too, so the override cannot be reset from the page. `vidocq:dev` says so — `The application stopped with exit code 1, and the dev console with it` — and the next change of the sources starts the application in a new JVM, without any override. An exit on Ctrl+C is no failure and says nothing.
+
+A change of the sources that only redefines classes, written while an override's reload is still pending, reloads as that override asked: the dev mode writes the pending reload again rather than replace it.
 
 [#cdi-panel]
 === CDI (Vauban)
