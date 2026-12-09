@@ -432,6 +432,7 @@ class RequestPathCanonicalisationTest {
         deploy(null);
         var r = send("OPTIONS", "*");
         assertEquals(200, r.status(), r.body());
-        assertEquals("GET, HEAD, OPTIONS", r.header("Allow"));
+        // The container answers it, not the default servlet (BUG-20261209-128).
+        assertEquals("GET, HEAD, POST, PUT, DELETE, OPTIONS", r.header("Allow"));
     }
 }

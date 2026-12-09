@@ -1,5 +1,26 @@
 # BUG.md — foy
 
+## BUG-20261209-128 — `OPTIONS *` reaches the application's `/` servlet past security constraints and filters
+
+- Date: 2026-12-09.
+- Symptom: `ChappeServletBridge.resolve` kept the asterisk-form target `*` unchanged, `admitted()` returned `true` for
+  it before `WebSecurity.admit`, and the dispatcher mapped it to the servlet of `/`, the application's own included;
+  a filter mapped to `/*` does not match `*`. With a constraint on `/*` (role `admin`) and a refusing filter on `/*`,
+  `GET /x` was 401 while `OPTIONS *` ran the application's `/` servlet and answered 200 with its body, in a root
+  context and in `/ctx` alike. Reach: only when the Foy handler is the Chappe server's handler itself (a standalone
+  `FoyChappeBoot` server, `foy-zap-target`); a Chappe `Router` never routes `*` to a mount. Chappe already refuses `*`
+  with any other method on the wire (`RequestTargets`, BUG-20261205-86), but the bridge dispatched `GET *`, `POST *`
+  and the rest the same way when a transport handed them over.
+- Repro: `AsteriskFormTargetTest` (`foy-core`): `optionsAsteriskIsAnsweredByTheContainerWithoutAnyApplicationCode`
+  (root and `/ctx`) failed with the `/` servlet's body and no `Allow`, and
+  `theHandlerRefusesTheAsteriskForAnyOtherMethodBeforeAnyApplicationCode` with 200 for `GET *` given to the handler.
+- Cause: `*` was treated as a path to dispatch, exempt from the security check.
+- Status: FIXED on `fix/foy-asterisk-target`. The bridge answers `*` before any listener, filter, servlet, error page
+  or constraint: `OPTIONS *` gets 200, `Allow: GET, HEAD, POST, PUT, DELETE, OPTIONS` (Tomcat's list) and no body;
+  any other method a plain 400, as Chappe answers it. `admitted()` exempts no path any more, and `serves()` claims
+  `*` (the bridge answers it). `RequestPathCanonicalisationTest.optionsAsteriskIsNotRefused` now expects that
+  `Allow`.
+
 ## BUG-20261206-110 — No limit on live HTTP sessions: every anonymous GET of a FORM-protected URL keeps one
 
 - Date: 2026-12-06.
@@ -1727,7 +1748,8 @@ Statuses: `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
     request now uses the canonical path found through the wrapper chain
     (`HttpServletRequestImpl.canonicalDispatchUri`); the context path is removed on a segment
     boundary (`/ctx;x=1/a` → `/a`, `/ctx2/a` → 404); segments made only of dots and spaces
-    (`...`, `..%20`) are refused with 400; `OPTIONS *` is dispatched unchanged.
+    (`...`, `..%20`) are refused with 400; `OPTIONS *` is dispatched unchanged (superseded by
+    BUG-20261209-128: the bridge answers it).
 
 ## BUG-20261009-03 — error dispatch shows the error-page location's paths only to the default servlet
 

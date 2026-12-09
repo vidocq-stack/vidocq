@@ -98,6 +98,10 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     private static final System.Logger LOG = System.getLogger(ChappeServletBridge.class.getName());
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String TEXT_PLAIN = "text/plain";
+    /** The asterisk-form request target (RFC 9112 section 3.2.4): only {@code OPTIONS} may use it. */
+    private static final String ASTERISK = "*";
+    /** The {@code Allow} header of the answer to {@code OPTIONS *}: the methods the server dispatches, as Tomcat. */
+    private static final String SERVER_ALLOW = "GET, HEAD, POST, PUT, DELETE, OPTIONS";
     /** The {@code Retry-After} of a request refused during an undeploy. */
     private static final String RETRY_AFTER_UNDEPLOY = Long.toString(VidocqServletContext.UNDEPLOY_RETRY_AFTER_SECONDS);
     /** Request attribute set once the failure of a request was answered (error page or direct status). */
@@ -148,6 +152,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * No filter runs: a filter mapped to {@code /*} does not see a request the application does not serve.
      */
     public boolean serves(Request request) {
+        // The asterisk-form: the bridge answers it (OPTIONS) or refuses it (400) itself.
+        if (ASTERISK.equals(request.path())) return true;
         String rawPath = UrlSession.of(request.path()).path();
         Resolution resolution = resolve(rawPath);
         // 404 (outside the context, a protected path): not the application's. 400: the bridge answers it.
@@ -155,7 +161,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         String path = resolution.path();
         Optional<ServletDispatcher.Mapping> match = dispatcher.find(path);
         if (match.isEmpty()) return false;
-        if ("*".equals(rawPath) || !isContainerDefault(match)) return true;
+        if (!isContainerDefault(match)) return true;
         if (welcomeRedirect(rawPath, path, null) != null) return true;
         if (path.endsWith("/")) return welcomeTarget(path) != null;
         return servletContext.getResourcePaths(path + "/") == null && isReadableResource(path);
@@ -491,6 +497,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     }
 
     private Response handle(Request request, List<HttpServletRequestImpl> requests, HttpServletResponseImpl res) {
+        if (ASTERISK.equals(request.path())) return asteriskForm(request.method());
         var url = UrlSession.of(request.path());
         String rawPath = url.path();
         Resolution resolution = resolve(rawPath);
@@ -498,7 +505,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         var incoming = new Incoming(request, requests, res, resolution.path(), url.sessionId());
         String path = resolution.path();
         Optional<ServletDispatcher.Mapping> match = dispatcher.find(path);
-        if (!"*".equals(rawPath) && isContainerDefault(match)) {
+        if (isContainerDefault(match)) {
             // Section 10.10: only the container default servlet resolves welcome files; an exact,
             // prefix or extension servlet, or an application "/" servlet, handles the path itself.
             String redirect = welcomeRedirect(rawPath, path, request.query());
@@ -516,9 +523,6 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
 
     /** The canonical path of {@code rawPath} (section 3.5.2), or the status refusing it before any mapping. */
     private Resolution resolve(String rawPath) {
-        // "OPTIONS *" (RFC 9110 section 9.3.7): the asterisk-form target names the server, not
-        // a path; it is dispatched unchanged, as before canonicalisation existed.
-        if ("*".equals(rawPath)) return new Resolution(rawPath, 0);
         // Strip the context path on a segment boundary; a path outside the context is a 404.
         String relative = RequestPaths.stripContextPath(rawPath, contextPath);
         if (relative == null) return Resolution.refused(404);
@@ -722,12 +726,26 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
 
     /**
      * Section 13.8: the constraint of the canonical path, for the original request only, before
-     * any target (the container default servlet and unmapped paths included). {@code OPTIONS *}
-     * names the server, not a resource.
+     * any target (the container default servlet and unmapped paths included). No dispatched
+     * request is exempt: the asterisk-form never reaches a target (BUG-20261209-128).
      */
     private boolean admitted(HttpServletRequestImpl req, HttpServletResponseImpl res, String path)
             throws IOException, ServletException {
-        return "*".equals(path) || servletContext.security().admit(req, res, path);
+        return servletContext.security().admit(req, res, path);
+    }
+
+    /**
+     * The container's answer to the asterisk-form target {@code *} (RFC 9110 section 9.3.7, RFC 9112
+     * section 3.2.4), which names the server, not one of the application's resources: {@code OPTIONS}
+     * gets 200 with the methods the server dispatches and no body, any other method a plain 400, as
+     * Chappe answers it on the wire. No listener, filter, servlet, error page or constraint of the
+     * application sees it (BUG-20261209-128).
+     */
+    private static Response asteriskForm(HttpMethod method) {
+        if (method != HttpMethod.OPTIONS) {
+            return plainText(StatusCode.BAD_REQUEST).body(asciiBody("Bad Request")).build();
+        }
+        return Response.builder().status(StatusCode.OK).header("Allow", SERVER_ALLOW).body(Body.empty()).build();
     }
 
     /**

@@ -502,7 +502,7 @@ A request answers `400 Bad Request` before any filter or servlet runs when the p
 * holds a raw backslash, a control character or a non-ASCII character (a stricter choice than the grammar requires: send non-ASCII names percent-encoded);
 * has a segment made only of dots and spaces (`...`, `..%20`), or a `..` climbing above the context root.
 
-A path outside the context path (`/app2/x` for context `/app`) is 404; the context path is stripped on a segment boundary. `OPTIONS *` is passed unchanged to the default servlet. The context path configured on the builder is validated at deployment; the root context is the empty string everywhere (`ServletContext.getContextPath()`, `HttpServletRequest.getContextPath()`, the session cookie path is `/`).
+A path outside the context path (`/app2/x` for context `/app`) is 404; the context path is stripped on a segment boundary. The asterisk-form target `*` names the server, not a resource: Foy answers `OPTIONS *` itself, with `200`, `Allow: GET, HEAD, POST, PUT, DELETE, OPTIONS` and no body, and refuses `*` with any other method with a plain `400`; no listener, filter, servlet, error page or security constraint of the application sees either [.tag-new]#NEW#. The context path configured on the builder is validated at deployment; the root context is the empty string everywhere (`ServletContext.getContextPath()`, `HttpServletRequest.getContextPath()`, the session cookie path is `/`).
 
 == Error pages
 
