@@ -9,7 +9,7 @@ minimal repro, cause hypothesis, status.
 ## BUG-20261209-142 — Without MicroProfile Config, a UTF-8 `microprofile-config.properties` reads `CafÃ©` (Vidocq/vidocq#1005)
 
 - **Opening date**: 2026-12-09
-- **Status**: FIXED on `fix/config-properties-utf8`
+- **Status**: FIXED in `eadab0c5f`
 - **Symptom**: with no MicroProfile Config implementation, `mp.metrics.tags=app=Café` in a UTF-8
   `META-INF/microprofile-config.properties` gives the tag value `CafÃ©`.
 - **Minimal reproduction**: `MetricsConfigTest.theFileIsReadAsUtf8ElseAsIso88591`: a class loader serving only that
