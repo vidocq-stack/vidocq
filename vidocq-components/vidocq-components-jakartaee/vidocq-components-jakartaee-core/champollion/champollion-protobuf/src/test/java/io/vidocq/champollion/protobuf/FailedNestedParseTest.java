@@ -57,6 +57,9 @@ class FailedNestedParseTest {
             @ProtobufField(number = 3, type = FieldType.MAP, mapKey = FieldType.INT32,
                     mapValue = FieldType.MESSAGE) Map<Integer, Node> nodes) {}
 
+    private static final Parser<Node> NODES = Protobuf.parser(Node.class);
+    private static final Parser<Keyed> KEYED = Protobuf.parser(Keyed.class);
+
     /** The bytes of {@code node} whose innermost {@code a = 1} is sent with the FIXED32 wire type. */
     private static byte[] withBadLeaf(Node node) {
         byte[] bytes = Protobuf.toByteArray(node);
@@ -81,7 +84,7 @@ class FailedNestedParseTest {
     private static void skipBadMessage(CodedInputStream in) throws IOException {
         int old = in.pushLimit(in.readRawVarint32());
         try {
-            assertThrows(MalformedProtobufException.class, () -> Protobuf.parser(Node.class).parseFrom(in));
+            assertThrows(MalformedProtobufException.class, () -> NODES.parseFrom(in));
             in.skipRawBytes(in.getBytesUntilLimit());
         } finally {
             in.popLimit(old);
@@ -91,7 +94,7 @@ class FailedNestedParseTest {
     private static Node readGoodMessage(CodedInputStream in) throws IOException {
         int old = in.pushLimit(in.readRawVarint32());
         try {
-            return Protobuf.parser(Node.class).parseFrom(in);
+            return NODES.parseFrom(in);
         } finally {
             in.popLimit(old);
         }
@@ -121,7 +124,7 @@ class FailedNestedParseTest {
         byte[] badKeyed = good.clone();
         System.arraycopy(bad, 0, badKeyed, badKeyed.length - bad.length, bad.length);
         CodedInputStream in = CodedInputStream.newInstance(badKeyed);
-        assertThrows(MalformedProtobufException.class, () -> Protobuf.parser(Keyed.class).parseFrom(in));
+        assertThrows(MalformedProtobufException.class, () -> KEYED.parseFrom(in));
         assertEquals(0, in.recursionDepth);
     }
 
@@ -140,22 +143,22 @@ class FailedNestedParseTest {
     void a_map_value_of_the_wrong_wire_type_is_refused() throws IOException {
         // key 1 (VARINT), then field 2 as a VARINT holding 2, then "AB": read as the string value "AB".
         byte[] bytes = mapEntry(1, 0x08, 0x01, 0x10, 0x02, 'A', 'B');
-        assertThrows(MalformedProtobufException.class, () -> Protobuf.parser(Keyed.class).parseFrom(bytes));
+        assertThrows(MalformedProtobufException.class, () -> KEYED.parseFrom(bytes));
         // A message value as a VARINT 0: read as an empty message.
         byte[] message = mapEntry(3, 0x08, 0x01, 0x10, 0x00);
-        assertThrows(MalformedProtobufException.class, () -> Protobuf.parser(Keyed.class).parseFrom(message));
+        assertThrows(MalformedProtobufException.class, () -> KEYED.parseFrom(message));
     }
 
     @Test
     void a_map_key_of_the_wrong_wire_type_is_refused() throws IOException {
         // field 1 as a VARINT holding 2, then "AB": read as the string key "AB"; value "C".
         byte[] bytes = mapEntry(2, 0x08, 0x02, 'A', 'B', 0x12, 0x01, 'C');
-        assertThrows(MalformedProtobufException.class, () -> Protobuf.parser(Keyed.class).parseFrom(bytes));
+        assertThrows(MalformedProtobufException.class, () -> KEYED.parseFrom(bytes));
     }
 
     @Test
     void well_formed_map_entries_still_read() throws IOException {
         Keyed keyed = new Keyed(Map.of(1, "one"), Map.of("k", "v"), Map.of(2, Node.chain(3, false)));
-        assertEquals(keyed, Protobuf.parser(Keyed.class).parseFrom(Protobuf.toByteArray(keyed)));
+        assertEquals(keyed, KEYED.parseFrom(Protobuf.toByteArray(keyed)));
     }
 }

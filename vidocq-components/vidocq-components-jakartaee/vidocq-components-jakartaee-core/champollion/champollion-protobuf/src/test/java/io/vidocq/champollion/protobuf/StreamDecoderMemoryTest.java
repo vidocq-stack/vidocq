@@ -60,6 +60,9 @@ class StreamDecoderMemoryTest {
             @ProtobufField(number = 1, type = FieldType.MESSAGE) Inner inner,
             @ProtobufField(number = 2, type = FieldType.INT32) int flag) {}
 
+    private static final Parser<Blob> BLOBS = Protobuf.parser(Blob.class);
+    private static final Parser<Wrapper> WRAPPERS = Protobuf.parser(Wrapper.class);
+
     /** The tag of a length-delimited {@code field}, then a length of {@code length}, and nothing after. */
     private static byte[] header(int field, int length) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -82,7 +85,7 @@ class StreamDecoderMemoryTest {
             assertThrows(MalformedProtobufException.class, () -> parse(Blob.class, known));
             assertThrows(MalformedProtobufException.class, () -> parse(Blob.class, unknown));
             assertThrows(MalformedProtobufException.class, () -> parse(KeepsUnknown.class, unknown));
-            assertThrows(MalformedProtobufException.class, () -> parse(KeepsUnknown.class, header(1, DECLARED)));
+            assertThrows(MalformedProtobufException.class, () -> parse(KeepsUnknown.class, known));
         });
         // Allocating the declared length took 48 MiB per parse.
         assertTrue(allocated < 1 << 20, "four truncated 5-byte messages allocated " + allocated + " bytes");
@@ -106,16 +109,15 @@ class StreamDecoderMemoryTest {
     @Test
     void a_stream_past_its_size_limit_is_refused_before_the_value_is_read() throws IOException {
         // The default limit: a header declaring more than it is refused at once, wherever the bytes would come from.
-        byte[] past = header(1, CodedInputStream.DEFAULT_SIZE_LIMIT);
-        MalformedProtobufException e = assertThrows(MalformedProtobufException.class,
-                () -> Protobuf.parser(Blob.class).parseFrom(endless(past)));
+        InputStream past = endless(header(1, CodedInputStream.DEFAULT_SIZE_LIMIT));
+        MalformedProtobufException e = assertThrows(MalformedProtobufException.class, () -> BLOBS.parseFrom(past));
         assertTrue(e.getMessage().contains("size limit"), e.getMessage());
 
         byte[] bytes = Protobuf.toByteArray(new Blob(new byte[2000]));
         CodedInputStream small = CodedInputStream.newInstance(new ByteArrayInputStream(bytes), 64);
         assertEquals(CodedInputStream.DEFAULT_SIZE_LIMIT, small.setSizeLimit(1000));
         MalformedProtobufException limited = assertThrows(MalformedProtobufException.class,
-                () -> Protobuf.parser(Blob.class).parseFrom(small));
+                () -> BLOBS.parseFrom(small));
         assertTrue(limited.getMessage().contains("size limit"), limited.getMessage());
 
         CodedInputStream raised = CodedInputStream.newInstance(new ByteArrayInputStream(bytes), 64);
@@ -132,7 +134,7 @@ class StreamDecoderMemoryTest {
         out.flush();
         CodedInputStream in = CodedInputStream.newInstance(new ByteArrayInputStream(bytes.toByteArray()));
         in.setSizeLimit(150);
-        assertThrows(MalformedProtobufException.class, () -> Protobuf.parser(Wrapper.class).parseFrom(in));
+        assertThrows(MalformedProtobufException.class, () -> WRAPPERS.parseFrom(in));
     }
 
     @Test
@@ -148,10 +150,72 @@ class StreamDecoderMemoryTest {
         out.writeInt32(2, 2);
         out.flush();
         byte[] smuggling = bytes.toByteArray();
-        assertThrows(MalformedProtobufException.class,
-                () -> Protobuf.parser(Wrapper.class).parseFrom(smuggling));
-        assertThrows(MalformedProtobufException.class,
-                () -> Protobuf.parser(Wrapper.class).parseFrom(new ByteArrayInputStream(smuggling)));
+        assertThrows(MalformedProtobufException.class, () -> WRAPPERS.parseFrom(smuggling));
+        InputStream stream = new ByteArrayInputStream(smuggling);
+        assertThrows(MalformedProtobufException.class, () -> WRAPPERS.parseFrom(stream));
+    }
+
+    @Test
+    void reset_size_counter_restarts_the_count_between_messages() throws IOException {
+        // Three messages of 600 bytes through one decoder limited to 1000: each fits, all of them do not.
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        CodedOutputStream out = CodedOutputStream.newInstance(bytes);
+        byte[] message = Protobuf.toByteArray(new Blob(new byte[595]));
+        for (int i = 0; i < 3; i++) {
+            out.writeRawVarint32(message.length);
+            out.writeRawBytes(message, 0, message.length);
+        }
+        out.flush();
+        byte[] stream = bytes.toByteArray();
+
+        CodedInputStream reset = CodedInputStream.newInstance(new ByteArrayInputStream(stream), 64);
+        reset.setSizeLimit(1000);
+        for (int i = 0; i < 3; i++) {
+            reset.resetSizeCounter();
+            assertEquals(595, readDelimited(reset).data().length);
+        }
+        assertTrue(reset.isAtEnd());
+
+        CodedInputStream counted = CodedInputStream.newInstance(new ByteArrayInputStream(stream), 64);
+        counted.setSizeLimit(1000);
+        readDelimited(counted);
+        MalformedProtobufException e = assertThrows(MalformedProtobufException.class, () -> readDelimited(counted));
+        assertTrue(e.getMessage().contains("size limit"), e.getMessage());
+    }
+
+    @Test
+    void reset_size_counter_is_refused_inside_a_pushed_limit() throws IOException {
+        CodedInputStream in = CodedInputStream.newInstance(new ByteArrayInputStream(new byte[10]));
+        int old = in.pushLimit(5);
+        assertThrows(IllegalStateException.class, in::resetSizeCounter);
+        in.popLimit(old);
+        in.resetSizeCounter();
+        assertEquals(Integer.MAX_VALUE, in.getBytesUntilLimit());
+        // An array is bounded by its own length: nothing to reset.
+        CodedInputStream array = CodedInputStream.newInstance(new byte[4]);
+        array.resetSizeCounter();
+        assertEquals(0, array.readRawByte());
+    }
+
+    @Test
+    void an_array_slice_past_the_array_is_refused_even_when_the_sum_overflows() throws IOException {
+        byte[] data = new byte[10];
+        assertThrows(IndexOutOfBoundsException.class,
+                () -> CodedInputStream.newInstance(data, 5, Integer.MAX_VALUE));
+        assertThrows(IndexOutOfBoundsException.class, () -> CodedInputStream.newInstance(data, 5, 6));
+        assertThrows(IndexOutOfBoundsException.class, () -> CodedInputStream.newInstance(data, -1, 2));
+        assertThrows(IndexOutOfBoundsException.class, () -> CodedInputStream.newInstance(data, 2, -1));
+        assertThrows(IndexOutOfBoundsException.class, () -> CodedInputStream.newInstance(data, 11, 0));
+        assertTrue(CodedInputStream.newInstance(data, 10, 0).isAtEnd());
+    }
+
+    private static Blob readDelimited(CodedInputStream in) throws IOException {
+        int old = in.pushLimit(in.readRawVarint32());
+        try {
+            return Protobuf.parser(Blob.class).parseFrom(in);
+        } finally {
+            in.popLimit(old);
+        }
     }
 
     @Test

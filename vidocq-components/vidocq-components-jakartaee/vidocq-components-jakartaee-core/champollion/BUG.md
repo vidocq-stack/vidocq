@@ -98,10 +98,12 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   the JSON reader accepts (the binary format counts two levels per list, JSON one). The JSON nesting limit of
   `champollion-jsonp` (500) is above the 200 JSON levels the reader already allows inside an `Any`: it adds nothing
   here.
-- **Still open** (read only): a chain through an application message (a message holding an `Any` that holds the
-  message again) is still encoded per level, `Protobuf.toByteArray` of each record: at most 100 levels, each copy
-  dropped once the level above holds it, so the allocation grows with the depth times the payload and the live memory
-  does not.
+- **Still open** (reproduced in review): a chain through an application message (a message holding an `Any` that
+  holds the message again) is still encoded per level, `Protobuf.toByteArray` of each record: 100 levels around a
+  256 KB payload, through a message with a repeated `Any` field, allocate 32 MB. At most 100 levels, and each copy is
+  dropped once the level above holds it, so the allocation grows with the depth times the payload and the live
+  memory does not. Suggested fix: a budget on the bytes the reader re-encodes along one path, as the writer's
+  (BUG-20261205-89): 16 times the outermost value, with a floor of 1 MiB.
 
 ## BUG-20261209-123 — Protobuf: the stream decoder allocates the length a peer declares, and has no size limit
 
@@ -132,9 +134,19 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   message, from an array and from a stream (`a_length_that_overflows_the_position_is_truncated_not_an_empty_message`:
   a message whose nested length wraps set the outer `flag` from the nested bytes). protobuf-java refuses it. Both
   decoders now compare the length with what is left before the limit, and fail as truncated.
+- **Found in review**:
+  - a caller reading many length-delimited messages through one decoder had no way to bound each message rather than
+    the whole stream: `resetSizeCounter()` (new, as in protobuf-java) restarts the count from the current position. It
+    is refused with an `IllegalStateException` inside a pushed limit (measured from where the count started), and does
+    nothing on a decoder over an array. The stream decoder computes what is left before its limits in `long`, as the
+    count is negative after a reset. Test: `reset_size_counter_restarts_the_count_between_messages`.
+  - `CodedInputStream.newInstance(byte[], offset, length)` checked `offset + length > data.length`: the sum wrapped
+    for a length near `Integer.MAX_VALUE`, and a slice past the array was accepted. It now compares the length with
+    what the array has after the offset. Test: `an_array_slice_past_the_array_is_refused_even_when_the_sum_overflows`.
 - **Change of behaviour**: a message read from an `InputStream` larger than 64 MiB is refused unless the limit is
   raised. Reading a large value from a stream costs about twice its size while it is read (chunks, then the joined
-  array), where it cost its size. New API: `setSizeLimit`, `DEFAULT_SIZE_LIMIT`, `SIZE_LIMIT_PROPERTY`; no break.
+  array), where it cost its size. New API: `setSizeLimit`, `resetSizeCounter`, `DEFAULT_SIZE_LIMIT`,
+  `SIZE_LIMIT_PROPERTY`; no break.
 
 ## BUG-20261206-109 — JSON: no nesting depth limit, a deep body ends in StackOverflowError
 

@@ -70,7 +70,8 @@ public abstract sealed class CodedInputStream {
 
     public static CodedInputStream newInstance(byte[] data, int offset, int length) {
         Objects.requireNonNull(data, "data");
-        if (offset < 0 || length < 0 || offset + length > data.length) {
+        // Compared with what is left, never summed: offset + length wrapped past Integer.MAX_VALUE and passed.
+        if (offset < 0 || length < 0 || offset > data.length || length > data.length - offset) {
             throw new IndexOutOfBoundsException(
                     "data.length=" + data.length + ", offset=" + offset + ", length=" + length);
         }
@@ -116,6 +117,17 @@ public abstract sealed class CodedInputStream {
         int old = sizeLimit;
         sizeLimit = newLimit;
         return old;
+    }
+
+    /**
+     * Restarts the count of bytes {@link #setSizeLimit(int)} bounds, from the current position: a caller that reads
+     * many messages through one decoder over an {@link InputStream} calls it before each, as with protobuf-java. A
+     * decoder over an array counts nothing.
+     *
+     * @throws IllegalStateException if a limit is pushed: it is measured from where the count started
+     */
+    public void resetSizeCounter() {
+        // A decoder over an array is bounded by its array.
     }
 
     // ------------------------------------------------------------------ Sub-stream limit
@@ -736,11 +748,12 @@ public abstract sealed class CodedInputStream {
             totalBytesRetired += bufferSize;
             bufferPos = 0;
             bufferSize = 0;
-            // Do not read past the current limit.
-            int remainingBeforeLimit = currentLimit - totalBytesRetired;
+            // Do not read past the current limit. In long: after resetSizeCounter, totalBytesRetired is negative.
+            long remainingBeforeLimit = (long) currentLimit - totalBytesRetired;
             if (remainingBeforeLimit <= 0) return false;
-            int remainingBeforeSizeLimit = sizeLimit - totalBytesRetired;
-            int toRead = Math.min(buffer.length, Math.min(remainingBeforeLimit, Math.max(remainingBeforeSizeLimit, 1)));
+            long remainingBeforeSizeLimit = (long) sizeLimit - totalBytesRetired;
+            int toRead = (int) Math.min(buffer.length,
+                    Math.min(remainingBeforeLimit, Math.max(remainingBeforeSizeLimit, 1)));
             int read = in.read(buffer, 0, toRead);
             if (read <= 0) {
                 eof = true;
@@ -762,6 +775,18 @@ public abstract sealed class CodedInputStream {
         public boolean isAtEnd() throws IOException {
             if (totalBytesRead() >= currentLimit) return true;
             return bufferPos == bufferSize && !refill();
+        }
+
+        /**
+         * Counts from the current position: the bytes consumed so far no longer count against the size limit, those
+         * buffered after it still do. Only between messages: a pushed limit is measured from where the count started.
+         */
+        @Override
+        public void resetSizeCounter() {
+            if (currentLimit != Integer.MAX_VALUE) {
+                throw new IllegalStateException("resetSizeCounter() inside a pushed limit");
+            }
+            totalBytesRetired = -bufferPos;
         }
 
         @Override
