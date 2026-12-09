@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -91,6 +92,27 @@ class ExternalFileConfigSourceTest {
                 key -> CONFIG_FILE.equals(key) ? "staging.properties" : null, dir).getValue("shop.name"));
         assertNull(ExternalFileConfigSource.asApplicationReads(key -> null, dir.resolve("settings/none"))
                 .getValue("shop.name"));
+    }
+
+    /** BUG-20261209-140 (Vidocq/vidocq#1005): the file is read as UTF-8, the encoding of the project. */
+    @Test
+    void theFileIsReadAsUtf8() throws IOException {
+        Files.writeString(dir.resolve("vidocq.properties"), "greeting.name=Sébastien € 😀\n",
+                StandardCharsets.UTF_8);
+        assertEquals("Sébastien € 😀", readFromDirectory());
+    }
+
+    /** A file written for the old rule, in ISO-8859-1, is not valid UTF-8 and keeps its meaning. */
+    @Test
+    void aFileThatIsNotUtf8IsReadAsIso88591() throws IOException {
+        Files.writeString(dir.resolve("vidocq.properties"), "greeting.name=Sébastien\n",
+                StandardCharsets.ISO_8859_1);
+        assertEquals("Sébastien", readFromDirectory());
+    }
+
+    private String readFromDirectory() {
+        return ExternalFileConfigSource.asApplicationReads(key -> CONFIG_DIR.equals(key) ? dir.toString() : null, dir)
+                .getValue("greeting.name");
     }
 
     /** An application started without the file it was given would run on other settings. */

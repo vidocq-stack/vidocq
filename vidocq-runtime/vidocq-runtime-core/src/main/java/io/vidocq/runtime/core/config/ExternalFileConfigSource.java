@@ -182,7 +182,7 @@ public final class ExternalFileConfigSource implements ConfigSource {
         Properties props = new Properties();
         if (file == null) return props;
         try (InputStream is = Files.newInputStream(file)) {
-            props.load(is);
+            PropertiesFiles.load(props, is);
             LOG.log(System.Logger.Level.INFO,
                     "Loaded external config from " + file + " (" + props.size() + " entries)");
         } catch (IOException e) {

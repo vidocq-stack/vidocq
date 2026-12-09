@@ -43,6 +43,11 @@ import javax.tools.StandardLocation;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
+import java.io.StringReader;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -249,7 +254,7 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
                 FileObject fo = filer.getResource(StandardLocation.CLASS_OUTPUT, "", file);
                 Properties props = new Properties();
                 try (InputStream in = fo.openInputStream()) {
-                    props.load(in);
+                    props.load(new StringReader(text(in.readAllBytes())));
                 }
                 for (String key : props.stringPropertyNames()) {
                     String name = namedDatasourceOf(key);
@@ -262,6 +267,24 @@ public final class VidocqDataSourcesProcessor extends AbstractProcessor {
             }
         }
         return names;
+    }
+
+    /**
+     * The text of a configuration file, decoded as the runtime decodes it at start: UTF-8, else ISO-8859-1 when the
+     * bytes are not valid UTF-8, a UTF-8 byte order mark at the start dropped (BUG-20261209-140). A processor depends
+     * on no runtime module, so it decodes the file itself.
+     */
+    private static String text(byte[] bytes) {
+        try {
+            String text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
+            return text.startsWith("\uFEFF") ? text.substring(1) : text;
+        } catch (CharacterCodingException _) {
+            return new String(bytes, StandardCharsets.ISO_8859_1);
+        }
     }
 
     /**

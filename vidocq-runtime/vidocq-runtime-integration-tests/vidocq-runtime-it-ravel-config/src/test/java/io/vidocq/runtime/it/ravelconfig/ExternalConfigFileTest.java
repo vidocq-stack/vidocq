@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -90,6 +91,21 @@ class ExternalConfigFileTest {
     void theExternalFileNamesTheProfile() throws IOException {
         external("vidocq.profile=dev");
         assertShopName("GaufreStack Dev");
+    }
+
+    /** BUG-20261209-140 (Vidocq/vidocq#1005): the external file is read as UTF-8, the encoding of the project. */
+    @Test
+    void theExternalFileIsReadAsUtf8() throws IOException {
+        Files.writeString(dir.resolve("vidocq.properties"), "shop.name=Sébastien € 😀",
+                StandardCharsets.UTF_8);
+        assertShopName("Sébastien € 😀");
+    }
+
+    /** A file written for the old rule, in ISO-8859-1, is not valid UTF-8 and keeps its meaning. */
+    @Test
+    void anExternalFileThatIsNotUtf8IsReadAsIso88591() throws IOException {
+        Files.writeString(dir.resolve("vidocq.properties"), "shop.name=Sébastien", StandardCharsets.ISO_8859_1);
+        assertShopName("Sébastien");
     }
 
     private void external(String content) throws IOException {

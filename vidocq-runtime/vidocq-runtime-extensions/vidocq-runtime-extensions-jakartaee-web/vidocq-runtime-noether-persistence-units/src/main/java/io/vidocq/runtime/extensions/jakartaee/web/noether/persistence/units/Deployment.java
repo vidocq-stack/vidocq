@@ -22,11 +22,16 @@ package io.vidocq.runtime.extensions.jakartaee.web.noether.persistence.units;
 import jakarta.persistence.PersistenceException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringReader;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.net.MalformedURLException;
 import java.net.URI;
 import java.net.URL;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -83,7 +88,7 @@ final class Deployment implements ModuleRoots {
         for (String file : FILES) {
             try (InputStream in = loader.getResourceAsStream(file)) {
                 if (in != null) {
-                    properties.load(in);
+                    properties.load(new StringReader(text(in.readAllBytes())));
                 }
             } catch (IOException e) {
                 throw new PersistenceException("Cannot read the " + file + " of the application", e);
@@ -92,6 +97,24 @@ final class Deployment implements ModuleRoots {
         Map<String, String> keys = new LinkedHashMap<>();
         properties.stringPropertyNames().forEach(name -> keys.put(name, properties.getProperty(name)));
         return keys;
+    }
+
+    /**
+     * The text of a file, decoded as the runtime decodes it: UTF-8, else ISO-8859-1 when the bytes are not valid
+     * UTF-8, a UTF-8 byte order mark at the start dropped (BUG-20261209-140). This module depends on no runtime
+     * module, so it decodes the file itself.
+     */
+    private static String text(byte[] bytes) {
+        try {
+            String text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
+            return text.startsWith("\uFEFF") ? text.substring(1) : text;
+        } catch (CharacterCodingException _) {
+            return new String(bytes, StandardCharsets.ISO_8859_1);
+        }
     }
 
     /**

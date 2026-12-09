@@ -98,6 +98,23 @@ class CommandRunnerSaysLessTest {
         assertTrue(err.contains("the application does not read"), err);
     }
 
+    /**
+     * BUG-20261209-140 (Vidocq/vidocq#1005): a file written for the old rule, in ISO-8859-1, is read as the runtime
+     * reads it, and written back in UTF-8, which the runtime reads as written.
+     */
+    @Test
+    void configSetRewritesAnIso88591FileInUtf8(@TempDir Path dir) throws IOException {
+        pom(dir);
+        Files.createDirectories(config(dir).getParent());
+        Files.writeString(config(dir), "shop.chef=Sébastien\n", StandardCharsets.ISO_8859_1);
+
+        captured(() -> assertEquals(0,
+                CommandRunner.runConfigSet(new Command.Config.Set("shop.city", "Besançon"), dir)));
+
+        assertEquals("shop.chef=Sébastien\nshop.city=Besançon",
+                Files.readString(config(dir), StandardCharsets.UTF_8).strip());
+    }
+
     /** {@code config get} and {@code list} answer what the application reads, the rest on the error output. */
     @Test
     void configGetAndListReadTheFileTheApplicationReads(@TempDir Path dir) throws IOException {

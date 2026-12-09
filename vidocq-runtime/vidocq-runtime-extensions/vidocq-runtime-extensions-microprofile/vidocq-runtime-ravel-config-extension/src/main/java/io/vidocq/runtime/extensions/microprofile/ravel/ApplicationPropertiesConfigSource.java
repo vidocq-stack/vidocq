@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.extensions.microprofile.ravel;
 
+import io.vidocq.ravel.spi.PropertiesFiles;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Collections;
@@ -97,7 +99,7 @@ public final class ApplicationPropertiesConfigSource
         if (cl == null) cl = ApplicationPropertiesConfigSource.class.getClassLoader();
         try (InputStream is = cl.getResourceAsStream(FILE)) {
             if (is != null) {
-                props.load(is);
+                PropertiesFiles.load(props, is);
             }
         } catch (IOException e) {
             LOG.log(System.Logger.Level.WARNING, "Failed to load " + FILE, e);

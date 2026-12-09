@@ -19,6 +19,7 @@
  */
 package io.vidocq.runtime.extensions.microprofile.ravel;
 
+import io.vidocq.ravel.spi.PropertiesFiles;
 import org.eclipse.microprofile.config.spi.ConfigSource;
 
 import java.io.IOException;
@@ -114,7 +115,7 @@ public final class ExternalFileConfigSource implements ConfigSource {
     private static Map<String, String> read(Path file) {
         Properties properties = new Properties();
         try (InputStream in = Files.newInputStream(file)) {
-            properties.load(in);
+            PropertiesFiles.load(properties, in);
         } catch (IOException e) {
             LOG.log(System.Logger.Level.WARNING, "Failed to load external config " + file, e);
         }

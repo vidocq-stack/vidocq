@@ -35,6 +35,8 @@ import java.util.Set;
  * <p>A key set in both files takes its {@code vidocq.properties} value, as under Ravel, where
  * {@code VidocqPropertiesConfigSource} (105) is above {@code ApplicationPropertiesConfigSource} (100)
  * (Vidocq/vidocq#829).</p>
+ *
+ * <p>Both files are decoded as UTF-8, else as ISO-8859-1 ({@link PropertiesFiles}).</p>
  */
 public final class PropertiesFileConfigSource implements ConfigSource {
 
@@ -81,7 +83,7 @@ public final class PropertiesFileConfigSource implements ConfigSource {
         for (String file : FILES) {
             try (InputStream is = cl.getResourceAsStream(file)) {
                 if (is != null) {
-                    props.load(is);
+                    PropertiesFiles.load(props, is);
                 }
             } catch (IOException e) {
                 LOG.log(System.Logger.Level.WARNING, "Failed to load " + file, e);

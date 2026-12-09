@@ -78,7 +78,7 @@ public record ProjectSummary(String mainModule, String runtimeVersion, List<Stri
         if (profile == null || profile.isBlank()) {
             Optional<Path> config = ConfigFile.locate(projectDir, Files::isRegularFile);
             profile = config.isPresent()
-                    ? PropertiesText.get(Files.readString(config.get()), PROFILE_KEY).orElse(null)
+                    ? PropertiesText.get(ConfigFileText.read(config.get()), PROFILE_KEY).orElse(null)
                     : null;
             profileSource = profile == null ? null : PROPERTIES;
         }

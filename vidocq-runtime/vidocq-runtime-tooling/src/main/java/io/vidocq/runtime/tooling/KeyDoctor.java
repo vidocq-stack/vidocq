@@ -28,7 +28,7 @@ import io.vidocq.runtime.config.keys.Problem;
 import io.vidocq.runtime.config.keys.ValueProblem;
 
 import java.io.IOException;
-import java.io.InputStream;
+import java.io.StringReader;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -159,7 +159,8 @@ public final class KeyDoctor {
 
     /**
      * The keys and the values of the project's {@code vidocq.properties}, read with {@link Properties} as the
-     * runtime reads them: a value is checked as the application will get it, escapes undone.
+     * runtime reads them: a value is checked as the application will get it, decoded as UTF-8 else as ISO-8859-1
+     * ({@link ConfigFileText}), escapes undone.
      */
     private static Map<String, String> config(Path projectDir) {
         Optional<Path> file = ConfigFile.locate(projectDir, Files::isRegularFile);
@@ -167,8 +168,8 @@ public final class KeyDoctor {
             return Map.of();
         }
         Properties properties = new Properties();
-        try (InputStream in = Files.newInputStream(file.get())) {
-            properties.load(in);
+        try {
+            properties.load(new StringReader(ConfigFileText.read(file.get())));
         } catch (IOException | IllegalArgumentException _) {
             // A file the runtime cannot read either: nothing to check a value of.
             return Map.of();

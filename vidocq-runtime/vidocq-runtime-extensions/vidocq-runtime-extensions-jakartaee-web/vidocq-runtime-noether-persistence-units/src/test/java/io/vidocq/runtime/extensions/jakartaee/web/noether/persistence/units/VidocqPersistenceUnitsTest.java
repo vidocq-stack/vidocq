@@ -32,6 +32,7 @@ import java.lang.classfile.attribute.ModuleRequireInfo;
 import java.lang.constant.ModuleDesc;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -111,6 +112,27 @@ class VidocqPersistenceUnitsTest {
             assertEquals("jar:" + ledger.toUri().toURL() + "!/", units.get(1).root().orElseThrow().toExternalForm());
             assertEquals("JTA", units.get(1).transactionType().orElseThrow().name());
             assertEquals("ledger", units.get(1).dataSource().orElseThrow(), "a key of application.properties alone");
+        }
+    }
+
+    /**
+     * BUG-20261209-140 (Vidocq/vidocq#1005): at build the files are read as the runtime reads them, as UTF-8, else as
+     * ISO-8859-1, a byte order mark at the start left out of the first key.
+     */
+    @Test
+    void atBuildTheFilesAreReadAsUtf8ElseAsIso88591() throws Exception {
+        Path classes = moduleDirectory("acme.app", null);
+        Files.writeString(classes.resolve("vidocq.properties"),
+                "\uFEFFvidocq.persistence.ledger.datasource=Sébastien € 😀\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(classes.resolve("application.properties"),
+                "vidocq.persistence.audit.datasource=Sébastien\n", StandardCharsets.ISO_8859_1);
+
+        try (URLClassLoader deployment = loader(classes)) {
+            Map<String, String> keys = Deployment.of(deployment).keys();
+
+            assertEquals("Sébastien € 😀", keys.get("vidocq.persistence.ledger.datasource"));
+            assertEquals("Sébastien", keys.get("vidocq.persistence.audit.datasource"));
         }
     }
 

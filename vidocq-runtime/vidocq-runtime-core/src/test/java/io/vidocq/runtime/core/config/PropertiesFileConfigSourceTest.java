@@ -20,6 +20,14 @@
 package io.vidocq.runtime.core.config;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -62,5 +70,50 @@ class PropertiesFileConfigSourceTest {
         PropertiesFileConfigSource src = new PropertiesFileConfigSource();
         assertTrue(src.getPropertyNames().contains("vidocq.test.file.key"));
         assertTrue(src.getPropertyNames().contains("vidocq.test.app.key"));
+    }
+
+    private static final String KEY = "greeting.name";
+    private static final String UTF8_VALUE = "Sébastien € 😀";
+
+    @TempDir
+    Path dir;
+
+    /** BUG-20261209-140 (Vidocq/vidocq#1005): both files are read as UTF-8, the encoding of the project. */
+    @Test
+    void vidocqPropertiesIsReadAsUtf8() throws IOException {
+        Files.writeString(dir.resolve("vidocq.properties"), KEY + "=" + UTF8_VALUE + "\n", StandardCharsets.UTF_8);
+        assertEquals(UTF8_VALUE, valueOnClassPath());
+    }
+
+    @Test
+    void applicationPropertiesIsReadAsUtf8() throws IOException {
+        Files.writeString(dir.resolve("application.properties"), KEY + "=" + UTF8_VALUE + "\n",
+                StandardCharsets.UTF_8);
+        assertEquals(UTF8_VALUE, valueOnClassPath());
+    }
+
+    /** A file written for the old rule, in ISO-8859-1, is not valid UTF-8 and keeps its meaning. */
+    @Test
+    void aFileThatIsNotUtf8IsReadAsIso88591() throws IOException {
+        Files.writeString(dir.resolve("vidocq.properties"), KEY + "=Sébastien\n", StandardCharsets.ISO_8859_1);
+        assertEquals("Sébastien", valueOnClassPath());
+    }
+
+    @Test
+    void unicodeEscapesStillWork() throws IOException {
+        Files.writeString(dir.resolve("vidocq.properties"), KEY + "=S\\u00e9bastien\n", StandardCharsets.US_ASCII);
+        assertEquals("Sébastien", valueOnClassPath());
+    }
+
+    /** The value of {@link #KEY} the source reads with the files of {@link #dir} alone on the context loader. */
+    private String valueOnClassPath() throws IOException {
+        Thread thread = Thread.currentThread();
+        ClassLoader previous = thread.getContextClassLoader();
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {dir.toUri().toURL()}, null)) {
+            thread.setContextClassLoader(loader);
+            return new PropertiesFileConfigSource().getValue(KEY);
+        } finally {
+            thread.setContextClassLoader(previous);
+        }
     }
 }

@@ -243,6 +243,26 @@ class KeyDoctorTest {
         assertTrue(KeyDoctor.read(project, List.of(jar)).resolved());
     }
 
+    /**
+     * BUG-20261209-140 (Vidocq/vidocq#1005): the doctor checks a value as the application reads it, the
+     * {@code vidocq.properties} decoded as UTF-8, else as ISO-8859-1, escapes undone.
+     */
+    @Test
+    void theValuesAreReadAsTheApplicationReadsThem() throws IOException {
+        Path project = Files.createDirectories(dir.resolve("encoded"));
+        Path config = Files.createDirectories(project.resolve("src/main/resources")).resolve("vidocq.properties");
+
+        Files.writeString(config, "shop.name=Sébastien € 😀\nshop.escaped=S\\u00e9bastien\n",
+                StandardCharsets.UTF_8);
+        Map<String, String> utf8 = KeyDoctor.read(project, List.of()).config();
+        Files.writeString(config, "shop.name=Sébastien\n", StandardCharsets.ISO_8859_1);
+        Map<String, String> latin1 = KeyDoctor.read(project, List.of()).config();
+
+        assertEquals("Sébastien € 😀", utf8.get("shop.name"));
+        assertEquals("Sébastien", utf8.get("shop.escaped"));
+        assertEquals("Sébastien", latin1.get("shop.name"));
+    }
+
     @Test
     void tenProblemsAreShownAndTheRestIsCounted() {
         String[] lines = new String[12];

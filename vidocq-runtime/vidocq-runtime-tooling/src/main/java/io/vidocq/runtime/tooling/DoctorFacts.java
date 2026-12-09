@@ -116,7 +116,7 @@ public final class DoctorFacts {
 
     private static List<String> configKeys(Path config) {
         try {
-            return List.copyOf(PropertiesText.entries(Files.readString(config)).keySet());
+            return List.copyOf(PropertiesText.entries(ConfigFileText.read(config)).keySet());
         } catch (IOException _) {
             return List.of();
         }

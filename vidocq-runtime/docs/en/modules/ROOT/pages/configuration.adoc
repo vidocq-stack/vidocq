@@ -115,6 +115,9 @@ vidocq.pool.url=jdbc:postgresql://localhost:5432/orders
 acme.greeting=Hello
 ----
 
+[#encoding]
+The file is read as UTF-8, the encoding of the project: `greeting.name=Sébastien` reads `Sébastien`. A file that is not valid UTF-8 is read as ISO-8859-1, the encoding `java.util.Properties` reads, so that a file written for that rule keeps its meaning. `\u00e9` escapes work in both, and a byte order mark at the start of the file is ignored. `application.properties`, `META-INF/microprofile-config.properties` and the file outside the application are read the same way, with or without the Config extension, and so are the files `vidocq config` and `vidocq doctor` read; `vidocq config set` writes UTF-8. [.tag-new]#NEW# In 0.5.0 and earlier, every file was read as ISO-8859-1: `Sébastien` read `SÃ©bastien`.
+
 This file is packaged with the application: it holds the values that are right by default. What changes from one environment to the next is given from outside, without a new build:
 
 [source,bash]

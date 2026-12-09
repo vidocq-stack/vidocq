@@ -668,7 +668,7 @@ public final class ProjectDoctor {
     /** The entries of the project's configuration file; empty without one. */
     private static Map<String, String> config(Path projectDir) throws IOException {
         Optional<Path> file = ConfigFile.locate(projectDir, Files::isRegularFile);
-        return file.isEmpty() ? Map.of() : PropertiesText.entries(Files.readString(file.get()));
+        return file.isEmpty() ? Map.of() : PropertiesText.entries(ConfigFileText.read(file.get()));
     }
 
     /**
@@ -680,7 +680,7 @@ public final class ProjectDoctor {
         if (config.isEmpty()) {
             return DEFAULT_HTTP_PORT;
         }
-        Map<String, String> entries = PropertiesText.entries(Files.readString(config.get()));
+        Map<String, String> entries = PropertiesText.entries(ConfigFileText.read(config.get()));
         String value = entries.getOrDefault(LISTENER_PORT_KEY, entries.get(PORT_KEY));
         try {
             return value == null ? DEFAULT_HTTP_PORT : Integer.parseInt(value.strip());

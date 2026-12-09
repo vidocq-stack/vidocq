@@ -29,6 +29,7 @@ import javax.tools.ToolProvider;
 import java.io.File;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -237,6 +238,35 @@ class VidocqDataSourcesProcessorTest {
 
         assertEquals(List.of("archive", "audit", "orderLines"),
                 Files.readAllLines(classes.resolve("META-INF/vidocq/datasources.list")));
+    }
+
+    /**
+     * BUG-20261209-140 (Vidocq/vidocq#1005): the build reads {@code vidocq.properties} as the runtime does, as UTF-8,
+     * else as ISO-8859-1; a name read otherwise is not the one the pool extension finds at start.
+     */
+    @Test
+    void theNamesOfTheBuildsPropertiesAreReadAsUtf8ElseAsIso88591() throws Exception {
+        assertEquals(List.of("café"), namesWritten("u", "vidocq.pool.café.url=jdbc:h2:mem:a\n"
+                .getBytes(StandardCharsets.UTF_8)));
+        assertEquals(List.of("café"), namesWritten("i", "vidocq.pool.café.url=jdbc:h2:mem:a\n"
+                .getBytes(StandardCharsets.ISO_8859_1)));
+        assertEquals(List.of("café"), namesWritten("b", "\uFEFFvidocq.pool.café.url=jdbc:h2:mem:a\n"
+                .getBytes(StandardCharsets.UTF_8)), "a byte order mark is not part of the first key");
+    }
+
+    private List<String> namesWritten(String prefix, byte[] properties) throws Exception {
+        Path classes = Files.createDirectories(tempDir.resolve(prefix + "classes"));
+        Path gen = Files.createDirectories(tempDir.resolve(prefix + "gen"));
+        Files.write(classes.resolve("vidocq.properties"), properties);
+        Path src = Files.createDirectories(tempDir.resolve(prefix + "src")).resolve("Declaring.java");
+        Files.writeString(src, """
+                package app;
+                import io.vidocq.runtime.extensions.jakartaee.web.mansart.pool.VidocqDataSources;
+                @VidocqDataSources({})
+                public class Declaring {}
+                """);
+        assertTrue(compileWithProcessor(src.toFile(), classes.toFile(), gen.toFile()));
+        return Files.readAllLines(classes.resolve("META-INF/vidocq/datasources.list"), StandardCharsets.UTF_8);
     }
 
     @Test

@@ -39,6 +39,7 @@ import io.vidocq.runtime.cli.update.PomUpgradeTarget;
 import io.vidocq.runtime.cli.update.UpdateNotice;
 import io.vidocq.runtime.cli.update.UpdatePlan;
 import io.vidocq.runtime.tooling.ConfigFile;
+import io.vidocq.runtime.tooling.ConfigFileText;
 import io.vidocq.runtime.tooling.ConfigKeys;
 import io.vidocq.runtime.tooling.Diagnostic;
 import io.vidocq.runtime.tooling.Diagnostics;
@@ -619,7 +620,7 @@ public final class CommandRunner {
 
     private static String readConfig(Path file) {
         try {
-            return Files.readString(file);
+            return ConfigFileText.read(file);
         } catch (IOException e) {
             CliOutput.error("Cannot read " + file + ": " + e.getMessage());
             return null;

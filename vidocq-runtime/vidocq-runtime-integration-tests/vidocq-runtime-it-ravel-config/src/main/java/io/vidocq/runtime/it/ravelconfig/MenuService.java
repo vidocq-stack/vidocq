@@ -32,12 +32,39 @@ public class MenuService {
     @ConfigProperty(name = "shop.name")
     String shopName;
 
+    /** Written in UTF-8 in {@code vidocq.properties}. */
+    @Inject
+    @ConfigProperty(name = "shop.chef")
+    String chef;
+
+    /** Written in UTF-8 in {@code application.properties}. */
+    @Inject
+    @ConfigProperty(name = "shop.city")
+    String city;
+
+    /** Written in UTF-8 in {@code META-INF/microprofile-config.properties}. */
+    @Inject
+    @ConfigProperty(name = "shop.pastry")
+    String pastry;
+
     // Exactly one Config bean at boot: a fallback frozen at build time once made it ambiguous.
     @Inject
     Config config;
 
     public String shopName() {
         return shopName;
+    }
+
+    public String chef() {
+        return chef;
+    }
+
+    public String city() {
+        return city;
+    }
+
+    public String pastry() {
+        return pastry;
     }
 
     public Config config() {
