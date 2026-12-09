@@ -181,26 +181,49 @@ class Http11SmugglingTest {
         assertEquals(1, countOccurrences(response, "HTTP/1.1 "), "exactly one response on the connection");
     }
 
-    @Test
-    void identicalContentLengthListIsAccepted() {
-        // RFC 9112 §6.3: a single CL with a list of identical values may be treated as one value
-        String body = "hello";
-        String response = RawHttp.sendAndReceive(
-                port, "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5, 5\r\n\r\n" + body);
-
-        assertEquals(200, RawHttp.extractStatusCode(response));
-        assertEquals(body, RawHttp.extractBody(response));
+    /**
+     * BUG-20261209-121: a {@code Content-Length} that lists one value several times, on one line or on several, is
+     * refused. RFC 9112 §6.3 lets a recipient read it as that value, but a front proxy that reads it as invalid and
+     * forwards the request with its own framing disagrees on the length, and the application read the list itself
+     * (Foy's {@code getContentLengthLong()} threw {@code NumberFormatException} on {@code 5, 5}). Netty and Jetty
+     * refuse it by default.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+            strings = {
+                "Content-Length: 5, 5",
+                "Content-Length: 5,5",
+                "Content-Length: 5\r\nContent-Length: 5",
+                "Content-Length: 5\r\nContent-Length: 5, 5"
+            })
+    void aContentLengthListingOneValueSeveralTimesIsRefused(String fields) {
+        assertRefusedAlone("POST /echo HTTP/1.1\r\nHost: localhost\r\n" + fields + "\r\n\r\nhello", 400);
     }
 
+    /**
+     * BUG-20261209-121: a bare LF in the head is refused. It used to end a line, where a front proxy that keeps it in
+     * the value, or replaces it with SP, reads one field and frames the request without the {@code Content-Length} or
+     * {@code Transfer-Encoding} Chappe read.
+     */
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+            strings = {
+                "X-A: 1\nContent-Length: 5",
+                "X-A: 1\nTransfer-Encoding: chunked",
+                "Content-Length: 5\n",
+            })
+    void aBareLfInTheHeadIsRefused(String fields) {
+        assertRefusedAlone("POST /echo HTTP/1.1\r\nHost: localhost\r\n" + fields + CHUNKED_BODY, 400);
+    }
+
+    /** A single {@code Content-Length} is read as before. */
     @Test
-    void duplicateIdenticalContentLengthHeadersAreAccepted() {
-        String body = "hello";
+    void aSingleContentLengthIsAccepted() {
         String response = RawHttp.sendAndReceive(
-                port,
-                "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\n" + body);
+                port, "POST /echo HTTP/1.1\r\nHost: localhost\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
 
         assertEquals(200, RawHttp.extractStatusCode(response));
-        assertEquals(body, RawHttp.extractBody(response));
+        assertEquals("hello", RawHttp.extractBody(response));
     }
 
     @Test

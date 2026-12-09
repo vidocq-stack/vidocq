@@ -132,7 +132,9 @@ public final class HttpRequestParser {
      * A CR is taken here, never by a state: it ends a line only with the LF right after it, and the state sees that
      * LF alone. A CR followed by anything else is refused (RFC 9112 §2.2): it used to be dropped where it stood, so
      * {@code Content-Length: 4<CR>2} read as 42, and a line starting with a CR as a field, where a front proxy that
-     * ends a line at a CR or keeps it in the value reads another framing (BUG-20261205-104).
+     * ends a line at a CR or keeps it in the value reads another framing (BUG-20261205-104). A LF without the CR
+     * before it is refused too, as RFC 9112 §2.2 allows: it used to end the line, where a front proxy that keeps it
+     * in the value, or replaces it with SP, reads one field where Chappe read two (BUG-20261209-121).
      */
     private void consume(int b, HttpRequestImpl target) throws ParseException {
         if (crPending) {
@@ -143,6 +145,8 @@ public final class HttpRequestParser {
         } else if (b == CR) {
             crPending = true;
             return;
+        } else if (b == LF) {
+            throw badRequest("Bare LF in request head");
         }
         switch (state) {
             case REQUEST_LINE_METHOD -> onMethodByte(b, target);

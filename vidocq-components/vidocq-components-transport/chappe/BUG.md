@@ -132,6 +132,30 @@ cause hypothesis, and status.
   (`Http2StreamExecutorTest`). The other constructors keep a virtual thread per stream. The thread keeps its name,
   `chappe-h2-stream-<id>`. No public API change.
 
+## BUG-20261209-121 — HTTP/1.1: a bare LF ended a line of the request head, and a `Content-Length` list was accepted
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h1-target-framing`
+- **Module**: `chappe-http` (`HttpRequestParser`, `HttpConnection`)
+- **Origin**: left open on purpose by BUG-20261205-104, pending a decision; reproduced
+- **Symptom**: a LF without the CR before it ended a line of the head, as RFC 9112 §2.2 allows: a front proxy that keeps
+  it inside the value, or replaces it with SP, reads `X-A: 1 LF Content-Length: 5` as one field, Chappe as two, and
+  the two frame the request differently. `Content-Length: 5, 5` and two lines of `Content-Length: 5` were read as `5`
+  (RFC 9112 §6.3 allows it), where a proxy that reads them as invalid and forwards the request with its own framing
+  disagrees; the application read the list itself, and Foy's `getContentLengthLong()` threw
+  `NumberFormatException` on `5, 5` (read, not run).
+- **Minimal repro**: `HttpRequestParserTest.refusesABareLf` (7 cases, red);
+  `Http11SmugglingTest.aBareLfInTheHeadIsRefused` (3 cases) and
+  `aContentLengthListingOneValueSeveralTimesIsRefused` (4 cases): each answered `200`, or the bytes after the head
+  answered as a second request, before the fix.
+- **Cause**: the parser's states took any LF for the end of a line; `parseContentLength` folded identical values.
+- **Fix**: the parser refuses a LF not preceded by CR anywhere in the head, an empty line before the request line
+  included (`400`, `Bare LF in request head`). A request with more than one `Content-Length` line, or a value that
+  holds a comma, is answered `400` before any body is read, as Netty and Jetty do by default; the application never
+  sees a list. The guards that kept both (`ignoresEmptyLinesBeforeTheRequestLineAndAcceptsBareLf`,
+  `identicalContentLengthListIsAccepted`, `duplicateIdenticalContentLengthHeadersAreAccepted`) now assert the refusal.
+  **Visible change**: a client that ends its lines with LF alone gets `400`. No API change. HTTP/2 is not changed here.
+
 ## BUG-20261209-120 — HTTP/1.1: a request body cut short was answered `500` and logged at `WARNING` with its stack trace
 
 - **Date**: 2026-12-09
@@ -293,7 +317,7 @@ cause hypothesis, and status.
   bare LF, and replaces it with SP, reads one field where Chappe reads two. A `Content-Length` that lists one value
   several times (`5, 5`, or two lines of `5`) is still accepted as RFC 9112 §6.3 allows; a proxy that refuses it or
   reads the first element alone agrees on the length, but one that reads it as invalid and forwards the request with
-  its own framing could not. Both are kept for compatibility, pending a decision.
+  its own framing could not. Both are kept for compatibility, pending a decision (since refused: BUG-20261209-121).
 
 ## BUG-20261205-101 — HTTP/1.1: a disconnect probe armed while a response body is released outlived the release
 

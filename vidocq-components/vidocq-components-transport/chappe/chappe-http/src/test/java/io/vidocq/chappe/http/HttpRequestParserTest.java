@@ -67,14 +67,35 @@ class HttpRequestParserTest {
     }
 
     @Test
-    void ignoresEmptyLinesBeforeTheRequestLineAndAcceptsBareLf() throws Exception {
-        var channel = new SlicedChannel("\r\n\n\r\nPOST / HTTP/1.0\nContent-Length: 0\n\n", 1);
+    void ignoresEmptyLinesBeforeTheRequestLine() throws Exception {
+        var channel = new SlicedChannel("\r\n\r\nPOST / HTTP/1.0\r\nContent-Length: 0\r\n\r\n", 1);
 
         assertEquals(ParseResult.COMPLETE, parse(emptyBuffer(), channel));
         assertEquals(HttpMethod.POST, request.method());
         assertEquals("/", request.rawUri);
         assertEquals(HttpVersion.HTTP_1_0, request.version());
         assertEquals("0", request.headers().firstOrNull("Content-Length"));
+    }
+
+    /**
+     * A bare LF, anywhere in the head, is refused (RFC 9112 §2.2 lets a recipient refuse it): it used to end a line,
+     * where a front proxy that keeps it inside a value, or replaces it with SP, reads one field where Chappe read two,
+     * {@code Content-Length} or {@code Transfer-Encoding} among them (BUG-20261209-121).
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "\nGET / HTTP/1.1\r\nHost: h\r\n\r\n",
+                "GET / HTTP/1.1\nHost: h\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\nContent-Length: 5\r\n\r\n",
+                "GET / HTTP/1.1\r\nX-A: 1\nTransfer-Encoding: chunked\r\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\r\nX-Empty:\n\r\n",
+                "GET / HTTP/1.1\r\nHost: h\r\n\n",
+                "POST / HTTP/1.0\nContent-Length: 0\n\n"
+            })
+    void refusesABareLf(String sent) {
+        var e = assertThrows(ParseException.class, () -> parse(emptyBuffer(), new SlicedChannel(sent, 3)));
+        assertEquals(400, e.statusCode().code());
     }
 
     /** The four forms of RFC 9112 §3.2, kept as sent. */

@@ -837,8 +837,8 @@ public final class HttpConnection {
      *
      * <p>Framing must never be ambiguous (RFC 9112 §6.3, anti request-smuggling): a request with
      * both {@code Transfer-Encoding} and {@code Content-Length}, a {@code Transfer-Encoding}
-     * whose final coding is not {@code chunked}, or conflicting/non-canonical
-     * {@code Content-Length} values is rejected with 400 and the connection is closed, so a front
+     * whose final coding is not {@code chunked}, or more than one or a non-canonical
+     * {@code Content-Length} value is rejected with 400 and the connection is closed, so a front
      * proxy and chappe can never disagree on where the body ends.</p>
      *
      * @return the body InputStream, or null if there is no body
@@ -940,34 +940,29 @@ public final class HttpConnection {
     }
 
     /**
-     * Parses the Content-Length header values (RFC 9112 §6.3): several values are acceptable only
-     * when they are all identical, and each must be canonical — digits only, no sign, no leading
-     * zero — so every intermediary parses the same length.
+     * Parses the Content-Length header (RFC 9112 §6.3): one line holding one value, canonical — digits only, no
+     * sign, no leading zero — so every intermediary parses the same length. Several values, even identical ones
+     * ({@code 5, 5}, or two lines of {@code 5}), are refused: RFC 9112 lets a recipient read them as one, but a front
+     * proxy that reads them as invalid and frames the request its own way disagrees on the length, and the
+     * application read the list as the field (BUG-20261209-121).
      */
     private static long parseContentLength(List<String> contentLengths) throws BadBodyException {
-        long cl = -1;
-        boolean seen = false;
-        for (var value : contentLengths) {
-            for (var token : splitListItems(value)) {
-                var t = trimOws(token);
-                if (!isCanonicalNonNegativeLong(t)) {
-                    throw new BadBodyException("Invalid Content-Length: " + t);
-                }
-                long v;
-                try {
-                    v = Long.parseLong(t);
-                } catch (NumberFormatException _) {
-                    throw new BadBodyException("Content-Length out of range: " + t);
-                }
-                if (!seen) {
-                    cl = v;
-                    seen = true;
-                } else if (cl != v) {
-                    throw new BadBodyException("Conflicting Content-Length values");
-                }
-            }
+        if (contentLengths.size() > 1) {
+            throw new BadBodyException("more than one Content-Length field");
         }
-        return cl;
+        var value = contentLengths.getFirst();
+        if (value.indexOf(',') >= 0) {
+            throw new BadBodyException("Content-Length lists more than one value");
+        }
+        var t = trimOws(value);
+        if (!isCanonicalNonNegativeLong(t)) {
+            throw new BadBodyException("Invalid Content-Length: " + t);
+        }
+        try {
+            return Long.parseLong(t);
+        } catch (NumberFormatException _) {
+            throw new BadBodyException("Content-Length out of range: " + t);
+        }
     }
 
     /**
