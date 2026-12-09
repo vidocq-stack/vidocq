@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -356,6 +357,17 @@ final class ChappeServer implements Server {
     }
 
     /**
+     * Runs the handler of an HTTP/2 stream on the server's executor, as the connections run: {@link #stop()}
+     * interrupts it and waits for it up to {@code shutdownGracePeriod} (BUG-20261209-113). Rejected once the
+     * server stops, which refuses the stream.
+     */
+    private void executeStream(Runnable task) {
+        var exec = executor.get();
+        if (exec == null) throw new RejectedExecutionException("The server is stopped");
+        exec.execute(task);
+    }
+
+    /**
      * Registers an accepted connection and submits it to the executor; {@code false} when the server stops. A
      * connection that is not submitted is deregistered and closed (BUG-20261206-111); an unchecked exception of the
      * executor is rethrown after that, for {@link AcceptLoop} to log it and go on.
@@ -472,7 +484,15 @@ final class ChappeServer implements Server {
             // HTTP/2 via ALPN — no pre-read, Http2Connection handles the preface
             readBuffer.clear();
             readBuffer.flip(); // empty
-            new Http2Connection(sslHandler, sslHandler, connectionInfo, handler, config, readBuffer, orphanedHandlers)
+            new Http2Connection(
+                            sslHandler,
+                            sslHandler,
+                            connectionInfo,
+                            handler,
+                            config,
+                            readBuffer,
+                            orphanedHandlers,
+                            this::executeStream)
                     .run();
             return true;
         }
@@ -541,7 +561,8 @@ final class ChappeServer implements Server {
                             handler,
                             config,
                             readBuffer,
-                            orphanedHandlers)
+                            orphanedHandlers,
+                            this::executeStream)
                     .run();
             return true;
         }

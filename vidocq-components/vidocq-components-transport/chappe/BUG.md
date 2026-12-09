@@ -5,6 +5,26 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261209-113 — HTTP/2: `Server.stop()` neither interrupted nor waited for the handlers of streams
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h2-hardening`
+- **Module**: `chappe-http` (`Http2Connection`), `chappe-core` (`ChappeServer`)
+- **Origin**: code reading while fixing earlier HTTP/2 issues; reproduced end to end
+- **Symptom**: `Http2Connection.completeHeaders` started each stream's handler with `Thread.ofVirtual().start`,
+  outside the server's executor. `Server.stop()` shuts that executor down (`shutdownNow`, then `awaitTermination`
+  for `shutdownGracePeriod`), which reached the connections' threads, never the streams': `stop()` returned with
+  HTTP/2 handlers still running, never interrupted, while an HTTP/1.1 handler is interrupted and waited for.
+- **Minimal repro**: `Http2ServerStopTest.stopInterruptsTheHandlerOfAnHttp2StreamAndWaitsForIt` (a handler blocked on a
+  latch; after `stop()` it had not been interrupted); red before the fix.
+- **Cause**: the stream threads were not tasks of the server's executor.
+- **Fix**: `Http2Connection` gains a constructor taking the `Executor` that runs each stream's handler, callable only
+  from `chappe-core` (its `OrphanedHandlers` parameter is exported to that module alone); `ChappeServer` passes its
+  executor, read at each stream, so `stop()` interrupts the handlers and waits for them as for HTTP/1.1. A task the
+  executor rejects (the server stopping) gets `RST_STREAM(REFUSED_STREAM)` instead of failing the connection
+  (`Http2StreamExecutorTest`). The other constructors keep a virtual thread per stream. The thread keeps its name,
+  `chappe-h2-stream-<id>`. No public API change.
+
 ## BUG-20261206-112 — Accept loop: a failing `accept()` spun and logged a WARNING at each call (descriptor exhaustion)
 
 - **Date**: 2026-12-06

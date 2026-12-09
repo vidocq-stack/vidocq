@@ -696,7 +696,7 @@ server.start();
 
 | `shutdownGracePeriod(Duration)`
 | 30 s
-| How long `stop()` waits for the requests in progress.
+| How long `stop()` waits for the requests in progress, HTTP/2 streams included, once it has interrupted them.
 
 | `tls(SSLContext)`, `tls(SSLContext, ClientAuth)`
 | plain HTTP

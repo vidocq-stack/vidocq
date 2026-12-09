@@ -28,6 +28,8 @@ import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -138,6 +140,9 @@ public final class Http2Connection {
     private final ReadableByteChannel readChannel;
     private final WritableByteChannel writeChannel;
     private final Handler handler;
+
+    /** Runs the handler of each stream, a task per stream (BUG-20261209-113). */
+    private final Executor streamExecutor;
 
     private final ServerConfig config;
 
@@ -280,6 +285,34 @@ public final class Http2Connection {
             ServerConfig config,
             ByteBuffer readBuffer,
             OrphanedHandlers orphanedHandlers) {
+        this(
+                readChannel,
+                writeChannel,
+                connectionInfo,
+                handler,
+                config,
+                readBuffer,
+                orphanedHandlers,
+                Http2Connection::startStreamThread);
+    }
+
+    /**
+     * Constructor of a server's connection whose stream handlers run on {@code streamExecutor}, one task per
+     * stream: the server's executor, so that stopping the server interrupts them and waits for them, as it
+     * does for the connections themselves (BUG-20261209-113). The executor must run each task on a thread of
+     * its own: a handler may block. A task it rejects (the server stopping) is a stream refused,
+     * RST_STREAM(REFUSED_STREAM). Like the constructor above, only {@code io.vidocq.chappe.core} can call it.
+     */
+    public Http2Connection(
+            ReadableByteChannel readChannel,
+            WritableByteChannel writeChannel,
+            ConnectionInfo connectionInfo,
+            Handler handler,
+            ServerConfig config,
+            ByteBuffer readBuffer,
+            OrphanedHandlers orphanedHandlers,
+            Executor streamExecutor) {
+        this.streamExecutor = java.util.Objects.requireNonNull(streamExecutor, "streamExecutor");
         this.orphanedHandlers = java.util.Objects.requireNonNull(orphanedHandlers, "orphanedHandlers");
         this.peer = connectionInfo == null ? null : OrphanedHandlers.peerOf(connectionInfo.remoteAddress());
         this.readChannel = readChannel;
@@ -311,6 +344,11 @@ public final class Http2Connection {
         this.hpackEncoder = new HpackEncoder();
         this.windowWaitNanos = boundNanos(config.writeTimeout());
         this.boundedWrites = windowWaitNanos > 0;
+    }
+
+    /** Runs a stream's task on a virtual thread of its own: the executor of a connection no server owns. */
+    private static void startStreamThread(Runnable task) {
+        Thread.ofVirtual().name("chappe-h2-stream").start(task);
     }
 
     /** {@code timeout} in nanoseconds, saturated; 0 for no bound ({@code null}, zero or negative). */
@@ -738,14 +776,18 @@ public final class Http2Connection {
         runningHandlers.incrementAndGet();
         boolean started = false;
         try {
-            Thread.ofVirtual().name("chappe-h2-stream-" + streamId).start(() -> {
+            streamExecutor.execute(() -> {
                 try {
+                    Thread.currentThread().setName("chappe-h2-stream-" + streamId);
                     task.run();
                 } finally {
                     handlerEnded();
                 }
             });
             started = true;
+        } catch (RejectedExecutionException _) {
+            // The server is stopping: the stream is refused, which a client may retry (RFC 9113 §8.7).
+            resetStream(stream, Http2ErrorCode.REFUSED_STREAM);
         } finally {
             // A thread that could not start runs no handler: its place is given back at once.
             if (!started) handlerEnded();
@@ -779,7 +821,8 @@ public final class Http2Connection {
     /**
      * The connection ended: the handlers still running are charged to its peer until each returns
      * (BUG-20261204-02). They are neither interrupted nor waited for: a handler is application code,
-     * in the middle of work an interrupt could leave half done. Their streams are cancelled, so a
+     * in the middle of work an interrupt could leave half done (stopping the server does interrupt them,
+     * through the executor that runs them). Their streams are cancelled, so a
      * handler that reads its body or writes its response stops there. No handler starts after this:
      * only the frame loop, which has ended, starts them.
      */
