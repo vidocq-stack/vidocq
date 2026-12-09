@@ -27,6 +27,7 @@ import io.vidocq.chappe.api.HttpMethod;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -138,6 +139,38 @@ class HttpRequestImplLazyUriTest {
         request.setMethod(HttpMethod.CONNECT);
         assertEquals("example.com:443", request.uri().getRawAuthority());
         assertEquals("", request.uri().getRawPath());
+    }
+
+    /**
+     * An absolute-form target names its own path (RFC 9112 §3.2.2): {@code path()}, what the router matches, is the
+     * path of {@code uri()}, never the whole URI. It used to be {@code http://x/public}, which only a catch-all
+     * route matched, while a filter reading {@code uri()} saw {@code /public} (BUG-20261209-119).
+     */
+    @ParameterizedTest
+    @CsvSource(
+            nullValues = "null",
+            value = {
+                "http://x/public?/admin, /public, /admin",
+                "HTTPS://h.example:8443/a/b?q=1, /a/b, q=1",
+                "http://h.example, /, null",
+                "http://h.example?q, /, q",
+                "http://h.example//admin/public, //admin/public, null"
+            })
+    void anAbsoluteFormTargetGivesThePathOfItsUri(String target, String path, String query) {
+        var request = withHost(target, "other.example");
+        assertEquals(path, request.path());
+        assertEquals(query, request.query());
+        assertEquals(path, request.pathInfo());
+        assertEquals(path, request.uri().getRawPath());
+        assertEquals(query, request.uri().getRawQuery());
+    }
+
+    /** A target that only starts like an absolute-form, and that the parsers refuse, stays a path as before. */
+    @Test
+    void aTargetThatIsNoAbsoluteFormKeepsItsRawPath() {
+        assertEquals(
+                "http://a@evil.example/admin",
+                withHost("http://a@evil.example/admin", null).path());
     }
 
     private static HttpRequestImpl withHost(String target, String host) {

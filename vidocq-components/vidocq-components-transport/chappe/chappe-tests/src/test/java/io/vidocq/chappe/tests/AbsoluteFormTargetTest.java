@@ -1,0 +1,101 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.chappe.tests;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+
+import io.vidocq.chappe.api.Request;
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Router;
+import io.vidocq.chappe.api.Server;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * An absolute-form request target ({@code GET http://x/public?/admin}) names the path and the authority of the
+ * request (RFC 9112 §3.2.2): the router matches the path of the target, and the {@code Host} field holds the authority
+ * of the target, as {@code uri()} does. {@code path()} used to be the whole URI ({@code http://x/public}), which only
+ * a catch-all route matched while a filter reading {@code uri()} saw {@code /public}, and the {@code Host} field kept
+ * the client's value, from which Foy builds {@code getServerName()} (BUG-20261209-119).
+ */
+class AbsoluteFormTargetTest {
+
+    private Server server;
+
+    @BeforeEach
+    void setUp() {
+        var router = Router.builder()
+                .get("/", request -> Response.ok(describe("root", request)))
+                .get("/public", request -> Response.ok(describe("public", request)))
+                .get("/admin/secret", request -> Response.ok(describe("admin", request)))
+                .build();
+        server = Server.builder().port(0).handler(router).build();
+        server.start();
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (server != null) server.stop();
+    }
+
+    /** The route, then {@code path()}, {@code query()}, the {@code Host} field and the authority and path of the URI. */
+    private static String describe(String route, Request request) {
+        return route + "|" + request.path() + "|" + request.query() + "|"
+                + request.headers().firstOrNull("Host") + "|" + request.uri().getRawAuthority() + "|"
+                + request.uri().getRawPath();
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "GET http://x/public?/admin HTTP/1.1\\r\\nHost: other.example;" + " public|/public|/admin|x|x|/public",
+                "GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\\r\\nHost: other.example;"
+                        + " admin|/admin/secret|q=1|h.example:8080|h.example:8080|/admin/secret",
+                "GET HTTPS://h.example/admin/secret HTTP/1.0;"
+                        + " admin|/admin/secret|null|h.example|h.example|/admin/secret",
+                "GET http://h.example?q HTTP/1.1\\r\\nHost: h.example; root|/|q|h.example|h.example|/",
+                "GET /public?q HTTP/1.1\\r\\nHost: other.example;"
+                        + " public|/public|q|other.example|other.example|/public"
+            })
+    void theRouterMatchesThePathOfTheTargetAndTheHostIsItsAuthority(String head, String expected) throws IOException {
+        String response = exchange(head.replace("\\r\\n", "\r\n") + "\r\nConnection: close\r\n\r\n");
+        assertTrue(response.startsWith("HTTP/1.1 200 "), response);
+        assertTrue(response.endsWith("\r\n\r\n" + expected), response);
+    }
+
+    /** Sends {@code request} whole, then reads the response up to the server's close. */
+    private String exchange(String request) throws IOException {
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
+            socket.setSoTimeout(5_000);
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.ISO_8859_1));
+            socket.getOutputStream().flush();
+            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+        }
+    }
+}

@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 
 import io.vidocq.chappe.api.*;
 import io.vidocq.chappe.http.internal.HostSyntax;
+import io.vidocq.chappe.http.internal.RequestTargets;
 import io.vidocq.chappe.http.ws.WebSocketChannels;
 import io.vidocq.chappe.http.ws.WebSocketConnection;
 import io.vidocq.chappe.http.ws.WebSocketHandshake;
@@ -342,6 +343,10 @@ public final class HttpConnection {
             sendError(StatusCode.BAD_REQUEST, hostError);
             return false;
         }
+        // An absolute-form target names the host of the request, and the received Host is ignored (RFC 9112 §3.2.2):
+        // the Host field takes its authority, as uri() does (BUG-20261209-119).
+        String targetAuthority = RequestTargets.absoluteFormAuthority(request.rawUri);
+        if (targetAuthority != null) request.replaceHost(targetAuthority);
         return true;
     }
 

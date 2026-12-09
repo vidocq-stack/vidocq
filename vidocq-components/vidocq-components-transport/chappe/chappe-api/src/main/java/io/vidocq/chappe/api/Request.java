@@ -39,7 +39,10 @@ public interface Request {
     /** Full request URI. */
     URI uri();
 
-    /** Request path (without query string). */
+    /**
+     * Request path (without query string), raw, as the router matches it. For an absolute-form target
+     * ({@code GET http://host/a?b}, RFC 9112 §3.2.2), the path of that URI ({@code /a}), {@code /} when it has none.
+     */
     String path();
 
     /** Raw query string, or {@code null} if absent. */

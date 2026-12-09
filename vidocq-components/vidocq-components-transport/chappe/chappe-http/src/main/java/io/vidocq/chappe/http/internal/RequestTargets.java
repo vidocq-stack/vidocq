@@ -50,10 +50,41 @@ public final class RequestTargets {
         if (method == HttpMethod.CONNECT) return isAuthorityForm(target);
         if (target.charAt(0) == '/') return true;
         if ("*".equals(target)) return method == HttpMethod.OPTIONS;
-        int authority = absoluteFormAuthority(target);
-        if (authority < 0) return false;
+        return absoluteFormAuthorityEnd(target) >= 0;
+    }
+
+    /**
+     * The authority of {@code target} when it is an absolute-form of HTTP/1.x ({@code host[:port]}, see
+     * {@link #isHttp1Target}); {@code null} for any other target. An origin server takes the host of the request from
+     * it and ignores the {@code Host} field (RFC 9112 §3.2.2).
+     */
+    public static String absoluteFormAuthority(String target) {
+        int end = absoluteFormAuthorityEnd(target);
+        return end < 0 ? null : target.substring(authorityStart(target), end);
+    }
+
+    /**
+     * The path and query of {@code target} when it is an absolute-form of HTTP/1.x, with {@code /} as its path when it
+     * has none ({@code http://h?q} gives {@code /?q}); {@code null} for any other target. The router matches this path
+     * as it matches an origin-form (RFC 9112 §3.2.2, BUG-20261209-119).
+     */
+    public static String absoluteFormPathAndQuery(String target) {
+        int end = absoluteFormAuthorityEnd(target);
+        if (end < 0) return null;
+        if (end == target.length()) return "/";
+        return target.charAt(end) == '/' ? target.substring(end) : "/" + target.substring(end);
+    }
+
+    /**
+     * Where the authority of {@code target} ends when it is an {@code http(s)} absolute-form whose authority is
+     * {@code host[:port]} and that holds no byte a target may not hold; -1 otherwise.
+     */
+    private static int absoluteFormAuthorityEnd(String target) {
+        if (!holdsTargetBytesOnly(target)) return -1;
+        int authority = authorityStart(target);
+        if (authority < 0) return -1;
         int end = authorityEnd(target, authority);
-        return end > authority && HostSyntax.isHost(target.substring(authority, end));
+        return end > authority && HostSyntax.isHost(target.substring(authority, end)) ? end : -1;
     }
 
     /**
@@ -77,7 +108,7 @@ public final class RequestTargets {
 
     /** Whether {@code target} starts as an {@code http} or {@code https} absolute-form, whatever its case. */
     public static boolean isAbsoluteForm(String target) {
-        return absoluteFormAuthority(target) >= 0;
+        return authorityStart(target) >= 0;
     }
 
     /**
@@ -92,7 +123,7 @@ public final class RequestTargets {
     }
 
     /** The index of the authority of an {@code http(s)://} target; -1 when it is none. */
-    private static int absoluteFormAuthority(String target) {
+    private static int authorityStart(String target) {
         if (target.regionMatches(true, 0, HTTP, 0, HTTP.length())) return HTTP.length();
         if (target.regionMatches(true, 0, HTTPS, 0, HTTPS.length())) return HTTPS.length();
         return -1;

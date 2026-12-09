@@ -132,6 +132,32 @@ cause hypothesis, and status.
   (`Http2StreamExecutorTest`). The other constructors keep a virtual thread per stream. The thread keeps its name,
   `chappe-h2-stream-<id>`. No public API change.
 
+## BUG-20261209-119 — HTTP/1.1: an absolute-form request target kept its whole URI as `path()`, and `Host` its client value
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h1-target-framing`
+- **Module**: `chappe-http` (`HttpRequestImpl`, `HttpConnection`, `internal.RequestTargets`), `chappe-api` (`Request.path()`
+  Javadoc)
+- **Origin**: left open by BUG-20261205-86 (read, not run); reproduced
+- **Symptom**: for `GET http://x/public?/admin HTTP/1.1`, `path()` was `http://x/public` while the path of `uri()` was
+  `/public`: only a catch-all route matched such a path, and a filter reading `uri()` saw `/public` where the router
+  had not routed `/public`. The `Host` field kept the client's value (`Host: other.example`), from which Foy builds
+  `getServerName()`, `getServerPort()`, `getRequestURL()` and redirects, while RFC 9112 §3.2.2 tells an origin server
+  to ignore it and take the host of the target. Through Foy, a servlet mapped on `/admin/*` did not run for
+  `GET http://h.example:8080/admin/secret` (Foy answered `400`).
+- **Minimal repro**: `HttpRequestImplLazyUriTest.anAbsoluteFormTargetGivesThePathOfItsUri` (5 cases, red);
+  `AbsoluteFormTargetTest` (`chappe-tests`: 4 of 5 cases `404` before the fix); Foy's
+  `HostHeaderEndToEndTest.anAbsoluteFormTargetNamesThePathAndTheServer` (`400`).
+- **Cause**: `HttpRequestImpl` split the raw target at `?` whatever its form; nothing replaced `Host`.
+- **Fix**: for an `http(s)` absolute-form whose authority is `host[:port]` (the only one the parser accepts),
+  `path()` and `query()` are the path and query that follow the authority, `/` when the path is empty;
+  `uri()` is built from the same path (`http://h` now has the path `/`, and its scheme is in lower case). Once the
+  received `Host` passed its checks, `HttpConnection` sets the `Host` field to the authority of the target, adding it
+  when an HTTP/1.0 request had none (Tomcat does the same). Foy needs no change: it reads both. A target that only
+  starts like an absolute-form (a request filled by other means) keeps its raw path. HTTP/2 refuses an absolute
+  `:path`, as before. **Visible change**: a handler that read the absolute URI from `path()` now reads its path, and
+  `headers().firstOrNull("Host")` is the authority of the target. No API change.
+
 ## BUG-20261206-112 — Accept loop: a failing `accept()` spun and logged a WARNING at each call (descriptor exhaustion)
 
 - **Date**: 2026-12-06
@@ -417,7 +443,7 @@ cause hypothesis, and status.
 - **Left open**: an absolute-form target leaves `path()`, and so what the router matches, as the whole URI
   (`http://x/admin`) while `uri()` has the path `/admin`: only a catch-all (a mount on `/`) matches such a `path()`,
   and a path filter sees `/admin` where the router did not route `/admin` (read, not run). A follow-up should take
-  the path of an absolute-form target as `path()`. A path that
+  the path of an absolute-form target as `path()` (done: BUG-20261209-119). A path that
   `java.net.URI` refuses (`/a|b`, `/%zz`) is still served, and `uri()` throws `IllegalArgumentException` in a
   handler that asks for it (documented by `HttpRequestImplLazyUriTest.pathAndQueryNeverBuildTheUri`). A `host` field
   that differs from `:authority` is not refused (RFC 9113 §8.3.1 says SHOULD); the `host` field wins, as before, and

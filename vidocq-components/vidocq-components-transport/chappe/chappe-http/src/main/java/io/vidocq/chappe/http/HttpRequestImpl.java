@@ -24,6 +24,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -171,6 +172,22 @@ public final class HttpRequestImpl implements Request, Headers {
         headerCount++;
     }
 
+    /**
+     * Sets the {@code Host} field to {@code authority}: replaces the value of the request's one {@code Host} line, or
+     * adds the field when the request has none (HTTP/1.0). For an absolute-form target, whose authority is the host
+     * of the request and the received {@code Host} is ignored (RFC 9112 §3.2.2): what reads the host from the field,
+     * as Foy's {@code getServerName()} does, agrees with {@code uri()} (BUG-20261209-119).
+     */
+    void replaceHost(String authority) {
+        for (int i = 0; i < headerCount; i++) {
+            if ("Host".equalsIgnoreCase(headerNames[i])) {
+                headerValues[i] = authority;
+                return;
+            }
+        }
+        addHeader("Host", authority);
+    }
+
     /** Injected by the router after matching. */
     public void setPathParams(Map<String, String> params) {
         this.pathParams = params;
@@ -221,9 +238,13 @@ public final class HttpRequestImpl implements Request, Headers {
      */
     private URI buildUri() {
         if (rawUri == null) return URI.create("/");
-        // Absolute-form (a proxy's request): the target names its own authority (RFC 9112 §3.2.2).
-        if (RequestTargets.isAbsoluteForm(rawUri) && RequestTargets.isHttp1Target(rawUri, HttpMethod.GET)) {
-            return URI.create(rawUri);
+        // Absolute-form (a proxy's request): the target names its own authority (RFC 9112 §3.2.2), and its path is
+        // path(), "/" when it has none (BUG-20261209-119).
+        String absoluteAuthority = RequestTargets.absoluteFormAuthority(rawUri);
+        if (absoluteAuthority != null) {
+            String targetScheme = rawUri.substring(0, rawUri.indexOf(':')).toLowerCase(Locale.ROOT);
+            return URI.create(
+                    targetScheme + "://" + absoluteAuthority + RequestTargets.absoluteFormPathAndQuery(rawUri));
         }
         String host = firstOrNull("Host");
         String authority = host != null && !host.isEmpty() && HostSyntax.isHost(host) ? host : null;
@@ -455,14 +476,26 @@ public final class HttpRequestImpl implements Request, Headers {
             query = null;
             return;
         }
-        int qIdx = rawUri.indexOf('?');
+        String target = pathAndQuery();
+        int qIdx = target.indexOf('?');
         if (qIdx == -1) {
-            path = rawUri;
+            path = target;
             query = null;
         } else {
-            path = rawUri.substring(0, qIdx);
-            query = rawUri.substring(qIdx + 1);
+            path = target.substring(0, qIdx);
+            query = target.substring(qIdx + 1);
         }
+    }
+
+    /**
+     * The path and query of the request target: the target itself, but for an absolute-form, whose path and query
+     * follow its authority (RFC 9112 §3.2.2). {@code path()} used to be the whole absolute URI ({@code http://x/public}),
+     * which only a catch-all route matched while the path of {@code uri()} was {@code /public} (BUG-20261209-119).
+     */
+    private String pathAndQuery() {
+        if (!RequestTargets.isAbsoluteForm(rawUri)) return rawUri;
+        String absolute = RequestTargets.absoluteFormPathAndQuery(rawUri);
+        return absolute != null ? absolute : rawUri;
     }
 
     private static Map<String, String> parseQueryString(String qs) {

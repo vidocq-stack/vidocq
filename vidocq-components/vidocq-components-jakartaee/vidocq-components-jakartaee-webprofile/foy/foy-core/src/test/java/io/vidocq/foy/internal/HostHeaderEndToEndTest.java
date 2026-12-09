@@ -108,6 +108,26 @@ class HostHeaderEndToEndTest {
                 redirect);
     }
 
+    /**
+     * An absolute-form target names the path and the server of the request (RFC 9112 §3.2.2): the servlet mapped on
+     * its path runs, and {@code getServerName()}, {@code getRequestURL()} and a redirect come from its authority, not
+     * from the {@code Host} field. Chappe gave Foy the whole URI as the path, which no servlet mapping but the default
+     * one matched, and Foy read the server from {@code Host} (BUG-20261209-119).
+     */
+    @Test
+    void anAbsoluteFormTargetNamesThePathAndTheServer() throws IOException {
+        String response = exchange("GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\r\nHost: other.example\r\n"
+                + "Connection: close\r\n\r\n");
+        assertTrue(response.startsWith("HTTP/1.1 200 "), response);
+        assertTrue(response.endsWith("h.example|http://h.example:8080/admin/secret"), response);
+        assertEquals(1, calls.get());
+
+        String redirect = exchange("GET http://h.example:8080/admin/secret?redirect=1 HTTP/1.1\r\n"
+                + "Host: other.example\r\nConnection: close\r\n\r\n");
+        assertTrue(redirect.toLowerCase(java.util.Locale.ROOT)
+                .contains("\r\nlocation: http://h.example:8080/admin/next\r\n"), redirect);
+    }
+
     /** Sends {@code request} whole, then reads the response up to the server's close. */
     private String exchange(String request) throws IOException {
         try (var socket = new Socket(InetAddress.getLoopbackAddress(), port)) {
