@@ -172,6 +172,13 @@ public final class DefaultCassiniHttpAdapter implements CassiniHttpAdapter {
     }
 
     private CassiniHttpResponse respond(String verb, String path, CassiniHttpExchange exchange) throws Exception {
+        // RFC 3986 §5.2.4: what is in front of Cassini resolves a dot segment before it maps the request and decides
+        // on its security constraints, where a template variable would match it as it is: refused before any route
+        // is tried, after the pre-matching filters, which may give another path (vidocq-security-scans#124).
+        if (DotSegments.in(path)) {
+            return invoker.renderThrowable(
+                    new jakarta.ws.rs.BadRequestException("A segment of the request path is a dot segment"), exchange);
+        }
         List<MatchResult> candidates = router.matchAll(verb, path);
         if (candidates.isEmpty()) return noRoute(verb, path, exchange);
         MatchResult first = candidates.get(0);

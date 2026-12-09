@@ -1610,3 +1610,24 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   cannot tell whether it is shared. A `@Context ContainerRequestContext` field, which Jakarta REST does not define for
   resources, still gets a per-request value. A `ResourceFactory` decides the lifetime of what it creates and is not
   asked.
+
+## BUG-20261209-143 — A dot segment reached a resource that the container in front had mapped elsewhere
+
+- **Date**: 2026-12-09
+- **Status**: FIXED (fix/cassini-dot-segments)
+- **Severity**: medium (access control bypass; vidocq-security-scans#124, scan finding `20261203-F17`)
+- **Symptom**: Cassini routed the raw request path, where a template variable (`[^/]+`) matches `..`. A servlet
+  container, a reverse proxy or a gateway in front resolves the dot segments first, percent-encoded ones and those
+  with parameters included (Foy's `RequestPaths.canonicalize`), and decides its mapping and its security constraints
+  on what remains: `DELETE /api/admin/../users/42` passed a constraint on `/api/admin/*` as `/api/users/42`, and
+  Cassini ran the method of `admin/{tenant}/users/{id}` with `tenant=".."`. `cassini-servlet` takes the raw
+  `getRequestURI()`, so the default servlet deployment of the runtime (Foy with `cassini-servlet`) was exposed.
+- **Minimal repro**: `DotSegmentRoutingTest`, `CassiniServletTest.aDotSegmentTheContainerResolvesIsRefused`.
+- **Cause**: nothing between the transports and `UriRouter` looked at dot segments; `UriRouter.normalize` only drops a
+  trailing `/`, and `stripMatrixParams` turns `..;x` into `..`.
+- **Fix**: `DefaultCassiniHttpAdapter.respond` refuses with 400 (`BadRequestException`, which an `ExceptionMapper`
+  sees), before any route is tried and after the pre-matching filters, a path with a segment `.` or `..`, also when
+  the dots are percent-encoded, when it carries parameters, or when an encoded slash or backslash (`%2F`, `%5C`, `\`)
+  cuts it, as some proxies decode them (`DotSegments`, one pass over the path). A segment that only holds dots among
+  other characters (`..a`, `...`) and an encoded slash elsewhere are still served. Jakarta REST 4.0 §3.7.1 asks to
+  normalise rather than refuse; refusing keeps Cassini from routing to a resource another component did not see.

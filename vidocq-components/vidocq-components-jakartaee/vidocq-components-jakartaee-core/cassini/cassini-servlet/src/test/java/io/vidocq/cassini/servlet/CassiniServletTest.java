@@ -23,6 +23,7 @@ import io.vidocq.cassini.spi.bean.BeanProvider;
 import jakarta.servlet.ServletException;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.PathParam;
 import jakarta.ws.rs.core.Application;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.SecurityContext;
@@ -57,10 +58,19 @@ class CassiniServletTest {
         }
     }
 
+    @Path("tenants")
+    public static class TenantResource {
+        @GET
+        @Path("{tenant}/admin")
+        public String admin(@PathParam("tenant") String tenant) {
+            return tenant;
+        }
+    }
+
     public static class App extends Application {
         @Override
         public Set<Class<?>> getClasses() {
-            return Set.of(HelloResource.class);
+            return Set.of(HelloResource.class, TenantResource.class);
         }
     }
 
@@ -91,6 +101,24 @@ class CassiniServletTest {
         get(started(App.class), "/hello");
         assertEquals(200, res.status);
         assertEquals("hello", res.body.toString(StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Scan finding {@code 20261203-F17} (vidocq-security-scans#124): the container resolves the dot segment, so it maps
+     * and secures {@code /ctx/api/admin}, outside a constraint on {@code /api/tenants/*}; Cassini routed the raw path to
+     * {@code tenants/{tenant}/admin} with {@code tenant=".."}.
+     */
+    @Test
+    void aDotSegmentTheContainerResolvesIsRefused() throws Exception {
+        get(started(App.class), "/tenants/../admin");
+        assertEquals(400, res.status);
+    }
+
+    @Test
+    void aTenantPathIsServed() throws Exception {
+        get(started(App.class), "/tenants/acme/admin");
+        assertEquals(200, res.status);
+        assertEquals("acme", res.body.toString(StandardCharsets.UTF_8));
     }
 
     @Test

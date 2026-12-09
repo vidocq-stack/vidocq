@@ -227,6 +227,9 @@ Behaviour change:: Up to 0.4.0-RC2, a resource method reached through a locator 
 
 A request the matching rejects answers the response of a `WebApplicationException`, or the one an `ExceptionMapper` gives for it (Jakarta REST §3.7.2, §4.4): `404` when no resource matches, `405` when none supports the method, `415` when none consumes the request's media type, `406` when none produces an acceptable one. The global response filters process that response as any other, so a filter that adds CORS or security headers adds them to these answers too. No resource method is matched, so the filters bound to one, by `@NameBinding` or by a `DynamicFeature`, do not run (§6.7.1). The same holds in the resources that a sub-resource locator returns as `Object`.
 
+[#dot-segments]
+A request whose path holds a dot segment, `.` or `..`, is answered `400` before any matching [.tag-new]#NEW#, through a `BadRequestException` that an `ExceptionMapper` can map: also when the dots are percent-encoded (`%2e`), when the segment carries parameters (`..;x`), or when an encoded slash or a backslash (`%2F`, `%5C`, `\`) cuts it. A servlet container, a reverse proxy or a gateway in front resolves these segments before it maps the request and applies its security constraints (RFC 3986 §5.2.4), while a template variable matches them as they are: `/api/admin/../users/42` would pass a constraint on `/api/admin/*` as `/api/users/42` and still reach a method of `admin/{tenant}/users/{id}`. A segment that holds dots among other characters (`..a`, `...`) is served.
+
 [#automatic-options]
 An `OPTIONS` request to a resource that has no `@OPTIONS` method gets the automatic answer of §3.3.5: `200`, with an `Allow` header that names the methods of the resource. No resource method is matched there either: the global response filters process that answer, and the bound ones do not, so a CORS filter adds its headers to the answer of a preflight request.
 
