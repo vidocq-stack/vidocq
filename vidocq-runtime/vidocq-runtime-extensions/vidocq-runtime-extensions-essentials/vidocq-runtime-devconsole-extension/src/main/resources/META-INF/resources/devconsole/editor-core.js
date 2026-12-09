@@ -1863,21 +1863,37 @@ export function replayChoice(values, selector, choices) {
 // ------------------------------------------------------------------------------------------------ a replay's shape
 
 /**
+ * The field a replay gives the string argument {@code name}, as valueField says; null for an argument with allowed
+ * values ({@code fixed}), which keeps its list. A replay without a shape for it gives a plain text, so that a field an
+ * earlier replay turned into a list or a number field takes a text value again.
+ */
+export function replayField(fixed, shapes, name, current) {
+  if (fixed) return null;
+  return valueField(isObject(shapes) ? shapes[name] : null, current);
+}
+
+/** What a replay writes in place of a value the table does not show: the field is left empty. */
+const MASKED_VALUE = "***";
+
+/**
  * The field a string argument takes for the value {@code current} a replay fills, from the shape the replay's
  * "$shape" member gives that argument (dev-console-panels.adoc, "A replay's shape"): { kind: "choice", options } for
  * "type": "boolean" (true, false) or an "enum" of strings; { kind: "number", step } for "integer" (step 1) or
  * "number" (any); { kind: "text", placeholder } otherwise, the placeholder a string's "description". A current value
  * the choice lacks is added as its last option, and a number field that could not hold it is a text: a replay never
- * loses what it fills.
+ * loses what it fills. An empty value, or the "***" of a masked one, starts a choice with an empty option, for the
+ * user to choose: the mask is never an option.
  */
 export function valueField(shape, current) {
   const text = { kind: "text", placeholder: "" };
   if (!isObject(shape)) return text;
-  const value = typeof current === "string" ? current : "";
+  const value = typeof current === "string" && current !== MASKED_VALUE ? current : "";
   if (Array.isArray(shape.enum) || shape.type === "boolean") {
     const options = shape.type === "boolean" ? ["true", "false"] : shape.enum.filter((v) => typeof v === "string");
     if (!options.length) return text;
-    if (value !== "" && !options.includes(value)) options.push(value);
+    // an empty or masked value is no option: the list starts empty, for the user to choose
+    if (value === "") options.unshift("");
+    else if (!options.includes(value)) options.push(value);
     return { kind: "choice", options };
   }
   if (shape.type === "integer" || shape.type === "number") {

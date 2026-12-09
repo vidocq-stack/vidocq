@@ -27,7 +27,6 @@ import java.util.Properties;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -89,9 +88,18 @@ class ConfigOverridesTest {
         assertEquals(List.of("a.key", "b.key"), overrides.keys());
     }
 
+    /** The overrides of the JVM are its system properties, which every configuration source of a boot reads. */
     @Test
-    void theJvmsOverridesAreOneInstanceOverTheSystemProperties() {
-        assertSame(ConfigOverrides.JVM, ConfigOverrides.JVM);
-        assertFalse(ConfigOverrides.JVM.contains("vidocq.devconsole.test.never.set"));
+    void theJvmsOverridesAreItsSystemProperties() {
+        String key = "vidocq.devconsole.test.override." + System.nanoTime();
+        try {
+            ConfigOverrides.JVM.set(key, "on");
+            assertEquals("on", System.getProperty(key));
+            assertTrue(ConfigOverrides.JVM.reset(key));
+            assertNull(System.getProperty(key));
+            assertFalse(ConfigOverrides.JVM.contains(key));
+        } finally {
+            System.clearProperty(key);
+        }
     }
 }

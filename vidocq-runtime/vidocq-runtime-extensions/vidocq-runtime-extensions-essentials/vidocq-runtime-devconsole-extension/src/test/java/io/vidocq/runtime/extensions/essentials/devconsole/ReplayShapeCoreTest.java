@@ -57,8 +57,38 @@ class ReplayShapeCoreTest {
     void aValueTheChoiceDoesNotHoldIsKeptAsAnOption() {
         assertEquals("{\"kind\":\"choice\",\"options\":[\"true\",\"false\",\"yes\"]}",
                 field("{\"type\":\"boolean\"}", "yes"));
-        assertEquals("{\"kind\":\"choice\",\"options\":[\"INFO\",\"WARNING\"]}",
-                field("{\"enum\":[\"INFO\",\"WARNING\"]}", ""), "an empty value is no option");
+    }
+
+    /**
+     * A masked secret, or an empty value, is no option either: the list starts empty for the user to choose, and
+     * never offers the mask; a number field takes it empty.
+     */
+    @Test
+    void aMaskedOrEmptyValueLeavesTheChoiceToTheUser() {
+        assertEquals("{\"kind\":\"choice\",\"options\":[\"\",\"true\",\"false\"]}",
+                field("{\"type\":\"boolean\"}", "***"));
+        assertEquals("{\"kind\":\"choice\",\"options\":[\"\",\"INFO\",\"WARNING\"]}",
+                field("{\"enum\":[\"INFO\",\"WARNING\"]}", ""));
+        assertEquals("{\"kind\":\"number\",\"step\":\"1\"}", field("{\"type\":\"integer\"}", "***"));
+    }
+
+    /**
+     * The field a replay gives a string argument: none for one with allowed values, which keeps its list; the shape's
+     * field otherwise, and a plain text without a shape, so that a field a former replay turned into a list or a
+     * number is a text again.
+     */
+    @Test
+    void aReplayWithoutAShapeGivesBackAPlainText() {
+        assertEquals("null", core.json(core.run("replayField", true, core.parse("{\"value\":{\"type\":\"boolean\"}}"),
+                "value", "true")));
+        assertEquals("{\"kind\":\"text\",\"placeholder\":\"\"}",
+                core.json(core.run("replayField", false, core.parse("null"), "value", "Hello")));
+        assertEquals("{\"kind\":\"text\",\"placeholder\":\"\"}",
+                core.json(core.run("replayField", false, core.parse("{\"key\":{\"type\":\"boolean\"}}"), "value",
+                        "Hello")));
+        assertEquals("{\"kind\":\"choice\",\"options\":[\"true\",\"false\"]}",
+                core.json(core.run("replayField", false, core.parse("{\"value\":{\"type\":\"boolean\"}}"),
+                        "value", "true")));
     }
 
     @Test

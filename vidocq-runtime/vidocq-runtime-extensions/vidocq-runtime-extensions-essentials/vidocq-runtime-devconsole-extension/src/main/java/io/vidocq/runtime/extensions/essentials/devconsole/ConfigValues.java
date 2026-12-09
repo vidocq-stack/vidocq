@@ -60,6 +60,10 @@ final class ConfigValues {
      * The user information of a URL, {@code scheme://user:password@}: greedy up to the last {@code @} before the
      * path, so a password holding an unencoded {@code @} is removed whole.
      */
+    /** A profile's prefix, {@code %dev.}, at the start of a key. */
+    private static final Pattern PROFILE_PREFIX = Pattern.compile("^%[^.]+\\.");
+    /** An index of a list or array key, {@code [0]}. */
+    private static final Pattern INDEX = Pattern.compile("\\[\\d+]");
     private static final Pattern URL_CREDENTIALS = Pattern.compile("([A-Za-z][A-Za-z0-9+.:-]*://)[^/\\s]*@");
 
     /** A {@code name=value} parameter of a query or of a JDBC URL's {@code ;} list. */
@@ -84,15 +88,26 @@ final class ConfigValues {
     }
 
     /**
-     * Whether the last segment of {@code key}, after its last dot, names a secret.
+     * Whether the last segment of the {@linkplain #plainKey plain key}, after its last dot, names a secret.
      *
      * @param key the configuration key, or {@code null}
      */
+    /**
+     * The key the configuration reads for {@code key} as a configuration writes it: without its {@code %profile.}
+     * prefix, the quotes of its segments and its {@code [index]}es, so {@code %dev."db.password"[0]} is
+     * {@code db.password}. What the console checks a key by, never a key it sets.
+     */
+    static String plainKey(String key) {
+        String plain = PROFILE_PREFIX.matcher(key).replaceFirst("");
+        return INDEX.matcher(plain).replaceAll("").replace("\"", "");
+    }
+
     static boolean isSecretKey(String key) {
         if (key == null) {
             return false;
         }
-        return namesSecret(key.substring(key.lastIndexOf('.') + 1));
+        String plain = plainKey(key);
+        return namesSecret(plain.substring(plain.lastIndexOf('.') + 1));
     }
 
     /**

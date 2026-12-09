@@ -128,7 +128,47 @@ class ConfigTypesTest {
         assertEquals(Optional.empty(), types.refusal("vidocq.log.level", "info"), "regardless of case");
         assertEquals(Optional.empty(), types.refusal("greeting.message", "anything"));
         assertEquals(Optional.empty(), types.refusal("nobody.reads.this", "anything"));
-        assertEquals(Optional.empty(), types.refusal("vidocq.http.port", ""), "an empty value is no value");
+    }
+
+    /**
+     * What the runtime cannot convert, though the key descriptions let it by: an empty value, which MicroProfile
+     * Config reads as no value and the native converters fail on, and white space around a value, which neither the
+     * native converters nor Ravel's trim. A key of type {@code string} without allowed values takes both as text, and
+     * a key of no known type takes anything.
+     */
+    @Test
+    void anEmptyOrPaddedValueOfATypedKeyIsRefused() {
+        ConfigTypes types = types();
+
+        assertEquals(Optional.of("is empty: the key takes a value of type int"), types.refusal("vidocq.http.port", ""));
+        assertEquals(Optional.of("is empty: the key takes a value of type int"), types.refusal("greeting.count", ""));
+        String padded = "has white space around it: the key takes a value of type ";
+        assertEquals(Optional.of(padded + "int without it"), types.refusal("vidocq.http.port", " 8080"));
+        assertEquals(Optional.of(padded + "int without it"), types.refusal("vidocq.http.port", "8080\n"));
+        assertEquals(Optional.of(padded + "duration without it"), types.refusal("vidocq.shutdown.grace", " PT5S"));
+        assertEquals(Optional.of(padded + "boolean without it"), types.refusal("vidocq.devconsole.enabled", "true "));
+        assertEquals(Optional.of(padded + "string (SEVERE, WARNING, INFO) without it"),
+                types.refusal("vidocq.log.level", " INFO"));
+        assertEquals(Optional.of(padded + "list:int without it"), types.refusal("vidocq.tags", " 1,2"));
+        assertEquals(Optional.of(padded + "java.net.URI without it"),
+                types.refusal("vidocq.persistence.orders.url", "jdbc:h2:mem:x "));
+
+        assertEquals(Optional.empty(), types.refusal("greeting.message", ""), "a string may be empty");
+        assertEquals(Optional.empty(), types.refusal("greeting.message", " Hello "), "and padded");
+        assertEquals(Optional.empty(), types.refusal("nobody.reads.this", ""), "a key of no type takes anything");
+        assertEquals(Optional.empty(), types.refusal("nobody.reads.this", " x "));
+    }
+
+    /** A secret's refusal quotes no part of its value: a list names its offending item otherwise. */
+    @Test
+    void aSecretsRefusalQuotesNoItemOfIt() {
+        ConfigTypes types = ConfigTypes.of(List.of(CORE), Map.of("app.pins", "list:int"));
+
+        assertEquals(Optional.of("'s3cr3t' is not an int"), types.refusal("app.pins", "1,s3cr3t", false));
+        assertEquals(Optional.of("is not of type list:int"), types.refusal("app.pins", "1,s3cr3t", true));
+        assertEquals(Optional.of("is not an int"), types.refusal("vidocq.http.port", "s3cr3t", true));
+        assertEquals(Optional.of("is empty: the key takes a value of type list:int"),
+                types.refusal("app.pins", "", true));
     }
 
     @Test

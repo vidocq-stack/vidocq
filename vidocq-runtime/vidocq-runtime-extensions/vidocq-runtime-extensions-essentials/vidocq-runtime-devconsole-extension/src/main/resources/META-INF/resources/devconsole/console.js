@@ -71,7 +71,7 @@ import { selectorOf, choicesOf, pickChoice, formArguments, takesChoice, offersCh
   from "./editor.js";
 import { readGraph, graphLayout, menuArguments } from "./editor.js";
 import { downloadOf, downloadName } from "./editor.js";
-import { valueField } from "./editor.js";
+import { replayField } from "./editor.js";
 
 const HISTORY_POINTS = 300;          // five minutes at one poll per second
 const WINDOW_MILLIS = 300_000;       // what a chart shows: the last five minutes
@@ -713,7 +713,8 @@ function textInput() {
 /**
  * A string argument: a list when the server named the values it accepts, a text field otherwise. A replay that
  * carries a "$shape" turns the text field into the field its shape for this argument asks for (valueField in
- * editor-core.js): a list, a number field, or a text field with a hint; a replay without one leaves it as it is.
+ * editor-core.js): a list, a number field, or a text field with a hint; a replay without one makes it a plain text
+ * field again (replayField).
  */
 function stringField(argument) {
   const wrap = el("label", "arg");
@@ -722,8 +723,7 @@ function stringField(argument) {
   let input = fixed ? choiceInput(argument.allowed) : textInput();
   input.name = argument.name;
   wrap.append(input);
-  const reshape = (shape, v) => {
-    const field = valueField(shape, v);
+  const reshape = (field) => {
     const next = field.kind === "choice" ? choiceInput(field.options) : textInput();
     if (field.kind === "number") {
       next.type = "number";
@@ -742,7 +742,9 @@ function stringField(argument) {
     value: () => input.value,
     /** Fills {@code v}, a masked value as an empty field; {@code shapes}, a replay's "$shape", reshapes it first. */
     fill(v, shapes) {
-      if (!fixed && isObject(shapes)) reshape(shapes[argument.name], v);
+      // every replay sets the field anew: one without a shape gives back the text field an earlier one reshaped
+      const field = replayField(fixed, shapes, argument.name, v);
+      if (field) reshape(field);
       if (typeof v === "string") input.value = v === MASKED ? "" : v;
     },
     disable(on) { input.disabled = on; },

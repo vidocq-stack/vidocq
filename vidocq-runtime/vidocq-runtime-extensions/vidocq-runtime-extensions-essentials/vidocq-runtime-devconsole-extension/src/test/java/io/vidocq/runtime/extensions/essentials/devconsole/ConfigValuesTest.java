@@ -52,6 +52,24 @@ class ConfigValuesTest {
         assertFalse(ConfigValues.isSecretKey(key), key);
     }
 
+    /** The key the configuration reads: no profile, no quotes, no index; the console checks it, not its spelling. */
+    @Test
+    void thePlainKeyIsTheOneTheConfigurationReads() {
+        assertEquals("vidocq.profile", ConfigValues.plainKey("%dev.vidocq.profile"));
+        assertEquals("vidocq.profile", ConfigValues.plainKey("\"vidocq.profile\""));
+        assertEquals("vidocq.devconsole.enabled", ConfigValues.plainKey("%test.vidocq.\"devconsole\".enabled"));
+        assertEquals("servers.host", ConfigValues.plainKey("servers[0].host"));
+        assertEquals("app.api-key", ConfigValues.plainKey("app.api-key[0][1]"));
+        assertEquals("greeting.message", ConfigValues.plainKey("greeting.message"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"app.api-key[0]", "\"db.password\"", "app.\"db.password\"[1]", "%dev.db.password",
+            "%dev.\"app.token\""})
+    void aSecretKeyWithAProfileQuotesOrAnIndexIsSecret(String key) {
+        assertTrue(ConfigValues.isSecretKey(key), key);
+    }
+
     @Test
     void aNullKeyIsNoSecret() {
         assertFalse(ConfigValues.isSecretKey(null));

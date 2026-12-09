@@ -176,6 +176,68 @@ class ConfigPanelOverrideTest {
         assertEquals("n3w-s3cr3t", properties.getProperty("db.password"));
     }
 
+    /**
+     * The keys the launch mode and the configuration rest on: a profile that names {@code prod} or {@code test}, or a
+     * configuration file of the developer's choice, would boot without the console, and nothing could reset them.
+     * However the key is spelled: with a profile, quoted segments, indexes, in capitals.
+     */
+    @Test
+    void theProfileAndTheConfigurationFilesAreRefusedHoweverTheyAreSpelled() throws IOException {
+        ConfigPanel panel = panel();
+
+        for (String key : List.of("vidocq.profile", "%dev.vidocq.profile", "mp.config.profile", "vidocq.config.file",
+                "vidocq.config.dir", "\"vidocq.profile\"", "vidocq.profile[0]", "vidocq.\"devconsole\".enabled",
+                "%test.\"vidocq.launch.mode\"", "VIDOCQ.PROFILE", "%dev.vidocq.dev.reload.file")) {
+            PanelAction.ActionResult result = run(panel, "override", Map.of("key", key, "value", "prod"));
+            assertTrue(result.error(), key);
+            assertEquals("not overridden: " + key + " is one the dev launch or the console rests on",
+                    result.summary());
+        }
+        assertTrue(properties.isEmpty());
+        assertEquals(RELOAD_CONTENT, reloadRequest());
+    }
+
+    /** What the runtime cannot convert is refused before a reload: an empty or padded value of a typed key. */
+    @Test
+    void anEmptyOrPaddedValueOfATypedKeyIsRefusedWithoutReload() throws IOException {
+        ConfigPanel panel = panel();
+
+        assertEquals("not overridden: '' is empty: the key takes a value of type int",
+                run(panel, "override", Map.of("key", "vidocq.http.port", "value", "")).summary());
+        assertEquals("not overridden: ' 8080' has white space around it: the key takes a value of type int"
+                + " without it", run(panel, "override", Map.of("key", "greeting.count", "value", " 8080")).summary());
+        assertTrue(properties.isEmpty());
+        assertEquals(RELOAD_CONTENT, reloadRequest());
+
+        assertFalse(run(panel, "override", Map.of("key", "greeting.message", "value", " Hi ")).error());
+        assertFalse(run(panel, "override", Map.of("key", "nobody.reads.this", "value", "")).error());
+        assertEquals(" Hi ", properties.getProperty("greeting.message"));
+        assertEquals("", properties.getProperty("nobody.reads.this"));
+    }
+
+    /** A key with an index or quotes names a secret as its plain key does: its value is never written back. */
+    @Test
+    void aSecretKeySpelledWithAnIndexOrQuotesIsStillASecret() {
+        ConfigPanel panel = panel();
+
+        assertEquals("app.api-key[0] overridden: the application reloads",
+                run(panel, "override", Map.of("key", "app.api-key[0]", "value", "t0p-s3cr3t")).summary());
+        assertEquals("\"db.password\" overridden: the application reloads",
+                run(panel, "override", Map.of("key", "\"db.password\"", "value", "t0p-s3cr3t")).summary());
+    }
+
+    /** A secret list names no item of its value in a refusal. */
+    @Test
+    void aRefusedSecretListQuotesNoItem() {
+        ConfigTypes typed = ConfigTypes.of(List.of(), Map.of("app.api-key", "list:int"));
+        ConfigPanel panel = ConfigPanel.of(new VidocqConfigImpl(List.of()), LaunchMode.DEV, Optional::empty, typed,
+                overrides, ReloadSignal.of(reloadFile.toString()));
+
+        PanelAction.ActionResult result = run(panel, "override", Map.of("key", "app.api-key", "value", "1,s3cr3t"));
+
+        assertEquals("not overridden: the value is not of type list:int", result.summary());
+    }
+
     @Test
     void aRefusedSecretValueIsNotQuotedEither() {
         ConfigTypes typed = ConfigTypes.of(List.of(), Map.of("app.api-key", "int"));

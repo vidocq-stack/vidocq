@@ -259,16 +259,43 @@ final class ConfigTypes {
                 : description.type() + " (" + String.join(", ", description.values()) + ")").orElse("");
     }
 
+    /** As {@link #refusal(String, String, boolean)} for a key that names no secret. */
+    Optional<String> refusal(String key, String value) {
+        return refusal(key, value, false);
+    }
+
     /**
-     * Why {@code value} cannot be the value of {@code key}: the type, then the allowed values; a deprecated key is
-     * no reason. Empty when it can, or when nothing describes the key.
+     * Why {@code value} cannot be the value of {@code key}: empty, or with white space around it, for a key of a type
+     * other than a plain {@code string}; then the type, then the allowed values; a deprecated key is no reason. Empty
+     * when it can, or when nothing describes the key.
      *
+     * <p>The key descriptions take an empty value as no value and strip a value before they check it, but the
+     * runtime does neither: MicroProfile Config reads an empty value as a missing one, and neither the native
+     * converters nor Ravel's trim, so {@code " 8080"} fails the boot. A plain string takes both as text, and a key
+     * nothing describes takes anything: an empty value is how a property clears an optional key.
+     *
+     * @param secret whether the key names a secret: a list's refusal then names no item of the value
      * @return what is wrong, to be read after the value: {@code is not an int}
      */
-    Optional<String> refusal(String key, String value) {
-        String plain = plain(key);
-        return catalog.check(plain, value).stream().filter(problem -> problem.kind() != ValueProblem.Kind.DEPRECATED)
-                .map(ValueProblem::message).findFirst();
+    Optional<String> refusal(String key, String value, boolean secret) {
+        Optional<KeyDescription> described = describe(key);
+        if (described.isEmpty()) {
+            return Optional.empty();
+        }
+        KeyDescription description = described.get();
+        String text = value == null ? "" : value;
+        boolean plainString = "string".equals(description.type()) && description.values().isEmpty();
+        if (!plainString && text.isEmpty()) {
+            return Optional.of("is empty: the key takes a value of type " + type(key));
+        }
+        if (!plainString && !text.equals(text.strip())) {
+            return Optional.of("has white space around it: the key takes a value of type " + type(key)
+                    + " without it");
+        }
+        Optional<String> problem = catalog.check(plain(key), text).stream()
+                .filter(found -> found.kind() != ValueProblem.Kind.DEPRECATED).map(ValueProblem::message).findFirst();
+        return secret && description.type().startsWith("list:")
+                ? problem.map(_ -> "is not of type " + type(key)) : problem;
     }
 
     /**

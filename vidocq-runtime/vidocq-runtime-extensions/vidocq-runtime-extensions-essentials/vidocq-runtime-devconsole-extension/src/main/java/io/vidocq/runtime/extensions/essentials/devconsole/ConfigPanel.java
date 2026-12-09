@@ -35,6 +35,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -81,12 +82,14 @@ import java.util.function.UnaryOperator;
  * <p><b>Override and reset.</b> {@code override} sets the key as a system property, which both configuration
  * engines read above every file, then asks the {@code vidocq:dev} reload loop for a swap: the application boots
  * again in the same JVM, which keeps the property. Before that, it refuses, with one line and no reload, a value
- * that is not of the key's type, a key the dev launch or the console rests on ({@code vidocq.dev.*},
- * {@code vidocq.app.*}, {@code vidocq.devconsole.*}, {@code vidocq.launch.mode}, {@code java.*}, {@code jdk.*},
- * {@code sun.*}: overriding one could leave no console to reset it from), and any override in a launch without the
- * reload loop, where it would apply at the next start only. {@code reset} puts back what the property held before
- * the first override, the launch's {@code -D} or nothing, and swaps too. The overrides live in this JVM
- * ({@link ConfigOverrides}): a swap after a source change keeps them, a new JVM drops them. The line an action
+ * that is not of the key's type, or empty or padded for a key of a type other than a plain string
+ * ({@link ConfigTypes#refusal(String, String, boolean)}); a key the launch mode, the dev launch or the console rests
+ * on, however it is spelled ({@code vidocq.launch.mode}, {@code vidocq.profile}, {@code mp.config.profile},
+ * {@code vidocq.config.*}, {@code vidocq.dev.*}, {@code vidocq.app.*}, {@code vidocq.devconsole.*}, {@code java.*},
+ * {@code jdk.*}, {@code sun.*}: overriding one could leave no console to reset it from); and any override in a
+ * launch without the reload loop, where it would apply at the next start only. {@code reset} puts back what the
+ * property held before the first override, the launch's {@code -D} or nothing, and swaps too. The overrides live in
+ * this JVM ({@link ConfigOverrides}): a swap after a source change keeps them, a new JVM drops them. The line an action
  * returns never quotes a secret key's value, and quotes a URL without its credentials.
  *
  * <p>The configuration is read once, in the console's {@code onStart}: it does not change during a boot, and a dev
@@ -122,10 +125,18 @@ final class ConfigPanel implements DevConsolePanel {
     /** Any text, line breaks included; the console caps it at 200 characters. */
     static final String VALUE_PATTERN = "(?s).*";
 
-    /** The keys the dev launch or the console rests on, by prefix or whole: never overridden from the console. */
+    /**
+     * The keys the dev launch or the console rests on, by prefix or whole: never overridden from the console. The
+     * launch mode reads {@code vidocq.launch.mode} and the profile, {@code vidocq.profile} or else
+     * {@code mp.config.profile}: {@code prod} or {@code test} boot without the console, and nothing could reset them.
+     * {@code vidocq.config.file} and {@code vidocq.config.dir} name a file that could switch the console off; the
+     * console's own {@code vidocq.devconsole.*}, the dev launch's {@code vidocq.dev.*} and {@code vidocq.app.*}, and
+     * the JVM's own properties are the launch itself.
+     */
     private static final List<String> RESERVED_PREFIXES = List.of("vidocq.dev.", "vidocq.app.", "vidocq.devconsole.",
-            "java.", "jdk.", "sun.");
-    private static final String RESERVED_KEY = "vidocq.launch.mode";
+            "vidocq.config.", "java.", "jdk.", "sun.");
+    private static final Set<String> RESERVED_KEYS = Set.of("vidocq.launch.mode", "vidocq.profile",
+            "mp.config.profile");
     private static final String LIFETIME = "until vidocq:dev starts a new JVM, on a change of the dependencies or"
             + " with vidocq.dev.hotReload=false";
     private static final String KEY = "key";
@@ -322,8 +333,9 @@ final class ConfigPanel implements DevConsolePanel {
     PanelAction.ActionResult override(Map<String, String> arguments) {
         String key = arguments.get(KEY);
         String value = arguments.get(VALUE);
-        String plain = key.startsWith("%") ? key.substring(key.indexOf('.') + 1) : key;
-        if (plain.equals(RESERVED_KEY) || RESERVED_PREFIXES.stream().anyMatch(plain::startsWith)) {
+        // the key the configuration reads, whatever its spelling: a profile, quotes, indexes, capitals
+        String plain = ConfigValues.plainKey(key).toLowerCase(Locale.ROOT);
+        if (RESERVED_KEYS.contains(plain) || RESERVED_PREFIXES.stream().anyMatch(plain::startsWith)) {
             return refused("not overridden: " + key + " is one the dev launch or the console rests on");
         }
         if (!reload.available()) {
@@ -331,7 +343,7 @@ final class ConfigPanel implements DevConsolePanel {
                     + " only; run the application with vidocq:dev");
         }
         boolean secret = ConfigValues.isSecretKey(key);
-        Optional<String> refusal = types.refusal(key, value);
+        Optional<String> refusal = types.refusal(key, value, secret);
         if (refusal.isPresent()) {
             return refused("not overridden: " + (secret ? "the value" : "'" + ConfigValues.withoutCredentials(value)
                     + "'") + " " + refusal.get());
