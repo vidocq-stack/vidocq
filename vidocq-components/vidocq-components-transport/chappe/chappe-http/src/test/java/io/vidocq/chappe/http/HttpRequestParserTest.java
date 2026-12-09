@@ -168,6 +168,10 @@ class HttpRequestParserTest {
                 Arguments.of("GET * HTTP/1.1\r\n\r\n", 400),
                 Arguments.of("GET http://a@evil/ HTTP/1.1\r\n\r\n", 400),
                 Arguments.of("GET http:///x HTTP/1.1\r\n\r\n", 400),
+                // An absolute-form names a host: an empty one before the port is no host (BUG-20261209-119)
+                Arguments.of("GET http://:80/x HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET http://:/x HTTP/1.1\r\n\r\n", 400),
+                Arguments.of("GET https://: HTTP/1.1\r\n\r\n", 400),
                 Arguments.of("GET http://h:99999/x HTTP/1.1\r\n\r\n", 400),
                 Arguments.of("GET ftp://h/x HTTP/1.1\r\n\r\n", 400),
                 Arguments.of("CONNECT /x HTTP/1.1\r\n\r\n", 400),

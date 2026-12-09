@@ -343,11 +343,33 @@ public final class HttpConnection {
             sendError(StatusCode.BAD_REQUEST, hostError);
             return false;
         }
-        // An absolute-form target names the host of the request, and the received Host is ignored (RFC 9112 §3.2.2):
-        // the Host field takes its authority, as uri() does (BUG-20261209-119).
-        String targetAuthority = RequestTargets.absoluteFormAuthority(request.rawUri);
-        if (targetAuthority != null) request.replaceHost(targetAuthority);
+        String targetError = absoluteFormHostError(request);
+        if (targetError != null) {
+            sendError(StatusCode.BAD_REQUEST, targetError);
+            return false;
+        }
         return true;
+    }
+
+    /**
+     * An absolute-form target names the host of the request (RFC 9112 §3.2.2), as {@code uri()} does: a {@code Host}
+     * that names another authority is refused, where RFC 9112 lets a server ignore it, as Tomcat does by default, so
+     * that a front proxy that routes on {@code Host} and the handler never see two hosts for one request. An HTTP/1.0
+     * request without {@code Host} gets the authority of the target as its {@code Host} (BUG-20261209-119).
+     *
+     * @return why the request is refused, or {@code null}
+     */
+    private static String absoluteFormHostError(HttpRequestImpl request) {
+        String targetAuthority = RequestTargets.absoluteFormAuthority(request.rawUri);
+        if (targetAuthority == null) return null;
+        String host = request.headers().firstOrNull("Host");
+        if (host == null) {
+            request.addHeader("Host", targetAuthority);
+            return null;
+        }
+        return RequestTargets.hostNamesTargetAuthority(host, request.rawUri)
+                ? null
+                : "Host does not match the request target";
     }
 
     /** Why the {@code Host} header of {@code request} is refused, or {@code null} when it is fine. */

@@ -198,7 +198,7 @@ cause hypothesis, and status.
   (`BodyCutShortTest.anUnrelatedFailureAfterACutBodyIsStillA500`); an `EOFException` of the application (another
   stream) is not taken for the body's. No API change. HTTP/2 is not changed here.
 
-## BUG-20261209-119 — HTTP/1.1: an absolute-form request target kept its whole URI as `path()`, and `Host` its client value
+## BUG-20261209-119 — HTTP/1.1: an absolute-form request target kept its whole URI as `path()`, and `Host` could name another host
 
 - **Date**: 2026-12-09
 - **Status**: FIXED on `fix/chappe-h1-target-framing`
@@ -217,12 +217,24 @@ cause hypothesis, and status.
 - **Cause**: `HttpRequestImpl` split the raw target at `?` whatever its form; nothing replaced `Host`.
 - **Fix**: for an `http(s)` absolute-form whose authority is `host[:port]` (the only one the parser accepts),
   `path()` and `query()` are the path and query that follow the authority, `/` when the path is empty;
-  `uri()` is built from the same path (`http://h` now has the path `/`, and its scheme is in lower case). Once the
-  received `Host` passed its checks, `HttpConnection` sets the `Host` field to the authority of the target, adding it
-  when an HTTP/1.0 request had none (Tomcat does the same). Foy needs no change: it reads both. A target that only
-  starts like an absolute-form (a request filled by other means) keeps its raw path. HTTP/2 refuses an absolute
-  `:path`, as before. **Visible change**: a handler that read the absolute URI from `path()` now reads its path, and
-  `headers().firstOrNull("Host")` is the authority of the target. No API change.
+  `uri()` is built from the same path (`http://h` now has the path `/`, and its scheme is in lower case);
+  `OPTIONS http://h` is therefore routed as `/`, not as `*`. A target that only starts like an absolute-form (a
+  request filled by other means) keeps its raw path. HTTP/2 refuses an absolute `:path`, as before.
+- **Fix, second part (review)**: a first version replaced the received `Host` with the authority of the target, as
+  RFC 9112 §3.2.2 allows. A front proxy that routes on `Host` then names another host than the handler sees, so
+  Chappe now refuses instead, a deliberate choice stricter than the RFC: once the received `Host` passed its checks, a
+  `Host` that does not name the authority of the target is answered `400` (`Host does not match the request target`)
+  before any handler runs. The hosts are compared ignoring case, and an absent or empty port is the default port of
+  the target's scheme (80, 443): `Host: X:80` matches `http://x/`, `Host: x:443` does not. This is Tomcat's default
+  (`allowHostHeaderMismatch=false`: a mismatch is a `400`); Tomcat adds a `Host` only to an HTTP/1.0 request that has
+  none, and so does Chappe, with the authority of the target. Foy needs no change: the `Host` it reads names the
+  authority of `uri()`. An absolute-form with an empty host (`http://:80/`, `http://:/`), which `HostSyntax` took for
+  an empty registered name, is now refused by the parser (`400`). Red before this part:
+  `AbsoluteFormTargetTest.aHostThatIsNotTheAuthorityOfTheTargetIsRefused` (9 cases),
+  `HttpRequestParserTest.refusesAMalformedRequestWithItsStatus` (3 empty-host cases), Foy's
+  `HostHeaderEndToEndTest.anAbsoluteFormTargetWithAnotherHostNeverReachesTheServlet`.
+- **Visible change**: a handler that read the absolute URI from `path()` now reads its path; a request whose `Host`
+  names another authority than its absolute-form target gets `400`. No API change.
 
 ## BUG-20261206-112 — Accept loop: a failing `accept()` spun and logged a WARNING at each call (descriptor exhaustion)
 

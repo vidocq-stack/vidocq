@@ -38,10 +38,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * An absolute-form request target ({@code GET http://x/public?/admin}) names the path and the authority of the
- * request (RFC 9112 §3.2.2): the router matches the path of the target, and the {@code Host} field holds the authority
- * of the target, as {@code uri()} does. {@code path()} used to be the whole URI ({@code http://x/public}), which only
- * a catch-all route matched while a filter reading {@code uri()} saw {@code /public}, and the {@code Host} field kept
- * the client's value, from which Foy builds {@code getServerName()} (BUG-20261209-119).
+ * request (RFC 9112 §3.2.2): the router matches the path of the target, and a {@code Host} field that names another
+ * authority is refused, so the {@code Host} a handler reads names the authority of {@code uri()}. {@code path()} used to
+ * be the whole URI ({@code http://x/public}), which only a catch-all route matched while a filter reading {@code uri()}
+ * saw {@code /public}, and the {@code Host} field could name another host, from which Foy builds
+ * {@code getServerName()} (BUG-20261209-119).
  */
 class AbsoluteFormTargetTest {
 
@@ -70,16 +71,27 @@ class AbsoluteFormTargetTest {
                 + request.uri().getRawPath();
     }
 
+    /**
+     * A {@code Host} that names the authority of the target, its host in any case and its port written or left to the
+     * default of the scheme, is served; an HTTP/1.0 request without {@code Host} gets the authority of the target as
+     * its {@code Host}.
+     */
     @ParameterizedTest
     @CsvSource(
             delimiter = ';',
             value = {
-                "GET http://x/public?/admin HTTP/1.1\\r\\nHost: other.example;" + " public|/public|/admin|x|x|/public",
-                "GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\\r\\nHost: other.example;"
-                        + " admin|/admin/secret|q=1|h.example:8080|h.example:8080|/admin/secret",
+                "GET http://x/public?/admin HTTP/1.1\\r\\nHost: x; public|/public|/admin|x|x|/public",
+                "GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\\r\\nHost: H.Example:8080;"
+                        + " admin|/admin/secret|q=1|H.Example:8080|h.example:8080|/admin/secret",
                 "GET HTTPS://h.example/admin/secret HTTP/1.0;"
                         + " admin|/admin/secret|null|h.example|h.example|/admin/secret",
-                "GET http://h.example?q HTTP/1.1\\r\\nHost: h.example; root|/|q|h.example|h.example|/",
+                "GET https://h.example/admin/secret HTTP/1.1\\r\\nHost: h.example:443;"
+                        + " admin|/admin/secret|null|h.example:443|h.example|/admin/secret",
+                "GET http://h.example:80/public HTTP/1.1\\r\\nHost: h.example; public|/public|null|h.example|h.example:80|/public",
+                "GET http://h.example:/public HTTP/1.1\\r\\nHost: h.example; public|/public|null|h.example|h.example:|/public",
+                "GET http://[::1]:8080/public HTTP/1.1\\r\\nHost: [::1]:8080;"
+                        + " public|/public|null|[::1]:8080|[::1]:8080|/public",
+                "GET http://h.example?q HTTP/1.1\\r\\nHost: h.example:; root|/|q|h.example:|h.example|/",
                 "GET /public?q HTTP/1.1\\r\\nHost: other.example;"
                         + " public|/public|q|other.example|other.example|/public"
             })
@@ -87,6 +99,30 @@ class AbsoluteFormTargetTest {
         String response = exchange(head.replace("\\r\\n", "\r\n") + "\r\nConnection: close\r\n\r\n");
         assertTrue(response.startsWith("HTTP/1.1 200 "), response);
         assertTrue(response.endsWith("\r\n\r\n" + expected), response);
+    }
+
+    /**
+     * A {@code Host} that names another authority than the target is refused, as Tomcat does by default: RFC 9112
+     * §3.2.2 lets the server ignore it, but a front proxy that routes on {@code Host} would then disagree with the
+     * server on the host of the request. So is an absolute-form with an empty host.
+     */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "GET http://x/public HTTP/1.1\\r\\nHost: other.example",
+                "GET http://h.example/public HTTP/1.1\\r\\nHost: h.example:8080",
+                "GET http://h.example/public HTTP/1.1\\r\\nHost: h.example:443",
+                "GET https://h.example/public HTTP/1.1\\r\\nHost: h.example:80",
+                "GET http://h.example:8080/public HTTP/1.1\\r\\nHost: h.example",
+                "GET http://h.example/public HTTP/1.1\\r\\nHost: ",
+                "GET http://h.example/public HTTP/1.0\\r\\nHost: other.example",
+                "GET http://:80/public HTTP/1.1\\r\\nHost: h.example",
+                "GET http://:/public HTTP/1.0"
+            })
+    void aHostThatIsNotTheAuthorityOfTheTargetIsRefused(String head) throws IOException {
+        String response = exchange(head.replace("\\r\\n", "\r\n") + "\r\nConnection: close\r\n\r\n");
+        assertTrue(response.startsWith("HTTP/1.1 400 "), response);
     }
 
     /** Sends {@code request} whole, then reads the response up to the server's close. */

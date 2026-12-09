@@ -180,7 +180,8 @@ class HostAuthorityValidationTest {
                 "OPTIONS * HTTP/1.1\r\nHost: h",
                 "CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443",
                 "CONNECT [::1]:443 HTTP/1.1\r\nHost: [::1]:443",
-                "GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\r\nHost: other",
+                // A Host that names another authority than the target is refused (BUG-20261209-119)
+                "GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\r\nHost: h.example:8080",
                 "GET HTTPS://h.example/admin/secret HTTP/1.0"
             })
     void eachFormIsServed(String head) throws IOException {

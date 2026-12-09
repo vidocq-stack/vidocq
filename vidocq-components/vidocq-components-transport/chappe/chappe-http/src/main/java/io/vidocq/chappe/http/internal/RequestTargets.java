@@ -55,8 +55,8 @@ public final class RequestTargets {
 
     /**
      * The authority of {@code target} when it is an absolute-form of HTTP/1.x ({@code host[:port]}, see
-     * {@link #isHttp1Target}); {@code null} for any other target. An origin server takes the host of the request from
-     * it and ignores the {@code Host} field (RFC 9112 §3.2.2).
+     * {@link #isHttp1Target}); {@code null} for any other target. It names the host of the request (RFC 9112 §3.2.2):
+     * see {@link #hostNamesTargetAuthority}.
      */
     public static String absoluteFormAuthority(String target) {
         int end = absoluteFormAuthorityEnd(target);
@@ -76,15 +76,53 @@ public final class RequestTargets {
     }
 
     /**
+     * Whether the {@code Host} field value {@code host} names the authority of the absolute-form {@code target}: the
+     * same host, ignoring case, and the same port, an absent or empty port being the default port of the target's
+     * scheme (80 for {@code http}, 443 for {@code https}). Both must already be {@code host[:port]}. RFC 9112 §3.2.2
+     * lets a server ignore a {@code Host} that differs; Chappe refuses it instead, as Tomcat does by default, so that a
+     * front proxy that routes on {@code Host} and the server never name two hosts for one request
+     * (BUG-20261209-119).
+     */
+    public static boolean hostNamesTargetAuthority(String host, String target) {
+        String authority = absoluteFormAuthority(target);
+        if (host == null || authority == null) return false;
+        int defaultPort = target.regionMatches(true, 0, HTTPS, 0, HTTPS.length()) ? 443 : 80;
+        return hostOf(host).equalsIgnoreCase(hostOf(authority))
+                && portOf(host, defaultPort) == portOf(authority, defaultPort);
+    }
+
+    /**
      * Where the authority of {@code target} ends when it is an {@code http(s)} absolute-form whose authority is
-     * {@code host[:port]} and that holds no byte a target may not hold; -1 otherwise.
+     * {@code host[:port]} with a host that is not empty ({@code http://:80/} names none), and that holds no byte a
+     * target may not hold; -1 otherwise.
      */
     private static int absoluteFormAuthorityEnd(String target) {
         // The prefix first: an origin-form, what nearly every request carries, is not scanned.
         int authority = target == null ? -1 : authorityStart(target);
         if (authority < 0 || !holdsTargetBytesOnly(target)) return -1;
         int end = authorityEnd(target, authority);
-        return end > authority && HostSyntax.isHost(target.substring(authority, end)) ? end : -1;
+        if (end == authority) return -1;
+        String hostAndPort = target.substring(authority, end);
+        return HostSyntax.isHost(hostAndPort) && !hostOf(hostAndPort).isEmpty() ? end : -1;
+    }
+
+    /** The host of a {@code host[:port]}, an IPv6 literal with its brackets. */
+    private static String hostOf(String hostAndPort) {
+        int colon = portSeparator(hostAndPort);
+        return colon < 0 ? hostAndPort : hostAndPort.substring(0, colon);
+    }
+
+    /** The port of a valid {@code host[:port]}; {@code defaultPort} when it has none or an empty one. */
+    private static int portOf(String hostAndPort, int defaultPort) {
+        int colon = portSeparator(hostAndPort);
+        if (colon < 0 || colon == hostAndPort.length() - 1) return defaultPort;
+        return Integer.parseInt(hostAndPort, colon + 1, hostAndPort.length(), 10);
+    }
+
+    /** The index of the {@code :} before the port of a {@code host[:port]}, after an IPv6 literal; -1 without one. */
+    private static int portSeparator(String hostAndPort) {
+        int bracket = hostAndPort.startsWith("[") ? hostAndPort.indexOf(']') : -1;
+        return hostAndPort.indexOf(':', bracket + 1);
     }
 
     /**
@@ -117,8 +155,7 @@ public final class RequestTargets {
      */
     public static boolean isAuthorityForm(String target) {
         if (target == null || !HostSyntax.isHost(target)) return false;
-        int bracket = target.startsWith("[") ? target.indexOf(']') : -1;
-        int colon = target.indexOf(':', bracket + 1);
+        int colon = portSeparator(target);
         return colon > 0 && colon < target.length() - 1;
     }
 

@@ -172,22 +172,6 @@ public final class HttpRequestImpl implements Request, Headers {
         headerCount++;
     }
 
-    /**
-     * Sets the {@code Host} field to {@code authority}: replaces the value of the request's one {@code Host} line, or
-     * adds the field when the request has none (HTTP/1.0). For an absolute-form target, whose authority is the host
-     * of the request and the received {@code Host} is ignored (RFC 9112 §3.2.2): what reads the host from the field,
-     * as Foy's {@code getServerName()} does, agrees with {@code uri()} (BUG-20261209-119).
-     */
-    void replaceHost(String authority) {
-        for (int i = 0; i < headerCount; i++) {
-            if ("Host".equalsIgnoreCase(headerNames[i])) {
-                headerValues[i] = authority;
-                return;
-            }
-        }
-        addHeader("Host", authority);
-    }
-
     /** Injected by the router after matching. */
     public void setPathParams(Map<String, String> params) {
         this.pathParams = params;
