@@ -197,15 +197,18 @@ public final class ProtobufStaticProcessor extends AbstractProcessor {
             pw.println(");");
             pw.println(END_METHOD);
             pw.println();
-            // Helper for nested messages: limit + recursion guard.
+            // Helper for nested messages: limit + recursion guard, both given back when the nested parse fails
+            // (BUG-20261209-127).
             pw.println("    private static <X> X readNested(Class<X> cls, CodedInputStream in) throws IOException {");
             pw.println("        int sz = in.readRawVarint32();");
             pw.println("        int ol = in.pushLimit(sz);");
-            pw.println("        in.incrementRecursionDepth();");
-            pw.println("        X result = Protobuf.parser(cls).parseFrom(in);");
-            pw.println("        in.decrementRecursionDepth();");
-            pw.println("        in.popLimit(ol);");
-            pw.println("        return result;");
+            pw.println("        try {");
+            pw.println("            in.incrementRecursionDepth();");
+            pw.println("            return Protobuf.parser(cls).parseFrom(in);");
+            pw.println("        } finally {");
+            pw.println("            in.decrementRecursionDepth();");
+            pw.println("            in.popLimit(ol);");
+            pw.println("        }");
             pw.println(END_METHOD);
             pw.println();
             emitEnumDecoders(pw, comps);
@@ -324,10 +327,13 @@ public final class ProtobufStaticProcessor extends AbstractProcessor {
                 pw.println("                    if (wt == WireFormat.WIRETYPE_LENGTH_DELIMITED) {");
                 pw.println("                        int sz = in.readRawVarint32();");
                 pw.println("                        int ol = in.pushLimit(sz);");
-                pw.println("                        while (!in.isAtEnd()) {");
-                pw.println("                            " + name + LIST_ADD + scalarRead(pf.type(), elem) + ");");
+                pw.println("                        try {");
+                pw.println("                            while (!in.isAtEnd()) {");
+                pw.println("                                " + name + LIST_ADD + scalarRead(pf.type(), elem) + ");");
+                pw.println("                            }");
+                pw.println("                        } finally {");
+                pw.println("                            in.popLimit(ol);");
                 pw.println("                        }");
-                pw.println("                        in.popLimit(ol);");
                 pw.println("                    } else {");
                 pw.println("                        " + name + LIST_ADD + scalarRead(pf.type(), elem) + ");");
                 pw.println("                    }");

@@ -603,11 +603,34 @@ public final class RuntimeBinding {
             throws IOException {
         MessageState nested = state.nestedFor(fb);
         int oldLimit = in.pushLimit(in.readRawVarint32());
-        in.incrementRecursionDepth();
-        readFields(nested, in);
+        try {
+            in.incrementRecursionDepth();
+            readFields(nested, in);
+        } finally {
+            leaveNested(in, oldLimit);
+        }
+        state.hasValue[fb.componentIndex] = true;
+    }
+
+    /** Reads an embedded message of {@code plan} in place, under the stream's limit and recursion depth. */
+    private static Object readNestedMessage(BindingPlan plan, CodedInputStream in) throws IOException {
+        int oldLimit = in.pushLimit(in.readRawVarint32());
+        try {
+            in.incrementRecursionDepth();
+            return readMessage(plan, in);
+        } finally {
+            leaveNested(in, oldLimit);
+        }
+    }
+
+    /**
+     * Gives back the depth and the limit an embedded message took, whether it was read or failed: a caller that
+     * goes on with the stream after a failure had a limit shrunk by every level it left (BUG-20261209-127).
+     * {@code incrementRecursionDepth} counts before it refuses, so a refusal is given back too.
+     */
+    private static void leaveNested(CodedInputStream in, int oldLimit) {
         in.decrementRecursionDepth();
         in.popLimit(oldLimit);
-        state.hasValue[fb.componentIndex] = true;
     }
 
     private static void readInto(FieldBinding fb, int wireType, Object[] slots, boolean[] hasValue,
@@ -642,16 +665,31 @@ public final class RuntimeBinding {
         int oldLimit = in.pushLimit(in.readRawVarint32());
         Object k = defaultForMapType(fb.mapKeyType, null);
         Object v = defaultForMapType(fb.mapValueType, fb.mapValueClass);
-        while (!in.isAtEnd()) {
-            int t = in.readTag();
-            switch (WireFormat.getTagFieldNumber(t)) {
-                case 1 -> k = readScalarTyped(fb.mapKeyType, fb.mapValueClass, in);
-                case 2 -> v = readScalarTyped(fb.mapValueType, fb.mapValueClass, in);
-                default -> in.skipField(t);
+        try {
+            while (!in.isAtEnd()) {
+                int t = in.readTag();
+                switch (WireFormat.getTagFieldNumber(t)) {
+                    case 1 -> k = readMapEntryField(fb.mapKeyType, fb.mapValueClass, t, in);
+                    case 2 -> v = readMapEntryField(fb.mapValueType, fb.mapValueClass, t, in);
+                    default -> in.skipField(t);
+                }
             }
+        } finally {
+            in.popLimit(oldLimit);
         }
-        in.popLimit(oldLimit);
         map.put(k, v);
+    }
+
+    /**
+     * The key or value of a map entry, whose wire type must be the one of its type, as for an ordinary field: read
+     * as its type whatever its wire type, a VARINT read as a string length took the bytes after it for the string
+     * (BUG-20261209-127).
+     */
+    private static Object readMapEntryField(FieldType type, Class<?> messageClass, int tag, CodedInputStream in)
+            throws IOException {
+        int wireType = WireFormat.getTagWireType(tag);
+        if (wireType != type.wireType()) throw MalformedProtobufException.invalidWireType(wireType);
+        return readScalarTyped(type, messageClass, in);
     }
 
     @SuppressWarnings("unchecked")
@@ -669,10 +707,13 @@ public final class RuntimeBinding {
         // on the binding side — it is only a write hint.
         if (wireType == WireFormat.WIRETYPE_LENGTH_DELIMITED && fb.type.packable()) {
             int oldLimit = in.pushLimit(in.readRawVarint32());
-            while (!in.isAtEnd()) {
-                list.add(readScalar(fb, in));
+            try {
+                while (!in.isAtEnd()) {
+                    list.add(readScalar(fb, in));
+                }
+            } finally {
+                in.popLimit(oldLimit);
             }
-            in.popLimit(oldLimit);
         } else if (wireType == fb.type.wireType()
                 || (fb.type == FieldType.MESSAGE && wireType == WireFormat.WIRETYPE_LENGTH_DELIMITED)) {
             list.add(readScalar(fb, in));
@@ -709,15 +750,7 @@ public final class RuntimeBinding {
             case DOUBLE -> in.readDouble();
             case STRING -> in.readStringRequireUtf8();
             case BYTES -> in.readBytes();
-            case MESSAGE -> {
-                int size = in.readRawVarint32();
-                int oldLimit = in.pushLimit(size);
-                in.incrementRecursionDepth();
-                Object nested = readMessage(planFor(fb.elementType), in);
-                in.decrementRecursionDepth();
-                in.popLimit(oldLimit);
-                yield nested;
-            }
+            case MESSAGE -> readNestedMessage(planFor(fb.elementType), in);
             case MAP -> throw new IllegalStateException(
                     "MAP type should be handled via readInto MAP branch");
         };
@@ -748,15 +781,7 @@ public final class RuntimeBinding {
             case DOUBLE -> in.readDouble();
             case STRING -> in.readStringRequireUtf8();
             case BYTES -> in.readBytes();
-            case MESSAGE -> {
-                int size = in.readRawVarint32();
-                int oldLimit = in.pushLimit(size);
-                in.incrementRecursionDepth();
-                Object nested = readMessage(planFor(messageClass), in);
-                in.decrementRecursionDepth();
-                in.popLimit(oldLimit);
-                yield nested;
-            }
+            case MESSAGE -> readNestedMessage(planFor(messageClass), in);
             case MAP -> throw new IllegalStateException("Nested MAP is forbidden");
         };
     }

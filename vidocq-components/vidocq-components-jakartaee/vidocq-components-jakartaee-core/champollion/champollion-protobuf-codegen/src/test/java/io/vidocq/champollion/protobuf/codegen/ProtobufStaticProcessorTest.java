@@ -172,6 +172,48 @@ class ProtobufStaticProcessorTest {
             }
         }
 
+        @Test
+        void a_failed_nested_parse_gives_back_its_depth(@TempDir Path tmp) throws Exception {
+            // BUG-20261209-127: the generated readNested gave back neither the depth nor the limit it took when
+            // the nested parse failed, so a caller reading on from the stream had a smaller limit.
+            CompileResult r = compile(tmp, Map.of("io.test.Holder", HOLDER_SRC));
+            String parserSource = Files.readString(r.sourcesOutput.resolve("io/test/Holder$$Parser.java"));
+            assertTrue(parserSource.contains("finally"), parserSource);
+            try (URLClassLoader cl = new URLClassLoader(
+                    new URL[]{r.classesOutput.toUri().toURL()},
+                    ProtobufStaticProcessorTest.class.getClassLoader())) {
+                Class<?> holderClass = cl.loadClass("io.test.Holder");
+                Parser<?> parser = Protobuf.parser(holderClass);
+                assertEquals("io.test.Holder$$Parser", parser.getClass().getName());
+                java.lang.reflect.Constructor<?> ctor = holderClass.getDeclaredConstructors()[0];
+                // The innermost Value ends with number_value (field 2, FIXED64): sent as FIXED32, it fails.
+                byte[] bad = Protobuf.toByteArray(ctor.newInstance(nestedValue(10)));
+                assertEquals(0x11, bad[bad.length - 9]);
+                bad[bad.length - 9] = 0x15;
+                // The innermost Value of nestedValue(49) is 99 levels down: it fits a limit of 99 exactly.
+                Object atLimit = ctor.newInstance(nestedValue(49));
+                byte[] good = Protobuf.toByteArray(atLimit);
+                java.io.ByteArrayOutputStream stream = new java.io.ByteArrayOutputStream();
+                var out = io.vidocq.champollion.protobuf.CodedOutputStream.newInstance(stream);
+                for (byte[] m : new byte[][] {bad, good}) {
+                    out.writeRawVarint32(m.length);
+                    out.writeRawBytes(m, 0, m.length);
+                }
+                out.flush();
+
+                var in = io.vidocq.champollion.protobuf.CodedInputStream.newInstance(stream.toByteArray());
+                in.setRecursionLimit(99);
+                int old = in.pushLimit(in.readRawVarint32());
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        io.vidocq.champollion.protobuf.MalformedProtobufException.class, () -> parser.parseFrom(in));
+                in.skipRawBytes(in.getBytesUntilLimit());
+                in.popLimit(old);
+                old = in.pushLimit(in.readRawVarint32());
+                assertEquals(atLimit, parser.parseFrom(in));
+                in.popLimit(old);
+            }
+        }
+
         /** A Value nested {@code levels} times through list_value: two messages per level. */
         private static io.vidocq.champollion.protobuf.wkt.Value nestedValue(int levels) {
             var v = io.vidocq.champollion.protobuf.wkt.Value.ofNumber(1);
