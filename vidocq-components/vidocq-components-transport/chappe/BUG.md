@@ -5,6 +5,26 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261209-117 — HTTP/2: request trailers delivered framing and connection-specific fields
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h2-hardening`
+- **Module**: `chappe-http` (`Http2Connection`)
+- **Origin**: follow-up of BUG-20261205-85, which filters HTTP/1.1 trailers; reproduced end to end
+- **Symptom**: `Request.trailers()` of an HTTP/2 request held every field the client sent after the body:
+  `content-length`, `host`, `te`, `trailer`, and the connection-specific fields RFC 9113 §8.2.2 forbids in any field
+  section (`connection`, `keep-alive`, `proxy-connection`, `transfer-encoding`, `upgrade`). A handler or a filter
+  that read one of them from the trailers as a framing or routing field trusted what the client added once the
+  message was framed; HTTP/1.1 drops them since BUG-20261205-85.
+- **Minimal repro**: `Http2TrailerFieldsTest.framingAndRoutingFieldsAreNotDeliveredAsTrailers` (all five fields
+  delivered) and `aConnectionSpecificTrailerResetsTheStream` (served, no reset); red before the fix.
+- **Cause**: the trailer sink rejected only pseudo-headers.
+- **Fix**: a `TrailerSink` drops `content-length`, `host`, `te` and `trailer`, and resets the stream with
+  `RST_STREAM(PROTOCOL_ERROR)` on a connection-specific field (a malformed message is a stream error, §8.1.1); the
+  union of both lists is the HTTP/1.1 list. A pseudo-header in trailers stays a connection error. The HTTP/1.1 list
+  (`ChunkedInputStream.HEADER_SECTION_ONLY`) is not shared: it is package-private to the HTTP/1.1 codec, and the
+  HTTP/2 side treats five of its fields differently. No public API change.
+
 ## BUG-20261209-116 — HTTP/2: a `host` field that differed from `:authority` was served
 
 - **Date**: 2026-12-09

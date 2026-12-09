@@ -726,15 +726,8 @@ public final class Http2Connection {
 
         if (stream.inTrailers()) {
             // Trailers: decode into a separate Headers.Builder and attach to request.
-            // RFC 9113 §8.1: no pseudo-header allowed in trailers.
-            var trailersBuilder = Headers.builder();
-            boolean withinLimit = hpackDecoder.decode(headerBlock, (name, value) -> {
-                if (!name.isEmpty() && name.charAt(0) == ':') {
-                    throw new Http2ConnectionException(
-                            Http2ErrorCode.PROTOCOL_ERROR, "Pseudo-header '" + name + "' not allowed in trailers");
-                }
-                trailersBuilder.add(name, value);
-            });
+            var trailers = new TrailerSink();
+            boolean withinLimit = hpackDecoder.decode(headerBlock, trailers);
             if (!withinLimit) {
                 // Trailers past the advertised limit: the response may already be under way, so no
                 // 431; a stream error, and the connection lives on (CHAPPE-032). Fields past the
@@ -743,7 +736,13 @@ public final class Http2Connection {
                 resetForPeerError(stream, Http2ErrorCode.ENHANCE_YOUR_CALM);
                 return;
             }
-            stream.request().setTrailers(trailersBuilder.build());
+            if (trailers.malformed) {
+                // A malformed message is a stream error PROTOCOL_ERROR (RFC 9113 §8.1.1): the handler never sees
+                // its trailers, and its body read fails (BUG-20261209-117).
+                resetForPeerError(stream, Http2ErrorCode.PROTOCOL_ERROR);
+                return;
+            }
+            stream.request().setTrailers(trailers.fields.build());
             // Trailers always carry END_STREAM.
             stream.signalEndStream();
             stream.halfCloseRemote();
@@ -1743,6 +1742,38 @@ public final class Http2Connection {
 
     private static final java.util.Set<String> FORBIDDEN_HEADERS =
             java.util.Set.of("connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade");
+
+    /**
+     * The fields that frame or route the message, which only the header section may carry (RFC 9110 §6.5.1): sent
+     * as trailers they are dropped, as over HTTP/1.1 (BUG-20261205-85). With {@link #FORBIDDEN_HEADERS}, which make
+     * the trailers malformed instead, they are the fields HTTP/1.1 drops from its trailers (BUG-20261209-117).
+     */
+    private static final java.util.Set<String> HEADER_SECTION_ONLY =
+            java.util.Set.of("content-length", "host", "te", "trailer");
+
+    /**
+     * Collects the fields of a trailer section (RFC 9113 §8.1). A pseudo-header is a connection error. A
+     * connection-specific field makes the message malformed (§8.2.2). The fields of {@link #HEADER_SECTION_ONLY} are
+     * dropped. Connection thread only.
+     */
+    private static final class TrailerSink implements HpackDecoder.HeaderSink {
+
+        private final Headers.Builder fields = Headers.builder();
+        private boolean malformed;
+
+        @Override
+        public void accept(String name, String value) throws Http2ConnectionException {
+            if (name.startsWith(":")) {
+                throw new Http2ConnectionException(
+                        Http2ErrorCode.PROTOCOL_ERROR, "Pseudo-header '" + name + "' not allowed in trailers");
+            }
+            if (FORBIDDEN_HEADERS.contains(name)) {
+                malformed = true;
+            } else if (!HEADER_SECTION_ONLY.contains(name)) {
+                fields.add(name, value);
+            }
+        }
+    }
 
     private static final String PSEUDO_METHOD = ":method";
     private static final String PSEUDO_PATH = ":path";
