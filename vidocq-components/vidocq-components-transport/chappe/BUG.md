@@ -21,12 +21,20 @@ cause hypothesis, and status.
   after the listener reported itself closed), `anInterruptDuringAPauseEndsTheLoop`; red on the former logic.
 - **Cause**: no back-off and no episode in the error path of the loop.
 - **Fix**: the loop moves to `AcceptLoop`. After a failed `accept()` it pauses 50 ms, twice as long after each next
-  failure, at most 1 s, and starts from 50 ms again after a success, as Tomcat's acceptor does. The first failure of an
-  episode is logged at `WARNING` with its exception, the next ones at `DEBUG`, the end of the episode at `INFO` with
-  the number of failed calls. A `ClosedChannelException` of any kind ends the loop. `stop()` interrupts the accept
-  thread after closing the listener, which ends a pause at once; an interrupt ends the loop and keeps the thread's
-  interrupt status. The pause is injected (`Thread::sleep` in the server), so the tests never sleep. No public API
-  change.
+  failure, at most 1 s, and starts from 50 ms again after a success, similar to Tomcat's acceptor (which retries the
+  first failure at once and caps at 1.6 s). The first failure of an episode is logged at `WARNING` with its exception,
+  again at `WARNING` every 5 minutes while the episode lasts, the other failures at `DEBUG`, and the end of the episode
+  at `INFO` with the number of failed calls. A `ClosedChannelException` of any kind ends the loop. `stop()` interrupts
+  the accept thread after closing the listener, which ends a pause at once; an interrupt ends the loop and keeps the
+  thread's interrupt status. The pause and the clock are injected (`Thread::sleep` and `System::nanoTime` in the
+  server), so the tests never sleep. No public API change.
+- **Fix, second part (review)**: an unchecked exception of `accept()` or of the dispatch to the executor ended the
+  loop: the server stayed `isRunning()` with nothing accepting, and only the thread's stderr showed it. An unchecked
+  exception of `accept()` is now a failed call like the others (pause, episode); one of the dispatch closes that
+  connection, is logged at `WARNING`, and the loop goes on. An `Error` still ends the loop. An episode that never
+  recovers repeated no `WARNING`; it now does every 5 minutes. Red before this part:
+  `AcceptLoopTest.anUncheckedFailureOfAcceptIsAFailedAccept`, `aDispatcherThatThrowsDropsTheSocketAndTheLoopGoesOn`,
+  `anEpisodeThatLastsRepeatsItsWarningEveryFiveMinutes`.
 
 ## BUG-20261206-111 — Accept loop: an accepted socket leaked when its setup failed
 

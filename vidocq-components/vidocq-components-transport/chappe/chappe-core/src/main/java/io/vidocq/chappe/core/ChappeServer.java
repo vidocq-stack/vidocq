@@ -350,6 +350,7 @@ final class ChappeServer implements Server {
                         running::get,
                         clientChannel -> dispatch(exec, clientChannel),
                         Thread::sleep,
+                        System::nanoTime,
                         LOG)
                 .run();
     }

@@ -45,6 +45,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 
 import org.junit.jupiter.api.Test;
@@ -53,9 +54,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * The accept loop with a scripted listener and scripted accepted sockets: no socket, no clock, no sleep.
+ * The accept loop with a scripted listener and scripted accepted sockets: no socket, no real clock, no sleep.
  * BUG-20261206-111 (a socket whose setup fails is closed) and BUG-20261206-112 (a failing {@code accept()} backs off
- * and logs once per episode).
+ * and logs once per episode, again every five minutes while it lasts).
  */
 @Timeout(30)
 class AcceptLoopTest {
@@ -66,6 +67,9 @@ class AcceptLoopTest {
     private final List<SocketChannel> dispatched = new ArrayList<>();
     private final RecordingLogger log = new RecordingLogger();
     private final AtomicBoolean running = new AtomicBoolean(true);
+
+    /** The loop's clock, in nanoseconds: only a pause moves it. */
+    private final AtomicLong clock = new AtomicLong();
 
     /** The step of the setup of an accepted socket that fails. */
     enum FailingStep {
@@ -131,7 +135,8 @@ class AcceptLoopTest {
             pausing.countDown();
             new CountDownLatch(1).await();
         };
-        var acceptLoop = new AcceptLoop(listener, SO_TIMEOUT, running::get, this::dispatch, blockUntilInterrupted, log);
+        var acceptLoop = new AcceptLoop(
+                listener, SO_TIMEOUT, running::get, this::dispatch, blockUntilInterrupted, clock::get, log);
         var thread = Thread.ofVirtual().start(() -> {
             acceptLoop.run();
             interruptedAfterwards.set(Thread.currentThread().isInterrupted());
@@ -172,15 +177,85 @@ class AcceptLoopTest {
     @Test
     void aDispatcherThatRefusesEndsTheLoop() {
         var listener = new ScriptedListener(new ScriptedSocket(null), new ScriptedSocket(null));
-        var acceptLoop = new AcceptLoop(listener, SO_TIMEOUT, running::get, _ -> false, pauses::add, log);
+        var acceptLoop = new AcceptLoop(listener, SO_TIMEOUT, running::get, _ -> false, this::pause, clock::get, log);
 
         acceptLoop.run();
 
         assertEquals(1, listener.accepts);
     }
 
+    @Test
+    void aDispatcherThatThrowsDropsTheSocketAndTheLoopGoesOn() {
+        var refused = new ScriptedSocket(null);
+        var next = new ScriptedSocket(null);
+        var listener = new ScriptedListener(refused, next);
+        AcceptLoop.Dispatcher failingOnce = accepted -> {
+            if (accepted == refused) {
+                throw new IllegalStateException("cannot dispatch");
+            }
+            return dispatch(accepted);
+        };
+
+        new AcceptLoop(listener, SO_TIMEOUT, running::get, failingOnce, this::pause, clock::get, log).run();
+
+        assertFalse(refused.isOpen(), "the socket that could not be dispatched must be closed");
+        assertEquals(List.of(next), dispatched, "the loop goes on after a failed dispatch");
+        assertEquals(List.of(), pauses, "a failed dispatch is not a failed accept(): no pause");
+        var warning = log.entries.stream()
+                .filter(e -> e.level() == System.Logger.Level.WARNING)
+                .toList();
+        assertEquals(1, warning.size());
+        assertEquals("cannot dispatch", warning.getFirst().thrown().getMessage());
+    }
+
+    @Test
+    void anUncheckedFailureOfAcceptIsAFailedAccept() {
+        var socket = new ScriptedSocket(null);
+        var listener = new ScriptedListener(new IllegalStateException("accept broke"), socket);
+
+        loop(listener).run();
+
+        assertEquals(List.of(50L), pauses, "paused like after any failed accept()");
+        assertEquals(List.of(socket), dispatched, "the loop goes on");
+        assertEquals(1, log.count(System.Logger.Level.WARNING));
+        assertEquals(List.of("Accept recovered after 1 failed calls"), log.messages(System.Logger.Level.INFO));
+    }
+
+    @Test
+    void anEpisodeThatLastsRepeatsItsWarningEveryFiveMinutes() {
+        var script = new ArrayList<Object>();
+        for (int i = 0; i < 700; i++) {
+            script.add(new IOException("Too many open files"));
+        }
+        var listener = new ScriptedListener(script.toArray());
+
+        loop(listener).run();
+
+        // Failure n (n >= 6) comes 1.55 s + (n - 6) s into the episode: the 305th (300.55 s) is the first at 300 s or
+        // more after the first WARNING, the 605th (600.55 s) the first at 300 s or more after the second.
+        var warnings = log.entries.stream()
+                .filter(e -> e.level() == System.Logger.Level.WARNING)
+                .toList();
+        assertEquals(3, warnings.size(), () -> "warnings: " + warnings);
+        assertEquals(
+                "Accept still failing: 305 failed calls in 300 s",
+                warnings.get(1).message());
+        assertEquals(
+                "Accept still failing: 605 failed calls in 600 s",
+                warnings.get(2).message());
+        assertEquals("Too many open files", warnings.get(2).thrown().getMessage());
+        assertEquals(697, log.count(System.Logger.Level.DEBUG));
+        assertEquals(700, pauses.size());
+    }
+
     private AcceptLoop loop(ScriptedListener listener) {
-        return new AcceptLoop(listener, SO_TIMEOUT, running::get, this::dispatch, pauses::add, log);
+        return new AcceptLoop(listener, SO_TIMEOUT, running::get, this::dispatch, this::pause, clock::get, log);
+    }
+
+    /** Records the pause and moves the clock: the loop never really waits. */
+    private void pause(long millis) {
+        pauses.add(millis);
+        clock.addAndGet(TimeUnit.MILLISECONDS.toNanos(millis));
     }
 
     private boolean dispatch(SocketChannel accepted) {
@@ -209,6 +284,9 @@ class AcceptLoopTest {
                 throw new AsynchronousCloseException();
             }
             if (next instanceof IOException e) {
+                throw e;
+            }
+            if (next instanceof RuntimeException e) {
                 throw e;
             }
             return (SocketChannel) next;

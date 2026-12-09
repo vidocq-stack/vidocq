@@ -24,7 +24,9 @@ import java.net.StandardSocketOptions;
 import java.nio.channels.ClosedChannelException;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
+import java.util.function.LongSupplier;
 
 /**
  * The accept loop of a {@link ChappeServer}: accepts the connections of a blocking listener, sets each one up and
@@ -40,11 +42,17 @@ import java.util.function.BooleanSupplier;
  * When {@code accept()} itself fails, out of descriptors ({@code EMFILE}, {@code ENFILE}) or out of kernel memory, a
  * new call fails the same way until something is freed. The loop pauses before it calls again, {@value
  * #FIRST_PAUSE_MILLIS} ms after the first failure, twice as long after each next one, at most {@value
- * #MAX_PAUSE_MILLIS} ms, and starts from {@value #FIRST_PAUSE_MILLIS} ms again once a call succeeds, as Tomcat's
- * acceptor does. It logs the first failure of such an episode at {@code WARNING}, the next ones at {@code DEBUG}, and its
- * end at {@code INFO} with the number of failed calls. It used to call {@code accept()} again at once and log a
- * {@code WARNING} with its stack trace at each failure: a busy loop flooding the log (BUG-20261206-112). A pause ends
- * at once when the thread is interrupted, which ends the loop: {@link ChappeServer#stop()} interrupts it.
+ * #MAX_PAUSE_MILLIS} ms, and starts from {@value #FIRST_PAUSE_MILLIS} ms again once a call succeeds, similar to
+ * Tomcat's acceptor. It logs the first failure of such an episode at {@code WARNING}, again at {@code WARNING} every
+ * five minutes while the episode lasts, the other failures at {@code DEBUG}, and the end of the episode at {@code INFO}
+ * with the number of failed calls. An unchecked exception of {@code accept()} is a failure like the others. It used to
+ * call {@code accept()} again at once and log a {@code WARNING} with its stack trace at each failure: a busy loop
+ * flooding the log (BUG-20261206-112). A pause ends at once when the thread is interrupted, which ends the loop:
+ * {@link ChappeServer#stop()} interrupts it.
+ *
+ * <h2>A connection that cannot be dispatched</h2>
+ * An unchecked exception of the {@link Dispatcher} closes the connection, is logged at {@code WARNING}, and the loop
+ * accepts the next one: the server must not keep running with no thread accepting. An {@link Error} still ends the loop.
  */
 final class AcceptLoop implements Runnable {
 
@@ -54,11 +62,15 @@ final class AcceptLoop implements Runnable {
     /** The longest pause between two failed {@code accept()} calls, in milliseconds. */
     static final long MAX_PAUSE_MILLIS = 1000;
 
+    /** How often a {@code WARNING} is repeated while {@code accept()} keeps failing, in nanoseconds. */
+    static final long WARNING_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(5);
+
     /** Takes an accepted, set up connection. */
     @FunctionalInterface
     interface Dispatcher {
         /**
-         * Hands the connection over; on {@code false}, or on any exception, the dispatcher has closed it.
+         * Hands the connection over; on {@code false} the dispatcher has closed it. On an unchecked exception the loop
+         * closes it, logs a {@code WARNING} and goes on.
          *
          * @return whether the loop goes on
          */
@@ -76,6 +88,7 @@ final class AcceptLoop implements Runnable {
     private final BooleanSupplier running;
     private final Dispatcher dispatcher;
     private final Pause pause;
+    private final LongSupplier nanoClock;
     private final System.Logger log;
 
     /** The failed {@code accept()} calls of the current episode; 0 when the last call succeeded. */
@@ -84,18 +97,25 @@ final class AcceptLoop implements Runnable {
     /** The pause after the next failed {@code accept()}. */
     private long nextPauseMillis = FIRST_PAUSE_MILLIS;
 
+    /** When the current episode began, and when its last {@code WARNING} was logged, on {@link #nanoClock}. */
+    private long episodeStartNanos;
+
+    private long lastWarningNanos;
+
     AcceptLoop(
             ServerSocketChannel listener,
             int soTimeoutMillis,
             BooleanSupplier running,
             Dispatcher dispatcher,
             Pause pause,
+            LongSupplier nanoClock,
             System.Logger log) {
         this.listener = listener;
         this.soTimeoutMillis = soTimeoutMillis;
         this.running = running;
         this.dispatcher = dispatcher;
         this.pause = pause;
+        this.nanoClock = nanoClock;
         this.log = log;
     }
 
@@ -116,14 +136,25 @@ final class AcceptLoop implements Runnable {
             // Closed by stop(): AsynchronousCloseException while blocked in accept(), ClosedByInterruptException
             // when interrupted, ClosedChannelException when closed between two calls.
             return false;
-        } catch (IOException e) {
+        } catch (IOException | RuntimeException e) {
             return acceptFailed(e);
         }
         recovered();
         if (!setUp(accepted)) {
             return true;
         }
-        return dispatcher.dispatch(accepted);
+        return dispatch(accepted);
+    }
+
+    /** Hands the connection to the dispatcher; closes it and goes on when the dispatcher throws. */
+    private boolean dispatch(SocketChannel accepted) {
+        try {
+            return dispatcher.dispatch(accepted);
+        } catch (RuntimeException e) {
+            log.log(System.Logger.Level.WARNING, "Closing an accepted connection that could not be dispatched", e);
+            close(accepted);
+            return true;
+        }
     }
 
     /**
@@ -151,18 +182,28 @@ final class AcceptLoop implements Runnable {
      *
      * @return whether the loop goes on
      */
-    private boolean acceptFailed(IOException e) {
+    private boolean acceptFailed(Exception e) {
         if (!running.getAsBoolean()) {
             return false; // stop() is under way
         }
         failures++;
         long pauseMillis = nextPauseMillis;
         nextPauseMillis = Math.min(nextPauseMillis * 2, MAX_PAUSE_MILLIS);
+        long now = nanoClock.getAsLong();
         if (failures == 1) {
+            episodeStartNanos = now;
+            lastWarningNanos = now;
             log.log(
                     System.Logger.Level.WARNING,
                     "Accept failed; retrying with a pause of " + FIRST_PAUSE_MILLIS + " ms up to " + MAX_PAUSE_MILLIS
-                            + " ms, logged again once it recovers",
+                            + " ms, logged again every 5 minutes and once it recovers",
+                    e);
+        } else if (now - lastWarningNanos >= WARNING_INTERVAL_NANOS) {
+            lastWarningNanos = now;
+            log.log(
+                    System.Logger.Level.WARNING,
+                    "Accept still failing: " + failures + " failed calls in "
+                            + TimeUnit.NANOSECONDS.toSeconds(now - episodeStartNanos) + " s",
                     e);
         } else {
             long failed = failures;
