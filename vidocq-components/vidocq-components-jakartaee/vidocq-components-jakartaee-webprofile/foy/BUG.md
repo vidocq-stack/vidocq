@@ -13,10 +13,14 @@
   and the rest the same way when a transport handed them over.
 - Repro: `AsteriskFormTargetTest` (`foy-core`): `optionsAsteriskIsAnsweredByTheContainerWithoutAnyApplicationCode`
   (root and `/ctx`) failed with the `/` servlet's body and no `Allow`, and
-  `theHandlerRefusesTheAsteriskForAnyOtherMethodBeforeAnyApplicationCode` with 200 for `GET *` given to the handler.
+  `theHandlerRefusesTheAsteriskForAnyOtherMethodBeforeAnyApplicationCode` with 200 for `GET *` given to the handler;
+  `optionsAsteriskOverHttp2IsAnsweredByTheContainerWithoutAnyApplicationCode` (`:path *`) failed with a HEADERS frame
+  that did not end the stream (the `/` servlet's body followed). The `foy-core` tests now read `io.vidocq.chappe.http`
+  (surefire `--add-reads`) for its HPACK decoder.
 - Cause: `*` was treated as a path to dispatch, exempt from the security check.
 - Status: FIXED on `fix/foy-asterisk-target`. The bridge answers `*` before any listener, filter, servlet, error page
-  or constraint: `OPTIONS *` gets 200, `Allow: GET, HEAD, POST, PUT, DELETE, OPTIONS` (Tomcat's list) and no body;
+  or constraint: `OPTIONS *` gets 200, `Allow: GET, HEAD, POST, PUT, DELETE, OPTIONS` (a fixed list, Tomcat's, whatever
+  the application serves) and no body;
   any other method a plain 400, as Chappe answers it. `admitted()` exempts no path any more, and `serves()` claims
   `*` (the bridge answers it). `RequestPathCanonicalisationTest.optionsAsteriskIsNotRefused` now expects that
   `Allow`.

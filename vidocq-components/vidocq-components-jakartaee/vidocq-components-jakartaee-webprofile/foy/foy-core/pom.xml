@@ -81,9 +81,10 @@
             <plugin>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Keep the module path; only add the JDK module the test reads. -->
+                    <!-- Keep the module path; only add the modules the tests read: the JDK compiler, and Chappe's
+                         HPACK decoder for the HTTP/2 end-to-end tests (chappe-http, a test-scope transitive). -->
                     <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
-                    <argLine>@{argLine} --add-modules java.compiler --add-reads io.vidocq.foy.core=java.compiler</argLine>
+                    <argLine>@{argLine} --add-modules java.compiler --add-reads io.vidocq.foy.core=java.compiler --add-reads io.vidocq.foy.core=io.vidocq.chappe.http</argLine>
                 </configuration>
             </plugin>
         </plugins>

@@ -100,7 +100,10 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     private static final String TEXT_PLAIN = "text/plain";
     /** The asterisk-form request target (RFC 9112 section 3.2.4): only {@code OPTIONS} may use it. */
     private static final String ASTERISK = "*";
-    /** The {@code Allow} header of the answer to {@code OPTIONS *}: the methods the server dispatches, as Tomcat. */
+    /**
+     * The {@code Allow} header of the answer to {@code OPTIONS *}: a fixed list, the one Tomcat sends. It does not
+     * depend on the application: a servlet may still answer a method left out ({@code PATCH}), or refuse one listed.
+     */
     private static final String SERVER_ALLOW = "GET, HEAD, POST, PUT, DELETE, OPTIONS";
     /** The {@code Retry-After} of a request refused during an undeploy. */
     private static final String RETRY_AFTER_UNDEPLOY = Long.toString(VidocqServletContext.UNDEPLOY_RETRY_AFTER_SECONDS);
@@ -737,7 +740,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     /**
      * The container's answer to the asterisk-form target {@code *} (RFC 9110 section 9.3.7, RFC 9112
      * section 3.2.4), which names the server, not one of the application's resources: {@code OPTIONS}
-     * gets 200 with the methods the server dispatches and no body, any other method a plain 400, as
+     * gets 200 with the fixed {@code Allow} list {@link #SERVER_ALLOW} and no body, any other method a plain 400, as
      * Chappe answers it on the wire. No listener, filter, servlet, error page or constraint of the
      * application sees it (BUG-20261209-128).
      */

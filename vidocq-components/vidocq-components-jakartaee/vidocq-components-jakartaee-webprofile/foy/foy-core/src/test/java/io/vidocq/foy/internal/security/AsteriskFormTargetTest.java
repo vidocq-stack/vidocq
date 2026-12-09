@@ -25,6 +25,7 @@ import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.http.h2.HpackDecoder;
 import io.vidocq.foy.internal.boot.WebAppModel;
 import io.vidocq.foy.internal.boot.WebAppModel.FilterDecl;
 import io.vidocq.foy.internal.boot.WebAppModel.FilterMappingDecl;
@@ -47,12 +48,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.URI;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -71,6 +76,18 @@ class AsteriskFormTargetTest {
     static final AtomicInteger SERVLET_CALLS = new AtomicInteger();
     static final AtomicInteger FILTER_CALLS = new AtomicInteger();
     static final AtomicInteger LISTENER_CALLS = new AtomicInteger();
+
+    private static final String ALLOW = "GET, HEAD, POST, PUT, DELETE, OPTIONS";
+    private static final String LOOPBACK = "127.0.0.1";
+    private static final String NO_SERVLET = "the application's / servlet never runs for *";
+    private static final byte[] H2_PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+    private static final int TYPE_DATA = 0x0;
+    private static final int TYPE_HEADERS = 0x1;
+    private static final int TYPE_SETTINGS = 0x4;
+    private static final int TYPE_PING = 0x6;
+    private static final int FLAG_ACK = 0x1;
+    private static final int FLAG_END_STREAM = 0x1;
+    private static final int FLAG_END_HEADERS = 0x4;
 
     /** The application's {@code /} servlet: it answers every method, and counts its calls. */
     public static class Root extends HttpServlet {
@@ -124,9 +141,9 @@ class AsteriskFormTargetTest {
             Reply reply = send(app.port, "OPTIONS", "*");
 
             assertEquals(200, reply.status(), reply.raw());
-            assertEquals("GET, HEAD, POST, PUT, DELETE, OPTIONS", reply.header("Allow"), reply.raw());
+            assertEquals(ALLOW, reply.header("Allow"), reply.raw());
             assertEquals("", reply.body(), "no servlet wrote the answer");
-            assertEquals(0, SERVLET_CALLS.get(), "the application's / servlet never runs for *");
+            assertEquals(0, SERVLET_CALLS.get(), NO_SERVLET);
             assertEquals(0, FILTER_CALLS.get(), "the GET of the constraint check reached no filter either");
             assertEquals(0, LISTENER_CALLS.get(), "no request listener sees *");
         }
@@ -157,11 +174,107 @@ class AsteriskFormTargetTest {
             }
             Response options = app.deployment.handler().handle(new AsteriskRequest(HttpMethod.OPTIONS));
             assertEquals(200, options.status().code());
-            assertEquals("GET, HEAD, POST, PUT, DELETE, OPTIONS", options.headers().firstOrNull("Allow"));
-            assertEquals(0, SERVLET_CALLS.get(), "the application's / servlet never runs for *");
+            assertEquals(ALLOW, options.headers().firstOrNull("Allow"));
+            assertEquals(0, SERVLET_CALLS.get(), NO_SERVLET);
             assertEquals(0, FILTER_CALLS.get());
             assertEquals(0, LISTENER_CALLS.get(), "no request listener sees *, nor an error page the refusal");
         }
+    }
+
+    /**
+     * Over HTTP/2 ({@code :path *}, prior knowledge): the answer is one HEADERS frame ending the stream, with no DATA
+     * frame before or after it. A PING sent once the HEADERS frame arrived bounds the wait for a late frame.
+     */
+    @Test
+    void optionsAsteriskOverHttp2IsAnsweredByTheContainerWithoutAnyApplicationCode() throws Exception {
+        try (var app = new SecureApp(guarded("/"));
+             var socket = new Socket(InetAddress.ofLiteral(LOOPBACK), app.port)) {
+            socket.setSoTimeout(10_000);
+            var in = new DataInputStream(socket.getInputStream());
+            var out = new DataOutputStream(socket.getOutputStream());
+            out.write(H2_PREFACE);
+            writeFrame(out, TYPE_SETTINGS, 0, 0, new byte[0]);
+            writeFrame(out, TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM, 1, optionsAsterisk());
+            out.flush();
+
+            Frame headers = nextFrameOfStreamOne(in, out);
+            assertEquals(TYPE_HEADERS, headers.type(), "no DATA frame comes before the HEADERS frame");
+            assertEquals(FLAG_END_STREAM, headers.flags() & FLAG_END_STREAM, "the HEADERS frame ends the stream");
+            Map<String, String> fields = new HashMap<>();
+            assertTrue(new HpackDecoder(4096, 65_536).decode(ByteBuffer.wrap(headers.payload()), fields::put));
+            assertEquals("200", fields.get(":status"), fields.toString());
+            assertEquals(ALLOW, fields.get("allow"), fields.toString());
+
+            byte[] opaque = {1, 2, 3, 4, 5, 6, 7, 8};
+            writeFrame(out, TYPE_PING, 0, 0, opaque);
+            out.flush();
+            Frame next = readFrame(in);
+            while (next.type() != TYPE_PING || (next.flags() & FLAG_ACK) == 0) {
+                assertNotEquals(1, next.stream(), "no frame of the ended stream follows its HEADERS");
+                next = readFrame(in);
+            }
+            assertArrayEquals(opaque, next.payload());
+
+            assertEquals(0, SERVLET_CALLS.get(), NO_SERVLET);
+            assertEquals(0, FILTER_CALLS.get());
+            assertEquals(0, LISTENER_CALLS.get(), "no request listener sees *");
+        }
+    }
+
+    /** One HTTP/2 frame as read: its type, flags, stream and payload. */
+    private record Frame(int type, int flags, int stream, byte[] payload) {}
+
+    /** The first frame of stream 1; a SETTINGS frame of the server met on the way is acknowledged. */
+    private static Frame nextFrameOfStreamOne(DataInputStream in, DataOutputStream out) throws IOException {
+        Frame frame = readFrame(in);
+        while (frame.stream() != 1) {
+            if (frame.type() == TYPE_SETTINGS && (frame.flags() & FLAG_ACK) == 0) {
+                writeFrame(out, TYPE_SETTINGS, FLAG_ACK, 0, new byte[0]);
+                out.flush();
+            }
+            frame = readFrame(in);
+        }
+        return frame;
+    }
+
+    private static Frame readFrame(DataInputStream in) throws IOException {
+        int length = (in.readUnsignedByte() << 16) | (in.readUnsignedByte() << 8) | in.readUnsignedByte();
+        int type = in.readUnsignedByte();
+        int flags = in.readUnsignedByte();
+        int stream = in.readInt() & 0x7FFFFFFF;
+        return new Frame(type, flags, stream, in.readNBytes(length));
+    }
+
+    private static void writeFrame(DataOutputStream out, int type, int flags, int streamId, byte[] payload)
+            throws IOException {
+        int length = payload.length;
+        out.write((length >>> 16) & 0xFF);
+        out.write((length >>> 8) & 0xFF);
+        out.write(length & 0xFF);
+        out.write(type & 0xFF);
+        out.write(flags & 0xFF);
+        out.writeInt(streamId & 0x7FFFFFFF);
+        out.write(payload);
+    }
+
+    /** {@code OPTIONS *} as HPACK literal header fields without indexing, no Huffman (RFC 7541 section 6.2.2). */
+    private static byte[] optionsAsterisk() {
+        var block = new ByteArrayOutputStream();
+        literal(block, ":method", "OPTIONS");
+        literal(block, ":scheme", "http");
+        literal(block, ":authority", LOOPBACK);
+        literal(block, ":path", "*");
+        return block.toByteArray();
+    }
+
+    private static void literal(ByteArrayOutputStream out, String name, String value) {
+        out.write(0x00);
+        byte[] n = name.getBytes(StandardCharsets.ISO_8859_1);
+        out.write(n.length);
+        out.write(n, 0, n.length);
+        byte[] v = value.getBytes(StandardCharsets.ISO_8859_1);
+        out.write(v.length);
+        out.write(v, 0, v.length);
     }
 
     /** A request whose target is {@code *}, as a transport that does not check the method would hand it over. */
@@ -188,7 +301,7 @@ class AsteriskFormTargetTest {
 
     /** Sends the request target verbatim: an HTTP client cannot send the asterisk-form. */
     private static Reply send(int port, String method, String target) throws IOException {
-        try (Socket s = new Socket(InetAddress.ofLiteral("127.0.0.1"), port)) {
+        try (Socket s = new Socket(InetAddress.ofLiteral(LOOPBACK), port)) {
             s.setSoTimeout(10_000);
             OutputStream out = s.getOutputStream();
             out.write((method + " " + target + " HTTP/1.1\r\nHost: localhost:" + port
