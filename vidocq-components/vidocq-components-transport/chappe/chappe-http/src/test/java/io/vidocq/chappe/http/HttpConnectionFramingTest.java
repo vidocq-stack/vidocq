@@ -1,0 +1,168 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.chappe.http;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.channels.ServerSocketChannel;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+
+import io.vidocq.chappe.api.Handler;
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.ServerConfig;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+/**
+ * The rules of {@link HttpConnection} on the request head and body, over a loopback socket: the {@code Host} of an
+ * absolute-form target (BUG-20261209-119), a body cut short (BUG-20261209-120), a {@code Content-Length} list
+ * (BUG-20261209-121) and {@code Connection} read as a token list (BUG-20261209-122). The end-to-end tests of
+ * {@code chappe-tests} and {@code chappe-conformance} cover the same rules through the server.
+ */
+class HttpConnectionFramingTest {
+
+    /** Answers the {@code Host} the handler reads, then {@code path()}. */
+    private static final Handler HOST_AND_PATH =
+            request -> Response.ok(request.headers().firstOrNull("Host") + "|" + request.path());
+
+    /** Answers the body it read whole. */
+    private static final Handler ECHO = request ->
+            Response.ok(new String(request.body().asInputStream().readAllBytes(), StandardCharsets.US_ASCII));
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            nullValues = "null",
+            value = {
+                "GET http://h.example/x HTTP/1.1|Host: H.EXAMPLE:80; 200; H.EXAMPLE:80|/x",
+                "GET https://h.example HTTP/1.1|Host: h.example:443; 200; h.example:443|/",
+                "GET http://h.example:8080/x?q HTTP/1.0; 200; h.example:8080|/x",
+                "GET /x HTTP/1.1|Host: other.example; 200; other.example|/x",
+                "GET http://h.example/x HTTP/1.1|Host: other.example; 400; null",
+                "GET http://h.example/x HTTP/1.1|Host: h.example:8080; 400; null",
+                "GET http://h.example/x HTTP/1.0|Host: h.example:443; 400; null",
+                "GET http://:80/x HTTP/1.1|Host: h.example; 400; null"
+            })
+    void theHostOfAnAbsoluteFormTargetMustNameItsAuthority(String head, int status, String body) throws IOException {
+        String response = exchange(HOST_AND_PATH, lines(head) + "Connection: close\r\n\r\n", false);
+
+        assertTrue(response.startsWith("HTTP/1.1 " + status + " "), response);
+        if (body != null) assertTrue(response.endsWith("\r\n\r\n" + body), response);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "HTTP/1.1; Connection: close, TE; 1",
+                "HTTP/1.1; Connection: TE|Connection: Close; 1",
+                "HTTP/1.1; Connection: TE,; 2",
+                "HTTP/1.1; Connection: xclose, closed; 2",
+                "HTTP/1.1; X-A: close; 2",
+                "HTTP/1.0; Connection: TE, keep-alive; 2",
+                "HTTP/1.0; Connection: keep-alive, close; 1",
+                "HTTP/1.0; Connection: TE; 1"
+            })
+    void connectionIsAListOfTokens(String version, String fields, int responses) throws IOException {
+        String response = exchange(
+                HOST_AND_PATH,
+                "GET /a " + version + "\r\nHost: h\r\n" + lines(fields) + "\r\n"
+                        + "GET /b HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
+                false);
+
+        assertEquals(responses, response.split("HTTP/1\\.1 ", -1).length - 1, response);
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "Content-Length: 5, 5; 400",
+                "Content-Length: 5,; 400",
+                "Content-Length: 5|Content-Length: 5; 400",
+                "Content-Length: 9999999999999999999; 400",
+                "Content-Length: 05; 400",
+                "Content-Length:  5 ; 200"
+            })
+    void aContentLengthHoldsOneCanonicalValue(String fields, int status) throws IOException {
+        String response = exchange(
+                ECHO, "POST /e HTTP/1.1\r\nHost: h\r\nConnection: close\r\n" + lines(fields) + "\r\nhello", true);
+
+        assertTrue(response.startsWith("HTTP/1.1 " + status + " "), response);
+    }
+
+    @Test
+    void aBodyCutShortThatEscapesTheHandlerIsA400() throws IOException {
+        String response = exchange(ECHO, "POST /e HTTP/1.1\r\nHost: h\r\nContent-Length: 10\r\n\r\nhello", true);
+
+        assertTrue(response.startsWith("HTTP/1.1 400 "), response);
+        assertTrue(response.toLowerCase(Locale.ROOT).contains("\r\nconnection: close\r\n"), response);
+    }
+
+    @Test
+    void anotherFailureAfterABodyCutShortIsA500() throws IOException {
+        Handler caughtThenFailed = request -> {
+            try {
+                request.body().asInputStream().readAllBytes();
+            } catch (IOException _) {
+                // the application handles the cut body, then fails on its own
+            }
+            throw new IllegalStateException("a bug of the application");
+        };
+        String response =
+                exchange(caughtThenFailed, "POST /e HTTP/1.1\r\nHost: h\r\nContent-Length: 10\r\n\r\nhello", true);
+
+        assertTrue(response.startsWith("HTTP/1.1 500 "), response);
+    }
+
+    /** {@code a|b} as the field lines {@code a CRLF b CRLF}. */
+    private static String lines(String fields) {
+        return String.join("\r\n", fields.split("\\|")) + "\r\n";
+    }
+
+    /**
+     * Serves one connection with {@code handler}, sends {@code request}, half-closes when asked, and reads up to the
+     * connection's close.
+     */
+    private static String exchange(Handler handler, String request, boolean halfClose) throws IOException {
+        try (var server = ServerSocketChannel.open()) {
+            server.bind(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0));
+            try (var client = new Socket(
+                            InetAddress.getLoopbackAddress(), server.socket().getLocalPort());
+                    var accepted = server.accept()) {
+                client.setSoTimeout(10_000);
+                var http = new HttpConnection(accepted, handler, ServerConfig.DEFAULT);
+                Thread.ofVirtual().start(http::run);
+                client.getOutputStream().write(request.getBytes(StandardCharsets.ISO_8859_1));
+                client.getOutputStream().flush();
+                if (halfClose) client.shutdownOutput();
+                return new String(client.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+            }
+        }
+    }
+}

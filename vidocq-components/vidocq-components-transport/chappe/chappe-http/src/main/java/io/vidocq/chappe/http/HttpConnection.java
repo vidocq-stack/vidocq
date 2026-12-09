@@ -1073,7 +1073,8 @@ public final class HttpConnection {
             int from = start;
             while (from < end && ChunkSizeLine.isBws(value.charAt(from))) from++;
             while (end > from && ChunkSizeLine.isBws(value.charAt(end - 1))) end--;
-            if (end - from == token.length() && value.regionMatches(true, from, token, 0, token.length())) return true;
+            if ((end - from) == token.length() && value.regionMatches(true, from, token, 0, token.length()))
+                return true;
             if (comma < 0) return false;
             start = comma + 1;
         }

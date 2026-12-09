@@ -103,7 +103,7 @@ public final class RequestTargets {
         int end = authorityEnd(target, authority);
         if (end == authority) return -1;
         String hostAndPort = target.substring(authority, end);
-        return HostSyntax.isHost(hostAndPort) && !hostOf(hostAndPort).isEmpty() ? end : -1;
+        return (HostSyntax.isHost(hostAndPort) && !hostOf(hostAndPort).isEmpty()) ? end : -1;
     }
 
     /** The host of a {@code host[:port]}, an IPv6 literal with its brackets. */

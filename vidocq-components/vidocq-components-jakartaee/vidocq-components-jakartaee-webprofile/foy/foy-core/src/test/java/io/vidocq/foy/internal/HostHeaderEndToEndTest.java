@@ -116,14 +116,22 @@ class HostHeaderEndToEndTest {
      */
     @Test
     void anAbsoluteFormTargetNamesThePathAndTheServer() throws IOException {
-        String response = exchange("GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\r\nHost: h.example:8080\r\n"
-                + "Connection: close\r\n\r\n");
+        String response = exchange("""
+                GET http://h.example:8080/admin/secret?q=1 HTTP/1.1\r
+                Host: h.example:8080\r
+                Connection: close\r
+                \r
+                """);
         assertTrue(response.startsWith("HTTP/1.1 200 "), response);
         assertTrue(response.endsWith("h.example|http://h.example:8080/admin/secret"), response);
         assertEquals(1, calls.get());
 
-        String redirect = exchange("GET http://h.example:8080/admin/secret?redirect=1 HTTP/1.1\r\n"
-                + "Host: h.example:8080\r\nConnection: close\r\n\r\n");
+        String redirect = exchange("""
+                GET http://h.example:8080/admin/secret?redirect=1 HTTP/1.1\r
+                Host: h.example:8080\r
+                Connection: close\r
+                \r
+                """);
         assertTrue(redirect.toLowerCase(java.util.Locale.ROOT)
                 .contains("\r\nlocation: http://h.example:8080/admin/next\r\n"), redirect);
 
@@ -137,8 +145,12 @@ class HostHeaderEndToEndTest {
      */
     @Test
     void anAbsoluteFormTargetWithAnotherHostNeverReachesTheServlet() throws IOException {
-        String response = exchange("GET http://h.example:8080/admin/secret HTTP/1.1\r\nHost: other.example\r\n"
-                + "Connection: close\r\n\r\n");
+        String response = exchange("""
+                GET http://h.example:8080/admin/secret HTTP/1.1\r
+                Host: other.example\r
+                Connection: close\r
+                \r
+                """);
         assertTrue(response.startsWith("HTTP/1.1 400 "), response);
         assertEquals(0, calls.get(), "the servlet must not run");
     }

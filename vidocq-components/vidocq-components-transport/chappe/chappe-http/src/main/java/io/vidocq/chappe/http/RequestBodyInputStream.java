@@ -24,6 +24,7 @@ import java.io.InputStream;
 import java.io.Serial;
 import java.nio.channels.ReadableByteChannel;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 
 import io.vidocq.chappe.api.RequestBodyTooLargeException;
@@ -38,7 +39,8 @@ abstract class RequestBodyInputStream extends InputStream {
 
     private volatile boolean failed;
     private volatile boolean tooLarge;
-    private volatile IOException readFailure;
+    /** The first {@link IOException} a read threw; set once, read from the connection's thread. */
+    private final AtomicReference<IOException> readFailure = new AtomicReference<>();
 
     /**
      * Held by every read and by {@link #detach}: a read runs whole before the connection takes its
@@ -134,12 +136,12 @@ abstract class RequestBodyInputStream extends InputStream {
      * (BUG-20261209-120).
      */
     final IOException readFailure() {
-        return readFailure;
+        return readFailure.get();
     }
 
     private void recordFailure(Exception e) {
         if (e instanceof RequestBodyTooLargeException) tooLarge = true;
-        if (e instanceof IOException io && readFailure == null) readFailure = io;
+        if (e instanceof IOException io) readFailure.compareAndSet(null, io);
         failed = true;
     }
 
