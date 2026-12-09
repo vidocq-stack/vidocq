@@ -30,6 +30,7 @@ import io.vidocq.runtime.spi.report.ReportSection;
 import io.vidocq.runtime.spi.report.StartupReportView;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -184,7 +185,7 @@ class ConfigPanelTest {
         List<ConfigSource> sources = new java.util.ArrayList<>();
         config.getConfigSources().forEach(sources::add);
 
-        for (List<String> row : rows(table(sampled(devPanel()), "keys"))) {
+        for (List<String> row : cells(table(sampled(devPanel()), "keys"), "key", "source")) {
             String key = row.get(0);
             ConfigSource winner = sources.stream().filter(source -> source.getName().equals(row.get(1)))
                     .findFirst().orElseThrow();
@@ -205,8 +206,8 @@ class ConfigPanelTest {
                 new Source("SystemProperties", 400, system)));
 
         Map<String, List<String>> rows = new LinkedHashMap<>();
-        rows(table(sampled(ConfigPanel.of(config, LaunchMode.DEV, Optional::empty)), "keys"))
-                .forEach(row -> rows.put(row.get(0), row.subList(1, 4)));
+        cells(table(sampled(ConfigPanel.of(config, LaunchMode.DEV, Optional::empty)), "keys"), "key", "source",
+                "ordinal", "value").forEach(row -> rows.put(row.get(0), row.subList(1, 4)));
 
         assertEquals(List.of("PropertiesFile", "100", "8081"), rows.get("vidocq.http.port"));
         assertEquals(List.of("PropertiesFile", "100", "dev-only"), rows.get("app.mode"));
@@ -218,10 +219,16 @@ class ConfigPanelTest {
         }
     }
 
+    /**
+     * What a developer acts on first, so that it stays in sight in a panel narrower than the table: the key, its
+     * value, its type and the replay of its override; where the value comes from last.
+     */
     @Test
-    void theColumnsNameWhatTheRowsHold() {
-        assertEquals(List.of("key", "source", "ordinal", "value", "status", "type", "replay"),
+    void theColumnsPutWhatTheDeveloperActsOnFirst() {
+        assertEquals(List.of("key", "value", "type", "replay", "status", "source", "ordinal"),
                 table(sampled(devPanel()), "keys").get("columns"));
+        assertEquals(List.of("key", "value", "type", "status", "source", "ordinal"),
+                table(sampled(panel(LaunchMode.TEST, Optional::empty)), "keys").get("columns"));
     }
 
     @Test
@@ -245,10 +252,10 @@ class ConfigPanelTest {
 
     @Test
     void outsideADevLaunchNoValueIsShown() {
-        List<List<String>> rows = rows(table(sampled(panel(LaunchMode.TEST, Optional::empty)), "keys"));
+        List<List<String>> rows = cells(table(sampled(panel(LaunchMode.TEST, Optional::empty)), "keys"), "value");
 
         assertEquals(8, rows.size(), "the keys and their sources are still listed");
-        assertTrue(rows.stream().allMatch(row -> row.get(3).equals("not shown outside dev")), rows.toString());
+        assertTrue(rows.stream().allMatch(row -> row.getFirst().equals("not shown outside dev")), rows.toString());
         assertEquals(List.of("not shown outside dev"),
                 facts(contributed(panel(LaunchMode.PROD, Optional::empty))).get("values"));
     }
@@ -302,9 +309,10 @@ class ConfigPanelTest {
         ConfigPanel panel = ConfigPanel.of(new VidocqConfigImpl(List.of(new Source("PropertiesFile", 100, file))),
                 LaunchMode.DEV, Optional::empty);
 
-        List<List<String>> rows = rows(table(sampled(panel), "keys"));
+        List<List<String>> rows = cells(table(sampled(panel), "keys"), "key");
         assertEquals(100, rows.size());
-        assertTrue(rows.subList(0, 90).stream().allMatch(row -> row.get(0).startsWith("app.")), "application first");
+        assertTrue(rows.subList(0, 90).stream().allMatch(row -> row.getFirst().startsWith("app.")),
+                "application first");
         assertEquals(List.of("80, past the 100 rows the table shows"), facts(contributed(panel)).get("keys left out"));
     }
 
@@ -386,8 +394,8 @@ class ConfigPanelTest {
     }
 
     private static String status(ConfigPanel panel, String key) {
-        return rows(table(sampled(panel), "keys")).stream().filter(row -> row.get(0).equals(key)).findFirst()
-                .orElseThrow().get(4);
+        return cells(table(sampled(panel), "keys"), "key", "status").stream().filter(row -> row.get(0).equals(key))
+                .findFirst().orElseThrow().get(1);
     }
 
     static Map<String, List<String>> facts(ReportSection section) {
@@ -421,8 +429,22 @@ class ConfigPanelTest {
         return (List<List<String>>) table.get("rows");
     }
 
+    /**
+     * The cells of each row of {@code table} under {@code columns}, named, in that order: what a test reads, whatever
+     * the order the table shows its columns in.
+     */
+    @SuppressWarnings("unchecked")
+    static List<List<String>> cells(Map<String, Object> table, String... columns) {
+        List<String> header = (List<String>) table.get("columns");
+        List<Integer> at = Arrays.stream(columns).map(column -> {
+            assertTrue(header.contains(column), column + " is no column of " + header);
+            return header.indexOf(column);
+        }).toList();
+        return rows(table).stream().map(row -> at.stream().map(row::get).toList()).toList();
+    }
+
     /** The rows of {@code table} without the type and the replay, which {@code ConfigPanelOverrideTest} checks. */
     private static List<List<String>> firstFive(Map<String, Object> table) {
-        return rows(table).stream().map(row -> row.subList(0, 5)).toList();
+        return cells(table, "key", "source", "ordinal", "value", "status");
     }
 }

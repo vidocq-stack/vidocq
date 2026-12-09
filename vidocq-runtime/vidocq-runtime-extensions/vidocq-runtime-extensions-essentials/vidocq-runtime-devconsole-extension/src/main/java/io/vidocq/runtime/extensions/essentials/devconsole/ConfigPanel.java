@@ -52,10 +52,10 @@ import java.util.function.UnaryOperator;
  *       then {@code sources}, each with its ordinal, in lookup order; {@code values}, what is shown of them;
  *       {@code status}, what the last column means; {@code keys left out} when the table could not show every key;
  *       and {@code source}.</li>
- *   <li><b>Table</b> {@code keys}: key, source, ordinal, value, status, type and, in a dev launch, a replay of
- *       the key's override, the application's keys first, then {@code vidocq.*}, then {@code mp.*},
- *       {@value ConfigInventory#MAX_ROWS} rows at most (see {@link ConfigInventory} for which keys). No key is
- *       written absent.</li>
+ *   <li><b>Table</b> {@code keys}: key, value, type, in a dev launch a replay of the key's override, then
+ *       status, source and ordinal: what a developer acts on first. The application's keys first, then
+ *       {@code vidocq.*}, then {@code mp.*}, {@value ConfigInventory#MAX_ROWS} rows at most (see
+ *       {@link ConfigInventory} for which keys). No key is written absent.</li>
  *   <li><b>Actions</b>, in a dev launch only: {@code override} and {@code reset} (below).</li>
  * </ul>
  *
@@ -104,9 +104,17 @@ final class ConfigPanel implements DevConsolePanel {
     private static final String KEY = "key";
     private static final String VALUE = "value";
 
-    /** The columns of the {@code keys} table in a dev launch; outside it, the same without the replay. */
-    static final List<String> COLUMNS = List.of(KEY, SOURCE, "ordinal", VALUE, "status", "type",
-            PanelSample.REPLAY_COLUMN);
+    private static final String ORDINAL = "ordinal";
+    private static final String STATUS = "status";
+    private static final String TYPE = "type";
+
+    /**
+     * The columns of the {@code keys} table in a dev launch: what a developer acts on first, so that it stays in
+     * sight in a panel narrower than the table, where the value comes from last.
+     */
+    static final List<String> COLUMNS = List.of(KEY, VALUE, TYPE, PanelSample.REPLAY_COLUMN, STATUS, SOURCE, ORDINAL);
+    /** The columns outside a dev launch: the same without the replay. */
+    static final List<String> COLUMNS_SHOWN_OUTSIDE_DEV = List.of(KEY, VALUE, TYPE, STATUS, SOURCE, ORDINAL);
 
     /** The code of the key audit's anomaly: a configured key that nothing reads. */
     static final String UNREAD_KEY = "VIDOCQ-CFG-003";
@@ -239,7 +247,7 @@ final class ConfigPanel implements DevConsolePanel {
                 .list("sources", held.sources())
                 .row("values", held.valuesShown() ? "shown, a secret as configured and a URL without its credentials"
                         : ConfigValues.NOT_SHOWN)
-                .row("status", "unused: named by a VIDOCQ-CFG-003 anomaly; claimed: under a namespace the core or an"
+                .row(STATUS, "unused: named by a VIDOCQ-CFG-003 anomaly; claimed: under a namespace the core or an"
                         + " extension reads; not audited: any other key; " + OVERRIDDEN + ": set from this page");
         if (held.valuesShown()) {
             List<String> keys = overrides.keys();
@@ -265,7 +273,7 @@ final class ConfigPanel implements DevConsolePanel {
             sample.absent(KEYS, NONE);
             return;
         }
-        sample.table(KEYS, held.valuesShown() ? COLUMNS : COLUMNS.subList(0, COLUMNS.size() - 1), rows(held));
+        sample.table(KEYS, held.valuesShown() ? COLUMNS : COLUMNS_SHOWN_OUTSIDE_DEV, rows(held));
     }
 
     /** The rows with their status: kept once the report is found, the inventory's with no status until then. */
@@ -288,17 +296,26 @@ final class ConfigPanel implements DevConsolePanel {
         return rows;
     }
 
-    /** The inventory's rows with their status, their type and, when the values are shown, their replay. */
+    /**
+     * The inventory's rows, each {@code key, source, ordinal, value}, in the order of {@link #COLUMNS}, or of
+     * {@link #COLUMNS_SHOWN_OUTSIDE_DEV} when the values are not shown: with their type, their replay when the
+     * values are shown, and their status.
+     */
     private List<List<String>> completed(ConfigInventory held, UnaryOperator<String> status) {
         List<List<String>> out = new ArrayList<>(held.rows().size());
         for (List<String> row : held.rows()) {
             String key = row.getFirst();
-            List<String> cells = new ArrayList<>(row);
-            cells.add(overrides.contains(key) ? OVERRIDDEN : status.apply(key));
+            String value = row.get(3);
+            List<String> cells = new ArrayList<>(COLUMNS.size());
+            cells.add(key);
+            cells.add(value);
             cells.add(types.type(key));
             if (held.valuesShown()) {
-                cells.add(replay(key, held.notAsIs().contains(key) ? MASKED : row.get(3)));
+                cells.add(replay(key, held.notAsIs().contains(key) ? MASKED : value));
             }
+            cells.add(overrides.contains(key) ? OVERRIDDEN : status.apply(key));
+            cells.add(row.get(1));
+            cells.add(row.get(2));
             out.add(List.copyOf(cells));
         }
         return List.copyOf(out);

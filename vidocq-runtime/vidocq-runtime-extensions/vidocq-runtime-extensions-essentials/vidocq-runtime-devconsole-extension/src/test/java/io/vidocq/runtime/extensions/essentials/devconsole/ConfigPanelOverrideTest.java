@@ -343,25 +343,26 @@ class ConfigPanelOverrideTest {
 
     @Test
     void theTableGivesEachKeyItsTypeAndAReplayOfItsOverride() {
-        Map<String, List<String>> rows = rowsByKey(panel());
-
-        assertEquals(List.of("key", "source", "ordinal", "value", "status", "type", "replay"),
+        assertEquals(List.of("key", "value", "type", "replay", "status", "source", "ordinal"),
                 List.copyOf(ConfigPanel.COLUMNS));
-        assertEquals(List.of("vidocq.http.port", "PropertiesFile", "100", "8081", "report not written yet", "int",
-                "override {\"key\":\"vidocq.http.port\",\"value\":\"8081\",\"$shape\":{\"value\":{\"type\":"
-                        + "\"integer\"}}}"), rows.get("vidocq.http.port"));
-        assertEquals("string", rows.get("greeting.message").get(5));
+        assertEquals(List.of("vidocq.http.port", "8081", "int", "override {\"key\":\"vidocq.http.port\",\"value\":"
+                + "\"8081\",\"$shape\":{\"value\":{\"type\":\"integer\"}}}", "report not written yet", "PropertiesFile",
+                "100"), ConfigPanelTest.rows(table(panel())).stream()
+                .filter(row -> row.getFirst().equals("vidocq.http.port")).findFirst().orElseThrow());
+
+        Map<String, List<String>> rows = rowsByKey(panel(), "type", "replay");
+        assertEquals("string", rows.get("greeting.message").get(0));
         assertEquals("override {\"key\":\"greeting.message\",\"value\":\"Hello\"}",
-                rows.get("greeting.message").get(6), "no shape: a text field");
-        assertEquals("", rows.get("db.url").get(5), "no type known");
+                rows.get("greeting.message").get(1), "no shape: a text field");
+        assertEquals("", rows.get("db.url").get(0), "no type known");
     }
 
     @Test
     void aReplayNeverCarriesASecretNorAValueShownWithoutItsCredentials() {
-        Map<String, List<String>> rows = rowsByKey(panel());
+        Map<String, List<String>> rows = rowsByKey(panel(), "replay");
 
-        assertEquals("override {\"key\":\"db.password\",\"value\":\"***\"}", rows.get("db.password").get(6));
-        assertEquals("override {\"key\":\"db.url\",\"value\":\"***\"}", rows.get("db.url").get(6),
+        assertEquals("override {\"key\":\"db.password\",\"value\":\"***\"}", rows.get("db.password").getFirst());
+        assertEquals("override {\"key\":\"db.url\",\"value\":\"***\"}", rows.get("db.url").getFirst(),
                 "the user types the whole URL again");
     }
 
@@ -369,10 +370,11 @@ class ConfigPanelOverrideTest {
     void anOverriddenKeyIsListedAndSaysSoEvenWhenNoFileHasIt() {
         overrides.set("greeting.count", "7");
 
-        Map<String, List<String>> rows = rowsByKey(panel(Map.of("greeting.count", "7")));
+        Map<String, List<String>> rows = rowsByKey(panel(Map.of("greeting.count", "7")), "source", "ordinal", "value",
+                "status", "type");
 
-        assertEquals(List.of("greeting.count", "SystemProperties", "400", "7", "overridden in the console", "int"),
-                rows.get("greeting.count").subList(0, 6));
+        assertEquals(List.of("SystemProperties", "400", "7", "overridden in the console", "int"),
+                rows.get("greeting.count"));
     }
 
     @Test
@@ -395,13 +397,19 @@ class ConfigPanelOverrideTest {
 
         Map<String, Object> table = table(panel);
 
-        assertEquals(List.of("key", "source", "ordinal", "value", "status", "type"), table.get("columns"));
+        assertEquals(List.of("key", "value", "type", "status", "source", "ordinal"), table.get("columns"));
         assertFalse(facts(panel).containsKey("overrides"));
     }
 
-    private static Map<String, List<String>> rowsByKey(ConfigPanel panel) {
+    /** The cells under {@code columns} of each row of the table, by its key. */
+    private static Map<String, List<String>> rowsByKey(ConfigPanel panel, String... columns) {
+        Map<String, Object> table = table(panel);
+        List<List<String>> keys = ConfigPanelTest.cells(table, "key");
+        List<List<String>> named = ConfigPanelTest.cells(table, columns);
         Map<String, List<String>> byKey = new LinkedHashMap<>();
-        ConfigPanelTest.rows(table(panel)).forEach(row -> byKey.put(row.getFirst(), row));
+        for (int i = 0; i < keys.size(); i++) {
+            byKey.put(keys.get(i).getFirst(), named.get(i));
+        }
         return byKey;
     }
 
