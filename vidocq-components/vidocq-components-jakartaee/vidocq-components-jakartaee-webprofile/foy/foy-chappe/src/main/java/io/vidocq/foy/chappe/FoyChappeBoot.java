@@ -544,10 +544,11 @@ public final class FoyChappeBoot {
          * Live HTTP sessions of the application: 10,000 by default, {@code -1} for no ceiling. At the limit, a new
          * session takes the place of the oldest idle session that holds no login and either holds no attribute or
          * was never joined by its client (no request sent its id back), with the listeners of an expiry; a client
-         * that never sends the cookie back, as a flood of anonymous requests, so makes room only among sessions
-         * like its own. Without such a session, {@code getSession(true)} throws {@code IllegalStateException},
-         * which answers 503 when the application lets it propagate; no session in use, holding a login, or holding
-         * attributes its client joined is ever ended to make room.
+         * that never sends the cookie back, as a flood of anonymous requests, so makes room first among sessions
+         * like its own. Without such a session, the least recently used idle session that holds no login makes
+         * room, its attributes lost. When every session is in use or holds a login (a request ran authenticated in
+         * it), {@code getSession(true)} throws {@code IllegalStateException}, which answers 503 when the
+         * application lets it propagate.
          *
          * @throws IllegalArgumentException when {@code sessions} is {@code 0} or below {@code -1}
          */

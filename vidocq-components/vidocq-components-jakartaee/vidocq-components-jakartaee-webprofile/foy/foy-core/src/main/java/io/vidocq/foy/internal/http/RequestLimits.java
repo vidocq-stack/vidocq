@@ -41,8 +41,10 @@ package io.vidocq.foy.internal.http;
  *                                   the source that went over are dropped whole
  * @param maxActiveSessions          live HTTP sessions of the application; at the limit a new session takes
  *                                   the place of the oldest idle one that holds no login and either holds no
- *                                   attribute or was never joined by its client, and without one the creation
- *                                   fails with {@code TooManySessionsException} (503 when uncaught)
+ *                                   attribute or was never joined by its client, else of the least recently
+ *                                   used idle one that holds no login; when every session is in use or holds
+ *                                   a login, the creation fails with {@code TooManySessionsException} (503
+ *                                   when uncaught)
  */
 public record RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize, int maxMultipartParts,
                             int maxMultipartPartHeaderSize, int maxParameterCount, int maxActiveSessions) {
@@ -56,8 +58,8 @@ public record RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize
     /**
      * 10,000 live sessions by default. An empty session costs about 600 bytes and one saving a FORM target up to
      * about 4.7 KiB, so a flood of clients that never send the cookie back holds at most about 47 MiB; such
-     * sessions make room for new ones, so the limit refuses only when every session holds a login, or holds
-     * attributes and was joined by its client.
+     * sessions make room for new ones, and so does any anonymous session after them: the limit refuses only when
+     * every session is in use or holds a login.
      */
     public static final int DEFAULT_MAX_ACTIVE_SESSIONS = 10_000;
 

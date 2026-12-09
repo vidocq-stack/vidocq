@@ -102,7 +102,10 @@ thread under Foy on Chappe.
 * The request of the moment reaches the security context through Foy's `CurrentRequest`, a `ScopedValue`, and the
 constraints reach the default policy through `ConstraintPolicy.CONSTRAINTS`, another one bound for the duration of one
 check. Neither is a `ThreadLocal`, and a thread the application starts itself sees no caller.
-* The state of a caller lives in the request and, for FORM and `@AutoApplySession`, in the HTTP session.
+* The state of a caller lives in the request and, for FORM and `@AutoApplySession`, in the HTTP session. Under Foy,
+`MechanismRequestAuthentication.holdsLogin` names those sessions, so that Foy's live session limit never ends one to
+make room for another, from the login on; an anonymous session, the page a FORM mechanism saved in it included, may
+make room.
 * The policy factory keeps its policies in an `AtomicReference` and a `ConcurrentHashMap`. Its `install()` is
 `synchronized`; it runs when the access control is created, once per deployment, not per request.
 * `PolicyFactory` and `PolicyContext` are the static registries of Jakarta Authorization: one policy factory per JVM.

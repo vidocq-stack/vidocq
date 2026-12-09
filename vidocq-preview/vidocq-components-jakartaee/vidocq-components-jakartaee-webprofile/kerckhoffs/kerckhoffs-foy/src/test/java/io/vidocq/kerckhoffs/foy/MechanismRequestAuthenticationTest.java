@@ -20,20 +20,25 @@
 package io.vidocq.kerckhoffs.foy;
 
 import io.vidocq.foy.spi.security.RequestAuthentication;
+import io.vidocq.kerckhoffs.core.internal.mechanism.AutoApplySessionSupport;
+import io.vidocq.kerckhoffs.core.internal.mechanism.FormAuthenticationMechanism;
 import jakarta.security.enterprise.AuthenticationStatus;
 import jakarta.security.enterprise.authentication.mechanism.http.HttpAuthenticationMechanism;
 import jakarta.security.enterprise.authentication.mechanism.http.HttpMessageContext;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -134,5 +139,24 @@ class MechanismRequestAuthenticationTest {
         with(mechanism).cleanSubject(request);
 
         assertTrue(cleaned.contains("cleaned"));
+    }
+
+    /** A session that holds {@code attributes}, and nothing else. */
+    private static HttpSession session(Map<String, Object> attributes) {
+        return (HttpSession) Proxy.newProxyInstance(MechanismRequestAuthenticationTest.class.getClassLoader(),
+                new Class<?>[] {HttpSession.class},
+                (p, method, args) -> "getAttribute".equals(method.getName()) ? attributes.get((String) args[0]) : null);
+    }
+
+    @Test
+    void aSessionTheBuiltInMechanismsRememberACallerInHoldsALogin() {
+        var adapter = with(logging("reza"));
+
+        // BUG-20261206-110: Foy keeps such a session at its live session limit, from the login on.
+        assertTrue(adapter.holdsLogin(session(Map.of(FormAuthenticationMechanism.IDENTITY, "reza"))));
+        assertTrue(adapter.holdsLogin(session(Map.of(AutoApplySessionSupport.IDENTITY, "reza"))));
+        assertFalse(adapter.holdsLogin(session(Map.of("io.vidocq.kerckhoffs.form.requested", "/secret"))),
+                "the page an anonymous caller asked for is no login");
+        assertFalse(adapter.holdsLogin(session(Map.of())));
     }
 }

@@ -151,6 +151,17 @@ final class SecureApp implements AutoCloseable {
                 .send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
+    /** Another client, with cookies of its own: it joins the sessions it is given. */
+    HttpClient newClient() {
+        return HttpClient.newBuilder().cookieHandler(new CookieManager()).followRedirects(HttpClient.Redirect.NEVER)
+                .build();
+    }
+
+    /** A GET from {@code other}, a client of {@link #newClient()}. */
+    HttpResponse<String> get(HttpClient other, String path) throws Exception {
+        return other.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
     String sessionId() {
         return cookies.getCookieStore().getCookies().stream()
                 .filter(c -> SessionManager.COOKIE_NAME.equals(c.getName()))

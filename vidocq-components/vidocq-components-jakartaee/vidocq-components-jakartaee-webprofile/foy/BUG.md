@@ -15,28 +15,59 @@
   URL left 20,000 live sessions. Kept tests: `SessionLimitTest` (`foy-core`) and
   `FormAuthenticationEndToEndTest.anonymousChallengesCannotGrowTheSessionsBeyondTheLimit`,
   `aChallengeAtTheLimitWithNothingToEvictIsServiceUnavailable`,
-  `aServletAskingForASessionAtTheLimitIsServiceUnavailable`, `aTargetTooLongToSaveCreatesNoSessionAndTheLoginLandsOnTheRoot`.
+  `aServletAskingForASessionAtTheLimitEndsTheLeastRecentlyUsedAnonymousOne`,
+  `anonymousClientsThatJoinTheirSessionStillMakeRoomButNeverTheLoggedInUser`,
+  `aTargetTooLongToSaveCreatesNoSessionAndTheLoginLandsOnTheRoot`; `RequestAuthenticationEndToEndTest`
+  (`aLoginTheRuntimeRemembersInTheSessionIsKeptBeforeTheRedirectIsFollowed`,
+  `aSessionWhoseRequestEndedAuthenticatedIsKeptUntilTheLogout`); `MechanismRequestAuthenticationTest`
+  (`kerckhoffs-foy`).
 - Cause: no count limit on sessions, and a saved FORM target bounded only by the request line.
 - Status: FIXED on `fix/foy-session-limit`. `RequestLimits.maxActiveSessions` (default 10,000; `-1` lifts it;
   `FoyChappeBoot.Builder.maxActiveSessions`, Vidocq key `vidocq.servlet.max-active-sessions`) bounds the live
   sessions, counted on creation and import, uncounted on invalidation, unchanged by an id change. At the limit, a
   creation first ends the oldest idle session that holds no login (`HttpSessionImpl.LOGIN_NOTE`) and either holds no
   attribute or was never joined by its client (`isNew()`), with the listeners of an expiry; the candidates are kept
-  in creation order, at most 64 are looked at per creation, and the reaper forgets those that can no longer make
-  room. Without one, `getSession(true)` throws `TooManySessionsException`, an `IllegalStateException`, which answers
+  in creation order, and the reaper forgets those that can no longer make room (the follow-up below adds a second
+  choice). Without one, `getSession(true)` throws `TooManySessionsException`, an `IllegalStateException`, which answers
   503 when uncaught; a WARNING at most once a minute says when the limit makes sessions end, and when it refuses. A
   request's own new session is created in use (`SessionManager.createForRequest`), so no concurrent creation ends it
   before the request returns. `FormAuthenticator` saves no target longer than 4,096 characters, and creates no
   session for it (the login lands on the context root). Choices: Tomcat's `maxActiveSessions` refuses every new
   session at the limit, which lets a cookie-less flood lock out every new visitor and login for a whole timeout;
   Undertow's `maxSessions` ends the least recently used session whatever it holds, which lets the flood log users
-  out. Here the flood only replaces sessions like its own. A short timeout for a session made by a FORM challenge was
+  out. Here the flood first replaces sessions like its own, then anonymous sessions, never a logged-in one. A short timeout for a session made by a FORM challenge was
   not added: the limit already bounds those sessions, and a short timeout would lose the target of a user slow to
   type, flood or not.
-- Open: a client that sends the cookie back once (two requests per session) to an application that stores an
-  attribute in every anonymous session fills the limit with sessions that cannot make room, and new sessions are
-  refused (503) until they expire; the sessions already in use, and the logged-in users, keep working. A limit per
-  client is out of Foy's reach: a rate limit in front of the server covers it.
+- Follow-up (review of the first fix, same branch):
+  - A `sessionCreated` listener that threw left its session stored, counted and in use for good (never expiring,
+    never ending to make room): a few failures locked every new client out until the restart. `SessionManager` now
+    ends the session (its access, then an invalidation with `sessionDestroyed`) before the exception goes on.
+    `ListenerRegistry.fireSessionCreated`/`fireSessionDestroyed` still stop at the first listener that throws; that
+    predates this fix and is left as it is.
+  - Two requests per session locked new clients out: an anonymous session its client joined while it holds an
+    attribute never made room, and Kerckhoffs' FORM mechanism stores the page it saves for every anonymous caller of a
+    protected `GET` as an attribute (so does any `@SessionScoped` bean). The policy now has a second choice: without
+    a session that holds nothing or that no client joined, the least recently used idle session that holds no login
+    makes room, attributes included (a global use sequence orders them; one scan of the store collects the 64 least
+    recently used, and a scan that found none is not repeated until an access ends, an id change ends, a session is
+    announced or a login ends). Refused only when every session is in use or holds a login.
+  - A login is now neutral to the mechanism: `HttpSessionImpl.holdsLogin()` is the container's FORM identity note, or
+    `AUTHENTICATED_NOTE`, set when a request that used the session ends authenticated (any mechanism, the
+    `RequestAuthentication` hook included) or when the hook's new `RequestAuthentication.holdsLogin(HttpSession)`
+    (default `false`) answers `true`. `kerckhoffs-foy`'s `MechanismRequestAuthentication` answers it for the session
+    attributes of the FORM mechanisms and `@AutoApplySession`, which covers the window between a Jakarta Security
+    FORM login (a redirect, not an authenticated request) and the redirect that follows it. `logout()` removes both
+    notes. A login an application keeps in an attribute of its own, in a session no request ran authenticated in yet,
+    is not seen: that session makes room as an anonymous one.
+  - The scan of the first choices gave up after 64 candidates, so 64 sessions that could no longer make room hid any
+    behind them; it now drops those for good and goes on, and caps only the candidates in use it puts back (64).
+  - Invalidated sessions stayed among the candidates until the reaper ran (up to a minute): the candidates are now
+    pruned once every `maxActiveSessions` creations too, so they never hold much more than the live sessions.
+    Removing each at its invalidation would cost a scan of the queue per invalidation.
+- Open: with a `SessionStore` that does not list its sessions (`SessionStore.sessions()` answers an empty list by
+  default), there is no second choice and the first fix's refusal applies. A client that logs in many times (an
+  open sign-up) can still fill the limit with logged-in sessions; a limit per client is out of Foy's reach: a rate
+  limit in front of the server covers it.
 
 ## BUG-20261206-108 — No limit on the number of request parameters: a 2 MiB form holds about 28 times its size
 

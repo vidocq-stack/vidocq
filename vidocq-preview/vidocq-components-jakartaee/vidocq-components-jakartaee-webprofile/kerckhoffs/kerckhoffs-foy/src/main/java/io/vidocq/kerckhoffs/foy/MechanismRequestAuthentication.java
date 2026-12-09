@@ -22,12 +22,15 @@ package io.vidocq.kerckhoffs.foy;
 import io.vidocq.foy.spi.security.Identity;
 import io.vidocq.foy.spi.security.RequestAuthentication;
 import io.vidocq.kerckhoffs.authentication.ServletContainerProfile;
+import io.vidocq.kerckhoffs.core.internal.mechanism.AutoApplySessionSupport;
+import io.vidocq.kerckhoffs.core.internal.mechanism.FormAuthenticationMechanism;
 import io.vidocq.kerckhoffs.core.internal.mechanism.HttpAuthenticationMechanismModule;
 import jakarta.security.auth.message.AuthException;
 import jakarta.security.enterprise.authentication.mechanism.http.HttpAuthenticationMechanism;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import java.util.Map;
 import java.util.Objects;
@@ -77,6 +80,17 @@ public final class MechanismRequestAuthentication implements RequestAuthenticati
         } catch (AuthException | RuntimeException e) {
             throw new IllegalStateException("the authentication mechanism failed to forget the caller", e);
         }
+    }
+
+    /**
+     * The built-in mechanisms remember their caller in the session: the FORM ones from the login on, before the
+     * redirect that follows it is authenticated, and {@code @AutoApplySession}. Foy keeps such a session at its live
+     * session limit.
+     */
+    @Override
+    public boolean holdsLogin(HttpSession session) {
+        return session.getAttribute(FormAuthenticationMechanism.IDENTITY) != null
+                || session.getAttribute(AutoApplySessionSupport.IDENTITY) != null;
     }
 
     private ServletContainerProfile profile() throws AuthException {

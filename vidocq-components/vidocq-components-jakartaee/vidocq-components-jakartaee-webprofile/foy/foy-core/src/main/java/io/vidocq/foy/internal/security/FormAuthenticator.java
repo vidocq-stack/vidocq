@@ -42,8 +42,8 @@ import java.util.Optional;
  *       browser keeps the original URL. Any other method saves nothing: a protected POST is not
  *       replayed. A target longer than {@value #MAX_SAVED_TARGET_LENGTH} characters is not saved
  *       either, and drops one saved before. The session holding the target counts against the live
- *       session limit, and makes room for a new one while it holds no attribute or its client never
- *       came back.</li>
+ *       session limit, and makes room for a new one, first while it holds no attribute or its client
+ *       never came back, then as any session that holds no login.</li>
  *   <li><b>{@code POST .../j_security_check}.</b> On success, the identity is bound, the session id
  *       rotated, the identity cached in the session and the client redirected (302) to the saved
  *       target, or to the context root when none is saved. The redirect carries the session id only

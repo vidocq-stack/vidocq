@@ -22,6 +22,7 @@ package io.vidocq.foy.spi.security;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 
 import java.io.IOException;
 import java.util.Objects;
@@ -51,6 +52,19 @@ public interface RequestAuthentication {
     /** Forgets the caller of {@code request}: called when the application logs out. */
     default void cleanSubject(HttpServletRequest request) {
         // Nothing to forget by default.
+    }
+
+    /**
+     * Whether {@code session} remembers a caller this runtime logged in, for instance the identity a FORM
+     * mechanism keeps there between its login and the redirect that follows. Asked when a request that used the
+     * session ends: a session that holds a login is never ended to make room for another at the container's live
+     * session limit, until the application logs out ({@code HttpServletRequest.logout}) or invalidates it. A
+     * request that ends authenticated marks its session that way too, whatever this method answers.
+     *
+     * @return {@code false} by default
+     */
+    default boolean holdsLogin(HttpSession session) {
+        return false;
     }
 
     /** What an installed {@link RequestAuthentication} made of a request. */

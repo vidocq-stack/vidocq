@@ -431,14 +431,45 @@ class FormAuthenticationEndToEndTest {
         }
     }
 
+    /**
+     * At the limit, an anonymous session its client joined, attributes included, makes room for a new client: only a
+     * login keeps a session.
+     */
     @Test
-    void aServletAskingForASessionAtTheLimitIsServiceUnavailable() throws Exception {
+    void aServletAskingForASessionAtTheLimitEndsTheLeastRecentlyUsedAnonymousOne() throws Exception {
         try (var app = formAppWithSessionLimit(1)) {
             assertEquals("put", app.get("/put").body());
             assertEquals("put", app.get("/put").body(), "the client joins its session");
+            String cart = app.sessionId();
 
-            assertEquals(503, app.getWithoutCookies("/put").statusCode());
-            assertEquals("put", app.get("/put").body(), "the client in keeps its session");
+            assertEquals("put", app.getWithoutCookies("/put").body(), "the new client is served");
+
+            assertEquals(1, app.deployment.sessionManager().store().size());
+            assertTrue(app.deployment.sessionManager().store().get(cart).isEmpty(), "the anonymous cart made room");
+        }
+    }
+
+    /**
+     * Two requests per session: every anonymous client stores an attribute and joins its session, as a Jakarta
+     * Security FORM mechanism does with the page it saves, or a session-scoped bean. At the limit, the least
+     * recently used of them makes room for a new client, never the logged-in user's.
+     */
+    @Test
+    void anonymousClientsThatJoinTheirSessionStillMakeRoomButNeverTheLoggedInUser() throws Exception {
+        try (var app = formAppWithSessionLimit(3)) {
+            app.get("/secure/page");
+            assertEquals(302, app.postForm("/j_security_check", "j_username=alice&j_password=a-secret").statusCode());
+
+            for (int i = 0; i < 10; i++) {
+                try (var other = app.newClient()) {
+                    assertEquals(200, app.get(other, "/secure/page?client=" + i).statusCode());
+                    assertEquals("put", app.get(other, "/put").body(), "it joins its session, with an attribute");
+                    assertEquals("put", app.get(other, "/put").body());
+                }
+            }
+
+            assertEquals(3, app.deployment.sessionManager().store().size());
+            assertEquals("user=alice type=FORM cart=null", app.get("/secure/page").body());
         }
     }
 

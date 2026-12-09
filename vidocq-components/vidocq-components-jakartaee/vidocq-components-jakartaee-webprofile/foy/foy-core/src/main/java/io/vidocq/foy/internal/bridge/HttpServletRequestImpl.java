@@ -37,6 +37,7 @@ import io.vidocq.foy.internal.security.WebSecurity;
 import io.vidocq.foy.internal.session.HttpSessionImpl;
 import io.vidocq.foy.internal.session.SessionManager;
 import io.vidocq.foy.spi.security.Identity;
+import io.vidocq.foy.spi.security.RequestAuthentication;
 import jakarta.servlet.AsyncContext;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.MultipartConfigElement;
@@ -1270,11 +1271,33 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
 
     /**
      * End of request processing: ends the access of every session this request used, so that
-     * its end becomes their last-accessed time and they may expire again.
+     * its end becomes their last-accessed time and they may expire again. A request that ends
+     * authenticated, whatever authenticated it (a container mechanism or a
+     * {@code RequestAuthentication} such as Jakarta Security's), or whose session the installed
+     * {@code RequestAuthentication} says {@linkplain RequestAuthentication#holdsLogin holds a
+     * login}, first marks its live session: it then never makes room for another at the live
+     * session limit (BUG-20261206-110). A logout removes the mark.
      */
     public void endSessionAccess() {
+        HttpSessionImpl own = currentSession;
+        if (own != null && !own.isInvalidated() && (identity != null || runtimeHoldsLogin(own))) {
+            own.markAuthenticated();
+        }
         for (HttpSessionImpl s : accessedSessions) s.endAccess();
         accessedSessions.clear();
+    }
+
+    /** Asks the installed {@code RequestAuthentication}; one that fails counts as no login, and ends nothing. */
+    private boolean runtimeHoldsLogin(HttpSessionImpl session) {
+        if (!(servletContext instanceof VidocqServletContext v)) return false;
+        RequestAuthentication hook = v.security().settings().requestAuthentication();
+        if (hook == null) return false;
+        try {
+            return hook.holdsLogin(session);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.DEBUG, "the request authentication runtime failed to tell a login", e);
+            return false;
+        }
     }
 
     /**

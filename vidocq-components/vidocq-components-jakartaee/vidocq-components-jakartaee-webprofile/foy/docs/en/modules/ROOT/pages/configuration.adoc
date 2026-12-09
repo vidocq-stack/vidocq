@@ -726,7 +726,7 @@ Each session costs memory, and a client that never sends the session cookie back
 | `maxActiveSessions(int)`
 | `vidocq.servlet.max-active-sessions`
 | `10000`
-| The most live HTTP sessions. At the limit, a new session takes the place of the oldest idle session that holds no login and either holds no attribute or was never joined by its client; without one, `getSession(true)` throws an `IllegalStateException`, a `503` when nobody catches it. `-1`: no limit.
+| The most live HTTP sessions. At the limit, a new session takes the place of the oldest idle session that holds no login and either holds no attribute or was never joined by its client; without one, of the least recently used idle session that holds no login, its attributes lost. When every session is in use or holds a login, `getSession(true)` throws an `IllegalStateException`, a `503` when nobody catches it. `-1`: no limit.
 |===
 
 [source,properties]
@@ -738,13 +738,17 @@ vidocq.servlet.max-active-sessions=50000
 [#session-limit-explained%collapsible]
 .Which sessions make room, and why 10,000?
 ====
-*What makes room.* A session no request is using, holding no login, and either empty or never joined: no request ever sent its id back. Losing it costs no client a state it relies on: an empty session holds nothing, and a session never joined was seen by one response only. A flood of anonymous requests that ignore the cookie thus only replaces its own sessions. A session in use, a logged-in session (FORM, or `login()` with it) and a session whose client came back while it holds attributes (a cart, a `@SessionScoped` bean) are never ended to make room. A session that makes room ends as on an expiry: `sessionDestroyed` and `valueUnbound` fire.
+*What makes room first.* A session no request is using, holding no login, and either empty or never joined: no request ever sent its id back. Losing it costs no client a state it relies on: an empty session holds nothing, and a session never joined was seen by one response only. A flood of anonymous requests that ignore the cookie thus only replaces its own sessions.
 
-*When it refuses.* When every live session is one of those, a new one is refused, and one WARNING line a minute at most says so. The clients already in keep their sessions; new ones get `503` until sessions expire. Raise the limit if the application really serves that many clients in one session timeout.
+*Then.* When no such session is left, the least recently used idle session that holds no login makes room, whatever attributes it holds: an anonymous client loses its cart, its `@SessionScoped` beans, or the page a Jakarta Security FORM login saved for it, and its next request starts a new session. Refusing instead would let every client that comes back once to its session lock new clients out for a whole timeout. A session that makes room ends as on an expiry: `sessionDestroyed` and `valueUnbound` fire.
+
+*What never makes room.* A session a request is using, and a logged-in session. A session holds a login from the end of the first request that ran authenticated in it, whatever authenticated it (a FORM or BASIC login of the container, `login()`, Jakarta Security), and from the login itself when the session keeps the identity: a FORM login of the container, or a Jakarta Security mechanism that keeps its caller in the session (the FORM mechanisms, `@AutoApplySession`). An application's own login, kept in a session attribute by a request that does not run authenticated, is not a login to Foy: until a request runs authenticated in it, that session makes room as any anonymous one. `logout()` and an invalidation end the login.
+
+*When it refuses.* When every live session is in use or holds a login, a new one is refused, and one WARNING line a minute at most says so. The clients already in keep their sessions; new ones get `503` until sessions expire or log out. Raise the limit if the application really serves that many clients in one session timeout.
 
 *Why 10,000.* An empty session costs about 600 bytes, and one that saves a FORM target of 4 KiB about 4.7 KiB: 10,000 sessions of a flood hold at most about 47 MiB. A FORM challenge saves no target longer than 4,096 characters (xref:reference.adoc#security[Reference, Security]).
 
-*Elsewhere.* Tomcat's `maxActiveSessions` is unlimited by default and, when set, refuses every new session at the limit; Undertow's `maxSessions` ends, by default, the least recently used session, whatever it holds; Jetty's session cache does not count sessions. Foy refuses only to protect the sessions a client relies on, and lets the others make room.
+*Elsewhere.* Tomcat's `maxActiveSessions` is unlimited by default and, when set, refuses every new session at the limit; Undertow's `maxSessions` ends, by default, the least recently used session, whatever it holds; Jetty's session cache does not count sessions. Foy ends the anonymous sessions first, the least valuable first, and refuses only to protect the logged-in users.
 ====
 
 [#websocket]

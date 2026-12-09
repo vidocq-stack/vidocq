@@ -19,14 +19,17 @@
  */
 package io.vidocq.foy.internal.security;
 
+import io.vidocq.foy.internal.boot.DeployOptions;
 import io.vidocq.foy.internal.boot.WebAppModel;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
+import io.vidocq.foy.internal.http.RequestLimits;
 import io.vidocq.foy.internal.webxml.SecurityDefs.LoginConfigDef;
 import io.vidocq.foy.spi.security.Identity;
 import io.vidocq.foy.spi.security.RequestAuthentication;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
@@ -172,6 +175,75 @@ class RequestAuthenticationEndToEndTest {
             app.get("/out");
 
             assertEquals(List.of("/out"), hook.cleaned);
+        }
+    }
+
+    /**
+     * Remembers its caller in the session, as the FORM mechanism of Jakarta Security: the login request only
+     * redirects, and an anonymous caller of a protected resource gets a session that saves the page it asked for.
+     */
+    private static class Remembering implements RequestAuthentication {
+        @Override public Outcome validateRequest(HttpServletRequest request, HttpServletResponse response,
+                                                 boolean mandatory) throws IOException {
+            if ("login".equals(request.getQueryString())) {
+                request.getSession().setAttribute("caller", "alice");
+                response.sendRedirect("/open");
+                return RequestAuthentication.responseSent();
+            }
+            HttpSession session = request.getSession(false);
+            if (session != null && session.getAttribute("caller") != null) {
+                return RequestAuthentication.authenticated(Identity.of("alice", Set.of("admin")), "FORM");
+            }
+            if (mandatory) request.getSession().setAttribute("requested", request.getRequestURI());
+            return RequestAuthentication.anonymous();
+        }
+
+        @Override public void cleanSubject(HttpServletRequest request) {
+            HttpSession session = request.getSession(false);
+            if (session != null) session.removeAttribute("caller");
+        }
+    }
+
+    /** {@link Remembering}, which also tells Foy which sessions hold its login. */
+    private static final class TellingLogins extends Remembering {
+        @Override public boolean holdsLogin(HttpSession session) {
+            return session.getAttribute("caller") != null;
+        }
+    }
+
+    private static SecureApp withSessionLimit(RequestAuthentication hook, int maxActiveSessions) {
+        return new SecureApp(model(), DeployOptions.defaults(SecureApp.class.getClassLoader())
+                .withSecurity(with(hook))
+                .withRequestLimits(RequestLimits.DEFAULTS.withMaxActiveSessions(maxActiveSessions)));
+    }
+
+    /**
+     * BUG-20261206-110: a session the runtime says holds its login is kept at the live session limit from the login
+     * on, before its client sent the id back: the redirect that follows the login finds it.
+     */
+    @Test
+    void aLoginTheRuntimeRemembersInTheSessionIsKeptBeforeTheRedirectIsFollowed() throws Exception {
+        try (var app = withSessionLimit(new TellingLogins(), 1)) {
+            assertEquals(302, app.get("/open?login").statusCode());
+
+            assertEquals(503, app.getWithoutCookies("/admin/x").statusCode(), "no session can make room");
+            assertEquals("user=alice type=FORM admin=true", app.get("/open").body());
+        }
+    }
+
+    /** A runtime that tells nothing: the session of a request that ended authenticated is kept all the same. */
+    @Test
+    void aSessionWhoseRequestEndedAuthenticatedIsKeptUntilTheLogout() throws Exception {
+        try (var app = withSessionLimit(new Remembering(), 1)) {
+            assertEquals(302, app.get("/open?login").statusCode());
+            assertEquals("user=alice type=FORM admin=true", app.get("/open").body());
+
+            assertEquals(503, app.getWithoutCookies("/admin/x").statusCode());
+
+            assertEquals(200, app.get("/out").statusCode());
+            assertEquals(403, app.getWithoutCookies("/admin/x").statusCode(),
+                    "logged out, the session makes room: the new caller is anonymous, not refused");
+            assertEquals(1, app.deployment.sessionManager().store().size());
         }
     }
 }

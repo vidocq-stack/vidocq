@@ -306,13 +306,16 @@ public final class WebSecurity {
         }
     }
 
-    /** {@code HttpServletRequest.logout}: the request's and the session's identity are cleared; the session stays. */
+    /**
+     * {@code HttpServletRequest.logout}: the request's and the session's identity are cleared, and so is the mark
+     * that keeps a logged-in session at the live session limit; the session stays.
+     */
     public void loggedOut(HttpServletRequestImpl req) {
         RequestAuthentication hook = settings.requestAuthentication();
         if (hook != null) hook.cleanSubject(req);
         req.bindIdentity(null, null);
         if (req.getSession(false) instanceof HttpSessionImpl s) {
-            s.removeNote(FormAuthenticator.IDENTITY_NOTE);
+            s.forgetLogin();
         }
     }
 }

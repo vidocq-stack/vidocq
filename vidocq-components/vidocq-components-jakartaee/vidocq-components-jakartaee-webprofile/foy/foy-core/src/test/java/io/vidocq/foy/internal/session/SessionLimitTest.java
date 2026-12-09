@@ -34,8 +34,9 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * BUG-20261206-110: the live sessions of an application are bounded. At the limit, a new session takes the place of
- * the oldest idle session that holds no login and either holds no attribute or was never joined by its client; when
- * there is none, the creation is refused with {@link TooManySessionsException}.
+ * the oldest idle session that holds no login and either holds no attribute or was never joined by its client; without
+ * one, of the least recently used idle session that holds no login. When every session is in use or holds a login,
+ * the creation is refused with {@link TooManySessionsException}.
  */
 class SessionLimitTest {
 
@@ -48,10 +49,17 @@ class SessionLimitTest {
         destroyed.clear();
     }
 
+    /** While set, every {@code sessionCreated} listener throws. */
+    private volatile boolean failCreation;
+
     private SessionManager manager(int maxActiveSessions) {
         var manager = new SessionManager(store, new VidocqServletContext("/"), 1800, maxActiveSessions);
         var registry = new ListenerRegistry();
         registry.register(new HttpSessionListener() {
+            @Override public void sessionCreated(HttpSessionEvent se) {
+                if (failCreation) throw new IllegalStateException("sessionCreated failed");
+            }
+
             @Override public void sessionDestroyed(HttpSessionEvent se) { destroyed.add(se.getSession().getId()); }
         });
         manager.setListenerRegistry(registry);
@@ -105,7 +113,7 @@ class SessionLimitTest {
     }
 
     @Test
-    void aJoinedSessionWithAttributesIsKeptAndTheCreationRefused() {
+    void withoutASessionThatHoldsNothingTheLeastRecentlyUsedOneWithoutALoginMakesRoom() {
         var manager = manager(2);
         var cart = manager.createNew();
         join(manager, cart);
@@ -113,13 +121,32 @@ class SessionLimitTest {
         var other = manager.createNew();
         join(manager, other);
         other.setAttribute("cart", "2");
+        join(manager, cart);
+
+        var created = manager.createNew();
+
+        assertTrue(other.isInvalidated(), "the least recently used, its attributes with it");
+        assertFalse(cart.isInvalidated(), "used since: kept");
+        assertEquals(List.of(other.getId()), destroyed, "its sessionDestroyed listeners run, as on an expiry");
+        assertFalse(created.isInvalidated());
+        assertEquals(2, store.size());
+    }
+
+    @Test
+    void whenEverySessionHoldsALoginOrIsInUseTheCreationIsRefused() {
+        var manager = manager(2);
+        var loggedIn = manager.createNew();
+        join(manager, loggedIn);
+        loggedIn.setNote(HttpSessionImpl.LOGIN_NOTE, "alice");
+        var inUse = manager.createForRequest();
+        inUse.setAttribute("cart", "1");
 
         var refused = assertThrows(TooManySessionsException.class, manager::createNew);
 
         assertEquals(2, refused.limit());
         assertInstanceOf(IllegalStateException.class, refused, "getSession(true) throws what the spec allows");
-        assertFalse(cart.isInvalidated());
-        assertFalse(other.isInvalidated());
+        assertFalse(loggedIn.isInvalidated());
+        assertFalse(inUse.isInvalidated());
         assertEquals(List.of(), destroyed);
         assertEquals(2, store.size());
     }
@@ -132,6 +159,123 @@ class SessionLimitTest {
 
         assertThrows(TooManySessionsException.class, manager::createNew);
         assertFalse(loggedIn.isInvalidated(), "even never joined: the redirect after a login comes next");
+    }
+
+    @Test
+    void aSessionWhoseRequestEndedAuthenticatedIsKeptUntilTheLogout() {
+        var manager = manager(1);
+        var session = manager.createForRequest();
+        session.setAttribute("caller", "alice");
+        session.markAuthenticated();
+        session.endAccess();
+
+        assertThrows(TooManySessionsException.class, manager::createNew);
+        assertFalse(session.isInvalidated());
+
+        session.forgetLogin();
+        manager.createNew();
+        assertTrue(session.isInvalidated(), "logged out, it makes room like any anonymous session");
+    }
+
+    /**
+     * Two requests per session, as a Jakarta Security FORM mechanism saving the page an anonymous caller asked for,
+     * or a session-scoped bean: every session is joined and holds an attribute. New clients are still served.
+     */
+    @Test
+    void twoRequestsPerSessionDoNotLockNewClientsOut() {
+        var manager = manager(50);
+        List<HttpSessionImpl> sessions = new ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            var s = manager.createForRequest();
+            s.setAttribute("REQUESTED", "/secure/" + i);
+            s.endAccess();
+            join(manager, s);
+            sessions.add(s);
+        }
+
+        var created = assertDoesNotThrow(manager::createForRequest);
+
+        assertTrue(sessions.getFirst().isInvalidated(), "the least recently used made room");
+        assertEquals(1, sessions.stream().filter(HttpSessionImpl::isInvalidated).count());
+        assertFalse(created.isInvalidated());
+        assertEquals(50, store.size());
+    }
+
+    /** Point of the review: the scan of the first choices goes past every candidate that can no longer make room. */
+    @Test
+    void theScanGoesPastAnyNumberOfSessionsThatCanNoLongerMakeRoom() {
+        var manager = manager(101);
+        var cart = manager.createNew();
+        join(manager, cart);
+        cart.setAttribute("cart", "1");
+        for (int i = 0; i < 65; i++) manager.createNew().setNote(HttpSessionImpl.LOGIN_NOTE, "user" + i);
+        List<HttpSessionImpl> anonymous = new ArrayList<>();
+        for (int i = 0; i < 35; i++) anonymous.add(manager.createNew());
+
+        manager.createNew();
+
+        assertTrue(anonymous.getFirst().isInvalidated(), "the oldest session no client joined made room");
+        assertFalse(cart.isInvalidated(), "the joined cart is only a second choice");
+        assertEquals(101, store.size());
+    }
+
+    /** Point of the review: a {@code sessionCreated} listener that throws leaves no session counted. */
+    @Test
+    void aFailingSessionCreatedListenerLeavesNoSessionBehind() {
+        var manager = manager(1);
+        failCreation = true;
+
+        assertThrows(IllegalStateException.class, manager::createForRequest);
+        assertThrows(IllegalStateException.class, manager::createNew);
+
+        assertEquals(0, store.size());
+        assertEquals(2, destroyed.size(), "each one ended, with its sessionDestroyed listeners");
+        failCreation = false;
+        var created = assertDoesNotThrow(manager::createNew, "the limit kept no place for them");
+        assertFalse(created.isInvalidated());
+    }
+
+    /** A flood while every session holds a login scans the sessions once, not at each refused creation. */
+    @Test
+    void refusalsDoNotScanTheSessionsAgainUntilOneMayMakeRoom() {
+        var scans = new java.util.concurrent.atomic.AtomicInteger();
+        var inner = store;
+        var manager = new SessionManager(new io.vidocq.foy.spi.session.SessionStore() {
+            @Override public java.util.Optional<jakarta.servlet.http.HttpSession> get(String id) { return inner.get(id); }
+            @Override public void put(jakarta.servlet.http.HttpSession session) { inner.put(session); }
+            @Override public void remove(String id) { inner.remove(id); }
+            @Override public int size() { return inner.size(); }
+            @Override public java.util.Collection<jakarta.servlet.http.HttpSession> sessions() {
+                scans.incrementAndGet();
+                return inner.sessions();
+            }
+        }, new VidocqServletContext("/"), 1800, 2);
+        var alice = manager.createForRequest();
+        alice.markAuthenticated();
+        alice.endAccess();
+        var bob = manager.createForRequest();
+        bob.markAuthenticated();
+        bob.endAccess();
+
+        for (int i = 0; i < 100; i++) assertThrows(TooManySessionsException.class, manager::createNew);
+        assertEquals(1, scans.get());
+
+        bob.forgetLogin();
+        assertDoesNotThrow(manager::createNew, "a logout lets the next creation look again");
+        assertTrue(bob.isInvalidated());
+        assertFalse(alice.isInvalidated());
+    }
+
+    /** Point of the review: an invalidated session leaves the candidates without waiting for the reaper. */
+    @Test
+    void invalidatedSessionsLeaveTheCandidatesWithoutTheReaper() {
+        var manager = manager(10);
+        for (int i = 0; i < 5; i++) manager.createNew().invalidate();
+        assertEquals(5, manager.evictionCandidates());
+
+        for (int i = 0; i < 5; i++) manager.createNew();
+
+        assertEquals(5, manager.evictionCandidates(), "the tenth creation dropped the invalidated ones");
     }
 
     @Test
@@ -155,7 +299,7 @@ class SessionLimitTest {
     void anInvalidationFreesItsPlace() {
         var manager = manager(1);
         var first = manager.createNew();
-        first.setAttribute("kept", "yes");
+        first.setNote(HttpSessionImpl.LOGIN_NOTE, "alice");
         join(manager, first);
         assertThrows(TooManySessionsException.class, manager::createNew);
 
@@ -170,11 +314,11 @@ class SessionLimitTest {
         var manager = manager(2);
         var first = manager.createNew();
         join(manager, first);
-        first.setAttribute("kept", "yes");
+        first.markAuthenticated();
         manager.changeSessionId(first);
         var second = manager.createNew();
         join(manager, second);
-        second.setAttribute("kept", "yes");
+        second.markAuthenticated();
 
         assertThrows(TooManySessionsException.class, manager::createNew, "the re-keyed session counts once");
         assertEquals(2, store.size());
@@ -216,7 +360,7 @@ class SessionLimitTest {
     }
 
     @Test
-    void importedSessionsCountAndMakeRoomOnlyWhenEmpty() {
+    void importedSessionsCountAndMakeRoomFirstWhenEmpty() {
         var old = new SessionManager(new InMemorySessionStore(), new VidocqServletContext("/"), 1800, -1);
         old.createNew().setAttribute("cart", "1");
         old.createNew().setAttribute("cart", "2");
@@ -232,8 +376,9 @@ class SessionLimitTest {
         assertEquals(1, destroyed.size());
         join(manager, created);
         created.setAttribute("cart", "3");
-        assertThrows(TooManySessionsException.class, manager::createNew,
-                "imported sessions are no longer new: with attributes, they stay");
+        manager.createNew();
+        assertEquals(2, destroyed.size(), "imported sessions are no longer new: with attributes, a second choice");
+        assertFalse(created.isInvalidated(), "used since the import: the imported ones went first");
     }
 
     @Test

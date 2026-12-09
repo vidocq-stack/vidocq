@@ -31,6 +31,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Thread-safe in-memory implementation of {@link HttpSession}.
@@ -50,19 +51,26 @@ public final class HttpSessionImpl implements HttpSession {
     private static final System.Logger LOG = System.getLogger(HttpSessionImpl.class.getName());
 
     /**
-     * The note that holds the identity of a session-based login (FORM, or {@code HttpServletRequest.login} with
-     * it): a session holding it is never evicted to make room for another (BUG-20261206-110). Its value names the
-     * class that first owned it, so that an export of an earlier build reads back the same.
+     * The note that holds the identity of a session-based login of the container (FORM, or
+     * {@code HttpServletRequest.login} with it): a session holding it {@linkplain #holdsLogin() holds a login}.
+     * Its value names the class that first owned it, so that an export of an earlier build reads back the same.
      */
     public static final String LOGIN_NOTE = "io.vidocq.foy.internal.security.FormAuthenticator.identity";
 
-    /** What {@link #claimEviction()} found. */
+    /**
+     * The note a request that ends authenticated leaves on its session ({@link #markAuthenticated()}), whatever
+     * authenticated it: the container's mechanisms, or a {@code RequestAuthentication} such as Jakarta Security's.
+     * A session holding it {@linkplain #holdsLogin() holds a login}; a logout removes it ({@link #forgetLogin()}).
+     */
+    public static final String AUTHENTICATED_NOTE = "io.vidocq.foy.internal.session.authenticated";
+
+    /** What {@link #claimEviction()} and {@link #claimLeastRecentlyUsed} found. */
     enum Eviction {
         /** Claimed: the caller completes the invalidation. */
         CLAIMED,
         /** It could make room, but a request or an id change uses it now. */
         IN_USE,
-        /** It never makes room: it holds a login, or attributes its client joined, or it ended. */
+        /** It does not make room this way: it holds a login, or it ended, or it is not a candidate any more. */
         KEPT
     }
 
@@ -81,6 +89,18 @@ public final class HttpSessionImpl implements HttpSession {
     private volatile boolean invalidated;
     /** Requests currently using the session; guarded by {@code this}. */
     private int accessCount;
+    /** Orders the uses of every session: the least recently used one has the smallest {@link #lastUse}. */
+    private static final AtomicLong USES = new AtomicLong();
+    /**
+     * The position of this session's latest use (creation, begin or end of an access) in {@link #USES}: it orders
+     * the sessions from the least recently used, and tells a session used since a scan; guarded by {@code this}.
+     */
+    private long lastUse = USES.incrementAndGet();
+    /**
+     * Set once the manager announced the session ({@code sessionCreated}, or {@code sessionDidActivate} for an
+     * import): before that, it never makes room for another.
+     */
+    private volatile boolean announced;
     /** {@code sessionIdChanged} notifications in progress; guarded by {@code this}. */
     private int idChanges;
     /** An invalidation was claimed during an id change and completes when it ends; guarded by {@code this}. */
@@ -145,6 +165,7 @@ public final class HttpSessionImpl implements HttpSession {
         if (invalidating || invalidated) return false;
         if (accessCount == 0 && isIdleExpired(now)) return false;
         accessCount++;
+        lastUse = USES.incrementAndGet();
         thisAccessedTime = now;
         newSession = false;
         return true;
@@ -153,6 +174,7 @@ public final class HttpSessionImpl implements HttpSession {
     /** Begins an access by the request that created the session. */
     public synchronized void beginAccess() {
         accessCount++;
+        lastUse = USES.incrementAndGet();
         thisAccessedTime = System.currentTimeMillis();
     }
 
@@ -163,9 +185,15 @@ public final class HttpSessionImpl implements HttpSession {
      */
     public synchronized void endAccess() {
         if (accessCount > 0) accessCount--;
+        lastUse = USES.incrementAndGet();
         long now = System.currentTimeMillis();
         thisAccessedTime = now;
         lastAccessedTime = now;
+        if (accessCount == 0) secondChoiceMayHaveChanged();
+    }
+
+    private void secondChoiceMayHaveChanged() {
+        if (manager != null) manager.secondChoiceMayHaveChanged();
     }
 
     /**
@@ -199,14 +227,34 @@ public final class HttpSessionImpl implements HttpSession {
     }
 
     /**
-     * Claims the session to make room for a new one at the live session limit (BUG-20261206-110). Only an idle
-     * session that holds no {@linkplain #LOGIN_NOTE login} and either holds no attribute or was never joined by its
-     * client (no request sent its id back) can make room: losing it costs no client a state it relies on. Claimed,
-     * the caller {@linkplain #completeInvalidation() completes} the invalidation, with the listeners of an expiry.
+     * Whether the session holds a login: the identity of a container login ({@link #LOGIN_NOTE}), or the mark of a
+     * request that ended authenticated ({@link #AUTHENTICATED_NOTE}). Such a session never makes room for another
+     * at the live session limit (BUG-20261206-110).
+     */
+    boolean holdsLogin() {
+        return notes.containsKey(LOGIN_NOTE) || notes.containsKey(AUTHENTICATED_NOTE);
+    }
+
+    /** A request that used this session ended authenticated: the session now {@linkplain #holdsLogin() holds a login}. */
+    public void markAuthenticated() {
+        if (!invalidated) notes.put(AUTHENTICATED_NOTE, Boolean.TRUE);
+    }
+
+    /** A logout: the session no longer holds a login of the container nor the mark of an authenticated request. */
+    public void forgetLogin() {
+        notes.remove(LOGIN_NOTE);
+        notes.remove(AUTHENTICATED_NOTE);
+        secondChoiceMayHaveChanged();
+    }
+
+    /**
+     * Claims the session to make room for a new one at the live session limit, first choice (BUG-20261206-110): an
+     * idle session that holds no {@linkplain #holdsLogin() login} and either holds no attribute or was never joined
+     * by its client (no request sent its id back). Losing it costs no client a state it came back to. Claimed, the
+     * caller {@linkplain #completeInvalidation() completes} the invalidation, with the listeners of an expiry.
      */
     synchronized Eviction claimEviction() {
-        if (invalidating || invalidated || notes.containsKey(LOGIN_NOTE)) return Eviction.KEPT;
-        if (!newSession && !attributes.isEmpty()) return Eviction.KEPT;
+        if (!isFirstChoice()) return Eviction.KEPT;
         if (accessCount > 0 || idChanges > 0) return Eviction.IN_USE;
         invalidating = true;
         return Eviction.CLAIMED;
@@ -214,11 +262,43 @@ public final class HttpSessionImpl implements HttpSession {
 
     /**
      * {@code false} when {@link #claimEviction()} would keep this session: it ended, holds a login, or its client
-     * joined it while it holds attributes. The manager then stops tracking it for good, even if it empties later:
-     * a session the manager dropped is never evicted.
+     * joined it while it holds attributes. The manager then stops tracking it as a first choice for good, even if
+     * it empties later; it may still make room as the least recently used session ({@link #claimLeastRecentlyUsed}).
      */
-    boolean mayMakeRoom() {
-        return !invalidated && !notes.containsKey(LOGIN_NOTE) && (newSession || attributes.isEmpty());
+    synchronized boolean mayMakeRoom() {
+        return isFirstChoice();
+    }
+
+    private boolean isFirstChoice() {
+        return !invalidating && !invalidated && !holdsLogin() && (newSession || attributes.isEmpty());
+    }
+
+    /** The manager announced the session: from now on it may make room for another. */
+    void announced() {
+        announced = true;
+    }
+
+    /**
+     * When the session may make room as the least recently used one (announced, idle, not ending, holding no
+     * login), the position of its latest use ({@link #lastUse}); {@code -1} otherwise.
+     */
+    synchronized long idleSince() {
+        if (!announced || invalidating || invalidated || accessCount > 0 || idChanges > 0 || holdsLogin()) {
+            return -1;
+        }
+        return lastUse;
+    }
+
+    /**
+     * Claims the session to make room as the least recently used one, second choice (BUG-20261206-110): it holds no
+     * login, no request uses it, and no request used it since {@link #idleSince()} answered {@code seen}. Its
+     * attributes are lost: the price of serving a new client when every session that holds nothing is gone.
+     */
+    synchronized Eviction claimLeastRecentlyUsed(long seen) {
+        if (invalidating || invalidated || holdsLogin() || lastUse != seen) return Eviction.KEPT;
+        if (accessCount > 0 || idChanges > 0) return Eviction.KEPT;
+        invalidating = true;
+        return Eviction.CLAIMED;
     }
 
     /** Claims the session for an invalidation that does not depend on idleness (undeploy). */
@@ -308,6 +388,7 @@ public final class HttpSessionImpl implements HttpSession {
             if (complete) destructionDeferred = false;
         }
         if (complete) completeInvalidation();
+        else secondChoiceMayHaveChanged();
     }
 
     /** Re-keys the session ({@link SessionManager#changeSessionId}, under this session's monitor). */
