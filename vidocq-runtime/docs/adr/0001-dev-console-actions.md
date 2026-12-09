@@ -169,3 +169,24 @@ action at a time per panel, the 60 s limit, and the logging of every run.
   message sender needs, with the same guards as every action.
 * **−** A larger body and larger answers: the limits are fixed, and the console checks the body's size before it
   reads it.
+
+## Amendment 2 (2026-12-09) — an action sent from a row of a table
+
+* Status: Accepted
+
+The `config` panel edits a key's value in its own row instead of a form above the table. The page gains a
+convention any panel can use: a sample table column headed `PanelSample.EDIT_COLUMN` (`"edit"`), whose cell names
+an action and its arguments, the one edited in place, and an action that puts the row back
+(`dev-console-panels.adoc`, "An edit column").
+
+* **Where an action is sent from.** Until now the page sent an action from its form only, after the user submitted
+  it. It now also sends one from a row: the row's tick sends the cell's action with the arguments the panel wrote in
+  the cell and the value the user typed, and the row's reset button sends the action the cell names as `"$undo"`
+  with the cell's arguments, at once, with no form.
+* **Confirmation.** A row never sends an action that declares a `confirmation`: the page offers no button for it,
+  and the action stays in its form, which asks first, as before. The page never uses a blocking dialog.
+* **Label.** The label of an action reached from the rows also names the button of a reset, and the fold that holds
+  the form of the action a row edits with.
+
+Unchanged: the request is the same `POST` of `application/json` with the per-boot token, run only when every check
+of the transport passes, and the panel still checks every argument, those the page took from its own table included.

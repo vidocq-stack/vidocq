@@ -276,7 +276,7 @@ The panels shipped today:
 | The langchain4j-cdi MCP server of `vidocq-runtime-langchain4j-cdi-mcp-extension`, which lives in its own repository (xref:modules/vidocq-runtime-extensions.adoc#langchain4j-cdi-mcp[langchain4j-cdi MCP server]): what it serves and how it is configured, then live — the sessions it holds, the streams open, the requests it is waiting an answer of from a client.
 
 | *Configuration*
-| The console's own: the keys the application sets, the source each value comes from, the value in a dev launch only and never a secret, the type of each key, and the keys nothing reads; in a dev launch, two buttons, *Override*, which sets a key and reloads, and *Reset*. See <<config-panel>>.
+| The console's own: the keys the application sets, the source each value comes from, the value in a dev launch only and never a secret, the type of each key, and the keys nothing reads; in a dev launch, an *Edit* button on each row that sets the key in place and reloads, and a reset on a key set from the page. See <<config-panel>>.
 
 | *CDI (Vauban)*
 | The console's own: the beans, interceptors and observers of the Vauban container, the application's first. See <<cdi-panel>>.
@@ -310,7 +310,7 @@ The console's own panel, `config`, just before the CDI container: which keys the
 ** `key`;
 ** `value`: in a `dev` launch only, the raw value of the source that wins (column `source`), read before xref:usage.adoc#property-expressions[`${...}` expressions]: an expression is shown as written, never expanded;
 ** `type`: what the key takes, from the xref:reference.adoc#configuration-key-descriptions[key descriptions] the jars ship — `int`, `boolean`, `duration`, `string (READ, WRITE)` for allowed values, `list:string` — or, for a key of the application, from the type of the field or parameter its `@ConfigProperty` injects: `String`, a primitive or its wrapper, `Duration`, wrapped in `Optional`, `Supplier`, `Provider` or `Instance`, or a `List` or `Set` of one. Empty when neither says;
-** `replay`, in a `dev` launch only: a button that fills the *Override* form with the key and its current value, or an empty value for a secret;
+** `edit`, in a `dev` launch only, its header left blank: an *Edit* button that turns the key's value into a field, and on a key <<config-override,overridden>> from this page a reset button, *↺*; empty for a key the console refuses to override;
 ** `status`: `unused` when a xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`] anomaly of this boot names the key — a key nothing reads, a typo most of the time; `claimed` when the key falls under a namespace the core or a loaded extension reads, such as `vidocq.mcp.*`; `not audited` for any other key, the application's own among them; `overridden in the console` for a key <<config-override,overridden>> from this page, whatever else it would read. The status is read from the startup report, which is written after the console starts: until then it reads `report not written yet`;
 ** `source` and `ordinal`: the source that wins, the first in lookup order that has a value for the key — the very value `VidocqConfig.getValue` returns. An environment variable `DB_USER` wins for `db.user` when it is set. Under a xref:usage.adoc#profiles[profile], `%dev.db.user` has a row of its own, and the row of `db.user` names the source and the value that win, the profiled key's when it does.
 
@@ -323,12 +323,18 @@ What is never shown:
 The values are made safe in the application's JVM, before the snapshot is written: a secret never reaches the page, and the panel logs nothing.
 
 [#config-override]
-==== Override a key, and reload
+==== Edit a key, and reload
 
-In a `dev` launch, the panel has two actions:
+In a `dev` launch, each key is edited in its own row:
 
-* *Override* sets `key` to `value`, as a system property of the application's JVM, and asks for a reload: the application boots again on the same JVM, with the new value, and the panel shows the key `overridden in the console`. The form's value field fits the key's type: a list for a `boolean` or allowed values, a number field for `int`, `long` and `double`, a hint for a `duration` (see xref:dev-console-panels.adoc#replay-shape[a replay's shape]). The key may be any key of the configuration, `%dev.` profile prefix, quoted segments and `[0]` indexes included; the value, any text up to 200 characters.
-* *Reset* gives the key back what it had before its first override — the system property it had, or none — and reloads.
+* *Edit* turns the key's value into a field that fits its type: a list of `true` and `false` for a `boolean`, of the allowed values for a key that has some, a number field for `int`, `long` and `double`, a text with a hint for a `duration`, and a text otherwise (see xref:dev-console-panels.adoc#edit-column[an edit column]). The field starts with the current value; for a secret, or a URL shown without its credentials, it starts empty, for you to type the whole value. Next to it, *✓* (_Apply_) and *✗* (_Cancel_).
+* *✓*, or Enter, overrides the key with the typed value: it sets it as a system property of the application's JVM and asks for a reload, which boots the application again on the same JVM with the new value, and the panel then shows the key `overridden in the console`. A refusal (below) shows its line under the field, which stays open for another try.
+* *✗*, or Escape, puts the value back as it was and sends nothing. One row is edited at a time: *Edit* on another row cancels the first. The table's refresh leaves the field and what you typed in it alone.
+* *↺* (_Reset to the launch value_), on a key overridden from the page, gives the key back what it had before its first override — the system property it had, or none — and reloads. It asks no confirmation.
+* A key the console refuses to override (below), such as `vidocq.app.layer`, has no *Edit* button.
+* *Set another key*, a line folded under the panel's summary, overrides a key the table does not list: type the key and the value, then *✓*. The key may be any key of the configuration, `%dev.` profile prefix, quoted segments and `[0]` indexes included; the value, any text up to 200 characters.
+
+The two actions behind the buttons stay `override` and `reset`, with the same checks.
 
 An override is a system property: it wins over the application's files and the environment (ordinal 400), and every reader of the configuration sees it, `VidocqConfig`, `@ConfigProperty` and the runtime's own extensions alike. It lasts across the reloads of the session, a change of the sources among them, until `vidocq:dev` starts a new JVM: on a change of the dependencies, with `-Dvidocq.dev.hotReload=false`, or after a failed boot (below). The `overrides` boot fact lists the keys overridden so far.
 

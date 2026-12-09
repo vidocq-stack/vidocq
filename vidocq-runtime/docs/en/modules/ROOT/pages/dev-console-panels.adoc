@@ -798,8 +798,73 @@ value that is no number, so the button never loses what it fills. An empty value
 starts a list with an empty choice for the user to make: the mask is never offered. A replay without a shape gives
 the argument back its text field, whatever an earlier replay made of it. The shape changes the field only: the
 action checks the value it receives as it checks any argument. An argument with allowed values keeps its list, and
-a `"$shape"` naming an argument the action does not have is ignored. The `config` panel's override uses it
-(xref:dev-console.adoc#config-override[Override a key]).
+a `"$shape"` naming an argument the action does not have is ignored. The `config` panel's edit column uses it
+(<<edit-column>>).
+
+[#edit-column]
+=== An edit column
+
+A replay fills a form that sits above the table. When a row holds one value the user may change, such as a
+configuration key, the change belongs in the row itself. A `table` column headed `PanelSample.EDIT_COLUMN`
+(`"edit"`) turns each of its cells into an "Edit" button that edits one cell of the row in place. The cell is a
+<<replay-column,replay cell>>, the id of an action of the same panel, a space, then a JSON object of its string
+arguments, with members that are no argument:
+
+[source,text]
+----
+override {"key":"vidocq.pool.maxSize","value":"8","$edit":"value","$shape":{"value":{"type":"integer"}},"$undo":"reset","$changed":true}
+----
+
+[cols="1,4"]
+|===
+| Member | What it says
+
+| `"$edit"`
+| The argument edited in place. Its value in the cell is the field's first value; a `"***"` starts the field empty.
+
+| `"$column"`
+| The header of the column whose cell turns into the field. Optional: the argument's own name, here `value`.
+
+| `"$shape"`
+| The field each argument needs, as for a <<replay-shape,replay>>: a list of `true` and `false`, a list of allowed
+  values, a number field, a text with a hint.
+
+| `"$undo"`
+| Optional: the id of an action that puts the row back, sent with the cell's arguments but the edited one, here
+  `reset {"key":"vidocq.pool.maxSize"}`.
+
+| `"$changed"`
+| `true` on a row that `"$undo"` can put back: the row gets a small reset button, *↺*, named after that action's label.
+|===
+
+On the page:
+
+* *Edit* turns the cell of the `"$column"` column into the field, with a tick (*✓*, named _Apply_) and a cross
+  (*✗*, named _Cancel_). The field, its buttons and the row's buttons are of one height, so the row keeps its height.
+* The tick, or Enter in the field, sends the action with the cell's arguments as they are and the edited one as
+  typed: the same `POST` as a form, with its `Origin` and its token. A refusal (an outcome flagged `error`, a `4xx`, a
+  failure) shows its line under the field, which stays open; any other outcome closes the edit and shows its line
+  under the value.
+* The cross, or Escape, puts the cell back as it was and sends nothing.
+* One edit is open at a time: *Edit* on another row cancels the first. A poll that changes nothing in the table leaves
+  the edit as it is, an open list included; one that changes the table draws it again around the edit, which keeps its
+  text and its caret and follows its row, found again by its action and its other arguments. An edit whose row is
+  gone closes.
+* *↺* sends the `"$undo"` action at once: it asks no confirmation, and never shows a dialog.
+
+The panel decides per row. An empty cell offers no edit on its row: the `config` panel leaves the cell of a key its
+override refuses empty, so the page needs no list of its own. A cell that is an edit of no action of the panel, or of
+an action that asks a <<actions,confirmation>>, shows no button; a cell that is no edit at all is text, cut as any
+other. The console keeps a cell whole up to `PanelSample.MAX_REPLAY_CELL` characters, as a replay cell, and the
+column keeps its header unless at least one of its cells is a button.
+
+The actions the cells of a panel's edit columns name leave its own bar, where every other action has its form. The
+action a row edits with is folded into one line, a `<details>` closed by default whose summary is the action's label
+and whose form has its fields on one line and a tick for its button: it sets a value of a row the table does not
+have. An action that the cells name only as `"$undo"` is not drawn in the bar: its button is on the rows that can be
+put back. An action of a <<action-groups,group>> stays in its sub-tab, and an edit table stays in
+*Monitoring*. The `config` panel's labels show it: `override` is _Set another key_, `reset` _Reset to the launch value_
+(xref:dev-console.adoc#config-override[Edit a key, and reload]).
 
 [#selector]
 === One choice above the sub-tabs
