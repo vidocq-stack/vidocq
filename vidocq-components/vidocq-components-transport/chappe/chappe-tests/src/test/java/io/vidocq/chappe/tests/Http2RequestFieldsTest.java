@@ -34,6 +34,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The fields of an HTTP/2 request that RFC 9113 §8.2.1 and §8.3.1 make malformed are answered {@code 400} on their
@@ -51,7 +52,9 @@ class Http2RequestFieldsTest {
                 .port(0)
                 .handler(request -> {
                     calls.incrementAndGet();
-                    return Response.ok(request.header("host").orElse("-"));
+                    return Response.ok(request.header("x-v")
+                            .or(() -> request.header("host"))
+                            .orElse("-"));
                 })
                 .build();
         server.start();
@@ -70,6 +73,48 @@ class Http2RequestFieldsTest {
     @Test
     void aFieldOfAnEmptyNameIsRefusedOnItsStreamAlone() throws IOException {
         assertRefusedThenServed(requestHeaders("GET", "/", "", "value"));
+    }
+
+    /**
+     * A field name that is not a lowercase token is malformed (RFC 9113 §8.2.1 and §8.2, RFC 9110 §5.1): an uppercase
+     * letter, a space, a colon, a control, a byte above 0x7E or a delimiter. It used to reach the handler
+     * (BUG-20261209-118).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"X-Upper", "x name", "x:colon", "x\u0000nul", "x\u007fdel", "xé", "x\tname", "x\"q"})
+    void aFieldNameThatIsNotALowercaseTokenIsRefused(String name) throws IOException {
+        assertRefusedThenServed(requestHeaders("GET", "/", name, "value"));
+    }
+
+    /**
+     * A field value holding NUL, CR, LF or another control but HTAB, or that starts or ends with SP or HTAB, is
+     * malformed (RFC 9113 §8.2.1, RFC 9110 §5.5). It used to reach the handler, which could copy a CR LF into a
+     * response or a log line (BUG-20261209-118).
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"a\u0000b", "a\rb", "a\nb", "a\u0001b", "a\u007fb", " lead", "trail ", "\tlead", "trail\t"})
+    void aFieldValueWithAForbiddenCharacterIsRefused(String value) throws IOException {
+        assertRefusedThenServed(requestHeaders("GET", "/", "x-v", value));
+    }
+
+    /** The same rule holds for a pseudo-header value: a CR in {@code :authority} is malformed (BUG-20261209-118). */
+    @Test
+    void aPseudoHeaderValueWithACarriageReturnIsRefused() throws IOException {
+        assertRefusedThenServed(request("http", "example.com\r"));
+    }
+
+    /** Inner SP and HTAB, obs-text and an empty value are field values, served. */
+    @ParameterizedTest
+    @ValueSource(strings = {"a b\tc", "café", ""})
+    void aValidFieldValueIsServed(String value) throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, requestHeaders("GET", "/", "x-v", value));
+            h2.flush();
+            var reply = h2.reply(1);
+            assertEquals("200", reply.status());
+            // The reply body is read as ASCII: the obs-text value is only checked as served.
+            if (value.chars().allMatch(c -> c < 0x80)) assertEquals(value, reply.body(), "the value is delivered");
+        }
     }
 
     /**

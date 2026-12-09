@@ -1753,8 +1753,8 @@ public final class Http2Connection {
 
     /**
      * Collects the fields of a trailer section (RFC 9113 §8.1). A pseudo-header is a connection error. A
-     * connection-specific field makes the message malformed (§8.2.2). The fields of {@link #HEADER_SECTION_ONLY} are
-     * dropped. Connection thread only.
+     * connection-specific field, or one that is not {@linkplain #isWellFormedField well-formed}, makes the message
+     * malformed (§8.2.1, §8.2.2). The fields of {@link #HEADER_SECTION_ONLY} are dropped. Connection thread only.
      */
     private static final class TrailerSink implements HpackDecoder.HeaderSink {
 
@@ -1767,12 +1767,38 @@ public final class Http2Connection {
                 throw new Http2ConnectionException(
                         Http2ErrorCode.PROTOCOL_ERROR, "Pseudo-header '" + name + "' not allowed in trailers");
             }
-            if (FORBIDDEN_HEADERS.contains(name)) {
-                malformed = true;
+            if (FORBIDDEN_HEADERS.contains(name) || !isWellFormedField(name, value)) {
+                malformed = true; // a field of an empty name, or of another name or value: BUG-20261209-118
             } else if (!HEADER_SECTION_ONLY.contains(name)) {
                 fields.add(name, value);
             }
         }
+    }
+
+    /**
+     * Whether a field of a request header or trailer section is well-formed (RFC 9113 §8.2.1, BUG-20261209-118): its
+     * name a pseudo-header's, or a token of no uppercase letter (RFC 9110 §5.1); its value field-vchar, obs-text, SP
+     * and HTAB, so no NUL, CR, LF or other control (RFC 9110 §5.5), neither starting nor ending with SP or HTAB. An
+     * empty name is not a token. HTTP/1.1 refuses the same bytes (BUG-20261205-104).
+     */
+    private static boolean isWellFormedField(String name, String value) {
+        boolean nameOk = name.startsWith(":") || (HttpTokens.isToken(name) && noUppercase(name));
+        return nameOk && HeaderFields.isFieldValue(value) && !startsOrEndsWithWhitespace(value);
+    }
+
+    private static boolean noUppercase(String name) {
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c >= 'A' && c <= 'Z') return false;
+        }
+        return true;
+    }
+
+    private static boolean startsOrEndsWithWhitespace(String value) {
+        if (value.isEmpty()) return false;
+        char first = value.charAt(0);
+        char last = value.charAt(value.length() - 1);
+        return first == ' ' || first == '\t' || last == ' ' || last == '\t';
     }
 
     private static final String PSEUDO_METHOD = ":method";
@@ -1804,15 +1830,18 @@ public final class Http2Connection {
         int count = request.headerCount();
         int seen = 0;
         // A field of an empty name, which HPACK can carry, is malformed (RFC 9113 §8.2.1): 400 on its stream. It
-        // used to fail the frame loop, and with it the connection (BUG-20261209-115).
+        // used to fail the frame loop, and with it the connection (BUG-20261209-115). So is a field of another name,
+        // or of a value that is no field value (BUG-20261209-118).
         boolean fieldsWellFormed = true;
         for (int i = 0; i < count; i++) {
             String name = request.headerName(i);
             if (name == null) continue;
+            String value = request.headerValue(i);
             if (name.isEmpty()) {
                 fieldsWellFormed = false;
             } else {
-                seen = checkField(name, request.headerValue(i), seen);
+                seen = checkField(name, value, seen);
+                fieldsWellFormed &= isWellFormedField(name, value);
             }
         }
 

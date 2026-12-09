@@ -5,6 +5,29 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261209-118 — HTTP/2: forbidden characters in field names and values reached the handler
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h2-hardening`
+- **Module**: `chappe-http` (`Http2Connection`)
+- **Origin**: review of the HTTP/1.1 head fix (BUG-20261205-104); reproduced end to end
+- **Symptom**: `Http2Connection.checkRegularField` checked only the connection-specific fields and `te`. A request
+  field whose name held an uppercase letter, a space, a colon, a control, a byte above 0x7E or a delimiter, or whose
+  value held NUL, CR, LF or another control, or started or ended with SP or HTAB, reached the handler, and so did such
+  a trailer. RFC 9113 §8.2.1 makes these requests malformed; HTTP/1.1 refuses the same bytes. A handler that copied
+  such a value into a response field, a log line or a back-end request carried a CR LF it never expected from Chappe.
+- **Minimal repro**: `Http2RequestFieldsTest.aFieldNameThatIsNotALowercaseTokenIsRefused` (8 names) and
+  `aFieldValueWithAForbiddenCharacterIsRefused` (9 values): all `200`; `Http2TrailerFieldsTest.aMalformedTrailerResetsTheStream`
+  (8 trailers, an empty name among them): all delivered; red before the fix.
+- **Cause**: no check of the bytes of a field on the HTTP/2 side.
+- **Fix**: `isWellFormedField` takes a name that is a pseudo-header's or a token of no uppercase letter, and a value
+  of field-vchar, obs-text, SP and HTAB (`HeaderFields.isFieldValue`) with no SP or HTAB at either end. A request
+  header section that breaks it is answered `400` on its stream, before the handler runs, the connection going on; a
+  trailer section that breaks it resets the stream with `PROTOCOL_ERROR`. Pseudo-header values are checked too
+  (`aPseudoHeaderValueWithACarriageReturnIsRefused`, which `:authority`'s own check already refused). The rule is
+  stricter than §8.2.1 alone, which only names NUL, CR and LF in a value: it matches what HTTP/1.1 refuses. No public
+  API change.
+
 ## BUG-20261209-117 — HTTP/2: request trailers delivered framing and connection-specific fields
 
 - **Date**: 2026-12-09

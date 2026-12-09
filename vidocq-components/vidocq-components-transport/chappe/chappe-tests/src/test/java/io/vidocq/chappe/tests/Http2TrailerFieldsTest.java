@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.stream.Stream;
 
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Server;
@@ -34,6 +35,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -97,6 +100,29 @@ class Http2TrailerFieldsTest {
     @ValueSource(strings = {"connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade"})
     void aConnectionSpecificTrailerResetsTheStream(String name) throws IOException {
         assertReset(literalWithoutIndexing(name, "x"));
+    }
+
+    /**
+     * A trailer of an empty name, a name that is not a lowercase token, or a value with a forbidden character is
+     * malformed (RFC 9113 §8.2.1): the stream is reset with {@code PROTOCOL_ERROR}. Such trailers used to be
+     * delivered to the handler (BUG-20261209-118).
+     */
+    @ParameterizedTest
+    @MethodSource("malformedTrailers")
+    void aMalformedTrailerResetsTheStream(String name, String value) throws IOException {
+        assertReset(literalWithoutIndexing(name, value));
+    }
+
+    static Stream<Arguments> malformedTrailers() {
+        return Stream.of(
+                Arguments.of("", "v"),
+                Arguments.of("X-Upper", "v"),
+                Arguments.of("x name", "v"),
+                Arguments.of("x-a", "a\rb"),
+                Arguments.of("x-a", "a\nb"),
+                Arguments.of("x-a", "a\u0000b"),
+                Arguments.of("x-a", " lead"),
+                Arguments.of("x-a", "trail\t"));
     }
 
     /** Sends a POST of {@code /} with a body and {@code trailers} on stream 1, and returns its reply. */
