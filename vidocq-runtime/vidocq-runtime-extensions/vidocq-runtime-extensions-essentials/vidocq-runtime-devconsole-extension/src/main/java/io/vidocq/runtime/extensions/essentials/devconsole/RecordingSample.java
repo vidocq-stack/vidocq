@@ -131,19 +131,23 @@ final class RecordingSample implements PanelSample {
             List<String> heads = columns.stream().limit(MAX_COLUMNS).map(Texts::clean)
                     .map(cell -> cell == null ? "" : cell).toList();
             int replay = heads.indexOf(PanelSample.REPLAY_COLUMN);
+            int edit = heads.indexOf(PanelSample.EDIT_COLUMN);
             List<List<String>> table = new ArrayList<>();
             for (List<String> row : rows.subList(0, Math.min(MAX_ROWS, rows.size()))) {
-                table.add(cells(row, heads.size(), replay));
+                table.add(cells(row, heads.size(), replay, edit));
             }
             put(key, new Table(heads, List.copyOf(table)));
         }
 
-        /** The first {@code width} cells of {@code row}, cleaned, the one at {@code replay} as a replay cell. */
-        private static List<String> cells(List<String> row, int width, int replay) {
+        /**
+         * The first {@code width} cells of {@code row}, cleaned, the ones at {@code replay} and {@code edit} as replay
+         * cells: an edit cell is a replay cell with more members.
+         */
+        private static List<String> cells(List<String> row, int width, int replay, int edit) {
             List<String> cells = new ArrayList<>(width);
             for (int i = 0; i < width; i++) {
                 String raw = row != null && i < row.size() ? row.get(i) : null;
-                String cell = i == replay ? replayCell(raw) : Texts.clean(raw);
+                String cell = i == replay || i == edit ? replayCell(raw) : Texts.clean(raw);
                 cells.add(cell == null ? "" : cell);
             }
             return List.copyOf(cells);
@@ -360,7 +364,8 @@ final class RecordingSample implements PanelSample {
     }
 
     /**
-     * A cell of the {@value PanelSample#REPLAY_COLUMN} column: a replay, an action id then a space and a JSON object,
+     * A cell of the {@value PanelSample#REPLAY_COLUMN} or {@value PanelSample#EDIT_COLUMN} column: a replay or an edit,
+     * an action id then a space and a JSON object,
      * is kept whole up to {@value PanelSample#MAX_REPLAY_CELL} characters, since a cut would break its JSON, and
      * emptied past it; any other cell, from a panel whose column merely has that name, is text cut as any other.
      */

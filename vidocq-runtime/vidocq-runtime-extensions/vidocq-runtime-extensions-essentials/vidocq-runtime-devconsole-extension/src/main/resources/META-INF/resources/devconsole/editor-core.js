@@ -1929,6 +1929,164 @@ export function valueField(shape, current) {
   return text;
 }
 
+// ------------------------------------------------------------------------------------------------ an edit in place
+
+/** The header of a sample table column whose cells edit a cell of their row in place: PanelSample.EDIT_COLUMN. */
+export const EDIT_COLUMN = "edit";
+
+/** The members of an edit cell that are no argument (dev-console-panels.adoc, "An edit column"). */
+const EDIT = "$edit";
+const EDIT_TARGET = "$column";
+const EDIT_UNDO = "$undo";
+
+/** The id and the JSON object of a replay or edit cell, "<action id> <JSON object>"; null for any other text. */
+function actionCall(cell) {
+  const space = typeof cell === "string" ? cell.indexOf(" ") : -1;
+  if (space <= 0 || !KEY.test(cell.slice(0, space))) return null;
+  let values;
+  try { values = JSON.parse(cell.slice(space + 1)); } catch (unreadable) { return null; }
+  return isObject(values) ? { action: cell.slice(0, space), values } : null;
+}
+
+/**
+ * The arguments of an edit's values but the edited one, each a string, as a prototype-less object: a "$" member is
+ * no argument, since an argument name starts with a letter. null when an argument is no string.
+ */
+function otherArguments(values, edited) {
+  const out = Object.create(null);
+  for (const [name, value] of Object.entries(values)) {
+    if (name.startsWith("$") || name === edited) continue;
+    if (typeof value !== "string") return null;
+    out[name] = value;
+  }
+  return out;
+}
+
+/**
+ * A cell of an EDIT_COLUMN column, read against the table's {@code columns}: { action, argument, column, value, shape,
+ * arguments, undo, changed }, where column is the index of the cell that turns into the field, value the edited
+ * argument's first value, shape its "$shape", arguments the cell's other arguments and undo the action of the reset,
+ * offered when changed. null for a cell that is no edit: no action id, no JSON object, no "$edit" naming an argument
+ * of the cell that is a string, an argument that is no string, or no column of that name but the edit column.
+ */
+export function readEdit(cell, columns) {
+  const call = actionCall(cell);
+  if (!call || !Array.isArray(columns)) return null;
+  const values = call.values;
+  const argument = values[EDIT];
+  if (typeof argument !== "string" || argument.startsWith("$") || !Object.hasOwn(values, argument)
+    || typeof values[argument] !== "string") return null;
+  const target = typeof values[EDIT_TARGET] === "string" ? values[EDIT_TARGET] : argument;
+  const column = columns.indexOf(target);
+  const others = otherArguments(values, argument);
+  if (column < 0 || target === EDIT_COLUMN || others === null) return null;
+  const shapes = values.$shape;
+  const undo = values[EDIT_UNDO];
+  return { action: call.action, argument, column, value: values[argument],
+    shape: isObject(shapes) && isObject(shapes[argument]) ? shapes[argument] : null, arguments: others,
+    undo: typeof undo === "string" && KEY.test(undo) ? undo : null, changed: values.$changed === true };
+}
+
+/**
+ * The field an edit gives its value, valueField's for the edit's shape, with the value it starts from: the edit's,
+ * or empty for a masked one, which the user types again.
+ */
+export function editField(plan) {
+  return { ...valueField(plan.shape, plan.value), value: plan.value === MASKED_VALUE ? "" : plan.value };
+}
+
+/** What the tick of an edit sends: the cell's other arguments as they are, the edited one as {@code typed}. */
+export function editBody(plan, typed) {
+  const body = Object.create(null);
+  Object.assign(body, plan.arguments);
+  body[plan.argument] = String(typed);
+  return body;
+}
+
+/**
+ * The reset of an edit's row, { action, body }: its undo action with the cell's other arguments; null for a row that
+ * did not change, or an edit with no undo.
+ */
+export function undoCall(plan) {
+  if (!plan.undo || !plan.changed) return null;
+  return { action: plan.undo, body: Object.assign(Object.create(null), plan.arguments) };
+}
+
+/** What an edit stands for across polls: its action and the arguments it sends but the edited one. */
+export function editIdentity(plan) {
+  const names = Object.keys(plan.arguments).sort((a, b) => a.localeCompare(b));
+  return plan.action + " " + JSON.stringify(names.map((name) => [name, plan.arguments[name]]));
+}
+
+/**
+ * The row of {@code rows}, under {@code columns}, whose edit stands for {@code identity}, wherever a poll moved it;
+ * -1 when no row has it any more, and the edit closes.
+ */
+export function keptEdit(identity, columns, rows) {
+  const at = Array.isArray(columns) ? columns.indexOf(EDIT_COLUMN) : -1;
+  if (at < 0 || !Array.isArray(rows)) return -1;
+  return rows.findIndex((row) => {
+    const plan = Array.isArray(row) ? readEdit(row[at], columns) : null;
+    return plan !== null && editIdentity(plan) === identity;
+  });
+}
+
+/** What a key pressed in an edit's field does: "apply" for Enter, "cancel" for Escape, null otherwise. */
+export function editKey(key) {
+  if (key === "Enter") return "apply";
+  return key === "Escape" ? "cancel" : null;
+}
+
+/** The tables of a sample, its own scope's and its groups', each { columns, rows }. */
+function sampleTables(sample) {
+  if (!isObject(sample) || sample.error) return [];
+  const scopes = [sample.values, ...(Array.isArray(sample.groups) ? sample.groups.map((g) => isObject(g) && g.values)
+    : [])];
+  return scopes.filter(Array.isArray).flat()
+    .filter((v) => isObject(v) && v.kind === "table" && Array.isArray(v.columns) && Array.isArray(v.rows));
+}
+
+/**
+ * The actions the rows of a sample's edit columns reach, { edits, undos }, each sorted: those a row edits with, which
+ * the panel's bar folds into one line, and those a row resets with, which it leaves out.
+ */
+export function rowActions(sample) {
+  const edits = new Set();
+  const undos = new Set();
+  for (const table of sampleTables(sample)) {
+    const at = table.columns.indexOf(EDIT_COLUMN);
+    if (at < 0) continue;
+    for (const row of table.rows) {
+      const plan = Array.isArray(row) ? readEdit(row[at], table.columns) : null;
+      if (!plan) continue;
+      edits.add(plan.action);
+      if (plan.undo) undos.add(plan.undo);
+    }
+  }
+  const sorted = (set) => [...set].sort((a, b) => a.localeCompare(b));
+  return { edits: sorted(edits), undos: sorted(undos) };
+}
+
+/**
+ * What the console's answer to an action says, { state, summary, answered }: state "ok", "error" or "running";
+ * answered when it is the action's own result, which a form shows with its body. The same for a form and a row's tick.
+ */
+export function actionOutcome(status, answer) {
+  const said = isObject(answer) ? answer : {};
+  if (status === 200 && typeof said.result === "string") {
+    return { state: said.error === true ? "error" : "ok", summary: said.result, answered: true };
+  }
+  if (status === 500 && typeof said.error === "string") {
+    return { state: "error", summary: "failed: " + answer.error, answered: false };
+  }
+  if (status === 202) {
+    return { state: "running", summary: "still running after 60 s: the outcome will show here", answered: false };
+  }
+  if (status === 409) return { state: "error", summary: "another action of this panel is running", answered: false };
+  return { state: "error", summary: "refused (" + status + ")" + (said.text ? ": " + said.text : ""),
+    answered: false };
+}
+
 // ------------------------------------------------------------------------------------------------ a download
 
 /** The answers saved as a file, by content type: the file's extension and the type of its Blob. */

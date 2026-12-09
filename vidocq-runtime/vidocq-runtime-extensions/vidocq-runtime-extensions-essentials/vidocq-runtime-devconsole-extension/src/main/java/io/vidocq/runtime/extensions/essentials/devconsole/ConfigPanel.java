@@ -52,7 +52,7 @@ import java.util.function.UnaryOperator;
  *       then {@code sources}, each with its ordinal, in lookup order; {@code values}, what is shown of them;
  *       {@code status}, what the last column means; {@code keys left out} when the table could not show every key;
  *       and {@code source}.</li>
- *   <li><b>Table</b> {@code keys}: key, value, type, in a dev launch a replay of the key's override, then
+ *   <li><b>Table</b> {@code keys}: key, value, type, in a dev launch the edit of the key's value in place, then
  *       status, source and ordinal: what a developer acts on first. The application's keys first, then
  *       {@code vidocq.*}, then {@code mp.*}, {@value ConfigInventory#MAX_ROWS} rows at most (see
  *       {@link ConfigInventory} for which keys). No key is written absent.</li>
@@ -72,12 +72,14 @@ import java.util.function.UnaryOperator;
  * the report computes the rows once and keeps them. A key the console overrode reads {@value #OVERRIDDEN}.
  *
  * <p><b>Type.</b> What {@link ConfigTypes} knows: the key descriptions the jars ship for {@code vidocq.*}, then the
- * {@code @ConfigProperty} injection points of the application; empty when nothing says. The replay cell,
- * {@code override {"key": ..., "value": ..., "$shape": {"value": {...}}}}, fills the form of {@code override} with
- * the key and its value, a secret or a URL shown without its credentials left for the user to type
- * ({@value #MASKED}), and tells the page which field fits the value: a choice of {@code true} and {@code false}, a
- * number, a list of the allowed values, a text with the forms of a duration (the {@code $shape} convention of
- * {@code dev-console-panels.adoc}).
+ * {@code @ConfigProperty} injection points of the application; empty when nothing says. The edit cell,
+ * {@code override {"key": ..., "value": ..., "$edit": "value", "$shape": {"value": {...}}, "$undo": "reset"}}, turns
+ * the value cell of its row into a field that sends {@code override} for the key, starting from its value, a secret
+ * or a URL shown without its credentials left for the user to type ({@value #MASKED}); its shape tells the page which
+ * field fits the value: a choice of {@code true} and {@code false}, a number, a list of the allowed values, a text
+ * with the forms of a duration (the edit column and the {@code $shape} convention of {@code dev-console-panels.adoc}).
+ * A key the console overrode is {@code "$changed": true}, which gives its row a button that sends {@code reset}; a
+ * key {@code override} refuses has an empty cell, and no edit.
  *
  * <p><b>Override and reset.</b> {@code override} sets the key as a system property, which both configuration
  * engines read above every file, then asks the {@code vidocq:dev} reload loop for a swap: the application boots
@@ -108,12 +110,16 @@ final class ConfigPanel implements DevConsolePanel {
     private static final String STATUS = "status";
     private static final String TYPE = "type";
 
+    /** The ids of the actions, which the edit cells name. */
+    private static final String OVERRIDE = "override";
+    private static final String RESET = "reset";
+
     /**
      * The columns of the {@code keys} table in a dev launch: what a developer acts on first, so that it stays in
      * sight in a panel narrower than the table, where the value comes from last.
      */
-    static final List<String> COLUMNS = List.of(KEY, VALUE, TYPE, PanelSample.REPLAY_COLUMN, STATUS, SOURCE, ORDINAL);
-    /** The columns outside a dev launch: the same without the replay. */
+    static final List<String> COLUMNS = List.of(KEY, VALUE, TYPE, PanelSample.EDIT_COLUMN, STATUS, SOURCE, ORDINAL);
+    /** The columns outside a dev launch: the same without the edit. */
     static final List<String> COLUMNS_SHOWN_OUTSIDE_DEV = List.of(KEY, VALUE, TYPE, STATUS, SOURCE, ORDINAL);
 
     /** The code of the key audit's anomaly: a configured key that nothing reads. */
@@ -125,7 +131,7 @@ final class ConfigPanel implements DevConsolePanel {
     static final String NOT_WRITTEN = "report not written yet";
     static final String OVERRIDDEN = "overridden in the console";
 
-    /** What a replay carries in place of a value the table does not show as it is: the page leaves it empty. */
+    /** What an edit carries in place of a value the table does not show as it is: the page starts it empty. */
     static final String MASKED = "***";
 
     /** A segment of a key: a name or a quoted name ({@code "jdbc/orders"}), followed by any {@code [index]}. */
@@ -311,7 +317,7 @@ final class ConfigPanel implements DevConsolePanel {
             cells.add(value);
             cells.add(types.type(key));
             if (held.valuesShown()) {
-                cells.add(replay(key, held.notAsIs().contains(key) ? MASKED : value));
+                cells.add(edit(key, held.notAsIs().contains(key) ? MASKED : value));
             }
             cells.add(overrides.contains(key) ? OVERRIDDEN : status.apply(key));
             cells.add(row.get(1));
@@ -321,38 +327,62 @@ final class ConfigPanel implements DevConsolePanel {
         return List.copyOf(out);
     }
 
-    /** {@code override {"key":..., "value":..., "$shape":{"value":...}}}: what fills the form of {@code override}. */
-    private String replay(String key, String value) {
-        JsonWriter out = new JsonWriter().beginObject().name(KEY).value(key).name(VALUE).value(value);
+    /**
+     * {@code override {"key":..., "value":..., "$edit":"value", "$shape":{"value":...}, "$undo":"reset"}}, with
+     * {@code "$changed": true} for a key the console overrode: the edit of the value in place, the cell of the
+     * {@value PanelSample#EDIT_COLUMN} column. Empty for a key {@code override} refuses: the row offers no edit.
+     */
+    private String edit(String key, String value) {
+        if (reserved(key)) {
+            return "";
+        }
+        JsonWriter out = new JsonWriter().beginObject().name(KEY).value(key).name(VALUE).value(value)
+                .name("$edit").value(VALUE);
         if (types.hasShape(key)) {
             out.name("$shape").beginObject().name(VALUE);
             types.writeShape(key, out);
             out.endObject();
         }
-        return "override " + out.endObject();
+        out.name("$undo").value(RESET);
+        if (overrides.contains(key)) {
+            out.name("$changed").value(true);
+        }
+        return OVERRIDE + " " + out.endObject();
     }
 
-    /** {@code override} and {@code reset}; the console asks for them in a dev launch only. */
+    /**
+     * {@code override} and {@code reset}; the console asks for them in a dev launch only. The page reaches both from
+     * the rows of the table: {@code override}'s label names the line that sets a key the table does not list, and
+     * {@code reset}'s the button of a row the console overrode.
+     */
     @Override
     public List<PanelAction> actions() {
         PanelAction.Argument key = PanelAction.Argument.matching(KEY, "Key", KEY_PATTERN);
         return List.of(
-                new PanelAction("override", "Override", null,
+                new PanelAction(OVERRIDE, "Set another key", null,
                         List.of(key, PanelAction.Argument.matching(VALUE, "Value", VALUE_PATTERN)),
                         this::override, null, "Sets the key as a system property, above every file, and reloads the"
                         + " application, which keeps it " + LIFETIME + ". A value not of the key's type is refused"
                         + " without a reload."),
-                new PanelAction("reset", "Reset", null, List.of(key), this::reset, null,
+                new PanelAction(RESET, "Reset to the launch value", null, List.of(key), this::reset, null,
                         "Puts back what the launch gave the key, or nothing, and reloads the application."));
+    }
+
+    /**
+     * Whether {@code key}, however it is spelled, is one the dev launch or the console rests on, which
+     * {@code override} refuses.
+     */
+    static boolean reserved(String key) {
+        // the key the configuration reads, whatever its spelling: a profile, quotes, indexes, capitals
+        String plain = ConfigValues.plainKey(key).toLowerCase(Locale.ROOT);
+        return RESERVED_KEYS.contains(plain) || RESERVED_PREFIXES.stream().anyMatch(plain::startsWith);
     }
 
     /** Checks the key and the value, sets the property, and asks for a swap. */
     PanelAction.ActionResult override(Map<String, String> arguments) {
         String key = arguments.get(KEY);
         String value = arguments.get(VALUE);
-        // the key the configuration reads, whatever its spelling: a profile, quotes, indexes, capitals
-        String plain = ConfigValues.plainKey(key).toLowerCase(Locale.ROOT);
-        if (RESERVED_KEYS.contains(plain) || RESERVED_PREFIXES.stream().anyMatch(plain::startsWith)) {
+        if (reserved(key)) {
             return refused("not overridden: " + key + " is one the dev launch or the console rests on");
         }
         if (!reload.available()) {

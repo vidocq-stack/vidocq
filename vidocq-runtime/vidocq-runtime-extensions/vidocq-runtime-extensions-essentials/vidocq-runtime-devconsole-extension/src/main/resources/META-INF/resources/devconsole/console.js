@@ -42,6 +42,12 @@
 //   submits. Any other cell of such a column stays text. A replay's "$shape" member, an object by argument name,
 //   turns a text field into the field that fits the value it fills (valueField in editor-core.js): a true/false or
 //   allowed-values list, a number field, a text with a hint; a "***" value fills an empty field.
+// - A cell of a sample table column named "edit" (readEdit in editor-core.js) is an Edit button: it turns the cell of
+//   its row that the edit names into a field of the value's shape, with a tick and a cross. The tick or Enter sends
+//   the cell's action with its arguments, the edited one as typed, through the same POST as a form; a refusal shows
+//   under the field, which stays open. The cross or Escape puts the cell back and sends nothing. One edit is open at a
+//   time, and a poll keeps it and its text. A changed row gets a reset button, sent at once. The actions the rows
+//   reach leave the panel's bar: the one a row edits with folds into one line, for a row the table does not have.
 // - A panel whose actions have groups gets sub-tabs: Monitoring, with everything else the panel shows, then one per
 //   group, in order of first appearance, which picks one action in a combo and shows its form, its last result apart
 //   and the rows of the panel's replay tables that name one of the group's actions. The page keeps, per panel, the
@@ -73,6 +79,9 @@ import { readGraph, graphLayout, menuArguments } from "./editor.js";
 import { downloadOf, downloadName } from "./editor.js";
 import { replayField } from "./editor.js";
 import { numericColumns } from "./editor.js";
+import { EDIT_COLUMN, readEdit, editField, editBody, undoCall, editIdentity, keptEdit, editKey, rowActions }
+  from "./editor.js";
+import { actionOutcome } from "./editor.js";
 
 const HISTORY_POINTS = 300;          // five minutes at one poll per second
 const WINDOW_MILLIS = 300_000;       // what a chart shows: the last five minutes
@@ -553,47 +562,259 @@ function setTile(t, value, before) {
 }
 
 /**
- * A table of a sample, its columns and rows; a cell of a REPLAY_COLUMN column that replays an action is drawn as a
- * Replay button, and that column's header left blank when at least one cell is. {@code keep}, when given, keeps only
- * the rows whose replay cell names an action it accepts, by id, as a group tab does; with no row kept, the table is
- * a line that says so.
+ * A table of a sample, its columns and rows, drawn in {@code holder}; a cell of a REPLAY_COLUMN column that replays an
+ * action is drawn as a Replay button, and a cell of an EDIT_COLUMN column that edits its row as an Edit button (and a
+ * reset button on a changed row); such a column's header is left blank when at least one cell is a button.
+ * {@code keep}, when given, keeps only the rows whose replay cell names an action it accepts, by id, as a group tab
+ * does; with no row kept, the table is a line that says so.
  */
-function sampleTable(value, panelId, keep) {
+function sampleTable(value, panelId, keep, holder) {
   const table = el("table", "ext sample");
   const columns = value.columns || [];
-  const replayAt = columns.indexOf(REPLAY_COLUMN);
+  const rows = value.rows || [];
+  const at = { replay: columns.indexOf(REPLAY_COLUMN), edit: columns.indexOf(EDIT_COLUMN) };
   const numeric = numericColumns(value.rows || []);
+  const editing = editingRow(panelId, holder, columns, rows);
   const body = el("tbody");
-  let buttons = 0;
   let kept = 0;
-  for (const row of value.rows || []) {
-    if (keep && !(replayAt >= 0 && keep(replayTarget(row[replayAt])))) continue;
+  rows.forEach((row, index) => {
+    if (keep && !(at.replay >= 0 && keep(replayTarget(row[at.replay])))) return;
     kept++;
+    const line = rowEdit(panelId, holder, at.edit >= 0 ? row[at.edit] : null, columns, index === editing);
     const tr = el("tr");
-    row.forEach((cell, i) => {
-      const button = i === replayAt ? replayButton(panelId, cell) : null;
-      if (button) {
-        buttons++;
-        const td = el("td");
-        td.append(button);
-        tr.append(td);
-      } else {
-        const td = el("td", numeric[i] ? "n" : null, cell);
-        if (cell.length > LONG_CELL) td.title = cell;
-        tr.append(td);
-      }
-    });
+    row.forEach((cell, i) => tr.append(sampleCell(cell, i, at, line, numeric)));
     body.append(tr);
-  }
+  });
   if (keep && !kept) return el("p", "absent", "No call yet");
+  const blank = new Set([...(body.querySelector("button.replay") ? [at.replay] : []),
+    ...(body.querySelector("button.edit") ? [at.edit] : [])]);
   const head = el("tr");
-  columns.forEach((column, i) => head.append(el("th", null, i === replayAt && buttons ? "" : column)));
+  columns.forEach((column, i) => head.append(el("th", null, blank.has(i) ? "" : column)));
   const thead = el("thead");
   thead.append(head);
   table.append(thead, body);
   const scroll = el("div", "scroll");
   scroll.append(table);
   return scroll;
+}
+
+/**
+ * One cell of a sample's table: a Replay button, the Edit and reset buttons of an edit, the open field of the row's
+ * edit, or the cell's text, cut past LONG_CELL and shown whole on hover. {@code line} is the row's edit (rowEdit).
+ */
+function sampleCell(cell, i, at, line, numeric) {
+  if (i === at.replay) {
+    const button = replayButton(line.panelId, cell);
+    if (button) return cellOf(button);
+  }
+  if (line.plan && i === at.edit) return line.offered ? cellOf(...editButtons(line)) : el("td");
+  if (line.open && i === line.plan.column) return editingCell(line.plan);
+  const td = el("td", numeric[i] ? "n" : null, cell);
+  if (cell.length > LONG_CELL) td.title = cell;
+  const note = line.plan && i === line.plan.column ? rowNotes.get(noteKey(line)) : null;
+  if (note) td.append(el("div", "edit-note " + STATE_CLASS.get(note.state), note.summary));
+  return td;
+}
+
+const cellOf = (...nodes) => {
+  const td = el("td");
+  td.append(...nodes);
+  return td;
+};
+
+// ------------------------------------------------------------------------------------------------ an edit in place
+
+/**
+ * The one edit open on the page, or null: { panelId, holder, identity, plan, box, control, message, sending, focus }.
+ * Its box, the field with its tick and cross and the line of a refusal, is the same element from poll to poll, so the
+ * text typed in it stays; an Edit on another row cancels it.
+ */
+let openEdit = null;
+/** The table drawn last in each holder, { text, draw }: a poll that changed nothing leaves an open edit alone. */
+const tableDraws = new WeakMap();
+/** The last outcome of a row's edit or reset, by panel and edit, until the next boot: shown under its value. */
+const rowNotes = new Map();
+
+/**
+ * Draws {@code value}, a sample's table, in {@code holder} on a poll. While an edit is open in it and the table did not
+ * change, it is left as it is: a list stays open and a field keeps its caret.
+ */
+function drawSampleTable(holder, value, panelId, keep) {
+  const text = JSON.stringify([value.columns, value.rows]);
+  const last = tableDraws.get(holder);
+  if (last && last.text === text && openEdit !== null && openEdit.holder === holder) return;
+  const draw = () => {
+    redrawTable(holder, sampleTable(value, panelId, keep, holder));
+    restoreEditFocus();
+  };
+  tableDraws.set(holder, { text, draw });
+  draw();
+}
+
+/** Draws again the table last drawn in {@code holder}. */
+function redrawHolder(holder) {
+  const last = tableDraws.get(holder);
+  if (last) last.draw();
+}
+
+/**
+ * The row of {@code rows} the open edit lives on, if it is in this table, wherever a poll moved it; -1 otherwise. An
+ * edit whose row is gone closes.
+ */
+function editingRow(panelId, holder, columns, rows) {
+  const open = openEdit;
+  if (open === null || open.panelId !== panelId || open.holder !== holder) return -1;
+  const at = keptEdit(open.identity, columns, rows);
+  if (at < 0) openEdit = null;
+  return at;
+}
+
+/**
+ * What a row's edit cell offers, { panelId, holder, plan, offered, open }: plan, readEdit's, or null for a cell that
+ * is no edit; offered when its action is one of the panel's, sent without a confirmation; open when it is the open
+ * edit. A cell that is an edit of no such action is left empty.
+ */
+function rowEdit(panelId, holder, cell, columns, open) {
+  const plan = readEdit(cell, columns);
+  const offered = plan !== null && sentAtOnce(panelId, plan.action);
+  return { panelId, holder, plan, offered, open: plan !== null && open };
+}
+
+/** Whether {@code actionId} is an action of the panel that asks no confirmation: a row's button sends it at once. */
+function sentAtOnce(panelId, actionId) {
+  const row = actionRows.get(actionKey(panelId, actionId));
+  return !!row && !row.confirms;
+}
+
+const noteKey = (line) => line.panelId + "\u0000" + editIdentity(line.plan);
+
+/** A small button showing {@code icon}, named {@code name} for a screen reader and on hover. */
+function iconButton(icon, name, cls) {
+  const button = el("button", "icon " + cls, icon);
+  button.type = "button";
+  button.title = name;
+  button.setAttribute("aria-label", name);
+  return button;
+}
+
+/** The buttons of an edit cell: Edit, and the reset of a row that changed and whose reset is an action of the panel. */
+function editButtons(line) {
+  const plan = line.plan;
+  const edit = el("button", "edit", "Edit");
+  edit.type = "button";
+  edit.title = "Edit this value in place";
+  edit.classList.toggle("editing-now", line.open);
+  edit.addEventListener("click", () => startEdit(line));
+  const undo = undoCall(plan);
+  if (!undo || !sentAtOnce(line.panelId, undo.action)) return [edit];
+  const row = actionRows.get(actionKey(line.panelId, undo.action));
+  const reset = iconButton("\u21BA", row.label, "undo");
+  reset.addEventListener("click", async () => {
+    reset.disabled = true;
+    const outcome = await callAction(line.panelId, undo.action, undo.body);
+    reset.disabled = false;
+    rowNotes.set(noteKey(line), outcome);
+    redrawHolder(line.holder);
+  });
+  return [edit, reset];
+}
+
+/** The input of a field valueField described: a list, a number field, or a text field showing its hint. */
+function shapedInput(field) {
+  const input = field.kind === "choice" ? choiceInput(field.options) : textInput();
+  if (field.kind === "number") {
+    input.type = "number";
+    input.step = field.step;
+  } else if (field.kind === "text") {
+    input.placeholder = field.placeholder;
+  }
+  return input;
+}
+
+/** Opens the edit of {@code line}'s row, closing the one open elsewhere, and puts the caret in its field. */
+function startEdit(line) {
+  const plan = line.plan;
+  const field = editField(plan);
+  const control = shapedInput(field);
+  control.value = field.value;
+  control.setAttribute("aria-label", "New " + plan.argument);
+  const apply = iconButton("\u2713", "Apply", "apply");
+  const cancel = iconButton("\u2715", "Cancel", "cancel");
+  const fieldBox = el("span", "edit-box");
+  fieldBox.append(control, apply, cancel);
+  const message = el("div", "edit-error");
+  message.hidden = true;
+  const box = el("div", "edit-wrap");
+  box.append(fieldBox, message);
+  const edit = { panelId: line.panelId, holder: line.holder, identity: editIdentity(plan), plan, box, control,
+    message, sending: false, focus: null, read: () => control.value };
+  control.addEventListener("keydown", (event) => {
+    const what = editKey(event.key);
+    if (!what) return;
+    event.preventDefault();
+    if (what === "apply") applyEdit(edit);
+    else closeEdit(edit);
+  });
+  apply.addEventListener("click", () => applyEdit(edit));
+  cancel.addEventListener("click", () => closeEdit(edit));
+  const before = openEdit;
+  openEdit = edit;
+  rowNotes.delete(noteKey(line));
+  if (before !== null && before.holder !== line.holder) redrawHolder(before.holder);
+  redrawHolder(line.holder);
+  control.focus();
+  if (typeof control.select === "function" && control.tagName === "INPUT") control.select();
+}
+
+/** Closes {@code edit} if it is the open one: its cell shows its text again, and nothing is sent. */
+function closeEdit(edit) {
+  if (openEdit !== edit || edit.sending) return;
+  openEdit = null;
+  redrawHolder(edit.holder);
+}
+
+/**
+ * Sends {@code edit}: its action with the cell's arguments and the typed value. A refusal shows under the field, which
+ * stays open; any other outcome closes the edit and shows under the value until the reload.
+ */
+async function applyEdit(edit) {
+  if (openEdit !== edit || edit.sending) return;
+  edit.sending = true;
+  for (const c of edit.box.querySelectorAll("input, select, button")) c.disabled = true;
+  const outcome = await callAction(edit.panelId, edit.plan.action, editBody(edit.plan, edit.read()));
+  edit.sending = false;
+  for (const c of edit.box.querySelectorAll("input, select, button")) c.disabled = false;
+  if (outcome.state === "error") {
+    edit.message.textContent = outcome.summary;
+    edit.message.hidden = false;
+    if (openEdit === edit) edit.control.focus();
+    return;
+  }
+  rowNotes.set(edit.panelId + "\u0000" + edit.identity, outcome);
+  closeEdit(edit);
+}
+
+/** The cell of the open edit: its box, moved from the table drawn before, noting where the caret was. */
+function editingCell(plan) {
+  const edit = openEdit;
+  edit.plan = plan;
+  const active = document.activeElement;
+  if (active && edit.box.contains(active)) {
+    edit.focus = { element: active, start: active.selectionStart, end: active.selectionEnd };
+  }
+  const td = cellOf(edit.box);
+  td.className = "editing";
+  return td;
+}
+
+/** Puts the caret back where it was in the open edit's field, after a poll moved its box to a new table. */
+function restoreEditFocus() {
+  const edit = openEdit;
+  if (edit === null || edit.focus === null || !edit.box.isConnected) return;
+  const { element, start, end } = edit.focus;
+  edit.focus = null;
+  element.focus({ preventScroll: true });
+  if (typeof start === "number" && typeof end === "number") element.setSelectionRange(start, end);
 }
 
 /**
@@ -730,13 +951,7 @@ function stringField(argument) {
   input.name = argument.name;
   wrap.append(input);
   const reshape = (field) => {
-    const next = field.kind === "choice" ? choiceInput(field.options) : textInput();
-    if (field.kind === "number") {
-      next.type = "number";
-      next.step = field.step;
-    } else if (field.kind === "text") {
-      next.placeholder = field.placeholder;
-    }
+    const next = shapedInput(field);
     next.name = argument.name;
     next.disabled = input.disabled;
     input.replaceWith(next);
@@ -1889,24 +2104,56 @@ function inlineOutlet(actionId, panelId) {
   };
 }
 
+/** What the page says when the snapshot carried no token: no action can be sent. */
+const NO_TOKEN = "No token: reload the page.";
+
+/** The action token of the boot, which the snapshot carries in a dev launch only. */
+const actionToken = () => page.snapshot && page.snapshot.console && page.snapshot.console.actionToken;
+
+/**
+ * Sends the action {@code actionId} of the panel with {@code body}, its arguments by name: a same-origin POST of
+ * application/json with the token of the boot (ADR 0001), from a form or from a row of a table alike. What the console
+ * answered is { state, summary, answered, answer, millis } (actionOutcome in editor-core.js); a page with no token or
+ * a console that does not answer is an outcome in state "error" too.
+ */
+async function callAction(panelId, actionId, body) {
+  const token = actionToken();
+  if (typeof token !== "string") return { state: "error", summary: NO_TOKEN, answered: false, millis: null };
+  const started = performance.now();
+  try {
+    const response = await fetch("api/action/" + encodeURIComponent(panelId) + "/" + encodeURIComponent(actionId), {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json", "X-Vidocq-Console-Token": token },
+      body: JSON.stringify(body),
+    });
+    const type = response.headers.get("Content-Type") || "";
+    const answer = type.startsWith("application/json") ? await response.json() : { text: await response.text() };
+    return { ...actionOutcome(response.status, answer), answer, millis: Math.round(performance.now() - started) };
+  } catch (unreachable) {
+    return { state: "error", summary: "the console did not answer", answered: false, millis: null };
+  }
+}
+
 /**
  * The form of one action: its description, its fields, its button and inline confirmation. Where its results show
  * is {@code outlet}'s, { nodes, current(), publish(result) }: inlineOutlet for the panel's own bar, groupOutlet for a
- * group tab. A refusal, a network failure and an invalid field are results too, in state "error".
+ * group tab. A refusal, a network failure and an invalid field are results too, in state "error". A {@code folded}
+ * form, for an action the rows of a table edit with, is one line under a fold named after the action, its description
+ * on hover and a tick for its button.
  */
-function actionRow(panelId, action, outlet, selection) {
+function actionRow(panelId, action, outlet, selection, folded) {
   const root = el("form", "action");
   root.noValidate = true;
-  if (typeof action.description === "string" && action.description) {
-    root.append(el("p", "action-desc", action.description));
-  }
+  const described = typeof action.description === "string" && action.description;
+  if (described && !folded) root.append(el("p", "action-desc", action.description));
   const fields = [];
   for (const argument of formArguments(action, selection ? selection.selector : null)) {
     const field = isObject(argument.schema) ? jsonField(argument, panelId) : stringField(argument);
     fields.push(field);
     root.append(field.root);
   }
-  const go = el("button", "act", action.label || action.id);
+  const go = folded ? iconButton("\u2713", "Apply", "act") : el("button", "act", action.label || action.id);
   go.type = "submit";
   const ask = el("span", "ask");
   ask.hidden = true;
@@ -1928,8 +2175,7 @@ function actionRow(panelId, action, outlet, selection) {
   const closeAsk = () => { ask.hidden = true; go.hidden = false; };
 
   async function send() {
-    const token = page.snapshot && page.snapshot.console && page.snapshot.console.actionToken;
-    if (typeof token !== "string") { publish("error", "No token: reload the page."); return; }
+    if (typeof actionToken() !== "string") { publish("error", NO_TOKEN); return; }
     // Object.create(null): an argument named "__proto__" (a server-declared name like any other) must still reach
     // the request body as an own property, not be swallowed by the prototype's own accessor of that name.
     const body = Object.create(null);
@@ -1950,30 +2196,10 @@ function actionRow(panelId, action, outlet, selection) {
     sending = true;
     busy(true);
     publish("running", "running…");
-    const started = performance.now();
     try {
-      const response = await fetch("api/action/" + encodeURIComponent(panelId) + "/" + encodeURIComponent(action.id), {
-        method: "POST",
-        cache: "no-store",
-        headers: { "Content-Type": "application/json", "X-Vidocq-Console-Token": token },
-        body: JSON.stringify(body),
-      });
-      const type = response.headers.get("Content-Type") || "";
-      const answer = type.startsWith("application/json") ? await response.json() : { text: await response.text() };
-      const millis = Math.round(performance.now() - started);
-      if (response.status === 200 && typeof answer.result === "string") {
-        publish(answer.error === true ? "error" : "ok", answer.result, { millis, answer, mine: true });
-      } else if (response.status === 500 && typeof answer.error === "string") {
-        publish("error", "failed: " + answer.error, { millis });
-      } else if (response.status === 202) {
-        publish("running", "still running after 60 s: the outcome will show here", { millis });
-      } else if (response.status === 409) {
-        publish("error", "another action of this panel is running", { millis });
-      } else {
-        publish("error", "refused (" + response.status + ")" + (answer.text ? ": " + answer.text : ""), { millis });
-      }
-    } catch (unreachable) {
-      publish("error", "the console did not answer");
+      const sent = await callAction(panelId, action.id, body);
+      publish(sent.state, sent.summary, sent.answered ? { millis: sent.millis, answer: sent.answer, mine: true }
+        : { millis: sent.millis });
     } finally {
       sending = false;
       busy(false);
@@ -2013,14 +2239,25 @@ function actionRow(panelId, action, outlet, selection) {
         : { time: shown }));
   }
 
+  let laidOut = root;                     // what the panel lays out: the form, or the fold that holds it
+  if (folded) {
+    laidOut = el("details", "action-fold");
+    const summary = el("summary", null, action.label || action.id);
+    if (described) summary.title = action.description;
+    laidOut.append(summary, root);
+  }
   const row = {
     id: action.id,
     label: action.label || action.id,
     group: groupName(action),
+    confirms: !!action.confirmation,
     text: [action.label, action.id, action.description].filter((t) => typeof t === "string").join(" ").toLowerCase(),
-    root,
+    root: laidOut,
     /** Shows the form; whoever lays the row out may replace it, as a group tab does to pick it in its combo. */
-    reveal() { root.hidden = false; },
+    reveal() {
+      laidOut.hidden = false;
+      if (folded) laidOut.open = true;
+    },
     /** Whether the action is offered while {@code choice} is the panel's choice (offersChoice). */
     offers(choice) { return offersChoice(action, selection ? selection.selector : null, choice); },
     /** Fills the form with a replayed call's arguments, by name; sends nothing. */
@@ -2223,9 +2460,9 @@ function groupTab(panelId, name, rows, state, open) {
         }
       }
       for (const { key, value } of tables) {
-        redrawTable(historyHolders.get(key), value.kind === "table"
-          ? sampleTable(value, panelId, (id) => groupOf.get(id) === name)
-          : el("p", "absent", value.reason || "not available"));
+        const holder = historyHolders.get(key);
+        if (value.kind === "table") drawSampleTable(holder, value, panelId, (id) => groupOf.get(id) === name);
+        else redrawTable(holder, el("p", "absent", value.reason || "not available"));
       }
     },
   };
@@ -2392,8 +2629,11 @@ function startupView(snapshot) {
 function structure(panel) {
   const sample = panel.sample;
   // the actions a panel offers draw their buttons once: a change of them draws the panel again
+  // and so do the actions the rows of its edit columns reach, which leave its bar
+  const reached = rowActions(panel.sample);
   const acts = Array.isArray(panel.actions)
-    ? "#" + panel.actions.map((a) => a.id + "@" + (groupName(a) || "")).join(",") : "";
+    ? "#" + panel.actions.map((a) => a.id + "@" + (groupName(a) || "")).join(",") + "~" + reached.edits.join(",")
+      + "/" + reached.undos.join(",") : "";
   if (!sample) return "facts" + acts;
   if (sample.error) return "error" + acts;
   const keys = (values) => (values || []).map((v) => v.key + (v.kind === "table" ? "#" : "")).join(",");
@@ -2431,8 +2671,8 @@ function scopeView(container, panel, group, values, charts) {
         const t = tiles.get(value.key);
         if (t) setTile(t, value, previous(panel.id, group, value.key));
         const holder = tableBoxes.get(value.key);
-        if (holder) redrawTable(holder, value.kind === "table" ? sampleTable(value, panel.id)
-          : el("p", "absent", value.reason || "not available"));
+        if (holder && value.kind === "table") drawSampleTable(holder, value, panel.id, null);
+        else if (holder) redrawTable(holder, el("p", "absent", value.reason || "not available"));
       }
       for (const box of boxes) drawChart(box, panel.id, group, snapshot.console.time, pollMillis(snapshot));
     },
@@ -2483,16 +2723,20 @@ function panelView(panel, snapshot) {
     panelArea.append(bar);
   }
   for (const key of [...actionRows.keys()]) if (key.startsWith(panel.id + "\u0000")) actionRows.delete(key);
+  openEdit = null;                        // an edit belongs to the tables drawn before
+  // the actions the rows of an edit column reach: the bar folds the one they edit with, and leaves out their resets
+  const reached = rowActions(panel.sample);
   const rows = actions.map((action) => {
     const group = groupName(action);
     const outlet = group === null ? inlineOutlet(action.id, panel.id) : groupOutlet(state, action.id, (id) => {
       const tab = groupTabs.get(group);
       if (tab) tab.changed(id);
     });
-    const row = actionRow(panel.id, action, outlet, selection);
+    const row = actionRow(panel.id, action, outlet, selection, group === null && reached.edits.includes(action.id));
     actionRows.set(actionKey(panel.id, row.id), row);
     return row;
   });
+  const inBar = (row) => !row.group && !(reached.undos.includes(row.id) && !reached.edits.includes(row.id));
   const byGroup = new Map();              // the grouped rows, by group in order of first appearance
   for (const row of rows) {
     if (!row.group) continue;
@@ -2555,7 +2799,7 @@ function panelView(panel, snapshot) {
   if (panel.summary) box.append(el("p", "summary", panel.summary));
   const opens = openButtons(panel.lines);
   if (opens) box.append(opens);
-  loose = actionsBar(rows.filter((row) => !row.group), (row) => row.offers(state.choice));
+  loose = actionsBar(rows.filter(inBar), (row) => row.offers(state.choice));
   if (loose) box.append(loose.bar);
   const anomalies = anomaliesOf(panel.id, snapshot);
   if (anomalies.length) {
@@ -2793,6 +3037,7 @@ function received(snapshot) {
   const known = snapshot.console.boot === page.boot;
   if (!known) {
     history.clear();                       // a new boot: its history starts again, its boot facts are drawn again
+    rowNotes.clear();                      // and what a row's edit or reset said was about the boot before
     page.since = -1;
     page.boot = snapshot.console.boot;
     page.view = null;

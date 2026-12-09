@@ -45,7 +45,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The {@code config} panel's actions: {@code override} sets a key as a system property and asks the reload loop for
  * a swap, after checking the value against the type of the key; {@code reset} puts back what the launch gave. Their
- * table shows each key's type, a replay of its override and the keys the console overrode.
+ * table shows each key's type, an edit of its value in place and the keys the console overrode.
  */
 class ConfigPanelOverrideTest {
 
@@ -341,29 +341,69 @@ class ConfigPanelOverrideTest {
         assertNull(properties.getProperty("greeting.message"));
     }
 
+    /**
+     * The labels the page shows: the override's is the line that sets a key the table does not list, the reset's
+     * the name of the button that resets one row.
+     */
     @Test
-    void theTableGivesEachKeyItsTypeAndAReplayOfItsOverride() {
-        assertEquals(List.of("key", "value", "type", "replay", "status", "source", "ordinal"),
+    void theActionsAreLabelledForTheRowsThatReachThem() {
+        ConfigPanel panel = panel();
+
+        assertEquals("Set another key", action(panel, "override").label());
+        assertEquals("Reset to the launch value", action(panel, "reset").label());
+    }
+
+    @Test
+    void theTableGivesEachKeyItsTypeAndAnEditOfItsValue() {
+        assertEquals(List.of("key", "value", "type", "edit", "status", "source", "ordinal"),
                 List.copyOf(ConfigPanel.COLUMNS));
         assertEquals(List.of("vidocq.http.port", "8081", "int", "override {\"key\":\"vidocq.http.port\",\"value\":"
-                + "\"8081\",\"$shape\":{\"value\":{\"type\":\"integer\"}}}", "report not written yet", "PropertiesFile",
-                "100"), ConfigPanelTest.rows(table(panel())).stream()
+                + "\"8081\",\"$edit\":\"value\",\"$shape\":{\"value\":{\"type\":\"integer\"}},\"$undo\":\"reset\"}",
+                "report not written yet", "PropertiesFile", "100"), ConfigPanelTest.rows(table(panel())).stream()
                 .filter(row -> row.getFirst().equals("vidocq.http.port")).findFirst().orElseThrow());
 
-        Map<String, List<String>> rows = rowsByKey(panel(), "type", "replay");
+        Map<String, List<String>> rows = rowsByKey(panel(), "type", "edit");
         assertEquals("string", rows.get("greeting.message").get(0));
-        assertEquals("override {\"key\":\"greeting.message\",\"value\":\"Hello\"}",
-                rows.get("greeting.message").get(1), "no shape: a text field");
+        assertEquals("override {\"key\":\"greeting.message\",\"value\":\"Hello\",\"$edit\":\"value\","
+                + "\"$undo\":\"reset\"}", rows.get("greeting.message").get(1), "no shape: a text field");
         assertEquals("", rows.get("db.url").get(0), "no type known");
     }
 
     @Test
-    void aReplayNeverCarriesASecretNorAValueShownWithoutItsCredentials() {
-        Map<String, List<String>> rows = rowsByKey(panel(), "replay");
+    void anEditNeverCarriesASecretNorAValueShownWithoutItsCredentials() {
+        Map<String, List<String>> rows = rowsByKey(panel(), "edit");
 
-        assertEquals("override {\"key\":\"db.password\",\"value\":\"***\"}", rows.get("db.password").getFirst());
-        assertEquals("override {\"key\":\"db.url\",\"value\":\"***\"}", rows.get("db.url").getFirst(),
-                "the user types the whole URL again");
+        assertEquals("override {\"key\":\"db.password\",\"value\":\"***\",\"$edit\":\"value\",\"$undo\":\"reset\"}",
+                rows.get("db.password").getFirst());
+        assertEquals("override {\"key\":\"db.url\",\"value\":\"***\",\"$edit\":\"value\",\"$undo\":\"reset\"}",
+                rows.get("db.url").getFirst(), "the user types the whole URL again");
+    }
+
+    /** The server decides per row: a key the override refuses offers no edit, so the page shows no button. */
+    @Test
+    void aKeyTheOverrideRefusesOffersNoEdit() {
+        Map<String, List<String>> rows = rowsByKey(panel(Map.of("vidocq.app.layer", "boot", "vidocq.app.module",
+                "app", "vidocq.devconsole.port", "0", "vidocq.profile", "dev")), "edit");
+
+        for (String key : List.of("vidocq.app.layer", "vidocq.app.module", "vidocq.devconsole.port",
+                "vidocq.profile")) {
+            assertEquals(List.of(""), rows.get(key), key);
+            assertTrue(run(panel(), "override", Map.of("key", key, "value", "x")).error(), "refused: " + key);
+        }
+        assertFalse(rows.get("vidocq.http.port").getFirst().isEmpty());
+    }
+
+    /** Only a key the console overrode can be reset: its edit says it changed, which shows the reset button. */
+    @Test
+    void anOverriddenKeyIsMarkedChangedForItsReset() {
+        overrides.set("greeting.count", "7");
+
+        Map<String, List<String>> rows = rowsByKey(panel(Map.of("greeting.count", "7")), "edit");
+
+        assertEquals("override {\"key\":\"greeting.count\",\"value\":\"7\",\"$edit\":\"value\",\"$shape\":{\"value\":"
+                + "{\"type\":\"integer\"}},\"$undo\":\"reset\",\"$changed\":true}",
+                rows.get("greeting.count").getFirst());
+        assertFalse(rows.get("greeting.message").getFirst().contains("$changed"), "not overridden");
     }
 
     @Test
@@ -390,7 +430,7 @@ class ConfigPanelOverrideTest {
     }
 
     @Test
-    void outsideADevLaunchTheTableHasNoReplayAndTheFactsNoOverrides() {
+    void outsideADevLaunchTheTableHasNoEditAndTheFactsNoOverrides() {
         ConfigPanel panel = ConfigPanel.of(new VidocqConfigImpl(List.of(new ConfigPanelTest.Source("PropertiesFile", 100,
                         Map.of("vidocq.http.port", "8081")))), LaunchMode.TEST, Optional::empty, TYPES, overrides,
                 ReloadSignal.of(reloadFile.toString()));

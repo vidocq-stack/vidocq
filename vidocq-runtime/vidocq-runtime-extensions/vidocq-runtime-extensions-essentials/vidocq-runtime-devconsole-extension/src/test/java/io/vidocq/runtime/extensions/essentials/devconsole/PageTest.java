@@ -330,15 +330,67 @@ class PageTest {
     void anActionPublishesEveryOutcomeToItsOutletWithTheWordingOfToday() {
         String script = file("console.js");
 
-        assertTrue(script.contains("function actionRow(panelId, action, outlet, selection)"),
+        assertTrue(script.contains("function actionRow(panelId, action, outlet, selection, folded)"),
                 "where results show is the outlet's");
         assertTrue(script.contains("function inlineOutlet(actionId, panelId)"), "the panel's own bar keeps its look");
         assertTrue(script.contains("const started = performance.now();"), "the round trip the page measures");
-        for (String wording : List.of("\"No token: reload the page.\"", "\"the console did not answer\"",
-                "\"another action of this panel is running\"", "\"still running after 60 s: the outcome will show here\"",
-                "\"failed: \" + answer.error", "\"refused (\" + response.status + \")\"")) {
+        for (String wording : List.of("\"No token: reload the page.\"", "\"the console did not answer\"")) {
             assertTrue(script.contains(wording), "the wording the page uses today: " + wording);
         }
+        // what an answer says is the core's, the same for a form and for a row's tick
+        assertTrue(script.contains("actionOutcome(response.status, answer)"), "the answer read by the core");
+        String core = file("editor-core.js");
+        for (String wording : List.of("\"another action of this panel is running\"",
+                "\"still running after 60 s: the outcome will show here\"", "\"failed: \" + answer.error",
+                "\"refused (\" + status + \")\"")) {
+            assertTrue(core.contains(wording), "the wording the page uses today: " + wording);
+        }
+    }
+
+    /**
+     * An edit column (dev-console-panels.adoc, "An edit column"): an Edit button turns the value cell of its row into
+     * a field with a tick and a cross, icon buttons with an accessible name; the tick or Enter sends the action of the
+     * cell through the same POST as a form, the cross or Escape puts the cell back and sends nothing. A poll keeps an
+     * open edit and its text; a changed row gets a reset button, sent without a dialog.
+     */
+    @Test
+    void anEditColumnTurnsItsRowsValueIntoAFieldWithATickAndACross() {
+        String script = file("console.js");
+
+        assertTrue(file("editor-core.js").contains("export const EDIT_COLUMN = \"edit\";"), "PanelSample.EDIT_COLUMN");
+        assertTrue(script.contains("const plan = readEdit(cell, columns);"), "the cell read by the core");
+        assertTrue(script.contains("const field = editField(plan);"), "the field follows the key's type");
+        assertTrue(script.contains("editBody(edit.plan, edit.read())"), "what the tick sends is the core's");
+        assertTrue(script.contains("const undo = undoCall(plan);"), "the reset is offered on a changed row only");
+        assertTrue(script.contains("keptEdit(open.identity, columns, rows)"), "a poll keeps an open edit");
+        assertTrue(script.contains("editKey(event.key)"), "Enter applies, Escape cancels");
+        assertTrue(script.contains("callAction(panelId, "), "the POST of a form, its Origin and its token");
+        for (String name : List.of("\"Edit\"", "\"Apply\"", "\"Cancel\"")) {
+            assertTrue(script.contains(name), "an accessible name: " + name);
+        }
+        for (String icon : List.of("\"\\u2713\"", "\"\\u2715\"", "\"\\u21BA\"")) {
+            assertTrue(script.contains(icon), "an icon button: " + icon);
+        }
+        String style = file("console.css");
+        assertTrue(rule(style, "button.icon {").contains("line-height: 1"), "an icon button as high as the row");
+        assertTrue(rule(style, ".ext.sample td.editing {").contains("padding-top: 0"),
+                "the field takes the padding the text had: the row does not jump");
+        assertTrue(rule(style, ".edit-error {").contains("var(--crit)"), "a refusal under the field");
+    }
+
+    /**
+     * The actions the rows reach leave the panel's bar: the one a row edits with is folded into one line, its label
+     * as summary, its fields and a tick; the one a row resets with is not drawn at all.
+     */
+    @Test
+    void theActionsTheRowsReachLeaveTheBar() {
+        String script = file("console.js");
+
+        assertTrue(script.contains("const reached = rowActions(panel.sample);"), "read from the sample");
+        assertTrue(script.contains("el(\"details\", \"action-fold\")"), "one folded line");
+        assertTrue(script.contains("reached.undos.includes(row.id) && !reached.edits.includes(row.id)"),
+                "a reset reached from the rows only is not drawn");
+        assertTrue(script.contains("rowActions(panel.sample)"), "a change of them draws the panel again");
     }
 
     @Test
@@ -355,7 +407,8 @@ class PageTest {
         assertTrue(script.contains("function resultBlock(result, actionId, panelId)"),
                 "the result, apart from the form");
         assertTrue(script.contains("\"No call yet\""), "before the first call");
-        assertTrue(script.contains("function sampleTable(value, panelId, keep)"), "a table filtered to a group");
+        assertTrue(script.contains("function sampleTable(value, panelId, keep, holder)"),
+                "a table filtered to a group");
         assertTrue(script.contains("(id) => groupOf.get(id) === name"), "the rows of this group's actions only");
         assertTrue(script.contains("if (keep && !kept) return el(\"p\", \"absent\", \"No call yet\");"),
                 "a history with no row of the group says so");
@@ -384,7 +437,7 @@ class PageTest {
     void aServerOutcomeKeepsTheBodyOfThisPagesOwnCallOnlyAndADevReloadKeepsTheResults() {
         String script = file("console.js");
 
-        assertTrue(script.contains("publish(answer.error === true ? \"error\" : \"ok\", answer.result, { millis, answer, mine: true });"),
+        assertTrue(script.contains("sent.answered ? { millis: sent.millis, answer: sent.answer, mine: true }"),
                 "the answer of this page's own call is marked as such");
         assertTrue(script.contains("const own = current && current.mine && current.state !== \"running\" ? current : null;"),
                 "a newer server outcome carries the body over only from this page's own call, once");
@@ -400,8 +453,10 @@ class PageTest {
         assertTrue(script.contains("box.replaceChildren(...next.childNodes);"),
                 "the new table goes into the scrolling box already on the page, which a drag keeps holding");
         assertTrue(script.contains("box.scrollLeft = left;"), "the horizontal scroll is put back");
-        assertTrue(script.contains("redrawTable(holder, value.kind === \"table\""), "a panel's tables");
-        assertTrue(script.contains("redrawTable(historyHolders.get(key), value.kind === \"table\""),
+        assertTrue(script.contains("redrawTable(holder, sampleTable(value, panelId, keep, holder));"),
+                "a sample's table, drawn by drawSampleTable");
+        assertTrue(script.contains("drawSampleTable(holder, value, panel.id, null)"), "a panel's tables");
+        assertTrue(script.contains("drawSampleTable(holder, value, panelId, (id) => groupOf.get(id) === name)"),
                 "a group tab's history");
         assertFalse(script.contains("holder.replaceChildren(value.kind"), "no table redrawn with a new scrolling box");
     }
@@ -729,8 +784,9 @@ class PageTest {
         assertTrue(script.contains("function replayButton(panelId, cell)"), "a replay is a button, or null");
         assertTrue(script.contains("tr.append(el(\"td\", /^\\d+$/.test(cell) ? \"n\" : null, cell));"),
                 "a cell that is no replay is drawn as any other cell");
-        assertTrue(script.contains("i === replayAt && buttons ? \"\" : column"),
+        assertTrue(script.contains("body.querySelector(\"button.replay\") ? [at.replay] : []"),
                 "the header stays when no cell of the column is a replay");
+        assertTrue(script.contains("blank.has(i) ? \"\" : column"), "and only then is it blank");
     }
 
     @Test

@@ -221,11 +221,11 @@ class ConfigPanelTest {
 
     /**
      * What a developer acts on first, so that it stays in sight in a panel narrower than the table: the key, its
-     * value, its type and the replay of its override; where the value comes from last.
+     * value, its type and the edit of its value; where the value comes from last.
      */
     @Test
     void theColumnsPutWhatTheDeveloperActsOnFirst() {
-        assertEquals(List.of("key", "value", "type", "replay", "status", "source", "ordinal"),
+        assertEquals(List.of("key", "value", "type", "edit", "status", "source", "ordinal"),
                 table(sampled(devPanel()), "keys").get("columns"));
         assertEquals(List.of("key", "value", "type", "status", "source", "ordinal"),
                 table(sampled(panel(LaunchMode.TEST, Optional::empty)), "keys").get("columns"));

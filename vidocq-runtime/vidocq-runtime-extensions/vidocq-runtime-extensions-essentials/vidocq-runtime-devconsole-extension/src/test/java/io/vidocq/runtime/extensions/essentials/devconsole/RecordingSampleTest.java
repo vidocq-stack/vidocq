@@ -233,6 +233,24 @@ class RecordingSampleTest {
         assertEquals("", rows.get(1).get(1), "a replay cell past its limit is emptied, never cut");
     }
 
+    /** An edit cell is a replay cell with more members: kept whole as well, since a cut would break its JSON. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void anEditCellIsKeptWholeUpToItsLimitAndEmptiedPastIt() {
+        RecordingSample sample = new RecordingSample();
+        String edit = "override {\"key\":\"k\",\"value\":\"" + "a".repeat(300) + "\",\"$edit\":\"value\"}";
+        String tooLong = "override {\"key\":\"k\",\"value\":\"" + "a".repeat(PanelSample.MAX_REPLAY_CELL) + "\"}";
+
+        sample.table("keys", List.of("key", "value", PanelSample.EDIT_COLUMN),
+                List.of(List.of("k", "a".repeat(300), edit), List.of("k", "b", tooLong), List.of("r", "c", "")));
+
+        List<List<String>> rows = (List<List<String>>) values(written(sample)).get(0).get("rows");
+        assertEquals(200, rows.get(0).get(1).length(), "another column is cut as always");
+        assertEquals(edit, rows.get(0).get(2));
+        assertEquals("", rows.get(1).get(2), "an edit cell past its limit is emptied, never cut");
+        assertEquals("", rows.get(2).get(2), "a row that offers no edit");
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void aReplayColumnCellThatIsNoReplayIsPlainTextCutAsAnyOther() {

@@ -44,6 +44,9 @@ export { readGraph, graphLayout } from "./editor-core.js";
 export { downloadOf, downloadName } from "./editor-core.js";
 export { valueField, replayField } from "./editor-core.js";
 export { numericColumns } from "./editor-core.js";
+export { EDIT_COLUMN, readEdit, editField, editBody, undoCall, editIdentity, keptEdit, editKey, rowActions }
+  from "./editor-core.js";
+export { actionOutcome } from "./editor-core.js";
 
 /** Past this many characters, no colours and no diagnostics: the textarea alone. */
 const LIMIT = 100_000;

@@ -77,7 +77,25 @@ public interface PanelSample {
      */
     String REPLAY_COLUMN = "replay";
 
-    /** The longest cell of a {@value #REPLAY_COLUMN} column the console keeps. */
+    /**
+     * The header of a {@link #table table} column the page turns into an "Edit" button that edits one cell of the
+     * row in place. Each cell is a {@value #REPLAY_COLUMN} cell, the id of an action of the same panel, a space, then
+     * a JSON object of its string arguments by name, with members that are no argument: {@code "$edit"}, the
+     * argument edited in place, whose value is the field's first one ({@code "***"} starts it empty);
+     * {@code "$column"}, the header of the column whose cell turns into the field, the argument's name when absent;
+     * {@code "$shape"}, the field each argument needs, as for a replay; {@code "$undo"}, the id of an action that
+     * puts the row back, sent with the cell's other arguments; and {@code "$changed": true} on a row that action can
+     * put back, which then gets a reset button. Such as
+     * {@code override {"key":"app.port","value":"8080","$edit":"value","$shape":{"value":{"type":"integer"}},
+     * "$undo":"reset"}}. The field's tick sends the action with the cell's arguments, the edited one as typed, and
+     * nothing is sent until then. An empty cell offers no edit on its row. The console keeps a cell whole up to
+     * {@value #MAX_REPLAY_CELL} characters, as a replay's. The actions a panel's edit cells name leave its bar: the
+     * one a row edits with is folded into one line, for a row the table does not have, and one named only by
+     * {@code "$undo"} is not drawn there.
+     */
+    String EDIT_COLUMN = "edit";
+
+    /** The longest cell of a {@value #REPLAY_COLUMN} or {@value #EDIT_COLUMN} column the console keeps. */
     int MAX_REPLAY_CELL = 4096;
 
     /**
