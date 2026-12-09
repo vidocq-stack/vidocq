@@ -567,9 +567,74 @@ public final class ProtobufJsonRuntime {
     }
 
     private static Any readAnyFromObject(JsonObject obj, int depth) throws java.io.IOException {
+        return readAnyParts(obj, depth).toAny();
+    }
+
+    /**
+     * An {@code Any} read from JSON, not encoded yet: its type URL, and its value as {@code payload} wrapped in one
+     * {@code Any} per type URL of {@code wrappers}, the innermost first. An {@code Any} holding an {@code Any} adds
+     * the inner type URL to the wrappers of the inner one, and the chain is encoded once, at the top: encoding each
+     * level as it was read copied every level below it (BUG-20261209-124).
+     */
+    private record AnyParts(String typeUrl, byte[] payload, List<String> wrappers) {
+
+        static AnyParts of(String typeUrl, byte[] value) {
+            return new AnyParts(typeUrl, value, new ArrayList<>());
+        }
+
+        /** This {@code Any} as the value of an {@code Any} of {@code outerTypeUrl}. */
+        AnyParts wrappedIn(String outerTypeUrl) {
+            wrappers.add(typeUrl);
+            return new AnyParts(outerTypeUrl, payload, wrappers);
+        }
+
+        Any toAny() throws IOException {
+            return new Any(typeUrl, wrappers.isEmpty() ? payload : encodeWrapped(payload, wrappers));
+        }
+    }
+
+    /** {@code payload} wrapped in one {@code Any} per type URL of {@code wrappers}, innermost first, in one array. */
+    private static byte[] encodeWrapped(byte[] payload, List<String> wrappers) throws IOException {
+        int n = wrappers.size();
+        byte[][] urls = new byte[n][];
+        // sizes[i]: the size of the value the i-th wrapper holds; sizes[n]: the whole.
+        int[] sizes = new int[n + 1];
+        sizes[0] = payload.length;
+        for (int i = 0; i < n; i++) {
+            urls[i] = wrappers.get(i).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            sizes[i + 1] = Math.addExact(lengthDelimitedSize(urls[i].length), lengthDelimitedSize(sizes[i]));
+        }
+        byte[] out = new byte[sizes[n]];
+        io.vidocq.champollion.protobuf.CodedOutputStream cos = io.vidocq.champollion.protobuf.CodedOutputStream
+                .newInstance(out);
+        for (int i = n - 1; i >= 0; i--) {
+            // Proto3, as the binary encoder writes an Any: an empty type_url or value is left out.
+            if (urls[i].length > 0) {
+                cos.writeTag(1, io.vidocq.champollion.protobuf.WireFormat.WIRETYPE_LENGTH_DELIMITED);
+                cos.writeRawVarint32(urls[i].length);
+                cos.writeRawBytes(urls[i], 0, urls[i].length);
+            }
+            if (sizes[i] > 0) {
+                cos.writeTag(2, io.vidocq.champollion.protobuf.WireFormat.WIRETYPE_LENGTH_DELIMITED);
+                cos.writeRawVarint32(sizes[i]);
+            }
+        }
+        cos.writeRawBytes(payload, 0, payload.length);
+        cos.flush();
+        return out;
+    }
+
+    /** The size of a length-delimited field of one-byte tag holding {@code length} bytes; 0 when it is empty. */
+    private static int lengthDelimitedSize(int length) {
+        return length == 0 ? 0
+                : Math.addExact(1 + io.vidocq.champollion.protobuf.CodedOutputStream.computeRawVarint32Size(length),
+                        length);
+    }
+
+    private static AnyParts readAnyParts(JsonObject obj, int depth) throws java.io.IOException {
         checkDepth(depth);
         // Spec: empty Any {} = default Any (type_url="", value=byte[0]).
-        if (obj.isEmpty()) return new Any("", new byte[0]);
+        if (obj.isEmpty()) return AnyParts.of("", new byte[0]);
         if (!obj.containsKey(ANY_TYPE)) {
             throw new java.io.IOException("Any object must contain @type");
         }
@@ -581,7 +646,7 @@ public final class ProtobufJsonRuntime {
         if (typeUrl.indexOf('/') < 0) {
             if (typeUrl.isEmpty() && obj.size() == 1) {
                 // {"@type": ""} seul = Any default.
-                return new Any("", new byte[0]);
+                return AnyParts.of("", new byte[0]);
             }
             throw new java.io.IOException("Any.@type invalid: '" + typeUrl + "' (expected base/full.name)");
         }
@@ -593,10 +658,14 @@ public final class ProtobufJsonRuntime {
             byte[] valueBytes = obj.get(ANY_VALUE) instanceof JsonString js
                     ? java.util.Base64.getDecoder().decode(js.getString())
                     : new byte[0];
-            return new Any(typeUrl, valueBytes);
+            return AnyParts.of(typeUrl, valueBytes);
+        }
+        if (type == Any.class && obj.get(ANY_VALUE) instanceof JsonObject inner) {
+            // An Any holding an Any, one level down: encoded with the chain it belongs to, not on its own.
+            return readAnyParts(inner, depth + 1).wrappedIn(typeUrl);
         }
         if (isWktClass(type)) {
-            return new Any(typeUrl, wktAnyValue(type, fullName, obj.get(ANY_VALUE), depth + 1));
+            return AnyParts.of(typeUrl, wktAnyValue(type, fullName, obj.get(ANY_VALUE), depth + 1));
         }
 
         // Ordinary message: its members are those of the object but @type, at the level of the object. They are
@@ -607,7 +676,7 @@ public final class ProtobufJsonRuntime {
             if (!entry.getKey().equals(ANY_TYPE)) builder.add(entry.getKey(), entry.getValue());
         }
         Object wrapped = readFromValue(type, builder.build(), depth);
-        return new Any(typeUrl, Protobuf.toByteArray(wrapped));
+        return AnyParts.of(typeUrl, Protobuf.toByteArray(wrapped));
     }
 
     /** The bytes of a WKT wrapped in an {@code Any}: its single "value" member, parsed through the WKT machinery. */
@@ -617,11 +686,7 @@ public final class ProtobufJsonRuntime {
             if (type == Empty.class) return new byte[0];
             throw new java.io.IOException("Any/" + fullName + " missing required 'value'");
         }
-        if (type == Any.class && v instanceof JsonObject jo) {
-            // Special case: Any wrapping Any. Recurse in DOM to avoid
-            // re-tokenizing via fromJsonString (which can loop in streaming).
-            return Protobuf.toByteArray(readAnyFromObject(jo, depth));
-        }
+        // An Any holding an Any as an object never comes here: readAnyParts encodes it with its chain.
         return Protobuf.toByteArray(readFromValue(type, v, depth));
     }
 

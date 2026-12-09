@@ -388,6 +388,8 @@ MyMessage m = Protobuf.parser(MyMessage.class).parseFrom(in);
   innermost is written: along one path from the top message, the writer unpacks at most 16 times the value of the
   outermost `Any` of the path, or 1 MiB if that is more, and fails the same way past it. A large payload in a few
   `Any` is written; the same payload copied through dozens of nested `Any` is not.
+  `ProtobufJson.fromJson` encodes a chain of `Any` holding one another once, at the top: it encoded each level as it
+  read it, copying every level below (BUG-20261209-124).
   These limits are fixed.
 
 A singular message field is read in place, in one pass: when the same field occurs more than once, the occurrences

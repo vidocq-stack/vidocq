@@ -6,6 +6,36 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261209-124 — Protobuf JSON: an `Any` holding an `Any` is encoded again at every level it is read
+
+- **Date**: 2026-12-09
+- **Status**: FIXED (branch `fix/champollion-protobuf-limits`), in part; see *Still open*.
+- **Module**: `champollion-protobuf` (`ProtobufJsonRuntime`).
+- **Symptom**: reported as an unbounded unwrapping of `Any` inside `Any`, with a copy of the payload per level, on
+  write (binary to JSON) and on read. The depth and the write side were fixed in the meantime (BUG-20261204-10:
+  100 levels on read; BUG-20261205-89: 100 levels and a budget of unpacked bytes on write); their tests reproduce the
+  reported shapes (1,000 and 20,000 levels, a 2 MB payload under 98 `Any`) and pass. What remained: `fromJson` of
+  an `Any` chain at the limit encoded each level on its own (`Protobuf.toByteArray` of the inner `Any`), copying the
+  payload once per level: a 356 KB document of 100 `Any` around a 256 KB `BytesValue` allocated 31 MB, 120 times
+  the payload. `google.protobuf.Any` is always registered, so no application type is needed.
+- **Minimal reproduction**: `AnyChainJsonTest.reading_a_chain_does_not_copy_the_payload_at_every_level`.
+- **Cause**: `wktAnyValue` returned the encoded bytes of the inner `Any`, which the outer level wrapped by encoding
+  again.
+- **Fix**: an `Any` read from JSON is kept as its parts until the top of the chain (`AnyParts`: the type URL, the
+  innermost payload, the type URLs of the `Any` wrapped around it), and the chain is encoded once into one array of
+  its exact size, as the binary encoder writes it (empty type URL or value left out). The same document now
+  allocates 5.5 MB, the parse included. `AnyChainJsonTest` checks the bytes against the chain built message by
+  message, and the JSON written back, at 1 to 101 levels, with empty and opaque inner `Any`.
+- **Not changed**: the JSON writer still parses `any.value()` on a stream of its own; its path depth (BUG-20261205-89)
+  bounds the recursion, and making the stream inherit the depth would refuse, for a `Value` nested in lists, a depth
+  the JSON reader accepts (the binary format counts two levels per list, JSON one). The JSON nesting limit of
+  `champollion-jsonp` (500) is above the 200 JSON levels the reader already allows inside an `Any`: it adds nothing
+  here.
+- **Still open** (read only): a chain through an application message (a message holding an `Any` that holds the
+  message again) is still encoded per level, `Protobuf.toByteArray` of each record: at most 100 levels, each copy
+  dropped once the level above holds it, so the allocation grows with the depth times the payload and the live memory
+  does not.
+
 ## BUG-20261209-123 — Protobuf: the stream decoder allocates the length a peer declares, and has no size limit
 
 - **Date**: 2026-12-09
