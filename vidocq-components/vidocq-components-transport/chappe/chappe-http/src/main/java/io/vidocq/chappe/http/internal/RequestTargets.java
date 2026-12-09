@@ -80,9 +80,9 @@ public final class RequestTargets {
      * {@code host[:port]} and that holds no byte a target may not hold; -1 otherwise.
      */
     private static int absoluteFormAuthorityEnd(String target) {
-        if (!holdsTargetBytesOnly(target)) return -1;
-        int authority = authorityStart(target);
-        if (authority < 0) return -1;
+        // The prefix first: an origin-form, what nearly every request carries, is not scanned.
+        int authority = target == null ? -1 : authorityStart(target);
+        if (authority < 0 || !holdsTargetBytesOnly(target)) return -1;
         int end = authorityEnd(target, authority);
         return end > authority && HostSyntax.isHost(target.substring(authority, end)) ? end : -1;
     }
