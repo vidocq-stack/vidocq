@@ -111,16 +111,18 @@ class NestingLimitsTest {
     @ValueSource(ints = {LIMIT + 1, 100_000, 1_000_000})
     void aVeryDeepDocumentEndsInAParsingExceptionNotAStackOverflow(int depth) {
         String json = arrays(depth);
-        assertThrows(JsonParsingException.class, () -> Json.createReader(new StringReader(json)).read());
-        assertThrows(JsonParsingException.class, () -> Json.createReader(new StringReader(json)).readArray());
+        var structure = Json.createReader(new StringReader(json));
+        assertThrows(JsonParsingException.class, structure::read);
+        var array = Json.createReader(new StringReader(json));
+        assertThrows(JsonParsingException.class, array::readArray);
         forEachSource(json, p -> {
             p.next();
             assertThrows(JsonParsingException.class, p::getArray);
         });
         forEachSource(json, p -> assertThrows(JsonParsingException.class, p::getValue));
         forEachSource(json, p -> assertThrows(JsonParsingException.class, () -> drain(p)));
-        String deepObjects = objects(depth);
-        assertThrows(JsonParsingException.class, () -> Json.createReader(new StringReader(deepObjects)).read());
+        var deepObjects = Json.createReader(new StringReader(objects(depth)));
+        assertThrows(JsonParsingException.class, deepObjects::read);
     }
 
     /** Only the open containers count: siblings, closed before the next opens, do not add up. */

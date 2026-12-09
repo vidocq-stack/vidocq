@@ -110,7 +110,7 @@ class FirstParseErrorOnADeepStackTest {
     /** An overflow, given by the safety net of {@code Jsonb} or before {@code fromJson}, or the parser's refusal. */
     private static boolean overflowOrRefusal(Object outcome) {
         return outcome instanceof StackOverflowError
-                || outcome instanceof JsonbException e && e.getCause() instanceof StackOverflowError
+                || (outcome instanceof JsonbException e && e.getCause() instanceof StackOverflowError)
                 || outcome instanceof JsonParsingException;
     }
 

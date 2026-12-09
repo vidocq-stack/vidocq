@@ -230,9 +230,11 @@ class JsonbNestingLimitsTest {
     @Test
     void theSystemPropertyAppliesToTheParserJsonbKeeps() throws InterruptedException {
         assertEquals(1, jsonb.fromJson(chain(3), Link.class).v());
+        String three = chain(3);
+        var reader = new StringReader(three);
         withProperty(DEPTH, "2", () -> {
-            assertThrows(JsonParsingException.class, () -> jsonb.fromJson(chain(3), Link.class));
-            assertThrows(JsonParsingException.class, () -> jsonb.fromJson(new StringReader(chain(3)), Link.class));
+            assertThrows(JsonParsingException.class, () -> jsonb.fromJson(three, Link.class));
+            assertThrows(JsonParsingException.class, () -> jsonb.fromJson(reader, Link.class));
             return null;
         });
         assertEquals(1, jsonb.fromJson(chain(3), Link.class).v());
@@ -257,7 +259,8 @@ class JsonbNestingLimitsTest {
 
     @Test
     void theMessageNamesTheProperty() {
-        var e = assertThrows(JsonParsingException.class, () -> jsonb.fromJson(chain(LIMIT + 1), Link.class));
+        String beyond = chain(LIMIT + 1);
+        var e = assertThrows(JsonParsingException.class, () -> jsonb.fromJson(beyond, Link.class));
         assertTrue(e.getMessage().contains(DEPTH), e::getMessage);
     }
 }
