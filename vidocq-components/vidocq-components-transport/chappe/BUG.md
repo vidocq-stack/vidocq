@@ -5,6 +5,27 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261209-114 — HTTP/2: a client's GOAWAY cancelled its streams in flight
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h2-hardening`
+- **Module**: `chappe-http` (`Http2Connection`)
+- **Origin**: seen while reviewing earlier HTTP/2 fixes; reproduced end to end
+- **Symptom**: `Http2Connection.handleGoaway` ended the frame loop on any GOAWAY of the client, and the end of the
+  connection cancelled every stream. RFC 9113 §6.8 makes GOAWAY a graceful shutdown: the client opens no new stream
+  and waits for the ones it opened. A client that shuts down that way (grpc-java and Netty send GOAWAY, then wait)
+  lost its pending responses.
+- **Minimal repro**: `Http2ClientGoawayTest.aStreamInFlightIsServedAfterTheClientsGoaway` (a handler held, then
+  GOAWAY(NO_ERROR) and a PING: the server closed the connection instead of acknowledging the PING and answering the
+  stream); red before the fix.
+- **Cause**: GOAWAY was handled as the end of the connection.
+- **Fix**: a GOAWAY(NO_ERROR) changes nothing: the frame loop goes on, the streams in flight are served, and the
+  connection ends when the client closes it, or `idleTimeout` after its last stream. A GOAWAY with an error code
+  still ends the connection at once (`aGoawayWithAnErrorEndsTheConnectionAtOnce`): the client closes it after. The
+  last stream id of the client's GOAWAY names streams the server opened, and Chappe opens none. Open: a client that
+  half-closes its side (FIN) after its GOAWAY still has its streams cancelled, as any end of the read side does. No
+  public API change.
+
 ## BUG-20261209-113 — HTTP/2: `Server.stop()` neither interrupted nor waited for the handlers of streams
 
 - **Date**: 2026-12-09

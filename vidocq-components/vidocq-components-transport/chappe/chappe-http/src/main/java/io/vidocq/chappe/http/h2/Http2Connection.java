@@ -1119,9 +1119,17 @@ public final class Http2Connection {
         }
     }
 
-    @SuppressWarnings("UnusedVariable") // GOAWAY payload not interpreted (best-effort)
+    /**
+     * The peer's GOAWAY (RFC 9113 §6.8). {@code NO_ERROR} is a graceful shutdown: the peer opens no new stream,
+     * waits for the ones it opened, then closes the connection; the frame loop goes on, so those streams are
+     * served to their end, their DATA, WINDOW_UPDATE and RST_STREAM frames read (BUG-20261209-114). Its last
+     * stream id names streams this endpoint opened, and a server opens none. Ending the connection here cancelled
+     * the streams in flight, and the peer lost their responses. A peer that never closes is ended by
+     * {@code idleTimeout} once its last stream is served. Any other code is a connection error of the peer, which
+     * closes the connection after it (§5.4.1): the loop ends, without a GOAWAY of its own.
+     */
     private void handleGoaway(Http2Frame.GoawayFrame frame) {
-        goawaySent = true;
+        if (frame.errorCode() != Http2ErrorCode.NO_ERROR.code()) goawaySent = true;
     }
 
     // -------------------------------------------------------------------------
