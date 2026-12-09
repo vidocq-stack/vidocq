@@ -6,6 +6,23 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261209-126 — Protobuf JSON: content after the document is accepted, a non-string `@type` throws `ClassCastException`
+
+- **Date**: 2026-12-09
+- **Status**: FIXED (branch `fix/champollion-protobuf-limits`).
+- **Module**: `champollion-protobuf` (`ProtobufJsonRuntime`).
+- **Symptom**: `ProtobufJson.fromJson(Point.class, "{\"x\":1} x")` returned `Point(1)`: the reader stopped after the
+  first value and never looked at the rest (`{...} {...}`, `{...}]`, `1 2` for a `Value` alike). An `Any` whose
+  `@type` is a number, `null`, a boolean, an object or an array threw `ClassCastException` (from
+  `JsonObject.getString`) instead of the `UncheckedIOException` of every other malformed `Any`.
+- **Minimal reproduction**: `JsonDocumentShapeTest`.
+- **Cause**: `fromJsonString` returned as soon as the message was read; `readAnyFromObject` called `getString` on a
+  member of any type.
+- **Fix**: after the message, the parser must be at the end of the input (white space allowed); anything else, a
+  syntax error there included, is an `IOException` ("Unexpected content after the JSON document"). `@type` is
+  checked to be a JSON string before it is read.
+- **Change of behaviour**: such documents are refused where they were read, or failed with another exception.
+
 ## BUG-20261209-125 — Protobuf: `Protobuf.parser` runs a `ServiceLoader` lookup at every call
 
 - **Date**: 2026-12-09

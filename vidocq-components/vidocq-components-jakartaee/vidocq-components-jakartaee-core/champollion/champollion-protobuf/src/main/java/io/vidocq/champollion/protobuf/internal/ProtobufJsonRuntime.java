@@ -638,7 +638,11 @@ public final class ProtobufJsonRuntime {
         if (!obj.containsKey(ANY_TYPE)) {
             throw new java.io.IOException("Any object must contain @type");
         }
-        String typeUrl = obj.getString(ANY_TYPE);
+        if (!(obj.get(ANY_TYPE) instanceof JsonString typeString)) {
+            // getString threw a ClassCastException on any other value (BUG-20261209-126).
+            throw new java.io.IOException("Any.@type must be a JSON string, got " + obj.get(ANY_TYPE).getValueType());
+        }
+        String typeUrl = typeString.getString();
         // Proto3 §any spec: @type must be of the form '<base>/<full.name>'
         // (typically type.googleapis.com/<full.name>). No slash = invalid.
         // Also: empty @type with other fields present = invalid (a partial Any
@@ -973,7 +977,23 @@ public final class ProtobufJsonRuntime {
     @SuppressWarnings("unchecked")
     public static <T> T fromJsonString(Class<T> type, String json) throws IOException {
         try (JsonParser parser = Json.createParser(new StringReader(json))) {
-            return (T) readFrom(type, parser, 0);
+            T message = (T) readFrom(type, parser, 0);
+            requireEnd(parser);
+            return message;
+        }
+    }
+
+    /**
+     * Refuses anything but white space after the document: {@code {...} x} read as the object alone
+     * (BUG-20261209-126).
+     */
+    private static void requireEnd(JsonParser parser) throws IOException {
+        try {
+            if (parser.hasNext()) {
+                throw new IOException("Unexpected content after the JSON document: " + parser.next());
+            }
+        } catch (jakarta.json.JsonException e) {
+            throw new IOException("Unexpected content after the JSON document", e);
         }
     }
 

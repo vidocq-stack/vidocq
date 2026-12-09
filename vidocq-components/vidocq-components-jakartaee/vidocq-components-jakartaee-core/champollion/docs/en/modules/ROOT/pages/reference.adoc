@@ -426,6 +426,13 @@ A length that, added to the position, passed `Integer.MAX_VALUE` wrapped around:
 as empty, and the bytes it claimed as fields of the enclosing message, from an array and from a stream alike. Such a
 length now fails as truncated, as in protobuf-java.
 
+[[protobuf-json-document]]
+== Protobuf JSON documents [.tag-new]#NEW#
+
+`ProtobufJson.fromJson` reads one JSON document: anything but white space after it is refused with an
+`UncheckedIOException` (`{"x":1} x` read as `{"x":1}`). The `@type` of an `Any` must be a JSON string: another value
+is refused the same way, where it threw a `ClassCastException` (BUG-20261209-126).
+
 == Compatibility
 
 * **Java**: 25 (LTS).
