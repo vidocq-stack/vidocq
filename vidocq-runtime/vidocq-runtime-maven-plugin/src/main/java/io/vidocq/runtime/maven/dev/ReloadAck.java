@@ -51,11 +51,15 @@ final class ReloadAck {
         return Files.getLastModifiedTime(reloadFile).toMillis();
     }
 
+    /**
+     * Whether the child acknowledged the signal {@code stamp}: its last boot answered it, or a later signal. The dev
+     * console asks for a swap by the same file (Vidocq/vidocq#1000), and the boot that answers it runs this signal's
+     * output too: the console changes no class.
+     */
     static boolean acknowledged(Path reloadFile, long stamp) {
         try {
-            return Files.readString(readyFile(reloadFile), StandardCharsets.UTF_8).strip()
-                    .equals(Long.toString(stamp));
-        } catch (IOException _) {
+            return Long.parseLong(Files.readString(readyFile(reloadFile), StandardCharsets.UTF_8).strip()) >= stamp;
+        } catch (IOException | NumberFormatException _) {
             return false;
         }
     }

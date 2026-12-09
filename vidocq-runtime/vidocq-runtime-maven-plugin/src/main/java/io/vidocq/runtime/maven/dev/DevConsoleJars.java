@@ -27,16 +27,20 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
  * The dev console for {@code vidocq:dev} (Vidocq/vidocq#143), from this plugin's own dependencies, as
- * {@link DevServicesExtensionJar} does for the dev services: the console and its SPI, each unless the project already
- * has it. The console serves its page over Chappe: without the project's HTTP server extension, nothing is added, so
- * that a CLI application never starts a listener because it runs under {@code vidocq:dev}.
+ * {@link DevServicesExtensionJar} does for the dev services: the console, its SPI and the reader of the key
+ * descriptions its {@code config} panel types the keys with, each unless the project already has it. The console
+ * serves its page over Chappe: without the project's HTTP server extension, nothing is added, so that a CLI
+ * application never starts a listener because it runs under {@code vidocq:dev}.
  */
 final class DevConsoleJars {
 
@@ -44,6 +48,14 @@ final class DevConsoleJars {
             "io.vidocq.runtime.extensions.essentials:vidocq-runtime-chappe-webserver-extension";
     static final String CONSOLE_KEY = "io.vidocq.runtime.extensions.essentials:vidocq-runtime-devconsole-extension";
     static final String SPI_KEY = "io.vidocq.runtime:vidocq-runtime-devconsole-spi";
+    /**
+     * The reader of the key descriptions, which the console requires since its {@code config} panel types the keys
+     * (Vidocq/vidocq#1000). Optional: an older console does not need it, and a runtime before 0.4.0 has none.
+     */
+    static final String CONFIG_KEYS_KEY = "io.vidocq.runtime:vidocq-runtime-config-keys";
+
+    /** What the console needs on the child's module path, in that order. */
+    private static final List<String> KEYS = List.of(CONSOLE_KEY, SPI_KEY, CONFIG_KEYS_KEY);
 
     private DevConsoleJars() {}
 
@@ -99,12 +111,46 @@ final class DevConsoleJars {
             onPath.add(artifact.getGroupId() + ":" + artifact.getArtifactId());
         }
         List<String> missing = new ArrayList<>();
-        for (String key : List.of(CONSOLE_KEY, SPI_KEY)) {
+        for (String key : KEYS) {
             if (!onPath.contains(key)) {
                 missing.add(key);
             }
         }
         return missing;
+    }
+
+    /** Whether the console starts without {@code key}, when it cannot be resolved: the key reader. */
+    static boolean optional(String key) {
+        return CONFIG_KEYS_KEY.equals(key);
+    }
+
+    /**
+     * The jar {@code resolver} gives for each of {@code keys}, by key, leaving out an {@link #optional} one it does
+     * not give; empty when it does not give another: a partial console, such as one without its SPI, would fail the
+     * child's boot.
+     */
+    static Optional<Map<String, Artifact>> resolveEach(List<String> keys, Function<String, Artifact> resolver) {
+        Map<String, Artifact> resolved = new LinkedHashMap<>();
+        for (String key : keys) {
+            Artifact artifact = resolver.apply(key);
+            if (artifact != null) {
+                resolved.put(key, artifact);
+            } else if (!optional(key)) {
+                return Optional.empty();
+            }
+        }
+        return Optional.of(resolved);
+    }
+
+    /**
+     * What {@code vidocq:dev} adds of the console: the {@link #missingKeys missing} jars, each from
+     * {@code resolver}, added by {@link #resolve}; nothing when {@link #resolveEach} finds only part of a console.
+     */
+    static List<Path> resolveMissing(Collection<Artifact> projectArtifacts, Set<String> addedKeys,
+            Function<String, Artifact> resolver, Consumer<String> info) {
+        return resolveEach(missingKeys(projectArtifacts, addedKeys), resolver)
+                .map(found -> resolve(found, projectArtifacts, info, addedKeys))
+                .orElse(List.of());
     }
 
     /** As {@link #resolve(Map, Collection, Consumer, Set)}, discarding which keys were actually added. */
@@ -114,7 +160,8 @@ final class DevConsoleJars {
     }
 
     /**
-     * The console and its SPI, unless the project already has either or lacks Chappe. {@code addedKeys} holds, on
+     * The console, its SPI and the key reader, unless the project already has one or lacks Chappe; the key reader
+     * is left out when {@code pluginArtifacts} lacks it ({@link #optional}). {@code addedKeys} holds, on
      * entry, the keys an earlier step already put on the path (the dev services bring the SPI too), which are not
      * added again; it collects the {@code groupId:artifactId} of every jar actually added, so the caller can seed
      * {@link DevModules#collect} with them: a companion whose own transitive dependencies include the SPI must not
@@ -131,11 +178,14 @@ final class DevConsoleJars {
             return List.of();
         }
         List<Path> jars = new ArrayList<>();
-        for (String key : List.of(CONSOLE_KEY, SPI_KEY)) {
+        for (String key : KEYS) {
             if (onPath.contains(key)) {
                 continue;
             }
             Artifact artifact = pluginArtifacts == null ? null : pluginArtifacts.get(key);
+            if ((artifact == null || artifact.getFile() == null) && optional(key)) {
+                continue;
+            }
             if (artifact == null || artifact.getFile() == null) {
                 throw new IllegalStateException("The vidocq plugin lacks " + key + ": a broken plugin installation");
             }

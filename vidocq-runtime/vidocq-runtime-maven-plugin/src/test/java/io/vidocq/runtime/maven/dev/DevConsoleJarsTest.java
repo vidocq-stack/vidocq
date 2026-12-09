@@ -41,6 +41,7 @@ import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -61,15 +62,33 @@ class DevConsoleJarsTest {
     }
 
     @Test
-    void withChappeTheConsoleAndItsSpiAreAddedUnlessDeclared(@TempDir Path dir) throws Exception {
+    void withChappeTheConsoleItsSpiAndTheKeyReaderAreAddedUnlessDeclared(@TempDir Path dir) throws Exception {
         Artifact chappe = artifact("io.vidocq.runtime.extensions.essentials",
                 "vidocq-runtime-chappe-webserver-extension", plainJar(dir, "chappe.jar"));
 
-        assertEquals(2, DevConsoleJars.resolve(pluginMapWithConsole(dir), List.of(chappe), i -> {}).size());
+        assertEquals(3, DevConsoleJars.resolve(pluginMapWithConsole(dir), List.of(chappe), i -> {}).size());
         Artifact declared = artifact("io.vidocq.runtime.extensions.essentials", "vidocq-runtime-devconsole-extension",
                 markedJar(dir, "declared-console.jar"));
-        assertEquals(1, DevConsoleJars.resolve(pluginMapWithConsole(dir), List.of(chappe, declared), i -> {}).size(),
-                "never twice: the declared console is kept");
+        Artifact keys = artifact("io.vidocq.runtime", "vidocq-runtime-config-keys", plainJar(dir, "declared-keys.jar"));
+        assertEquals(1, DevConsoleJars.resolve(pluginMapWithConsole(dir), List.of(chappe, declared, keys), i -> {})
+                .size(), "never twice: the declared console and its key reader are kept");
+    }
+
+    /**
+     * A console older than the config panel's types needs no key reader, and a runtime older than 0.4.0 has none to
+     * resolve: the console and its SPI are added without it.
+     */
+    @Test
+    void withoutTheKeyReaderTheConsoleAndItsSpiAreStillAdded(@TempDir Path dir) throws Exception {
+        Artifact chappe = artifact("io.vidocq.runtime.extensions.essentials",
+                "vidocq-runtime-chappe-webserver-extension", plainJar(dir, "chappe.jar"));
+        Map<String, Artifact> plugin = pluginMapWithConsole(dir);
+        plugin.remove(DevConsoleJars.CONFIG_KEYS_KEY);
+
+        assertEquals(List.of(dir.resolve("console.jar"), dir.resolve("console-spi.jar")),
+                DevConsoleJars.resolve(plugin, List.of(chappe), i -> {}));
+        assertTrue(DevConsoleJars.optional(DevConsoleJars.CONFIG_KEYS_KEY));
+        assertFalse(DevConsoleJars.optional(DevConsoleJars.SPI_KEY));
     }
 
     /**
@@ -85,8 +104,9 @@ class DevConsoleJarsTest {
 
         List<Path> jars = DevConsoleJars.resolve(pluginMapWithConsole(dir), List.of(chappe), i -> {}, addedKeys);
 
-        assertEquals(2, jars.size());
-        assertEquals(Set.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY), addedKeys);
+        assertEquals(3, jars.size());
+        assertEquals(Set.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY, DevConsoleJars.CONFIG_KEYS_KEY),
+                addedKeys);
     }
 
     /** Under vidocq:dev the dev services step already put the SPI on the path: the console step adds the console. */
@@ -98,8 +118,9 @@ class DevConsoleJarsTest {
 
         List<Path> jars = DevConsoleJars.resolve(pluginMapWithConsole(dir), List.of(chappe), i -> {}, onPath);
 
-        assertEquals(List.of(dir.resolve("console.jar")), jars);
-        assertEquals(Set.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY), onPath);
+        assertEquals(List.of(dir.resolve("console.jar"), dir.resolve("config-keys.jar")), jars);
+        assertEquals(Set.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY, DevConsoleJars.CONFIG_KEYS_KEY),
+                onPath);
     }
 
     /** Only what is neither declared nor already added needs resolving, so a declared console needs no repository. */
@@ -110,12 +131,48 @@ class DevConsoleJarsTest {
         Artifact console = artifact("io.vidocq.runtime.extensions.essentials", "vidocq-runtime-devconsole-extension",
                 markedJar(dir, "declared-console.jar"));
         Artifact spi = artifact("io.vidocq.runtime", "vidocq-runtime-devconsole-spi", plainJar(dir, "spi.jar"));
+        Artifact keys = artifact("io.vidocq.runtime", "vidocq-runtime-config-keys", plainJar(dir, "keys.jar"));
 
-        assertEquals(List.of(), DevConsoleJars.missingKeys(List.of(chappe, console, spi), Set.of()));
-        assertEquals(List.of(DevConsoleJars.CONSOLE_KEY),
+        assertEquals(List.of(), DevConsoleJars.missingKeys(List.of(chappe, console, spi, keys), Set.of()));
+        assertEquals(List.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.CONFIG_KEYS_KEY),
                 DevConsoleJars.missingKeys(List.of(chappe), Set.of(DevConsoleJars.SPI_KEY)));
-        assertEquals(List.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY),
+        assertEquals(List.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY, DevConsoleJars.CONFIG_KEYS_KEY),
                 DevConsoleJars.missingKeys(List.of(chappe), Set.of()));
+    }
+
+    /**
+     * What the repositories give: a missing key reader leaves the console its other jars (a runtime before 0.4.0
+     * has none), a missing console or SPI leaves no console at all, never a part of one that would fail the boot.
+     */
+    @Test
+    void aMissingKeyReaderIsSkippedAMissingSpiDropsTheConsole(@TempDir Path dir) throws Exception {
+        Map<String, Artifact> repository = pluginMapWithConsole(dir);
+        List<String> all = List.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY, DevConsoleJars.CONFIG_KEYS_KEY);
+
+        assertEquals(repository, DevConsoleJars.resolveEach(all, repository::get).orElseThrow());
+        repository.remove(DevConsoleJars.CONFIG_KEYS_KEY);
+        assertEquals(Set.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY),
+                DevConsoleJars.resolveEach(all, repository::get).orElseThrow().keySet());
+        repository.remove(DevConsoleJars.SPI_KEY);
+        assertTrue(DevConsoleJars.resolveEach(all, repository::get).isEmpty());
+    }
+
+    /** What {@code vidocq:dev} adds: only what is missing, through the repositories, and nothing of a partial console. */
+    @Test
+    void theMissingJarsAreResolvedAndAddedOnlyWhole(@TempDir Path dir) throws Exception {
+        Artifact chappe = artifact("io.vidocq.runtime.extensions.essentials",
+                "vidocq-runtime-chappe-webserver-extension", plainJar(dir, "chappe.jar"));
+        Map<String, Artifact> repository = pluginMapWithConsole(dir);
+        List<String> asked = new ArrayList<>();
+        Set<String> onPath = new HashSet<>(Set.of(DevConsoleJars.SPI_KEY));
+
+        assertEquals(List.of(dir.resolve("console.jar"), dir.resolve("config-keys.jar")),
+                DevConsoleJars.resolveMissing(List.of(chappe), onPath, key -> {
+                    asked.add(key);
+                    return repository.get(key);
+                }, i -> {}));
+        assertEquals(List.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.CONFIG_KEYS_KEY), asked);
+        assertEquals(List.of(), DevConsoleJars.resolveMissing(List.of(chappe), new HashSet<>(), key -> null, i -> {}));
     }
 
     /** This plugin's own resolved dependencies: the console, a marked jar, and its SPI, an ordinary API jar. */
@@ -125,6 +182,8 @@ class DevConsoleJarsTest {
                 "vidocq-runtime-devconsole-extension", markedJar(dir, "console.jar")));
         map.put(DevConsoleJars.SPI_KEY, artifact("io.vidocq.runtime", "vidocq-runtime-devconsole-spi",
                 plainJar(dir, "console-spi.jar")));
+        map.put(DevConsoleJars.CONFIG_KEYS_KEY, artifact("io.vidocq.runtime", "vidocq-runtime-config-keys",
+                plainJar(dir, "config-keys.jar")));
         return map;
     }
 

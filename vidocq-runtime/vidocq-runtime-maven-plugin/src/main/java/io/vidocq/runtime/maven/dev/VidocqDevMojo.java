@@ -1282,11 +1282,12 @@ public class VidocqDevMojo extends AbstractMojo {
     }
 
     /**
-     * The dev console and its SPI (Vidocq/vidocq#143), resolved through Aether under this plugin's own
-     * version, unless the application already has both or lacks Chappe. Never a {@code vidocq-runtime-maven-plugin}
-     * dependency: {@code vidocq-runtime-devconsole-extension} sits inside the {@code vidocq-runtime-extensions}
-     * reactor tree, whose parent pom activates this very plugin (checkpom) as a build tool on every extension —
-     * a compile/runtime edge back onto it from here would make the reactor cyclic.
+     * The dev console, its SPI and its key reader (Vidocq/vidocq#143, #1000), resolved through Aether under this
+     * plugin's own version, unless the application already has them or lacks Chappe; the key reader is optional
+     * ({@link DevConsoleJars#resolveEach}). Never a {@code vidocq-runtime-maven-plugin} dependency:
+     * {@code vidocq-runtime-devconsole-extension} sits inside the {@code vidocq-runtime-extensions} reactor tree, whose
+     * parent pom activates this very plugin (checkpom) as a build tool on every extension — a compile/runtime edge
+     * back onto it from here would make the reactor cyclic.
      *
      * <p>A jar that cannot be resolved (offline, or the local repository was never populated with this plugin's
      * own release) costs the console only: a warning is logged and {@code vidocq:dev} continues without it, the
@@ -1297,7 +1298,6 @@ public class VidocqDevMojo extends AbstractMojo {
      *                  {@link DevModules#collect} with them (spec §5.3 "never twice")
      */
     private List<Path> resolveDevConsole(Set<String> addedKeys) {
-        Map<String, Artifact> consoleArtifacts = new LinkedHashMap<>();
         // The console follows the application's Vidocq runtime, not this plugin (#148).
         String version = DevConsoleJars.runtimeVersion(project.getArtifacts(), pluginVersion);
         String mismatch = DevConsoleJars.versionWarning(version, pluginVersion);
@@ -1305,15 +1305,9 @@ public class VidocqDevMojo extends AbstractMojo {
             getLog().warn(mismatch);
         }
         // Only what the project does not declare and no earlier step added: a declared console needs no repository.
-        for (String key : DevConsoleJars.missingKeys(project.getArtifacts(), addedKeys)) {
-            Artifact artifact = resolveConsoleArtifact(key, version);
-            if (artifact == null) {
-                // A partial console (e.g. missing its SPI) would fail the child's boot — skip it entirely.
-                return List.of();
-            }
-            consoleArtifacts.put(key, artifact);
-        }
-        return DevConsoleJars.resolve(consoleArtifacts, project.getArtifacts(), getLog()::info, addedKeys);
+        // A partial console (e.g. missing its SPI) would fail the child's boot: none at all then.
+        return DevConsoleJars.resolveMissing(project.getArtifacts(), addedKeys,
+                key -> resolveConsoleArtifact(key, version), getLog()::info);
     }
 
     /**

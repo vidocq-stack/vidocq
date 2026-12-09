@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -60,6 +61,24 @@ class ReloadAckTest {
         assertTrue(ReloadAck.gate(reload, 42, Duration.ofSeconds(5), () -> true, warnings::add)
                 .await(() -> false));
         assertEquals(List.of(), warnings);
+    }
+
+    /**
+     * The dev console asks the child for a swap itself, by the same file (Vidocq/vidocq#1000): the boot that answers it
+     * writes a later stamp, and runs this request's output too, since the console changes no class. The plugin's
+     * next recompile must not wait two minutes for a stamp the file no longer holds.
+     */
+    @Test
+    void aBootThatAnsweredALaterSignalAnswersThisOneToo(@TempDir Path dir)
+            throws IOException, InterruptedException {
+        Path reload = dir.resolve(".vidocq-dev-reload");
+        Files.writeString(ReloadAck.readyFile(reload), "43\n");
+
+        assertTrue(ReloadAck.acknowledged(reload, 42));
+        assertTrue(ReloadAck.await(reload, 42, Duration.ofSeconds(5), () -> true));
+        assertFalse(ReloadAck.acknowledged(reload, 44));
+        Files.writeString(ReloadAck.readyFile(reload), "not a stamp\n");
+        assertFalse(ReloadAck.acknowledged(reload, 42));
     }
 
     @Test
