@@ -37,11 +37,13 @@ class DevSessionEndTest {
 
     private final AtomicInteger ended = new AtomicInteger();
     private final List<String> logged = new ArrayList<>();
+    private final List<String> warned = new ArrayList<>();
 
     @Test
     void aCleanExitOfItsOwnEndsTheSession() {
         CompletableFuture<Integer> exit = new CompletableFuture<>();
-        VidocqDevMojo.endSessionWhenTheApplicationStops(exit, () -> false, ended::incrementAndGet, logged::add);
+        VidocqDevMojo.endSessionWhenTheApplicationStops(exit, () -> false, ended::incrementAndGet, logged::add,
+                warned::add);
         assertEquals(0, ended.get(), "nothing before the child exits");
 
         exit.complete(0);
@@ -53,17 +55,38 @@ class DevSessionEndTest {
     @Test
     void aCrashKeepsTheSessionWaitingForAFix() {
         VidocqDevMojo.endSessionWhenTheApplicationStops(CompletableFuture.completedFuture(1), () -> false,
-                ended::incrementAndGet, logged::add);
+                ended::incrementAndGet, logged::add, warned::add);
 
         assertEquals(0, ended.get());
         assertTrue(logged.isEmpty());
     }
 
+    /**
+     * A failed boot, such as one on a value overridden in the dev console (Vidocq/vidocq#1000), ends the child and the
+     * console with it: the session says so, and how it comes back, rather than wait in silence.
+     */
+    @Test
+    void aCrashSaysTheApplicationIsDownUntilTheNextChange() {
+        VidocqDevMojo.endSessionWhenTheApplicationStops(CompletableFuture.completedFuture(1), () -> false,
+                ended::incrementAndGet, logged::add, warned::add);
+
+        assertEquals(1, warned.size(), warned.toString());
+        String warning = warned.getFirst();
+        assertTrue(warning.contains("exit code 1"), warning);
+        assertTrue(warning.contains("next change"), warning);
+        assertTrue(warning.contains("overridden in the dev console"), warning);
+    }
+
     @Test
     void aStopTheHostAskedForIsNotTheApplicationsOwn() {
         VidocqDevMojo.endSessionWhenTheApplicationStops(CompletableFuture.completedFuture(0), () -> true,
-                ended::incrementAndGet, logged::add);
+                ended::incrementAndGet, logged::add, warned::add);
+
+        // a respawn ends the child with a signal: its exit code is not zero, and nothing failed
+        VidocqDevMojo.endSessionWhenTheApplicationStops(CompletableFuture.completedFuture(143), () -> true,
+                ended::incrementAndGet, logged::add, warned::add);
 
         assertEquals(0, ended.get(), "a respawn or Ctrl+C stops the child through the host");
+        assertTrue(warned.isEmpty(), warned.toString());
     }
 }

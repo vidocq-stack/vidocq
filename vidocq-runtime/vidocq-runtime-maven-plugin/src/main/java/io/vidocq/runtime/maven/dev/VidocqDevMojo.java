@@ -884,24 +884,33 @@ public class VidocqDevMojo extends AbstractMojo {
     /**
      * Ends the whole dev session when the application stops itself: {@code Vidocq.shutdown()} ends the child with exit
      * code 0, and the session must not wait for the next change to respawn it. A non-zero exit (a failed boot, a crash)
-     * keeps today's behaviour: the session waits for a fix. A stop the host asked for ({@link ChildJvm#stop}: a respawn,
-     * Ctrl+C) is never taken for the application's own.
+     * keeps the session waiting for a fix, and says so: the dev console stopped with the application, so a value
+     * overridden there that failed the boot cannot be reset from it, and the next change starts a new JVM without it
+     * (Vidocq/vidocq#1000). A stop the host asked for ({@link ChildJvm#stop}: a respawn, Ctrl+C) is never taken for the
+     * application's own.
      */
     // package-private for the unit test.
     @SuppressWarnings("FutureReturnValueIgnored") // the chain only runs a callback when the child exits
     static void endSessionWhenTheApplicationStops(CompletableFuture<Integer> exit, BooleanSupplier stoppedByHost,
-            Runnable endSession, Consumer<String> info) {
+            Runnable endSession, Consumer<String> info, Consumer<String> warn) {
         exit.thenAccept(code -> {
-            if (code == 0 && !stoppedByHost.getAsBoolean()) {
+            if (stoppedByHost.getAsBoolean()) {
+                return;
+            }
+            if (code == 0) {
                 info.accept("The application stopped itself — ending dev mode.");
                 endSession.run();
+            } else {
+                warn.accept("The application stopped with exit code " + code + ", and the dev console with it: the"
+                        + " next change of the sources starts it again in a new JVM, without any value overridden"
+                        + " in the dev console.");
             }
         });
     }
 
     private void watchChild(ChildJvm child, Thread sessionThread) {
         endSessionWhenTheApplicationStops(child.onExit(), child::stoppedByHost, sessionThread::interrupt,
-                getLog()::info);
+                getLog()::info, getLog()::warn);
     }
 
     /** The first run, once the first boot completed (spec §7: the panel shows a result at once). */
