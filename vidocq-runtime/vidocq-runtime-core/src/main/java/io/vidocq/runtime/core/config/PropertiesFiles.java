@@ -30,10 +30,11 @@ import java.util.Properties;
 
 /**
  * Reads the configuration files of an application ({@code application.properties}, {@code vidocq.properties}, the
- * external file) as a {@link java.util.PropertyResourceBundle} reads its file since Java 9 (JEP 226): UTF-8, the
+ * external file) like a {@link java.util.PropertyResourceBundle} reads its file since Java 9 (JEP 226): UTF-8, the
  * encoding of a project; ISO-8859-1, the encoding of {@link Properties#load(InputStream)}, when the bytes are not
- * valid UTF-8, so that a file written for that rule keeps its meaning. A UTF-8 byte order mark at the start is
- * dropped, where {@code PropertyResourceBundle} keeps it in the first key. <code>&#92;uXXXX</code> escapes work in both
+ * valid UTF-8, so that a file written for that rule keeps its meaning. The choice holds for the whole file, where the
+ * JDK switches to ISO-8859-1 from the buffer of a few kilobytes that is not valid UTF-8 on. A UTF-8 byte order mark
+ * at the start is dropped, where {@code PropertyResourceBundle} keeps it in the first key. <code>&#92;uXXXX</code> escapes work in both
  * encodings (BUG-20261209-140, Vidocq/vidocq#1005).
  *
  * <p>Ravel reads its own files the same way, with its own helper: the core does not depend on Ravel.</p>

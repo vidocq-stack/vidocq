@@ -74,8 +74,8 @@ class PropertiesFilesTest {
 
     @Test
     void aMalformedEscapeIsRefusedAsByProperties() {
-        assertThrows(IllegalArgumentException.class,
-                () -> load("name=\\uZZZZ".getBytes(StandardCharsets.US_ASCII)));
+        byte[] malformed = "name=\\uZZZZ".getBytes(StandardCharsets.US_ASCII);
+        assertThrows(IllegalArgumentException.class, () -> load(malformed));
     }
 
     @Test

@@ -34,8 +34,10 @@ import java.util.Properties;
  *
  * <p>The bytes are decoded as UTF-8, the encoding of a project; when they are not valid UTF-8, as ISO-8859-1, the
  * encoding of {@link Properties#load(InputStream)}, so that a file written for that rule keeps its meaning. This is
- * what a {@link java.util.PropertyResourceBundle} does since Java 9 (JEP 226). A UTF-8 byte order mark at the start
- * is dropped, where {@code PropertyResourceBundle} keeps it in the first key. <code>&#92;uXXXX</code> escapes work in
+ * like a {@link java.util.PropertyResourceBundle} since Java 9 (JEP 226), with two differences: the choice holds for
+ * the whole file, where the JDK switches to ISO-8859-1 from the buffer of a few kilobytes that is not valid UTF-8 on;
+ * and a UTF-8 byte order mark at the start is dropped, where {@code PropertyResourceBundle} keeps it in the first
+ * key. <code>&#92;uXXXX</code> escapes work in
  * both encodings (BUG-20261209-141, Vidocq/vidocq#1005).</p>
  */
 public final class PropertiesFiles {

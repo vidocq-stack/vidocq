@@ -13,28 +13,32 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `vidocq-runtime-ravel-config-extension` (`VidocqPropertiesConfigSource`, `ApplicationPropertiesConfigSource`,
   `ExternalFileConfigSource`), `vidocq-runtime-mansart-pool-datasources-codegen` (`VidocqDataSourcesProcessor`),
   `vidocq-runtime-noether-persistence-units` (`Deployment`), `vidocq-runtime-tooling` (`KeyDoctor`, `ProjectDoctor`,
-  `DoctorFacts`, `ProjectSummary`), `vidocq-runtime-cli` (`vidocq config`)
+  `DoctorFacts`, `ProjectSummary`, `ExtensionConfig`), `vidocq-runtime-cli` (`vidocq config`)
 - **Symptom**: `greeting.name=Sébastien` in a UTF-8 `src/main/resources/vidocq.properties` reads `SÃ©bastien`
   through `VidocqConfig` and `@ConfigProperty`, with and without Ravel, in the application and in the dev console.
   The same for `application.properties` and the external file. At build, a named pool `vidocq.pool.café.url` gave
   the holder of `cafÃ©`, and Noether's persistence units took their values the same way. `vidocq config set` failed
-  on a file in ISO-8859-1 (`MalformedInputException`).
+  on a file in ISO-8859-1 (`MalformedInputException`), and `vidocq extension add` (`vidocq:add-extension`) wrote
+  no settings block in it ("Could not update vidocq.properties").
 - **Minimal reproduction**: `PropertiesFileConfigSourceTest.vidocqPropertiesIsReadAsUtf8` (core),
   `ConfigFileEncodingTest` (Config extension, and `vidocq-runtime-it-ravel-config` end to end),
   `ExternalConfigFileTest.theExternalFileIsReadAsUtf8`, `VidocqDataSourcesProcessorTest`,
   `VidocqPersistenceUnitsTest.atBuildTheFilesAreReadAsUtf8ElseAsIso88591`,
-  `KeyDoctorTest.theValuesAreReadAsTheApplicationReadsThem`, `CommandRunnerSaysLessTest.configSetRewritesAnIso88591FileInUtf8`:
+  `KeyDoctorTest.theValuesAreReadAsTheApplicationReadsThem`, `CommandRunnerSaysLessTest.configSetRewritesAnIso88591FileInUtf8`,
+  `ExtensionConfigTest.aFileInIso88591GetsItsBlockAndIsWrittenBackInUtf8`:
   red before the fix.
 - **Cause**: every reader called `Properties.load(InputStream)`, which decodes ISO-8859-1, while the project, its
   editors and `vidocq config set` write UTF-8.
-- **Fix**: the files are decoded as `PropertyResourceBundle` decodes them since Java 9 (JEP 226): UTF-8 first, strict;
-  ISO-8859-1 when the bytes are not valid UTF-8, so that a file written for the old rule keeps its meaning; then
+- **Fix**: the files are decoded like `PropertyResourceBundle` decodes them since Java 9 (JEP 226): UTF-8 first, strict;
+  ISO-8859-1 when the bytes are not valid UTF-8, so that a file written for the old rule keeps its meaning (for the whole file, where the JDK switches per buffer of a
+  few kilobytes); then
   `Properties.load(Reader)`, so `\u00e9` escapes still work. A UTF-8 byte order mark at the start is dropped
   (`PropertyResourceBundle` keeps it in the first key, which then matches nothing). One helper per side: core's
   `PropertiesFiles` for its two sources, Ravel's `io.vidocq.ravel.spi.PropertiesFiles` for the Config extension,
-  the tooling's `ConfigFileText` for the doctor and `vidocq config`; the Mansart processor and the Noether units
+  the tooling's `ConfigFileText` for the doctor, `vidocq config` and `vidocq extension add`, which write the whole
+  file back in UTF-8; the Mansart processor and the Noether units
   module, which depend on no runtime module, decode the file in a private method. Ravel's own file:
-  BUG-20261209-141. Docs: `configuration.adoc#encoding`.
+  BUG-20261209-141; Dirac without MicroProfile Config: BUG-20261209-142. Docs: `configuration.adoc#encoding`.
 
 ---
 

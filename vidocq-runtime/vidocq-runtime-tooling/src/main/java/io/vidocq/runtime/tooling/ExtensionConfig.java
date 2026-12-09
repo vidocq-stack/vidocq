@@ -88,7 +88,8 @@ public final class ExtensionConfig {
     public static boolean update(Path projectDir, Collection<String> ids, String app, Reporter reporter) {
         Path file = ConfigFile.target(projectDir);
         try {
-            String text = Files.isRegularFile(file) ? Files.readString(file) : "";
+            // Read as the runtime reads it, written back whole in UTF-8 (BUG-20261209-140).
+            String text = Files.isRegularFile(file) ? ConfigFileText.read(file) : "";
             String updated = append(text, ids, app);
             if (updated.equals(text)) {
                 return false;

@@ -6,6 +6,22 @@ minimal repro, cause hypothesis, status.
 
 ---
 
+## BUG-20261209-142 — Without MicroProfile Config, a UTF-8 `microprofile-config.properties` reads `CafÃ©` (Vidocq/vidocq#1005)
+
+- **Opening date**: 2026-12-09
+- **Status**: FIXED on `fix/config-properties-utf8`
+- **Symptom**: with no MicroProfile Config implementation, `mp.metrics.tags=app=Café` in a UTF-8
+  `META-INF/microprofile-config.properties` gives the tag value `CafÃ©`.
+- **Minimal reproduction**: `MetricsConfigTest.theFileIsReadAsUtf8ElseAsIso88591`: a class loader serving only that
+  file, written in UTF-8; red before the fix.
+- **Cause**: `MetricsConfig.valueWithoutMicroProfileConfig` called `Properties.load(InputStream)`, which decodes
+  ISO-8859-1. With MicroProfile Config the file goes through Ravel, which reads it as UTF-8 since BUG-20261209-141.
+- **Fix**: the file is decoded as Ravel decodes it: UTF-8, strict; ISO-8859-1, for the whole file, when the bytes
+  are not valid UTF-8; a UTF-8 byte order mark at the start dropped; then `Properties.load(Reader)`. A private method
+  of `MetricsConfig`: `dirac-core` does not depend on Ravel.
+
+---
+
 ## BUG-20261205-99 — The base metrics do not have the names, types, units and tags of the specification
 
 - **Opening date**: 2026-12-05

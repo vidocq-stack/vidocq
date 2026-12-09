@@ -26,6 +26,7 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.net.URL;
 import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Enumeration;
@@ -87,6 +88,29 @@ class MetricsConfigTest {
         thread.setContextClassLoader(null);
 
         assertNull(MetricsConfig.valueWithoutMicroProfileConfig(KEY));
+    }
+
+    /**
+     * BUG-20261209-142 (Vidocq/vidocq#1005): the file is read as UTF-8, else as ISO-8859-1, as Ravel and Vidocq read
+     * it; a byte order mark at the start is not part of the first key.
+     */
+    @Test
+    void theFileIsReadAsUtf8ElseAsIso88591(@TempDir Path root) throws IOException {
+        String cafe = "app=Caf" + (char) 0xE9;
+        assertEquals(cafe, tagsIn(root.resolve("utf8"), ("mp.metrics.tags=" + cafe).getBytes(StandardCharsets.UTF_8)));
+        assertEquals(cafe, tagsIn(root.resolve("latin1"),
+                ("mp.metrics.tags=" + cafe).getBytes(StandardCharsets.ISO_8859_1)));
+        assertEquals(cafe, tagsIn(root.resolve("bom"),
+                ((char) 0xFEFF + "mp.metrics.tags=" + cafe).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private String tagsIn(Path root, byte[] content) throws IOException {
+        Files.write(Files.createDirectories(root.resolve("META-INF")).resolve("microprofile-config.properties"),
+                content);
+        try (var loader = new URLClassLoader(new URL[] {root.toUri().toURL()}, null)) {
+            thread.setContextClassLoader(loader);
+            return MetricsConfig.valueWithoutMicroProfileConfig("mp.metrics.tags");
+        }
     }
 
     private static URLClassLoader configuredBy(Path root, String properties) throws IOException {

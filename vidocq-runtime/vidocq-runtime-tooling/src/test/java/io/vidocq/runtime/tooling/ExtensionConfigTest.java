@@ -20,7 +20,12 @@
 package io.vidocq.runtime.tooling;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
@@ -108,5 +113,22 @@ class ExtensionConfigTest {
     @Test
     void anExtensionWithoutConfigurationWritesNothing() {
         assertEquals(BASE, ExtensionConfig.append(BASE, List.of("rest-cassini"), "library"));
+    }
+
+    /**
+     * BUG-20261209-140 (Vidocq/vidocq#1005): a file written for the old rule, in ISO-8859-1, gets its block: it is read
+     * as the runtime reads it, and the whole file is written back in UTF-8.
+     */
+    @Test
+    void aFileInIso88591GetsItsBlockAndIsWrittenBackInUtf8(@TempDir Path dir) throws IOException {
+        Path file = Files.createDirectories(dir.resolve("src/main/resources")).resolve("vidocq.properties");
+        Files.writeString(file, "shop.chef=S\\u00e9bastien\nshop.city=Besan" + (char) 0xE7 + "on\n",
+                StandardCharsets.ISO_8859_1);
+
+        assertTrue(ExtensionConfig.update(dir, List.of("telemetry-humboldt"), "library", new RecordingReporter()));
+
+        String written = Files.readString(file, StandardCharsets.UTF_8);
+        assertTrue(written.startsWith("shop.chef=S\\u00e9bastien\nshop.city=Besan" + (char) 0xE7 + "on\n"), written);
+        assertEquals("library", PropertiesText.entries(written).get("otel.service.name"));
     }
 }

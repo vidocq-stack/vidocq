@@ -22,6 +22,11 @@ package io.vidocq.dirac.internal;
 import org.eclipse.microprofile.config.ConfigProvider;
 
 import java.io.IOException;
+import java.io.StringReader;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.util.Properties;
 
 /**
@@ -30,7 +35,7 @@ import java.util.Properties;
  * variables, {@code vidocq.properties}, a source the application adds.
  *
  * <p>Dirac also runs without MicroProfile Config: the system properties and
- * {@code META-INF/microprofile-config.properties} are read then.</p>
+ * {@code META-INF/microprofile-config.properties} are read then, the file decoded as UTF-8, else as ISO-8859-1.</p>
  */
 final class MetricsConfig {
 
@@ -64,7 +69,7 @@ final class MetricsConfig {
             while (resources.hasMoreElements()) {
                 try (var input = resources.nextElement().openStream()) {
                     var properties = new Properties();
-                    properties.load(input);
+                    properties.load(new StringReader(text(input.readAllBytes())));
                     var value = properties.getProperty(key);
                     if (value != null) {
                         return value;
@@ -76,6 +81,24 @@ final class MetricsConfig {
         }
 
         return null;
+    }
+
+    /**
+     * The text of a properties file, decoded as Ravel and Vidocq decode it: UTF-8, else ISO-8859-1 when the bytes are
+     * not valid UTF-8, a UTF-8 byte order mark at the start dropped (BUG-20261209-142). Dirac does not depend on Ravel,
+     * so it decodes the file itself.
+     */
+    private static String text(byte[] bytes) {
+        try {
+            String text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(bytes))
+                    .toString();
+            return text.startsWith("\uFEFF") ? text.substring(1) : text;
+        } catch (CharacterCodingException _) {
+            return new String(bytes, StandardCharsets.ISO_8859_1);
+        }
     }
 
     /** In its own class, so that nothing of the API is loaded when it is absent. */

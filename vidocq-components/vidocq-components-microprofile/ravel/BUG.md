@@ -9,8 +9,8 @@
 - **Cause**: `MicroprofilePropertiesConfigSource` called `Properties.load(InputStream)`, which decodes ISO-8859-1.
   The MicroProfile Config 3.1 specification names no encoding for the file.
 - **Fix**: `io.vidocq.ravel.spi.PropertiesFiles.load(Properties, InputStream)` (new, public, `ravel-api`) decodes the
-  file as `PropertyResourceBundle` does since Java 9 (JEP 226): UTF-8, strict; ISO-8859-1 when the bytes are not
-  valid UTF-8, so that a file written for the old rule keeps its meaning; then `Properties.load(Reader)`, so
+  file like `PropertyResourceBundle` does since Java 9 (JEP 226): UTF-8, strict; ISO-8859-1 when the bytes are not
+  valid UTF-8 (for the whole file, where the JDK switches per buffer of a few kilobytes), so that a file written for the old rule keeps its meaning; then `Properties.load(Reader)`, so
   `\u00e9` escapes still work. A UTF-8 byte order mark at the start is dropped. Vidocq's Config extension reads
   `vidocq.properties`, `application.properties` and the external file with it (runtime BUG-20261209-140).
   `PropertiesFilesTest`; docs: `config-sources.adoc#encoding`.
