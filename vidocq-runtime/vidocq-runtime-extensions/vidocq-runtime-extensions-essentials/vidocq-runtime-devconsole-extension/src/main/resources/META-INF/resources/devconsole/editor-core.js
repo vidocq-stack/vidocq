@@ -1872,6 +1872,29 @@ export function replayField(fixed, shapes, name, current) {
   return valueField(isObject(shapes) ? shapes[name] : null, current);
 }
 
+// ------------------------------------------------------------------------------------------------ a sample's table
+
+/**
+ * For each column of {@code rows}, whether the page aligns it to the right: every cell it has that is not empty is a
+ * whole number, and at least one is. A number alone in a column of text stays on the left, where a wide column would
+ * otherwise push it out of sight.
+ */
+export function numericColumns(rows) {
+  const numbers = [];
+  const seen = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!Array.isArray(row)) continue;
+    row.forEach((cell, i) => {
+      if (numbers[i] === undefined) numbers[i] = true;
+      const text = cell === null || cell === undefined ? "" : String(cell);
+      if (text === "") return;
+      seen[i] = true;
+      if (!/^\d+$/.test(text)) numbers[i] = false;
+    });
+  }
+  return Array.from(numbers, (number, i) => number === true && seen[i] === true);
+}
+
 /** What a replay writes in place of a value the table does not show: the field is left empty. */
 const MASKED_VALUE = "***";
 

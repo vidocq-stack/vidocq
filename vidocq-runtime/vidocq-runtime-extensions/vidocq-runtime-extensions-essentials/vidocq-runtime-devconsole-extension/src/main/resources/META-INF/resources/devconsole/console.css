@@ -519,6 +519,8 @@ a.link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; bo
 .ext th { font-family: var(--sans); font-size: 11.5px; font-weight: 600; color: var(--faint); text-align: left; padding: 0 22px 6px 0; }
 .ext td { padding: 5px 22px 5px 0; border-bottom: 1px solid var(--grid); font-variant-numeric: tabular-nums; }
 .ext td.n { text-align: right; }
+/* A sample's table: a long value is cut, whole on hover (its title), so that the columns after it stay in sight. */
+.ext.sample td { max-width: 48ch; overflow: hidden; text-overflow: ellipsis; }
 .kv + .scroll, .scroll + .kv { margin-top: 10px; }
 
 /* anomalies */

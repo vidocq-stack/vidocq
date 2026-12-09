@@ -406,6 +406,24 @@ class PageTest {
         assertFalse(script.contains("holder.replaceChildren(value.kind"), "no table redrawn with a new scrolling box");
     }
 
+    @Test
+    void aSampleTableAlignsAColumnOfNumbersAndCutsALongCellThatItsTitleShowsWhole() {
+        String script = file("console.js");
+        String table = script.substring(script.indexOf("function sampleTable("),
+                script.indexOf("function redrawTable("));
+
+        assertTrue(table.contains("el(\"table\", \"ext sample\")"), "a sample's table, cut; a report's is not");
+        assertTrue(table.contains("const numeric = numericColumns(value.rows || []);"),
+                "a column is numeric when every cell is a number, not one cell alone in a column of text");
+        assertTrue(table.contains("numeric[i] ? \"n\" : null"), "the column decides the alignment");
+        assertFalse(table.contains("/^\\d+$/.test(cell) ? \"n\""), "no cell aligned alone");
+        assertTrue(table.contains("if (cell.length > LONG_CELL) td.title = cell;"),
+                "a cut cell shows the whole of it on hover");
+        assertTrue(rule(file("console.css"), ".ext.sample td {").contains("max-width: 48ch"),
+                "a long value does not push the next columns out of sight");
+        assertTrue(rule(file("console.css"), ".ext.sample td {").contains("text-overflow: ellipsis"), "it is cut visibly");
+    }
+
     /** The declarations of the first rule of {@code style} that starts with {@code opening}, to its closing brace. */
     private static String rule(String style, String opening) {
         int start = style.indexOf(opening);

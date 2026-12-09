@@ -72,6 +72,7 @@ import { selectorOf, choicesOf, pickChoice, formArguments, takesChoice, offersCh
 import { readGraph, graphLayout, menuArguments } from "./editor.js";
 import { downloadOf, downloadName } from "./editor.js";
 import { replayField } from "./editor.js";
+import { numericColumns } from "./editor.js";
 
 const HISTORY_POINTS = 300;          // five minutes at one poll per second
 const WINDOW_MILLIS = 300_000;       // what a chart shows: the last five minutes
@@ -558,9 +559,10 @@ function setTile(t, value, before) {
  * a line that says so.
  */
 function sampleTable(value, panelId, keep) {
-  const table = el("table", "ext");
+  const table = el("table", "ext sample");
   const columns = value.columns || [];
   const replayAt = columns.indexOf(REPLAY_COLUMN);
+  const numeric = numericColumns(value.rows || []);
   const body = el("tbody");
   let buttons = 0;
   let kept = 0;
@@ -576,7 +578,9 @@ function sampleTable(value, panelId, keep) {
         td.append(button);
         tr.append(td);
       } else {
-        tr.append(el("td", /^\d+$/.test(cell) ? "n" : null, cell));
+        const td = el("td", numeric[i] ? "n" : null, cell);
+        if (cell.length > LONG_CELL) td.title = cell;
+        tr.append(td);
       }
     });
     body.append(tr);
@@ -649,6 +653,8 @@ const clockTime = (t) => typeof t === "number" ? new Date(t).toLocaleTimeString(
 const FILTER_FROM = 10;
 /** The header of a sample table column whose cells replay an action: PanelSample.REPLAY_COLUMN. */
 const REPLAY_COLUMN = "replay";
+/** The characters past which a cell of a sample's table is cut (console.css, .ext.sample td) and shown whole on hover. */
+const LONG_CELL = 48;
 /** What a panel writes in place of a secret: a replay leaves it for the user to type again. */
 const MASKED = "***";
 /** The rows of the actions on the page, by panel and action: what a Replay button fills. */
