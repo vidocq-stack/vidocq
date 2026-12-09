@@ -26,6 +26,11 @@ Ravel provides these built-in configuration sources, highest ordinal first. The 
 | Properties file at `META-INF/microprofile-config.properties` in the classpath. Standard Java properties format.
 |===
 
+[#encoding]
+=== Encoding of the properties files
+
+Ravel reads a properties file as UTF-8, the encoding of a project: `greeting.name=Sébastien` reads `Sébastien`. A file that is not valid UTF-8 is read as ISO-8859-1, the encoding of `java.util.Properties`, so that a file written for that rule keeps its meaning; this is what `java.util.PropertyResourceBundle` does since Java 9 (JEP 226). `\u00e9` escapes work in both, and a UTF-8 byte order mark at the start of the file is ignored. The profile files (`microprofile-config-<profile>.properties`) and, in a Vidocq application, `vidocq.properties`, `application.properties` and the file outside the application are read the same way. A source of your own that reads a file reads it the same way with `io.vidocq.ravel.spi.PropertiesFiles.load(properties, in)`. [.tag-new]#NEW# In 0.5.0 and earlier, the files were read as ISO-8859-1: `Sébastien` read `SÃ©bastien`.
+
 == Custom config sources via SPI
 
 To implement a custom configuration source, create a class implementing `ConfigSource`:

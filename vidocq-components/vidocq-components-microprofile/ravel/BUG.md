@@ -1,3 +1,20 @@
+## BUG-20261209-141 — `META-INF/microprofile-config.properties` written in UTF-8 reads `SÃ©bastien` (Vidocq/vidocq#1005)
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/config-properties-utf8`
+- **Symptom**: `greeting.name=Sébastien` in a UTF-8 `META-INF/microprofile-config.properties` (or a
+  `microprofile-config-<profile>.properties`) reads `SÃ©bastien` through `Config` and `@ConfigProperty`.
+- **Minimal reproduction**: `MicroprofilePropertiesConfigSourceTest.loadAll_reads_a_utf8_file_as_utf8`: a
+  class loader serving only that file, written in UTF-8; red before the fix.
+- **Cause**: `MicroprofilePropertiesConfigSource` called `Properties.load(InputStream)`, which decodes ISO-8859-1.
+  The MicroProfile Config 3.1 specification names no encoding for the file.
+- **Fix**: `io.vidocq.ravel.spi.PropertiesFiles.load(Properties, InputStream)` (new, public, `ravel-api`) decodes the
+  file as `PropertyResourceBundle` does since Java 9 (JEP 226): UTF-8, strict; ISO-8859-1 when the bytes are not
+  valid UTF-8, so that a file written for the old rule keeps its meaning; then `Properties.load(Reader)`, so
+  `\u00e9` escapes still work. A UTF-8 byte order mark at the start is dropped. Vidocq's Config extension reads
+  `vidocq.properties`, `application.properties` and the external file with it (runtime BUG-20261209-140).
+  `PropertiesFilesTest`; docs: `config-sources.adoc#encoding`.
+
 ## BUG-20261123-57 — The TCK script installs the branch into the shared `~/.m2`
 
 - **Date**: 2026-11-23

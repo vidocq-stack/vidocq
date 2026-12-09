@@ -22,7 +22,14 @@ package io.vidocq.ravel.internal;
 import org.eclipse.microprofile.config.spi.ConfigSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -111,5 +118,38 @@ class MicroprofilePropertiesConfigSourceTest {
         assertNotNull(sources);
         assertTrue(sources.isEmpty(), "Empty CL → no MP properties files");
         emptyCl.close();
+    }
+
+    /** BUG-20261209-141 (Vidocq/vidocq#1005): a file written in UTF-8 reads as written. */
+    @Test
+    void loadAll_reads_a_utf8_file_as_utf8() throws IOException {
+        assertEquals(UTF8_VALUE, valueIn(("name=" + UTF8_VALUE + "\n").getBytes(StandardCharsets.UTF_8)));
+    }
+
+    /** A file written for the old rule, ISO-8859-1, keeps its meaning: it is not valid UTF-8. */
+    @Test
+    void loadAll_reads_a_file_that_is_not_utf8_as_iso_8859_1() throws IOException {
+        assertEquals("Sébastien", valueIn("name=Sébastien\n".getBytes(StandardCharsets.ISO_8859_1)));
+    }
+
+    @Test
+    void loadAll_still_reads_unicode_escapes() throws IOException {
+        assertEquals("Sébastien", valueIn("name=S\\u00e9bastien\n".getBytes(StandardCharsets.US_ASCII)));
+    }
+
+    private static final String UTF8_VALUE = "Sébastien € 😀";
+
+    @TempDir
+    Path dir;
+
+    private String valueIn(byte[] content) throws IOException {
+        Path file = dir.resolve(MicroprofilePropertiesConfigSource.RESOURCE_PATH);
+        Files.createDirectories(file.getParent());
+        Files.write(file, content);
+        try (var loader = new URLClassLoader(new URL[] {dir.toUri().toURL()}, null)) {
+            List<MicroprofilePropertiesConfigSource> sources = MicroprofilePropertiesConfigSource.loadAll(loader);
+            assertEquals(1, sources.size());
+            return sources.getFirst().getValue("name");
+        }
     }
 }

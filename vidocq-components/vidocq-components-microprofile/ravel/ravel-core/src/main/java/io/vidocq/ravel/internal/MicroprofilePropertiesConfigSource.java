@@ -19,6 +19,7 @@
  */
 package io.vidocq.ravel.internal;
 
+import io.vidocq.ravel.spi.PropertiesFiles;
 import org.eclipse.microprofile.config.spi.ConfigSource;
 
 import java.io.IOException;
@@ -43,6 +44,8 @@ import java.util.Set;
  * <em>"There can be multiple of these files, e.g. one per JAR."</em>).</p>
  *
  * <p>Snapshot frozen at load time — no hot-reload (outside MP Config 3.1 spec).</p>
+ *
+ * <p>The file is decoded as UTF-8, else as ISO-8859-1 ({@link PropertiesFiles}).</p>
  */
 public final class MicroprofilePropertiesConfigSource implements ConfigSource {
 
@@ -103,7 +106,7 @@ public final class MicroprofilePropertiesConfigSource implements ConfigSource {
     private static MicroprofilePropertiesConfigSource loadOne(URL url, int defaultOrdinal) {
         var props = new Properties();
         try (InputStream in = url.openStream()) {
-            props.load(in);
+            PropertiesFiles.load(props, in);
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to load " + url, e);
         }
