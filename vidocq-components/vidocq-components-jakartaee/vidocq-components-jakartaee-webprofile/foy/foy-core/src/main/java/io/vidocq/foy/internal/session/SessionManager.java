@@ -145,6 +145,8 @@ public final class SessionManager implements AutoCloseable {
     private static final int IN_USE_REQUEUES = 64;
     /** The least recently used sessions one scan of the store collects, to make room for that many creations. */
     private static final int LRU_BATCH = 64;
+    /** How the WARNING lines about the session limit name the application. */
+    private static final String WEB_APPLICATION = "The web application ";
     /** The shortest time between two WARNING lines about the session limit. */
     private static final long LIMIT_WARNING_PERIOD_MILLIS = 60_000;
 
@@ -345,7 +347,7 @@ public final class SessionManager implements AutoCloseable {
             if (count < maxActiveSessions) {
                 if (live.compareAndSet(count, count + 1)) return;
             } else if (!evictFirstChoice() && !evictLeastRecentlyUsed()) {
-                warnAtMostEveryMinute(lastRefusalWarning, () -> "The web application " + contextName()
+                warnAtMostEveryMinute(lastRefusalWarning, () -> WEB_APPLICATION + contextName()
                         + " has " + maxActiveSessions + " live HTTP sessions, its maxActiveSessions, and none of"
                         + " them can make room: each is in use by a request or holds a login. New sessions are"
                         + " refused (503) until some end; raise the limit (vidocq.servlet.max-active-sessions,"
@@ -370,7 +372,7 @@ public final class SessionManager implements AutoCloseable {
             switch (candidate.claimEviction()) {
                 case CLAIMED -> {
                     candidate.completeInvalidation();
-                    warnAtMostEveryMinute(lastEvictionWarning, () -> "The web application " + contextName()
+                    warnAtMostEveryMinute(lastEvictionWarning, () -> WEB_APPLICATION + contextName()
                             + " reached its limit of " + maxActiveSessions + " live HTTP sessions: the oldest"
                             + " sessions that hold nothing, or that no client came back to, end to make room for"
                             + " new ones. A client that never sends its session cookie back (a crawler, a flood of"
@@ -402,7 +404,7 @@ public final class SessionManager implements AutoCloseable {
                 HttpSessionImpl session = candidate.session();
                 if (session.claimLeastRecentlyUsed(candidate.lastUse()) == HttpSessionImpl.Eviction.CLAIMED) {
                     session.completeInvalidation();
-                    warnAtMostEveryMinute(lastLruWarning, () -> "The web application " + contextName()
+                    warnAtMostEveryMinute(lastLruWarning, () -> WEB_APPLICATION + contextName()
                             + " reached its limit of " + maxActiveSessions + " live HTTP sessions, and every session"
                             + " that holds nothing was joined by its client: the least recently used sessions that"
                             + " hold no login end to make room, with their attributes. Raise the limit"
@@ -431,11 +433,11 @@ public final class SessionManager implements AutoCloseable {
             var oldest = new java.util.PriorityQueue<LruCandidate>(
                     java.util.Comparator.comparingLong(LruCandidate::lastUse).reversed());
             for (HttpSession s : store.sessions()) {
-                if (!(s instanceof HttpSessionImpl impl)) continue;
-                long lastUse = impl.idleSince();
-                if (lastUse < 0) continue;
-                oldest.offer(new LruCandidate(impl, lastUse));
-                if (oldest.size() > LRU_BATCH) oldest.poll();
+                LruCandidate candidate = secondChoice(s);
+                if (candidate != null) {
+                    oldest.offer(candidate);
+                    if (oldest.size() > LRU_BATCH) oldest.poll();
+                }
             }
             if (oldest.isEmpty()) {
                 emptyScanAt = events;
@@ -449,6 +451,13 @@ public final class SessionManager implements AutoCloseable {
         } finally {
             lruScan.unlock();
         }
+    }
+
+    /** {@code session} as a second choice with the position of its latest use, or {@code null} when it is none. */
+    private static LruCandidate secondChoice(HttpSession session) {
+        if (!(session instanceof HttpSessionImpl impl)) return null;
+        long lastUse = impl.idleSince();
+        return lastUse < 0 ? null : new LruCandidate(impl, lastUse);
     }
 
     private static void warnAtMostEveryMinute(AtomicLong last, Supplier<String> message) {

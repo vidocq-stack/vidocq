@@ -268,7 +268,7 @@ public final class HttpSessionImpl implements HttpSession {
      * login}.
      */
     public void markAuthenticated() {
-        if (!invalidated) notes.put(AUTHENTICATED_NOTE, Boolean.TRUE);
+        if (!invalidated) notes.put(AUTHENTICATED_NOTE, true);
     }
 
     /** A logout: the session no longer holds a login of the container nor the mark of an authenticated request. */
