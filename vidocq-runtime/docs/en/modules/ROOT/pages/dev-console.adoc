@@ -276,7 +276,7 @@ The panels shipped today:
 | The langchain4j-cdi MCP server of `vidocq-runtime-langchain4j-cdi-mcp-extension`, which lives in its own repository (xref:modules/vidocq-runtime-extensions.adoc#langchain4j-cdi-mcp[langchain4j-cdi MCP server]): what it serves and how it is configured, then live — the sessions it holds, the streams open, the requests it is waiting an answer of from a client.
 
 | *Configuration*
-| The console's own: the keys the application sets, the source each value comes from, the value in a dev launch only and never a secret, and the keys nothing reads. See <<config-panel>>.
+| The console's own: the keys the application sets, the source each value comes from, the value in a dev launch only and never a secret, the type of each key, and the keys nothing reads; in a dev launch, two buttons, *Override*, which sets a key and reloads, and *Reset*. See <<config-panel>>.
 
 | *CDI (Vauban)*
 | The console's own: the beans, interceptors and observers of the Vauban container, the application's first. See <<cdi-panel>>.
@@ -296,20 +296,23 @@ An extension adds its panel with the xref:dev-console-panels.adoc[panel SPI].
 [#config-panel]
 === Configuration
 
-The console's own panel, `config`, just before the CDI container: which keys the application sets, which source each value comes from, and which keys nothing reads. Everything is read once, when the console starts, from the configuration sources of the boot: the configuration does not change during a boot, and a dev reload boots again.
+The console's own panel, `config`, just before the CDI container: which keys the application sets, which source each value comes from, and which keys nothing reads. Everything is read once, when the console starts, from the configuration sources of the boot: the configuration does not change during a boot, and a dev reload boots again — an <<config-override,override>> from this panel reloads for that reason.
 
 * **Which keys:** those of the `vidocq.*` and `mp.*` namespaces, whatever source sets them, and those the application's own sources define: its `vidocq.properties` or `application.properties`, an external `vidocq.properties`, a `microprofile-config.properties` under Ravel, or a source of its own. The system properties and the environment are not listed key by key — the hundreds of `java.*` properties and variables such as `PATH` would drown the rest — but a `-D` property or an environment variable that overrides a key of the application's file is listed, with the source that wins.
 * **Boot facts:** a summary such as `12 keys: 5 of the application, 6 vidocq.*, 1 mp.*; 4 sources`, then:
 ** `sources`: every source with its ordinal, in lookup order, the one that wins first;
 ** `values`: what the table shows of the values, below;
-** `status`: what the last column means, below;
+** `status`: what the `status` column means, below, and that a key can be overridden from this page;
+** `overrides`, in a `dev` launch: the keys <<config-override,overridden>> from this page, or `none`, and how long an override lasts;
 ** `keys left out`: how many keys the table could not show, only when it could not;
 ** `source`: the configuration sources, read once at boot.
 * **Table** `keys`, the application's keys first, then `vidocq.*`, then `mp.*`, each by name, 100 rows at most:
 ** `key`;
 ** `source` and `ordinal`: the source that wins, the first in lookup order that has a value for the key — the very value `VidocqConfig.getValue` returns. An environment variable `DB_USER` wins for `db.user` when it is set. Under a xref:usage.adoc#profiles[profile], `%dev.db.user` has a row of its own, and the row of `db.user` names the source and the value that win, the profiled key's when it does;
 ** `value`: in a `dev` launch only, the raw value of that source, read before xref:usage.adoc#property-expressions[`${...}` expressions]: an expression is shown as written, never expanded;
-** `status`: `unused` when a xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`] anomaly of this boot names the key — a key nothing reads, a typo most of the time; `claimed` when the key falls under a namespace the core or a loaded extension reads, such as `vidocq.mcp.*`; `not audited` for any other key, the application's own among them. The status is read from the startup report, which is written after the console starts: until then it reads `report not written yet`.
+** `status`: `unused` when a xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`] anomaly of this boot names the key — a key nothing reads, a typo most of the time; `claimed` when the key falls under a namespace the core or a loaded extension reads, such as `vidocq.mcp.*`; `not audited` for any other key, the application's own among them; `overridden in the console` for a key <<config-override,overridden>> from this page, whatever else it would read. The status is read from the startup report, which is written after the console starts: until then it reads `report not written yet`;
+** `type`: what the key takes, from the xref:reference.adoc#configuration-key-descriptions[key descriptions] the jars ship — `int`, `boolean`, `duration`, `string (READ, WRITE)` for allowed values, `list:string` — or, for a key of the application, from the type of the field or parameter its `@ConfigProperty` injects: `String`, a primitive or its wrapper, `Duration`, wrapped in `Optional`, `Supplier`, `Provider` or `Instance`, or a `List` or `Set` of one. Empty when neither says;
+** `replay`, in a `dev` launch only: a button that fills the *Override* form with the key and its current value, or an empty value for a secret.
 
 What is never shown:
 
@@ -318,6 +321,27 @@ What is never shown:
 * **Any value outside a `dev` launch.** A console forced on in a `test` or `prod` launch shows the keys and their sources, and `not shown outside dev` for every value.
 
 The values are made safe in the application's JVM, before the snapshot is written: a secret never reaches the page, and the panel logs nothing.
+
+[#config-override]
+==== Override a key, and reload
+
+In a `dev` launch, the panel has two actions:
+
+* *Override* sets `key` to `value`, as a system property of the application's JVM, and asks for a reload: the application boots again on the same JVM, with the new value, and the panel shows the key `overridden in the console`. The form's value field fits the key's type: a list for a `boolean` or allowed values, a number field for `int`, `long` and `double`, a hint for a `duration` (see xref:dev-console-panels.adoc#replay-shape[a replay's shape]). The key may be any key of the configuration, `%dev.` profile prefix, quoted segments and `[0]` indexes included; the value, any text up to 200 characters.
+* *Reset* gives the key back what it had before its first override — the system property it had, or none — and reloads.
+
+An override is a system property: it wins over the application's files and the environment (ordinal 400), and every reader of the configuration sees it, `VidocqConfig`, `@ConfigProperty` and the runtime's own extensions alike. It lasts across the reloads of the session, a change of the sources among them, until `vidocq:dev` starts a new JVM: on a change of the dependencies, with `-Dvidocq.dev.hotReload=false`, or after a failed boot (below). The `overrides` boot fact lists the keys overridden so far.
+
+What is refused, in one line and without a reload:
+
+* a value the key's type does not take: `not overridden: 'abc' is not an int`, or a value outside its allowed values. A key of no known type takes any value;
+* a key the dev launch or the console rests on: `vidocq.dev.*`, `vidocq.app.*`, `vidocq.devconsole.*`, `vidocq.launch.mode`, and the JVM's `java.*`, `jdk.*` and `sun.*`;
+* an override in a launch without a reload loop, such as `vidocq:run`: the value would apply at the next start only;
+* a reset of a key that is not overridden.
+
+The reply names the key and the value, without a URL's credentials, and never the value of a <<config-panel,secret>> key: `app.password overridden: the application reloads`. The console's log line repeats that reply.
+
+A value the application cannot boot with, such as a port another process holds, stops the boot, and the JVM with it: the console goes too, so the override cannot be reset from the page. `vidocq:dev` says so — `The application stopped with exit code 1, and the dev console with it` — and the next change of the sources starts the application in a new JVM, without any override.
 
 [#cdi-panel]
 === CDI (Vauban)
