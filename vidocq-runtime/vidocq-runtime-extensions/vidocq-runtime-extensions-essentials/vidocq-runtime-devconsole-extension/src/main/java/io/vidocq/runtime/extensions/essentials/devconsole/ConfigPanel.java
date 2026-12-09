@@ -21,6 +21,7 @@ package io.vidocq.runtime.extensions.essentials.devconsole;
 
 import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.devconsole.DevConsolePanel;
+import io.vidocq.runtime.spi.devconsole.PanelAction;
 import io.vidocq.runtime.spi.devconsole.PanelSample;
 import io.vidocq.runtime.spi.report.LaunchMode;
 import io.vidocq.runtime.spi.report.ReportAnomaly;
@@ -30,9 +31,11 @@ import io.vidocq.runtime.spi.report.StartupReportContext;
 import io.vidocq.runtime.spi.report.StartupReportSection;
 import io.vidocq.runtime.spi.report.StartupReportView;
 
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
@@ -48,9 +51,11 @@ import java.util.function.UnaryOperator;
  *       then {@code sources}, each with its ordinal, in lookup order; {@code values}, what is shown of them;
  *       {@code status}, what the last column means; {@code keys left out} when the table could not show every key;
  *       and {@code source}.</li>
- *   <li><b>Table</b> {@code keys}: key, source, ordinal, value and status, the application's keys first, then
- *       {@code vidocq.*}, then {@code mp.*}, {@value ConfigInventory#MAX_ROWS} rows at most (see
- *       {@link ConfigInventory} for which keys). No key is written absent.</li>
+ *   <li><b>Table</b> {@code keys}: key, source, ordinal, value, status, type and, in a dev launch, a replay of
+ *       the key's override, the application's keys first, then {@code vidocq.*}, then {@code mp.*},
+ *       {@value ConfigInventory#MAX_ROWS} rows at most (see {@link ConfigInventory} for which keys). No key is
+ *       written absent.</li>
+ *   <li><b>Actions</b>, in a dev launch only: {@code override} and {@code reset} (below).</li>
  * </ul>
  *
  * <p><b>Values.</b> In a dev launch only, and made safe in this JVM before anything reaches the page: a key whose
@@ -63,7 +68,26 @@ import java.util.function.UnaryOperator;
  * the anomalies and the {@code audited} namespaces of the core's {@code configuration} section, rather than from the
  * extensions themselves, which the console cannot reach. The report is written after every {@code onStart}, the
  * console's included, so the status reads {@code report not written yet} until then; the first sample that finds
- * the report computes the rows once and keeps them.
+ * the report computes the rows once and keeps them. A key the console overrode reads {@value #OVERRIDDEN}.
+ *
+ * <p><b>Type.</b> What {@link ConfigTypes} knows: the key descriptions the jars ship for {@code vidocq.*}, then the
+ * {@code @ConfigProperty} injection points of the application; empty when nothing says. The replay cell,
+ * {@code override {"key": ..., "value": ..., "$shape": {"value": {...}}}}, fills the form of {@code override} with
+ * the key and its value, a secret or a URL shown without its credentials left for the user to type
+ * ({@value #MASKED}), and tells the page which field fits the value: a choice of {@code true} and {@code false}, a
+ * number, a list of the allowed values, a text with the forms of a duration (the {@code $shape} convention of
+ * {@code dev-console-panels.adoc}).
+ *
+ * <p><b>Override and reset.</b> {@code override} sets the key as a system property, which both configuration
+ * engines read above every file, then asks the {@code vidocq:dev} reload loop for a swap: the application boots
+ * again in the same JVM, which keeps the property. Before that, it refuses, with one line and no reload, a value
+ * that is not of the key's type, a key the dev launch or the console rests on ({@code vidocq.dev.*},
+ * {@code vidocq.app.*}, {@code vidocq.devconsole.*}, {@code vidocq.launch.mode}, {@code java.*}, {@code jdk.*},
+ * {@code sun.*}: overriding one could leave no console to reset it from), and any override in a launch without the
+ * reload loop, where it would apply at the next start only. {@code reset} puts back what the property held before
+ * the first override, the launch's {@code -D} or nothing, and swaps too. The overrides live in this JVM
+ * ({@link ConfigOverrides}): a swap after a source change keeps them, a new JVM drops them. The line an action
+ * returns never quotes a secret key's value, and quotes a URL without its credentials.
  *
  * <p>The configuration is read once, in the console's {@code onStart}: it does not change during a boot, and a dev
  * reload boots again. The panel keeps strings only and is dropped with the console's snapshot in {@code onStop}.
@@ -75,8 +99,9 @@ final class ConfigPanel implements DevConsolePanel {
 
     private static final String SOURCE = "source";
 
-    /** The columns of the {@code keys} table. */
-    static final List<String> COLUMNS = List.of("key", SOURCE, "ordinal", "value", "status");
+    /** The columns of the {@code keys} table in a dev launch; outside it, the same without the replay. */
+    static final List<String> COLUMNS = List.of("key", SOURCE, "ordinal", "value", "status", "type",
+            PanelSample.REPLAY_COLUMN);
 
     /** The code of the key audit's anomaly: a configured key that nothing reads. */
     static final String UNREAD_KEY = "VIDOCQ-CFG-003";
@@ -85,6 +110,27 @@ final class ConfigPanel implements DevConsolePanel {
     static final String CLAIMED = "claimed";
     static final String NOT_AUDITED = "not audited";
     static final String NOT_WRITTEN = "report not written yet";
+    static final String OVERRIDDEN = "overridden in the console";
+
+    /** What a replay carries in place of a value the table does not show as it is: the page leaves it empty. */
+    static final String MASKED = "***";
+
+    /** A segment of a key: a name or a quoted name ({@code "jdbc/orders"}), followed by any {@code [index]}. */
+    private static final String SEGMENT = "(?:[A-Za-z0-9_-]+|\"[^\"\\\\\\p{Cntrl}]+\")(?:\\[\\d+])*";
+    /** A key as a configuration writes it: an optional {@code %profile.}, then segments separated by dots. */
+    static final String KEY_PATTERN = "(%[A-Za-z0-9_-]+\\.)?" + SEGMENT + "(?:\\." + SEGMENT + ")*";
+    /** Any text, line breaks included; the console caps it at 200 characters. */
+    static final String VALUE_PATTERN = "(?s).*";
+
+    /** The keys the dev launch or the console rests on, by prefix or whole: never overridden from the console. */
+    private static final List<String> RESERVED_PREFIXES = List.of("vidocq.dev.", "vidocq.app.", "vidocq.devconsole.",
+            "java.", "jdk.", "sun.");
+    private static final String RESERVED_KEY = "vidocq.launch.mode";
+    private static final String LIFETIME = "until vidocq:dev starts a new JVM, on a change of the dependencies or"
+            + " with vidocq.dev.hotReload=false";
+    private static final String KEY = "key";
+    private static final String VALUE = "value";
+    private static final String RELOADS = ": the application reloads";
 
     private static final String KEYS = "keys";
     private static final String NONE = "none";
@@ -98,14 +144,37 @@ final class ConfigPanel implements DevConsolePanel {
     private final Supplier<Optional<StartupReportView>> report;
     /** The rows with their status, once the report was found; {@code null} until then. */
     private final AtomicReference<List<List<String>>> audited = new AtomicReference<>();
+    /** The type of each key. */
+    private final ConfigTypes types;
+    /** The overrides of this JVM. */
+    private final ConfigOverrides overrides;
+    /** How to ask the reload loop for a swap. */
+    private final ReloadSignal reload;
 
     /**
+     * A panel that knows no type and cannot reload.
+     *
      * @param inventory what the configuration held at boot, or {@code null} when there was none
      * @param report    the startup report of the boot, once written
      */
     ConfigPanel(ConfigInventory inventory, Supplier<Optional<StartupReportView>> report) {
+        this(inventory, report, ConfigTypes.NONE, ConfigOverrides.JVM, ReloadSignal.of(null));
+    }
+
+    /**
+     * @param inventory what the configuration held at boot, or {@code null} when there was none
+     * @param report    the startup report of the boot, once written
+     * @param types     the type of each key
+     * @param overrides the overrides of this JVM
+     * @param reload    how to ask the reload loop for a swap
+     */
+    ConfigPanel(ConfigInventory inventory, Supplier<Optional<StartupReportView>> report, ConfigTypes types,
+                ConfigOverrides overrides, ReloadSignal reload) {
         this.inventory = inventory;
         this.report = report;
+        this.types = types;
+        this.overrides = overrides;
+        this.reload = reload;
     }
 
     /**
@@ -116,7 +185,23 @@ final class ConfigPanel implements DevConsolePanel {
      * @param report the startup report of the boot, once written
      */
     static ConfigPanel of(VidocqConfig config, LaunchMode mode, Supplier<Optional<StartupReportView>> report) {
-        return new ConfigPanel(config == null ? null : ConfigInventory.read(config, mode), report);
+        return of(config, mode, report, ConfigTypes.NONE, ConfigOverrides.JVM, ReloadSignal.of(null));
+    }
+
+    /**
+     * The panel of {@code config}, read now, with its types, overrides and reload.
+     *
+     * @param config    the configuration of the boot, or {@code null}
+     * @param mode      the launch mode: the values are shown, and the actions offered, in {@link LaunchMode#DEV} only
+     * @param report    the startup report of the boot, once written
+     * @param types     the type of each key
+     * @param overrides the overrides of this JVM, listed in the table
+     * @param reload    how to ask the reload loop for a swap
+     */
+    static ConfigPanel of(VidocqConfig config, LaunchMode mode, Supplier<Optional<StartupReportView>> report,
+                          ConfigTypes types, ConfigOverrides overrides, ReloadSignal reload) {
+        return new ConfigPanel(config == null ? null : ConfigInventory.read(config, mode, overrides.keys()), report,
+                types, overrides, reload);
     }
 
     @Override
@@ -144,7 +229,12 @@ final class ConfigPanel implements DevConsolePanel {
                 .row("values", held.valuesShown() ? "shown, a secret as configured and a URL without its credentials"
                         : ConfigValues.NOT_SHOWN)
                 .row("status", "unused: named by a VIDOCQ-CFG-003 anomaly; claimed: under a namespace the core or an"
-                        + " extension reads; not audited: any other key");
+                        + " extension reads; not audited: any other key; " + OVERRIDDEN + ": set from this page");
+        if (held.valuesShown()) {
+            List<String> keys = overrides.keys();
+            section.row("overrides", (keys.isEmpty() ? "none; an override lasts " : String.join(", ", keys) + "; ")
+                    + LIFETIME);
+        }
         if (held.keys() > held.rows().size()) {
             section.row("keys left out", (held.keys() - held.rows().size()) + ", past the "
                     + ConfigInventory.MAX_ROWS + " rows the table shows");
@@ -164,7 +254,7 @@ final class ConfigPanel implements DevConsolePanel {
             sample.absent(KEYS, NONE);
             return;
         }
-        sample.table(KEYS, COLUMNS, rows(held));
+        sample.table(KEYS, held.valuesShown() ? COLUMNS : COLUMNS.subList(0, COLUMNS.size() - 1), rows(held));
     }
 
     /** The rows with their status: kept once the report is found, the inventory's with no status until then. */
@@ -180,21 +270,116 @@ final class ConfigPanel implements DevConsolePanel {
             written = Optional.empty();
         }
         if (written.isEmpty()) {
-            return withStatus(held.rows(), key -> NOT_WRITTEN);
+            return completed(held, key -> NOT_WRITTEN);
         }
-        List<List<String>> rows = withStatus(held.rows(), Audit.of(written.get())::status);
+        List<List<String>> rows = completed(held, Audit.of(written.get())::status);
         audited.set(rows);
         return rows;
     }
 
-    private static List<List<String>> withStatus(List<List<String>> rows, UnaryOperator<String> status) {
-        List<List<String>> out = new ArrayList<>(rows.size());
-        for (List<String> row : rows) {
+    /** The inventory's rows with their status, their type and, when the values are shown, their replay. */
+    private List<List<String>> completed(ConfigInventory held, UnaryOperator<String> status) {
+        List<List<String>> out = new ArrayList<>(held.rows().size());
+        for (List<String> row : held.rows()) {
+            String key = row.getFirst();
             List<String> cells = new ArrayList<>(row);
-            cells.add(status.apply(row.getFirst()));
+            cells.add(overrides.contains(key) ? OVERRIDDEN : status.apply(key));
+            cells.add(types.type(key));
+            if (held.valuesShown()) {
+                cells.add(replay(key, held.notAsIs().contains(key) ? MASKED : row.get(3)));
+            }
             out.add(List.copyOf(cells));
         }
         return List.copyOf(out);
+    }
+
+    /** {@code override {"key":..., "value":..., "$shape":{"value":...}}}: what fills the form of {@code override}. */
+    private String replay(String key, String value) {
+        JsonWriter out = new JsonWriter().beginObject().name(KEY).value(key).name(VALUE).value(value);
+        if (types.hasShape(key)) {
+            out.name("$shape").beginObject().name(VALUE);
+            types.writeShape(key, out);
+            out.endObject();
+        }
+        return "override " + out.endObject();
+    }
+
+    /** {@code override} and {@code reset}; the console asks for them in a dev launch only. */
+    @Override
+    public List<PanelAction> actions() {
+        PanelAction.Argument key = PanelAction.Argument.matching(KEY, "Key", KEY_PATTERN);
+        return List.of(
+                new PanelAction("override", "Override", null,
+                        List.of(key, PanelAction.Argument.matching(VALUE, "Value", VALUE_PATTERN)),
+                        this::override, null, "Sets the key as a system property, above every file, and reloads the"
+                        + " application, which keeps it " + LIFETIME + ". A value not of the key's type is refused"
+                        + " without a reload."),
+                new PanelAction("reset", "Reset", null, List.of(key), this::reset, null,
+                        "Puts back what the launch gave the key, or nothing, and reloads the application."));
+    }
+
+    /** Checks the key and the value, sets the property, and asks for a swap. */
+    PanelAction.ActionResult override(Map<String, String> arguments) {
+        String key = arguments.get(KEY);
+        String value = arguments.get(VALUE);
+        String plain = key.startsWith("%") ? key.substring(key.indexOf('.') + 1) : key;
+        if (plain.equals(RESERVED_KEY) || RESERVED_PREFIXES.stream().anyMatch(plain::startsWith)) {
+            return refused("not overridden: " + key + " is one the dev launch or the console rests on");
+        }
+        if (!reload.available()) {
+            return refused("not overridden: no reload loop in this launch, the value would apply at the next start"
+                    + " only; run the application with vidocq:dev");
+        }
+        boolean secret = ConfigValues.isSecretKey(key);
+        Optional<String> refusal = types.refusal(key, value);
+        if (refusal.isPresent()) {
+            return refused("not overridden: " + (secret ? "the value" : "'" + ConfigValues.withoutCredentials(value)
+                    + "'") + " " + refusal.get());
+        }
+        String previous = overrides.contains(key) ? overrides.current(key) : null;
+        overrides.set(key, value);
+        try {
+            reload.swap("config override " + key);
+        } catch (IOException | RuntimeException failed) {
+            undo(key, previous);
+            return refused("not overridden: the reload could not be asked for (" + failed.getClass().getName()
+                    + ")");
+        }
+        return PanelAction.ActionResult.of(secret ? key + " overridden" + RELOADS
+                : key + " = " + ConfigValues.withoutCredentials(value) + RELOADS);
+    }
+
+    /** Takes back an override whose reload could not be asked for: the previous override, or the launch's value. */
+    private void undo(String key, String previous) {
+        if (previous != null) {
+            overrides.set(key, previous);
+        } else {
+            overrides.reset(key);
+        }
+    }
+
+    /** Puts back the launch's value of the key, and asks for a swap. */
+    PanelAction.ActionResult reset(Map<String, String> arguments) {
+        String key = arguments.get(KEY);
+        if (!overrides.contains(key)) {
+            return refused("not reset: " + key + " is not overridden in the console");
+        }
+        if (!reload.available()) {
+            return refused("not reset: no reload loop in this launch");
+        }
+        overrides.reset(key);
+        try {
+            reload.swap("config reset " + key);
+        } catch (IOException | RuntimeException failed) {
+            return refused(key + " reset, but the reload could not be asked for (" + failed.getClass().getName()
+                    + "): it applies at the next reload");
+        }
+        return PanelAction.ActionResult.of(key + " reset" + RELOADS);
+    }
+
+    /** A result the page shows as an error: nothing was changed, or not all. */
+    private static PanelAction.ActionResult refused(String line) {
+        return new PanelAction.ActionResult(line, null, null, true, null);
     }
 
     private static String count(int count, String noun) {

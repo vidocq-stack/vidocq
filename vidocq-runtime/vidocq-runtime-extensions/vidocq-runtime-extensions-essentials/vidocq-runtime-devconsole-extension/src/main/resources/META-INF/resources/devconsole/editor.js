@@ -42,6 +42,7 @@ export { selectorOf, choicesOf, pickChoice, formArguments, takesChoice, offersCh
   from "./editor-core.js";
 export { readGraph, graphLayout } from "./editor-core.js";
 export { downloadOf, downloadName } from "./editor-core.js";
+export { valueField } from "./editor-core.js";
 
 /** Past this many characters, no colours and no diagnostics: the textarea alone. */
 const LIMIT = 100_000;

@@ -39,7 +39,9 @@
 //   structured answer shows its body, through the JSON viewer (jsonViewer) when it is JSON, and its details folded
 //   under "Exchange", through it too. A cell of a sample table column named "replay" that reads as "<action id>
 //   <JSON object>" of an action of that panel is a button that fills its form: nothing is sent until the user
-//   submits. Any other cell of such a column stays text.
+//   submits. Any other cell of such a column stays text. A replay's "$shape" member, an object by argument name,
+//   turns a text field into the field that fits the value it fills (valueField in editor-core.js): a true/false or
+//   allowed-values list, a number field, a text with a hint; a "***" value fills an empty field.
 // - A panel whose actions have groups gets sub-tabs: Monitoring, with everything else the panel shows, then one per
 //   group, in order of first appearance, which picks one action in a combo and shows its form, its last result apart
 //   and the rows of the panel's replay tables that name one of the group's actions. The page keeps, per panel, the
@@ -69,6 +71,7 @@ import { selectorOf, choicesOf, pickChoice, formArguments, takesChoice, offersCh
   from "./editor.js";
 import { readGraph, graphLayout, menuArguments } from "./editor.js";
 import { downloadOf, downloadName } from "./editor.js";
+import { valueField } from "./editor.js";
 
 const HISTORY_POINTS = 300;          // five minutes at one poll per second
 const WINDOW_MILLIS = 300_000;       // what a chart shows: the last five minutes
@@ -686,32 +689,62 @@ function actionsBar(rows, offered) {
   return { bar, apply };
 }
 
-/** A string argument: a list when the server named the values it accepts, a text field otherwise. */
+/** A list of {@code values}, the first selected. */
+function choiceInput(values) {
+  const input = el("select");
+  for (const value of values) {
+    const option = el("option", null, value);
+    option.value = value;
+    input.append(option);
+  }
+  return input;
+}
+
+/** A text field of 200 characters at most, the console's limit. */
+function textInput() {
+  const input = el("input");
+  input.type = "text";
+  input.maxLength = 200;
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  return input;
+}
+
+/**
+ * A string argument: a list when the server named the values it accepts, a text field otherwise. A replay that
+ * carries a "$shape" turns the text field into the field its shape for this argument asks for (valueField in
+ * editor-core.js): a list, a number field, or a text field with a hint; a replay without one leaves it as it is.
+ */
 function stringField(argument) {
   const wrap = el("label", "arg");
   wrap.append(el("span", null, argument.label || argument.name));
-  let input;
-  if (Array.isArray(argument.allowed)) {
-    input = el("select");
-    for (const value of argument.allowed) {
-      const option = el("option", null, value);
-      option.value = value;
-      input.append(option);
-    }
-  } else {
-    input = el("input");
-    input.type = "text";
-    input.maxLength = 200;
-    input.autocomplete = "off";
-    input.spellcheck = false;
-  }
+  const fixed = Array.isArray(argument.allowed);
+  let input = fixed ? choiceInput(argument.allowed) : textInput();
   input.name = argument.name;
   wrap.append(input);
+  const reshape = (shape, v) => {
+    const field = valueField(shape, v);
+    const next = field.kind === "choice" ? choiceInput(field.options) : textInput();
+    if (field.kind === "number") {
+      next.type = "number";
+      next.step = field.step;
+    } else if (field.kind === "text") {
+      next.placeholder = field.placeholder;
+    }
+    next.name = argument.name;
+    next.disabled = input.disabled;
+    input.replaceWith(next);
+    input = next;
+  };
   return {
     name: argument.name,
     root: wrap,
     value: () => input.value,
-    fill(v) { if (typeof v === "string" && v !== MASKED) input.value = v; },
+    /** Fills {@code v}, a masked value as an empty field; {@code shapes}, a replay's "$shape", reshapes it first. */
+    fill(v, shapes) {
+      if (!fixed && isObject(shapes)) reshape(shapes[argument.name], v);
+      if (typeof v === "string") input.value = v === MASKED ? "" : v;
+    },
     disable(on) { input.disabled = on; },
   };
 }
@@ -1986,7 +2019,8 @@ function actionRow(panelId, action, outlet, selection) {
     fill(values) {
       const choice = selection ? replayChoice(values, selection.selector, selection.choices) : null;
       if (choice !== null) selection.choose(choice);
-      for (const field of fields) if (Object.hasOwn(values, field.name)) field.fill(values[field.name]);
+      const shapes = isObject(values.$shape) ? values.$shape : null;
+      for (const field of fields) if (Object.hasOwn(values, field.name)) field.fill(values[field.name], shapes);
       row.reveal();
       root.scrollIntoView({ block: "nearest" });
       go.focus();

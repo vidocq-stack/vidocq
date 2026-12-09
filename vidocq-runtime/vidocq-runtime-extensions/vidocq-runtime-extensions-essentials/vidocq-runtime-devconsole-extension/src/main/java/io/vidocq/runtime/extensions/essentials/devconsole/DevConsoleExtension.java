@@ -297,13 +297,25 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
     /** The {@code config} panel, the configuration read now; one that says it has none when reading it fails. */
     private static ConfigPanel configPanel(ExtensionContext context, LaunchMode mode) {
         try {
-            return ConfigPanel.of(context.config(), mode, context.startupReport());
+            return ConfigPanel.of(context.config(), mode, context.startupReport(), configTypes(context),
+                    ConfigOverrides.JVM, ReloadSignal.of(System.getProperty(ReloadSignal.PROPERTY)));
         } catch (RuntimeException | LinkageError failed) {
             // the failure's class only: its message may quote a configured value
             LOG.log(System.Logger.Level.DEBUG, "Dev console panel 'config' could not read the configuration: "
                     + failed.getClass().getName());
             return new ConfigPanel(null, context.startupReport());
         }
+    }
+
+    /**
+     * The types of the keys: the descriptions the application's loader sees, then the {@code @ConfigProperty}
+     * injection points of the container; none when reading them fails, which costs the types only.
+     */
+    private static ConfigTypes configTypes(ExtensionContext context) {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        return ConfigTypes.orNone(() -> ConfigTypes.read(
+                loader != null ? loader : DevConsoleExtension.class.getClassLoader(),
+                ConfigTypes.injected(context.container())));
     }
 
     /** The {@code cdi} panel, its metadata read now; one that says it has none when reading it fails. */

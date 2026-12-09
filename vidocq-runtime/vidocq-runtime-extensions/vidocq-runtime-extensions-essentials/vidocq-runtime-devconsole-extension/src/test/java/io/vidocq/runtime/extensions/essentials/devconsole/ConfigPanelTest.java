@@ -54,7 +54,7 @@ class ConfigPanelTest {
     private static final String DB_PASSWORD = "db-password-never-shown";
 
     /** A source of fixed keys, as a properties file, the system properties or the environment give them. */
-    private record Source(String name, int ordinal, Map<String, String> values) implements ConfigSource {
+    record Source(String name, int ordinal, Map<String, String> values) implements ConfigSource {
 
         @Override
         public String getName() {
@@ -163,7 +163,7 @@ class ConfigPanelTest {
 
     @Test
     void theTableListsTheApplicationsKeysThenVidocqThenMpWithTheSourceThatWins() {
-        List<List<String>> rows = rows(table(sampled(devPanel()), "keys"));
+        List<List<String>> rows = firstFive(table(sampled(devPanel()), "keys"));
 
         assertEquals(List.of(
                 List.of("app.name", "PropertiesFile", "100", "orders", "report not written yet"),
@@ -220,7 +220,7 @@ class ConfigPanelTest {
 
     @Test
     void theColumnsNameWhatTheRowsHold() {
-        assertEquals(List.of("key", "source", "ordinal", "value", "status"),
+        assertEquals(List.of("key", "source", "ordinal", "value", "status", "type", "replay"),
                 table(sampled(devPanel()), "keys").get("columns"));
     }
 
@@ -351,7 +351,7 @@ class ConfigPanelTest {
                 new Source("PropertiesFile", 100, Map.of("app.name", "orders")))), LaunchMode.DEV, Optional::empty);
 
         assertEquals(List.of(List.of("app.name", "PropertiesFile", "100", "orders", "report not written yet")),
-                rows(table(sampled(panel), "keys")));
+                firstFive(table(sampled(panel), "keys")));
         assertEquals(List.of("Failing 500", "PropertiesFile 100"), facts(contributed(panel)).get("sources"));
     }
 
@@ -382,7 +382,7 @@ class ConfigPanelTest {
                 new Source("PropertiesFile", 100, Map.of("app.name", "orders")))), LaunchMode.DEV, Optional::empty);
 
         assertEquals(List.of(List.of("app.name", "Unnamed", "500", "billing", "report not written yet")),
-                rows(table(sampled(panel), "keys")));
+                firstFive(table(sampled(panel), "keys")));
     }
 
     private static String status(ConfigPanel panel, String key) {
@@ -390,19 +390,19 @@ class ConfigPanelTest {
                 .orElseThrow().get(4);
     }
 
-    private static Map<String, List<String>> facts(ReportSection section) {
+    static Map<String, List<String>> facts(ReportSection section) {
         Map<String, List<String>> byKey = new LinkedHashMap<>();
         section.lines().forEach(line -> byKey.put(line.key(), line.values()));
         return byKey;
     }
 
-    private static ReportSection contributed(ConfigPanel panel) {
+    static ReportSection contributed(ConfigPanel panel) {
         RecordingSection section = new RecordingSection(ConfigPanel.ID, panel.title());
         panel.contribute(new ConsoleReportContext(LaunchMode.DEV), section);
         return section.toSection();
     }
 
-    private static Map<String, Object> sampled(ConfigPanel panel) {
+    static Map<String, Object> sampled(ConfigPanel panel) {
         RecordingSample sample = new RecordingSample();
         panel.sample(sample);
         JsonWriter out = new JsonWriter().beginObject();
@@ -411,13 +411,18 @@ class ConfigPanelTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> table(Map<String, Object> sample, String key) {
+    static Map<String, Object> table(Map<String, Object> sample, String key) {
         return ((List<Map<String, Object>>) sample.get("values")).stream().filter(v -> key.equals(v.get("key")))
                 .findFirst().orElse(null);
     }
 
     @SuppressWarnings("unchecked")
-    private static List<List<String>> rows(Map<String, Object> table) {
+    static List<List<String>> rows(Map<String, Object> table) {
         return (List<List<String>>) table.get("rows");
+    }
+
+    /** The rows of {@code table} without the type and the replay, which {@code ConfigPanelOverrideTest} checks. */
+    private static List<List<String>> firstFive(Map<String, Object> table) {
+        return rows(table).stream().map(row -> row.subList(0, 5)).toList();
     }
 }

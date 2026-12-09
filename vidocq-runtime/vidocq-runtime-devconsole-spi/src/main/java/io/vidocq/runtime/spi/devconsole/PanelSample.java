@@ -64,7 +64,11 @@ public interface PanelSample {
      * The header of a {@link #table table} column the page turns into a "Replay" button: each cell is the id of an
      * action of the same panel, a space, then a JSON object of its arguments by name, such as
      * {@code tool.weather {"arguments":{"city":"Paris"}}}. The button fills that action's form with them and sends
-     * nothing; a value {@code "***"} is left empty for the user to type. The console keeps such a cell whole up to
+     * nothing; a value {@code "***"} is left empty for the user to type. A member {@code "$shape"} is no argument:
+     * an object that gives a string argument of no allowed values the field its value needs, by name, such as
+     * {@code "$shape":{"value":{"type":"integer"}}}: {@code "type":"boolean"} or {@code "enum":[...]} a list,
+     * {@code "integer"} or {@code "number"} a number field, a {@code "string"} with a {@code "description"} a text
+     * field showing it as a hint (the {@code config} panel's override). The console keeps such a cell whole up to
      * {@value #MAX_REPLAY_CELL} characters, and empties a longer one. A cell of this column that is no such replay,
      * or whose id is no action of the panel, is shown as text, cut as any other cell. When the panel's actions have
      * {@link PanelAction#group() groups}, the page shows such a table in the group tabs rather than in the

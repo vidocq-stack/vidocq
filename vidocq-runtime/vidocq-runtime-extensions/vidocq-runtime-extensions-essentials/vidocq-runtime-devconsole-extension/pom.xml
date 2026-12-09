@@ -38,6 +38,12 @@
             <groupId>io.vidocq.chappe</groupId>
             <artifactId>chappe-api</artifactId>
         </dependency>
+        <!-- The config panel's types and value checks: the key descriptions the jars ship under META-INF/vidocq.
+             Zero dependency; vidocq:dev adds it to the child with the console. -->
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-config-keys</artifactId>
+        </dependency>
 
         <!-- For the tests only: the key audit the console's configKeys() are declared for (VIDOCQ-CFG-003). -->
         <dependency>

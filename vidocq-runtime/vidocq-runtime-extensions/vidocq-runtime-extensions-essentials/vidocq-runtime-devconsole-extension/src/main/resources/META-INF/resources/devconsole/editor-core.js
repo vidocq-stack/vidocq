@@ -1860,6 +1860,36 @@ export function replayChoice(values, selector, choices) {
   return choices.includes(value) ? value : null;
 }
 
+// ------------------------------------------------------------------------------------------------ a replay's shape
+
+/**
+ * The field a string argument takes for the value {@code current} a replay fills, from the shape the replay's
+ * "$shape" member gives that argument (dev-console-panels.adoc, "A replay's shape"): { kind: "choice", options } for
+ * "type": "boolean" (true, false) or an "enum" of strings; { kind: "number", step } for "integer" (step 1) or
+ * "number" (any); { kind: "text", placeholder } otherwise, the placeholder a string's "description". A current value
+ * the choice lacks is added as its last option, and a number field that could not hold it is a text: a replay never
+ * loses what it fills.
+ */
+export function valueField(shape, current) {
+  const text = { kind: "text", placeholder: "" };
+  if (!isObject(shape)) return text;
+  const value = typeof current === "string" ? current : "";
+  if (Array.isArray(shape.enum) || shape.type === "boolean") {
+    const options = shape.type === "boolean" ? ["true", "false"] : shape.enum.filter((v) => typeof v === "string");
+    if (!options.length) return text;
+    if (value !== "" && !options.includes(value)) options.push(value);
+    return { kind: "choice", options };
+  }
+  if (shape.type === "integer" || shape.type === "number") {
+    return value === "" || NUMBER.test(value) ? { kind: "number", step: shape.type === "integer" ? "1" : "any" }
+      : text;
+  }
+  if (shape.type === "string" && typeof shape.description === "string") {
+    return { kind: "text", placeholder: shape.description };
+  }
+  return text;
+}
+
 // ------------------------------------------------------------------------------------------------ a download
 
 /** The answers saved as a file, by content type: the file's extension and the type of its Blob. */

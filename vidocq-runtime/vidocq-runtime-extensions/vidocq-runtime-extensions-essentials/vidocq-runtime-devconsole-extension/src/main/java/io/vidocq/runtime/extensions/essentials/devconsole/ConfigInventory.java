@@ -24,6 +24,8 @@ import io.vidocq.runtime.spi.config.VidocqConfig;
 import io.vidocq.runtime.spi.report.LaunchMode;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -37,7 +39,8 @@ import java.util.TreeSet;
  * apart by their names ({@code SystemProperties} and {@code Environment} for Vidocq's native sources,
  * {@code SystemPropertiesConfigSource} and {@code EnvironmentVariablesConfigSource} for Ravel's). A system property
  * or an environment variable is thus listed only when it overrides a key of the application, or is a Vidocq or
- * MicroProfile key: the hundreds of {@code java.*} properties and variables such as {@code PATH} are not.
+ * MicroProfile key: the hundreds of {@code java.*} properties and variables such as {@code PATH} are not. A key the
+ * console {@linkplain ConfigOverrides overrode} is listed too: it is a system property, and may be in no file.
  *
  * <p><b>Which source.</b> The first source, in lookup order, that has a value for the key: exactly what
  * {@link VidocqConfig#getValue(String)} returns. The environment answers a dotted key, {@code db.user}, for a
@@ -57,9 +60,11 @@ import java.util.TreeSet;
  * @param vidocq        how many {@code vidocq.*} keys
  * @param mp            how many {@code mp.*} keys
  * @param valuesShown   whether the values are shown: a dev launch only
+ * @param notAsIs       the keys of the rows whose value is not shown as the source has it: a secret, or a URL
+ *                      without its credentials
  */
 record ConfigInventory(List<String> sources, List<List<String>> rows, int application, int vidocq, int mp,
-                       boolean valuesShown) {
+                       boolean valuesShown, Set<String> notAsIs) {
 
     /** How many keys the table shows at most: the console's limit. */
     static final int MAX_ROWS = 100;
@@ -70,6 +75,7 @@ record ConfigInventory(List<String> sources, List<List<String>> rows, int applic
     ConfigInventory {
         sources = List.copyOf(sources);
         rows = rows.stream().map(List::copyOf).toList();
+        notAsIs = Set.copyOf(notAsIs);
     }
 
     /** How many keys were found, shown or not. */
@@ -84,6 +90,17 @@ record ConfigInventory(List<String> sources, List<List<String>> rows, int applic
      * @param mode   the launch mode: the values are kept in {@link LaunchMode#DEV} only
      */
     static ConfigInventory read(VidocqConfig config, LaunchMode mode) {
+        return read(config, mode, List.of());
+    }
+
+    /**
+     * Reads {@code config} now, listing {@code overridden} too.
+     *
+     * @param config     the configuration of the boot
+     * @param mode       the launch mode: the values are kept in {@link LaunchMode#DEV} only
+     * @param overridden the keys the console overrode: system properties, listed as a key of the application
+     */
+    static ConfigInventory read(VidocqConfig config, LaunchMode mode, Collection<String> overridden) {
         List<ConfigSource> lookup = new ArrayList<>();
         config.getConfigSources().forEach(lookup::add);
         String prefix = profilePrefix(config);
@@ -105,11 +122,19 @@ record ConfigInventory(List<String> sources, List<List<String>> rows, int applic
                 }
             }
         }
-        List<List<String>> rows = new ArrayList<>();
-        int application = rows(applicationKeys, lookup, prefix, mode, rows);
-        int vidocq = rows(vidocqKeys, lookup, prefix, mode, rows);
-        int mp = rows(mpKeys, lookup, prefix, mode, rows);
-        return new ConfigInventory(sources, rows, application, vidocq, mp, mode == LaunchMode.DEV);
+        for (String key : overridden) {
+            sort(key, false, applicationKeys, vidocqKeys, mpKeys);
+        }
+        Shown shown = new Shown(mode, new ArrayList<>(), new HashSet<>());
+        int application = rows(applicationKeys, lookup, prefix, shown);
+        int vidocq = rows(vidocqKeys, lookup, prefix, shown);
+        int mp = rows(mpKeys, lookup, prefix, shown);
+        return new ConfigInventory(sources, shown.rows(), application, vidocq, mp, mode == LaunchMode.DEV,
+                shown.notAsIs());
+    }
+
+    /** What the rows show, as they are added: the launch mode, the rows, and the keys not shown as they are. */
+    private record Shown(LaunchMode mode, List<List<String>> rows, Set<String> notAsIs) {
     }
 
     /**
@@ -159,8 +184,8 @@ record ConfigInventory(List<String> sources, List<List<String>> rows, int applic
      * Adds a row per key that some source has a value for, while the table has room; returns how many keys had one.
      * Under a profile, each source is asked for the profiled key before the plain one, as {@code VidocqConfig} does.
      */
-    private static int rows(Set<String> keys, List<ConfigSource> lookup, String prefix, LaunchMode mode,
-                            List<List<String>> rows) {
+    private static int rows(Set<String> keys, List<ConfigSource> lookup, String prefix, Shown shown) {
+        List<List<String>> rows = shown.rows();
         int found = 0;
         for (String key : keys) {
             for (ConfigSource source : lookup) {
@@ -168,8 +193,11 @@ record ConfigInventory(List<String> sources, List<List<String>> rows, int applic
                 if (value != null) {
                     found++;
                     if (rows.size() < MAX_ROWS) {
-                        rows.add(List.of(key, name(source), String.valueOf(source.getOrdinal()),
-                                String.valueOf(ConfigValues.shown(key, value, mode))));
+                        String cell = String.valueOf(ConfigValues.shown(key, value, shown.mode()));
+                        rows.add(List.of(key, name(source), String.valueOf(source.getOrdinal()), cell));
+                        if (!cell.equals(value)) {
+                            shown.notAsIs().add(key);
+                        }
                     }
                     break;
                 }
