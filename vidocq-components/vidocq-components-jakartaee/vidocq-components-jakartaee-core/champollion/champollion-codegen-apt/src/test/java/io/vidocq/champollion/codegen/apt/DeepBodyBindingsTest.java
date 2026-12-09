@@ -31,6 +31,7 @@ import java.util.Map;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -39,9 +40,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * The generated bindings, the {@code @JsonbStatic} ones and the runtime readers recurse once per level of the body
  * they read: a deep body ends in a {@code JsonParsingException} of the parser, not in a {@code StackOverflowError}
- * (BUG-20261206-109). A body at the default limit of a thousand levels is read, on a virtual thread, as a request is.
+ * (BUG-20261206-109). A body at the default limit of 500 levels is read and written on a stack of one megabyte.
  */
 class DeepBodyBindingsTest {
+
+    /** The default nesting limit. */
+    private static final int LIMIT = 500;
 
     private static final Map<String, String> SOURCES = Map.of(
             "deep.DeepResource", """
@@ -129,15 +133,36 @@ class DeepBodyBindingsTest {
         assertInstanceOf(JsonParsingException.class, onVirtualThread(() -> bindings.readRuntime(type, json)));
     }
 
+    /**
+     * Runs {@code work} on a new platform thread of a stack of a megabyte, the default of a Linux x86_64 JVM (that of a
+     * virtual thread cannot be chosen), and gives back what it threw, or its result.
+     */
+    private static Object onOneMegabyte(Callable<Object> work) throws InterruptedException {
+        var outcome = new AtomicReference<>();
+        Thread thread = new Thread(null, () -> {
+            try {
+                outcome.set(work.call());
+            } catch (Exception e) {
+                outcome.set(e);
+            }
+        }, "deep-stack", 1L << 20);
+        thread.setUncaughtExceptionHandler((t, e) -> outcome.set(e));
+        thread.start();
+        thread.join();
+        return outcome.get();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"deep.Node", "deep.Link", "deep.StaticNode", "deep.StaticLink"})
-    void aBodyAtTheLimitIsReadThroughEveryReader(String type) throws Exception {
-        String json = body(type, 1000);
-        Object generated = onVirtualThread(() -> bindings.readStatic(type, json));
+    void aBodyAtTheLimitIsReadAndWrittenThroughEveryBindingOnAStackOfOneMegabyte(String type) throws Exception {
+        String json = body(type, LIMIT);
+        Object generated = onOneMegabyte(() -> bindings.readStatic(type, json));
         assertInstanceOf(bindings.type(type), generated, () -> String.valueOf(generated));
-        Object runtime = onVirtualThread(() -> bindings.readRuntime(type, json));
+        Object written = onOneMegabyte(() -> bindings.writeStatic(type, generated));
+        assertInstanceOf(String.class, written, () -> String.valueOf(written));
+        Object runtime = onOneMegabyte(() -> bindings.readRuntime(type, json));
         assertInstanceOf(bindings.type(type), runtime, () -> String.valueOf(runtime));
-        String beyond = body(type, 1002);
+        String beyond = body(type, LIMIT + 2);
         assertThrows(JsonParsingException.class, () -> bindings.readStatic(type, beyond));
     }
 }

@@ -29,4 +29,50 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <compilerArgs combine.children="append">
+                        <!-- No invokedynamic string concatenation: an error raised deep in the readers would link
+                             its call site at the bottom of the stack, and a bootstrap that overflows there fails that
+                             call site for the life of the JVM (BUG-20261206-109, see champollion-jsonp). -->
+                        <arg>-XDstringConcat=inline</arg>
+                    </compilerArgs>
+                </configuration>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-test</id>
+                        <configuration>
+                            <excludes combine.children="append">
+                                <exclude>**/FirstParseErrorOnADeepStackTest.java</exclude>
+                            </excludes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <!-- In a JVM of its own: the test needs the first parse error of the JVM to be raised at
+                             the bottom of the stack (BUG-20261206-109). With the stack of a Linux x86_64 JVM, a
+                             megabyte, whatever the host. -->
+                        <id>first-parse-error-on-a-deep-stack</id>
+                        <goals>
+                            <goal>test</goal>
+                        </goals>
+                        <configuration>
+                            <argLine>@{argLine} -Xss1m</argLine>
+                            <includes>
+                                <include>**/FirstParseErrorOnADeepStackTest.java</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
 </project>

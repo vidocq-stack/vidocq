@@ -40,7 +40,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class NestedBindingsCostTest {
 
-    private static final int DEEP = 400;
+    /** Two levels each, an object and its array, below the parser's nesting limit of 500 (BUG-20261206-109). */
+    private static final int DEEP = 240;
 
     private static final Map<String, String> SOURCES = Map.of(
             "tree.TreeResource", """

@@ -306,8 +306,27 @@ public final class ChampollionJsonb implements Jsonb {
         return jsonProvider.createGenerator(stream);
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
+    /**
+     * The message of the {@code JsonbException} a read or a write that overflows the stack ends in. A constant: the
+     * handler builds nothing that would need stack, or the linkage of a call site, at that moment.
+     */
+    private static final String TOO_DEEP = "JSON nested too deeply for the stack of this thread: a structure built in"
+            + " memory, or a document under a nesting limit raised with io.vidocq.champollion.jsonp.maxNestingDepth";
+
+    /**
+     * Writes {@code object}; a {@code StackOverflowError} of a structure too deep becomes a {@code JsonbException}
+     * (BUG-20261206-109). The writers recurse once per level, and nothing bounds the depth of an object graph.
+     */
     private void writeValue(JsonGenerator g, Object object, Type runtimeType) {
+        try {
+            writeValueUnguarded(g, object, runtimeType);
+        } catch (StackOverflowError e) {
+            throw new JsonbException(TOO_DEEP, e);
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private void writeValueUnguarded(JsonGenerator g, Object object, Type runtimeType) {
         if (object == null) { g.writeNull(); return; }
         // §3.5 strict IJSON — top-level must be object or array, otherwise JsonbException.
         if (strictIJson) {
@@ -558,8 +577,21 @@ public final class ChampollionJsonb implements Jsonb {
         return new String(bytes, start, length - start, java.nio.charset.StandardCharsets.UTF_8);
     }
 
-    @SuppressWarnings({"rawtypes", "unchecked"})
+    /**
+     * Reads a value; a {@code StackOverflowError} becomes a {@code JsonbException} (BUG-20261206-109). The parser
+     * refuses a document nested beyond its limit, but a limit raised past what the stack of the thread holds, or a
+     * thread of a small stack, still overflows the readers, which recurse once per level.
+     */
     private Object readValue(JsonParser p, Type runtimeType) {
+        try {
+            return readValueUnguarded(p, runtimeType);
+        } catch (StackOverflowError e) {
+            throw new JsonbException(TOO_DEEP, e);
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private Object readValueUnguarded(JsonParser p, Type runtimeType) {
         // Lookup-first: static binding for this type?
         JsonbBinding staticBinding = staticBindings.get(rawClassOf(runtimeType, null));
         if (staticBinding != null) {

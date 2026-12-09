@@ -224,7 +224,7 @@ The length of a number and the exponent it may have when it is written out are b
 [[nesting-limit]]
 == Limit on nesting [.tag-new]#NEW#
 
-A parsed document may open a thousand objects and arrays one in the other at most; a deeper one is refused with a `JsonParsingException`, through JSON-P, JSON-B and the generated bindings alike. A system property, or a property of a JSON-P factory, raises or lowers the limit: xref:configuration.adoc#nesting-limit[Configuration, Limit on nesting].
+A parsed document may open 500 objects and arrays one in the other at most; a deeper one is refused with a `JsonParsingException`, through JSON-P, JSON-B and the generated bindings alike. A `fromJson` or `toJson` that still overflows the stack ends in a `JsonbException`. A system property, or a property of a JSON-P factory, raises or lowers the limit: xref:configuration.adoc#nesting-limit[Configuration, Limit on nesting].
 
 [[patch-limits]]
 == Limit on JSON Patch copies [.tag-new]#NEW#

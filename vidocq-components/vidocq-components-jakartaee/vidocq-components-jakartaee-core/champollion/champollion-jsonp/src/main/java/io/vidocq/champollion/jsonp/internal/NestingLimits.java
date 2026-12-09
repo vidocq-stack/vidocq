@@ -21,12 +21,15 @@ package io.vidocq.champollion.jsonp.internal;
 
 /**
  * Bound on the nesting depth of a document a parser reads (BUG-20261206-109). The parser itself keeps a bit per open
- * container and never recurses, but everything above it does, once per level: the object model ({@code JsonReader},
- * {@code getValue()}, {@code getObject()}, {@code getArray()}), the JSON-B readers and the bindings Champollion
- * generates. A body of a few hundred kilobytes of brackets would overflow the stack of any of them; the parser refuses
+ * container and never recurses, but much above it does, once per level: the object model ({@code getValue()},
+ * {@code getObject()}, {@code getArray()}, and {@code toString()}, {@code equals()} or a writer on what a
+ * {@code JsonReader} built), the JSON-B readers and writers and the bindings Champollion generates. A body of a few hundred kilobytes of brackets would overflow the stack of any of them; the parser refuses
  * to open a container beyond the limit with a {@code JsonParsingException} instead.
  *
- * <p>The default, a thousand levels, is that of Eclipse Parsson and of Jackson. It is raised, or lowered, by the
+ * <p>The default is 500 levels, half the thousand of Eclipse Parsson and of Jackson: at a thousand levels, the JSON-B
+ * reader or writer of a record with an {@code Optional} component, or of a polymorphic type, overflowed a stack of one
+ * megabyte, the default of a Linux x86_64 JVM, and a plain record used all but one percent of it. At 500, each shape
+ * tested uses a little more than half of such a stack. The default is raised, or lowered, by the
  * system property {@link #MAX_NESTING_DEPTH}, read each time a parser starts a document. A system property that is no
  * positive integer is ignored and the default applies; the same value given as a property of a JSON-P factory is
  * refused with an {@code IllegalArgumentException}.</p>
@@ -40,7 +43,7 @@ public final class NestingLimits {
     public static final String MAX_NESTING_DEPTH = "io.vidocq.champollion.jsonp.maxNestingDepth";
 
     /** Default of {@link #MAX_NESTING_DEPTH}. */
-    public static final int DEFAULT_MAX_NESTING_DEPTH = 1_000;
+    public static final int DEFAULT_MAX_NESTING_DEPTH = 500;
 
     private NestingLimits() {}
 

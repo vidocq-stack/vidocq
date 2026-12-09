@@ -11,7 +11,8 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Date**: 2026-12-06
 - **Status**: FIXED.
 - **Modules**: `champollion-jsonp` (`ChampollionJsonParser`, `ChampollionJsonProvider`, new `NestingLimits`); every
-  reader above the parser is bounded through it.
+  reader above the parser is bounded through it. `champollion-jsonb` (`ChampollionJsonb`: the stack overflow net).
+  Both modules are compiled with `-XDstringConcat=inline`.
 - **Symptom**: the parser follows any depth (one bit per open container), but the readers above it recurse once per
   level: `getValue()` / `getObject()` / `getArray()`, the JSON-B runtime readers (`RuntimeReadRegistry`, records,
   beans, `Object`, `List`, `Map`, `JsonValue`), the bindings generated for REST resource types (`RestBindingEmitter`)
@@ -22,20 +23,44 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   readers, 40,000 levels), `JsonbNestingLimitsTest` (champollion-jsonb, 100,000 levels), `NestingLimitsTest`
   (champollion-jsonp). With the limit lifted, the first two fail with `StackOverflowError`.
 - **Cause**: no bound on the nesting depth of a parsed document.
-- **Fix**: the parser refuses to open an object or an array beyond 1,000 levels (the default of Parsson and Jackson)
-  with a `JsonParsingException` naming the property `io.vidocq.champollion.jsonp.maxNestingDepth` and the location.
-  The system property is read when a parser is created and at each `reset`, so the parser a `Jsonb` keeps follows it;
-  it is read as a decimal number, and a value that is no positive decimal integer is ignored. The same name is a
-  property of `Json.createParserFactory` and `Json.createReaderFactory` (listed by `getConfigInUse()`); there, a value
-  that is no positive integer is refused with an `IllegalArgumentException`. At 1,000 levels every reader fits the
-  default stack of a virtual thread (tested).
-- **Change of behaviour**: a document nesting more than 1,000 objects and arrays is refused where it was read (by
+- **Fix**: the parser refuses to open an object or an array beyond 500 levels with a `JsonParsingException` naming the
+  property `io.vidocq.champollion.jsonp.maxNestingDepth` and the location. The system property is read when a parser
+  is created and at each `reset`, so the parser a `Jsonb` keeps follows it; it is read as a decimal number, and a
+  value that is no positive decimal integer is ignored. The same name is a property of `Json.createParserFactory` and
+  `Json.createReaderFactory` (listed by `getConfigInUse()`); there, a value that is no positive integer is refused with
+  an `IllegalArgumentException`.
+  - *Default*: a first version took the 1,000 of Parsson and Jackson. On a stack of 1 MB (the default of a Linux
+    x86_64 JVM, and of its virtual threads), a review found a record with an `Optional` component read or written at
+    1,000 levels overflowing, a polymorphic `@JsonbTypeInfo` type with an `Optional` field written overflowing beyond
+    about 921 levels, and a plain record at 1,000 levels with 1 % of the stack to spare. At 500 each of these shapes,
+    read and written back, uses a little more than half of 1 MB: `JsonbNestingLimitsTest` and `DeepBodyBindingsTest`
+    run them at the limit on a platform thread of a 1 MB stack, whatever the host.
+  - *Safety net*: `ChampollionJsonb.readValue` and `writeValue`, which every `fromJson` and `toJson` goes through,
+    turn a `StackOverflowError` into a `JsonbException` (constant message, the error as cause): an object graph built
+    in memory has no limit, and the property may be raised past what the stack holds.
+  - *Error messages linked at the bottom of the stack*: a refusal is raised at the deepest point of the readers. In
+    the review, with `-Xss1m`, when it was the first parse error of the JVM, the `invokedynamic` string concatenation of
+    the parser's message (`ChampollionJsonParser.parsing`) overflowed in its bootstrap; the JVM records that failure
+    for the call site, and from then on every parse error, a plain syntax error too, threw `BootstrapMethodError`
+    (cause `StringConcatException`) instead of `JsonParsingException`. `champollion-jsonp` and `champollion-jsonb` are
+    now compiled with `-XDstringConcat=inline`: no string concatenation of theirs bootstraps anything.
+    `FirstParseErrorOnADeepStackTest` checks the class files of both modules (red on the earlier build: 32 classes), and
+    sweeps the first refusal of a fresh JVM (own surefire execution, `-Xss1m`) across the edge of the stack; that sweep
+    did not reproduce the poisoning on macOS aarch64 with the earlier build, the scan is the check that holds.
+- **Change of behaviour**: a document nesting more than 500 objects and arrays is refused where it was read (by
   `JsonReader`, by the event API, and by JSON-B up to the depth its stack held). JSON-B gives the parser's
-  `JsonParsingException` as is, or as the cause of a `JsonbException` where a property reader wraps it.
-- **Still open**: the limit applies to text that is parsed. A structure built in memory (builders,
-  `JsonPointer.add`, `JsonPatch`, whose pointers may have 10,000 tokens and whose `copy` operations may nest the
-  document in itself within `maxPatchCopySize`) is not checked; `toString()`, `equals()`, `hashCode()` and the writers
-  recurse on it and may still overflow on a structure much deeper than the limit (read only, not reproduced).
+  `JsonParsingException` as is, or as the cause of a `JsonbException` where a property reader wraps it. A `fromJson`
+  or `toJson` that overflows the stack throws a `JsonbException` instead of a `StackOverflowError`.
+- **Still open**:
+  - the limit applies to text that is parsed. A structure built in memory (builders, `JsonPointer.add`, `JsonPatch`)
+    is not checked; `toString()`, `equals()`, `hashCode()` and the JSON-P writers recurse on it and may overflow on a
+    structure much deeper than the limit (read only).
+  - `JsonPatch.apply` itself overflows (`ChampollionJsonPointer.mutateRecursive`, one call per pointer token, up to
+    10,000 tokens): reproduced in review with a 30 KB patch of four `copy` operations from `""` into the deepest path,
+    on the default 2 MB stack. It predates this entry.
+  - lambdas and method references first run in an error path deep in the readers still bootstrap an `invokedynamic`
+    there; only string concatenation is compiled without one. Generated bindings are compiled by the application's
+    own build, with its own string concatenation strategy.
 
 ## BUG-20261206-107 — JSON-P: a JSON Patch `copy` makes a kilobyte patch name a document of billions of values
 

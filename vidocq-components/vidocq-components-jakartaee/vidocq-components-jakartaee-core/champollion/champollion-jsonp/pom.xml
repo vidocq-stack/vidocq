@@ -25,4 +25,26 @@
             <scope>test</scope>
         </dependency>
     </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <compilerArgs combine.children="append">
+                        <!-- A string concatenation is compiled to a StringBuilder, not to an invokedynamic. The error
+                             of a document nested too deep is raised at the deepest point of the readers above the
+                             parser: the bootstrap of an invokedynamic linked there for the first time could overflow
+                             the stack, and the JVM would then fail that call site, every error message of the
+                             parser with it, for its whole life (BUG-20261206-109). The bytecode is plain calls to
+                             StringBuilder: no bootstrap method, no class spun at run time, nothing reflective, which
+                             suits the AOT rules (GraalVM, Leyden) at least as well as the default. Checked by
+                             FirstParseErrorOnADeepStackTest in champollion-jsonb. -->
+                        <arg>-XDstringConcat=inline</arg>
+                    </compilerArgs>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
 </project>

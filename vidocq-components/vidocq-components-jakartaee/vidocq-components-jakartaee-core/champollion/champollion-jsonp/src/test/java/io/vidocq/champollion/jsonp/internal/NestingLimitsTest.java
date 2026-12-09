@@ -42,6 +42,9 @@ class NestingLimitsTest {
 
     private static final String DEPTH = "io.vidocq.champollion.jsonp.maxNestingDepth";
 
+    /** The default limit. */
+    private static final int LIMIT = 500;
+
     /** {@code depth} arrays, one in the other. */
     private static String arrays(int depth) {
         return "[".repeat(depth) + "]".repeat(depth);
@@ -76,14 +79,14 @@ class NestingLimitsTest {
     }
 
     @Test
-    void theDefaultIsAThousandLevels() {
-        assertEquals(1000, NestingLimits.DEFAULT_MAX_NESTING_DEPTH);
-        assertEquals(1000, NestingLimits.maxNestingDepth());
+    void theDefaultIsFiveHundredLevels() {
+        assertEquals(LIMIT, NestingLimits.DEFAULT_MAX_NESTING_DEPTH);
+        assertEquals(LIMIT, NestingLimits.maxNestingDepth());
     }
 
     @Test
     void aDocumentOfTheMaximumDepthIsRead() {
-        for (String json : new String[] {arrays(1000), objects(1000), mixed(1000)}) {
+        for (String json : new String[] {arrays(LIMIT), objects(LIMIT), mixed(LIMIT)}) {
             forEachSource(json, NestingLimitsTest::drain);
             assertEquals(json, Json.createReader(new StringReader(json)).read().toString());
         }
@@ -91,9 +94,9 @@ class NestingLimitsTest {
 
     @Test
     void aDeeperDocumentIsRejectedWhereItGoesTooDeep() {
-        for (String json : new String[] {arrays(1001), objects(1001), mixed(1001)}) {
+        for (String json : new String[] {arrays(LIMIT + 1), objects(LIMIT + 1), mixed(LIMIT + 1)}) {
             forEachSource(json, p -> {
-                for (int i = 0; i < 1000; i++) {
+                for (int i = 0; i < LIMIT; i++) {
                     p.next(); // START_OBJECT or START_ARRAY
                     if (p.currentEvent() == JsonParser.Event.START_OBJECT) p.next(); // KEY_NAME
                 }
@@ -105,7 +108,7 @@ class NestingLimitsTest {
 
     /** The object model reads a structure by recursion: the parser stops it before the stack overflows. */
     @ParameterizedTest
-    @ValueSource(ints = {1001, 100_000, 1_000_000})
+    @ValueSource(ints = {LIMIT + 1, 100_000, 1_000_000})
     void aVeryDeepDocumentEndsInAParsingExceptionNotAStackOverflow(int depth) {
         String json = arrays(depth);
         assertThrows(JsonParsingException.class, () -> Json.createReader(new StringReader(json)).read());
@@ -123,7 +126,7 @@ class NestingLimitsTest {
     /** Only the open containers count: siblings, closed before the next opens, do not add up. */
     @Test
     void manyShallowContainersAreRead() {
-        String json = "[" + (arrays(999) + ",").repeat(50) + "[]]";
+        String json = "[" + (arrays(LIMIT - 1) + ",").repeat(50) + "[]]";
         JsonArray array = Json.createReader(new StringReader(json)).readArray();
         assertEquals(51, array.size());
     }
@@ -194,8 +197,8 @@ class NestingLimitsTest {
     @ValueSource(strings = {"0", "-1", "deep", "0x10"})
     void anInvalidSystemPropertyLeavesTheDefault(String value) {
         withProperty(DEPTH, value, () -> {
-            forEachSource(arrays(1000), NestingLimitsTest::drain);
-            forEachSource(arrays(1001), p -> assertThrows(JsonParsingException.class, () -> drain(p)));
+            forEachSource(arrays(LIMIT), NestingLimitsTest::drain);
+            forEachSource(arrays(LIMIT + 1), p -> assertThrows(JsonParsingException.class, () -> drain(p)));
         });
     }
 
