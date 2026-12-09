@@ -346,7 +346,7 @@ class ConfigPanelOverrideTest {
         Map<String, List<String>> rows = rowsByKey(panel());
 
         assertEquals(List.of("key", "source", "ordinal", "value", "status", "type", "replay"),
-                ConfigPanel.COLUMNS);
+                List.copyOf(ConfigPanel.COLUMNS));
         assertEquals(List.of("vidocq.http.port", "PropertiesFile", "100", "8081", "report not written yet", "int",
                 "override {\"key\":\"vidocq.http.port\",\"value\":\"8081\",\"$shape\":{\"value\":{\"type\":"
                         + "\"integer\"}}}"), rows.get("vidocq.http.port"));

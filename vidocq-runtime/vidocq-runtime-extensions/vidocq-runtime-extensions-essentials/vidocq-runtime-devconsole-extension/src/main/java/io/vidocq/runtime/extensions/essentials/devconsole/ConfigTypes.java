@@ -76,21 +76,29 @@ final class ConfigTypes {
 
     private static final String CONFIG_PROPERTY = "org.eclipse.microprofile.config.inject.ConfigProperty";
     /** A key a description line can hold as it is: plain segments, no pattern, no quote. */
-    private static final Pattern PLAIN_KEY = Pattern.compile("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*");
+    private static final Pattern PLAIN_KEY = Pattern.compile("[A-Za-z0-9_-]++(?:\\.[A-Za-z0-9_-]++)*+");
     /** The prefix of a key of a profile, {@code %dev.}. */
     private static final Pattern PROFILE = Pattern.compile("%[^.]+\\.");
     private static final String TYPE = "type";
+    /** The type names of the format, as a key description writes them. */
+    private static final String STRING = "string";
+    private static final String INT = "int";
+    private static final String LONG = "long";
+    private static final String DOUBLE = "double";
+    private static final String BOOLEAN = "boolean";
     private static final String DURATION = "duration";
+    /** The prefix of a list's type, {@code list:int}. */
+    private static final String LIST = "list:";
 
     /** The type names of the format, by the Java type an injection point converts to. */
     private static final Map<String, String> SCALARS = Map.ofEntries(
-            Map.entry("java.lang.String", "string"), Map.entry("int", "int"), Map.entry("java.lang.Integer", "int"),
-            Map.entry("java.util.OptionalInt", "int"), Map.entry("long", "long"),
-            Map.entry("java.lang.Long", "long"), Map.entry("java.util.OptionalLong", "long"),
-            Map.entry("double", "double"), Map.entry("java.lang.Double", "double"),
-            Map.entry("java.util.OptionalDouble", "double"), Map.entry("float", "double"),
-            Map.entry("java.lang.Float", "double"), Map.entry("boolean", "boolean"),
-            Map.entry("java.lang.Boolean", "boolean"), Map.entry("java.time.Duration", DURATION));
+            Map.entry("java.lang.String", STRING), Map.entry(INT, INT), Map.entry("java.lang.Integer", INT),
+            Map.entry("java.util.OptionalInt", INT), Map.entry(LONG, LONG),
+            Map.entry("java.lang.Long", LONG), Map.entry("java.util.OptionalLong", LONG),
+            Map.entry(DOUBLE, DOUBLE), Map.entry("java.lang.Double", DOUBLE),
+            Map.entry("java.util.OptionalDouble", DOUBLE), Map.entry("float", DOUBLE),
+            Map.entry("java.lang.Float", DOUBLE), Map.entry(BOOLEAN, BOOLEAN),
+            Map.entry("java.lang.Boolean", BOOLEAN), Map.entry("java.time.Duration", DURATION));
     /** The wrappers whose value is the value of their type argument. */
     private static final List<String> WRAPPERS = List.of("java.util.Optional", "java.util.function.Supplier",
             "jakarta.inject.Provider", "jakarta.enterprise.inject.Instance");
@@ -227,13 +235,13 @@ final class ConfigTypes {
                     Optional.ofNullable(SCALARS.get(kind.name().toLowerCase(Locale.ROOT)));
             case TypeInfo.ClassType(var name) -> Optional.of(SCALARS.getOrDefault(name.value(), name.value()));
             case TypeInfo.ArrayType(TypeInfo component, int dimensions) when listAllowed && dimensions == 1 ->
-                    typeName(component, false).map(item -> "list:" + item);
+                    typeName(component, false).map(item -> LIST + item);
             case TypeInfo.ParameterizedType(var raw, var arguments, _) when arguments.size() == 1 -> {
                 if (WRAPPERS.contains(raw.value())) {
                     yield typeName(arguments.getFirst(), listAllowed);
                 }
                 yield listAllowed && COLLECTIONS.contains(raw.value())
-                        ? typeName(arguments.getFirst(), false).map(item -> "list:" + item)
+                        ? typeName(arguments.getFirst(), false).map(item -> LIST + item)
                         : Optional.empty();
             }
             default -> Optional.empty();
@@ -284,7 +292,7 @@ final class ConfigTypes {
         }
         KeyDescription description = described.get();
         String text = value == null ? "" : value;
-        boolean plainString = "string".equals(description.type()) && description.values().isEmpty();
+        boolean plainString = STRING.equals(description.type()) && description.values().isEmpty();
         if (!plainString && text.isEmpty()) {
             return Optional.of("is empty: the key takes a value of type " + type(key));
         }
@@ -294,7 +302,7 @@ final class ConfigTypes {
         }
         Optional<String> problem = catalog.check(plain(key), text).stream()
                 .filter(found -> found.kind() != ValueProblem.Kind.DEPRECATED).map(ValueProblem::message).findFirst();
-        return secret && description.type().startsWith("list:")
+        return secret && description.type().startsWith(LIST)
                 ? problem.map(_ -> "is not of type " + type(key)) : problem;
     }
 
@@ -343,10 +351,10 @@ final class ConfigTypes {
     /** The JSON Schema type of the field of a key of this description; {@code null} for a text field. */
     private static String jsonType(KeyDescription description) {
         return switch (description.type()) {
-            case "boolean" -> "boolean";
-            case "int", "long" -> "integer";
-            case "double" -> "number";
-            case DURATION -> "string";
+            case BOOLEAN -> BOOLEAN;
+            case INT, LONG -> "integer";
+            case DOUBLE -> "number";
+            case DURATION -> STRING;
             default -> null;
         };
     }

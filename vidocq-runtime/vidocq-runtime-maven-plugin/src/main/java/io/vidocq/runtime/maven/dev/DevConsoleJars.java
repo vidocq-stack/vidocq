@@ -184,9 +184,8 @@ final class DevConsoleJars {
     /**
      * The console, its SPI and the key reader, unless the project already has one or lacks Chappe; the key reader
      * is left out when {@code pluginArtifacts} lacks it and the console does not {@linkplain #requiresKeyReader
-     * require} it. {@code addedKeys} holds, on
-     * entry, the keys an earlier step already put on the path (the dev services bring the SPI too), which are not
-     * added again; it collects the {@code groupId:artifactId} of every jar actually added, so the caller can seed
+     * require} it. {@code addedKeys} holds, on entry, the keys an earlier step already put on the path (the dev
+     * services bring the SPI too), which are not added again; it collects the {@code groupId:artifactId} of every jar actually added, so the caller can seed
      * {@link DevModules#collect} with them: a companion whose own transitive dependencies include the SPI must not
      * add it a second time (Vidocq/vidocq#143, spec §5.3 "never twice").
      */
@@ -202,20 +201,31 @@ final class DevConsoleJars {
         }
         List<Path> jars = new ArrayList<>();
         for (String key : KEYS) {
-            if (onPath.contains(key)) {
-                continue;
+            Path jar = onPath.contains(key) ? null : jarToAdd(key, pluginArtifacts, projectArtifacts);
+            if (jar != null) {
+                jars.add(jar);
+                addedKeys.add(key);
             }
-            Artifact artifact = pluginArtifacts == null ? null : pluginArtifacts.get(key);
-            if ((artifact == null || artifact.getFile() == null) && CONFIG_KEYS_KEY.equals(key)
-                    && !keyReaderNeeded(pluginArtifacts == null ? Map.of() : pluginArtifacts, projectArtifacts)) {
-                continue;
-            }
-            if (artifact == null || artifact.getFile() == null) {
-                throw new IllegalStateException("The vidocq plugin lacks " + key + ": a broken plugin installation");
-            }
-            jars.add(artifact.getFile().toPath());
-            addedKeys.add(key);
         }
         return jars;
+    }
+
+    /**
+     * The jar of {@code key} among {@code pluginArtifacts}; {@code null} for a key reader it lacks that the console
+     * does not require.
+     *
+     * @throws IllegalStateException when it lacks another: a broken plugin installation
+     */
+    private static Path jarToAdd(String key, Map<String, Artifact> pluginArtifacts,
+            Collection<Artifact> projectArtifacts) {
+        Artifact artifact = pluginArtifacts == null ? null : pluginArtifacts.get(key);
+        if (artifact != null && artifact.getFile() != null) {
+            return artifact.getFile().toPath();
+        }
+        if (CONFIG_KEYS_KEY.equals(key)
+                && !keyReaderNeeded(pluginArtifacts == null ? Map.of() : pluginArtifacts, projectArtifacts)) {
+            return null;
+        }
+        throw new IllegalStateException("The vidocq plugin lacks " + key + ": a broken plugin installation");
     }
 }

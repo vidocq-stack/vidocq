@@ -101,9 +101,11 @@ final class ConfigPanel implements DevConsolePanel {
     static final String ID = "config";
 
     private static final String SOURCE = "source";
+    private static final String KEY = "key";
+    private static final String VALUE = "value";
 
     /** The columns of the {@code keys} table in a dev launch; outside it, the same without the replay. */
-    static final List<String> COLUMNS = List.of("key", SOURCE, "ordinal", "value", "status", "type",
+    static final List<String> COLUMNS = List.of(KEY, SOURCE, "ordinal", VALUE, "status", "type",
             PanelSample.REPLAY_COLUMN);
 
     /** The code of the key audit's anomaly: a configured key that nothing reads. */
@@ -139,8 +141,6 @@ final class ConfigPanel implements DevConsolePanel {
             "mp.config.profile");
     private static final String LIFETIME = "until vidocq:dev starts a new JVM, on a change of the dependencies or"
             + " with vidocq.dev.hotReload=false";
-    private static final String KEY = "key";
-    private static final String VALUE = "value";
     private static final String RELOADS = ": the application reloads";
 
     private static final String KEYS = "keys";

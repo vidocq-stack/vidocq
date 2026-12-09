@@ -56,14 +56,15 @@ final class ConfigValues {
     private static final List<String> SECRET_WORDS = List.of("password", "passwd", "pwd", "secret", "token", "key",
             "credentials", "credential", "apikey", "api-key", "private-key");
 
-    /**
-     * The user information of a URL, {@code scheme://user:password@}: greedy up to the last {@code @} before the
-     * path, so a password holding an unencoded {@code @} is removed whole.
-     */
     /** A profile's prefix, {@code %dev.}, at the start of a key. */
     private static final Pattern PROFILE_PREFIX = Pattern.compile("^%[^.]+\\.");
     /** An index of a list or array key, {@code [0]}. */
     private static final Pattern INDEX = Pattern.compile("\\[\\d+]");
+
+    /**
+     * The user information of a URL, {@code scheme://user:password@}: greedy up to the last {@code @} before the
+     * path, so a password holding an unencoded {@code @} is removed whole.
+     */
     private static final Pattern URL_CREDENTIALS = Pattern.compile("([A-Za-z][A-Za-z0-9+.:-]*://)[^/\\s]*@");
 
     /** A {@code name=value} parameter of a query or of a JDBC URL's {@code ;} list. */
@@ -88,11 +89,6 @@ final class ConfigValues {
     }
 
     /**
-     * Whether the last segment of the {@linkplain #plainKey plain key}, after its last dot, names a secret.
-     *
-     * @param key the configuration key, or {@code null}
-     */
-    /**
      * The key the configuration reads for {@code key} as a configuration writes it: without its {@code %profile.}
      * prefix, the quotes of its segments and its {@code [index]}es, so {@code %dev."db.password"[0]} is
      * {@code db.password}. What the console checks a key by, never a key it sets.
@@ -102,6 +98,11 @@ final class ConfigValues {
         return INDEX.matcher(plain).replaceAll("").replace("\"", "");
     }
 
+    /**
+     * Whether the last segment of the {@linkplain #plainKey plain key}, after its last dot, names a secret.
+     *
+     * @param key the configuration key, or {@code null}
+     */
     static boolean isSecretKey(String key) {
         if (key == null) {
             return false;

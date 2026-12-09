@@ -69,10 +69,11 @@ final class ConfigOverrides {
      * @return {@code false}, and nothing changed, when the key is not overridden
      */
     synchronized boolean reset(String key) {
-        Optional<String> held = before.remove(key);
-        if (held == null) {
+        if (!before.containsKey(key)) {
             return false;
         }
+        // never null: each key holds Optional.ofNullable of the property it replaced
+        Optional<String> held = before.remove(key);
         Properties current = properties.get();
         if (held.isPresent()) {
             current.setProperty(key, held.get());

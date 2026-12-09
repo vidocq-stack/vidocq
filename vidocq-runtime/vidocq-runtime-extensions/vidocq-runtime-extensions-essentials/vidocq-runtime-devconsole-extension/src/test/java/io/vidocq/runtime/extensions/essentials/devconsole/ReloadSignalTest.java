@@ -76,7 +76,7 @@ class ReloadSignalTest {
     }
 
     @Test
-    void aSwapThatCannotBeWrittenFailsWithoutAFileLeftBehind() throws IOException {
+    void aSwapThatCannotBeWrittenFailsWithoutAFileLeftBehind() {
         Path missing = dir.resolve("gone").resolve(".vidocq-dev-reload");
 
         ReloadSignal signal = ReloadSignal.of(missing.toString());

@@ -56,11 +56,6 @@ final class ReloadAck {
     }
 
     /**
-     * Whether the child acknowledged the signal {@code stamp}: its last boot answered it, or a later signal. The dev
-     * console asks for a swap by the same file (Vidocq/vidocq#1000), and the boot that answers it runs this signal's
-     * output too: the console changes no class.
-     */
-    /**
      * What to write for {@code content}: a redefinition written over a swap the child has not answered yet would lose
      * that swap, and the dev console asks for its swaps by this file (Vidocq/vidocq#1000): its override would be set,
      * the application not rebooted. That swap is then written again, with the redefinition's own first line, its
@@ -86,6 +81,11 @@ final class ReloadAck {
         }
     }
 
+    /**
+     * Whether the child acknowledged the signal {@code stamp}: its last boot answered it, or a later signal. The dev
+     * console asks for a swap by the same file (Vidocq/vidocq#1000), and the boot that answers it runs this signal's
+     * output too: the console changes no class.
+     */
     static boolean acknowledged(Path reloadFile, long stamp) {
         try {
             return Long.parseLong(Files.readString(readyFile(reloadFile), StandardCharsets.UTF_8).strip()) >= stamp;
