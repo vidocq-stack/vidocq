@@ -1,7 +1,7 @@
 ## BUG-20261209-141 — `META-INF/microprofile-config.properties` written in UTF-8 reads `SÃ©bastien` (Vidocq/vidocq#1005)
 
 - **Date**: 2026-12-09
-- **Status**: FIXED on `fix/config-properties-utf8`
+- **Status**: FIXED in `938069eef`
 - **Symptom**: `greeting.name=Sébastien` in a UTF-8 `META-INF/microprofile-config.properties` (or a
   `microprofile-config-<profile>.properties`) reads `SÃ©bastien` through `Config` and `@ConfigProperty`.
 - **Minimal reproduction**: `MicroprofilePropertiesConfigSourceTest.loadAll_reads_a_utf8_file_as_utf8`: a

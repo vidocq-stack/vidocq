@@ -8,7 +8,7 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261209-140 — `vidocq.properties` written in UTF-8 reads `SÃ©bastien` (Vidocq/vidocq#1005)
 
 - **Date**: 2026-12-09
-- **Status**: FIXED on `fix/config-properties-utf8`
+- **Status**: FIXED in `a09f11284` (with Ravel's `938069eef`)
 - **Module**: `vidocq-runtime-core` (`PropertiesFileConfigSource`, `ExternalFileConfigSource`),
   `vidocq-runtime-ravel-config-extension` (`VidocqPropertiesConfigSource`, `ApplicationPropertiesConfigSource`,
   `ExternalFileConfigSource`), `vidocq-runtime-mansart-pool-datasources-codegen` (`VidocqDataSourcesProcessor`),
