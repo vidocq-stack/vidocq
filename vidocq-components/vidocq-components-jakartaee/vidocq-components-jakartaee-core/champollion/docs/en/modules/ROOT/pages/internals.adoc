@@ -40,7 +40,9 @@ xref:reference.adoc#rest-bindings[Reference — Bindings for the types REST reso
 
 | `<Record>$$Parser` and `<Record>$$ParserProvider`
 | `champollion-protobuf-codegen` in javac, for each `@ProtobufStatic` record
-| `Protobuf.parser(Class)`, through the `ServiceLoader` of `ParserProvider`
+| `Protobuf.parser(Class)`, through the `ServiceLoader` of `ParserProvider`, in the context class loader, then in the
+  class loader of the record, once per class: the answer, the runtime fallback included, is kept with the class
+  [.tag-new]#NEW#
 | `RuntimeBinding` reads the record's components and calls them through method handles. Writing a message always
   goes through `RuntimeBinding`.
 |===

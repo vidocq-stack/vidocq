@@ -50,18 +50,56 @@ public final class Protobuf {
     /** Name reported when a null message is passed in. */
     private static final String MESSAGE_ARG = "message";
 
+    /**
+     * The parser of each class, looked up once: the parser {@code @ProtobufStatic} generates asks for the parser of
+     * every embedded message it reads, and a {@link ServiceLoader} lookup per call cost microseconds each
+     * (BUG-20261209-125). A {@link ClassValue}, so that the entry lives and dies with the class of a discarded
+     * application layer (BUG-20261102-02).
+     */
+    private static final ClassValue<Parser<?>> PARSERS = new ClassValue<>() {
+        @Override
+        protected Parser<?> computeValue(Class<?> type) {
+            return lookUp(type);
+        }
+    };
+
     private Protobuf() {}
 
+    /**
+     * The parser of {@code type}: the static parser a {@link ParserProvider} gives for it, else the reflective
+     * runtime. The providers are those of the context class loader, then of the class loader of {@code type}, at
+     * the first call for that class; the parser found is kept with the class.
+     */
+    @SuppressWarnings("unchecked")
     public static <T> Parser<T> parser(Class<T> type) {
         Objects.requireNonNull(type, "type");
+        return (Parser<T>) PARSERS.get(type);
+    }
+
+    // Identity on purpose: class loaders compare by identity.
+    @SuppressWarnings("ReferenceEquality")
+    private static <T> Parser<T> lookUp(Class<T> type) {
         // Preferred static mode: a ParserProvider loaded by ServiceLoader
         // (produced by the {@code @ProtobufStatic} APT) can provide a parser without
         // reflection, AOT-compatible.
-        for (ParserProvider p : ServiceLoader.load(ParserProvider.class)) {
+        ClassLoader context = Thread.currentThread().getContextClassLoader();
+        Parser<T> found = fromProviders(ServiceLoader.load(ParserProvider.class, context), type);
+        if (found != null) return found;
+        // The class loader of the type sees its services file, whatever the context of the first call.
+        ClassLoader own = type.getClassLoader();
+        if (own != null && own != context) {
+            found = fromProviders(ServiceLoader.load(ParserProvider.class, own), type);
+            if (found != null) return found;
+        }
+        return RuntimeBinding.parser(type);
+    }
+
+    private static <T> Parser<T> fromProviders(ServiceLoader<ParserProvider> providers, Class<T> type) {
+        for (ParserProvider p : providers) {
             Parser<T> candidate = p.parserFor(type);
             if (candidate != null) return candidate;
         }
-        return RuntimeBinding.parser(type);
+        return null;
     }
 
     /**

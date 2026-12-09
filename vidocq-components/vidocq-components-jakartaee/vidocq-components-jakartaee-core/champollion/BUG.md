@@ -6,6 +6,29 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261209-125 — Protobuf: `Protobuf.parser` runs a `ServiceLoader` lookup at every call
+
+- **Date**: 2026-12-09
+- **Status**: FIXED (branch `fix/champollion-protobuf-limits`).
+- **Module**: `champollion-protobuf` (`Protobuf`).
+- **Symptom**: `Protobuf.parser(Class)` created a `ServiceLoader` and instantiated every `ParserProvider` at each
+  call, uncached. The parser `@ProtobufStatic` generates calls it for every embedded message it reads, so a message
+  made of many empty embedded messages (2 bytes each) cost one lookup per 2 bytes; `ProtobufJsonRuntime` and
+  `Any.unpack` call it per value too. The lookup used the context class loader alone: a static parser the record's
+  own class loader lists was not found from a context that does not see it.
+- **Minimal reproduction**: `ParserLookupTest` (two calls returned two parsers);
+  `ProtobufStaticProcessorTest.the_static_parser_is_found_in_the_class_loader_of_its_type` (the runtime parser was
+  returned for a generated record loaded by a class loader the context does not see). No test measures the cost of
+  a call.
+- **Cause**: no cache in `Protobuf.parser`.
+- **Fix**: the parser of a class is looked up once, in a `ClassValue` (the entry dies with the class of a discarded
+  application layer, as in BUG-20261102-02): the providers of the context class loader first, as before, then those
+  of the class loader of the type, else the reflective runtime, whose answer is kept too. The generated parsers keep
+  calling `Protobuf.parser` for a nested message, which is now a `ClassValue` read; referencing the nested type's
+  `$$Parser` directly would tie the generated code to a parser the nested type's own build may not have generated.
+- **Change of behaviour**: the parser of a class no longer changes with the context class loader of later calls; a
+  static parser in the record's own class loader is used where the runtime parser was.
+
 ## BUG-20261209-124 — Protobuf JSON: an `Any` holding an `Any` is encoded again at every level it is read
 
 - **Date**: 2026-12-09

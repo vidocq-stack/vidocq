@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
@@ -115,6 +116,22 @@ class ProtobufStaticProcessorTest {
                 byte[] bytes = Protobuf.toByteArray(person);
                 Object back = Protobuf.parser(personClass).parseFrom(bytes);
                 assertEquals(person, back);
+            }
+        }
+
+        @Test
+        void the_static_parser_is_found_in_the_class_loader_of_its_type(@TempDir Path tmp) throws Exception {
+            // The context class loader does not see the type's services file: its own class loader does. The
+            // parser is looked up once per class, so it must not depend on the context of the first call
+            // (BUG-20261209-125).
+            CompileResult r = compile(tmp, Map.of("io.test.Person", PERSON_SRC));
+            try (URLClassLoader cl = new URLClassLoader(
+                    new URL[]{r.classesOutput.toUri().toURL()},
+                    ProtobufStaticProcessorTest.class.getClassLoader())) {
+                Class<?> personClass = cl.loadClass("io.test.Person");
+                Parser<?> parser = Protobuf.parser(personClass);
+                assertEquals("io.test.Person$$Parser", parser.getClass().getName());
+                assertSame(parser, Protobuf.parser(personClass));
             }
         }
 
