@@ -51,22 +51,31 @@ class ExchangeHoldConnectionReuseTest {
         if (server != null) server.stop();
     }
 
+    /**
+     * {@code Connection} is a list of tokens, on one line or several ({@code |} separates the lines here): chappe and
+     * the hold both read {@code close} and {@code keep-alive} anywhere in it. Both compared the first line as a whole,
+     * so {@code close, TE} kept the connection (BUG-20261209-122).
+     */
     @ParameterizedTest(name = "{0} Connection: {1}")
     @CsvSource({
-            "HTTP/1.1, none",
-            "HTTP/1.1, close",
-            "HTTP/1.1, Close",
-            "HTTP/1.1, keep-alive",
-            "HTTP/1.1, 'close, TE'",
-            "HTTP/1.1, 'TE, close'",
-            "HTTP/1.1, upgrade",
-            "HTTP/1.0, none",
-            "HTTP/1.0, keep-alive",
-            "HTTP/1.0, Keep-Alive",
-            "HTTP/1.0, 'keep-alive, TE'",
-            "HTTP/1.0, close"
+            "HTTP/1.1, none, true",
+            "HTTP/1.1, close, false",
+            "HTTP/1.1, Close, false",
+            "HTTP/1.1, keep-alive, true",
+            "HTTP/1.1, 'close, TE', false",
+            "HTTP/1.1, 'TE, close', false",
+            "HTTP/1.1, TE|close, false",
+            "HTTP/1.1, upgrade, true",
+            "HTTP/1.0, none, false",
+            "HTTP/1.0, keep-alive, true",
+            "HTTP/1.0, Keep-Alive, true",
+            "HTTP/1.0, 'keep-alive, TE', true",
+            "HTTP/1.0, TE|keep-alive, true",
+            "HTTP/1.0, 'keep-alive, close', false",
+            "HTTP/1.0, close, false"
     })
-    void theHoldReadsTheReuseOfTheConnectionAsChappeDecidesIt(String version, String connection) throws Exception {
+    void theHoldReadsTheReuseOfTheConnectionAsChappeDecidesIt(String version, String connection, boolean reused)
+            throws Exception {
         var decided = new CompletableFuture<Boolean>();
         var served = new AtomicInteger();
         server = Server.builder().host("127.0.0.1").port(0).handler(req -> {
@@ -77,14 +86,19 @@ class ExchangeHoldConnectionReuseTest {
 
         try (var socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
             socket.setSoTimeout(20_000);
-            String header = "none".equals(connection) ? "" : "Connection: " + connection + "\r\n";
+            var header = new StringBuilder();
+            if (!"none".equals(connection)) {
+                for (String line : connection.split("\\|")) {
+                    header.append("Connection: ").append(line).append("\r\n");
+                }
+            }
             socket.getOutputStream().write(("GET /first " + version + "\r\nHost: x\r\n" + header + "\r\n"
                     + "GET /second HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
                     .getBytes(StandardCharsets.US_ASCII));
             socket.getOutputStream().flush();
             socket.getInputStream().readAllBytes(); // chappe closes after the first or the second response
         }
-        assertEquals(served.get() == 2, decided.get(10, TimeUnit.SECONDS),
-                "chappe served " + served.get() + " request(s) on the connection");
+        assertEquals(reused ? 2 : 1, served.get(), "the requests chappe served on the connection");
+        assertEquals(reused, decided.get(10, TimeUnit.SECONDS), "the hold's reading of the connection");
     }
 }

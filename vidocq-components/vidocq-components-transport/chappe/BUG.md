@@ -132,6 +132,25 @@ cause hypothesis, and status.
   (`Http2StreamExecutorTest`). The other constructors keep a virtual thread per stream. The thread keeps its name,
   `chappe-h2-stream-<id>`. No public API change.
 
+## BUG-20261209-122 — HTTP/1.x: `Connection: close` followed by another token kept the connection
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h1-target-framing`
+- **Module**: `chappe-http` (`HttpConnection`); Foy's `ExchangeHold` (its copy of the rule)
+- **Origin**: Foy's fix of the exchange release (BUG-20261205-87 in Foy's `BUG.md`), whose test recorded the
+  behaviour; reproduced
+- **Symptom**: `HttpConnection.isKeepAlive` compared the first `Connection` line as a whole: `Connection: close, TE`,
+  `TE, close`, or `TE` then `close` on two lines kept the connection and served the request pipelined after it; over
+  HTTP/1.0, `Connection: keep-alive, TE` closed it. A front proxy that reads the field as the token list it is (RFC
+  9110 §7.6.1) expects the connection to end and may take what follows for another client's request or response.
+  Foy's `ExchangeHold.connectionReused` copies the rule and had the same reading.
+- **Minimal repro**: `Http11KeepAliveTest.connectionIsReadAsATokenList` (`chappe-conformance`, 7 of 12 cases red);
+  Foy's `ExchangeHoldConnectionReuseTest` with the expected reuse written out (5 of 15 cases red).
+- **Cause**: an `equalsIgnoreCase` on `firstOrNull("Connection")`.
+- **Fix**: every `Connection` line is split at commas, each element trimmed of OWS and compared ignoring case:
+  `close` anywhere ends the connection; over HTTP/1.0, `keep-alive` anywhere keeps it unless `close` is there too.
+  The check walks the header arrays without allocating. Foy's copy follows the same rule. No API change.
+
 ## BUG-20261209-121 — HTTP/1.1: a bare LF ended a line of the request head, and a `Content-Length` list was accepted
 
 - **Date**: 2026-12-09

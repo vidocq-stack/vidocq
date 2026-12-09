@@ -31,6 +31,8 @@ import io.vidocq.chappe.api.Server;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * HTTP/1.1 conformance tests for persistent connections (keep-alive).
@@ -142,5 +144,42 @@ class Http11KeepAliveTest {
             assertEquals(200, RawHttp.extractStatusCode(response2));
             assertEquals("B", RawHttp.extractBody(response2), "Second pipelined response should be for /b");
         }
+    }
+
+    /**
+     * {@code Connection} is a list of tokens, on one line or several (RFC 9110 §7.6.1, §5.3): {@code close} anywhere in
+     * it ends the connection after the response, and over HTTP/1.0 {@code keep-alive} anywhere in it keeps it, unless
+     * {@code close} is there too. Chappe compared the first line as a whole, so {@code Connection: close, TE} kept the
+     * connection and served the request pipelined after it (BUG-20261209-122).
+     */
+    @ParameterizedTest(name = "{0} Connection: {1}")
+    @CsvSource(
+            delimiter = ';',
+            value = {
+                "HTTP/1.1; close, TE; 1",
+                "HTTP/1.1; TE, close; 1",
+                "HTTP/1.1; TE,close; 1",
+                "HTTP/1.1; keep-alive, CLOSE; 1",
+                "HTTP/1.1; TE|close; 1",
+                "HTTP/1.1; close; 1",
+                "HTTP/1.1; TE; 2",
+                "HTTP/1.1; closed, xclose; 2",
+                "HTTP/1.0; keep-alive, TE; 2",
+                "HTTP/1.0; TE|Keep-Alive; 2",
+                "HTTP/1.0; keep-alive, close; 1",
+                "HTTP/1.0; TE; 1"
+            })
+    void connectionIsReadAsATokenList(String version, String connection, int responses) {
+        var fields = new StringBuilder();
+        for (String line : connection.split("\\|")) {
+            fields.append("Connection: ").append(line).append("\r\n");
+        }
+        String response = RawHttp.sendAndReceive(
+                port,
+                "GET /a " + version + "\r\nHost: localhost\r\n" + fields + "\r\n"
+                        + "GET /b HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+
+        assertEquals(200, RawHttp.extractStatusCode(response));
+        assertEquals(responses, response.split("HTTP/1\\.1 ", -1).length - 1, response);
     }
 }

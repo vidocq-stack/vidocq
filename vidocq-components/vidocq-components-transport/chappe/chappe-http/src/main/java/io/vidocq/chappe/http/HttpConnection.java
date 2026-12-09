@@ -1020,14 +1020,41 @@ public final class HttpConnection {
                 .orElse(-1L);
     }
 
+    /**
+     * Whether the connection may serve a next request (RFC 9112 §9.3): over HTTP/1.1 unless {@code close} is among the
+     * options of {@code Connection}, over HTTP/1.0 only when {@code keep-alive} is and {@code close} is not. The field
+     * is a list of tokens, on one line or several (RFC 9110 §7.6.1): the first line compared as a whole kept the
+     * connection of {@code Connection: close, TE} (BUG-20261209-122).
+     */
     private boolean isKeepAlive() {
-        var connection = request.headers().firstOrNull("Connection");
-        if (request.version() == HttpVersion.HTTP_1_1) {
-            // HTTP/1.1: keep-alive by default, unless Connection: close
-            return !"close".equalsIgnoreCase(connection);
+        if (connectionHasOption("close")) return false;
+        return request.version() == HttpVersion.HTTP_1_1 || connectionHasOption("keep-alive");
+    }
+
+    /** Whether an element of a {@code Connection} line of the request is {@code option}, ignoring case and OWS. */
+    private boolean connectionHasOption(String option) {
+        for (int i = 0; i < request.headerCount(); i++) {
+            if ("Connection".equalsIgnoreCase(request.headerName(i)) && listHolds(request.headerValue(i), option)) {
+                return true;
+            }
         }
-        // HTTP/1.0: close by default, unless Connection: keep-alive
-        return "keep-alive".equalsIgnoreCase(connection);
+        return false;
+    }
+
+    /** Whether an element of the comma-separated list {@code value} is {@code token}, ignoring case and OWS. */
+    private static boolean listHolds(String value, String token) {
+        int start = 0;
+        while (start <= value.length()) {
+            int comma = value.indexOf(',', start);
+            int end = comma < 0 ? value.length() : comma;
+            int from = start;
+            while (from < end && ChunkSizeLine.isBws(value.charAt(from))) from++;
+            while (end > from && ChunkSizeLine.isBws(value.charAt(end - 1))) end--;
+            if (end - from == token.length() && value.regionMatches(true, from, token, 0, token.length())) return true;
+            if (comma < 0) return false;
+            start = comma + 1;
+        }
+        return false;
     }
 
     private void sendError(StatusCode status, String message) {

@@ -23,6 +23,7 @@ import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Request;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 
@@ -95,12 +96,33 @@ final class ExchangeHold implements Runnable {
 
     /**
      * Whether chappe serves a next request on the connection after this one: the rule of chappe's
-     * {@code HttpConnection.isKeepAlive}, on the same header. HTTP/1.1 keeps the connection unless
-     * {@code Connection: close}; HTTP/1.0 closes it unless {@code Connection: keep-alive}.
+     * {@code HttpConnection.isKeepAlive}, on the same header. {@code Connection} is a list of tokens, on one
+     * line or several: HTTP/1.1 keeps the connection unless {@code close} is among them; HTTP/1.0 closes it
+     * unless {@code keep-alive} is and {@code close} is not. The first line compared as a whole read
+     * {@code close, TE} as a reused connection (BUG-20261209-122 in chappe).
      */
     static boolean connectionReused(Request request) {
-        String connection = request.headers().firstOrNull("Connection");
-        if (request.version() == HttpVersion.HTTP_1_1) return !"close".equalsIgnoreCase(connection);
-        return "keep-alive".equalsIgnoreCase(connection);
+        List<String> connection = request.headers().all("Connection");
+        if (holdsToken(connection, "close")) return false;
+        return request.version() == HttpVersion.HTTP_1_1 || holdsToken(connection, "keep-alive");
+    }
+
+    /** Whether an element of the comma-separated lists {@code values} is {@code token}, ignoring case and OWS. */
+    private static boolean holdsToken(List<String> values, String token) {
+        for (String value : values) {
+            for (String element : value.split(",", -1)) {
+                if (stripOws(element).equalsIgnoreCase(token)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** {@code s} without the SP and HTAB around it (OWS, RFC 9110 section 5.6.3). */
+    private static String stripOws(String s) {
+        int from = 0;
+        int end = s.length();
+        while (from < end && (s.charAt(from) == ' ' || s.charAt(from) == '\t')) from++;
+        while (end > from && (s.charAt(end - 1) == ' ' || s.charAt(end - 1) == '\t')) end--;
+        return s.substring(from, end);
     }
 }
