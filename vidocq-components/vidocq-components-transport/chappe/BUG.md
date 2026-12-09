@@ -197,6 +197,10 @@ cause hypothesis, and status.
   of its own that does not carry it keeps its `500` and its `WARNING`
   (`BodyCutShortTest.anUnrelatedFailureAfterACutBodyIsStillA500`); an `EOFException` of the application (another
   stream) is not taken for the body's. No API change. HTTP/2 is not changed here.
+- **Still open (review)**: only the first exception of the body is recorded. A handler that catches the failed read,
+  reads the body again and lets that second failure escape gets `500` and a `WARNING`: a fixed-length body throws a
+  new `EOFException` at each read past its cut (the chunked decoder rethrows the same exception, which is matched).
+  Not fixed here (read, not run).
 
 ## BUG-20261209-119 — HTTP/1.1: an absolute-form request target kept its whole URI as `path()`, and `Host` could name another host
 
