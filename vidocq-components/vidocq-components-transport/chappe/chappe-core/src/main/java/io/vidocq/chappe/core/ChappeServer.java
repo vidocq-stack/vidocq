@@ -357,32 +357,32 @@ final class ChappeServer implements Server {
 
     /**
      * Registers an accepted connection and submits it to the executor; {@code false} when the server stops. A
-     * connection that is not submitted, whatever the reason, is deregistered and closed (BUG-20261206-111).
+     * connection that is not submitted is deregistered and closed (BUG-20261206-111); an unchecked exception of the
+     * executor is rethrown after that, for {@link AcceptLoop} to log it and go on.
      */
     private boolean dispatch(ExecutorService exec, SocketChannel clientChannel) {
         // Track for stop()-time force-close. Registering BEFORE submitting
         // avoids a race where stop() runs between submit and the handler's
         // own add: the handler removes itself in its finally block.
         activeConnections.add(clientChannel);
-        boolean submitted = false;
+        // Race: stop() may have already iterated the live set and is now in
+        // the middle of shutdownNow(). Re-check `running`: if stop() has
+        // started, drop the freshly accepted client ourselves so its bytes
+        // can never reach the OS layer of a sibling Server (CHAPPE-004).
+        if (!running.get()) {
+            dropAccepted(clientChannel);
+            return false;
+        }
         try {
-            // Race: stop() may have already iterated the live set and is now in
-            // the middle of shutdownNow(). Re-check `running`: if stop() has
-            // started, drop the freshly accepted client ourselves so its bytes
-            // can never reach the OS layer of a sibling Server (CHAPPE-004).
-            if (!running.get()) {
-                return false;
-            }
             exec.execute(() -> handleConnection(clientChannel));
-            submitted = true;
             return true;
         } catch (java.util.concurrent.RejectedExecutionException _) {
             // Executor was shut down between our `running` check and submit.
+            dropAccepted(clientChannel);
             return false;
-        } finally {
-            if (!submitted) {
-                dropAccepted(clientChannel);
-            }
+        } catch (RuntimeException e) {
+            dropAccepted(clientChannel);
+            throw e;
         }
     }
 

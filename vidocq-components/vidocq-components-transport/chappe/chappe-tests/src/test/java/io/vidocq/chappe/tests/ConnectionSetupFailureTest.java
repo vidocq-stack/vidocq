@@ -22,7 +22,6 @@ package io.vidocq.chappe.tests;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketException;
 import java.security.NoSuchAlgorithmException;
@@ -64,7 +63,8 @@ class ConnectionSetupFailureTest {
         server.start();
 
         try (var socket = new Socket()) {
-            socket.connect(new InetSocketAddress("127.0.0.1", server.port()), 10_000);
+            // The address the listener is bound to: no host name to resolve.
+            socket.connect(server.localAddress(), 10_000);
             // Before the fix the server neither wrote nor closed: this read ended in a SocketTimeoutException.
             socket.setSoTimeout(10_000);
             assertEquals(-1, readOrReset(socket), "the server must close the connection whose setup failed");
