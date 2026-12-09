@@ -1772,9 +1772,17 @@ public final class Http2Connection {
         // Walk headers: validate ordering, duplicates, forbidden headers (RFC 9113 §8.2.2, §8.3)
         int count = request.headerCount();
         int seen = 0;
+        // A field of an empty name, which HPACK can carry, is malformed (RFC 9113 §8.2.1): 400 on its stream. It
+        // used to fail the frame loop, and with it the connection (BUG-20261209-115).
+        boolean fieldsWellFormed = true;
         for (int i = 0; i < count; i++) {
             String name = request.headerName(i);
-            if (name != null) seen = checkField(name, request.headerValue(i), seen);
+            if (name == null) continue;
+            if (name.isEmpty()) {
+                fieldsWellFormed = false;
+            } else {
+                seen = checkField(name, request.headerValue(i), seen);
+            }
         }
 
         // :method and :path are required (RFC 9113 §8.3.1)
@@ -1785,7 +1793,7 @@ public final class Http2Connection {
             throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Missing required :path pseudo-header");
         }
 
-        return applyPseudoHeaders(request, count);
+        return applyPseudoHeaders(request, count, fieldsWellFormed);
     }
 
     /**
@@ -1849,17 +1857,17 @@ public final class Http2Connection {
      *         not implement, matched case-sensitively: {@code get} was served as {@code GET}, and
      *         {@code BREW} failed the whole connection (BUG-20261205-104)
      */
-    private static StatusCode applyPseudoHeaders(HttpRequestImpl request, int count) {
+    private static StatusCode applyPseudoHeaders(HttpRequestImpl request, int count, boolean fieldsWellFormed) {
         String authority = null;
         String path = null;
         String method = null;
-        boolean wellFormed = true;
+        boolean wellFormed = fieldsWellFormed;
         int write = 0;
         for (int read = 0; read < count; read++) {
             String name = request.headerName(read);
             if (name == null) continue; // a dropped field: its slot is reclaimed
             String value = request.headerValue(read);
-            if (name.charAt(0) != ':') {
+            if (!name.startsWith(":")) {
                 request.setHeaderName(write, name);
                 request.setHeaderValue(write, value);
                 write++;

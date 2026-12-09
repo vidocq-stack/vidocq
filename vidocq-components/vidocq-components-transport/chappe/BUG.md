@@ -5,6 +5,25 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261209-115 — HTTP/2: a field of an empty name failed the connection with a WARNING and INTERNAL_ERROR
+
+- **Date**: 2026-12-09
+- **Status**: FIXED on `fix/chappe-h2-hardening`
+- **Module**: `chappe-http` (`Http2Connection`)
+- **Origin**: review of a reported unknown `:method` that failed the connection with a `WARNING`, a stack trace and
+  `GOAWAY(INTERNAL_ERROR)`. That report no longer reproduces: since BUG-20261205-104 a method Chappe does not
+  implement gets `501` and one that is not a token `400`, on its stream alone
+  (`HostAuthorityValidationTest.anHttp2MethodInAnotherCaseOrUnknownIsNotImplementedOnItsStreamAlone`). The same
+  class of failure remained for a field of an empty name; reproduced end to end.
+- **Symptom**: HPACK carries a literal field of an empty name. `Http2Connection.checkField` read `name.charAt(0)`,
+  which threw `StringIndexOutOfBoundsException` on the frame loop: `run()` logged it at `WARNING` with its stack
+  trace and sent `GOAWAY(INTERNAL_ERROR)`, so one request ended every stream of the connection.
+- **Minimal repro**: `Http2RequestFieldsTest.aFieldOfAnEmptyNameIsRefusedOnItsStreamAlone` (`GOAWAY` error 2 before
+  the end of stream 1); red before the fix.
+- **Cause**: the pseudo-header walk assumed a name of one character at least.
+- **Fix**: a field of an empty name makes the request malformed (RFC 9113 §8.2.1): `400` on its stream, before the
+  handler runs; the connection and its other streams go on. No public API change.
+
 ## BUG-20261209-114 — HTTP/2: a client's GOAWAY cancelled its streams in flight
 
 - **Date**: 2026-12-09
