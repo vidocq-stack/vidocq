@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.maven.dev;
 
+import io.vidocq.runtime.core.ReloadRequest;
+
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -39,6 +41,8 @@ final class ReloadAck {
     static final String SUFFIX = ".ready";
     /** How often the acknowledgement is looked for. */
     static final long POLL_MILLIS = 100;
+    /** The mode line of a swap: {@code swap} and its reason. */
+    private static final String SWAP = "swap";
 
     private ReloadAck() {}
 
@@ -56,6 +60,32 @@ final class ReloadAck {
      * console asks for a swap by the same file (Vidocq/vidocq#1000), and the boot that answers it runs this signal's
      * output too: the console changes no class.
      */
+    /**
+     * What to write for {@code content}: a redefinition written over a swap the child has not answered yet would lose
+     * that swap, and the dev console asks for its swaps by this file (Vidocq/vidocq#1000): its override would be set,
+     * the application not rebooted. That swap is then written again, with the redefinition's own first line, its
+     * {@code nanoTime}; it loads the redefined classes from disk too. Any other content as it is, and so is a
+     * redefinition when the file holds nothing pending, or cannot be read.
+     */
+    static String keepingAPendingSwap(Path reloadFile, String content) {
+        if (!(ReloadRequest.parse(content) instanceof ReloadRequest.Redefine)) {
+            return content;
+        }
+        try {
+            long nanoTime = Long.parseLong(content.lines().findFirst().orElse("").strip());
+            String pending = Files.readString(reloadFile, StandardCharsets.UTF_8);
+            String[] lines = pending.split("\\R", -1);
+            String mode = lines.length < 2 ? "" : lines[1].strip();
+            boolean swap = mode.equals(SWAP) || mode.startsWith(SWAP + " ");
+            if (!swap || acknowledged(reloadFile, stamp(reloadFile))) {
+                return content;
+            }
+            return ReloadRequest.parse(pending).format(nanoTime);
+        } catch (IOException | NumberFormatException _) {
+            return content;
+        }
+    }
+
     static boolean acknowledged(Path reloadFile, long stamp) {
         try {
             return Long.parseLong(Files.readString(readyFile(reloadFile), StandardCharsets.UTF_8).strip()) >= stamp;

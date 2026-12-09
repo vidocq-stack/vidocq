@@ -23,6 +23,9 @@ import io.vidocq.runtime.maven.depgen.AetherArtifactResolver;
 import org.apache.maven.artifact.Artifact;
 import org.eclipse.aether.repository.RemoteRepository;
 
+import java.lang.module.FindException;
+import java.lang.module.ModuleFinder;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -30,7 +33,6 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -50,7 +52,8 @@ final class DevConsoleJars {
     static final String SPI_KEY = "io.vidocq.runtime:vidocq-runtime-devconsole-spi";
     /**
      * The reader of the key descriptions, which the console requires since its {@code config} panel types the keys
-     * (Vidocq/vidocq#1000). Optional: an older console does not need it, and a runtime before 0.4.0 has none.
+     * (Vidocq/vidocq#1000). Only for a console that {@linkplain #requiresKeyReader requires} it: an older console
+     * does not, and a runtime before 0.4.0 has none.
      */
     static final String CONFIG_KEYS_KEY = "io.vidocq.runtime:vidocq-runtime-config-keys";
 
@@ -119,38 +122,57 @@ final class DevConsoleJars {
         return missing;
     }
 
-    /** Whether the console starts without {@code key}, when it cannot be resolved: the key reader. */
-    static boolean optional(String key) {
-        return CONFIG_KEYS_KEY.equals(key);
-    }
+    /** The module of the key reader, which the console's descriptor requires since Vidocq/vidocq#1000. */
+    static final String CONFIG_KEYS_MODULE = "io.vidocq.runtime.config.keys";
 
     /**
-     * The jar {@code resolver} gives for each of {@code keys}, by key, leaving out an {@link #optional} one it does
-     * not give; empty when it does not give another: a partial console, such as one without its SPI, would fail the
-     * child's boot.
+     * Whether the console in {@code consoleJar} requires the key reader, as its module descriptor says. A jar that
+     * cannot be read is taken as requiring it: the console then comes with its key reader or not at all.
      */
-    static Optional<Map<String, Artifact>> resolveEach(List<String> keys, Function<String, Artifact> resolver) {
-        Map<String, Artifact> resolved = new LinkedHashMap<>();
-        for (String key : keys) {
-            Artifact artifact = resolver.apply(key);
-            if (artifact != null) {
-                resolved.put(key, artifact);
-            } else if (!optional(key)) {
-                return Optional.empty();
-            }
+    static boolean requiresKeyReader(Path consoleJar) {
+        if (!Files.isRegularFile(consoleJar)) {
+            return true;
         }
-        return Optional.of(resolved);
+        try {
+            return ModuleFinder.of(consoleJar).findAll().stream()
+                    .flatMap(module -> module.descriptor().requires().stream())
+                    .anyMatch(requires -> requires.name().equals(CONFIG_KEYS_MODULE));
+        } catch (FindException _) {
+            return true;
+        }
     }
 
     /**
      * What {@code vidocq:dev} adds of the console: the {@link #missingKeys missing} jars, each from
-     * {@code resolver}, added by {@link #resolve}; nothing when {@link #resolveEach} finds only part of a console.
+     * {@code resolver}, added by {@link #resolve}. The key reader is looked up only for a console that requires it,
+     * and the console comes whole or not at all: without its SPI or its key reader, the child's module graph would
+     * not resolve and the application would not start, so it is left out and the application starts without it.
      */
     static List<Path> resolveMissing(Collection<Artifact> projectArtifacts, Set<String> addedKeys,
             Function<String, Artifact> resolver, Consumer<String> info) {
-        return resolveEach(missingKeys(projectArtifacts, addedKeys), resolver)
-                .map(found -> resolve(found, projectArtifacts, info, addedKeys))
-                .orElse(List.of());
+        Map<String, Artifact> found = new LinkedHashMap<>();
+        for (String key : missingKeys(projectArtifacts, addedKeys)) {
+            if (CONFIG_KEYS_KEY.equals(key) && !keyReaderNeeded(found, projectArtifacts)) {
+                continue;
+            }
+            Artifact artifact = resolver.apply(key);
+            if (artifact == null) {
+                return List.of();
+            }
+            found.put(key, artifact);
+        }
+        return resolve(found, projectArtifacts, info, addedKeys);
+    }
+
+    /** Whether the console about to be added, or the project's own, requires the key reader. */
+    private static boolean keyReaderNeeded(Map<String, Artifact> found, Collection<Artifact> projectArtifacts) {
+        Artifact console = found.get(CONSOLE_KEY);
+        if (console == null) {
+            console = projectArtifacts.stream()
+                    .filter(artifact -> CONSOLE_KEY.equals(artifact.getGroupId() + ":" + artifact.getArtifactId()))
+                    .findFirst().orElse(null);
+        }
+        return console == null || console.getFile() == null || requiresKeyReader(console.getFile().toPath());
     }
 
     /** As {@link #resolve(Map, Collection, Consumer, Set)}, discarding which keys were actually added. */
@@ -161,7 +183,8 @@ final class DevConsoleJars {
 
     /**
      * The console, its SPI and the key reader, unless the project already has one or lacks Chappe; the key reader
-     * is left out when {@code pluginArtifacts} lacks it ({@link #optional}). {@code addedKeys} holds, on
+     * is left out when {@code pluginArtifacts} lacks it and the console does not {@linkplain #requiresKeyReader
+     * require} it. {@code addedKeys} holds, on
      * entry, the keys an earlier step already put on the path (the dev services bring the SPI too), which are not
      * added again; it collects the {@code groupId:artifactId} of every jar actually added, so the caller can seed
      * {@link DevModules#collect} with them: a companion whose own transitive dependencies include the SPI must not
@@ -183,7 +206,8 @@ final class DevConsoleJars {
                 continue;
             }
             Artifact artifact = pluginArtifacts == null ? null : pluginArtifacts.get(key);
-            if ((artifact == null || artifact.getFile() == null) && optional(key)) {
+            if ((artifact == null || artifact.getFile() == null) && CONFIG_KEYS_KEY.equals(key)
+                    && !keyReaderNeeded(pluginArtifacts == null ? Map.of() : pluginArtifacts, projectArtifacts)) {
                 continue;
             }
             if (artifact == null || artifact.getFile() == null) {

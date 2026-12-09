@@ -882,6 +882,13 @@ public class VidocqDevMojo extends AbstractMojo {
     }
 
     /**
+     * The exit codes of a JVM ended by SIGINT and SIGTERM: Ctrl+C reaches the child too, which may end on it before
+     * the host's shutdown hook marks the stop as its own. A stop, never a crash to warn about.
+     */
+    private static final int EXIT_ON_INTERRUPT = 130;
+    private static final int EXIT_ON_TERMINATION = 143;
+
+    /**
      * Ends the whole dev session when the application stops itself: {@code Vidocq.shutdown()} ends the child with exit
      * code 0, and the session must not wait for the next change to respawn it. A non-zero exit (a failed boot, a crash)
      * keeps the session waiting for a fix, and says so: the dev console stopped with the application, so a value
@@ -900,7 +907,7 @@ public class VidocqDevMojo extends AbstractMojo {
             if (code == 0) {
                 info.accept("The application stopped itself — ending dev mode.");
                 endSession.run();
-            } else {
+            } else if (code != EXIT_ON_INTERRUPT && code != EXIT_ON_TERMINATION) {
                 warn.accept("The application stopped with exit code " + code + ", and the dev console with it: the"
                         + " next change of the sources starts it again in a new JVM, without any value overridden"
                         + " in the dev console.");
@@ -1045,7 +1052,8 @@ public class VidocqDevMojo extends AbstractMojo {
     static Optional<TestControl.ReadyGate> signalHotReload(Path reloadFile, String content, StampReader stamps,
             BooleanSupplier childAlive, Consumer<String> warn) {
         try {
-            Files.writeString(reloadFile, content);
+            // a redefinition must not overwrite a swap the dev console asked for and the child has not read yet
+            Files.writeString(reloadFile, ReloadAck.keepingAPendingSwap(reloadFile, content));
         } catch (IOException e) {
             warn.accept("Cannot signal hot reload (" + e.getMessage() + ") — falling back to a respawn.");
             return Optional.empty();
@@ -1292,11 +1300,11 @@ public class VidocqDevMojo extends AbstractMojo {
 
     /**
      * The dev console, its SPI and its key reader (Vidocq/vidocq#143, #1000), resolved through Aether under this
-     * plugin's own version, unless the application already has them or lacks Chappe; the key reader is optional
-     * ({@link DevConsoleJars#resolveEach}). Never a {@code vidocq-runtime-maven-plugin} dependency:
-     * {@code vidocq-runtime-devconsole-extension} sits inside the {@code vidocq-runtime-extensions} reactor tree, whose
-     * parent pom activates this very plugin (checkpom) as a build tool on every extension — a compile/runtime edge
-     * back onto it from here would make the reactor cyclic.
+     * plugin's own version, unless the application already has them or lacks Chappe; the key reader only for a
+     * console that requires it ({@link DevConsoleJars#resolveMissing}). Never a
+     * {@code vidocq-runtime-maven-plugin} dependency: {@code vidocq-runtime-devconsole-extension} sits inside the
+     * {@code vidocq-runtime-extensions} reactor tree, whose parent pom activates this very plugin (checkpom) as a
+     * build tool on every extension — a compile/runtime edge back onto it from here would make the reactor cyclic.
      *
      * <p>A jar that cannot be resolved (offline, or the local repository was never populated with this plugin's
      * own release) costs the console only: a warning is logged and {@code vidocq:dev} continues without it, the

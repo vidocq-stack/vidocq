@@ -26,7 +26,11 @@ import org.eclipse.aether.repository.RemoteRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.io.OutputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.attribute.ModuleAttribute;
+import java.lang.constant.ModuleDesc;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -35,6 +39,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.jar.Attributes;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
@@ -75,11 +80,11 @@ class DevConsoleJarsTest {
     }
 
     /**
-     * A console older than the config panel's types needs no key reader, and a runtime older than 0.4.0 has none to
-     * resolve: the console and its SPI are added without it.
+     * A console older than the config panel's types does not require the key reader, and a runtime before 0.4.0 has
+     * none to resolve: the console and its SPI are added without it. The console's module descriptor says which.
      */
     @Test
-    void withoutTheKeyReaderTheConsoleAndItsSpiAreStillAdded(@TempDir Path dir) throws Exception {
+    void aConsoleThatDoesNotRequireTheKeyReaderIsAddedWithoutIt(@TempDir Path dir) throws Exception {
         Artifact chappe = artifact("io.vidocq.runtime.extensions.essentials",
                 "vidocq-runtime-chappe-webserver-extension", plainJar(dir, "chappe.jar"));
         Map<String, Artifact> plugin = pluginMapWithConsole(dir);
@@ -87,8 +92,11 @@ class DevConsoleJarsTest {
 
         assertEquals(List.of(dir.resolve("console.jar"), dir.resolve("console-spi.jar")),
                 DevConsoleJars.resolve(plugin, List.of(chappe), i -> {}));
-        assertTrue(DevConsoleJars.optional(DevConsoleJars.CONFIG_KEYS_KEY));
-        assertFalse(DevConsoleJars.optional(DevConsoleJars.SPI_KEY));
+        assertFalse(DevConsoleJars.requiresKeyReader(dir.resolve("console.jar")));
+        assertTrue(DevConsoleJars.requiresKeyReader(consoleModuleJar(dir, "new-console.jar")));
+        assertTrue(DevConsoleJars.requiresKeyReader(dir.resolve("no-such.jar")), "unreadable: taken as required");
+        assertTrue(DevConsoleJars.requiresKeyReader(Files.writeString(dir.resolve("broken.jar"), "not a jar")),
+                "unreadable: taken as required");
     }
 
     /**
@@ -141,37 +149,44 @@ class DevConsoleJarsTest {
     }
 
     /**
-     * What the repositories give: a missing key reader leaves the console its other jars (a runtime before 0.4.0
-     * has none), a missing console or SPI leaves no console at all, never a part of one that would fail the boot.
+     * A console that requires the key reader comes with it or not at all: without it, the child's module graph would
+     * not resolve and the application would not start. A console that does not require it never looks it up, so an
+     * application on a runtime before 0.4.0 makes no remote lookup and reads no warning about it.
      */
     @Test
-    void aMissingKeyReaderIsSkippedAMissingSpiDropsTheConsole(@TempDir Path dir) throws Exception {
-        Map<String, Artifact> repository = pluginMapWithConsole(dir);
-        List<String> all = List.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY, DevConsoleJars.CONFIG_KEYS_KEY);
-
-        assertEquals(repository, DevConsoleJars.resolveEach(all, repository::get).orElseThrow());
-        repository.remove(DevConsoleJars.CONFIG_KEYS_KEY);
-        assertEquals(Set.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.SPI_KEY),
-                DevConsoleJars.resolveEach(all, repository::get).orElseThrow().keySet());
-        repository.remove(DevConsoleJars.SPI_KEY);
-        assertTrue(DevConsoleJars.resolveEach(all, repository::get).isEmpty());
-    }
-
-    /** What {@code vidocq:dev} adds: only what is missing, through the repositories, and nothing of a partial console. */
-    @Test
-    void theMissingJarsAreResolvedAndAddedOnlyWhole(@TempDir Path dir) throws Exception {
+    void theKeyReaderIsLookedUpOnlyForAConsoleThatRequiresIt(@TempDir Path dir) throws Exception {
         Artifact chappe = artifact("io.vidocq.runtime.extensions.essentials",
                 "vidocq-runtime-chappe-webserver-extension", plainJar(dir, "chappe.jar"));
         Map<String, Artifact> repository = pluginMapWithConsole(dir);
         List<String> asked = new ArrayList<>();
-        Set<String> onPath = new HashSet<>(Set.of(DevConsoleJars.SPI_KEY));
+        Function<String, Artifact> lookup = key -> {
+            asked.add(key);
+            return repository.get(key);
+        };
 
-        assertEquals(List.of(dir.resolve("console.jar"), dir.resolve("config-keys.jar")),
-                DevConsoleJars.resolveMissing(List.of(chappe), onPath, key -> {
-                    asked.add(key);
-                    return repository.get(key);
-                }, i -> {}));
+        assertEquals(List.of(dir.resolve("console.jar")),
+                DevConsoleJars.resolveMissing(List.of(chappe), new HashSet<>(Set.of(DevConsoleJars.SPI_KEY)), lookup,
+                        i -> {}));
+        assertEquals(List.of(DevConsoleJars.CONSOLE_KEY), asked, "an older console: no lookup of the key reader");
+
+        asked.clear();
+        repository.put(DevConsoleJars.CONSOLE_KEY, artifact("io.vidocq.runtime.extensions.essentials",
+                "vidocq-runtime-devconsole-extension", consoleModuleJar(dir, "new-console.jar")));
+        assertEquals(List.of(dir.resolve("new-console.jar"), dir.resolve("config-keys.jar")),
+                DevConsoleJars.resolveMissing(List.of(chappe), new HashSet<>(Set.of(DevConsoleJars.SPI_KEY)), lookup,
+                        i -> {}));
         assertEquals(List.of(DevConsoleJars.CONSOLE_KEY, DevConsoleJars.CONFIG_KEYS_KEY), asked);
+
+        asked.clear();
+        Artifact declaredOlder = artifact("io.vidocq.runtime.extensions.essentials",
+                "vidocq-runtime-devconsole-extension", markedJar(dir, "declared-console.jar"));
+        assertEquals(List.of(dir.resolve("console-spi.jar")),
+                DevConsoleJars.resolveMissing(List.of(chappe, declaredOlder), new HashSet<>(), lookup, i -> {}));
+        assertEquals(List.of(DevConsoleJars.SPI_KEY), asked, "the project's own console does not require it either");
+
+        repository.remove(DevConsoleJars.CONFIG_KEYS_KEY);
+        assertEquals(List.of(), DevConsoleJars.resolveMissing(List.of(chappe), new HashSet<>(), lookup, i -> {}),
+                "no key reader: no console, and the application starts without it");
         assertEquals(List.of(), DevConsoleJars.resolveMissing(List.of(chappe), new HashSet<>(), key -> null, i -> {}));
     }
 
@@ -195,6 +210,26 @@ class DevConsoleJarsTest {
         try (OutputStream out = Files.newOutputStream(jar);
                 JarOutputStream jarOut = new JarOutputStream(out, manifest)) {
             jarOut.putNextEntry(new ZipEntry("a/A.class"));
+            jarOut.closeEntry();
+        }
+        return jar;
+    }
+
+    /** A console of #1000 or later: a marked jar whose module requires the key reader. */
+    static Path consoleModuleJar(Path dir, String name) throws IOException {
+        byte[] descriptor = ClassFile.of().buildModule(ModuleAttribute.of(
+                ModuleDesc.of("io.vidocq.runtime.extensions.essentials.devconsole"), module -> {
+                    module.requires(ModuleDesc.of("java.base"), ClassFile.ACC_MANDATED, null);
+                    module.requires(ModuleDesc.of(DevConsoleJars.CONFIG_KEYS_MODULE), 0, null);
+                }));
+        Path jar = dir.resolve(name);
+        Manifest manifest = new Manifest();
+        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
+        manifest.getMainAttributes().putValue(io.vidocq.runtime.maven.DevOnlyJars.MANIFEST_ENTRY, "true");
+        try (OutputStream out = Files.newOutputStream(jar);
+                JarOutputStream jarOut = new JarOutputStream(out, manifest)) {
+            jarOut.putNextEntry(new ZipEntry("module-info.class"));
+            jarOut.write(descriptor);
             jarOut.closeEntry();
         }
         return jar;

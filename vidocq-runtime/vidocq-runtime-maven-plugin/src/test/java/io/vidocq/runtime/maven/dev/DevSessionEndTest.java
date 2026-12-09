@@ -77,6 +77,21 @@ class DevSessionEndTest {
         assertTrue(warning.contains("overridden in the dev console"), warning);
     }
 
+    /**
+     * Ctrl+C reaches the child too, which may end on the signal before the host's shutdown hook marks the stop as its
+     * own: an exit on SIGINT (130) or SIGTERM (143) is a stop, never a crash to warn about.
+     */
+    @Test
+    void anExitOnAnInterruptOrATerminationIsNoCrash() {
+        for (int code : new int[] {130, 143}) {
+            VidocqDevMojo.endSessionWhenTheApplicationStops(CompletableFuture.completedFuture(code), () -> false,
+                    ended::incrementAndGet, logged::add, warned::add);
+        }
+
+        assertEquals(0, ended.get());
+        assertTrue(warned.isEmpty(), warned.toString());
+    }
+
     @Test
     void aStopTheHostAskedForIsNotTheApplicationsOwn() {
         VidocqDevMojo.endSessionWhenTheApplicationStops(CompletableFuture.completedFuture(0), () -> true,

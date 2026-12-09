@@ -81,6 +81,34 @@ class ReloadAckTest {
         assertFalse(ReloadAck.acknowledged(reload, 42));
     }
 
+    /**
+     * A redefinition written over a swap the child has not read yet would lose that swap: the dev console's override
+     * set its property and said the application reloads, and the loop would only redefine a class (#1000). The
+     * pending swap is written again instead, with the new stamp; it loads the redefined classes from disk too.
+     */
+    @Test
+    void aRedefinitionWrittenOverAPendingSwapKeepsTheSwap(@TempDir Path dir) throws IOException {
+        Path reload = dir.resolve(".vidocq-dev-reload");
+        String redefine = "200\nredefine\na.A run\n";
+        Files.writeString(reload, "100\nswap config override greeting.message\nsessions keep\n");
+        // the stamp of a signal is the time of the reload file, which the child writes back once it answered it
+        long pending = ReloadAck.stamp(reload);
+        Files.writeString(ReloadAck.readyFile(reload), (pending - 1) + "\n");
+
+        assertEquals("200\nswap config override greeting.message\nsessions keep\n",
+                ReloadAck.keepingAPendingSwap(reload, redefine));
+
+        Files.writeString(ReloadAck.readyFile(reload), pending + "\n");
+        assertEquals(redefine, ReloadAck.keepingAPendingSwap(reload, redefine), "answered: nothing pending");
+        Files.writeString(ReloadAck.readyFile(reload), (pending - 1) + "\n");
+        assertEquals("200\nswap\n", ReloadAck.keepingAPendingSwap(reload, "200\nswap\n"), "a swap is kept");
+        assertEquals("x\nredefine\na.A run\n", ReloadAck.keepingAPendingSwap(reload, "x\nredefine\na.A run\n"),
+                "a redefinition without a stamp is written as it is");
+        Files.writeString(reload, "0\n");
+        assertEquals(redefine, ReloadAck.keepingAPendingSwap(reload, redefine), "the first start's signal");
+        assertEquals(redefine, ReloadAck.keepingAPendingSwap(dir.resolve("none"), redefine), "no file");
+    }
+
     @Test
     void aNewerChangeAbandonsTheWait(@TempDir Path dir) throws Exception {
         assertFalse(ReloadAck.gate(dir.resolve(".vidocq-dev-reload"), 42, Duration.ofSeconds(5), () -> true,
