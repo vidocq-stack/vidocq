@@ -102,6 +102,32 @@ cause hypothesis, and status.
   PRIORITY on HEADERS) and throw `FRAME_SIZE_ERROR`. A pad length of the whole payload or more stays a
   `PROTOCOL_ERROR` (§6.1). No public API change.
 
+## BUG-20261210-5 — gRPC client: the setup of a connection held the client's lock, bounded per read only
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-websocket-static-grpc`
+- **Module**: `chappe-grpc-client` (`GrpcClient`, `ClientConnection`, new `SetupWatchdog`)
+- **Origin**: security review; reproduced
+- **Symptom**: `GrpcClient.connection` opened a new connection while holding the client's lock, and
+  `ClientConnection.open` bounded the TLS handshake and the wait for the server's SETTINGS with `setSoTimeout`, a
+  bound per read. A server (the configured one, or a host on the path of an `h2c` target) that sent its preface one
+  byte at a time, each within the timeout, held the opening call far past its deadline, and every other call
+  (`lock.lock()`, not interruptible) and `close()` waited behind it. The Javadoc of `connectTimeout` said it bounds
+  the connect, the handshake and the preface.
+- **Minimal repro**: `GrpcClientSetupTest`: a server writes a SETTINGS header announcing 2,400 bytes, then a byte
+  every 50 ms. `aServerThatTricklesItsPrefaceIsCutAtTheConnectTimeout` (connect timeout 500 ms) and
+  `aCallDoesNotWaitPastItsDeadlineForAnotherCallsConnection` (a second call with a 300 ms deadline, then `close()`)
+  both hung past their 30 s test timeout before the fix.
+- **Cause**: the setup was bounded read by read, and done under the lock that guards the client's state.
+- **Fix**: a `SetupWatchdog` virtual thread closes the socket once the connect timeout (clamped to the call's
+  deadline, as before) has passed since the setup started; the setup and the watchdog race on one state, so the
+  setup either returns an open connection or fails with a `SocketTimeoutException` ("The connection setup to ...
+  took longer than ... ms"), reported as `UNAVAILABLE` (or `DEADLINE_EXCEEDED` past the call's deadline). The
+  client's lock now guards its state only; the opening runs under a second lock, which another call takes with
+  `tryLock` bounded by its deadline (past it, `DEADLINE_EXCEEDED`; interruptible), and `close()` takes only the
+  state lock: a connection that opens after `close()` is closed by its call, which gets the `IllegalStateException`
+  of a closed client. No public API change.
+
 ## BUG-20261210-3 — gRPC: the message of a handler's exception was sent to the client
 
 - **Date**: 2026-12-10

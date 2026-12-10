@@ -20,11 +20,13 @@
 package io.vidocq.chappe.grpc.client;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 
 import javax.net.ssl.SSLContext;
@@ -69,7 +71,12 @@ public final class GrpcClient implements AutoCloseable {
     private final Duration deadline;
     private final int maxResponseMessageSize;
 
+    /** Guards {@link #connection} and {@link #closed}; never held while a connection opens (BUG-20261210-5). */
     private final ReentrantLock lock = new ReentrantLock();
+
+    /** Held by the call that opens a connection: one at a time, the others wait for it within their deadline. */
+    private final ReentrantLock openLock = new ReentrantLock();
+
     private ClientConnection connection;
     private boolean closed;
 
@@ -139,29 +146,83 @@ public final class GrpcClient implements AutoCloseable {
                 GrpcStatus.UNAVAILABLE, "The gRPC server " + target + " accepted no new call", null);
     }
 
-    /** The connection to run a call on: the current one, or a new one if there is none or it takes no new call. */
-    private ClientConnection connection(Deadline callDeadline) throws IOException {
+    /**
+     * The connection to run a call on: the current one, or a new one if there is none or it takes no new call. One
+     * call opens it, outside {@link #lock}: a call that needs it meanwhile waits for that call within its own deadline,
+     * and {@link #close()} does not wait (BUG-20261210-5).
+     *
+     * @throws SocketTimeoutException if the call's deadline expired while another call was opening the connection
+     */
+    private ClientConnection connection(Deadline callDeadline) throws IOException, InterruptedException {
+        ClientConnection current = current();
+        if (current != null) return current;
+        if (!openLock.tryLock(callDeadline.remainingNanos(), TimeUnit.NANOSECONDS)) {
+            throw new SocketTimeoutException("Another call was opening the connection to " + target);
+        }
+        try {
+            current = current();
+            if (current != null) return current;
+            long connectMillis = Math.clamp(connectTimeout.toMillis(), 1L, Integer.MAX_VALUE);
+            int timeout = (int) Math.clamp(callDeadline.remainingNanos() / 1_000_000L, 1L, connectMillis);
+            return install(ClientConnection.open(target, sslContext, timeout));
+        } finally {
+            openLock.unlock();
+        }
+    }
+
+    /**
+     * The current connection if it takes new calls, or {@code null}; a connection that takes no new call is retired,
+     * and stays the one {@link #close()} closes until another one replaces it.
+     *
+     * @throws IllegalStateException if the client is closed
+     */
+    private ClientConnection current() {
         lock.lock();
         try {
-            if (closed) {
-                throw new IllegalStateException("The gRPC client of " + target + " is closed");
-            }
+            requireOpen();
             if (connection != null && connection.acceptsCalls()) {
                 return connection;
             }
             if (connection != null) {
                 connection.retire();
             }
-            long connectMillis = Math.clamp(connectTimeout.toMillis(), 1L, Integer.MAX_VALUE);
-            int timeout = (int) Math.clamp(callDeadline.remainingNanos() / 1_000_000L, 1L, connectMillis);
-            connection = ClientConnection.open(target, sslContext, timeout);
-            return connection;
+            return null;
         } finally {
             lock.unlock();
         }
     }
 
-    /** Closes the connection; the calls in flight end with {@link GrpcStatus#UNAVAILABLE}. */
+    /**
+     * Makes {@code opened} the current connection, unless the client was closed while it opened: it is then closed.
+     *
+     * @throws IllegalStateException if the client is closed
+     */
+    private ClientConnection install(ClientConnection opened) {
+        lock.lock();
+        try {
+            if (!closed) {
+                connection = opened;
+                return opened;
+            }
+        } finally {
+            lock.unlock();
+        }
+        opened.close();
+        throw closedClient();
+    }
+
+    private void requireOpen() {
+        if (closed) throw closedClient();
+    }
+
+    private IllegalStateException closedClient() {
+        return new IllegalStateException("The gRPC client of " + target + " is closed");
+    }
+
+    /**
+     * Closes the connection; the calls in flight end with {@link GrpcStatus#UNAVAILABLE}. A connection being opened
+     * is closed by its call once it is open, within the connect timeout; this method does not wait for it.
+     */
     @Override
     public void close() {
         ClientConnection current;

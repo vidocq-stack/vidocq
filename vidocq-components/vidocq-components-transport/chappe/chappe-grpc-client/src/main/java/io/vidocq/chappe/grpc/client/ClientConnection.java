@@ -134,8 +134,11 @@ final class ClientConnection implements Closeable {
      *
      * @param target an {@code http} URI for cleartext HTTP/2 with prior knowledge, {@code https} for TLS with ALPN
      * @param sslContext the TLS context of an {@code https} target
-     * @param timeoutMillis bounds the TCP connect, the TLS handshake and the wait for the server's SETTINGS
-     * @throws IOException if the server cannot be reached or does not speak HTTP/2
+     * @param timeoutMillis bounds the TCP connect, the TLS handshake and the wait for the server's SETTINGS, all
+     *     together: each read is bounded by it, and a watchdog closes the socket once it has passed since the
+     *     connect started, so a server that trickles its bytes does not hold the caller (BUG-20261210-5)
+     * @throws IOException if the server cannot be reached or does not speak HTTP/2; a {@link java.net.SocketTimeoutException}
+     *     if the setup took longer than {@code timeoutMillis}
      */
     static ClientConnection open(URI target, SSLContext sslContext, int timeoutMillis) throws IOException {
         boolean tls = HTTPS.equalsIgnoreCase(target.getScheme());
@@ -146,6 +149,7 @@ final class ClientConnection implements Closeable {
         // The TCP socket under both schemes: TLS wraps it in handshake() for https, and an http target asks for
         // cleartext HTTP/2 with prior knowledge (h2c), as gRPC clients allow for a local or mesh-internal server.
         var raw = new Socket(); // nosemgrep: java.lang.security.audit.crypto.unencrypted-socket
+        var setup = SetupWatchdog.start(raw, timeoutMillis, authority);
         ClientConnection connection = null;
         try {
             raw.setTcpNoDelay(true);
@@ -154,11 +158,13 @@ final class ClientConnection implements Closeable {
             Socket socket = tls ? handshake(sslContext, raw, host, port, timeoutMillis) : raw;
             connection = new ClientConnection(socket, tls ? HTTPS : "http", authority);
             connection.start(target, timeoutMillis);
+            setup.done();
             return connection;
         } catch (IOException | RuntimeException e) {
             if (connection != null) connection.close();
             // Closing the plain socket also closes a TLS socket layered on it (autoClose).
             closeQuietly(raw);
+            setup.failed(e);
             throw e;
         }
     }

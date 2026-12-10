@@ -89,7 +89,7 @@ The client opens one HTTP/2 connection on its first call and runs every call on 
 | Builder | Default | Role
 
 | `sslContext(SSLContext)` | the JVM's default | trust and keys of an `https://` target; the host name is checked against the certificate, and sent as SNI unless it is an IP address
-| `connectTimeout(Duration)` | 10 s | bounds the TCP connect, the TLS handshake and the wait for the server's `SETTINGS`, and never passes the deadline of the call
+| `connectTimeout(Duration)` | 10 s | bounds the TCP connect, the TLS handshake and the wait for the server's `SETTINGS`, all together [.tag-new]#NEW#, and never passes the deadline of the call: a server that sends its bytes one at a time is cut when it has passed. One call opens a connection at a time; another call that needs it waits for it within its own deadline, and `close()` does not wait for it
 | `deadline(Duration)` | none | the deadline of a call whose `GrpcRequest` names none
 | `maxResponseMessageSize(int)` | 4 MiB | the largest response message accepted
 |===
