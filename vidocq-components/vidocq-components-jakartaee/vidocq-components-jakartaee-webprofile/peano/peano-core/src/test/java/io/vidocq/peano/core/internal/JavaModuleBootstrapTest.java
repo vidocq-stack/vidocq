@@ -21,6 +21,7 @@ package io.vidocq.peano.core.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -32,6 +33,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 class JavaModuleBootstrapTest {
+    /**
+     * Upper bound of the child JVM: a guard against a hung child, not a performance
+     * expectation. Idle, the child ends in one or two seconds; a parallel reactor build
+     * ({@code -T 1C}) on a loaded machine can stretch it past 30 s while it still progresses.
+     * Five minutes stops a real hang well before a CI job times out.
+     */
+    private static final long TIMEOUT_MINUTES = 5;
+
     @TempDir
     Path temporary;
 
@@ -110,11 +119,11 @@ class JavaModuleBootstrapTest {
         Path output = temporary.resolve("process.log");
         Process process = new ProcessBuilder(command).redirectErrorStream(true)
                 .redirectOutput(output.toFile()).start();
-        boolean finished = process.waitFor(30, TimeUnit.SECONDS);
-        if (!finished) {
-            process.destroyForcibly();
+        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+            process.destroyForcibly().waitFor();
+            fail("Module bootstrap process still running after " + TIMEOUT_MINUTES + " min"
+                    + System.lineSeparator() + Files.readString(output));
         }
-        assertTrue(finished, "Module bootstrap process timed out");
         assertEquals(0, process.exitValue(), () -> {
             try {
                 return Files.readString(output);

@@ -25,7 +25,6 @@ import java.lang.classfile.ClassFile;
 import java.math.*;
 import java.nio.file.*;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import jakarta.el.*;
 import io.vidocq.peano.spi.AccessorTable;
 import org.junit.jupiter.api.Test;
@@ -126,10 +125,7 @@ class NumericExpressionCompilerTest {
     private Path location(Class<?> type) throws Exception { return Path.of(type.getProtectionDomain().getCodeSource().getLocation().toURI()); }
     private String bin(String tool) { return Path.of(System.getProperty("java.home"),"bin",tool).toString(); }
     private String run(List<String> args) throws Exception {
-        Path log=temporary.resolve("process.log");
-        var process=new ProcessBuilder(ChildJvm.command(args)).redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        assertTrue(process.waitFor(60,TimeUnit.SECONDS));
-        String output=Files.readString(log); assertEquals(0,process.exitValue(),output); return output;
+        return ChildJvm.run(args,temporary.resolve("process.log"));
     }
 }
 

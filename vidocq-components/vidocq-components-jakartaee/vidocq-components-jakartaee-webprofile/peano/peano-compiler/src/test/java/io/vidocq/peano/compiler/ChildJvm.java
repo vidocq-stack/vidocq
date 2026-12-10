@@ -19,12 +19,18 @@
  */
 package io.vidocq.peano.compiler;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.fail;
+
 import java.io.File;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 
 /**
- * Command lines of the child JVMs that run compiled expressions without core or compiler.
+ * Command lines, and runs, of the child JVMs that run compiled expressions without core or compiler.
  *
  * <p>Under the {@code quality} profile, the coverage agent of the test JVM (handed over by
  * Surefire as {@code peano.test.coverageAgent}) is forwarded to every child {@code java}
@@ -33,6 +39,15 @@ import java.util.List;
  */
 final class ChildJvm {
     private static final String AGENT_PREFIX = "-javaagent:";
+
+    /**
+     * Upper bound of one child process: a guard against a hung child, not a performance
+     * expectation. Idle, a child of these tests ends in one or two seconds; a parallel reactor
+     * build ({@code -T 1C}) on a loaded machine stretches one past 30 s while it still
+     * progresses. Five minutes stops a real hang well before a CI job times out and leaves a
+     * loaded machine every margin it needs.
+     */
+    private static final long TIMEOUT_MINUTES = 5;
 
     private ChildJvm() {
     }
@@ -45,5 +60,21 @@ final class ChildJvm {
         command.add(agent);
         command.addAll(args.subList(1, args.size()));
         return command;
+    }
+
+    /**
+     * Runs the child process with its output in {@code log}, asserts that it exits with status
+     * 0 and returns that output; a hung child is killed and fails the test with its output.
+     */
+    static String run(List<String> args, Path log) throws Exception {
+        var process = new ProcessBuilder(command(args)).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!process.waitFor(TIMEOUT_MINUTES, TimeUnit.MINUTES)) {
+            process.destroyForcibly().waitFor();
+            fail("child process still running after " + TIMEOUT_MINUTES + " min: " + args.getFirst()
+                    + System.lineSeparator() + Files.readString(log));
+        }
+        String output = Files.readString(log);
+        assertEquals(0, process.exitValue(), output);
+        return output;
     }
 }
