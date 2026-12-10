@@ -391,9 +391,26 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         long l = getContentLengthLong();
         return l > Integer.MAX_VALUE ? -1 : (int) l;
     }
+    /**
+     * The Content-Length as one non-negative decimal number (RFC 9110 section 8.6), or -1, the Servlet API's
+     * "length not known", when it is absent or anything else: a list such as {@code 5, 5}, a sign, a value past
+     * {@code Long.MAX_VALUE}. Never throws (BUG-20261210-51).
+     */
     @Override public long getContentLengthLong() {
         String v = getHeader("Content-Length");
-        return v == null ? -1 : Long.parseLong(v);
+        return v == null ? -1 : contentLength(v.strip());
+    }
+
+    /** {@code value} as a non-negative decimal number, or -1 when it is not one or does not fit a {@code long}. */
+    static long contentLength(String value) {
+        if (value.isEmpty()) return -1;
+        long length = 0;
+        for (int i = 0; i < value.length(); i++) {
+            int digit = value.charAt(i) - '0';
+            if (digit < 0 || digit > 9 || length > (Long.MAX_VALUE - digit) / 10) return -1;
+            length = length * 10 + digit;
+        }
+        return length;
     }
 
     // ---- Parameters (query string, then form body — Servlet 6.1 §3.1) ----

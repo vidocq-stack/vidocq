@@ -1,5 +1,20 @@
 # BUG.md — foy
 
+## BUG-20261210-51 — `getContentLengthLong()` throws on a Content-Length that is not one number
+
+- Date: 2026-12-10.
+- Symptom: `HttpServletRequestImpl.getContentLengthLong()` returned `Long.parseLong` of the header, so a value that is
+  not one decimal number threw `NumberFormatException` out of `getContentLength()`, `getContentLengthLong()`, and the
+  form and multipart reads that call them (`getParameter`, `getParts`). Chappe's HTTP/1.1 parser still accepts a
+  Content-Length list such as `5, 5`, so a client reached the application with one. A sign (`+5`, `-3`) was read as a
+  number: `-3` came back as a length of `-3`.
+- Repro: `ContentLengthTest` (`foy-core`): `5, 5`, `5,6`, `abc`, `0x10`, an empty value and values past
+  `Long.MAX_VALUE` threw; `+5` gave `5` and `-3` gave `-3`.
+- Cause: `Long.parseLong` on the raw header value.
+- Status: FIXED on `fix/foy-servlet-limits`. The header, without surrounding whitespace, must be one non-negative
+  decimal number that fits a `long` (RFC 9110 section 8.6); anything else answers `-1`, the Servlet API's "length not
+  known", and the reads then bound the body by their own limits. `getContentLength()` answers `-1` likewise.
+
 ## BUG-20261210-12 — WebSocket: the asynchronous send queue of a session has no bound
 
 - Date: 2026-12-10.
