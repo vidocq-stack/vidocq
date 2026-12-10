@@ -5,6 +5,95 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-95 — gRPC-Web over HTTP/1.1: the buffered fallback had no message limit
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-streams-tls`
+- **Module**: `chappe-api` (`GrpcWebBufferedCall`)
+- **Origin**: review of the gRPC-Web fixes; reproduced in a unit test
+- **Symptom**: over HTTP/1.1, `Router.grpcWeb` handed the handler a message of any size the request body could hold
+  (`maxRequestSize`, 10 MiB by default), where HTTP/2 refuses one past 4 MiB with `RESOURCE_EXHAUSTED`. The other half
+  of the report, a length with its high bit set read as a negative `int`, was already fixed by BUG-20261210-75.
+- **Minimal repro**: `GrpcWebFailureMessageTest.aMessagePastTheLimitIsResourceExhausted`: a binary body holding one
+  frame of 4 MiB + 1 byte; the handler got the message and the call ended `OK`.
+- **Cause**: the fallback keeps its own framing helpers (it may not depend on `chappe-http`) and never copied the limit
+  of `GrpcFrameReader`.
+- **Fix**: a declared length past 4 MiB ends the call `RESOURCE_EXHAUSTED` (`gRPC message exceeds the max size of
+  4194304 bytes`) before the handler sees the exception, whatever the handler does with it, and every later read fails
+  the same way. The limit is checked before the truncation check, as over HTTP/2: a length of 2^31 or more now gives
+  `RESOURCE_EXHAUSTED` instead of `INTERNAL` (`truncated gRPC payload`). No public API change.
+
+## BUG-20261210-94 — HTTP/2: a frame could be queued after its request body was rejected as too large
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-streams-tls`
+- **Module**: `chappe-http` (`Http2Stream.offerData`, `Http2Stream.rejectBody`)
+- **Origin**: review of the HTTP/2 early `413` fix; reproduced in a unit test
+- **Symptom**: when the response rejected a body past `maxRequestSize` between the two steps of the connection
+  thread's limit check (`exceedsBodyLimit` and `passBodyLimit`, then the queueing of the frame), the frame that passed
+  the limit was queued after the queue was cleared, and stayed in memory until the stream was dropped. The reader still
+  failed with `RequestBodyTooLargeException`: only memory was affected.
+- **Minimal repro**: `Http2StreamBodyQueueTest.aFrameOfferedAfterTheBodyWasRejectedIsDropped`: `passBodyLimit`, then
+  `rejectBody`, then `offerData`; the frame's bytes stayed in the queue.
+- **Cause**: the queueing did not look at the body phase, and the clear was not ordered with it.
+- **Fix**: `offerData` drops the bytes of a rejected body, under a lock that `rejectBody` takes to clear the queue once
+  the phase changed: a frame is either cleared with the queue or dropped. No public API change.
+
+## BUG-20261210-93 — HTTP/2: two readers of one request body could lose bytes
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-streams-tls`
+- **Module**: `chappe-http` (`Http2Stream.createBody`)
+- **Origin**: review of the HTTP/2 body read fix; reproduced in a unit test
+- **Symptom**: `request.body()` and the gRPC (or gRPC-Web) call the router hands a stream to each built a reader over
+  the same DATA queue. A filter or a router step that read part of the body before the dispatch left the rest of the
+  DATA buffer it had taken in its own reader: the gRPC call never saw those bytes, and read the next message from the
+  middle of a frame.
+- **Minimal repro**: `Http2StreamBodyQueueTest.aSecondReaderOfTheBodyReadsOnWhereTheFirstStopped`: DATA `ab` and `cd`,
+  one byte read through a first body, then a second body reads `cd` instead of `bcd`.
+- **Cause**: `createBody()` made a new `Http2BodyInputStream`, with its own current buffer, at each call.
+- **Fix**: every body of a stream reads through one `Http2BodyInputStream`, created by the first `createBody()`: a
+  later reader reads on from where the first stopped. No public API change.
+
+## BUG-20261210-92 — HTTP/2: the number of queued DATA entries of a stream was not bounded
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-streams-tls`
+- **Module**: `chappe-http` (`Http2Stream.offerData`, `Http2Stream.pollData`, `Http2Connection.handleData`)
+- **Origin**: review of the HTTP/2 flow-control fixes; reproduced in a unit test
+- **Symptom**: each DATA frame took one entry of its stream's body queue. The stream window bounds the bytes, not the
+  entries: 1-byte DATA frames gave about 65,000 entries per unread stream (a node, a `ByteBuffer` and a `byte[]` each,
+  roughly 6 MB), and about 650 MB over the streams of one connection.
+- **Minimal repro**: `Http2StreamBodyQueueTest.oneByteFramesNobodyReadsTakeAFewEntries`: 65,535 one-byte frames
+  offered, none read; 65,535 entries queued.
+- **Cause**: `offerData` queued the buffer it was given, whatever its size.
+- **Fix**: `offerData` copies the bytes, into the free room of the last buffer queued first while the reader has not
+  taken it; a buffer opened while unread bytes are queued holds at least 4 KiB. The reader records each buffer it
+  takes under the same lock before reading it, so the connection thread never appends to a buffer being read. A window
+  of 1-byte frames nobody reads now takes 17 entries and 64 KiB of buffers. A stream whose reader keeps up gets a buffer of the frame's
+  size, as before, with one copy of the frame instead of two. `offerData` now copies what it is given (it kept the
+  buffer); no signature change.
+
+## BUG-20261210-91 — TLS: the engine's own writes after the handshake had no write timeout
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-streams-tls`
+- **Module**: `chappe-http` (`SslHandler.handlePostUnwrap`, `SslHandler.handshakeWrap`)
+- **Origin**: review of the TLS fixes; reproduced in a unit test with a scripted engine
+- **Symptom**: the answer to a post-handshake message (a TLS 1.3 KeyUpdate) and the handshake's flights were written
+  with a plain blocking `channel.write`. A client that floods KeyUpdate requests and never reads fills the socket's
+  send buffer: the reading thread then blocks in that write for ever, holding the write lock, so every writer of the
+  connection waits behind it; only a read deadline that closes the socket could end it. The handshake was bounded only
+  by its total deadline, when one was given.
+- **Minimal repro**: `SslHandlerProgressTest.aPostHandshakeWriteToAPeerThatDoesNotReadIsBounded` and
+  `aHandshakeWriteToAPeerThatDoesNotReadIsBounded`: an engine that keeps asking for a wrap, a client that does not
+  read; the read (or the handshake) never ended.
+- **Cause**: only the close path (`close_notify`, the alert of a rejected handshake) used `BoundedWrites`.
+- **Fix**: every record the engine produces on its own (the handshake's flights, the answer to a post-handshake
+  message, the `close_notify`, the alert) is written by `writeEngineRecords`, each write bounded by `writeTimeout`, or
+  by 2 s when it is zero or negative, as the close already was. At the deadline the socket is closed and the read or
+  the handshake fails with an `IOException`. No public API change.
+
 ## BUG-20261210-48 — HTTP/1.1: the `DEBUG` line of a failed body read carried the path and the exception message
 
 - **Date**: 2026-12-10

@@ -19,6 +19,7 @@
  */
 package io.vidocq.chappe.api;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -89,14 +90,68 @@ class GrpcWebFailureMessageTest {
         assertTrue(trailers.contains("compressed inbound message not supported"), trailers);
     }
 
-    /** A length of 2^31 or more is a truncated frame, not an exception of the call (BUG-20261210-75). */
+    /** A length past what the body holds is a truncated frame, not an exception of the call (BUG-20261210-75). */
     @Test
     void aLengthPastTheBodyIsATruncatedFrame() throws Exception {
+        byte[] lengthPastTheBody = {0, 0, 0, 0, 100, 1, 2};
+
+        String trailers = callAndReadTrailers(lengthPastTheBody, GrpcCall::receive);
+
+        assertTrue(trailers.contains("grpc-message:truncated gRPC payload"), trailers);
+    }
+
+    /**
+     * A length of 2^31 or more is past the message limit: no exception of the call (BUG-20261210-75), and the call
+     * ends {@code RESOURCE_EXHAUSTED}, as over HTTP/2, which checks the limit first (BUG-20261210-95).
+     */
+    @Test
+    void aLengthOf2Pow31IsPastTheLimit() throws Exception {
         byte[] hugeLength = {0, (byte) 0x80, 0, 0, 0};
 
         String trailers = callAndReadTrailers(hugeLength, GrpcCall::receive);
 
-        assertTrue(trailers.contains("grpc-message:truncated gRPC payload"), trailers);
+        assertTrue(trailers.contains("grpc-status:8"), trailers);
+    }
+
+    /**
+     * A message past the 4 MiB receive limit of gRPC ends the call {@code RESOURCE_EXHAUSTED}, as over HTTP/2, however
+     * the handler treats the exception of its read (BUG-20261210-95).
+     */
+    @Test
+    void aMessagePastTheLimitIsResourceExhausted() throws Exception {
+        int length = 4 * 1024 * 1024 + 1;
+        byte[] frame = new byte[5 + length];
+        frame[1] = (byte) (length >>> 24);
+        frame[2] = (byte) (length >>> 16);
+        frame[3] = (byte) (length >>> 8);
+        frame[4] = (byte) length;
+        var handed = new java.util.concurrent.atomic.AtomicBoolean();
+
+        String trailers = callAndReadTrailers(frame, call -> {
+            try {
+                handed.set(call.receive() != null);
+            } catch (IOException _) {
+                // the handler swallows the failure and returns: the status stands
+            }
+        });
+
+        assertFalse(handed.get(), "the message is not handed to the handler");
+        assertTrue(trailers.contains("grpc-status:8"), trailers);
+        assertTrue(trailers.contains("exceeds the max size of 4194304 bytes"), trailers);
+    }
+
+    /** A message of exactly 4 MiB is read. */
+    @Test
+    void aMessageAtTheLimitIsRead() throws Exception {
+        int length = 4 * 1024 * 1024;
+        byte[] frame = new byte[5 + length];
+        frame[2] = (byte) (length >>> 16);
+        var size = new java.util.concurrent.atomic.AtomicInteger(-1);
+
+        String trailers = callAndReadTrailers(frame, call -> size.set(call.receive().length));
+
+        assertEquals(length, size.get());
+        assertTrue(trailers.contains("grpc-status:0"), trailers);
     }
 
     /** A text body that is not base64 ends the call saying so; it threw out of the call's constructor. */

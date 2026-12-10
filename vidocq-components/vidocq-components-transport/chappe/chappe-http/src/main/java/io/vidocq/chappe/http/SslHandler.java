@@ -87,17 +87,20 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     private static final ByteBuffer EMPTY = ByteBuffer.allocate(0);
 
     /**
-     * The bound on each close write when the given {@code writeTimeout} is {@code null}, zero or
-     * negative: the lingering-close budget, so a TLS close is bounded like a plaintext one.
+     * The bound on each write of the engine's own records when the given {@code writeTimeout} is
+     * {@code null}, zero or negative: the lingering-close budget, so a TLS close is bounded like a
+     * plaintext one.
      */
     static final Duration CLOSE_WRITE_FALLBACK = LingeringClose.TIME;
 
     /**
-     * Bound on each blocking write of the close path: the close_notify of {@link #close()} and
-     * {@link #closeNotifyAndDrain(ByteBuffer)}, and the alert of a rejected handshake. Always
-     * positive, so a close never blocks forever.
+     * Bound on each blocking write of the records the engine produces on its own, which no response
+     * write bounds: the handshake's flights, the answer to a post-handshake message (a TLS 1.3
+     * KeyUpdate), the close_notify of {@link #close()} and {@link #closeNotifyAndDrain(ByteBuffer)},
+     * and the alert of a rejected handshake. Always positive, so a peer that stops reading never
+     * holds the reading thread, the write lock or a close for ever (BUG-20261210-91).
      */
-    private final Duration closeWriteTimeout;
+    private final Duration engineWriteTimeout;
 
     /**
      * Whether the handshake's next unwrap needs bytes from the socket ({@code BUFFER_UNDERFLOW}); used
@@ -114,18 +117,19 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     }
 
     /**
-     * @param writeTimeout bound on each blocking write of the close path: the close_notify sent by
-     *                     {@link #close()} and the alert of a rejected handshake (normally the
-     *                     server's {@code writeTimeout}); at the deadline the socket is closed
-     *                     without them. Unlike data writes ({@link BoundedWrites}, where {@code
-     *                     null}, zero or negative means no bound), the close is always bounded:
+     * @param writeTimeout bound on each blocking write of the records the engine produces on its
+     *                     own: the handshake's flights, the answer to a TLS 1.3 KeyUpdate, the
+     *                     close_notify sent by {@link #close()} and the alert of a rejected
+     *                     handshake (normally the server's {@code writeTimeout}); at the deadline
+     *                     the socket is closed. Unlike data writes ({@link BoundedWrites}, where
+     *                     {@code null}, zero or negative means no bound), these are always bounded:
      *                     {@code null}, zero or negative falls back to {@link #CLOSE_WRITE_FALLBACK}
      *                     (2 s)
      */
     public SslHandler(SocketChannel channel, SSLEngine engine, Duration writeTimeout) {
         this.channel = channel;
         this.engine = engine;
-        this.closeWriteTimeout = writeTimeout == null || writeTimeout.isZero() || writeTimeout.isNegative()
+        this.engineWriteTimeout = writeTimeout == null || writeTimeout.isZero() || writeTimeout.isNegative()
                 ? CLOSE_WRITE_FALLBACK
                 : writeTimeout;
 
@@ -284,9 +288,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
         try {
             for (int i = 0; i < 4 && !engine.isOutboundDone(); i++) {
                 SSLEngineResult result = wrapRecord(EMPTY);
-                while (netOutBuffer.hasRemaining()) {
-                    BoundedWrites.writeWithTimeout(channel, channel, netOutBuffer, closeWriteTimeout);
-                }
+                writeEngineRecords();
                 if (result.bytesProduced() == 0) {
                     break;
                 }
@@ -355,10 +357,19 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     /** Handshake step {@code NEED_WRAP}; returns the next handshake status. */
     private HandshakeStatus handshakeWrap() throws IOException {
         SSLEngineResult result = wrapHandshakeMessage();
-        while (netOutBuffer.hasRemaining()) {
-            channel.write(netOutBuffer);
-        }
+        writeEngineRecords();
         return result.getHandshakeStatus();
+    }
+
+    /**
+     * Writes all of {@code netOutBuffer}, records the engine produced on its own, each write bounded
+     * by {@link #engineWriteTimeout}: at the deadline the socket is closed and the write fails
+     * (BUG-20261210-91).
+     */
+    private void writeEngineRecords() throws IOException {
+        while (netOutBuffer.hasRemaining()) {
+            BoundedWrites.writeWithTimeout(channel, channel, netOutBuffer, engineWriteTimeout);
+        }
     }
 
     // -------------------------------------------------------------------------
@@ -580,7 +591,8 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
 
     /**
      * Post-unwrap: handles delegated tasks and TLS 1.3 key updates.
-     * Required wraps are performed under writeLock.
+     * Required wraps are performed under writeLock, and their writes bounded: a client that floods
+     * KeyUpdate requests and never reads cannot hold the reading thread there (BUG-20261210-91).
      */
     private void handlePostUnwrap(SSLEngineResult result) throws IOException {
         HandshakeStatus hs = result.getHandshakeStatus();
@@ -594,9 +606,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
                 writeLock.lock();
                 try {
                     wrapHandshakeMessage(); // a wrap that makes no progress fails: this loop would spin
-                    while (netOutBuffer.hasRemaining()) {
-                        channel.write(netOutBuffer);
-                    }
+                    writeEngineRecords();
                 } finally {
                     writeLock.unlock();
                 }
@@ -740,9 +750,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
         try {
             engine.closeOutbound();
             wrapRecord(EMPTY);
-            while (netOutBuffer.hasRemaining()) {
-                BoundedWrites.writeWithTimeout(channel, channel, netOutBuffer, closeWriteTimeout);
-            }
+            writeEngineRecords();
             return true;
         } catch (IOException _) {
             return false;
@@ -784,9 +792,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
             if (locked) {
                 engine.closeOutbound();
                 wrapRecord(EMPTY);
-                while (netOutBuffer.hasRemaining()) {
-                    BoundedWrites.writeWithTimeout(channel, channel, netOutBuffer, closeWriteTimeout);
-                }
+                writeEngineRecords();
             }
         } catch (IOException _) {
             // best-effort: flush outbound close_notify (a timed-out write closed the socket)

@@ -54,6 +54,12 @@ final class GrpcWebBufferedCall implements GrpcCall {
     private static final byte TRAILER_FLAG = (byte) 0x80;
     private static final String SERVER_ACCEPT_ENCODING = "identity, gzip";
 
+    /**
+     * The receive limit of one message, 4 MiB: the default of gRPC, and the limit of {@code GrpcFrameReader} over
+     * HTTP/2 (a local copy, as the other framing helpers below).
+     */
+    static final int MAX_MESSAGE_SIZE = 4 * 1024 * 1024;
+
     private final Request request;
     private final OutputStream out;
     private final GrpcWebDispatch.Mode mode;
@@ -108,15 +114,30 @@ final class GrpcWebBufferedCall implements GrpcCall {
     /**
      * The next message. Once a read failed, every later one fails with the same message: what is left of the body is
      * not a sequence of frames, and a read past a refused prefix would take the next bytes for one (BUG-20261210-76).
+     * A message past {@link #MAX_MESSAGE_SIZE} ends the call {@code RESOURCE_EXHAUSTED} before the handler sees the
+     * exception, as over HTTP/2, so that whatever the handler does with it, the status stands (BUG-20261210-95).
      */
     @Override
     public byte[] receive() throws IOException {
         if (frameFailure != null) throw new FrameException(frameFailure);
         try {
             return readFrame();
+        } catch (MessageTooLargeException e) {
+            frameFailure = e.getMessage();
+            completeQuietly(GrpcStatus.RESOURCE_EXHAUSTED, e.getMessage());
+            throw e;
         } catch (FrameException e) {
             frameFailure = e.getMessage();
             throw e;
+        }
+    }
+
+    /** Completes the call; a lost connection leaves nothing to report it to. */
+    private void completeQuietly(int status, String message) {
+        try {
+            complete(status, message);
+        } catch (IOException _) {
+            // lost connection: nothing more can reach the client
         }
     }
 
@@ -135,6 +156,8 @@ final class GrpcWebBufferedCall implements GrpcCall {
         int b4 = bodyStream.read();
         if ((b1 | b2 | b3 | b4) < 0) throw new FrameException("truncated gRPC frame header");
         long len = ((long) (b1 & 0xFF) << 24) | ((b2 & 0xFF) << 16) | ((b3 & 0xFF) << 8) | (b4 & 0xFF);
+        // The receive limit of gRPC holds here as over HTTP/2, checked on the declared length first (BUG-20261210-95).
+        if (len > MAX_MESSAGE_SIZE) throw new MessageTooLargeException();
         // The body is in memory: a length past what it holds is a truncated frame, whatever its value. One of 2^31 or
         // more was read as a negative int, and readNBytes threw IllegalArgumentException (BUG-20261210-75).
         if (len > bodyStream.available()) throw new FrameException("truncated gRPC payload");
@@ -145,13 +168,24 @@ final class GrpcWebBufferedCall implements GrpcCall {
      * A request this call cannot read. Its message, written by Chappe, is the status message the client gets when the
      * handler lets it through; any other exception of a handler is answered with a fixed message (BUG-20261210-3).
      */
-    static final class FrameException extends IOException {
+    static class FrameException extends IOException {
 
         @Serial
         private static final long serialVersionUID = 1L;
 
         FrameException(String message) {
             super(message);
+        }
+    }
+
+    /** A message whose declared length is past {@link #MAX_MESSAGE_SIZE}: the call ends {@code RESOURCE_EXHAUSTED}. */
+    static final class MessageTooLargeException extends FrameException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        MessageTooLargeException() {
+            super("gRPC message exceeds the max size of " + MAX_MESSAGE_SIZE + " bytes");
         }
     }
 

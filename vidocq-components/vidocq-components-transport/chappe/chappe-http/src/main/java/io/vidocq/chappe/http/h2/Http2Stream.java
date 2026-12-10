@@ -444,10 +444,80 @@ public final class Http2Stream {
 
     // --- Data (body) ---
 
+    /**
+     * The least capacity of a body buffer opened while unread bytes are queued: DATA frames that arrive faster than
+     * they are read share buffers of at least this size, so a run of tiny frames costs a few queue entries, not one
+     * per frame (BUG-20261210-92).
+     */
+    static final int COALESCED_BUFFER_SIZE = 4096;
+
+    /**
+     * Guards {@link #tail}, {@link #buffersQueued} and {@link #buffersTaken}: the connection thread appends to the
+     * last queued buffer only while the reader has not taken it, and drops a frame of a rejected body; the reader
+     * takes a buffer, then records it under this lock before it reads it.
+     */
+    private final ReentrantLock queueLock = new ReentrantLock();
+
+    /** The last body buffer queued, in read mode; the connection thread appends to it while it is not taken. */
+    private ByteBuffer tail;
+
+    /** Body buffers queued and taken (or dropped with the body), in queue order; wake-up buffers not counted. */
+    private long buffersQueued;
+
+    private long buffersTaken;
+
+    /**
+     * Queues a copy of the remaining bytes of {@code data}, which the caller may reuse once this returns. While the
+     * reader has not taken the last buffer queued, the bytes go into its free room first, so DATA frames nobody reads
+     * fill buffers of at least {@value #COALESCED_BUFFER_SIZE} bytes instead of taking one queue entry each: what a
+     * stream buffers stays close to its window, in bytes and in entries (BUG-20261210-92). The bytes of a body
+     * already rejected as too large are dropped (BUG-20261210-94). An empty buffer is queued as is: it only wakes the
+     * reader up.
+     */
     public void offerData(ByteBuffer data) {
-        // .add() instead of .offer(): queue is unbounded (LinkedBlockingQueue by default),
-        // an add failure indicates an impossible state and must throw IllegalStateException
-        dataQueue.add(data);
+        if (!data.hasRemaining()) {
+            dataQueue.add(ByteBuffer.allocate(0)); // a wake-up buffer: of no capacity, as pollData expects
+            return;
+        }
+        queueLock.lock();
+        try {
+            // Rejected between the limit check of the connection thread and this call: the queue was cleared.
+            if (bodyTooLarge()) return;
+            boolean unread = buffersTaken < buffersQueued;
+            if (unread) appendToTail(data);
+            if (!data.hasRemaining()) return;
+            int size = data.remaining();
+            ByteBuffer buffer = ByteBuffer.allocate(unread ? Math.max(size, COALESCED_BUFFER_SIZE) : size);
+            buffer.put(data).flip();
+            // .add() instead of .offer(): the queue is unbounded (LinkedBlockingQueue by default),
+            // an add failure indicates an impossible state and must throw IllegalStateException
+            dataQueue.add(buffer);
+            tail = buffer;
+            buffersQueued++;
+        } finally {
+            queueLock.unlock();
+        }
+    }
+
+    /** Moves into the free room of {@link #tail} as many bytes of {@code data} as fit; under {@link #queueLock}. */
+    private void appendToTail(ByteBuffer data) {
+        int end = tail.limit();
+        int n = Math.min(tail.capacity() - end, data.remaining());
+        if (n == 0) return;
+        tail.limit(end + n);
+        tail.put(end, data, data.position(), n);
+        data.position(data.position() + n);
+    }
+
+    /** Records that the reader took a body buffer: the connection thread no longer appends to it. */
+    private void bufferTaken() {
+        queueLock.lock();
+        try {
+            buffersTaken++;
+            if (buffersTaken >= buffersQueued) tail = null;
+        } finally {
+            queueLock.unlock();
+        }
     }
 
     public void signalEndStream() {
@@ -455,11 +525,18 @@ public final class Http2Stream {
         dataQueue.add(ByteBuffer.allocate(0)); // sentinel to unblock pollData()
     }
 
-    /** The next body chunk, waiting at most the body read timeout; {@code null} when it expired. */
+    /**
+     * The next body chunk, waiting at most the body read timeout; {@code null} when it expired. A buffer with bytes
+     * is recorded as taken before it is returned: from then on only the reader touches it.
+     */
     ByteBuffer pollData() throws InterruptedException {
         Duration timeout = bodyReadTimeout;
-        if (timeout == null || timeout.isZero() || timeout.isNegative()) return dataQueue.take();
-        return dataQueue.poll(saturatedNanos(timeout), TimeUnit.NANOSECONDS);
+        ByteBuffer next = timeout == null || timeout.isZero() || timeout.isNegative()
+                ? dataQueue.take()
+                : dataQueue.poll(saturatedNanos(timeout), TimeUnit.NANOSECONDS);
+        // A body buffer is never empty, a wake-up buffer always is: its capacity, fixed, tells them apart.
+        if (next != null && next.capacity() > 0) bufferTaken();
+        return next;
     }
 
     /** Longest wait applied, about 73 years: the saturation HTTP/1.1 applies too (CHAPPE-022). */
@@ -544,11 +621,20 @@ public final class Http2Stream {
     /**
      * Turns a body over its limit into a rejected one: the buffered DATA is dropped and every read
      * fails from then on. {@code true} when the body is rejected, {@code false} when it is within its
-     * limit, exempt, or its response already started.
+     * limit, exempt, or its response already started. The queue is cleared under the lock {@link
+     * #offerData} takes, after the phase changed: a frame the connection thread offers once its limit
+     * check passed is dropped, never queued behind the cleared queue (BUG-20261210-94).
      */
     boolean rejectBody() {
         if (bodyPhase.compareAndSet(BODY_OVER_LIMIT, BODY_TOO_LARGE)) {
-            dataQueue.clear();
+            queueLock.lock();
+            try {
+                dataQueue.clear();
+                tail = null;
+                buffersTaken = buffersQueued;
+            } finally {
+                queueLock.unlock();
+            }
             dataQueue.add(ByteBuffer.allocate(0)); // wakes a reader waiting on another thread
         }
         return bodyPhase.get() == BODY_TOO_LARGE;
@@ -570,9 +656,22 @@ public final class Http2Stream {
         }
     }
 
-    /** Creates a Body fed by the data queue. */
+    /** The one reader of the request body, created by the first {@link #createBody()}. */
+    private final AtomicReference<Http2BodyInputStream> bodyInput = new AtomicReference<>();
+
+    /**
+     * Creates a Body fed by the data queue. Every body of the stream reads through one stream: {@code request.body()}
+     * and the gRPC call the router hands the stream to read on from each other, and the bytes one of them buffered are
+     * never lost to the other (BUG-20261210-93).
+     */
     public Body createBody() {
-        return Body.of(new Http2BodyInputStream(this));
+        Http2BodyInputStream input = bodyInput.get();
+        if (input == null) {
+            Http2BodyInputStream created = new Http2BodyInputStream(this);
+            Http2BodyInputStream first = bodyInput.compareAndExchange(null, created);
+            input = first != null ? first : created;
+        }
+        return Body.of(input);
     }
 
     // --- The failed read of the request body (BUG-20261210-47) ---

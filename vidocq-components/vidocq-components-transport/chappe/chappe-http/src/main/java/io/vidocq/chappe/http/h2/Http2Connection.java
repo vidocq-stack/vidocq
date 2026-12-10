@@ -1005,11 +1005,9 @@ public final class Http2Connection {
             replenishConnectionWindow();
             return;
         }
-        if (dataLength > 0) {
-            byte[] copy = new byte[dataLength];
-            frame.data().get(copy);
-            stream.offerData(ByteBuffer.wrap(copy));
-        }
+        // Copied by the stream, into the free room of its last unread buffer first (BUG-20261210-92); dropped if the
+        // response rejected the body since the limit check above (BUG-20261210-94).
+        if (dataLength > 0) stream.offerData(frame.data());
         // Padding is flow-controlled but never read: give it back to the stream at once.
         stream.bodyBytesConsumed(flowLength - dataLength);
 

@@ -223,6 +223,57 @@ class SslHandlerProgressTest {
     }
 
     // -------------------------------------------------------------------------
+    // Writes the engine makes on its own, to a peer that does not read (BUG-20261210-91)
+    // -------------------------------------------------------------------------
+
+    /**
+     * A TLS 1.3 client that floods KeyUpdate requests and never reads: each one makes the engine wrap an answer, which
+     * the reading thread writes. Once the socket's send buffer is full, that write is cut by the write timeout (1 s
+     * here) instead of holding the reading thread, and the write lock, for ever.
+     */
+    @Test
+    void aPostHandshakeWriteToAPeerThatDoesNotReadIsBounded() throws Exception {
+        serverChannel.setOption(java.net.StandardSocketOptions.SO_SNDBUF, 4 * 1024);
+        engine.unwrap = (_, _) -> result(Status.OK, HandshakeStatus.NEED_WRAP, 0, 0);
+        engine.handshakeStatus = HandshakeStatus.NEED_WRAP;
+        engine.wrap = (_, dst) -> wrapLargeHandshakeRecord(dst);
+
+        var read = CompletableFuture.supplyAsync(this::readSome, Thread::startVirtualThread);
+
+        assertInstanceOf(IOException.class, failureOf(read));
+    }
+
+    /** The handshake's own flight to a client that does not read is bounded too, with or without a deadline. */
+    @Test
+    void aHandshakeWriteToAPeerThatDoesNotReadIsBounded() throws Exception {
+        serverChannel.setOption(java.net.StandardSocketOptions.SO_SNDBUF, 4 * 1024);
+        engine.handshakeStatus = HandshakeStatus.NEED_WRAP;
+        engine.wrap = (_, dst) -> wrapLargeHandshakeRecord(dst);
+
+        var handshake = CompletableFuture.supplyAsync(
+                () -> {
+                    try {
+                        ssl.doHandshake();
+                        return true;
+                    } catch (IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                },
+                Thread::startVirtualThread);
+
+        assertInstanceOf(IOException.class, failureOf(handshake));
+    }
+
+    /** A handshake record of 64 KiB that asks for another wrap: the engine of a peer that keeps asking. */
+    private SSLEngineResult wrapLargeHandshakeRecord(ByteBuffer dst) {
+        int record = 64 * 1024;
+        engine.session.packetSize = record;
+        if (dst.remaining() < record) return result(Status.BUFFER_OVERFLOW, HandshakeStatus.NEED_WRAP, 0, 0);
+        dst.put(new byte[record]);
+        return result(Status.OK, HandshakeStatus.NEED_WRAP, 0, record);
+    }
+
+    // -------------------------------------------------------------------------
     // Fixtures
     // -------------------------------------------------------------------------
 
