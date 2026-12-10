@@ -1,5 +1,79 @@
 # BUG.md — foy
 
+## BUG-20261210-114 — A servlet instance that is an interface proxy is deployed without its target's constraint, silently
+
+- Date: 2026-12-10.
+- Symptom: a `java.lang.reflect.Proxy` that implements `Servlet`, registered with `addServlet(String, Servlet)`, shows
+  none of the annotations of the object behind it: that object's `@ServletSecurity` and `@MultipartConfig` did not
+  apply, and nothing said so. The limit was documented in BUG-20261203-07.
+- Repro: `ProxiedServletDescriptorTest.anInterfaceProxyWithoutAConstraintIsReported` (`foy-core`): an interface proxy
+  of a servlet whose class denies every request answered `200`, with no warning.
+- Cause: `WebAppDeployer` describes the instance's class; a JDK proxy class carries no annotation, and its target is
+  known only to its `InvocationHandler`.
+- Status: FIXED (reported) on `fix/foy-servlet-leftovers`. No container can read the target of an arbitrary interface
+  proxy, so Foy cannot apply its constraint: such a servlet without `setServletSecurity` is now reported at deployment
+  with a `WARNING` that names it and says to give it its constraint with `setServletSecurity` (and its multipart
+  configuration with `setMultipartConfig`). It is still served without a constraint: refusing it, or denying every
+  request, would break a proxy that wraps an unprotected servlet. The class is recognised by its superclass's name,
+  so the deployer uses no reflection API. A CDI client proxy that is a subclass is described by its bean class
+  (BUG-20261210-113).
+- Open: an interface proxy keeps no constraint of its own; the warning is the only protection.
+
+## BUG-20261210-113 — A servlet registered as a proxy loses its class's `@MultipartConfig`
+
+- Date: 2026-12-10.
+- Symptom: with CDI, a servlet bean of a normal scope registered with `addServlet(String, Class)`, by name, or as an
+  instance from `createServlet` or from an injection point is a client proxy, a generated subclass. Its
+  `@MultipartConfig` (not `@Inherited`) was read from the proxy class, which declares none: `getParts()` threw
+  `IllegalStateException` (500) instead of reading the parts within the bean class's limits. `@ServletSecurity` was
+  kept, as it is read along the superclasses (BUG-20261203-07).
+- Repro: `ProxiedServletDescriptorTest.theMultipartConfigOfTheClassBehindAProxyApplies` (`foy-core`, a factory that
+  creates a subclass) and `MultipartConfigThroughCdiTest` (`foy-cdi-vauban`, real Vauban client proxies, created,
+  injected and registered by class): every upload answered 500.
+- Cause: `WebAppDeployer.dynamicServlet` described `instance.getClass()`, even for a servlet registered by its class.
+- Status: FIXED on `fix/foy-servlet-leftovers`. A dynamic servlet's constraint and multipart configuration are those
+  its instance's class declares, else those of the class it stands for: the registered class, else the class
+  `ComponentFactory.componentClass` names. `CdiComponentFactory` answers the nearest class, from the instance's class
+  up, that has a bean of its own, which a container-generated proxy or intercepted subclass does not. A class that
+  declares its own `@MultipartConfig` keeps it (`aMultipartConfigTheInstancesClassDeclaresWins`).
+- Open: a subclass that is not a bean, of a bean class, registered as an instance, takes the bean class's
+  `@MultipartConfig` when it declares none. A Vauban proxy that does not extend its bean class (a final bean class, or
+  one past a final method) is not described by it; such a proxy cannot be cast to the bean class, so `createServlet`
+  never returns one.
+
+## BUG-20261210-112 — A `<jsp-file>` or `addJspFile` servlet without a page engine is dropped with its constraint
+
+- Date: 2026-12-10.
+- Symptom: without a page engine, a servlet of a `<jsp-file>` declaration or of `ServletContext.addJspFile` was left
+  out silently: its URLs fell to another servlet (the one mapped on `/`, or the container's default servlet), and the
+  constraint `setServletSecurity` gave it was dropped. A declared one had no registration at all
+  (`getServletRegistration` answered `null`).
+- Repro: `PageWithoutEngineTest` (`foy-core`): the declared page and a page added in code answered the `/` servlet
+  (`200`), a page added with a denying `setServletSecurity` answered `200`, and the declared page had no registration.
+- Cause: `WebAppDeployer.instantiateStatic` skipped a `jsp-file` without engine; `dynamicServlet` returned `null` for
+  an `addJspFile` registration without a class.
+- Status: FIXED on `fix/foy-servlet-leftovers`. Such a servlet is kept, registered (`getClassName()` answers `null`),
+  with its patterns and its constraint, and served by a stand-in (`InitFailureServlet`) that answers 500, as a
+  dynamic servlet that cannot be created does (BUG-20261204-11), after one `WARNING` that names the servlet and the
+  page. The deployment still succeeds. With an engine nothing changes (the TCK runs with Ibarra).
+
+## BUG-20261210-111 — A `javax.servlet` listener in `web.xml` is registered and never called
+
+- Date: 2026-12-10.
+- Symptom: a `web.xml` `<listener>` whose class implements a `javax.servlet` listener interface (left over from a
+  migration) passed the type check, since those interfaces extend `java.util.EventListener`, and was registered with
+  no warning; Foy never called it, so what it sets up silently did not happen.
+- Repro: `DescriptorMergerTest.aListenerOfNoServletListenerInterfaceFailsTheDeployment` (`foy-core`): an
+  `EventListener` of no Servlet listener interface was merged without error.
+- Cause: `DescriptorMerger.mergeListeners` checked `EventListener` only. `@WebListener` (`ClassFileDescriptorReader`)
+  and `addListener` already required a Servlet listener interface.
+- Status: FIXED on `fix/foy-servlet-leftovers`. Such a listener fails the deployment with a `ServletException` that
+  names it and suggests a `javax.servlet` leftover, as a `web.xml` component of the wrong type does
+  (BUG-20261204-11). The interfaces are the seven a `@WebListener` class must implement
+  (`ClassFileDescriptorReader.isServletListener`). Chosen over a warning: a listener that sets up security must not
+  be skipped while the application serves. A `web.xml` listener implementing only another `jakarta.servlet` listener
+  interface (`HttpSessionBindingListener`, `AsyncListener`, ...), never called either, now fails as well.
+
 ## BUG-20261210-54 — `encodeURL("?a=b")` gives a URL a browser resolves to the parent directory
 
 - Date: 2026-12-10.

@@ -45,6 +45,7 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
     private Servlet instance;
     private Class<? extends Servlet> klass;
     private String className;
+    private String pageWithoutEngine;
     private final Map<String, String> initParams = new LinkedHashMap<>();
     private final Set<String> mappings = new LinkedHashSet<>();
     private int loadOnStartup = -1;
@@ -81,6 +82,15 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
     }
     public Servlet instance() { return instance; }
     public Class<? extends Servlet> klass() { return klass; }
+
+    /**
+     * The page of an {@code addJspFile} registration that no page engine serves, {@code null} for any other
+     * registration: the deployer then serves a stand-in under its constraint (BUG-20261210-112).
+     */
+    public String pageWithoutEngine() { return pageWithoutEngine; }
+
+    /** Marks this registration as the {@code addJspFile} of {@code jspFile}, which no page engine serves. */
+    void markPageWithoutEngine(String jspFile) { this.pageWithoutEngine = jspFile; }
 
     @Override public boolean setInitParameter(String name, String value) {
         if (initParams.containsKey(name)) return false;

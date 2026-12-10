@@ -75,6 +75,8 @@ public final class WebAppDeployer {
     private static final System.Logger LOG = System.getLogger(WebAppDeployer.class.getName());
     /** The name of the JSP engine's servlet. */
     private static final String JSP = "jsp";
+    /** The superclass of every interface proxy {@code java.lang.reflect.Proxy} defines. */
+    private static final String JDK_PROXY = "java.lang.reflect.Proxy";
 
     /** A servlet instance with its mapping data, from the model or from the context API. */
     private record ServletUnit(String name, Class<? extends Servlet> type, Servlet instance, List<String> patterns,
@@ -388,16 +390,44 @@ public final class WebAppDeployer {
      */
     private static void instantiateStatic(WebAppModel model, VidocqServletContext context, List<ServletUnit> servlets, List<FilterUnit> filters) {
         for (ServletDecl d : model.servlets()) {
-            // A disabled servlet is declared (registerDisabled) but never instantiated nor mapped,
-            // a JSP file without a JSP engine neither.
-            if (!d.enabled() || (d.jspFile() != null && context.jspEngineApplication() == null)) continue;
-            Servlet instance = d.jspFile() == null ? d.factory().get() : context.jspEngineApplication().servletFor(d.jspFile());
-            servlets.add(new ServletUnit(d.name(), d.jspFile() == null ? d.type() : instance.getClass(), instance, d.urlPatterns(), d.initParams(),
+            // A disabled servlet is declared (registerDisabled) but never instantiated nor mapped.
+            if (!d.enabled()) continue;
+            Servlet instance;
+            Class<? extends Servlet> type;
+            if (d.jspFile() == null) {
+                instance = d.factory().get();
+                type = d.type();
+            } else {
+                instance = pageServlet(context, d.name(), d.jspFile());
+                // A page no engine serves has no class (getClassName() answers null).
+                type = context.jspEngineApplication() == null ? null : instance.getClass();
+            }
+            servlets.add(new ServletUnit(d.name(), type, instance, d.urlPatterns(), d.initParams(),
                     d.loadOnStartup(), d.asyncSupported(), d.servletSecurity()));
         }
         for (FilterDecl d : model.filters()) {
             filters.add(new FilterUnit(d.name(), d.type(), d.factory().get(), d.initParams(), d.asyncSupported()));
         }
+    }
+
+    /**
+     * The servlet of the {@code <jsp-file>} {@code jspFile} declared as {@code name}: the page engine's, or without an
+     * engine a reported stand-in that answers 500, on the servlet's patterns and by name, under the constraint of its
+     * name. Left out, its URLs fell to another servlet (the one mapped on {@code /}, or the container's default
+     * servlet) and a constraint {@code setServletSecurity} gave it was lost (BUG-20261210-112).
+     */
+    private static Servlet pageServlet(VidocqServletContext context, String name, String jspFile) {
+        var engine = context.jspEngineApplication();
+        if (engine != null) return engine.servletFor(jspFile);
+        ServletException failure = pageWithoutEngine(name, jspFile);
+        LOG.log(System.Logger.Level.WARNING, "{0}; its mappings answer 500", failure.getMessage());
+        return new InitFailureServlet(failure);
+    }
+
+    /** The failure of the servlet {@code name}, whose page {@code jspFile} no page engine serves. */
+    private static ServletException pageWithoutEngine(String name, String jspFile) {
+        return new ServletException("servlet '" + name + "': no page engine serves " + jspFile
+                + " (add one, such as Ibarra, to the application)");
     }
 
     /**
@@ -508,14 +538,19 @@ public final class WebAppDeployer {
 
     /**
      * The dynamic servlet {@code name}; {@code null} when the deployment ignores it (a class
-     * {@link ComponentFactory#isVisible} hides, {@code addJspFile} without a page engine). A servlet whose class
+     * {@link ComponentFactory#isVisible} hides). A servlet whose class
      * is missing or is not a servlet, that cannot be instantiated or whose class misuses the Servlet annotations
      * is reported (addServlet declares no checked exception) and replaced by a stub that answers 500, on its
      * patterns and by name, under the constraint {@code setServletSecurity} gave it: left out, its URLs fell to
-     * another servlet and that constraint was lost (BUG-20261204-11).
+     * another servlet and that constraint was lost (BUG-20261204-11). So is {@code addJspFile} without a page engine
+     * (BUG-20261210-112).
      */
     private static ServletUnit dynamicServlet(VidocqServletContext ctx, ComponentFactory factory, String name,
                                               DynamicServletRegistration reg) {
+        if (reg.pageWithoutEngine() != null) {
+            return failedServlet("cannot serve dynamic servlet ", name, reg,
+                    pageWithoutEngine(name, reg.pageWithoutEngine()));
+        }
         boolean jsp = ctx.isJspRegistration(name);
         Servlet instance;
         try {
@@ -532,12 +567,12 @@ public final class WebAppDeployer {
         if (!jsp && (security == null || reg.getMultipartConfig() == null)) {
             io.vidocq.foy.spi.gen.WebComponentDescriptor descriptor;
             try {
-                descriptor = factory.descriptor(instance.getClass());
+                descriptor = describe(factory, reg, instance);
             } catch (IllegalArgumentException misuse) {
                 return failedServlet("cannot register dynamic servlet ", name, reg,
                         new ServletException(misuse.getMessage(), misuse));
             }
-            if (security == null) security = descriptor.servletSecurity();
+            if (security == null) security = declaredSecurity(name, instance, descriptor);
             if (reg.getMultipartConfig() == null && descriptor.multipartConfig() != null) {
                 reg.setMultipartConfig(descriptor.multipartConfig());
             }
@@ -545,6 +580,55 @@ public final class WebAppDeployer {
         // Dynamic registrations are not async unless setAsyncSupported(true) was called.
         return new ServletUnit(name, instance.getClass(), instance, List.copyOf(reg.getMappings()),
                 Map.copyOf(reg.getInitParameters()), reg.getLoadOnStartup(), reg.isAsyncSupported(), security);
+    }
+
+    /**
+     * The descriptor of the dynamic servlet {@code instance}: the constraint and the multipart configuration its own
+     * class declares, else those of the class it stands for. That class is the one the application registered
+     * ({@code addServlet(String, Class)}), or the one {@link ComponentFactory#componentClass} names, the bean class
+     * behind a CDI client proxy for instance. A proxy declares neither, and {@code @MultipartConfig}, unlike
+     * {@code @ServletSecurity}, is not inherited: read from the proxy alone, it was lost (BUG-20261210-113).
+     *
+     * @throws IllegalArgumentException when one of these classes misuses the Servlet annotations
+     */
+    private static io.vidocq.foy.spi.gen.WebComponentDescriptor describe(ComponentFactory factory,
+                                                                        DynamicServletRegistration reg,
+                                                                        Servlet instance) {
+        Class<?> runtime = instance.getClass();
+        var own = factory.descriptor(runtime);
+        Class<?> named = reg.klass() != null ? reg.klass() : factory.componentClass(runtime);
+        if (named == runtime) return own;
+        var behind = factory.descriptor(named);
+        if (own.servletSecurity() == null) own = own.withServletSecurity(behind.servletSecurity());
+        if (own.multipartConfig() == null) own = own.withMultipartConfig(behind.multipartConfig());
+        return own;
+    }
+
+    /**
+     * The constraint {@code descriptor} gives the dynamic servlet {@code name}, which {@code setServletSecurity} gave
+     * none; {@code null} without one, reported when {@code instance} is an interface proxy.
+     */
+    private static ServletSecurityElement declaredSecurity(String name, Servlet instance,
+                                                           io.vidocq.foy.spi.gen.WebComponentDescriptor descriptor) {
+        ServletSecurityElement declared = descriptor.servletSecurity();
+        if (declared == null) warnOfInterfaceProxy(name, instance.getClass());
+        return declared;
+    }
+
+    /**
+     * Warns that the dynamic servlet {@code name}, without a constraint, is a {@code java.lang.reflect.Proxy}
+     * ({@code type}): nothing can read the annotations of the object behind such a proxy, so its {@code @ServletSecurity}
+     * and {@code @MultipartConfig} do not apply (BUG-20261210-114). The class is recognised by its superclass's name,
+     * without the reflection API.
+     */
+    private static void warnOfInterfaceProxy(String name, Class<?> type) {
+        Class<?> parent = type.getSuperclass();
+        if (parent != null && JDK_PROXY.equals(parent.getName())) {
+            LOG.log(System.Logger.Level.WARNING, "dynamic servlet {0} is a {1}: the @ServletSecurity and @MultipartConfig"
+                    + " of the object behind it cannot be read, so no constraint protects its mappings; give it its"
+                    + " constraint with ServletRegistration.Dynamic.setServletSecurity, and its multipart configuration"
+                    + " with setMultipartConfig", name, JDK_PROXY);
+        }
     }
 
     /**
@@ -563,7 +647,7 @@ public final class WebAppDeployer {
 
     /**
      * The registered servlet, or a new instance of its class; {@code null} when the deployment ignores it: a class
-     * {@link ComponentFactory#isVisible} hides (TCK war isolation), or {@code addJspFile} without a page engine.
+     * {@link ComponentFactory#isVisible} hides (TCK war isolation), or a registration that names no class.
      *
      * @throws ServletException when its class is missing or is not a servlet, or it cannot be instantiated
      */
@@ -573,7 +657,7 @@ public final class WebAppDeployer {
         if (registered != null) return factory.isVisible(registered.getClass()) ? registered : null;
         Class<? extends Servlet> type = reg.klass();
         if (type == null && reg.getClassName() != null) type = servletClass(factory, name, reg.getClassName());
-        // No class: addJspFile without a page engine.
+        // No class: nothing to serve (addJspFile without a page engine is handled before).
         if (type == null || !factory.isVisible(type)) return null;
         try {
             return factory.newInstance(type);

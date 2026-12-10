@@ -358,6 +358,29 @@ class DescriptorMergerTest {
         });
     }
 
+    /** What a {@code javax.servlet} listener is to Foy: an {@code EventListener} of no Servlet listener interface. */
+    public static class LegacyListener implements EventListener {
+    }
+
+    /**
+     * BUG-20261210-111: a web.xml listener of no Servlet listener interface (a {@code javax.servlet} listener left over
+     * from a migration) fails the deployment. Registered, it was never called, and what it sets up silently did not
+     * happen.
+     */
+    @Test
+    void aListenerOfNoServletListenerInterfaceFailsTheDeployment() {
+        var ex = assertThrows(jakarta.servlet.ServletException.class, () -> merge(HEAD + """
+                >
+                  <listener><listener-class>%s</listener-class></listener>
+                  <listener><listener-class>%s</listener-class></listener>
+                </web-app>""".formatted(L1.class.getName(), LegacyListener.class.getName()),
+                AnnotatedComponents.none()));
+
+        assertTrue(ex.getMessage().contains("listener '" + LegacyListener.class.getName() + "'")
+                && ex.getMessage().contains("no Servlet listener interface")
+                && ex.getMessage().contains("javax.servlet"), ex::getMessage);
+    }
+
     @Test
     void missingClassStillFailsTheDeployment() {
         assertThrows(jakarta.servlet.ServletException.class, () -> merge(HEAD + """

@@ -33,7 +33,10 @@ class JspEngineLifecycleTest {
         var model = WebAppModel.builder("/pages").servlet(new WebAppModel.ServletDecl("named", null, null,
                 List.of("/named"), java.util.Map.of(), 1, false, null, null, true, "/hello.jsp")).build();
         try (var deployed = WebAppDeployer.deploy(model, DeployOptions.defaults(getClass().getClassLoader()), ModuleLayer.boot(), null)) {
-            assertTrue(deployed.initializedServlets().isEmpty());
+            // BUG-20261210-112: a stand-in that answers 500 keeps the page's URLs and constraint.
+            assertEquals(1, deployed.initializedServlets().size());
+            assertInstanceOf(InitFailureServlet.class, deployed.initializedServlets().getFirst());
+            assertNull(deployed.servletContext().getServletRegistration("named").getClassName());
             assertNull(deployed.servletContext().getServletRegistration("jsp"));
         }
     }

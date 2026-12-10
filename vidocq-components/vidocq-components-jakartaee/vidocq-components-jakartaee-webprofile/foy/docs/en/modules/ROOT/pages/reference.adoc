@@ -467,7 +467,7 @@ The roles are application role names, used as they are by the constraints and by
 
 | `<display-name>`, `<context-param>`, `<listener>`, `<error-page>`, `<locale-encoding-mapping-list>`
 | applied
-|
+| a `<listener>` whose class implements none of the Servlet listener interfaces (a `javax.servlet` listener, for instance) fails the deployment, as a `@WebListener` class does
 
 | `<servlet>`, `<servlet-mapping>` (`init-param`, `load-on-startup`, `async-supported`, `enabled`, `multipart-config`)
 | applied
@@ -475,7 +475,7 @@ The roles are application role names, used as they are by the constraints and by
 
 | `<servlet>` with `<jsp-file>`
 | applied with a JSP engine
-| served by the engine plugged into the <<jsp-engine,JSP-engine service>>; without an engine the servlet is skipped and the rest of the deployment proceeds
+| served by the engine plugged into the <<jsp-engine,JSP-engine service>>; without an engine the rest of the deployment proceeds, and the servlet answers 500 on its patterns and by name, under its constraints, after one `WARNING`
 
 | `<run-as>`
 | parsed
@@ -752,7 +752,10 @@ Pages dependency and accepts deployments without an engine.
 `WebAppDeployer.deploy(model, options, applicationLayer)` opens one engine
 application before initializers/listeners. It supplies the `jsp` servlet's
 `*.jsp` and `*.jspx` mappings, respecting application mappings, and backs
-`ServletContext.addJspFile` and descriptor `jsp-file` declarations.
+`ServletContext.addJspFile` and descriptor `jsp-file` declarations. Without an
+engine, such a servlet keeps its patterns and its constraint (`setServletSecurity`,
+`<security-constraint>`) and answers 500, after one `WARNING` at deployment: its
+URLs never fall to another servlet.
 Engine-owned servlet instances retain application-layer isolation; Foy owns
 their initialization and destruction. Close the deployment before you stop the
 HTTP server (<<foychappeboot>>). Engine application close follows servlet and listener

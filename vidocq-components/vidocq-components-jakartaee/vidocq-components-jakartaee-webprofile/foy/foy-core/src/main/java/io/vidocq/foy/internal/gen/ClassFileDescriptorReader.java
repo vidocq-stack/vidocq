@@ -114,6 +114,18 @@ public final class ClassFileDescriptorReader {
     }
 
     /**
+     * Whether {@code type} implements one of the Servlet listener interfaces a {@code @WebListener} class must implement
+     * (Servlet 6.1 section 8.1.4), which are those the container calls. Another {@code java.util.EventListener}, such as
+     * a {@code javax.servlet} listener, is never called.
+     *
+     * @param type a class
+     * @return true when the container calls it as a listener
+     */
+    public static boolean isServletListener(Class<?> type) {
+        return LISTENERS.stream().anyMatch(l -> l.isAssignableFrom(type));
+    }
+
+    /**
      * Reads the descriptor of a web component from its class bytes.
      *
      * @param type the component class
@@ -310,7 +322,7 @@ public final class ClassFileDescriptorReader {
     private static Kind kind(Parsed p, Class<?> type) {
         boolean servlet = Servlet.class.isAssignableFrom(type);
         boolean filter = Filter.class.isAssignableFrom(type);
-        boolean listener = LISTENERS.stream().anyMatch(l -> l.isAssignableFrom(type));
+        boolean listener = isServletListener(type);
         if (p.annotations().get(WEB_SERVLET) != null) {
             return annotated(Kind.SERVLET, servlet, "@WebServlet", type, Servlet.class.getName());
         }

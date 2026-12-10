@@ -910,6 +910,8 @@ public final class VidocqServletContext implements ServletContext {
         var r = application == null ? new DynamicServletRegistration(name, (String) null)
                 : new DynamicServletRegistration(name, java.util.Objects.requireNonNull(application.servletFor(jspFile)));
         if (application != null) markJspRegistration(name);
+        // Without an engine, the deployer serves a stand-in that keeps the page's URLs and constraint (BUG-20261210-112).
+        else r.markPageWithoutEngine(jspFile);
         r.attach(this);
         dynamicServlets.put(name, r);
         return r;

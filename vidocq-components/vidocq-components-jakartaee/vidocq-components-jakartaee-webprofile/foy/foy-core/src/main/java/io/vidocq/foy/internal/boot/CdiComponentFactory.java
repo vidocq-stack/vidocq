@@ -35,7 +35,8 @@ import java.util.Objects;
  *
  * <p>Only a bean whose class is exactly the component class is used: a lookup by type also matches the beans of its
  * subclasses. A class without such a bean, or with two, is created by {@code delegate}, without injection, as before.
- * Loading, visibility and descriptors are {@code delegate}'s.</p>
+ * Loading, visibility and descriptors are {@code delegate}'s; a proxy of a bean is described by its bean class
+ * ({@link #componentClass}).</p>
  */
 public final class CdiComponentFactory implements ComponentFactory {
 
@@ -77,6 +78,21 @@ public final class CdiComponentFactory implements ComponentFactory {
     @Override
     public WebComponentDescriptor descriptor(Class<?> type) {
         return delegate.descriptor(type);
+    }
+
+    /**
+     * The nearest class, from {@code runtime} up its superclasses, that is the class of a bean of its own: the bean
+     * class behind a client proxy or an intercepted subclass the container generated, which has no bean and declares
+     * no annotation of its own (BUG-20261210-113); the delegate's answer when there is none.
+     */
+    @Override
+    public Class<?> componentClass(Class<?> runtime) {
+        for (Class<?> type = runtime; type != null && type != Object.class; type = type.getSuperclass()) {
+            if (ownBean(type) != null) {
+                return type;
+            }
+        }
+        return delegate.componentClass(runtime);
     }
 
     /** The only bean whose class is {@code type}, or {@code null}. */

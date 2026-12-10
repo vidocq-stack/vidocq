@@ -24,6 +24,7 @@ import io.vidocq.foy.internal.boot.WebAppModel.FilterMappingDecl;
 import io.vidocq.foy.internal.boot.WebAppModel.ListenerDecl;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
 import io.vidocq.foy.internal.error.ErrorPageRegistry;
+import io.vidocq.foy.internal.gen.ClassFileDescriptorReader;
 import io.vidocq.foy.internal.webxml.Fragment;
 import io.vidocq.foy.internal.webxml.FragmentMerger;
 import io.vidocq.foy.internal.webxml.WebAppDescriptor;
@@ -476,10 +477,25 @@ public final class DescriptorMerger {
         for (String className : webXml.listenerClasses()) {
             Class<? extends EventListener> type = loadComponent(factory, className, EventListener.class,
                     "listener", className);
+            requireServletListener(type);
             if (seen.add(type)) target.listener(new ListenerDecl(type, supplier(factory, type)));
         }
         for (ListenerDecl l : ann.listeners()) {
             if (seen.add(l.type())) target.listener(l);
+        }
+    }
+
+    /**
+     * Fails the deployment when the web.xml listener {@code type} implements no Servlet listener interface. A
+     * {@code javax.servlet} listener left over from a migration is a {@code java.util.EventListener}, so it passed the
+     * type check, and was registered but never called: what it sets up silently did not happen (BUG-20261210-111). A
+     * {@code @WebListener} class and {@code addListener} are held to the same interfaces.
+     */
+    private static void requireServletListener(Class<? extends EventListener> type) throws ServletException {
+        if (!ClassFileDescriptorReader.isServletListener(type)) {
+            throw new ServletException("web.xml listener '" + type.getName() + "': class " + type.getName()
+                    + " implements no Servlet listener interface, so it would never be called"
+                    + " (a javax.servlet listener left over from a migration to jakarta.servlet?)");
         }
     }
 

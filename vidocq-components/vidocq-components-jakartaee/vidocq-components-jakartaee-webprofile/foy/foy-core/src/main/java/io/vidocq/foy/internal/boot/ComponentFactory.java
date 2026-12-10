@@ -58,6 +58,18 @@ public interface ComponentFactory {
 		return ClassFileDescriptorReader.read(type).orElseGet(WebComponentDescriptor::plain);
 	}
 
+	/**
+	 * The class whose annotations describe a component whose instance is of class {@code runtime}: {@code runtime}
+	 * itself by default. A factory whose instances may be proxies names the class they stand for, such as the bean
+	 * class behind a CDI client proxy, which declares no annotation of its own (BUG-20261210-113).
+	 *
+	 * @param runtime the class of a component instance
+	 * @return the class to describe it by, never {@code null}
+	 */
+	default Class<?> componentClass(Class<?> runtime) {
+		return runtime;
+	}
+
 	static ComponentFactory reflective(ClassLoader loader) {
 		return new Reflective(loader, null);
 	}

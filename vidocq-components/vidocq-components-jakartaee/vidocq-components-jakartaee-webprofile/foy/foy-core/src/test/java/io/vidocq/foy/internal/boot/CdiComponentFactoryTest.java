@@ -89,6 +89,26 @@ class CdiComponentFactoryTest {
         assertInstanceOf(IllegalStateException.class, e.getCause());
     }
 
+    /** A subclass the container generates, as a client proxy: no bean of its own. */
+    public static final class ComponentProxy extends Component {}
+
+    /** BUG-20261210-113: a client proxy stands for the class of its bean, whose annotations describe it. */
+    @Test
+    void aClientProxyIsDescribedByTheClassOfItsBean() {
+        var factory = new CdiComponentFactory(new Beans().bean(Component.class, new Component()).manager(), reflective);
+
+        assertEquals(Component.class, factory.componentClass(ComponentProxy.class));
+        assertEquals(Component.class, factory.componentClass(Component.class));
+    }
+
+    @Test
+    void aClassWithNoBeanAboveItIsDescribedByItself() {
+        var factory = new CdiComponentFactory(new Beans().bean(Sub.class, new Sub()).manager(), reflective);
+
+        assertEquals(Sub.class, factory.componentClass(Sub.class), "its own bean");
+        assertEquals(ComponentProxy.class, factory.componentClass(ComponentProxy.class), "no bean above it");
+    }
+
     @Test
     void loadingVisibilityAndDescriptorsAreTheDelegates() throws Exception {
         ComponentFactory hidingAll = ComponentFactory.reflective(getClass().getClassLoader(), Set.of());
