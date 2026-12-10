@@ -486,5 +486,14 @@ the main beans went missing (`Unsatisfied dependency` on a bean that exists). No
 
 The processor recognises a test compilation when the main `_VaubanComponents` it sees lies outside its own output, or
 from the usual layouts (Maven's `target/test-classes`, Gradle's `build/classes/java/test`). Another layout can name
-the main output with `-Avauban.mainOutput=<dir>`. The build-compatible extensions' binary outputs (enhancement patch,
-synthetic beans) are not merged: a test compilation that writes one next to a main one gets a warning.
+the main output with `-Avauban.mainOutput=<dir>`.
+
+[[test-outputs-merged]]
+[.tag-new]#NEW# The outputs of the build compatible extensions are merged too (BUG-20261210-150): a test compilation that
+registers synthetic beans or observers writes a `META-INF/vauban-synthetic-metadata.properties` that also holds the main
+ones, renumbered after them, and one that adds annotations in `@Enhancement` writes a
+`META-INF/vauban-enhancements.properties` that also holds the main additions. Every index of the test output therefore
+describes the whole module, so the test output placed before the main output, as `--patch-module` places it, loses
+nothing. The same holds for the extensions frozen by the build: a deployment that puts the test output first
+(`[test-classes, classes]`) can be frozen into the test output, where it finds its own record, while the main output
+keeps the record of the packaged application.

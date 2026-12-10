@@ -8,7 +8,7 @@ suspected cause, status. Updated on every investigation.
 ## BUG-20261210-150 — A test compilation hides the main synthetic metadata and enhancement patch when the tests run
 
 - **Date**: 2026-12-10
-- **Status**: OPEN on `feat/vauban-test-round-outputs`
+- **Status**: FIXED on `feat/vauban-test-round-outputs`
 - **Module**: `vauban-processor`
 - **Symptom**: when the main sources and the test sources of a module both run a build compatible extension that
   registers a synthetic bean (or adds annotations in `@Enhancement`), the test compilation writes its own
@@ -21,6 +21,10 @@ suspected cause, status. Updated on every investigation.
   `theTestRoundEnhancementPatchCarriesTheMainOnes`: one extension per round, the test output's file read back.
 - **Cause**: `VaubanProcessor.mergeMainRoundIndexes` merges line by line; the two files are indexed (`bean.N.*`) or
   keyed by class, so they were listed as not mergeable.
+- **Fix**: `VaubanProcessor.mergeMainRoundIndexes` merges both files through `TestRoundIndexMerge`: the synthetic
+  metadata keeps the main entries at their indexes and renumbers the test ones after them (counts recomputed,
+  `startExtension.*` sets united, a second merge changes nothing); the enhancement patch unites the additions per
+  class, main first. The warning is gone with the last unmerged index.
 - **Needed by**: the in-process `@VidocqTest` (design `vidocq-runtime/docs/superpowers/specs/2026-12-10-in-process-
   vidocq-test-design.md`), whose application module is the test output over the main one.
 
