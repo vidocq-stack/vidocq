@@ -242,6 +242,29 @@ the JDK's thread factory: …`. An application that names its own factory keeps 
 thread that keeps the previous layer. The other launchers split the application themselves and pass no mode
 (Vidocq/vidocq#663).
 
+[[test-layer]]
+=== The test layer
+
+An in-process test boots the application in the JVM of the test, with its test classes inside the application's
+module, as `--patch-module` puts them there for a build. `TestApplicationLayer` builds that layer; it is internal to
+`vidocq-runtime-junit`, public only because that module runs from the class path of the application's tests, and makes
+no compatibility promise.
+
+* *One module from two outputs.* The Vauban layer maps a module to one archive, so the test output and the main output
+  are merged into one directory, the test output winning on the same path. The merge is copied again only when a file
+  of either output changed, as a stamp of their files records; a class deleted from an output disappears from the
+  merge. A new merge is written next to the directory and moved onto it at once: two Surefire forks that merge at the
+  same time each see a whole directory.
+* *One layer per configuration, one active at a time.* Several layers can exist in the same JVM. `activate()` makes one
+  the installed application layer and the context class loader, and `deactivate()` restores the context class loader of
+  before. A layer installed by the application's own launch is never replaced: activating a test layer over it fails
+  with `An application layer is already installed (…): a @VidocqTest cannot boot over it`.
+* *Reads and opens for the test libraries.* `openTo(module)` makes the application's module read the given module and
+  opens every one of its packages to it, the packages of the test classes included, so that the test engine can
+  instantiate and inject a test class.
+
+The startup report names the origin of such a layer `test layer`.
+
 == Boot sequence diagram
 
 [mermaid]

@@ -31,6 +31,7 @@
 * Print readable console logs when the application has not configured logging (<<console-logging>>).
 * Manage the shutdown cycle — `onStop()` runs in reverse priority order, virtual threads drain cleanly.
 * Install the Vauban application layer when the launch vehicle requires it (`VidocqAppLayer`, `Vidocq.run`), including the `vidocq:dev` hot-reload loop (`VidocqDevReloadLoop`).
+* Build the application layer of an in-process test, test classes included (`TestApplicationLayer`, internal to `vidocq-runtime-junit`; see xref:internals.adoc#test-layer[The test layer]).
 
 == Entry point
 
