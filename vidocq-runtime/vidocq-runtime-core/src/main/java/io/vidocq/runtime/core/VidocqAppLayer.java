@@ -187,6 +187,18 @@ public final class VidocqAppLayer {
     }
 
     /**
+     * The parent loader of a new test layer: the context class loader of before the first test layer while one is
+     * installed, so that a layer never delegates to another; the current context class loader otherwise.
+     */
+    static synchronized ClassLoader parentLoaderForTest() {
+        var found = INSTALLATION.get();
+        if (INSTALLED.get() != null && found != null && TEST_LAYER_ORIGIN.equals(found.origin())) {
+            return PARENT_LOADER_BEFORE_INSTALL.get();
+        }
+        return Thread.currentThread().getContextClassLoader();
+    }
+
+    /**
      * Uninstalls the layer of an in-process test when it is the installed one, and restores the context class loader
      * and the loader of the common pool of before the first test layer. Does not close it: its owner does.
      */

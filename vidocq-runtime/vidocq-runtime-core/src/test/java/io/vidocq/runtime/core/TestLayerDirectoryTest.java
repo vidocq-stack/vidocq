@@ -123,16 +123,75 @@ class TestLayerDirectoryTest {
                 merges.add(executor.submit((Callable<Path>) () -> TestLayerDirectory.merge(roots, target)));
             }
         }
+        var merged = merges.getFirst().get();
         for (var merge : merges) {
-            assertEquals(target, merge.get());
+            assertEquals(merged, merge.get());
         }
 
-        try (var files = Files.list(target.resolve("p"))) {
+        try (var files = Files.list(merged.resolve("p"))) {
             assertEquals(200, files.count());
         }
         for (int i = 0; i < 200; i++) {
-            assertEquals("content " + i, Files.readString(target.resolve("p/C" + i + ".class")));
+            assertEquals("content " + i, Files.readString(merged.resolve("p/C" + i + ".class")));
         }
+    }
+
+    @Test
+    @DisplayName("concurrent merges over an out-of-date directory all succeed, on one whole directory")
+    void concurrentMergesOverAnOutOfDateDirectoryAllSucceed() throws Exception {
+        var roots = List.of(dir.resolve("main"));
+        var target = dir.resolve("merged");
+        for (int round = 0; round < 30; round++) {
+            for (int i = 0; i < 20; i++) {
+                write(dir.resolve("main"), "p/C" + i + ".class", "round " + round + " content " + i);
+            }
+            var merges = new ArrayList<Future<Path>>();
+            try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+                for (int i = 0; i < 4; i++) {
+                    merges.add(executor.submit((Callable<Path>) () -> TestLayerDirectory.merge(roots, target)));
+                }
+            }
+            var merged = merges.getFirst().get();
+            for (var merge : merges) {
+                assertEquals(merged, merge.get());
+            }
+            for (int i = 0; i < 20; i++) {
+                assertEquals("round " + round + " content " + i,
+                        Files.readString(merged.resolve("p/C" + i + ".class")));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("a merged directory in use is never replaced by a later merge of changed roots")
+    void aDirectoryInUseIsNeverReplaced() throws IOException {
+        write(dir.resolve("main"), "a/A.class", "first");
+        var roots = List.of(dir.resolve("main"));
+        var first = TestLayerDirectory.merge(roots, dir.resolve("merged"));
+        write(dir.resolve("main"), "a/A.class", "second, longer");
+
+        var second = TestLayerDirectory.merge(roots, dir.resolve("merged"));
+
+        assertEquals("first", Files.readString(first.resolve("a/A.class")));
+        assertEquals("second, longer", Files.readString(second.resolve("a/A.class")));
+    }
+
+    @Test
+    @DisplayName("a merge no run used for an hour is deleted by the next merge, a recent one is kept")
+    void aMergeUnusedForAnHourIsDeleted() throws IOException {
+        var roots = List.of(dir.resolve("main"));
+        write(dir.resolve("main"), "a/A.class", "first");
+        var old = TestLayerDirectory.merge(roots, dir.resolve("merged"));
+        write(dir.resolve("main"), "a/A.class", "second, longer");
+        var recent = TestLayerDirectory.merge(roots, dir.resolve("merged"));
+        Files.setLastModifiedTime(old, java.nio.file.attribute.FileTime.fromMillis(
+                System.currentTimeMillis() - TestLayerDirectory.STALE.toMillis() - 60_000L));
+        write(dir.resolve("main"), "a/A.class", "third, longer still");
+
+        TestLayerDirectory.merge(roots, dir.resolve("merged"));
+
+        assertFalse(Files.exists(old));
+        assertTrue(Files.exists(recent.resolve("a/A.class")));
     }
 
     private static void write(Path root, String relative, String content) throws IOException {

@@ -197,6 +197,39 @@ class TestApplicationLayerTest {
     }
 
     @Test
+    @DisplayName("a layer created while another is active delegates to the loader of before the first, not to it")
+    void aLayerCreatedWhileAnotherIsActiveHasTheLoaderOfBeforeAsParent() throws Exception {
+        var before = Thread.currentThread().getContextClassLoader();
+        try (var first = layer()) {
+            first.activate();
+            try (var second = layer()) {
+                assertSame(before, second.loader().getParent());
+            } finally {
+                first.deactivate();
+            }
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+        }
+    }
+
+    @Test
+    @DisplayName("closing the active layer deactivates it")
+    void closingTheActiveLayerDeactivatesIt() throws Exception {
+        var before = Thread.currentThread().getContextClassLoader();
+        try {
+            var layer = layer();
+            layer.activate();
+
+            layer.close();
+
+            assertSame(before, Thread.currentThread().getContextClassLoader());
+            assertNull(VidocqAppLayer.installedLayer());
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+        }
+    }
+
+    @Test
     @DisplayName("a closed layer cannot be activated")
     void aClosedLayerCannotBeActivated() throws Exception {
         var layer = layer();

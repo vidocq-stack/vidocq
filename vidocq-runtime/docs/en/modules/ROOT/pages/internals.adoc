@@ -251,10 +251,11 @@ module, as `--patch-module` puts them there for a build. `TestApplicationLayer` 
 no compatibility promise.
 
 * *One module from two outputs.* The Vauban layer maps a module to one archive, so the test output and the main output
-  are merged into one directory, the test output winning on the same path. The merge is copied again only when a file
-  of either output changed, as a stamp of their files records; a class deleted from an output disappears from the
-  merge. A new merge is written next to the directory and moved onto it at once: two Surefire forks that merge at the
-  same time each see a whole directory.
+  are merged into one directory, the test output winning on the same path. Each merge has a directory of its own,
+  named after a digest of the files it comes from, and is never replaced: unchanged outputs reuse it without a copy,
+  and a changed output (a class added, changed or deleted) gives a new one. A merge is written to a temporary directory
+  and moved into place at once, so two Surefire forks that merge at the same time end on the same whole directory, and
+  a JVM whose layer reads a merge never sees it change. A merge no run used for an hour is deleted by the next merge.
 * *One layer per configuration, one active at a time.* Several layers can exist in the same JVM. `activate()` makes one
   the installed application layer and the context class loader, and `deactivate()` restores the context class loader of
   before. A layer installed by the application's own launch is never replaced: activating a test layer over it fails

@@ -54,19 +54,20 @@ public final class TestApplicationLayer implements Closeable {
 
     /**
      * Merges {@code roots} into {@code mergedDirectory}, the first root winning on the same path, and resolves it with
-     * {@code libraries} into a new Vauban layer. Installs nothing.
+     * {@code libraries} into a new Vauban layer, whose parent loader is the context class loader of before any test
+     * layer was activated. Installs nothing.
      *
      * @param roots           the outputs of the application's module, the test output first; a missing one is skipped
-     * @param mergedDirectory where the merged module is kept between runs
+     * @param mergedDirectory the directory that keeps the merges between runs, one per content
      * @param libraries       the other archives of the application path
      * @throws IOException when the roots hold no module ({@code No Java module found on the application path}), or a
      *                     file cannot be copied
      */
     public static TestApplicationLayer create(List<Path> roots, Path mergedDirectory, List<Path> libraries)
             throws IOException {
-        TestLayerDirectory.merge(roots, mergedDirectory);
+        var merged = TestLayerDirectory.merge(roots, mergedDirectory);
         var paths = new ArrayList<Path>();
-        paths.add(mergedDirectory);
+        paths.add(merged);
         paths.addAll(libraries);
         var parentLayer = TestApplicationLayer.class.getModule().getLayer();
         if (parentLayer == null) {
@@ -74,12 +75,12 @@ public final class TestApplicationLayer implements Closeable {
             parentLayer = ModuleLayer.boot();
         }
         var appLayer = VaubanLayerFactory.createAppLayer(paths, parentLayer,
-                Thread.currentThread().getContextClassLoader(), VidocqAppLayer.pluginContext());
-        var name = ModuleFinder.of(mergedDirectory).findAll().stream()
+                VidocqAppLayer.parentLoaderForTest(), VidocqAppLayer.pluginContext());
+        var name = ModuleFinder.of(merged).findAll().stream()
                 .map(reference -> reference.descriptor().name())
                 .findFirst()
                 .orElseThrow(() -> new IOException("No Java module found in the test layer directory "
-                        + mergedDirectory));
+                        + merged));
         return new TestApplicationLayer(appLayer, appLayer.layer().findModule(name).orElseThrow(), roots);
     }
 
@@ -128,10 +129,11 @@ public final class TestApplicationLayer implements Closeable {
         VidocqAppLayer.uninstallTest(layer);
     }
 
-    /** Closes the loader of the layer: the instance is unusable afterwards. */
+    /** Deactivates the layer when it is the active one and closes its loader: the instance is unusable afterwards. */
     @Override
     public void close() throws IOException {
         closed = true;
+        deactivate();
         layer.loader().close();
     }
 }
