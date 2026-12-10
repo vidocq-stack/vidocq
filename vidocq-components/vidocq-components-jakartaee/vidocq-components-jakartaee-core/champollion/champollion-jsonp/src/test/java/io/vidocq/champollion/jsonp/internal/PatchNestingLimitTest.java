@@ -67,10 +67,11 @@ class PatchNestingLimitTest {
      */
     private static ChampollionJsonPatch doublingCopies(int depth, int count) {
         JsonArrayBuilder ops = Json.createArrayBuilder();
-        String path = "/a".repeat(depth - 1);
+        String chain = "/a".repeat(depth - 1);
+        var path = new StringBuilder(chain);
         for (int i = 0; i < count; i++) {
             ops.add(Json.createObjectBuilder().add("op", "copy").add("from", "").add("path", path + "/b"));
-            path = path + "/b" + "/a".repeat(depth - 1);
+            path.append("/b").append(chain);
         }
         return new ChampollionJsonPatch(ops.build());
     }
@@ -196,15 +197,15 @@ class PatchNestingLimitTest {
     @Test
     void theMutationErrorsAreUnchanged() {
         JsonObject doc = (JsonObject) read("{\"o\":{\"k\":1},\"a\":[1,2],\"s\":\"x\"}");
+        var missingMember = new ChampollionJsonPointer("/z/y");
         assertEquals("Member 'z' not found",
-                assertThrows(JsonException.class, () -> new ChampollionJsonPointer("/z/y").add(doc, JsonValue.TRUE))
-                        .getMessage());
+                assertThrows(JsonException.class, () -> missingMember.add(doc, JsonValue.TRUE)).getMessage());
+        var pastTheArray = new ChampollionJsonPointer("/a/2/y");
         assertEquals("Array index out of bounds: 2",
-                assertThrows(JsonException.class, () -> new ChampollionJsonPointer("/a/2/y").add(doc, JsonValue.TRUE))
-                        .getMessage());
+                assertThrows(JsonException.class, () -> pastTheArray.add(doc, JsonValue.TRUE)).getMessage());
+        var intoAString = new ChampollionJsonPointer("/s/y");
         assertEquals("Cannot navigate into non-structural value",
-                assertThrows(JsonException.class, () -> new ChampollionJsonPointer("/s/y").add(doc, JsonValue.TRUE))
-                        .getMessage());
+                assertThrows(JsonException.class, () -> intoAString.add(doc, JsonValue.TRUE)).getMessage());
         JsonObject inArray = new ChampollionJsonPointer("/a/1").replace(doc, JsonValue.TRUE);
         assertEquals(read("[1,true]"), inArray.get("a"));
         JsonObject inObject = new ChampollionJsonPointer("/o/k").remove(doc);
