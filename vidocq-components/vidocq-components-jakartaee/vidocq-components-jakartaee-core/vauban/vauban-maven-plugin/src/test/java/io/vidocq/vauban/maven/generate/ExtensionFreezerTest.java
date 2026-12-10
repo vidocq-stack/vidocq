@@ -28,6 +28,7 @@ import io.vidocq.vauban.core.extensions.FrozenExtensions;
 import io.vidocq.vauban.maven.generate.frozen.Greeting;
 import io.vidocq.vauban.maven.generate.frozen.GreetingExtension;
 import io.vidocq.vauban.maven.generate.frozen.Hello;
+import io.vidocq.vauban.maven.generate.frozentest.TestOnly;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.Field;
@@ -78,8 +79,16 @@ class ExtensionFreezerTest {
 
     /** A start's view of the application: its resources from its own path only, as a packaged application has. */
     private static final class ApplicationLoader extends URLClassLoader {
-        ApplicationLoader(Path classes) throws IOException {
-            super(new URL[] {classes.toUri().toURL()}, ExtensionFreezerTest.class.getClassLoader());
+        ApplicationLoader(Path... path) throws IOException {
+            super(urls(path), ExtensionFreezerTest.class.getClassLoader());
+        }
+
+        private static URL[] urls(Path... path) throws IOException {
+            var urls = new URL[path.length];
+            for (int i = 0; i < path.length; i++) {
+                urls[i] = path[i].toUri().toURL();
+            }
+            return urls;
         }
 
         @Override
@@ -218,6 +227,40 @@ class ExtensionFreezerTest {
         assertTrue(outcome.nothingToFreeze(), "the extension of this test's class path is not the deployment's: "
                 + outcome);
         assertEquals(List.of(), listFiles(elsewhere));
+    }
+
+    /**
+     * The in-process {@code @VidocqTest} runs the application module as the test output over the main output, the
+     * order {@code --patch-module} gives them, and freezes the extensions over that deployment into the test output.
+     * Each deployment finds its own record: the test one in the test output, the packaged one in the main output.
+     */
+    @Test
+    @DisplayName("a record frozen over the test output serves the test deployment, the main record the main one")
+    void aRecordFrozenOverTheTestOutputServesTheTestDeployment() throws Exception {
+        generate(true);
+        Path test = Files.createDirectories(tmp.resolve("test-classes"));
+        GeneratorInputs.copyPackage(TestOnly.class, test);
+        Path list = Path.of("META-INF/vauban-beans.list");
+        Files.createDirectories(test.resolve(list).getParent());
+        // As the test compilation writes it since vauban#101: the main beans, then the test ones.
+        Files.writeString(test.resolve(list), Files.readString(classes.resolve(list)) + TestOnly.class.getName() + "\n");
+
+        var outcome = ExtensionFreezer.freeze(List.of(test, classes), getClass().getClassLoader(), test, List.of());
+
+        assertTrue(outcome.frozen(), outcome::toString);
+        GreetingExtension.RUNS.set(0);
+        try (var loader = new ApplicationLoader(test, classes);
+                VaubanContainer container = VaubanContainer.builder().classLoader(loader).scanClasspath().build()) {
+            assertEquals(0, GreetingExtension.RUNS.get(), "the test deployment must not run the frozen extension");
+            assertTrue(container.extensionsAtStart().frozen(), String.valueOf(container.extensionsAtStart().note()));
+            assertEquals("test only", container.select(TestOnly.class).id());
+            assertEquals("hello from the build", container.select(Greeting.class).text());
+        }
+        try (var loader = new ApplicationLoader(classes);
+                VaubanContainer container = VaubanContainer.builder().classLoader(loader).scanClasspath().build()) {
+            assertEquals(0, GreetingExtension.RUNS.get(), "the main deployment keeps its own record");
+            assertTrue(container.extensionsAtStart().frozen(), String.valueOf(container.extensionsAtStart().note()));
+        }
     }
 
     private static List<File> listFiles(Path dir) throws IOException {
