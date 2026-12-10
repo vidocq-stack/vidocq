@@ -248,6 +248,91 @@ class AcceptLoopTest {
         assertEquals(700, pauses.size());
     }
 
+    @Test
+    void atTheLimitTheLoopWaitsForASlotWithoutCallingAccept() throws InterruptedException {
+        var first = new ScriptedSocket(null);
+        var second = new ScriptedSocket(null);
+        var listener = new ScriptedListener(first, second);
+        var slots = new ConnectionSlots(1);
+        var thread = Thread.ofVirtual().start(loop(listener).limitedBy(slots));
+
+        awaitWaiting(thread, slots);
+        assertEquals(1, listener.accepts, "no accept() while every slot is taken");
+        assertEquals(1, slots.taken());
+        assertEquals(
+                List.of("maxConnections reached (1): no connection is accepted until one ends;"
+                        + " logged at most once a minute"),
+                log.messages(System.Logger.Level.WARNING));
+
+        slots.giveBack(); // the first connection ends
+        awaitWaiting(thread, slots); // the second one took the slot: at the limit again
+        assertEquals(2, listener.accepts);
+        assertEquals(1, log.count(System.Logger.Level.WARNING), "at most one WARNING a minute");
+
+        thread.interrupt(); // stop() interrupts the loop
+        assertTrue(thread.join(java.time.Duration.ofSeconds(10)), "the loop ends when interrupted at the limit");
+        assertEquals(List.of(first, second), dispatched);
+        assertEquals(1, slots.taken(), "the second connection still holds its slot");
+    }
+
+    @Test
+    void theLimitWarningComesBackAMinuteLater() throws InterruptedException {
+        var listener = new ScriptedListener(new ScriptedSocket(null), new ScriptedSocket(null));
+        var slots = new ConnectionSlots(1);
+        var thread = Thread.ofVirtual().start(loop(listener).limitedBy(slots));
+
+        awaitWaiting(thread, slots);
+        clock.addAndGet(AcceptLoop.LIMIT_WARNING_INTERVAL_NANOS);
+        slots.giveBack();
+        awaitWaiting(thread, slots);
+        thread.interrupt();
+        assertTrue(thread.join(java.time.Duration.ofSeconds(10)));
+
+        assertEquals(2, log.count(System.Logger.Level.WARNING));
+    }
+
+    @Test
+    void aSlotIsGivenBackOnEveryPathButAConnectionHandedOver() {
+        var brokenSetup = new ScriptedSocket(FailingStep.TCP_NODELAY);
+        var notDispatched = new ScriptedSocket(null);
+        var served = new ScriptedSocket(null);
+        var listener = new ScriptedListener(new IOException("Too many open files"), brokenSetup, notDispatched, served);
+        AcceptLoop.Dispatcher failingOnce = accepted -> {
+            if (accepted == notDispatched) throw new IllegalStateException("cannot dispatch");
+            return dispatch(accepted);
+        };
+        var slots = new ConnectionSlots(2);
+
+        new AcceptLoop(listener, SO_TIMEOUT, running::get, failingOnce, this::pause, clock::get, log)
+                .limitedBy(slots)
+                .run();
+
+        assertEquals(List.of(served), dispatched);
+        assertEquals(1, slots.taken(), "only the connection handed over holds a slot");
+    }
+
+    @Test
+    void aSlotIsGivenBackWhenTheDispatcherRefuses() {
+        var listener = new ScriptedListener(new ScriptedSocket(null));
+        var slots = new ConnectionSlots(1);
+
+        new AcceptLoop(listener, SO_TIMEOUT, running::get, _ -> false, this::pause, clock::get, log)
+                .limitedBy(slots)
+                .run();
+
+        assertEquals(0, slots.taken());
+    }
+
+    /** Waits up to 10 s for the loop on {@code thread} to wait for a slot of {@code slots}. */
+    private static void awaitWaiting(Thread thread, ConnectionSlots slots) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (!slots.awaited()) {
+            assertTrue(thread.isAlive(), "the loop ended instead of waiting");
+            assertTrue(System.nanoTime() < deadline, "the loop never waited: " + thread.getState());
+            thread.join(java.time.Duration.ofMillis(5)); // returns at once if the thread ends
+        }
+    }
+
     private AcceptLoop loop(ScriptedListener listener) {
         return new AcceptLoop(listener, SO_TIMEOUT, running::get, this::dispatch, this::pause, clock::get, log);
     }

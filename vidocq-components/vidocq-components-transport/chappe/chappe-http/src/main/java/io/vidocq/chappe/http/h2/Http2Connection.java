@@ -217,8 +217,15 @@ public final class Http2Connection {
     // How long a response waits for a closed send window, from writeTimeout; 0: no bound.
     private final long windowWaitNanos;
 
-    // Counts the peer's connection WINDOW_UPDATEs: the progress that restarts a sender's wait.
-    private final AtomicLong connectionWindowCredits = new AtomicLong();
+    // The bytes the peer's connection WINDOW_UPDATEs credited in all: 1 KiB of them restarts a sender's wait.
+    private final AtomicLong connectionWindowCredited = new AtomicLong();
+
+    // Under connectionSendLock: the senders waiting for the connection window, since when one has, the time they
+    // waited before that since the last progress, and what was credited then (BUG-20261210-82).
+    private int connectionWindowWaiters;
+    private long connectionStallSince;
+    private long connectionStallNanos;
+    private long stallProgressCredited;
 
     // Set once a stalled connection window ends the connection, so a single GOAWAY goes out.
     private final AtomicBoolean windowStallClosing = new AtomicBoolean();
@@ -1165,7 +1172,7 @@ public final class Http2Connection {
                             Http2ErrorCode.FLOW_CONTROL_ERROR, "Connection send window overflow");
                 }
             } while (!connectionSendWindow.compareAndSet(current, current + increment));
-            connectionWindowCredits.incrementAndGet();
+            connectionWindowCredited.addAndGet(increment);
             connectionSendLock.lock();
             try {
                 connectionSendWindowAvailable.signalAll();
@@ -1350,8 +1357,10 @@ public final class Http2Connection {
             if (response instanceof io.vidocq.chappe.api.GrpcDispatch(var grpcHandler)) {
                 // A call the router sent to a gRPC handler may stream its request for as long as it
                 // lives (client or bidi streaming), with pauses of any length: readTimeout does not
-                // bound it (ruling F-04). Decided by the route, never by a client header.
+                // bound it (ruling F-04). Decided by the route, never by a client header. Only a stream
+                // idle both ways for streamIdleTimeout is cut (BUG-20261210-84).
                 stream.bodyReadTimeout(null);
+                stream.streamIdleTimeout(config.streamIdleTimeout());
                 // Nor does maxRequestSize: a stream of messages, each bounded by the gRPC layer (P-1).
                 stream.exemptFromBodyLimit();
                 var call = new io.vidocq.chappe.http.grpc.GrpcCallImpl(stream, request, this);
@@ -1367,6 +1376,7 @@ public final class Http2Connection {
                 // and maxRequestSize, as a plain body (CHAPPE-025).
                 if (mode == io.vidocq.chappe.api.GrpcWebDispatch.Mode.BINARY) {
                     stream.bodyReadTimeout(null);
+                    stream.streamIdleTimeout(config.streamIdleTimeout());
                     stream.exemptFromBodyLimit();
                 }
                 var call = new io.vidocq.chappe.http.grpc.GrpcWebCallImpl(stream, request, this, mode);
@@ -1598,6 +1608,7 @@ public final class Http2Connection {
                 int chunk = reserveSendWindow(stream, remaining);
                 boolean last = chunk == remaining;
                 writeReserved(stream, data, off, chunk, last && endStream);
+                stream.sent(chunk, last);
                 off += chunk;
                 remaining -= chunk;
             }
@@ -1769,7 +1780,7 @@ public final class Http2Connection {
         }
         int streamTaken = stream.reserveSendWindow(sendFloor(remaining), Math.min(remaining, maxFrame));
         if (streamTaken == 0) {
-            if (!awaitStreamWindow(stream, remaining)) streamWindowStalled(stream);
+            if (!awaitStreamWindow(stream, remaining)) streamStalled(stream);
             return 0;
         }
         int taken = reserveConnectionWindow(streamTaken);
@@ -1819,9 +1830,14 @@ public final class Http2Connection {
     /**
      * Waits for the connection send window to open, or the stream to be cancelled, until the
      * connection window has made no progress for {@code writeTimeout} (no bound when it is zero or
-     * negative). Progress is any connection WINDOW_UPDATE, whichever stream then takes the window:
-     * with many streams waiting, each opening serves one of them, and a stream may wait its turn
-     * longer than {@code writeTimeout} while the connection keeps moving (BUG-20261203-19).
+     * negative). Progress is {@link Http2Stream#MIN_PROGRESS_BYTES} credited to the connection window by
+     * WINDOW_UPDATEs since the last progress, whichever streams then take it: with many streams waiting,
+     * each opening serves one of them, and a stream may wait its turn longer than {@code writeTimeout}
+     * while the connection keeps moving (BUG-20261203-19). A window opened a few bytes at a time no longer
+     * counts as moving: the time senders spent waiting for it adds up, whether one waits or many, until 1 KiB
+     * was credited (BUG-20261210-82); a time no sender waits does not count. This bounds the connection, not
+     * each stream: the wake-ups of the streams waiting for the window are not fair, so a stream of a
+     * connection that moves may lose its turn several times in a row.
      *
      * @return {@code false} when the connection window made no progress for all of it
      */
@@ -1830,69 +1846,98 @@ public final class Http2Connection {
         stream.onCancel(this::wakeConnectionWindowWaiters);
         connectionSendLock.lock();
         try {
-            long left = windowWaitNanos;
-            long seenCredits = connectionWindowCredits.get();
-            while (connectionSendWindow.get() <= 0 && !stream.isCancelled()) {
-                long credits = connectionWindowCredits.get();
-                if (credits != seenCredits) {
-                    seenCredits = credits;
-                    left = windowWaitNanos; // the connection progressed: a new wait begins
+            if (connectionWindowWaiters++ == 0) connectionStallSince = System.nanoTime();
+            try {
+                while (connectionSendWindow.get() <= 0 && !stream.isCancelled()) {
+                    long left = windowWaitNanos == 0 ? Long.MAX_VALUE : connectionStallLeft();
+                    if (left <= 0) return false;
+                    if (windowWaitNanos == 0) {
+                        connectionSendWindowAvailable.await();
+                    } else {
+                        connectionSendWindowAvailable.awaitNanos(left);
+                    }
                 }
-                if (windowWaitNanos == 0) {
-                    connectionSendWindowAvailable.await();
-                } else if (left <= 0) {
-                    return false;
-                } else {
-                    left = connectionSendWindowAvailable.awaitNanos(left);
-                }
+                return true;
+            } finally {
+                if (--connectionWindowWaiters == 0) connectionStallNanos += System.nanoTime() - connectionStallSince;
             }
-            return true;
         } finally {
             connectionSendLock.unlock();
         }
     }
 
     /**
+     * How long the senders may still wait for the connection window, under {@code connectionSendLock}: {@code
+     * writeTimeout}, less the time some sender waited since the window was last credited {@link
+     * Http2Stream#MIN_PROGRESS_BYTES}. Crediting that much starts a new wait.
+     */
+    private long connectionStallLeft() {
+        long now = System.nanoTime();
+        long credited = connectionWindowCredited.get();
+        if (credited - stallProgressCredited >= Http2Stream.MIN_PROGRESS_BYTES) {
+            stallProgressCredited = credited;
+            connectionStallNanos = 0;
+            connectionStallSince = now;
+        }
+        return windowWaitNanos - connectionStallNanos - (now - connectionStallSince);
+    }
+
+    /**
      * {@link #awaitConnectionWindow} for the send window of {@code stream}, until it holds the
-     * {@link #sendFloor floor} of the {@code remaining} bytes. Progress, which starts a new wait, is
-     * the window growing: a slow reader that opens it a little at a time is not cut.
+     * {@link #sendFloor floor} of the {@code remaining} bytes, at most {@link #sendStallLeft what the stream
+     * has left} (no bound when {@code writeTimeout} is zero or negative). A window opened a byte at a time no
+     * longer starts a new wait at each byte (BUG-20261210-82); a reader that keeps reading opens it by the
+     * floor long before.
+     *
+     * @return {@code false} when the stream has waited all it may
      */
     private boolean awaitStreamWindow(Http2Stream stream, int remaining) throws InterruptedException {
         stream.sendLock().lock();
+        long start = System.nanoTime();
         try {
-            long left = windowWaitNanos;
-            int seenWindow = stream.sendWindow();
+            long deadline = start + sendStallLeft(stream);
             while (stream.sendWindow() < sendFloor(remaining) && !stream.isCancelled()) {
-                int window = stream.sendWindow();
-                if (window > seenWindow) left = windowWaitNanos; // the peer opened it some more
-                seenWindow = window;
+                long left = deadline - System.nanoTime();
                 if (windowWaitNanos == 0) {
                     stream.sendWindowAvailable().await();
                 } else if (left <= 0) {
                     return false;
                 } else {
-                    left = stream.sendWindowAvailable().awaitNanos(left);
+                    stream.sendWindowAvailable().awaitNanos(left);
                 }
             }
             return true;
         } finally {
+            stream.sendWaited(System.nanoTime() - start);
             stream.sendLock().unlock();
         }
     }
 
     /**
-     * The peer left the stream window closed for {@code writeTimeout}: the HTTP/2 twin of a socket
-     * that refuses the bytes sent to it. The stream is reset with CANCEL, its response body released,
-     * and the response thread freed; the connection and its other streams go on (BUG-20261203-19).
-     * Each WINDOW_UPDATE starts a new wait, so a slow peer that keeps reading is never cut.
+     * How long {@code stream} may still wait for its stream send window: {@code writeTimeout} in all, less what it
+     * waited since it last sent {@link Http2Stream#MIN_PROGRESS_BYTES} or ended a write (BUG-20261210-82).
      */
-    private void streamWindowStalled(Http2Stream stream) throws IOException {
-        resetStream(stream, Http2ErrorCode.CANCEL);
-        throw new IOException("stream " + stream.streamId() + ": the peer's window stayed closed for writeTimeout");
+    private long sendStallLeft(Http2Stream stream) {
+        return windowWaitNanos - stream.sendStallNanos();
     }
 
     /**
-     * The peer left the connection send window closed for {@code writeTimeout}: nothing can be sent
+     * The stream waited {@code writeTimeout} in all for its stream send window without sending {@link
+     * Http2Stream#MIN_PROGRESS_BYTES} or ending a write: the peer left its window closed, or opened it a few
+     * bytes at a time, the HTTP/2 twin of a socket that refuses the bytes sent to it. The stream is reset with
+     * CANCEL, its response body released, and the response thread freed; the connection and its other streams
+     * go on (BUG-20261203-19, BUG-20261210-82). A reader that keeps reading opens it by more than that well
+     * within the timeout, and is never cut.
+     */
+    private void streamStalled(Http2Stream stream) throws IOException {
+        resetStream(stream, Http2ErrorCode.CANCEL);
+        throw new IOException("stream " + stream.streamId() + ": the peer let it send less than "
+                + Http2Stream.MIN_PROGRESS_BYTES + " bytes in writeTimeout");
+    }
+
+    /**
+     * The peer left the connection send window closed for {@code writeTimeout}, or credited it less than
+     * {@link Http2Stream#MIN_PROGRESS_BYTES} in that time of waiting: nothing can be sent
      * on any stream, as when a flush stalls past it. The connection ends, GOAWAY(ENHANCE_YOUR_CALM),
      * then its transport is closed, which fails the frame loop's read; {@link #close()} then cancels
      * every stream (BUG-20261203-19).

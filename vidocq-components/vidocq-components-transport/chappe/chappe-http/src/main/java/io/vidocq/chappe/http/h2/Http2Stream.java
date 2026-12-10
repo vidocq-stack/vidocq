@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
@@ -475,6 +476,7 @@ public final class Http2Stream {
      * reader up.
      */
     public void offerData(ByteBuffer data) {
+        markActivity();
         if (!data.hasRemaining()) {
             dataQueue.add(ByteBuffer.allocate(0)); // a wake-up buffer: of no capacity, as pollData expects
             return;
@@ -526,17 +528,119 @@ public final class Http2Stream {
     }
 
     /**
-     * The next body chunk, waiting at most the body read timeout; {@code null} when it expired. A buffer with bytes
-     * is recorded as taken before it is returned: from then on only the reader touches it.
+     * The next body chunk; {@code null} once the reader waited too long. With a body read timeout, the reader may
+     * wait that long in all, over every wait, while the body brings fewer than {@link #MIN_PROGRESS_BYTES}: a body
+     * sent a byte at a time, each byte just within the timeout, is cut (BUG-20261210-83). Without one (a gRPC call),
+     * the wait ends once the stream saw no DATA either way for {@linkplain #streamIdleTimeout the idle timeout}
+     * (BUG-20261210-84); without either, it has no bound. A buffer with bytes is recorded as taken before it is
+     * returned: from then on only the reader touches it. Reader thread only.
      */
     ByteBuffer pollData() throws InterruptedException {
         Duration timeout = bodyReadTimeout;
-        ByteBuffer next = timeout == null || timeout.isZero() || timeout.isNegative()
-                ? dataQueue.take()
-                : dataQueue.poll(saturatedNanos(timeout), TimeUnit.NANOSECONDS);
+        if (timeout != null && !timeout.isZero() && !timeout.isNegative()) {
+            return pollMakingProgress(saturatedNanos(timeout));
+        }
+        long idle = streamIdleNanos;
+        return taken(idle > 0 ? pollWhileActive(idle) : dataQueue.take());
+    }
+
+    /** Records {@code next}, when it is a body buffer, as taken by the reader; returns it. */
+    private ByteBuffer taken(ByteBuffer next) {
         // A body buffer is never empty, a wake-up buffer always is: its capacity, fixed, tells them apart.
         if (next != null && next.capacity() > 0) bufferTaken();
         return next;
+    }
+
+    /** {@link #pollData} against a body read timeout of {@code budgetNanos}. */
+    private ByteBuffer pollMakingProgress(long budgetNanos) throws InterruptedException {
+        long left = budgetNanos - readStallNanos;
+        long start = System.nanoTime();
+        // Once the budget is spent, what is queued is still handed out: only a wait costs.
+        ByteBuffer data = taken(left > 0 ? dataQueue.poll(left, TimeUnit.NANOSECONDS) : dataQueue.poll());
+        readStallNanos += System.nanoTime() - start;
+        if (data != null) {
+            readSinceProgress += data.remaining();
+            if (readSinceProgress >= MIN_PROGRESS_BYTES) {
+                readSinceProgress = 0;
+                readStallNanos = 0;
+            }
+        }
+        return data;
+    }
+
+    /** {@link #pollData} until the stream was idle for {@code idleNanos}. */
+    private ByteBuffer pollWhileActive(long idleNanos) throws InterruptedException {
+        ByteBuffer data = null;
+        long left = lastActivityNanos + idleNanos - System.nanoTime();
+        while (data == null && left > 0) {
+            data = dataQueue.poll(left, TimeUnit.NANOSECONDS);
+            // A DATA frame sent meanwhile moved the stream: the wait goes on from it.
+            left = lastActivityNanos + idleNanos - System.nanoTime();
+        }
+        return data != null ? data : dataQueue.poll();
+    }
+
+    /**
+     * The bytes a stream must move, received by its body reader or sent by its response, before the time it waited
+     * for its peer counts afresh: a body read waits at most {@code readTimeout} in all, and a response at most {@code
+     * writeTimeout} in all for its stream send window, while it moves fewer (BUG-20261210-82, BUG-20261210-83). The
+     * connection send window must be credited as much per {@code writeTimeout} while a response waits for it.
+     */
+    static final int MIN_PROGRESS_BYTES = 1_024;
+
+    // Reader thread only: what the body reader waited, and received, since its body last made progress.
+    private long readStallNanos;
+    private long readSinceProgress;
+
+    // Sending threads: what the response waited for its stream send window, and sent, since it last made progress.
+    private final AtomicLong sendStallNanos = new AtomicLong();
+    private final AtomicLong sentSinceProgress = new AtomicLong();
+
+    // When a DATA frame last went either way on the stream (System.nanoTime), and the idle bound of a stream that has
+    // no body read timeout, in nanoseconds, 0 for none.
+    private volatile long lastActivityNanos = System.nanoTime();
+    private volatile long streamIdleNanos;
+
+    /**
+     * Sets the idle bound of a stream that has no body read timeout: a gRPC call (BUG-20261210-84). Called on the
+     * handler thread, in the dispatch, when the router sent the call to a gRPC handler.
+     */
+    void streamIdleTimeout(Duration timeout) {
+        this.streamIdleNanos =
+                timeout == null || timeout.isZero() || timeout.isNegative() ? 0 : saturatedNanos(timeout);
+    }
+
+    /** The idle bound of the stream; {@code null} when it has none. */
+    Duration streamIdleTimeout() {
+        long idle = streamIdleNanos;
+        return idle > 0 ? Duration.ofNanos(idle) : null;
+    }
+
+    /** A DATA frame went out on the stream, or came in: it is not idle. */
+    void markActivity() {
+        lastActivityNanos = System.nanoTime();
+    }
+
+    /** The response waited {@code nanos} for its stream send window. */
+    void sendWaited(long nanos) {
+        sendStallNanos.addAndGet(nanos);
+    }
+
+    /** What the response waited for its stream send window since it last made progress, in nanoseconds. */
+    long sendStallNanos() {
+        return sendStallNanos.get();
+    }
+
+    /**
+     * The response sent {@code n} bytes; {@code writeDone} when that ends a write of the application. Progress, which
+     * clears the time waited, is {@link #MIN_PROGRESS_BYTES} sent since the last progress, or a write done.
+     */
+    void sent(int n, boolean writeDone) {
+        markActivity();
+        if (writeDone || sentSinceProgress.addAndGet(n) >= MIN_PROGRESS_BYTES) {
+            sentSinceProgress.set(0);
+            sendStallNanos.set(0);
+        }
     }
 
     /** Longest wait applied, about 73 years: the saturation HTTP/1.1 applies too (CHAPPE-022). */

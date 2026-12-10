@@ -28,6 +28,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 
+import io.vidocq.chappe.api.ServerConfig;
+
 /**
  * The accept loop of a {@link ChappeServer}: accepts the connections of a blocking listener, sets each one up and
  * hands it to a {@link Dispatcher}, until the listener is closed, the thread is interrupted or the dispatcher refuses.
@@ -49,6 +51,14 @@ import java.util.function.LongSupplier;
  * call {@code accept()} again at once and log a {@code WARNING} with its stack trace at each failure: a busy loop
  * flooding the log (BUG-20261206-112). A pause ends at once when the thread is interrupted, which ends the loop:
  * {@link ChappeServer#stop()} interrupts it.
+ *
+ * <h2>The connection limit</h2>
+ * {@linkplain #limitedBy Limited} by the server's {@code maxConnections}, the loop waits for a free slot before it calls
+ * {@code accept()}. At the limit it waits for a connection to end and calls nothing meanwhile: the clients wait in the
+ * listener's backlog, served once a slot is free, rather than being accepted and closed at once, which would fail
+ * every client of a short burst past the limit. The first time, then at most once a minute, a {@code WARNING} says so.
+ * An accepted connection takes a slot; the loop gives it back when its setup fails or the dispatcher does not take the
+ * connection, and the connection the dispatcher took gives it back when it ends (BUG-20261210-81).
  *
  * <h2>A connection that cannot be dispatched</h2>
  * An unchecked exception of the {@link Dispatcher} closes the connection, is logged at {@code WARNING}, and the loop
@@ -102,6 +112,17 @@ final class AcceptLoop implements Runnable {
 
     private long lastWarningNanos;
 
+    /** How often the {@code WARNING} of the connection limit may be logged, in nanoseconds. */
+    static final long LIMIT_WARNING_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(1);
+
+    /** The connections handed over, against the server's {@code maxConnections}; none by default. */
+    private ConnectionSlots slots = new ConnectionSlots(ServerConfig.UNLIMITED_CONNECTIONS);
+
+    /** Whether the limit was reached once, and when its last {@code WARNING} was logged, on {@link #nanoClock}. */
+    private boolean limitWarned;
+
+    private long lastLimitWarningNanos;
+
     AcceptLoop(
             ServerSocketChannel listener,
             int soTimeoutMillis,
@@ -119,15 +140,58 @@ final class AcceptLoop implements Runnable {
         this.log = log;
     }
 
+    /**
+     * Limits the connections the loop hands over to {@code slots}: it waits for a free slot before each {@code
+     * accept()}, takes it for the connection accepted, and gives it back itself unless the dispatcher took the
+     * connection, whose end then gives it back.
+     *
+     * @return this loop
+     */
+    AcceptLoop limitedBy(ConnectionSlots slots) {
+        this.slots = slots;
+        return this;
+    }
+
     @Override
     public void run() {
         boolean accepting = true;
         while (accepting && running.getAsBoolean()) {
-            accepting = acceptOne();
+            accepting = awaitFreeSlot() && acceptOne();
         }
     }
 
-    /** Accepts one connection and dispatches it; {@code false} when the loop must stop. */
+    /**
+     * Waits for a free slot before the next {@code accept()}: at the limit the loop calls none, and the clients wait in
+     * the listener's backlog (BUG-20261210-81).
+     *
+     * @return {@code false} when the thread was interrupted while it waited: {@link ChappeServer#stop()}
+     */
+    private boolean awaitFreeSlot() {
+        if (slots.free()) {
+            return true;
+        }
+        long now = nanoClock.getAsLong();
+        if (!limitWarned || now - lastLimitWarningNanos >= LIMIT_WARNING_INTERVAL_NANOS) {
+            limitWarned = true;
+            lastLimitWarningNanos = now;
+            log.log(
+                    System.Logger.Level.WARNING,
+                    "maxConnections reached (" + slots.max() + "): no connection is accepted until one ends;"
+                            + " logged at most once a minute");
+        }
+        try {
+            slots.awaitFree();
+            return true;
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * Accepts one connection and dispatches it; {@code false} when the loop must stop. The connection takes a slot,
+     * given back on every path but a connection the dispatcher took.
+     */
     private boolean acceptOne() {
         SocketChannel accepted;
         try {
@@ -139,21 +203,39 @@ final class AcceptLoop implements Runnable {
         } catch (IOException | RuntimeException e) {
             return acceptFailed(e);
         }
-        recovered();
-        if (!setUp(accepted)) {
-            return true;
+        slots.take();
+        boolean handedOver = false;
+        try {
+            recovered();
+            if (!setUp(accepted)) {
+                return true;
+            }
+            DispatchOutcome outcome = dispatch(accepted);
+            handedOver = outcome == DispatchOutcome.HANDED_OVER;
+            return outcome != DispatchOutcome.REFUSED;
+        } finally {
+            if (!handedOver) slots.giveBack();
         }
-        return dispatch(accepted);
+    }
+
+    /** What became of a connection given to the dispatcher. */
+    private enum DispatchOutcome {
+        /** The dispatcher took it: its end gives its slot back. */
+        HANDED_OVER,
+        /** The dispatcher closed it and stops the loop. */
+        REFUSED,
+        /** The dispatcher threw: the loop closed it and goes on. */
+        FAILED
     }
 
     /** Hands the connection to the dispatcher; closes it and goes on when the dispatcher throws. */
-    private boolean dispatch(SocketChannel accepted) {
+    private DispatchOutcome dispatch(SocketChannel accepted) {
         try {
-            return dispatcher.dispatch(accepted);
+            return dispatcher.dispatch(accepted) ? DispatchOutcome.HANDED_OVER : DispatchOutcome.REFUSED;
         } catch (RuntimeException e) {
             log.log(System.Logger.Level.WARNING, "Closing an accepted connection that could not be dispatched", e);
             close(accepted);
-            return true;
+            return DispatchOutcome.FAILED;
         }
     }
 

@@ -698,6 +698,14 @@ server.start();
 | 60 s
 | How long a connection may stay without a request.
 
+| `streamIdleTimeout(Duration)` [.tag-new]#NEW#
+| 5 min
+| How long a gRPC call over HTTP/2, which `readTimeout` does not bound, may wait for its client's next message while no data moves on its stream either way. `Duration.ZERO`: no bound. xref:reference.adoc#timeouts[Details]
+
+| `maxConnections(int)` [.tag-new]#NEW#
+| 10,000
+| The most connections handled at once. At the limit new clients wait in the backlog until one ends. `-1`: no limit. xref:reference.adoc#connection-limit[Details]
+
 | `shutdownGracePeriod(Duration)`
 | 30 s
 | How long `stop()` waits for the requests in progress, HTTP/2 streams included, once it has interrupted them.

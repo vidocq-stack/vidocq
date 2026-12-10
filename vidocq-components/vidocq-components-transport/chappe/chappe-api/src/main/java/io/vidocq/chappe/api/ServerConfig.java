@@ -39,13 +39,16 @@ import javax.net.ssl.SSLContext;
  *     it bounds each socket read of the body's data: when no
  *     byte arrives for that long, the read throws {@link java.net.SocketTimeoutException} and the
  *     connection is closed; over TLS a read waits for a whole TLS record (up to 16 KiB), so each
- *     record must arrive within it. Over HTTP/2 it bounds the wait for the stream's next DATA frame:
- *     the read throws {@link java.net.SocketTimeoutException}, and, if the request body has not
- *     ended, the stream is reset once the response is sent. A call the router sends to a gRPC
+ *     record must arrive within it. Over HTTP/2 it bounds the waits for the stream's DATA as a whole:
+ *     the body reader may wait that long in all while the body brings it fewer than 1 KiB, each 1 KiB
+ *     received giving it the whole timeout again; past it the read throws {@link
+ *     java.net.SocketTimeoutException}, and, if the request body has not ended, the stream is reset
+ *     once the response is sent. A call the router sends to a gRPC
  *     handler ({@code Router.grpc}), or to a gRPC-Web handler ({@code Router.grpcWeb}) in binary
- *     mode, is exempt, so a client or bidi streaming call may pause; a gRPC-Web call in text mode,
+ *     mode, is exempt, so a client or bidi streaming call may pause, bounded by {@code
+ *     streamIdleTimeout} instead; a gRPC-Web call in text mode,
  *     whose whole body is read at once, is not. A gRPC content-type on a request to any other
- *     handler exempts nothing. It bounds each read, not the whole body. Over HTTP/2 it also bounds
+ *     handler exempts nothing. Over HTTP/1.1 it bounds each read, not the whole body. Over HTTP/2 it also bounds
  *     a frame once begun, and a header block (HEADERS then CONTINUATION) from its first frame: past
  *     it the whole connection is closed, gRPC calls included.
  *     Over HTTP/1.1, plaintext and TLS, it also bounds the request head (request line and headers) as a
@@ -72,8 +75,10 @@ import javax.net.ssl.SSLContext;
  *     every stream on it. On HTTP/2 it also bounds each wait for a flow-control window the
  *     client keeps closed, the HTTP/2 form of a client that does not read: past it, a stream
  *     window still closed resets that stream ({@code RST_STREAM(CANCEL)}), and a connection
- *     window still closed ends the connection ({@code GOAWAY(ENHANCE_YOUR_CALM)}). Each
- *     {@code WINDOW_UPDATE} starts a new wait, so a slow client that keeps reading is not cut.
+ *     window still closed ends the connection ({@code GOAWAY(ENHANCE_YOUR_CALM)}). A stream may
+ *     wait that long in all while it sends fewer than 1 KiB, and the connection window must be
+ *     credited 1 KiB in that time while streams wait for it: a slow client that keeps reading is
+ *     not cut, one that opens its windows a byte at a time is.
  *     Zero or negative: no bound for responses; the writes of a TLS close
  *     (close_notify, the alert of a rejected handshake) stay bounded, by 2 s in that case.
  * @param idleTimeout idle timeout before closing the connection (default: 60s). It also bounds the
@@ -87,7 +92,8 @@ import javax.net.ssl.SSLContext;
  *     connection, HTTP/1.1 or h2c, is cut at once, so such a connection may be closed before its
  *     first request; an HTTP/1.1 connection waiting for its next request is closed at once, and
  *     over TLS it may be closed right after the handshake too; the TLS handshake has no deadline; and an HTTP/2 connection that got past
- *     its first read has no idle bound. A very large value is saturated.
+ *     its first read has no idle bound. A very large value is saturated. On a cleartext connection,
+ *     the bytes that tell HTTP/2 from HTTP/1.1 must arrive within one {@code idleTimeout} in all.
  * @param maxRequestSize maximum request body size in bytes (default: 10 MiB), on HTTP/1.1 and
  *     HTTP/2. A call routed to a gRPC handler, or to a gRPC-Web handler in binary mode, is not
  *     capped: nothing bounds its total, and each message is bounded only when the handler reads it,
@@ -115,6 +121,17 @@ import javax.net.ssl.SSLContext;
  *     {@code X-Chappe-Build} (default: {@code false}: {@code Server: Chappe} alone, no {@code X-Chappe-Build}).
  *     The build identifies the binary behind a proxy, and tells an attacker which version to aim at: turn it
  *     on for diagnosis, not on a server the internet reaches
+ * @param maxConnections most connections the server handles at once, from the moment it accepts one to the moment it
+ *     is closed, whatever its protocol (default: {@value #DEFAULT_MAX_CONNECTIONS}). At the limit the server accepts
+ *     no more until one ends: a client then waits in the TCP backlog ({@code backlog}), and the operating system
+ *     refuses new ones past it. A {@code WARNING} says so, once a minute at most. {@value #UNLIMITED_CONNECTIONS} for no
+ *     limit; {@code 0} and anything below {@value #UNLIMITED_CONNECTIONS} are refused
+ * @param streamIdleTimeout over HTTP/2, how long a gRPC call ({@code Router.grpc}, or {@code Router.grpcWeb} in binary
+ *     mode), which {@code readTimeout} does not bound, waits for the next DATA of its request while nothing moved on
+ *     its stream in either direction (default: 5 minutes). Past it the stream is cancelled and the handler's {@code
+ *     receive()} throws {@link java.net.SocketTimeoutException}. Every DATA frame received or sent on the stream
+ *     starts it again, so a streaming call that pauses less than that, or that sends while its client is silent, is
+ *     never cut; a {@code grpc-timeout} deadline still ends a call when it passes. Zero or negative: no bound
  */
 public record ServerConfig(
         String host,
@@ -130,14 +147,26 @@ public record ServerConfig(
         ClientAuth clientAuth,
         List<String> alpnProtocols,
         Duration shutdownGracePeriod,
-        boolean exposeBuildInfo) {
+        boolean exposeBuildInfo,
+        int maxConnections,
+        Duration streamIdleTimeout) {
+
+    /** The default {@code maxConnections}. */
+    public static final int DEFAULT_MAX_CONNECTIONS = 10_000;
+
+    /** The {@code maxConnections} that sets no limit. */
+    public static final int UNLIMITED_CONNECTIONS = -1;
+
+    /** The default {@code streamIdleTimeout}. */
+    public static final Duration DEFAULT_STREAM_IDLE_TIMEOUT = Duration.ofMinutes(5);
 
     /**
      * Validates the components the server cannot run with.
      *
      * @throws NullPointerException when {@code clientAuth} is {@code null}
      * @throws IllegalArgumentException when {@code clientAuth} is not {@link ClientAuth#NONE} and
-     *     {@code sslContext} is {@code null}, or when {@code maxDrainSize} is negative
+     *     {@code sslContext} is {@code null}, when {@code maxDrainSize} is negative, or when {@code maxConnections}
+     *     is {@code 0} or below {@value #UNLIMITED_CONNECTIONS}
      */
     public ServerConfig {
         Objects.requireNonNull(clientAuth, "clientAuth");
@@ -145,11 +174,60 @@ public record ServerConfig(
             throw new IllegalArgumentException("clientAuth " + clientAuth + " requires TLS: configure an SSLContext");
         }
         if (maxDrainSize < 0) throw new IllegalArgumentException("maxDrainSize must be >= 0, got " + maxDrainSize);
+        checkMaxConnections(maxConnections);
+    }
+
+    /** Checks a {@code maxConnections}: positive, or {@value #UNLIMITED_CONNECTIONS} for no limit. */
+    private static void checkMaxConnections(int maxConnections) {
+        if (maxConnections == 0 || maxConnections < UNLIMITED_CONNECTIONS) {
+            throw new IllegalArgumentException("maxConnections must be positive, or " + UNLIMITED_CONNECTIONS
+                    + " for no limit, got " + maxConnections);
+        }
     }
 
     /**
-     * The configuration without {@code exposeBuildInfo}, which it leaves off: the canonical constructor of the
-     * releases before that component.
+     * The configuration without {@code maxConnections} and {@code streamIdleTimeout}, which get their defaults
+     * ({@value #DEFAULT_MAX_CONNECTIONS} and 5 minutes): the canonical constructor of the releases before those
+     * components.
+     */
+    @SuppressWarnings("java:S107") // the canonical constructor of the previous release, kept for its callers
+    public ServerConfig(
+            String host,
+            int port,
+            int backlog,
+            Duration readTimeout,
+            Duration writeTimeout,
+            Duration idleTimeout,
+            long maxRequestSize,
+            int maxHeaderSize,
+            long maxDrainSize,
+            SSLContext sslContext,
+            ClientAuth clientAuth,
+            List<String> alpnProtocols,
+            Duration shutdownGracePeriod,
+            boolean exposeBuildInfo) {
+        this(
+                host,
+                port,
+                backlog,
+                readTimeout,
+                writeTimeout,
+                idleTimeout,
+                maxRequestSize,
+                maxHeaderSize,
+                maxDrainSize,
+                sslContext,
+                clientAuth,
+                alpnProtocols,
+                shutdownGracePeriod,
+                exposeBuildInfo,
+                DEFAULT_MAX_CONNECTIONS,
+                DEFAULT_STREAM_IDLE_TIMEOUT);
+    }
+
+    /**
+     * The configuration without {@code exposeBuildInfo}, which it leaves off, nor {@code maxConnections} and {@code
+     * streamIdleTimeout}, which get their defaults: the canonical constructor of the releases before those components.
      */
     public ServerConfig(
             String host,
@@ -197,7 +275,9 @@ public record ServerConfig(
             ClientAuth.NONE,
             List.of("h2", "http/1.1"),
             Duration.ofSeconds(30),
-            false);
+            false,
+            DEFAULT_MAX_CONNECTIONS,
+            DEFAULT_STREAM_IDLE_TIMEOUT);
 
     /** {@code true} if TLS is enabled. */
     public boolean tlsEnabled() {

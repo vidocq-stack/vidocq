@@ -94,6 +94,95 @@ cause hypothesis, and status.
   by 2 s when it is zero or negative, as the close already was. At the deadline the socket is closed and the read or
   the handshake fails with an `IOException`. No public API change.
 
+## BUG-20261210-85 — Cleartext: the protocol sniff could wait up to six times `idleTimeout`
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-connection-cap`
+- **Module**: `chappe-core` (`ChappeServer.handleConnection`)
+- **Origin**: review of the connection bounds
+- **Symptom**: to tell HTTP/2 prior knowledge (`PRI * `) from HTTP/1.1, a cleartext connection reads up to six
+  bytes. Each read was bounded by `idleTimeout` on its own, so a client sending `P`, `R`, `I`, ... one byte just
+  under `idleTimeout` apart held the connection about six times `idleTimeout` before any request.
+- **Minimal repro**: `ProtocolSniffBoundTest`: `idleTimeout` of 400 ms, one prefix byte every 300 ms; the server
+  waited for all six bytes.
+- **Cause**: a new `idleTimeout` per read.
+- **Fix**: one deadline from the first read; each later read gets what is left (`sniffTimeLeft`), and nothing left
+  closes the connection. No API change.
+
+## BUG-20261210-84 — HTTP/2: a gRPC call could wait for its client without any bound
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-connection-cap`
+- **Module**: `chappe-api` (`ServerConfig`, `Server.Builder`), `chappe-http` (`Http2Stream`, `Http2BodyInputStream`,
+  `Http2Connection`)
+- **Origin**: review of the HTTP/2 stream bounds
+- **Symptom**: a call routed to `Router.grpc`, or to `Router.grpcWeb` in binary mode, is exempt from `readTimeout`
+  so that streaming calls may pause. Nothing else bounded it: a client could open a call, send no message, and
+  hold the stream and its handler's thread for as long as the connection lived, 100 such calls per connection.
+- **Minimal repro**: `Http2SlowPeerTest.aGrpcCallIdleBothWaysIsCut`: a handler that calls `receive()`, a client
+  that sends the headers and nothing else; the call never ended.
+- **Cause**: the exemption removed the only bound on the wait for DATA.
+- **Fix**: `streamIdleTimeout` (default 5 minutes, `ServerConfig` component and `Server.Builder` default
+  method): a gRPC read waiting for DATA is cut once no DATA frame went either way on the stream for that long; the
+  stream is cancelled and `receive()` throws `SocketTimeoutException`. A call that sends while its client is silent
+  is not cut; a `grpc-timeout` deadline still applies. `Duration.ZERO` restores the old behaviour.
+
+## BUG-20261210-83 — HTTP/2: a request body sent a byte at a time held its stream without limit
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-connection-cap`
+- **Module**: `chappe-http` (`Http2Stream.pollData`, `Http2BodyInputStream`)
+- **Origin**: review of the HTTP/2 stream bounds
+- **Symptom**: `readTimeout` bounded each wait for the next DATA frame. A client that sent a 1-byte DATA frame just
+  under `readTimeout`, again and again, held the stream and the handler reading its body for as long as it liked.
+- **Minimal repro**: `Http2SlowPeerTest.aBodySentAByteAtATimeIsCut`: `readTimeout` 400 ms, one byte every 50 ms;
+  the handler's `readAllBytes()` never failed.
+- **Cause**: the bound restarted with each frame, whatever its size.
+- **Fix**: the body reader may wait `readTimeout` in all, the time it actually waits only, while the body brings
+  it fewer than 1 KiB; each 1 KiB received gives it a whole `readTimeout` again. Past it the read throws
+  `SocketTimeoutException`, answered `400`. No API change.
+
+## BUG-20261210-82 — HTTP/2: a reader that opened its windows a byte at a time held a response without limit
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-connection-cap`
+- **Module**: `chappe-http` (`Http2Connection.tryReserveSendWindow`, `Http2Stream`)
+- **Origin**: review of the HTTP/2 stream bounds
+- **Symptom**: a stream waiting for its send window got a new `writeTimeout` at each stream `WINDOW_UPDATE`, and
+  the senders waiting for the connection window at each connection `WINDOW_UPDATE` (BUG-20261203-19). A client
+  opening either window by one byte just under `writeTimeout` held the response, its thread and its body for as
+  long as it liked. A client that set `SETTINGS_INITIAL_WINDOW_SIZE` to 0 also made every 1-byte send a frame.
+- **Minimal repro**: `Http2SlowPeerTest.aReaderThatOpensItsStreamWindowAByteAtATimeIsCut` and
+  `aReaderThatOpensTheConnectionWindowAByteAtATimeIsCut`: `writeTimeout` 400 ms, a 1-byte `WINDOW_UPDATE` every
+  50 ms on the stream, or on the connection; the response was never cut.
+- **Cause**: any window growth counted as progress.
+- **Fix**: a stream may wait for its stream window `writeTimeout` in all while it sends fewer than 1 KiB; each 1 KiB
+  sent, or each application write sent whole, starts a new wait; past it the stream is reset with
+  `RST_STREAM(CANCEL)`. The waits for the connection window add up, while some sender waits, until 1 KiB was
+  credited to it; past `writeTimeout` the connection ends with `GOAWAY(ENHANCE_YOUR_CALM)`. The threshold is fixed,
+  not the peer-controlled send floor. At the defaults the floor is about 34 bytes a second. Changed behaviour: two
+  tests of `Http2StreamLimitsTest` that credited 100 and 500 bytes every 150 ms with `writeTimeout` 500 ms now
+  credit 1 KiB. No API change.
+
+## BUG-20261210-81 — Chappe had no limit on the connections it handles at once
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-connection-cap`
+- **Module**: `chappe-api` (`ServerConfig`, `Server.Builder`), `chappe-core` (`AcceptLoop`, `ConnectionSlots`,
+  `ChappeServer`)
+- **Origin**: review of the connection bounds
+- **Symptom**: the accept loop accepted every connection and gave each a virtual thread. A peer that kept its
+  connections busy (a WebSocket answering pings, a gRPC call, a slow response) could open them until the server ran
+  out of file descriptors or memory.
+- **Minimal repro**: `ConnectionLimitTest.aClientPastTheLimitIsServedOnceAConnectionEnds` (needs the new setting).
+- **Cause**: no count of the connections in use.
+- **Fix**: `maxConnections` (default 10,000, `-1` for no limit, `0` and below `-1` refused; `ServerConfig`
+  component and `Server.Builder` default method). At the limit the accept loop stops calling `accept()` until a
+  connection ends, so new clients wait in the backlog, with one `WARNING` a minute at most. A connection takes its
+  slot once accepted and gives it back in a `finally` on every path: setup failure, refused or failed dispatch, or
+  the end of its task. Pausing was chosen over accept-and-close: a short burst past the limit is served late
+  instead of failed, as Tomcat's `maxConnections` does. Foy's bridge uses the default.
+
 ## BUG-20261210-48 — HTTP/1.1: the `DEBUG` line of a failed body read carried the path and the exception message
 
 - **Date**: 2026-12-10

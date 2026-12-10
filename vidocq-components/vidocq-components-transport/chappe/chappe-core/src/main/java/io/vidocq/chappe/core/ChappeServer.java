@@ -22,6 +22,7 @@ package io.vidocq.chappe.core;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
@@ -97,9 +98,16 @@ final class ChappeServer implements Server {
     private final Http2ServerResources http2Resources =
             new Http2ServerResources(new OrphanedHandlers(), this::executeStream);
 
+    /**
+     * The connections being handled, against {@code maxConnections}: a slot is taken before each accept and given
+     * back when the connection ends, or when none came of it (BUG-20261210-81).
+     */
+    private final ConnectionSlots connectionSlots;
+
     ChappeServer(ServerConfig config, Handler handler) {
         this.config = config;
         this.handler = handler;
+        this.connectionSlots = new ConnectionSlots(config.maxConnections());
     }
 
     @Override
@@ -356,7 +364,13 @@ final class ChappeServer implements Server {
                         Thread::sleep,
                         System::nanoTime,
                         LOG)
+                .limitedBy(connectionSlots)
                 .run();
+    }
+
+    /** The connections the server handles now, counted against {@code maxConnections}. For the tests. */
+    int connectionsInUse() {
+        return connectionSlots.taken();
     }
 
     /**
@@ -389,7 +403,14 @@ final class ChappeServer implements Server {
             return false;
         }
         try {
-            exec.execute(() -> handleConnection(clientChannel));
+            exec.execute(() -> {
+                try {
+                    handleConnection(clientChannel);
+                } finally {
+                    // The connection leaves the count however it ended (BUG-20261210-81).
+                    connectionSlots.giveBack();
+                }
+            });
             return true;
         } catch (java.util.concurrent.RejectedExecutionException _) {
             // Executor was shut down between our `running` check and submit.
@@ -522,9 +543,11 @@ final class ChappeServer implements Server {
     private boolean handleCleartextConnection(SocketChannel channel, ByteBuffer readBuffer, ByteBuffer writeBuffer)
             throws IOException {
         readBuffer.clear();
-        // First read bounded by the idle timeout: SO_TIMEOUT is a silent no-op
-        // on blocking SocketChannel reads, so a connect-only client (slowloris)
-        // would otherwise hold the connection forever.
+        // The whole sniff, every read of it, is bounded by one idle timeout from here: SO_TIMEOUT is a
+        // silent no-op on blocking SocketChannel reads, so a connect-only client (slowloris) would
+        // otherwise hold the connection forever, and a bound per read let a client sending the probe a
+        // byte at a time hold it for six of them (BUG-20261210-85).
+        long sniffStart = System.nanoTime();
         int read = BoundedReads.readWithTimeout(channel, channel, readBuffer, config.idleTimeout());
         if (read == -1) {
             channel.close();
@@ -536,15 +559,18 @@ final class ChappeServer implements Server {
         // especially under load. Keep reading while the bytes so far are still a
         // viable preface prefix and we have fewer than 6 of them. Bail out early
         // (route to HTTP/1.1) the moment a byte diverges from the preface — so a
-        // real HTTP/1.1 request pays no extra latency. The idle-timeout-bounded
-        // read caps the wait; EOF ends it too. Without this loop a fragmented
+        // real HTTP/1.1 request pays no extra latency. Each read gets what is left
+        // of the idle timeout; EOF ends it too. Without this loop a fragmented
         // preface was misrouted to the HTTP/1.1 parser, which then choked on the
         // binary SETTINGS frame and closed mid-handshake (client saw EOF) —
         // CHAPPE-004.
-        while (readBuffer.position() < H2_PREFACE_PROBE.length && matchesPrefacePrefix(readBuffer)) {
-            if (BoundedReads.readWithTimeout(channel, channel, readBuffer, config.idleTimeout()) == -1) {
-                break;
+        boolean open = true;
+        while (open && readBuffer.position() < H2_PREFACE_PROBE.length && matchesPrefacePrefix(readBuffer)) {
+            Duration left = sniffTimeLeft(config.idleTimeout(), System.nanoTime() - sniffStart);
+            if (left.isZero()) {
+                throw new SocketTimeoutException("the protocol sniff took longer than idleTimeout");
             }
+            open = BoundedReads.readWithTimeout(channel, channel, readBuffer, left) != -1;
         }
         readBuffer.flip();
 
@@ -561,6 +587,17 @@ final class ChappeServer implements Server {
             return true;
         }
         return runHttp1(HttpConnection.Channels.of(channel), ConnectionInfo.of(channel, null), readBuffer, writeBuffer);
+    }
+
+    /**
+     * What is left of {@code idleTimeout} once {@code elapsedNanos} have passed; {@link Duration#ZERO} when nothing
+     * is, or when {@code idleTimeout} is {@code null}, zero or negative (the first read of such a connection is cut at
+     * once already). Package-private for its test.
+     */
+    static Duration sniffTimeLeft(Duration idleTimeout, long elapsedNanos) {
+        if (idleTimeout == null || idleTimeout.isZero() || idleTimeout.isNegative()) return Duration.ZERO;
+        Duration left = idleTimeout.minusNanos(elapsedNanos);
+        return left.isNegative() ? Duration.ZERO : left;
     }
 
     /** The 6 bytes that uniquely identify the start of the HTTP/2 connection preface. */

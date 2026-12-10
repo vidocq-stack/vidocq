@@ -158,6 +158,35 @@ public interface Server extends AutoCloseable {
          */
         Builder exposeBuildInfo(boolean expose);
 
+        /**
+         * Most connections the server handles at once (default: {@value ServerConfig#DEFAULT_MAX_CONNECTIONS}); at the
+         * limit it accepts no more until one ends, and clients wait in the TCP backlog. {@value
+         * ServerConfig#UNLIMITED_CONNECTIONS} for no limit. See {@link ServerConfig#maxConnections()}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         *
+         * @throws IllegalArgumentException if {@code max} is {@code 0} or below {@value
+         *     ServerConfig#UNLIMITED_CONNECTIONS}
+         */
+        default Builder maxConnections(int max) {
+            throw new UnsupportedOperationException(
+                    "maxConnections is not supported by " + getClass().getName());
+        }
+
+        /**
+         * Over HTTP/2, how long a gRPC call waits for the next DATA of its request while nothing moved on its stream
+         * in either direction (default: 5 minutes). {@link Duration#ZERO} or a negative value: no bound. See {@link
+         * ServerConfig#streamIdleTimeout()}.
+         *
+         * <p>The default implementation throws {@link UnsupportedOperationException}: a builder of another provider
+         * that predates the setting does not support it.
+         */
+        default Builder streamIdleTimeout(Duration timeout) {
+            throw new UnsupportedOperationException(
+                    "streamIdleTimeout is not supported by " + getClass().getName());
+        }
+
         Server build();
     }
 }

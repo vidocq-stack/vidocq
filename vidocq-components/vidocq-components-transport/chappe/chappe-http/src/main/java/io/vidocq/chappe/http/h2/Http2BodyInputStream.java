@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.Objects;
 
 import io.vidocq.chappe.api.RequestBodyTooLargeException;
@@ -31,7 +32,8 @@ import io.vidocq.chappe.api.RequestBodyTooLargeException;
  * InputStream fed by the DATA frame queue of an HTTP/2 stream.
  * <p>
  * Blocks on {@link Http2Stream#pollData()} when no data is available (natural on virtual
- * threads), at most {@code readTimeout} per wait: the queue is fed by the connection thread, so the
+ * threads), at most {@code readTimeout} in all while the body brings less than 1 KiB, or, for a gRPC call, until the
+ * stream was idle for {@code streamIdleTimeout}: the queue is fed by the connection thread, so the
  * wait is a timed park, without a timer thread. Every byte consumed is reported to the stream, which
  * reopens the peer's stream window as the body is read (CHAPPE-024).
  */
@@ -125,9 +127,23 @@ final class Http2BodyInputStream extends InputStream {
         }
     }
 
+    /**
+     * The failure of a read that waited too long. A stream with a body read timeout waited it in all with fewer than
+     * {@link Http2Stream#MIN_PROGRESS_BYTES} received (BUG-20261210-83). A stream without one, a gRPC call, saw no
+     * DATA either way for its idle timeout: it is cancelled too, which wakes a sender of the call and tells the gRPC
+     * layer the call ended for its peer, not for the application (BUG-20261210-84).
+     */
     private SocketTimeoutException readTimedOut() {
-        return new SocketTimeoutException("HTTP/2 request body read on stream " + stream.streamId()
-                + " timed out after " + stream.bodyReadTimeout().toMillis() + " ms");
+        Duration timeout = stream.bodyReadTimeout();
+        if (timeout != null) {
+            return new SocketTimeoutException("HTTP/2 request body read on stream " + stream.streamId()
+                    + " received fewer than " + Http2Stream.MIN_PROGRESS_BYTES + " bytes in "
+                    + timeout.toMillis() + " ms of waiting");
+        }
+        stream.cancel();
+        Duration idle = stream.streamIdleTimeout();
+        return new SocketTimeoutException("HTTP/2 stream " + stream.streamId() + " moved no DATA either way for "
+                + (idle == null ? 0 : idle.toMillis()) + " ms");
     }
 
     private IOException streamReset() {

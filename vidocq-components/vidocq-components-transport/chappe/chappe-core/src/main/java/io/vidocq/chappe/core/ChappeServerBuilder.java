@@ -50,6 +50,8 @@ final class ChappeServerBuilder implements Server.Builder {
     private List<String> alpnProtocols = ServerConfig.DEFAULT.alpnProtocols();
     private Duration shutdownGracePeriod = ServerConfig.DEFAULT.shutdownGracePeriod();
     private boolean exposeBuildInfo = ServerConfig.DEFAULT.exposeBuildInfo();
+    private int maxConnections = ServerConfig.DEFAULT.maxConnections();
+    private Duration streamIdleTimeout = ServerConfig.DEFAULT.streamIdleTimeout();
     private Handler handler;
 
     @Override
@@ -139,6 +141,22 @@ final class ChappeServerBuilder implements Server.Builder {
     }
 
     @Override
+    public Server.Builder maxConnections(int max) {
+        if (max == 0 || max < ServerConfig.UNLIMITED_CONNECTIONS) {
+            throw new IllegalArgumentException("maxConnections must be positive, or "
+                    + ServerConfig.UNLIMITED_CONNECTIONS + " for no limit, got " + max);
+        }
+        this.maxConnections = max;
+        return this;
+    }
+
+    @Override
+    public Server.Builder streamIdleTimeout(Duration timeout) {
+        this.streamIdleTimeout = timeout;
+        return this;
+    }
+
+    @Override
     public Server build() {
         if (handler == null) {
             throw new IllegalStateException("Handler is required — call handler(Handler) before build()");
@@ -157,7 +175,9 @@ final class ChappeServerBuilder implements Server.Builder {
                 clientAuth,
                 alpnProtocols,
                 shutdownGracePeriod,
-                exposeBuildInfo);
+                exposeBuildInfo,
+                maxConnections,
+                streamIdleTimeout);
         return new ChappeServer(config, handler);
     }
 }

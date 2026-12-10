@@ -241,20 +241,22 @@ class Http2StreamLimitsTest {
     }
 
     /**
-     * A client that opens its window a little at a time, each time well within {@code writeTimeout},
-     * makes progress: its response is never cut, however long it takes in all.
+     * A client that opens its window a little at a time, 1 KiB each time well within {@code writeTimeout},
+     * makes progress: its response is never cut, however long it takes in all. The stream must send 1 KiB
+     * per {@code writeTimeout} it waits (BUG-20261210-82): this client used to open 500 bytes at a time,
+     * which needs three openings within {@code writeTimeout} at the pace of the test.
      */
     @Test
     void aWindowThatOpensSlowlyButSteadilyIsNotCut() throws Exception {
-        int port = start(_ -> Response.ok(Body.of(new byte[8_000])), WRITE_TIMEOUT);
+        int port = start(_ -> Response.ok(Body.of(new byte[16_000])), WRITE_TIMEOUT);
         try (var h2 = H2TestConnection.open(port, setting(SETTINGS_INITIAL_WINDOW_SIZE, 0))) {
             h2.headers(1, true, requestHeaders("GET", "/"));
             h2.flush();
 
-            try (var _ = new SlowCredits(h2, 1, 500)) {
+            try (var _ = new SlowCredits(h2, 1, 1_024)) {
                 long started = System.nanoTime();
                 Reply reply = h2.reply(1);
-                assertEquals(8_000, reply.body().length());
+                assertEquals(16_000, reply.body().length());
                 assertTrue(
                         System.nanoTime() - started > 3 * WRITE_TIMEOUT.toNanos(),
                         "the response should take several write timeouts in all");
@@ -280,16 +282,18 @@ class Http2StreamLimitsTest {
     }
 
     /**
-     * Ten responses share a connection window the client opens 100 bytes every 150 ms, well within
+     * Ten responses share a connection window the client opens 1 KiB every 150 ms, well within
      * {@code writeTimeout} (500 ms): each opening serves one of them, so a given response may wait
      * far longer than 500 ms for its turn, while the connection as a whole progresses. None is cut.
      * Before the fix each waiter timed its own wait, and the first to starve 500 ms ended the whole
-     * connection with GOAWAY.
+     * connection with GOAWAY. The connection progresses with 1 KiB credited per {@code writeTimeout}
+     * (BUG-20261210-82): this client used to open 100 bytes at a time.
      */
     @Test
     void aConnectionWindowSharedByManyStreamsIsNotCutWhileItProgresses() throws Exception {
         int port = start(
-                request -> Response.ok(Body.of(new byte["/big".equals(request.path()) ? 65_535 : 300])), WRITE_TIMEOUT);
+                request -> Response.ok(Body.of(new byte["/big".equals(request.path()) ? 65_535 : 3_000])),
+                WRITE_TIMEOUT);
         try (var h2 = H2TestConnection.open(port)) {
             h2.headers(1, true, requestHeaders("GET", "/big")); // takes the whole connection window
             h2.flush();
@@ -299,7 +303,7 @@ class Http2StreamLimitsTest {
             for (int i = 0; i < streams; i++) h2.headers(3 + 2 * i, true, requestHeaders("GET", "/small"));
             h2.flush();
 
-            try (var _ = new SlowCredits(h2, 0, 100)) {
+            try (var _ = new SlowCredits(h2, 0, 1_024)) {
                 int ended = 0;
                 int received = 0;
                 while (ended < streams) {
@@ -311,7 +315,7 @@ class Http2StreamLimitsTest {
                     if (f.type() == TYPE_DATA) received += f.payload().length;
                     if (f.streamId() != 0 && f.endStream()) ended++;
                 }
-                assertEquals(streams * 300, received);
+                assertEquals(streams * 3_000, received);
             }
         }
     }
