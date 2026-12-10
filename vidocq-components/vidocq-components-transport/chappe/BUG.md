@@ -5,6 +5,23 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-33 — HTTP/2: a failure of the frame loop logged request bytes unescaped, with a stack trace at WARNING
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-requests`
+- **Module**: `chappe-http` (`Http2Connection.run()`)
+- **Origin**: review of the HTTP/2 hardening batch, after an unknown `:method` (fixed by BUG-20261205-104) and an
+  empty field name (BUG-20261209-115) reached this path; read, and unit-tested on the line it now writes
+- **Symptom**: any `RuntimeException` on the frame loop was logged at `WARNING` with its stack trace. Its message may
+  hold bytes the client chose (an `IllegalArgumentException` naming a decoded field did), CR and LF included: a
+  client that finds such a path forges log lines and floods the log with stack traces, one per connection.
+- **Minimal repro**: none end to end: no known input reaches the path any more (BUG-20261210-31 closed the last one
+  found, a `BufferUnderflowException`). `Http2ConnectionDefectTest.theFailureLineEscapesTheMessage` asserts the line.
+- **Cause**: the throwable was handed to the logger as is.
+- **Fix**: one line at `WARNING`, the exception class and its message with every character outside printable ASCII
+  escaped (`\r`, `\n`, `\t`, `\xHH`, `\uHHHH`, a backslash doubled), cut after 256 characters; the stack trace at
+  `DEBUG`. The connection still ends with `GOAWAY(INTERNAL_ERROR)`. No public API change.
+
 ## BUG-20261210-32 — HTTP/2: a malformed request ended the whole connection
 
 - **Date**: 2026-12-10

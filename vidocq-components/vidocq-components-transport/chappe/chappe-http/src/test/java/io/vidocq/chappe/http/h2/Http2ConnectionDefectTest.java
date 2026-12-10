@@ -36,8 +36,9 @@ import org.junit.jupiter.api.Test;
 /**
  * A defect on the HTTP/2 frame loop (an unexpected {@link RuntimeException}) ends the connection with
  * {@code GOAWAY(INTERNAL_ERROR)} instead of a bare close (CHAPPE-033); {@code run()} also logs it at
- * WARNING with its cause. The log is not asserted here: this test runs inside the
- * {@code io.vidocq.chappe.http} module, which does not read {@code java.logging}.
+ * WARNING, on one escaped line, and its stack trace at DEBUG (BUG-20261210-33). The log itself is not asserted here:
+ * this test runs inside the {@code io.vidocq.chappe.http} module, which does not read {@code java.logging}; the line
+ * it writes is.
  */
 class Http2ConnectionDefectTest {
 
@@ -74,6 +75,38 @@ class Http2ConnectionDefectTest {
         connection.run();
 
         assertEquals(Http2ErrorCode.INTERNAL_ERROR.code(), goawayErrorCode(wire.toByteArray()));
+    }
+
+    /**
+     * The WARNING line of a frame loop failure names the exception and its message with every byte a client could
+     * have chosen escaped, and carries no stack trace: one line per failure, which a client cannot forge into more
+     * (BUG-20261210-33).
+     */
+    @Test
+    void theFailureLineEscapesTheMessage() {
+        var defect = new IllegalArgumentException("bad\r\nX-Forged: 1" + (char) 0 + "\\" + (char) 0xe9 + (char) 0x2028);
+
+        assertEquals(
+                "HTTP/2 frame loop failed, closing the connection: java.lang.IllegalArgumentException: "
+                        + "bad\\r\\nX-Forged: 1\\x00\\\\\\xe9\\u2028",
+                Http2Connection.frameLoopFailure(defect));
+    }
+
+    @Test
+    void theFailureLineOfNoMessageNamesTheException() {
+        assertEquals(
+                "HTTP/2 frame loop failed, closing the connection: java.lang.IllegalStateException",
+                Http2Connection.frameLoopFailure(new IllegalStateException()));
+    }
+
+    @Test
+    void theFailureLineIsBounded() {
+        String line = Http2Connection.frameLoopFailure(new IllegalStateException("\n".repeat(10_000)));
+
+        // 256 characters of the message, each escaped as two here.
+        assertTrue(line.length() < 1_000, "length " + line.length());
+        assertTrue(line.endsWith("..."), line);
+        assertFalse(line.contains("\n"));
     }
 
     /** The error code of the GOAWAY frame written, or -1. */

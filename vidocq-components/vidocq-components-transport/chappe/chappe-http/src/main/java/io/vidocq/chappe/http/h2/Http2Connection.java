@@ -393,12 +393,57 @@ public final class Http2Connection {
             // Lost connection
         } catch (RuntimeException e) {
             // A defect on the frame loop must still end the connection cleanly (CHAPPE-033):
-            // malformed input is turned into a protocol error before it gets here.
-            LOG.log(System.Logger.Level.WARNING, "HTTP/2 frame loop failed, closing the connection", e);
+            // malformed input is turned into a protocol error before it gets here. Its message may
+            // hold request bytes: one escaped line at WARNING, the stack trace at DEBUG (BUG-20261210-33).
+            LOG.log(System.Logger.Level.WARNING, frameLoopFailure(e));
+            LOG.log(System.Logger.Level.DEBUG, "HTTP/2 frame loop failure", e);
             sendGoaway(Http2ErrorCode.INTERNAL_ERROR);
         } finally {
             close();
         }
+    }
+
+    /** The most characters of an exception message a WARNING line of the frame loop carries. */
+    private static final int LOGGED_MESSAGE_MAX = 256;
+
+    /**
+     * The WARNING line of a failure of the frame loop: the exception's class and its message, each character outside
+     * printable ASCII escaped ({@code \r}, {@code \n}, {@code \t}, {@code \xHH}, {@code \}{@code uHHHH}, a
+     * backslash doubled) and the message cut after {@value #LOGGED_MESSAGE_MAX} characters. The message may hold
+     * bytes of the request: written as is, a CR LF in it forged log lines (BUG-20261210-33).
+     */
+    static String frameLoopFailure(RuntimeException e) {
+        var line = new StringBuilder("HTTP/2 frame loop failed, closing the connection: ")
+                .append(e.getClass().getName());
+        String message = e.getMessage();
+        if (message == null) return line.toString();
+        line.append(": ");
+        int end = Math.min(message.length(), LOGGED_MESSAGE_MAX);
+        for (int i = 0; i < end; i++) {
+            appendEscaped(line, message.charAt(i));
+        }
+        if (end < message.length()) line.append("...");
+        return line.toString();
+    }
+
+    private static void appendEscaped(StringBuilder line, char c) {
+        switch (c) {
+            case '\r' -> line.append("\\r");
+            case '\n' -> line.append("\\n");
+            case '\t' -> line.append("\\t");
+            case '\\' -> line.append("\\\\");
+            default -> {
+                if (c >= 0x20 && c < 0x7F) line.append(c);
+                else if (c <= 0xFF) line.append("\\x").append(hex(c, 2));
+                else line.append("\\u").append(hex(c, 4));
+            }
+        }
+    }
+
+    /** {@code c} as {@code digits} lowercase hex digits. */
+    private static String hex(char c, int digits) {
+        String hex = Integer.toHexString(c);
+        return "0".repeat(digits - hex.length()) + hex;
     }
 
     // -------------------------------------------------------------------------
