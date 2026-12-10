@@ -6,6 +6,19 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-65 — JSON-P: a JSON Patch costs its operations times the width of the containers they change
+
+- **Date**: 2026-12-10
+- **Status**: OPEN.
+- **Module**: `champollion-jsonp` (`ChampollionJsonPointer`).
+- **Symptom**: 50,000 operations `{"op":"add","path":"/x/-","value":0}` on an array of 100,000 values, a patch of
+  1 to 2 MB, took about 200 s in the review of BUG-20261210-63, on every version.
+- **Minimal reproduction**: the patch above, applied to `{"x":[100000 values]}`.
+- **Cause**: the containers are immutable: an `add`, `replace` or `remove` copies the whole container it changes,
+  and each container above it, so each operation costs the width of the containers on its path.
+- **Fix**: none yet. A patch could apply its operations to mutable copies of the containers it changes and build
+  them once at the end, or a maximum patch cost could refuse it.
+
 ## BUG-20261210-63 — JSON-P: a small JSON Patch builds a document deep enough to overflow the stack
 
 - **Date**: 2026-12-10
@@ -48,15 +61,30 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   or with the whole document (`replace ""`), is not rebuilt, so its count stayed. An object of 10,000 members under
   n keys plus `q:{}`, and n rounds `add /pi/x`, `move /pi -> /q/t`, `remove /q/t`: 133 MB kept for n = 300,
   `OutOfMemoryError` under `-Xmx256m` for n = 1,000. The cache (`PatchLimits.KnownLevels`) now also counts the
-  values of the containers it walks, and once those walked since the last sweep pass what the document held then
-  (1,024 at least), it keeps only the containers the document holds, found by a walk by identity with its own stack.
+  values of the containers it walks, and once those walked since the last sweep pass what the last sweep weighed (a
+  floor at least), it keeps only the containers the document holds, found by a walk by identity with its own stack.
   What it keeps beyond the document is at most what was walked since the last sweep plus what the document held
-  then; a sweep costs no more than the walks before it and the operations that grew the document. Under
-  `-Xmx256m`, the three shapes (remove, parent removed, whole document replaced) apply at n = 1,000 in 230 to
-  310 ms; 2,000 pairs `move /x -> /a/x`, `move /a/x -> /x` over an array of 100,000 values take 3 to 12 ms.
+  then. Under `-Xmx256m`, the three shapes (remove, parent removed, whole document replaced) apply at n = 1,000 in
+  220 to 300 ms; 2,000 pairs `move /x -> /a/x`, `move /a/x -> /x` over an array of 100,000 values take 3 to 12 ms.
   `aContainerRemovedFromTheDocumentIsForgotten`, `aContainerReplacedInTheDocumentIsForgotten`,
   `aContainerDroppedWithItsParentIsForgotten` and `aContainerDroppedWithTheWholeDocumentIsForgotten` count the
-  containers kept after 300 rounds (at most 3; 300 before).
+  containers kept after 300 rounds (at most 3; 300 before), with a floor of 1,024 values.
+- **Found in the fourth review**: the sweep weighed each value it went through as one, like the walk that calls for
+  it, but takes 40 to 100 ns per value (an identity set insert, cache misses) where a walk that finds a container
+  in the cache takes 1 to 2 ns. 20,000 rounds `replace /w/0`, `move /w -> /a/w`, `move /a/w -> /w` over an array of
+  10,000 values, in a document of a million empty arrays, swept 100 times: 6.5 s, against 0.57 s before the sweep;
+  and the first sweep, after 1,024 values walked, went through the whole document for a patch of 2 KB (125 to
+  168 ms). A sweep now weighs each container it goes through 32 values more than its children, and the floor is
+  65,536 values: the same patch takes 1.7 s here, the three drop shapes are unchanged, and a patch that walks
+  fewer values than the floor never sweeps. `aSmallPatchDoesNotSweepALargeDocument` and
+  `sweepsAreWeighedAsTheyCost` count the sweeps (1 and 4 before, 0 and 1 now). The bound holds in values walked,
+  up to that factor: in time, a sweep still costs a small factor more than the walks that call for it.
+- **Open points, older than this bug**: an `add`, `replace` or `remove` rebuilds the whole container it changes, so
+  a patch costs its operations times the width of the containers they change: 50,000 adds to an array of 100,000
+  values, a patch of 1 to 2 MB, took about 200 s in the review, before this fix as after it (BUG-20261210-65). `equalsByValue`
+  (the `test` operation) recurses, as deep as the shallower of the two values: only a patch and a target both built
+  in memory deeper than the limit can overflow it. `abbreviate` recurses too, but each level adds a character to a
+  message that stops at 100.
 - **Limit used**: the system property, or the default. A JSON Patch has no factory, so a limit set on a parser or
   reader factory does not reach it; `configuration.adoc` says so.
 - **Change of behaviour**: a patch whose result would nest past the limit is refused where it was applied (or

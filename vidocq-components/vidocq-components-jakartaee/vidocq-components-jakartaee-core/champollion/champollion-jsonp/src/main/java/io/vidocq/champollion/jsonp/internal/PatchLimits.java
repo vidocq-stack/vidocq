@@ -148,19 +148,33 @@ final class PatchLimits {
      * each version of a wide object moved, then dropped, stayed in memory until {@code apply} returned.
      *
      * <p>A sweep keeps the containers the document holds and forgets the others. It runs once the containers walked
-     * since the previous sweep hold more values than the document held then, and more than {@link #SWEEP_FLOOR}:
-     * what the cache keeps beyond the document is at most what was walked since the last sweep plus what the document
-     * held then, and a sweep costs no more than the walks before it and the operations that grew the document.</p>
+     * since the previous sweep hold more values than the sweep before it weighed, and more than the floor: what the
+     * cache keeps beyond the document is at most what was walked since the last sweep plus what the document held
+     * then. A sweep weighs each container it goes through {@link #SWEEP_CONTAINER_WEIGHT} values more than its
+     * children: it puts each one in an identity set, at 40 to 100 ns, where a walk that finds a container in the cache
+     * takes 1 to 2 ns per value. Counted this way, sweeps cost, in values, no more than the walks before them and the
+     * operations that grew the document; in time, a small factor more.</p>
      */
     static final class KnownLevels {
-        /** The fewest values walked since the last sweep that call for the next. */
-        static final long SWEEP_FLOOR = 1_024;
+        /** The fewest values walked that call for the first sweep, and for each one after it. */
+        static final long SWEEP_FLOOR = 65_536;
 
+        /** What a sweep adds to the children of each container it goes through, in values. */
+        static final long SWEEP_CONTAINER_WEIGHT = 32;
+
+        private final long floor;
         private Map<JsonValue, Integer> levels = new IdentityHashMap<>();
         /** The containers walked since the last sweep, each counted once and once per child. */
         private long walked;
-        /** {@link #walked} past this calls for a sweep: the values the document held at the last sweep. */
-        private long sweepAt = SWEEP_FLOOR;
+        /** {@link #walked} past this calls for a sweep: what the last sweep weighed, or the floor. */
+        private long sweepAt;
+        private int sweeps;
+
+        /** With {@code floor}, {@link #SWEEP_FLOOR} but in a test that sweeps a small document. */
+        KnownLevels(long floor) {
+            this.floor = floor;
+            this.sweepAt = floor;
+        }
 
         Integer get(JsonValue container) {
             return levels.get(container);
@@ -180,6 +194,11 @@ final class PatchLimits {
             return levels.size();
         }
 
+        /** The number of sweeps so far. */
+        int sweeps() {
+            return sweeps;
+        }
+
         /**
          * Keeps only the containers {@code root} holds, when enough was walked since the last sweep. The walk goes
          * through each container of the document once, by identity, with its own stack, and asks no value its type.
@@ -197,14 +216,15 @@ final class PatchLimits {
                 Integer count = levels.get(container);
                 if (count != null) kept.put(container, count);
                 Collection<JsonValue> children = children(container);
-                values += 1L + children.size();
+                values += SWEEP_CONTAINER_WEIGHT + children.size();
                 for (JsonValue child : children) {
                     if (child instanceof JsonStructure && seen.add(child)) pending.push(child);
                 }
             }
             levels = kept;
             walked = 0;
-            sweepAt = Math.max(SWEEP_FLOOR, values);
+            sweeps++;
+            sweepAt = Math.max(floor, values);
         }
 
         private static Collection<JsonValue> children(JsonValue container) {

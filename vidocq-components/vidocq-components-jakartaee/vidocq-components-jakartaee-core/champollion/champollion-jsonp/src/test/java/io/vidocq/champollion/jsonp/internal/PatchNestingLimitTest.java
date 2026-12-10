@@ -275,11 +275,55 @@ class PatchNestingLimitTest {
         return ChampollionJsonObject.of(members);
     }
 
-    /** The number of containers whose levels the cache still keeps once {@code ops} applied to {@code doc}. */
+    /**
+     * The number of containers whose levels the cache still keeps once {@code ops} applied to {@code doc}, with sweeps
+     * called for after 1,024 values walked, not {@link PatchLimits.KnownLevels#SWEEP_FLOOR}: the documents of these
+     * tests are small.
+     */
     private static int rememberedAfter(JsonObject doc, JsonArrayBuilder ops) {
-        var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, 500);
+        var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, 500, 1_024);
         new ChampollionJsonPatch(ops.build()).apply(doc, limits);
         return limits.remembered();
+    }
+
+    /**
+     * {@code w}, an object of 1,000 members, an empty {@code a}, and {@code e}, an array of {@code containers}
+     * distinct arrays of one value; then {@code rounds} rounds that rebuild {@code w} and move it one level down,
+     * where its levels are counted, and back. Returns the number of sweeps.
+     */
+    private static int sweepsOver(int containers, int rounds) {
+        var many = new java.util.ArrayList<JsonValue>(containers);
+        for (int i = 0; i < containers; i++) many.add(ChampollionJsonArray.of(java.util.List.of(JsonValue.TRUE)));
+        JsonObject doc = ChampollionJsonObject.of(Map.of("a", JsonValue.EMPTY_JSON_OBJECT,
+                "w", wide(1_000, Json::createValue), "e", ChampollionJsonArray.of(many)));
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < rounds; i++) {
+            ops.add(op("replace", null, "/w/k0"));
+            ops.add(op("move", "/w", "/a/w"));
+            ops.add(op("move", "/a/w", "/w"));
+        }
+        var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, 500);
+        new ChampollionJsonPatch(ops.build()).apply(doc, limits);
+        return limits.sweeps();
+    }
+
+    /**
+     * A patch that walks fewer values than the floor never sweeps: the first sweep, called for after 1,024 values,
+     * went through a whole document of a million containers for a patch of two kilobytes.
+     */
+    @Test
+    void aSmallPatchDoesNotSweepALargeDocument() {
+        assertEquals(0, sweepsOver(100_000, 20));
+    }
+
+    /**
+     * A sweep weighs each container it goes through more than one value: it costs 15 to 50 times more time per value
+     * than the walk that calls for it. Weighed one value each, the 100,000 containers of the document called for four
+     * sweeps in 1,000 rounds; weighed as they cost, the walks of 1,000 rounds do not call for a second one.
+     */
+    @Test
+    void sweepsAreWeighedAsTheyCost() {
+        assertEquals(1, sweepsOver(100_000, 1_000));
     }
 
     /**

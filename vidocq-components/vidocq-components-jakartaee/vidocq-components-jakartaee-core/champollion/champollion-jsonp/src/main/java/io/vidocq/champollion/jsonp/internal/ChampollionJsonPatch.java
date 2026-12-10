@@ -150,12 +150,18 @@ public final class ChampollionJsonPatch implements JsonPatch {
          * every version of a wide object rebuilt or dropped at each operation stayed in memory until {@code apply}
          * returned, gigabytes for a patch of a few hundred kilobytes.
          */
-        private final PatchLimits.KnownLevels levels = new PatchLimits.KnownLevels();
+        private final PatchLimits.KnownLevels levels;
         private long used;
 
         ApplyLimits(long maxCopy, int maxDepth) {
+            this(maxCopy, maxDepth, PatchLimits.KnownLevels.SWEEP_FLOOR);
+        }
+
+        /** With {@code sweepFloor} in place of {@link PatchLimits.KnownLevels#SWEEP_FLOOR}. */
+        ApplyLimits(long maxCopy, int maxDepth, long sweepFloor) {
             this.maxCopy = maxCopy;
             this.maxDepth = maxDepth;
+            this.levels = new PatchLimits.KnownLevels(sweepFloor);
         }
 
         /** Forgets the levels of {@code replaced}, a container an operation rebuilt. */
@@ -166,6 +172,11 @@ public final class ChampollionJsonPatch implements JsonPatch {
         /** Forgets the containers {@code document}, the result of an operation, no longer holds, when it is time. */
         void sweep(JsonStructure document) {
             levels.sweepIfDue(document);
+        }
+
+        /** The number of sweeps of the levels kept so far. */
+        int sweeps() {
+            return levels.sweeps();
         }
 
         /** The number of containers whose levels are kept. */
