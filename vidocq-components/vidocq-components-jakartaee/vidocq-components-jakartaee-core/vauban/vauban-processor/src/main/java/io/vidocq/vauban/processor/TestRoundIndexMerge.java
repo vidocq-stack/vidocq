@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Properties;
 import java.util.TreeMap;
 
@@ -137,7 +138,7 @@ final class TestRoundIndexMerge {
     }
 
     /** The entries of {@code props} under {@code prefix}, by index, each as its keys without the index. */
-    private static TreeMap<Integer, Map<String, String>> entries(Properties props, String prefix) {
+    private static NavigableMap<Integer, Map<String, String>> entries(Properties props, String prefix) {
         var entries = new TreeMap<Integer, Map<String, String>>();
         for (String key : props.stringPropertyNames()) {
             int dot = key.startsWith(prefix) ? key.indexOf('.', prefix.length()) : -1;
