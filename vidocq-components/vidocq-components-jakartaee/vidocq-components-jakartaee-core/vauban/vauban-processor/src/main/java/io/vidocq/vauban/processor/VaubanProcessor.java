@@ -32,6 +32,7 @@ import io.vidocq.vauban.core.bean.resolution.BeanResolver;
 import io.vidocq.vauban.core.bean.validation.DeploymentValidator;
 import io.vidocq.vauban.core.codegen.CompiledSupertypes;
 import io.vidocq.vauban.core.extensions.BceProcessor;
+import io.vidocq.vauban.core.extensions.EnhancementPatchSerializer;
 import io.vidocq.vauban.core.extensions.SyntheticMetadataSerializer;
 import io.vidocq.vauban.core.extensions.VaubanClassConfig;
 import io.vidocq.vauban.core.langmodel.IndexLookup;
@@ -1254,10 +1255,6 @@ public class VaubanProcessor extends AbstractProcessor {
     private static final List<String> MERGED_INDEXES = List.of(BEANS_LIST_PATH, REQUIRED_OPENS_PATH,
             BCE_RUNTIME_LIST_PATH, io.vidocq.vauban.core.extensions.FrozenContexts.PATH);
 
-    /** The binary indexes, which are not merged: a test round that writes one next to a main one is reported. */
-    private static final List<String> UNMERGED_INDEXES = List.of(
-            io.vidocq.vauban.core.extensions.EnhancementPatchSerializer.PATCH_PATH);
-
     /**
      * In a test round, adds the main round's lines to each index this round wrote (vauban#101). When the tests run,
      * the test output patches the module and its {@code META-INF/vauban-beans.list} hides the main one, so the
@@ -1278,14 +1275,8 @@ public class VaubanProcessor extends AbstractProcessor {
         }
         mergeSyntheticMetadata(roundOutput.resolve(SyntheticMetadataSerializer.METADATA_PATH),
                 main.resolve(SyntheticMetadataSerializer.METADATA_PATH));
-        for (var path : UNMERGED_INDEXES) {
-            if (java.nio.file.Files.isRegularFile(roundOutput.resolve(path))
-                    && java.nio.file.Files.isRegularFile(main.resolve(path))) {
-                processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
-                        "[Vauban] The test compilation wrote " + path + " next to the main sources' one; when the"
-                                + " tests run it hides the main one, which is not merged (vauban#101).");
-            }
-        }
+        mergeEnhancementPatch(roundOutput.resolve(EnhancementPatchSerializer.PATCH_PATH),
+                main.resolve(EnhancementPatchSerializer.PATCH_PATH));
     }
 
     /**
@@ -1306,6 +1297,34 @@ public class VaubanProcessor extends AbstractProcessor {
                     "[Vauban] Cannot add the main sources' " + SyntheticMetadataSerializer.METADATA_PATH
                             + " to the test compilation's: " + e.getMessage()
                             + ". When the tests run, the main synthetic beans may be missing.");
+        }
+    }
+
+    /**
+     * Adds to the enhancement patch this round wrote the main round's (BUG-20261210-150): when the tests run, the
+     * test file hides the main one.
+     */
+    private void mergeEnhancementPatch(java.nio.file.Path own, java.nio.file.Path theirs) {
+        if (!java.nio.file.Files.isRegularFile(own) || !java.nio.file.Files.isRegularFile(theirs)) {
+            return;
+        }
+        try {
+            var merged = TestRoundIndexMerge.mergeEnhancements(readPatch(theirs), readPatch(own));
+            try (var out = java.nio.file.Files.newOutputStream(own)) {
+                EnhancementPatchSerializer.write(merged, out);
+            }
+        } catch (IOException e) {
+            processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
+                    "[Vauban] Cannot add the main sources' "
+                            + EnhancementPatchSerializer.PATCH_PATH
+                            + " to the test compilation's: " + e.getMessage()
+                            + ". When the tests run, the main enhancements may be missing.");
+        }
+    }
+
+    private static Map<String, List<AnnotationInfo>> readPatch(java.nio.file.Path file) throws IOException {
+        try (var in = java.nio.file.Files.newInputStream(file)) {
+            return EnhancementPatchSerializer.read(in);
         }
     }
 
@@ -2229,15 +2248,15 @@ public class VaubanProcessor extends AbstractProcessor {
      * deep-reflection that forced {@code opens ... to io.vidocq.vauban.core} on the module path.
      */
     private void writeEnhancementsPatch(Map<DotName, List<VaubanClassConfig>> modifications) {
-        var patch = io.vidocq.vauban.core.extensions.EnhancementPatchSerializer.additions(modifications);
+        var patch = EnhancementPatchSerializer.additions(modifications);
         if (patch.isEmpty()) return;
 
         try {
             var resource = processingEnv.getFiler().createResource(
                     StandardLocation.CLASS_OUTPUT, "",
-                    io.vidocq.vauban.core.extensions.EnhancementPatchSerializer.PATCH_PATH);
+                    EnhancementPatchSerializer.PATCH_PATH);
             try (var os = resource.openOutputStream()) {
-                io.vidocq.vauban.core.extensions.EnhancementPatchSerializer.write(patch, os);
+                EnhancementPatchSerializer.write(patch, os);
             }
             processingEnv.getMessager().printMessage(Diagnostic.Kind.NOTE,
                     "[Vauban] Froze enhancement patch for " + patch.size() + " target(s)");

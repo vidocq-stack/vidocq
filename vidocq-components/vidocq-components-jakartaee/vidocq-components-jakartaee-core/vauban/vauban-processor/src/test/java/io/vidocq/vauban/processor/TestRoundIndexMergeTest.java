@@ -22,13 +22,18 @@ package io.vidocq.vauban.processor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import io.vidocq.vauban.indexer.model.AnnotationInfo;
+import io.vidocq.vauban.indexer.model.DotName;
+
+import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** BUG-20261210-150: the test round's synthetic metadata carries the main round's. */
-@DisplayName("TestRoundIndexMerge: synthetic metadata")
+@DisplayName("TestRoundIndexMerge: synthetic metadata and enhancement patch")
 class TestRoundIndexMergeTest {
 
     private static Properties props(String... keyValues) {
@@ -100,5 +105,31 @@ class TestRoundIndexMergeTest {
         var main = props("bean.0.beanClass", "a.Main0");
 
         assertEquals(main, TestRoundIndexMerge.mergeSynthetic(main, new Properties()));
+    }
+
+    private static AnnotationInfo annotation(String name) {
+        return new AnnotationInfo(DotName.of(name), Map.of());
+    }
+
+    @Test
+    @DisplayName("the enhanced classes of both rounds are kept")
+    void classesOfBothRoundsAreKept() {
+        var main = Map.of("a.A", List.of(annotation("x.One")));
+        var round = Map.of("a.B", List.of(annotation("x.Two")));
+
+        var merged = TestRoundIndexMerge.mergeEnhancements(main, round);
+
+        assertEquals(Map.of("a.A", List.of(annotation("x.One")), "a.B", List.of(annotation("x.Two"))), merged);
+    }
+
+    @Test
+    @DisplayName("a class enhanced in both rounds gets the additions of both, main first, each once")
+    void sameClassAdditionsAreUnioned() {
+        var main = Map.of("a.A", List.of(annotation("x.One"), annotation("x.Two")));
+        var round = Map.of("a.A", List.of(annotation("x.Two"), annotation("x.Three")));
+
+        var merged = TestRoundIndexMerge.mergeEnhancements(main, round);
+
+        assertEquals(List.of(annotation("x.One"), annotation("x.Two"), annotation("x.Three")), merged.get("a.A"));
     }
 }

@@ -19,7 +19,10 @@
  */
 package io.vidocq.vauban.processor;
 
+import io.vidocq.vauban.indexer.model.AnnotationInfo;
+
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -78,6 +81,25 @@ final class TestRoundIndexMerge {
             }
             merged.setProperty(key, value);
         }
+        return merged;
+    }
+
+    /**
+     * The enhancement patch of the module: every class either round enhanced, with the annotations the main round
+     * added, then those of {@code round} not already there.
+     */
+    static Map<String, List<AnnotationInfo>> mergeEnhancements(Map<String, List<AnnotationInfo>> main,
+            Map<String, List<AnnotationInfo>> round) {
+        var merged = new LinkedHashMap<String, List<AnnotationInfo>>();
+        main.forEach((target, added) -> merged.put(target, new ArrayList<>(added)));
+        round.forEach((target, added) -> {
+            var annotations = merged.computeIfAbsent(target, _ -> new ArrayList<>());
+            for (var annotation : added) {
+                if (!annotations.contains(annotation)) {
+                    annotations.add(annotation);
+                }
+            }
+        });
         return merged;
     }
 

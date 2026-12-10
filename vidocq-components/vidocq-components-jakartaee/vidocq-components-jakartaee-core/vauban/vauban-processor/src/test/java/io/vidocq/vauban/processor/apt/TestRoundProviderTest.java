@@ -20,9 +20,13 @@
 package io.vidocq.vauban.processor.apt;
 
 import io.vidocq.vauban.processor.VaubanProcessor;
+import io.vidocq.vauban.core.extensions.EnhancementPatchSerializer;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
+import jakarta.enterprise.inject.build.compatible.spi.ClassConfig;
+import jakarta.enterprise.inject.build.compatible.spi.Enhancement;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
@@ -41,6 +45,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -243,6 +248,44 @@ class TestRoundProviderTest {
         compileRound("test", test, List.of(main), List.of(TestSynthesis.class), TEST_BEAN);
 
         assertEquals(List.of("java.lang.Long"), syntheticBeanClasses(test));
+    }
+
+    // ---- BUG-20261210-150: the enhancement patch of the test round carries the main round's ----
+
+    private static final String PATCH = "META-INF/vauban-enhancements.properties";
+
+    /** Adds {@code @RequestScoped} to every class annotated {@code @Named}, in either round. */
+    public static class NamedScopeEnhancement implements BuildCompatibleExtension {
+        @Enhancement(types = Object.class, withAnnotations = jakarta.inject.Named.class)
+        public void addScope(ClassConfig clazz) {
+            clazz.addAnnotation(RequestScoped.class);
+        }
+    }
+
+    @Test
+    @DisplayName("the test round's enhancement patch also holds the main round's enhanced classes")
+    void theTestRoundEnhancementPatchCarriesTheMainOnes() throws IOException {
+        Path main = tmp.resolve("classes");
+        compileRound("main", main, List.of(), List.of(NamedScopeEnhancement.class), """
+                package com.acme.app;
+                @jakarta.inject.Named
+                public class MainNamed {}
+                """);
+        Path test = tmp.resolve("test-classes");
+
+        var messages = compileRound("test", test, List.of(main), List.of(NamedScopeEnhancement.class), """
+                package com.acme.app;
+                @jakarta.inject.Named
+                public class TestNamed {}
+                """);
+
+        assertTrue(Files.isRegularFile(main.resolve(PATCH)), () -> "main wrote " + listing(main));
+        Map<String, ?> patch;
+        try (var in = Files.newInputStream(test.resolve(PATCH))) {
+            patch = EnhancementPatchSerializer.read(in);
+        }
+        assertEquals(java.util.Set.of("com.acme.app.MainNamed", "com.acme.app.TestNamed"), patch.keySet());
+        assertFalse(messages.stream().anyMatch(m -> m.contains(NOT_MERGED)), messages::toString);
     }
 
     /** The files under {@code output}, relative to it, for a failure message. */
