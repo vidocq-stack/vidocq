@@ -6,11 +6,40 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-111 — JSON-B: a `boolean[]` or a `char[]` holding another value
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`RuntimeReadRegistry`).
+- **Symptom**: present on `main`, found in review: `["x"]` and `[null]` read as `boolean[]` gave `[false]`, `[{}]`
+  gave two elements (`START_OBJECT` and `END_OBJECT` each read as `false`), the reader then out of step with the
+  document; a `char[]` element that is no string nor number threw the parser's `IllegalStateException`.
+- **Minimal reproduction**: `MalformedNumbersTest.anArrayOfBooleansHoldingAnotherValue`,
+  `anArrayOfCharsHoldingAnotherValue`.
+- **Fix**: an element of a `boolean[]` other than `true` or `false`, and of a `char[]` other than a string or a
+  number, is refused with a `JsonbException`.
+
+## BUG-20261210-110 — JSON-B codegen: the reader of a `@JsonbStatic` record takes a value of the wrong shape
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Modules**: `champollion-codegen-apt` (`JsonbStaticProcessor`), `champollion-jsonb` (`JsonbLeaf`).
+- **Symptom**: present on `main`, found in review: `@JsonbStatic record Rec(int n, int[] xs, List<Integer> li,
+  Optional<Integer> oi, Map<String, Integer> m, long[] ls)` read `{"n":"x"}`, `{"xs":["x"]}`, `{"li":["x"]}`,
+  `{"oi":"x"}`, `{"m":{"a":"x"}}`, `{"ls":[null]}` with the parser's raw `IllegalStateException`; a `boolean` read
+  anything as `false`, and a `boolean[]` an object as two elements; a document that is no object, or a container
+  component of the wrong shape, threw `IllegalStateException("Expected START_ARRAY")`.
+- **Minimal reproduction**: `StaticBindingMalformedInputTest` (codegen-apt).
+- **Fix**: the generated readers go through `JsonbLeaf.numberAt(parser, event)` and `JsonbLeaf.booleanAt(event)`,
+  new in the SPI, which refuse any other event with a `JsonbException`, and throw a `JsonbException` where a
+  structure is not the one expected. Bindings compiled by an earlier release keep the old behaviour until recompiled.
+
 ## BUG-20261210-109 — JSON-B codegen: a `@JsonbStatic` record skips the codec of its interface
 
 - **Date**: 2026-12-10
 - **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
-- **Module**: `champollion-codegen-apt` (`JsonbStaticProcessor`).
+- **Modules**: `champollion-codegen-apt` (`JsonbStaticProcessor`, `RestBindings`), `champollion-jsonb`
+  (`StaticBindings`).
 - **Symptom**: found in review of BUG-20261210-104: `@JsonbStatic record Login(String password) implements
   Credential`, where `Credential` carries a masking `@JsonbTypeSerializer`, and `@JsonbStatic record Session(String
   who, Login login)`: `toJson(login)` wrote `"hidden"`, `toJson(session)` wrote `{"who":"eve","login":{"password":
@@ -26,6 +55,14 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   holding, directly or through a container, an enum or a `@JsonbStatic` record (one compiled apart included) that
   declares a codec or implements such an interface. An interface declaring only a `@JsonbTypeDeserializer` does not
   count: the runtime reads a type by its own deserializer only.
+- **Jars out of step** (second review): `Login` and `Session` compiled while `Credential` had no codec, then
+  `Credential` takes a masking serializer without them being recompiled: `toJson(login)` wrote `"hidden"`, the root
+  binding being dropped, but `toJson(session)` wrote the password. `StaticBindings` now also drops the binding of a
+  record whose components reach, through containers and records, at any depth, an enum or a record that takes a
+  codec; `RestBindings` leaves to the runtime a `@JsonbStatic` type of the class path that declares or inherits one,
+  where it called its binding. Tests:
+  `InheritedTypeCodecsTest.aGeneratedBindingOfARecordHoldingATypeThatTakesACodecIsNotUsed`,
+  `TypeLevelCodecBindingsTest.a_static_record_compiled_before_its_interface_took_a_codec_keeps_the_runtime`.
 - **Change of behaviour**: such a record no longer compiles; remove `@JsonbStatic` to keep the runtime mapping.
 
 ## BUG-20261210-108 — JSON-B: what is no number, read as a number, escapes as a raw runtime exception
@@ -134,6 +171,16 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Change of behaviour**: such a class is written by the codec of its supertype wherever it appears, where it was
   written by its members unless written as the supertype. The JSON-B TCK has no type-level codec (checked on its
   3.0.0 classes).
+- **Review of the hand-back** (two defects of earlier commits of this branch, never on `main`): an interface, an
+  abstract class or a `@JsonbTypeInfo` base whose serializer wraps the value and hands it back, and a subclass that
+  declares its own masking serializer: written as the supertype (a property, a `List` element, `toJson(v, Base.class)`),
+  the value came out by its members, `{"w":{"wrapped":{"password":"pa55"}}}`, where `main` writes
+  `{"wrapped":"hidden"}`: the hand-back took the codec of the class apart whatever serializer ran. And a `Sub` of a
+  concrete class whose serializer wraps it, written as that class, lost the members of `Sub`. The hand-back now goes
+  to the writer of the class of the value, and skips a serializer only when it is the one running
+  (`SerializerCodec.writeHandedBack`). Tests in `InheritedTypeCodecsTest`:
+  `aValueHandedBackByTheSerializerOfASupertypeGoesThroughTheSerializerOfItsClass`,
+  `aSubclassHandedBackByTheSerializerOfItsSuperclassWritesItsOwnMembers`.
 
 ## BUG-20261210-103 — JSON-B: a type-level serializer that hands its value back to the context calls itself
 
@@ -149,9 +196,10 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   `aSerializerThatHandsTheValueBackWritesItsMembersOnce`.
 - **Cause**: the context writes a value by the writer of its class, which is the codec.
 - **Fix**: each call of a type-level serializer is given a context of its own (`CodecSerializationContext`), which
-  holds the instance being written: that very instance (by identity), handed back to it, is written by the mapping of
-  its class without the serializer (for a subtype below a `@JsonbTypeInfo`, its discriminators and members; for an
-  interface or an abstract class, the mapping of the class of the value). Another instance, a member of the same class
+  holds the instance being written: that very instance (by identity), handed back to it, is written by the writer of
+  its class (below a `@JsonbTypeInfo`, the writer of its subtype, with its discriminators). When that writer is the
+  same serializer, the serializer is skipped and the members of the class are written; when the class declares or
+  inherits a closer codec, that codec writes it (BUG-20261210-104). Another instance, a member of the same class
   included, still goes through the serializer. Deserializers are unchanged: a deserializer that hands its value back
   still recurses. An adapter that returns the instance it adapts still recurses, as does a serializer that hands the
   value back inside another value (`ctx.serialize(List.of(value), g)`): both end in the `JsonbException` of
@@ -162,8 +210,9 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   without the guard (figures of the review). The context carries the marker with no frame of its own: a probe of the
   same chain, after warm-up, wrote 7,200 to 8,500 levels on a platform thread and on a virtual thread with the
   per-call context, against 3,200 to 5,100 with the `ScopedValue` (macOS, Temurin 25, default stack sizes, the
-  surefire JVM of `champollion-jsonb`; the figures move with JIT state). Past that, the `JsonbException` of
-  BUG-20261206-109.
+  surefire JVM of `champollion-jsonb`; the figures move with JIT state). With the hand-back through the writer of the
+  class of the value (second review, BUG-20261210-104), which adds a frame per level, the same probe wrote 6,100 to
+  6,800 levels. Past that, the `JsonbException` of BUG-20261206-109.
 
 ## BUG-20261210-102 — JSON-B: a member deserializer that recurses through its context costs depth x tokens
 

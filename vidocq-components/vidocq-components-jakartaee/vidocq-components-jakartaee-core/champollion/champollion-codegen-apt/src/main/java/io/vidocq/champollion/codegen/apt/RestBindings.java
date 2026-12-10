@@ -447,6 +447,11 @@ final class RestBindings {
     /** Models {@code type}, or says why its mapping is left to the runtime. */
     private String model(TypeElement type) {
         if (hasAnnotation(type, JSONB_STATIC)) {
+            // A @JsonbStatic record compiled apart, before it or one of its interfaces took a codec: its binding
+            // writes the components, past the codec the runtime applies (BUG-20261210-109).
+            String codec = declaredCodec(type, type.getQualifiedName().toString());
+            if (codec == null) codec = interfaceCodec(type);
+            if (codec != null) return codec;
             staticBound.put(type, type.getQualifiedName() + "$$Binding");
             return null;
         }

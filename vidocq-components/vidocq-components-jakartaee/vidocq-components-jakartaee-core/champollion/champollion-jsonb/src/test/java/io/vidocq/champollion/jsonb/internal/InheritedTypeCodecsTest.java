@@ -227,6 +227,73 @@ class InheritedTypeCodecsTest {
         }
     }
 
+    /** Wraps any value and hands it back to its context. */
+    public static final class Wrap implements JsonbSerializer<Object> {
+        @Override
+        public void serialize(Object value, JsonGenerator generator, SerializationContext ctx) {
+            generator.writeStartObject();
+            ctx.serialize("wrapped", value, generator);
+            generator.writeEnd();
+        }
+    }
+
+    /** Never writes the value. */
+    public static final class Mask implements JsonbSerializer<Object> {
+        @Override
+        public void serialize(Object value, JsonGenerator generator, SerializationContext ctx) {
+            generator.write("hidden");
+        }
+    }
+
+    @JsonbTypeSerializer(Wrap.class)
+    public interface Veiled {}
+
+    @JsonbTypeSerializer(Mask.class)
+    public static class VeiledSecret implements Veiled {
+        public String password = "pa55";
+    }
+
+    @JsonbTypeSerializer(Wrap.class)
+    public abstract static class VeiledBase {}
+
+    @JsonbTypeSerializer(Mask.class)
+    public static class BaseSecret extends VeiledBase {
+        public String password = "pa55";
+    }
+
+    @JsonbTypeSerializer(Wrap.class)
+    public static class VeiledConcrete {
+        public String v = "x";
+    }
+
+    @JsonbTypeSerializer(Mask.class)
+    public static class ConcreteSecret extends VeiledConcrete {
+        public String password = "pa55";
+    }
+
+    public static class ConcreteSub extends VeiledConcrete {
+        public String extra = "e";
+    }
+
+    @jakarta.json.bind.annotation.JsonbTypeInfo(key = "@k", value = {
+            @jakarta.json.bind.annotation.JsonbSubtype(alias = "dog", type = PetSecret.class)})
+    @JsonbTypeSerializer(Wrap.class)
+    public interface VeiledPet {}
+
+    @JsonbTypeSerializer(Mask.class)
+    public static class PetSecret implements VeiledPet {
+        public String password = "pa55";
+    }
+
+    public static class Veils {
+        public Veiled veiled = new VeiledSecret();
+        public List<Veiled> list = List.of(new VeiledSecret());
+        public VeiledBase base = new BaseSecret();
+        public VeiledConcrete concrete = new ConcreteSecret();
+        public VeiledPet pet = new PetSecret();
+        public VeiledConcrete sub = new ConcreteSub();
+    }
+
     /** Registered in the configuration for every object: reads whatever it is given as an empty bean. */
     public static final class ReadsNothing implements JsonbDeserializer<Object> {
         @Override
@@ -311,6 +378,38 @@ class InheritedTypeCodecsTest {
         }
     }
 
+    /**
+     * The serializer of a supertype hands back a value whose class declares a closer serializer: the closer one writes
+     * it, as when the value is written as its class, not the members it hides.
+     */
+    @Test
+    void aValueHandedBackByTheSerializerOfASupertypeGoesThroughTheSerializerOfItsClass() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            String wrapped = "{\"wrapped\":\"hidden\"}";
+            String json = jsonb.toJson(new Veils());
+            assertFalse(json.contains("pa55"), json);
+            assertEquals("{\"base\":" + wrapped + ",\"concrete\":" + wrapped + ",\"list\":[" + wrapped + "],\"pet\":"
+                    + wrapped + ",\"sub\":{\"wrapped\":{\"v\":\"x\",\"extra\":\"e\"}},\"veiled\":" + wrapped + "}", json);
+            assertEquals(wrapped, jsonb.toJson(new VeiledSecret(), Veiled.class));
+            assertEquals(wrapped, jsonb.toJson(new BaseSecret(), VeiledBase.class));
+            assertEquals(wrapped, jsonb.toJson(new ConcreteSecret(), VeiledConcrete.class));
+            assertEquals(wrapped, jsonb.toJson(new PetSecret(), VeiledPet.class));
+            assertEquals("\"hidden\"", jsonb.toJson(new PetSecret()));
+        }
+    }
+
+    /** A value of a subclass written as a concrete class whose serializer hands it back keeps its own members. */
+    @Test
+    void aSubclassHandedBackByTheSerializerOfItsSuperclassWritesItsOwnMembers() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            String sub = "{\"wrapped\":{\"v\":\"x\",\"extra\":\"e\"}}";
+            assertEquals(sub, jsonb.toJson(new ConcreteSub()));
+            assertEquals(sub, jsonb.toJson(new ConcreteSub(), VeiledConcrete.class));
+            assertEquals("[" + sub + "]", jsonb.toJson(List.of(new ConcreteSub()),
+                    TypeTokens.parameterized(List.class, VeiledConcrete.class)));
+        }
+    }
+
     @Test
     void aTypeCodecWinsOverASerializerTheConfigurationRegistersForASupertype() throws Exception {
         try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(new Everything()))) {
@@ -342,6 +441,38 @@ class InheritedTypeCodecsTest {
             g.writeEnd();
         }
         @Override public Login read(JsonParser p) { throw new UnsupportedOperationException(); }
+    }
+
+    public record Session(String who, Login login) {}
+
+    public record Roster(java.util.Map<String, List<Session>> teams) {}
+
+    public record Plain(String who) {}
+
+    /** Writes a fixed document, the way a binding compiled apart writes what it holds by its own bindings. */
+    private record FixedBinding<T>(Class<T> type, String json) implements JsonbBinding<T> {
+        @Override public void write(JsonGenerator g, T value) {
+            g.writeStartObject();
+            g.write("binding", json);
+            g.writeEnd();
+        }
+        @Override public T read(JsonParser p) { throw new UnsupportedOperationException(); }
+    }
+
+    /**
+     * A binding of a record that holds, at any depth, a record or an enum taking a codec is not used: it calls the
+     * binding of what it holds directly, past the codec (BUG-20261210-109).
+     */
+    @Test
+    void aGeneratedBindingOfARecordHoldingATypeThatTakesACodecIsNotUsed() {
+        ChampollionJsonb jsonb = new ChampollionJsonbBuilder().withStaticBindings(List.of(
+                new FixedBinding<>(Session.class, "session"), new FixedBinding<>(Roster.class, "roster"),
+                new FixedBinding<>(Plain.class, "plain"))).buildChampollion();
+        Session session = new Session("eve", new Login("eve", "pa55"));
+        assertEquals("{\"who\":\"eve\",\"login\":\"hidden\"}", jsonb.toJson(session));
+        assertEquals("{\"teams\":{\"a\":[{\"who\":\"eve\",\"login\":\"hidden\"}]}}",
+                jsonb.toJson(new Roster(java.util.Map.of("a", List.of(session)))));
+        assertEquals("{\"binding\":\"plain\"}", jsonb.toJson(new Plain("eve")));
     }
 
     @Test

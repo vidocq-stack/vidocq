@@ -84,6 +84,30 @@ public final class JsonbLeaf {
         return new JsonbLeaf(LeafCodecs.numberWriter(pattern, locale), r);
     }
 
+    /**
+     * {@code parser}, whose last event is {@code event}, for a generated binding to read the number it is on.
+     *
+     * @throws JsonbException when {@code event} is not a number: the accessors of the parser would throw an
+     *                        {@code IllegalStateException} (BUG-20261210-110)
+     */
+    public static JsonParser numberAt(JsonParser parser, JsonParser.Event event) {
+        if (event != JsonParser.Event.VALUE_NUMBER) throw new JsonbException("Expected a number, got " + event);
+        return parser;
+    }
+
+    /**
+     * The boolean a parser whose last event is {@code event} is on, for a generated binding.
+     *
+     * @throws JsonbException when {@code event} is not {@code true} or {@code false}: a generated binding read
+     *                        anything else as {@code false}, and the members of an object as array elements
+     *                        (BUG-20261210-110)
+     */
+    public static boolean booleanAt(JsonParser.Event event) {
+        if (event == JsonParser.Event.VALUE_TRUE) return true;
+        if (event == JsonParser.Event.VALUE_FALSE) return false;
+        throw new JsonbException("Expected a boolean, got " + event);
+    }
+
     /** Writes {@code value}, not {@code null}, as the runtime does. */
     public void write(JsonGenerator generator, Object value) {
         writer.accept(generator, value);

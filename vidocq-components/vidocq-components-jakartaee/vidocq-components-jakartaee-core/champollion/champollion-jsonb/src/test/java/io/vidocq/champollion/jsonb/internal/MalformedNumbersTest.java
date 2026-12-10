@@ -115,6 +115,26 @@ class MalformedNumbersTest {
         assertEquals(2, java.lang.reflect.Array.getLength(jsonb.fromJson("[1,2]", type)));
     }
 
+    /** BUG-20261210-111: an element of the wrong shape in a {@code boolean[]} or a {@code char[]}. */
+    @ParameterizedTest
+    @ValueSource(strings = {"[\"x\"]", "[null]", "[{}]", "[1]", "[[true]]"})
+    void anArrayOfBooleansHoldingAnotherValue(String json) {
+        assertThrows(JsonbException.class, () -> jsonb.fromJson(json, boolean[].class));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"[null]", "[{}]", "[true]", "[[\"a\"]]"})
+    void anArrayOfCharsHoldingAnotherValue(String json) {
+        assertThrows(JsonbException.class, () -> jsonb.fromJson(json, char[].class));
+    }
+
+    @Test
+    void anArrayOfBooleansOrCharsIsStillRead() {
+        assertEquals(2, jsonb.fromJson("[true,false]", boolean[].class).length);
+        assertEquals('a', jsonb.fromJson("[\"abc\",7]", char[].class)[0]);
+        assertEquals('7', jsonb.fromJson("[\"abc\",7]", char[].class)[1]);
+    }
+
     @Test
     void anOptionalNumberIsStillRead() {
         assertEquals(java.util.OptionalInt.of(7), jsonb.fromJson("7", java.util.OptionalInt.class));

@@ -24,8 +24,8 @@ import jakarta.json.stream.JsonGenerator;
 
 /**
  * The context one call of a type-level serializer is given: the very instance the serializer writes, handed back, is
- * written by the mapping of its class, not by the serializer again (BUG-20261210-103); any other value goes to the
- * context of the registry.
+ * written by {@code mapping}, as its class is written but without calling the serializer again (BUG-20261210-103,
+ * BUG-20261210-104); any other value goes to the context of the registry.
  */
 final class CodecSerializationContext implements SerializationContext {
 

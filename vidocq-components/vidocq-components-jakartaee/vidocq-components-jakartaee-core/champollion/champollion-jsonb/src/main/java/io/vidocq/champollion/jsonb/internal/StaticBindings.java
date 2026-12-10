@@ -94,12 +94,11 @@ final class StaticBindings {
     /**
      * Whether {@code type} is mapped by a type-level adapter, serializer or deserializer, its own or a supertype's,
      * which a generated binding does not apply: a binding compiled before a supertype took one, or by a release that
-     * did not look at the supertypes, would write what the codec hides (BUG-20261210-104).
+     * did not look at the supertypes, would write what the codec hides (BUG-20261210-104). So is a record that holds
+     * such a type: its binding calls the binding of what it holds directly (BUG-20261210-109).
      */
     private static boolean takesTypeCodec(Class<?> type) {
-        return RuntimeBindingRegistry.codecBearer(type) != null
-                || RuntimeBindingRegistry.declaresCustomisation(type,
-                        jakarta.json.bind.annotation.JsonbTypeDeserializer.class);
+        return RuntimeBindingRegistry.takesTypeCodec(type) || RuntimeBindingRegistry.holdsTypeCodec(type);
     }
 
     /**

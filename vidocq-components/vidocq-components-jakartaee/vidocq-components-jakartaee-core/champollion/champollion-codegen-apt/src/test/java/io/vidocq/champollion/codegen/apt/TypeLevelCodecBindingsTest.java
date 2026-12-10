@@ -190,6 +190,70 @@ class TypeLevelCodecBindingsTest {
                 errors::toString);
     }
 
+    /**
+     * A {@code @JsonbStatic} record compiled apart, while its interface had no codec, then the interface takes a masking
+     * serializer: the binding of a type a resource exchanges does not call the record's binding, nor does the runtime
+     * use a binding of a record holding it (BUG-20261210-109).
+     */
+    @Test
+    void a_static_record_compiled_before_its_interface_took_a_codec_keeps_the_runtime(@TempDir Path tmp)
+            throws Exception {
+        String login = """
+                package lib;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Pass(String password) implements Secret {}
+                """;
+        String pair = """
+                package lib;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Pair(String who, Pass pass) {}
+                """;
+        Path lib;
+        try (GeneratedBindings before = GeneratedBindings.compile(tmp.resolve("lib"), Map.of(
+                "lib.Secret", "package lib; public interface Secret {}", "lib.Pass", login, "lib.Pair", pair))) {
+            lib = before.out();
+            assertTrue(before.hasBinding("lib.Pass"));
+            assertTrue(before.hasBinding("lib.Pair"));
+        }
+        try (GeneratedBindings b = GeneratedBindings.compile(tmp.resolve("app"), Map.of(
+                "lib.Secret", """
+                        package lib;
+                        @jakarta.json.bind.annotation.JsonbTypeSerializer(lib.Secret.Mask.class)
+                        public interface Secret {
+                            final class Mask implements jakarta.json.bind.serializer.JsonbSerializer<Secret> {
+                                @Override
+                                public void serialize(Secret s, jakarta.json.stream.JsonGenerator g,
+                                                      jakarta.json.bind.serializer.SerializationContext ctx) {
+                                    g.write("hidden");
+                                }
+                            }
+                        }
+                        """,
+                "app.Visit", """
+                        package app;
+                        public record Visit(String where, lib.Pass pass) {}
+                        """,
+                "app.Resource", """
+                        package app;
+                        import jakarta.ws.rs.*;
+                        @Path("/visit")
+                        public class Resource {
+                            @GET public Visit visit() { return null; }
+                        }
+                        """), List.of(), lib)) {
+            Object pass = b.newInstance("lib.Pass", "pa55");
+            Object visit = b.newInstance("app.Visit", "home", pass);
+            Object pairValue = b.newInstance("lib.Pair", "eve", pass);
+            try (var jsonb = b.jsonbWithBindings()) {
+                assertEquals("\"hidden\"", jsonb.toJson(pass));
+                assertEquals("{\"where\":\"home\",\"pass\":\"hidden\"}", jsonb.toJson(visit));
+                assertEquals("{\"who\":\"eve\",\"pass\":\"hidden\"}", jsonb.toJson(pairValue));
+            }
+            assertTrue(b.notes().stream().anyMatch(n -> n.contains("lib.Pass") && n.contains("@JsonbTypeSerializer")),
+                    b.notes()::toString);
+        }
+    }
+
     private static List<String> compileErrors(Path tmp, Map<String, String> sources) throws Exception {
         Path out = tmp.resolve("out");
         Files.createDirectories(out);
