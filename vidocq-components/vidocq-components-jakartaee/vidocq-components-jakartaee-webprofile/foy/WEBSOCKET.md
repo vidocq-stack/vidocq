@@ -259,7 +259,14 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   one virtual thread started on demand, so async sends are never reordered nor concurrent,
   and each `SendHandler` hears its own `SendResult`; with a send timeout, a send not written
   in time fails its `SendResult` and closes the session with a 1001 Close frame (`onClose`:
-  1006).
+  1006); the sends that wait behind it, and every later one, fail at once, without waiting for
+  the close to get past the write in progress. The sends that wait behind the one being
+  written are bounded (BUG-20261210-12): 10,000 sends and 16 MiB by default (a character of
+  text counting as one byte; context parameters `io.vidocq.foy.websocket.max-queued-sends` and
+  `io.vidocq.foy.websocket.max-queued-bytes`, `0` or less for no limit). A send beyond them
+  fails with an `IOException`, the sends that wait fail with it, and the session closes with
+  1001 `send queue full` (`onClose`: 1006): its peer does not read what it is sent. A send is
+  always accepted when nothing waits, whatever its size.
 - **Idle timeout.** `setMaxIdleTimeout(ms)`: no incoming nor outgoing frame for that long
   closes with a 1001 Close frame (`onClose`: 1006). No platform thread for the timer. Default
   two minutes, the container's own (BUG-20261210-11; it was `0`, none, so a client that

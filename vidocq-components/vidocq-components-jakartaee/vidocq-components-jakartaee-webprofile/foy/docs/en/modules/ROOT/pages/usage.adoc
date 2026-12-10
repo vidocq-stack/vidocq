@@ -271,8 +271,11 @@ A runtime that fills `io.vidocq.foy.websocket.allowed-origins` from its own conf
 | Maximum idle timeout
 | Two minutes [.tag-new]#NEW#, kept alive by pings: a session quiet for one minute is pinged, and closed with 1001 (`onClose`: 1006, `idle timeout`) at the end of the second if the peer sent nothing since. A browser answers the ping by itself, so a live page stays open however long it is idle; a client that stays silent no longer holds its connection for ever. The pong of that ping reaches no pong handler. The context parameter `io.vidocq.foy.websocket.idle-timeout` sets that timeout in milliseconds (`0` for none). A timeout the application sets, `Session.setMaxIdleTimeout` or `WebSocketContainer.setDefaultMaxSessionIdleTimeout`, is the plain one of the API: no frame in or out for that long closes the session, and no ping is sent. Each session with a timeout has one timer virtual thread.
 
+| Asynchronous sends waiting [.tag-new]#NEW#
+| 10,000 sends and 16 MiB (a character of text counts as one byte) wait at most behind the one being written: a send beyond them fails its `SendResult` or future with an `IOException`, the sends that wait fail with it, and the session closes with 1001 (`onClose`: 1006, `send queue full`), since its peer does not read what it is sent. A send is always accepted when nothing waits, whatever its size. The context parameters `io.vidocq.foy.websocket.max-queued-sends` and `io.vidocq.foy.websocket.max-queued-bytes` set them (`0` or less: no limit).
+
 | Asynchronous send timeout
-| `0`, none. `RemoteEndpoint.Async.setSendTimeout` (or `WebSocketContainer.setAsyncSendTimeout` for the sessions opened afterwards): a send not written that long after it was queued fails its `SendResult` with a `SocketTimeoutException`, and the session closes with 1001 (`onClose`: 1006). Atmosphere, hence Vaadin push, sets 60 s.
+| `0`, none. `RemoteEndpoint.Async.setSendTimeout` (or `WebSocketContainer.setAsyncSendTimeout` for the sessions opened afterwards): a send not written that long after it was queued fails its `SendResult` with a `SocketTimeoutException`, and the session closes with 1001 (`onClose`: 1006); the sends that wait behind it fail at once. Atmosphere, hence Vaadin push, sets 60 s.
 |===
 
 [#websocket-close-codes]

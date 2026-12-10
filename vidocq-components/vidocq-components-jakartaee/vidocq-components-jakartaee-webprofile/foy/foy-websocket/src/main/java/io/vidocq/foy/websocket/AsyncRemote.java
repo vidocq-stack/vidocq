@@ -35,6 +35,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
@@ -45,8 +46,14 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>With a send timeout, a send not written that long after it was queued fails its result with a
  * {@link SocketTimeoutException} and closes the session with 1001, which {@code Endpoint.onClose} hears as
- * 1006, {@code "send timeout"}: the container closed it (Jakarta WebSocket 2.2 section 2.1.5). When the
- * session closes, every queued send fails; a send queued afterwards fails at once.
+ * 1006, {@code "send timeout"}: the container closed it (Jakarta WebSocket 2.2 section 2.1.5). The sends waiting
+ * behind it fail at once, and so does every later one, without waiting for the close to get past the write in
+ * progress. When the session closes, every queued send fails; a send queued afterwards fails at once.
+ *
+ * <p>The sends waiting behind the one being written are bounded ({@link SessionLimits}): a send beyond the most
+ * sends or the most bytes fails with an {@link IOException}, the sends that wait fail with it, and the session closes
+ * with 1001, {@code "send queue full"} (BUG-20261210-12): its peer does not read what it is sent. A send is always
+ * accepted when nothing waits, whatever its size.
  */
 final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Async {
 
@@ -57,13 +64,23 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
     private final Queue<Send> queue = new ConcurrentLinkedQueue<>();
     private final AtomicBoolean draining = new AtomicBoolean();
     private final AtomicLong sendIds = new AtomicLong();
+    /** The sends in {@link #queue}, and the bytes they hold. */
+    private final AtomicInteger queuedSends = new AtomicInteger();
+    private final AtomicLong queuedBytes = new AtomicLong();
+    private final int maxQueuedSends;
+    private final long maxQueuedBytes;
     private volatile long sendTimeout;
     private volatile boolean closed;
 
-    /** @param sendTimeout the container's default send timeout, in milliseconds; {@code 0} or less for none */
-    AsyncRemote(FoySession session, long sendTimeout) {
+    /**
+     * @param sendTimeout the container's default send timeout, in milliseconds; {@code 0} or less for none
+     * @param limits      the most sends, and bytes, that wait behind the one being written
+     */
+    AsyncRemote(FoySession session, long sendTimeout, SessionLimits limits) {
         super(session);
         this.sendTimeout = sendTimeout;
+        this.maxQueuedSends = limits.maxQueuedSends();
+        this.maxQueuedBytes = limits.maxQueuedBytes();
     }
 
     @Override
@@ -79,29 +96,29 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
 
     @Override
     public void sendText(String text, SendHandler handler) {
-        enqueue(FoySession.Frame.text(text), handler);
+        enqueue(FoySession.Frame.text(text), weight(text), handler);
     }
 
     @Override
     public Future<Void> sendText(String text) {
-        return enqueue(FoySession.Frame.text(text));
+        return enqueue(FoySession.Frame.text(text), weight(text));
     }
 
     @Override
     public Future<Void> sendBinary(ByteBuffer data) {
-        return enqueue(FoySession.Frame.binary(data));
+        return enqueue(FoySession.Frame.binary(data), weight(data));
     }
 
     @Override
     public void sendBinary(ByteBuffer data, SendHandler handler) {
-        enqueue(FoySession.Frame.binary(data), handler);
+        enqueue(FoySession.Frame.binary(data), weight(data), handler);
     }
 
     /** As {@link BasicRemote#sendObject(Object)}; an {@link EncodeException} fails the future. */
     @Override
     public Future<Void> sendObject(Object data) {
         try {
-            return enqueue(FoySession.Frame.of(data));
+            return enqueue(FoySession.Frame.of(data), weight(data));
         } catch (EncodeException e) {
             return CompletableFuture.failedFuture(e);
         }
@@ -112,10 +129,20 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
     public void sendObject(Object data, SendHandler handler) {
         FoySession.required(handler, "send handler");
         try {
-            enqueue(FoySession.Frame.of(data), handler);
+            enqueue(FoySession.Frame.of(data), weight(data), handler);
         } catch (EncodeException e) {
             handler.onResult(new SendResult(session, e));
         }
+    }
+
+    /** The bytes a payload holds while it waits, a character of text counting as one; a boxed primitive none. */
+    private static long weight(Object payload) {
+        return switch (payload) {
+            case String text -> text.length();
+            case ByteBuffer buffer -> buffer.remaining();
+            case byte[] bytes -> bytes.length;
+            default -> 0;
+        };
     }
 
     /** The session closed: every queued send fails, and so does every later one. */
@@ -124,9 +151,9 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
         failQueued();
     }
 
-    private Future<Void> enqueue(FoySession.Frame frame) {
+    private Future<Void> enqueue(FoySession.Frame frame, long weight) {
         var future = new CompletableFuture<Void>();
-        enqueue(frame, result -> {
+        enqueue(frame, weight, result -> {
             if (result.isOK()) {
                 future.complete(null);
             } else {
@@ -136,14 +163,62 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
         return future;
     }
 
-    private void enqueue(FoySession.Frame frame, SendHandler handler) {
+    private void enqueue(FoySession.Frame frame, long weight, SendHandler handler) {
         FoySession.required(handler, "send handler");
-        queue.add(new Send(sendIds.incrementAndGet(), frame, handler, sendTimeout));
+        var send = new Send(sendIds.incrementAndGet(), frame, handler, sendTimeout, weight);
+        if (!fits(send)) {
+            overflow(send);
+            return;
+        }
+        queue.add(send);
         if (closed) {
             failQueued();
         } else if (draining.compareAndSet(false, true)) {
             startDrainer();
         }
+    }
+
+    /**
+     * Counts {@code send} among those that wait, unless it would take them beyond a bound while another send waits
+     * already; then it is not counted.
+     */
+    private boolean fits(Send send) {
+        int sends = queuedSends.incrementAndGet();
+        long bytes = queuedBytes.addAndGet(send.weight);
+        boolean beyond = (maxQueuedSends > 0 && sends > maxQueuedSends) || (maxQueuedBytes > 0 && bytes > maxQueuedBytes);
+        if (sends > 1 && beyond) {
+            left(send);
+            return false;
+        }
+        return true;
+    }
+
+    /** {@code send} no longer waits. */
+    private void left(Send send) {
+        queuedSends.decrementAndGet();
+        queuedBytes.addAndGet(-send.weight);
+    }
+
+    /** The next send that waits, no longer counted, or {@code null}. */
+    private Send next() {
+        Send send = queue.poll();
+        if (send != null) {
+            left(send);
+        }
+        return send;
+    }
+
+    /**
+     * {@code send} found the queue full: it fails, and so do the sends that wait and every later one; the session
+     * closes on a thread of its own, since the close waits for the write in progress, which the peer holds.
+     */
+    private void overflow(Send send) {
+        closed = true;
+        send.complete(new IOException("The asynchronous send queue of the WebSocket session " + session.getId()
+                + " is full: its peer does not read what it is sent"));
+        failQueued();
+        session.applicationThread("foy-websocket-close-",
+                () -> session.closeByContainer(new CloseReason(CloseCodes.GOING_AWAY, "send queue full"))).start();
     }
 
     private void startDrainer() {
@@ -156,7 +231,7 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
      */
     private void drain() {
         try {
-            for (Send send = queue.poll(); send != null; send = queue.poll()) {
+            for (Send send = next(); send != null; send = next()) {
                 write(send);
             }
         } finally {
@@ -188,23 +263,26 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
     }
 
     /**
-     * On the timer's thread: the send still being written fails, and the session closes, also when its
+     * On the timer's thread: the send still being written fails, then the sends that wait and every later one, at
+     * once: the close that follows waits for the write in progress. The session closes, also when a
      * {@link SendHandler} throws an {@code Error}.
      */
     private void expire(Send send) {
         if (!send.claim()) {
             return;
         }
+        closed = true;
         try {
             send.deliver(new SocketTimeoutException("The send was not written within its timeout of "
                     + send.timeoutMillis + " ms"));
+            failQueued();
         } finally {
             session.closeByContainer(new CloseReason(CloseCodes.GOING_AWAY, "send timeout"));
         }
     }
 
     private void failQueued() {
-        for (Send send = queue.poll(); send != null; send = queue.poll()) {
+        for (Send send = next(); send != null; send = next()) {
             send.complete(new IOException("The WebSocket session " + session.getId() + " is closed"));
         }
     }
@@ -217,13 +295,16 @@ final class AsyncRemote extends FoySession.Remote implements RemoteEndpoint.Asyn
         private final long timeoutMillis;
         /** The {@link System#nanoTime()} instant of the timeout, when there is one. */
         private final long deadline;
+        /** The bytes it holds while it waits. */
+        private final long weight;
         private final AtomicBoolean done = new AtomicBoolean();
 
-        Send(long id, FoySession.Frame frame, SendHandler handler, long timeoutMillis) {
+        Send(long id, FoySession.Frame frame, SendHandler handler, long timeoutMillis, long weight) {
             this.id = id;
             this.frame = frame;
             this.handler = handler;
             this.timeoutMillis = timeoutMillis;
+            this.weight = weight;
             this.deadline = timeoutMillis > 0
                     ? System.nanoTime() + Math.min(TimeUnit.MILLISECONDS.toNanos(timeoutMillis), MAX_TIMEOUT_NANOS)
                     : 0;

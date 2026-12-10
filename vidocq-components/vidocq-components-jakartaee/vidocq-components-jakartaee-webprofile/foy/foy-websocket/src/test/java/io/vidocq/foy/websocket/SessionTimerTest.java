@@ -78,7 +78,7 @@ class SessionTimerTest {
     void theDefaultIdleTimeoutIsTheContainersKeptAliveOne() throws InterruptedException {
         FoySession session = TestSessions.open(endpoint, peer);
 
-        assertEquals(FoyServerContainer.DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT, session.getMaxIdleTimeout());
+        assertEquals(SessionLimits.DEFAULTS.idleTimeout(), session.getMaxIdleTimeout());
         assertFalse(peer.closed.await(2 * IDLE_MILLIS, MILLISECONDS));
         session.onClose(CloseCodes.NORMAL_CLOSURE.getCode(), "");
     }

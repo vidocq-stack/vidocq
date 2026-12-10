@@ -55,14 +55,6 @@ final class FoyServerContainer implements ServerContainer {
     /** The default maximum size of a text or a binary message: 64 KiB. */
     private static final int DEFAULT_MAX_MESSAGE_SIZE = 65_536;
 
-    /**
-     * The context init parameter that sets the idle timeout of the sessions, in milliseconds, kept alive by pings:
-     * {@code 0} or less for none. Absent, {@link #DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT}.
-     */
-    static final String IDLE_TIMEOUT_PARAMETER = "io.vidocq.foy.websocket.idle-timeout";
-
-    /** The idle timeout of a session the application gives none: two minutes, kept alive by pings. */
-    static final long DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT = 120_000;
 
     private static final int SWITCHING_PROTOCOLS = 101;
     private static final int BAD_REQUEST = 400;
@@ -79,6 +71,7 @@ final class FoyServerContainer implements ServerContainer {
     private volatile long maxSessionIdleTimeout;
     /** Whether {@link #maxSessionIdleTimeout} is the container's own, which pings keep live peers within. */
     private volatile boolean keepAlive;
+    private final SessionLimits limits;
     private volatile int maxTextMessageBufferSize = DEFAULT_MAX_MESSAGE_SIZE;
     private volatile int maxBinaryMessageBufferSize = DEFAULT_MAX_MESSAGE_SIZE;
 
@@ -88,37 +81,20 @@ final class FoyServerContainer implements ServerContainer {
      *                     (endpoint instances then fail with 500)
      */
     FoyServerContainer(OriginPolicy origins, ComponentInstantiator instantiator) {
-        this(origins, instantiator, DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT);
+        this(origins, instantiator, SessionLimits.DEFAULTS);
     }
 
     /**
-     * @param keepAliveIdleTimeout the idle timeout of the sessions, in milliseconds, until the application sets its
-     *                             own: a session quiet for half of it is pinged, and one that sent nothing since the
-     *                             ping when it expires is closed (BUG-20261210-11); {@code 0} or less for none
+     * @param limits the bounds of the sessions: the idle timeout, in milliseconds, until the application sets its
+     *               own (a session quiet for half of it is pinged, and one that sent nothing since the ping when it
+     *               expires is closed, BUG-20261210-11), and the bounds of the asynchronous sends that wait
      */
-    FoyServerContainer(OriginPolicy origins, ComponentInstantiator instantiator, long keepAliveIdleTimeout) {
+    FoyServerContainer(OriginPolicy origins, ComponentInstantiator instantiator, SessionLimits limits) {
         this.origins = origins;
         this.instantiator = instantiator;
-        this.maxSessionIdleTimeout = Math.max(0, keepAliveIdleTimeout);
-        this.keepAlive = keepAliveIdleTimeout > 0;
-    }
-
-    /**
-     * The idle timeout the init parameter {@link #IDLE_TIMEOUT_PARAMETER} gives, {@link #DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT}
-     * when it is absent.
-     *
-     * @throws IllegalArgumentException when it is not a whole number of milliseconds
-     */
-    static long keepAliveIdleTimeout(String parameter) {
-        if (parameter == null || parameter.isBlank()) {
-            return DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT;
-        }
-        try {
-            return Long.parseLong(parameter.strip());
-        } catch (NumberFormatException e) {
-            throw new IllegalArgumentException("The init parameter " + IDLE_TIMEOUT_PARAMETER
-                    + " must be a number of milliseconds, not " + OriginPolicy.printable(parameter), e);
-        }
+        this.limits = limits;
+        this.maxSessionIdleTimeout = Math.max(0, limits.idleTimeout());
+        this.keepAlive = limits.idleTimeout() > 0;
     }
 
     // ---------------------------------------------------------------- endpoints
@@ -320,8 +296,7 @@ final class FoyServerContainer implements ServerContainer {
 
     /**
      * The idle timeout of the sessions opened from now on: by default the container's own
-     * ({@link #DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT}, or {@link #IDLE_TIMEOUT_PARAMETER}), within which pings keep a live
-     * peer open.
+     * ({@link SessionLimits#idleTimeout()}), within which pings keep a live peer open.
      */
     @Override
     public long getDefaultMaxSessionIdleTimeout() {
@@ -342,6 +317,11 @@ final class FoyServerContainer implements ServerContainer {
     /** Whether the sessions opened now keep their peer alive with pings within the default idle timeout. */
     boolean keepsAlive() {
         return keepAlive;
+    }
+
+    /** The bounds of the sessions. */
+    SessionLimits limits() {
+        return limits;
     }
 
     @Override

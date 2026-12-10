@@ -192,7 +192,7 @@ final class FoySession implements Session, WebSocketListener {
         this.maxBinaryMessageBufferSize = container.getDefaultMaxBinaryMessageBufferSize();
         this.timer = new SessionTimer(this::idleTimedOut, task -> applicationThread("foy-websocket-timer-", task));
         this.basicRemote = new BasicRemote(this);
-        this.asyncRemote = new AsyncRemote(this, container.getDefaultAsyncSendTimeout());
+        this.asyncRemote = new AsyncRemote(this, container.getDefaultAsyncSendTimeout(), container.limits());
     }
 
     /** The registered config of the endpoint: the scope of the open sessions. */

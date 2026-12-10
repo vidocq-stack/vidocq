@@ -1,5 +1,31 @@
 # BUG.md — foy
 
+## BUG-20261210-12 — WebSocket: the asynchronous send queue of a session has no bound
+
+- Date: 2026-12-10.
+- Symptom: every `getAsyncRemote()` send went into an unbounded `ConcurrentLinkedQueue` drained by one thread that a
+  peer slows by not reading. The default send timeout is `0`, and with a timeout only the send being written had a
+  deadline. An endpoint that broadcasts or pushes through the async remote let a peer that reads slowly enough to
+  dodge Chappe's per-write `writeTimeout` grow the heap without limit (measured during the triage: 10,000 sends of
+  4 KiB to a peer holding its writes were all accepted, none failed, 42 MiB retained). When a send timeout expired,
+  the close it started waited for Chappe's write lock while the remote still accepted and queued sends.
+- Repro: `AsyncSendQueueTest` (`foy-websocket`): with the bound disabled,
+  `aSendBeyondTheMostQueuedSendsFailsWhatWaitsAndClosesTheSession` and `aSendBeyondTheMostQueuedBytesFails` saw the
+  extra send never complete; without the expiry change, `aSendTimeoutFailsWhatWaitsBeforeTheCloseGetsThrough` saw the
+  waiting send still pending while the close was held.
+- Cause: no bound on the queue; the expiry left the remote open until the session's close completed.
+- Status: FIXED on `fix/foy-servlet-misc`. At most 10,000 sends and 16 MiB (a character of text counting as one
+  byte) wait behind the one being written (`SessionLimits`; context parameters
+  `io.vidocq.foy.websocket.max-queued-sends` and `io.vidocq.foy.websocket.max-queued-bytes`, `0` or less for no
+  limit; a value that is not a number stops the deployment). A send beyond them fails with an `IOException`, the sends
+  that wait fail with it, every later one fails at once, and the session closes with 1001 `send queue full` on a
+  thread of its own (`onClose`: 1006). A send is always accepted when nothing waits, whatever its size. An expired
+  send timeout marks the remote closed and fails the sends that wait before it starts the close.
+- Open: the expired send's write itself still holds Chappe's write lock until Chappe's `writeTimeout`: the SPI has no
+  way to abort the transport (a `WebSocketPeer.abort()` would need Chappe). A queued send whose own deadline passed
+  while the send ahead of it has none (a send timeout set between two sends) is failed only when it is written or
+  the session closes.
+
 ## BUG-20261210-11 — WebSocket: an upgraded connection has no idle bound by default
 
 - Date: 2026-12-10.
@@ -17,7 +43,7 @@
   Chappe) and `theDefaultIdleTimeoutClosesASilentClient` (a raw socket that never answers).
 - Cause: the default followed the API's `0` to keep an idle Vaadin page connected, and nothing else bounded the wait.
 - Status: FIXED on `fix/foy-servlet-misc`. The container's default idle timeout is two minutes
-  (`FoyServerContainer.DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT`), set by the context parameter
+  (`SessionLimits.DEFAULTS`, since BUG-20261210-12), set by the context parameter
   `io.vidocq.foy.websocket.idle-timeout` (milliseconds; `0` or less for none; a value that is not a number stops the
   deployment). Within that default only, a session quiet for half of it is pinged (application data
   `io.vidocq.foy.keep-alive`, on a thread of its own, not counted as activity), and closed at its end when the peer

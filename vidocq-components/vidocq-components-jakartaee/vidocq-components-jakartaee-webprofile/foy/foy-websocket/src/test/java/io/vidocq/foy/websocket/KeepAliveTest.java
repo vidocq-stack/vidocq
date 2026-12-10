@@ -54,7 +54,8 @@ class KeepAliveTest {
     private final FakePeer peer = new FakePeer();
 
     private static FoyServerContainer keepAliveContainer() {
-        return new FoyServerContainer(OriginPolicy.parse(null), null, TIMEOUT);
+        return new FoyServerContainer(OriginPolicy.parse(null), null,
+                new SessionLimits(TIMEOUT, 10_000, 16L << 20));
     }
 
     @Test
@@ -145,22 +146,20 @@ class KeepAliveTest {
     }
 
     @Test
-    void theDefaultIdleTimeoutIsTwoMinutesAndTheInitParameterSetsIt() {
+    void theDefaultIdleTimeoutIsTwoMinutesAndTheContextParameterSetsIt() {
         var container = new FoyServerContainer(OriginPolicy.parse(null), null);
         assertEquals(120_000, container.getDefaultMaxSessionIdleTimeout());
         assertTrue(container.keepsAlive());
 
-        assertEquals(120_000, FoyServerContainer.keepAliveIdleTimeout(null));
-        assertEquals(120_000, FoyServerContainer.keepAliveIdleTimeout(" "));
-        assertEquals(5_000, FoyServerContainer.keepAliveIdleTimeout(" 5000 "));
-        var failure = assertThrows(IllegalArgumentException.class,
-                () -> FoyServerContainer.keepAliveIdleTimeout("2m"));
-        assertTrue(failure.getMessage().contains(FoyServerContainer.IDLE_TIMEOUT_PARAMETER), failure.getMessage());
+        assertEquals(120_000, SessionLimits.of(name -> " ").idleTimeout());
+        assertEquals(5_000, SessionLimits.of(name -> " 5000 ").idleTimeout());
+        var failure = assertThrows(IllegalArgumentException.class, () -> SessionLimits.of(name -> "2m"));
+        assertTrue(failure.getMessage().contains(SessionLimits.IDLE_TIMEOUT_PARAMETER), failure.getMessage());
     }
 
     @Test
     void zeroOrLessLeavesTheSessionsWithoutIdleTimeout() {
-        var container = new FoyServerContainer(OriginPolicy.parse(null), null, -1);
+        var container = new FoyServerContainer(OriginPolicy.parse(null), null, new SessionLimits(-1, 0, 0));
 
         assertEquals(0, container.getDefaultMaxSessionIdleTimeout());
         assertFalse(container.keepsAlive());
