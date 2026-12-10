@@ -5,6 +5,25 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261210-150 — A test compilation hides the main synthetic metadata and enhancement patch when the tests run
+
+- **Date**: 2026-12-10
+- **Status**: OPEN on `feat/vauban-test-round-outputs`
+- **Module**: `vauban-processor`
+- **Symptom**: when the main sources and the test sources of a module both run a build compatible extension that
+  registers a synthetic bean (or adds annotations in `@Enhancement`), the test compilation writes its own
+  `META-INF/vauban-synthetic-metadata.properties` (or `META-INF/vauban-enhancements.properties`). When the tests run,
+  the test output patches the module (`--patch-module`, Surefire and IntelliJ) and its file hides the main one: the
+  main synthetic beans and enhancements vanish. The processor only warns: `The test compilation wrote … next to the
+  main sources' one; when the tests run it hides the main one, which is not merged (vauban#101)`. The line indexes
+  (`vauban-beans.list`, …) are merged since vauban#101; these two are not.
+- **Minimal repro**: `TestRoundProviderTest.theTestRoundSyntheticMetadataCarriesTheMainOnes` and
+  `theTestRoundEnhancementPatchCarriesTheMainOnes`: one extension per round, the test output's file read back.
+- **Cause**: `VaubanProcessor.mergeMainRoundIndexes` merges line by line; the two files are indexed (`bean.N.*`) or
+  keyed by class, so they were listed as not mergeable.
+- **Needed by**: the in-process `@VidocqTest` (design `vidocq-runtime/docs/superpowers/specs/2026-12-10-in-process-
+  vidocq-test-design.md`), whose application module is the test output over the main one.
+
 ## BUG-20261205-95 — `example-test` reads the jars it launches in the `target/` of other modules: main's incremental build fails
 
 - **Date**: 2026-12-05

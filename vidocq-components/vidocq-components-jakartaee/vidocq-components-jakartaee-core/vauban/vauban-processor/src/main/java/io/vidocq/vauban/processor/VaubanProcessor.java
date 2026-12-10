@@ -1256,8 +1256,7 @@ public class VaubanProcessor extends AbstractProcessor {
 
     /** The binary indexes, which are not merged: a test round that writes one next to a main one is reported. */
     private static final List<String> UNMERGED_INDEXES = List.of(
-            io.vidocq.vauban.core.extensions.EnhancementPatchSerializer.PATCH_PATH,
-            SyntheticMetadataSerializer.METADATA_PATH);
+            io.vidocq.vauban.core.extensions.EnhancementPatchSerializer.PATCH_PATH);
 
     /**
      * In a test round, adds the main round's lines to each index this round wrote (vauban#101). When the tests run,
@@ -1277,6 +1276,8 @@ public class VaubanProcessor extends AbstractProcessor {
                 mergeIndex(path, own, theirs);
             }
         }
+        mergeSyntheticMetadata(roundOutput.resolve(SyntheticMetadataSerializer.METADATA_PATH),
+                main.resolve(SyntheticMetadataSerializer.METADATA_PATH));
         for (var path : UNMERGED_INDEXES) {
             if (java.nio.file.Files.isRegularFile(roundOutput.resolve(path))
                     && java.nio.file.Files.isRegularFile(main.resolve(path))) {
@@ -1285,6 +1286,35 @@ public class VaubanProcessor extends AbstractProcessor {
                                 + " tests run it hides the main one, which is not merged (vauban#101).");
             }
         }
+    }
+
+    /**
+     * Adds to the synthetic metadata this round wrote the main round's synthetic beans and observers
+     * (BUG-20261210-150): when the tests run, the test file hides the main one.
+     */
+    private void mergeSyntheticMetadata(java.nio.file.Path own, java.nio.file.Path theirs) {
+        if (!java.nio.file.Files.isRegularFile(own) || !java.nio.file.Files.isRegularFile(theirs)) {
+            return;
+        }
+        try {
+            var merged = TestRoundIndexMerge.mergeSynthetic(load(theirs), load(own));
+            java.nio.file.Files.writeString(own, TestRoundIndexMerge.sortedText(
+                    "Vauban synthetic metadata, generated at compile time by APT, main sources' merged", merged),
+                    StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
+                    "[Vauban] Cannot add the main sources' " + SyntheticMetadataSerializer.METADATA_PATH
+                            + " to the test compilation's: " + e.getMessage()
+                            + ". When the tests run, the main synthetic beans may be missing.");
+        }
+    }
+
+    private static java.util.Properties load(java.nio.file.Path file) throws IOException {
+        var props = new java.util.Properties();
+        try (var in = java.nio.file.Files.newInputStream(file)) {
+            props.load(in);
+        }
+        return props;
     }
 
     /** Adds to the index file {@code own} the entries of {@code theirs} it lacks, comments and blanks left out. */

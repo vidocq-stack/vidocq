@@ -20,6 +20,13 @@
 package io.vidocq.vauban.processor.apt;
 
 import io.vidocq.vauban.processor.VaubanProcessor;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.inject.Instance;
+import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
+import jakarta.enterprise.inject.build.compatible.spi.Parameters;
+import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
+import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
+import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,6 +41,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -54,29 +62,49 @@ class TestRoundProviderTest {
     Path tmp;
 
     private Path compile(String name, String source, Path output, Path extraClasspath) throws IOException {
+        compileRound(name, output, extraClasspath == null ? List.of() : List.of(extraClasspath), List.of(), source);
+        return output;
+    }
+
+    /**
+     * Compiles {@code sources} (each with its own package declaration) into {@code output} with the processor, the
+     * build compatible extensions {@code bces} injected, {@code extraClasspath} first on the class path; asserts the
+     * compilation succeeds and returns its diagnostics.
+     */
+    private List<String> compileRound(String name, Path output, List<Path> extraClasspath, List<Class<?>> bces,
+            String... sources) throws IOException {
         var compiler = ToolProvider.getSystemJavaCompiler();
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
-        Path src = tmp.resolve(name + "-src/com/acme/app");
-        Files.createDirectories(src);
-        String className = source.replaceAll("(?s).*class (\\w+).*", "$1");
-        Path file = src.resolve(className + ".java");
-        Files.writeString(file, source);
+        var files = new ArrayList<Path>();
+        for (String source : sources) {
+            String pkg = source.replaceAll("(?s).*?package ([\\w.]+);.*", "$1");
+            Path src = tmp.resolve(name + "-src/" + pkg.replace('.', '/'));
+            Files.createDirectories(src);
+            String className = source.replaceAll("(?s).*?(?:class|@interface|interface) (\\w+).*", "$1");
+            Path file = src.resolve(className + ".java");
+            Files.writeString(file, source);
+            files.add(file);
+        }
         Files.createDirectories(output);
         String classpath = resolveCompilationClasspath();
-        if (extraClasspath != null) {
-            classpath = extraClasspath + File.pathSeparator + classpath;
+        for (Path entry : extraClasspath.reversed()) {
+            classpath = entry + File.pathSeparator + classpath;
         }
         try (var fileManager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
             var task = compiler.getTask(null, fileManager, diagnostics,
                     List.of("-d", output.toString(), "--release", "25", "-classpath", classpath, "-proc:full"),
-                    null, fileManager.getJavaFileObjects(file));
-            task.setProcessors(List.of(new VaubanProcessor()));
+                    null, fileManager.getJavaFileObjectsFromPaths(files));
+            var processor = new VaubanProcessor();
+            if (!bces.isEmpty()) {
+                processor.overrideBceClasses(bces);
+            }
+            task.setProcessors(List.of(processor));
             var messages = new ArrayList<String>();
             boolean ok = task.call();
             diagnostics.getDiagnostics().forEach(d -> messages.add(d.getKind() + ": " + d.getMessage(null)));
             assertTrue(ok, "compilation failed: " + messages);
+            return messages;
         }
-        return output;
     }
 
     private static final String MAIN_BEAN = """
@@ -145,6 +173,76 @@ class TestRoundProviderTest {
         assertTrue(Files.exists(main.resolve("com/acme/app/_VaubanComponents.class")));
         assertFalse(Files.exists(main.resolve("com/acme/app/_VaubanComponentsTests.class")),
                 "the main provider found in the round's own output is not another round's");
+    }
+
+    // ---- BUG-20261210-150: the synthetic metadata of the test round carries the main round's ----
+
+    private static final String SYNTHETIC = "META-INF/vauban-synthetic-metadata.properties";
+    private static final String NOT_MERGED = "which is not merged";
+
+    /** Registers a synthetic {@code String} bean: the main round's extension. */
+    public static class MainSynthesis implements BuildCompatibleExtension {
+        @Synthesis
+        public void synthesise(SyntheticComponents components) {
+            components.addBean(String.class).createWith(StringCreator.class).scope(ApplicationScoped.class);
+        }
+    }
+
+    /** Registers a synthetic {@code Long} bean: the test round's extension. */
+    public static class TestSynthesis implements BuildCompatibleExtension {
+        @Synthesis
+        public void synthesise(SyntheticComponents components) {
+            components.addBean(Long.class).createWith(LongCreator.class).scope(ApplicationScoped.class);
+        }
+    }
+
+    public static class StringCreator implements SyntheticBeanCreator<String> {
+        @Override
+        public String create(Instance<Object> lookup, Parameters params) {
+            return "main";
+        }
+    }
+
+    public static class LongCreator implements SyntheticBeanCreator<Long> {
+        @Override
+        public Long create(Instance<Object> lookup, Parameters params) {
+            return 1L;
+        }
+    }
+
+    /** The {@code bean.N.beanClass} values of the synthetic metadata under {@code output}. */
+    private static List<String> syntheticBeanClasses(Path output) throws IOException {
+        var props = new Properties();
+        try (var in = Files.newInputStream(output.resolve(SYNTHETIC))) {
+            props.load(in);
+        }
+        return props.stringPropertyNames().stream().filter(k -> k.matches("bean\\.\\d+\\.beanClass"))
+                .map(props::getProperty).sorted().toList();
+    }
+
+    @Test
+    @DisplayName("the test round's synthetic metadata also holds the main round's synthetic beans")
+    void theTestRoundSyntheticMetadataCarriesTheMainOnes() throws IOException {
+        Path main = tmp.resolve("classes");
+        compileRound("main", main, List.of(), List.of(MainSynthesis.class), MAIN_BEAN);
+        Path test = tmp.resolve("test-classes");
+
+        var messages = compileRound("test", test, List.of(main), List.of(TestSynthesis.class), TEST_BEAN);
+
+        assertEquals(List.of("java.lang.Long", "java.lang.String"), syntheticBeanClasses(test),
+                () -> "main wrote " + listing(main) + ", test wrote " + listing(test));
+        assertFalse(messages.stream().anyMatch(m -> m.contains(NOT_MERGED)), messages::toString);
+    }
+
+    @Test
+    @DisplayName("a test round alone with synthetic beans keeps its own metadata")
+    void aTestRoundAloneKeepsItsSyntheticMetadata() throws IOException {
+        Path main = compile("main", MAIN_BEAN, tmp.resolve("classes"), null);
+        Path test = tmp.resolve("test-classes");
+
+        compileRound("test", test, List.of(main), List.of(TestSynthesis.class), TEST_BEAN);
+
+        assertEquals(List.of("java.lang.Long"), syntheticBeanClasses(test));
     }
 
     /** The files under {@code output}, relative to it, for a failure message. */
