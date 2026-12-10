@@ -177,7 +177,7 @@ class AsyncSendQueueTest {
 
         assertEquals(new SessionLimits(0, 20, -1), SessionLimits.of(parameters));
         assertEquals(SessionLimits.DEFAULTS, SessionLimits.of(name -> null));
-        assertEquals(new SessionLimits(120_000, 10_000, 16L << 20), SessionLimits.DEFAULTS);
+        assertEquals(SessionLimits.DEFAULTS, new SessionLimits(120_000, 10_000, 16L << 20));
         var failure = assertThrows(IllegalArgumentException.class,
                 () -> SessionLimits.of(name -> SessionLimits.MAX_QUEUED_BYTES_PARAMETER.equals(name) ? "16M" : null));
         assertTrue(failure.getMessage().contains(SessionLimits.MAX_QUEUED_BYTES_PARAMETER), failure.getMessage());

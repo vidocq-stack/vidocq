@@ -188,6 +188,6 @@ class DynamicFilterOrderTest {
         assertEquals("", get(model));
 
         assertEquals(Map.of("filter url", "ISE", "filter name", "ISE", "servlet", "ISE", "add filter", "ISE",
-                "add servlet", "ISE", "reported", "[]"), LATE);
+                "add servlet", "ISE", "reported", "[]"), Map.copyOf(LATE));
     }
 }
