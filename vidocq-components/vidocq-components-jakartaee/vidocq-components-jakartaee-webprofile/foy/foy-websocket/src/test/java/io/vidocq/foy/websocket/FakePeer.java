@@ -27,8 +27,10 @@ import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -53,6 +55,8 @@ final class FakePeer implements WebSocketPeer {
     /** The data frames written, in order: a {@code String} per text, a {@code byte[]} per binary. */
     final List<Object> messages = new CopyOnWriteArrayList<>();
     final List<String> controls = new CopyOnWriteArrayList<>();
+    /** The control frames written, as {@link #controls} lists them, to wait for. */
+    final BlockingQueue<String> sentControls = new LinkedBlockingQueue<>();
     final CountDownLatch closed = new CountDownLatch(1);
     /** Counted down when a write starts, before it is held. */
     final CountDownLatch writing = new CountDownLatch(1);
@@ -271,7 +275,9 @@ final class FakePeer implements WebSocketPeer {
 
     private void control(String kind, ByteBuffer data) throws IOException {
         requireWritable();
-        controls.add(kind + ":" + StandardCharsets.UTF_8.decode(data));
+        String control = kind + ":" + StandardCharsets.UTF_8.decode(data);
+        controls.add(control);
+        sentControls.add(control);
     }
 
     private void write(Object message) throws IOException {

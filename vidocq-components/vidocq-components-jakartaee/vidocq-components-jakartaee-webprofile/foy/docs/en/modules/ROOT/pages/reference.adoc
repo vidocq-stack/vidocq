@@ -350,7 +350,7 @@ Lot 1 of Jakarta WebSocket 2.2: the programmatic server API. How to use it: xref
 | `400` malformed (a `Host` that is not `host[:port]` included), `426` other version (with `Sec-WebSocket-Version: 13`), `403` refused origin; empty bodies. HTTP/1.1 only.
 
 | Defaults
-| Maximum text and binary message 64 KiB; maximum idle timeout `0`; asynchronous send timeout `0`. An expired send timeout fails the send with a `SocketTimeoutException` and closes the session with 1001 (`onClose`: 1006).
+| Maximum text and binary message 64 KiB; maximum idle timeout two minutes, within which the container pings a quiet session and closes one whose peer answers nothing (`io.vidocq.foy.websocket.idle-timeout`, `0` for none); asynchronous send timeout `0`. An expired send timeout fails the send with a `SocketTimeoutException` and closes the session with 1001 (`onClose`: 1006).
 
 | Close codes
 | On the wire: 1001 undeploy (no Close frame when it cuts a connection whose Close a send holds back), idle timeout and asynchronous send timeout; 1009 oversize message; 1011 `onOpen` failure and an `Error` from a message handler; 1002, 1007 or 1009 for a protocol violation of the peer. `onClose` (Jakarta WebSocket 2.2 section 2.1.5): the peer's code when the peer closed first; 1006 for every close above, which the container initiates, with a reason naming the cause (`the application is stopping`, `idle timeout`, `send timeout`, `text message of N characters, the maximum is M`, `binary message of N bytes, the maximum is M`, `onOpen failed`, `protocol error: …`, `callback failed: …`); the application's own code for its `Session.close(...)`; 1006 with no reason for a TCP cut with no close first. The side that closed first keeps its reason, even when TCP is cut afterwards.

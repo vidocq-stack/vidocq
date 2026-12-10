@@ -1,5 +1,33 @@
 # BUG.md — foy
 
+## BUG-20261210-11 — WebSocket: an upgraded connection has no idle bound by default
+
+- Date: 2026-12-10.
+- Symptom: `FoyServerContainer.maxSessionIdleTimeout` defaulted to `0` and nothing set it, the runtime included.
+  Chappe bounds the reads inside a message (its BUG-20261203-20) but not the wait between two messages, and has no
+  connection limit. A client that completed a handshake on an endpoint reachable without authentication (no `Origin`
+  passes the origin policy) and then stayed silent held a socket and a thread for ever; many such clients exhaust the
+  file descriptors. Plain HTTP connections are bounded by Chappe's `idleTimeout`.
+- Repro: `SessionTimerTest.noIdleTimeoutByDefault` asserted the `0` default (now
+  `theDefaultIdleTimeoutIsTheContainersKeptAliveOne`). Kept tests: `KeepAliveTest` (`foy-websocket`): a silent peer
+  is pinged, then closed with 1001 `idle timeout`; a peer that answers every ping, or sends anything, stays open for
+  several timeouts, and the pong of the container's ping reaches no pong handler; a timeout the application sets
+  (`setMaxIdleTimeout`, `setDefaultMaxSessionIdleTimeout`) sends no ping; the init parameter.
+  `SessionEndToEndTest.theDefaultIdleTimeoutKeepsALiveClientOpen` (the JDK client answers the pings over a real
+  Chappe) and `theDefaultIdleTimeoutClosesASilentClient` (a raw socket that never answers).
+- Cause: the default followed the API's `0` to keep an idle Vaadin page connected, and nothing else bounded the wait.
+- Status: FIXED on `fix/foy-servlet-misc`. The container's default idle timeout is two minutes
+  (`FoyServerContainer.DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT`), set by the context parameter
+  `io.vidocq.foy.websocket.idle-timeout` (milliseconds; `0` or less for none; a value that is not a number stops the
+  deployment). Within that default only, a session quiet for half of it is pinged (application data
+  `io.vidocq.foy.keep-alive`, on a thread of its own, not counted as activity), and closed at its end when the peer
+  sent nothing since: a browser answers pings by itself, so an idle page stays open. A timeout the application sets is
+  the API's plain one, with no ping. Visible: `getMaxIdleTimeout()` / `getDefaultMaxSessionIdleTimeout()` answer
+  `120000` instead of `0`; a client that answers no ping is cut after two minutes of silence.
+- Open: a client that answers the pings (any WebSocket library does) still holds its connection as long as it likes;
+  that needs a connection limit in Chappe (not changed here: Chappe is outside this fix). Vidocq has no configuration
+  key for the new context parameter yet.
+
 ## BUG-20261210-15 — WebSocket: the session URI is built from the raw request target, not the matched path
 
 - Date: 2026-12-10.

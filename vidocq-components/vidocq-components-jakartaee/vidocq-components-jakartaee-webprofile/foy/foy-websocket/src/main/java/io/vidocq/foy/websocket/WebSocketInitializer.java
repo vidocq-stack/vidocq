@@ -43,8 +43,8 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
      * Creates the container and registers the filter.
      *
      * @throws IllegalArgumentException when the init parameter
-     *         {@code io.vidocq.foy.websocket.allowed-origins} is malformed: it escapes on purpose, so
-     *         the deployment stops
+     *         {@code io.vidocq.foy.websocket.allowed-origins} or {@code io.vidocq.foy.websocket.idle-timeout} is
+     *         malformed: it escapes on purpose, so the deployment stops
      */
     @Override
     public void onStartup(Set<Class<?>> classes, ServletContext context) {
@@ -52,7 +52,9 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
                 context.getInitParameter(OriginPolicy.SETTING_NAME_PARAMETER));
         var instantiator = context.getAttribute(ComponentInstantiator.ATTRIBUTE) instanceof ComponentInstantiator i
                 ? i : null;
-        var container = new FoyServerContainer(origins, instantiator);
+        var container = new FoyServerContainer(origins, instantiator,
+                FoyServerContainer.keepAliveIdleTimeout(
+                        context.getInitParameter(FoyServerContainer.IDLE_TIMEOUT_PARAMETER)));
         context.setAttribute(ServerContainer.class.getName(), container);
         FilterRegistration.Dynamic filter = context.addFilter(FILTER_NAME, new HandshakeFilter(container));
         filter.setAsyncSupported(true);

@@ -73,11 +73,12 @@ class SessionTimerTest {
         TestSessions.assertClosedByTheContainer(endpoint, "idle timeout");
     }
 
+    /** The container's default idle timeout is two minutes, kept alive by pings (BUG-20261210-11). */
     @Test
-    void noIdleTimeoutByDefault() throws InterruptedException {
+    void theDefaultIdleTimeoutIsTheContainersKeptAliveOne() throws InterruptedException {
         FoySession session = TestSessions.open(endpoint, peer);
 
-        assertEquals(0, session.getMaxIdleTimeout());
+        assertEquals(FoyServerContainer.DEFAULT_KEEP_ALIVE_IDLE_TIMEOUT, session.getMaxIdleTimeout());
         assertFalse(peer.closed.await(2 * IDLE_MILLIS, MILLISECONDS));
         session.onClose(CloseCodes.NORMAL_CLOSURE.getCode(), "");
     }

@@ -43,6 +43,7 @@ import java.net.Socket;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Set;
@@ -71,6 +72,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SessionEndToEndTest {
 
     private static final long WAIT = 5;
+    private static final String IDLE_TIMEOUT_PARAMETER = "io.vidocq.foy.websocket.idle-timeout";
     private static final int BURST = 500;
     /** Far more than the socket buffers hold: to a peer that does not read, the send blocks. */
     private static final int STALLED_SEND_BYTES = 32 * 1024 * 1024;
@@ -563,6 +565,39 @@ class SessionEndToEndTest {
 
         ws.sendText("still here", true).get(WAIT, SECONDS);
         assertEquals("still here", client.nextText());
+    }
+
+    /**
+     * BUG-20261210-11: within the container's default idle timeout, its pings keep a live client open (the JDK client
+     * answers them, as a browser does) for several times that timeout.
+     */
+    @Test
+    void theDefaultIdleTimeoutKeepsALiveClientOpen() throws Exception {
+        server = WebSocketTestServer.builder(endpoint(EchoEndpoint.class))
+                .initParameter(IDLE_TIMEOUT_PARAMETER, "500").start();
+        var client = new Client();
+        WebSocket ws = client.connect();
+
+        assertFalse(client.closed.await(2, SECONDS), "the live client was closed while idle");
+
+        ws.sendText("still here", true).get(WAIT, SECONDS);
+        assertEquals("still here", client.nextText());
+    }
+
+    /** BUG-20261210-11: a client that answers nothing is closed by the container's default idle timeout. */
+    @Test
+    void theDefaultIdleTimeoutClosesASilentClient() throws Exception {
+        server = WebSocketTestServer.builder(endpoint(EchoEndpoint.class))
+                .initParameter(IDLE_TIMEOUT_PARAMETER, "500").readTimeout(Duration.ofSeconds(1)).start();
+        try (Socket socket = RawHandshake.connect(server.port(), "/echo")) {
+            assertNotNull(SESSIONS.poll(WAIT, SECONDS), "the endpoint did not open");
+
+            assertClosedByTheContainer(CLOSES.poll(WAIT, SECONDS), "idle timeout");
+            // The ping, then the Close frame: both unanswered.
+            String received = new String(socket.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1);
+            int ping = received.indexOf("io.vidocq.foy.keep-alive");
+            assertTrue(ping >= 0 && ping < received.indexOf("idle timeout"), received);
+        }
     }
 
     /**

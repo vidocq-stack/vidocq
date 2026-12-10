@@ -770,13 +770,17 @@ vidocq.servlet.max-active-sessions=50000
 | the name above
 | For a runtime that fills the previous one from its own configuration: the name the messages give.
 
+| Context parameter `io.vidocq.foy.websocket.idle-timeout` [.tag-new]#NEW#
+| `120000`
+| The idle timeout of the sessions, in milliseconds, until the application sets its own: a session quiet for half of it is pinged, and closed at its end when the peer sent nothing since. `0` or less: none. A value that is not a number stops the deployment.
+
 | `Session.setMaxTextMessageBufferSize(int)`, `setMaxBinaryMessageBufferSize(int)`
 | 64 KiB
 | The largest message. A larger one closes the session with the code `1009`.
 
 | `Session.setMaxIdleTimeout(long)`
-| `0`: none
-| Closes a session that stays silent that long, in milliseconds.
+| two minutes, kept alive by pings
+| Closes a session that stays silent that long, in milliseconds. The default is the container's: a quiet session is pinged halfway, and only a peer that answers nothing is closed. A timeout set here sends no ping.
 
 | `RemoteEndpoint.Async.setSendTimeout(long)`
 | `0`: none

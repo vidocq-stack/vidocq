@@ -261,8 +261,14 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   in time fails its `SendResult` and closes the session with a 1001 Close frame (`onClose`:
   1006).
 - **Idle timeout.** `setMaxIdleTimeout(ms)`: no incoming nor outgoing frame for that long
-  closes with a 1001 Close frame (`onClose`: 1006). Default `0`, no timeout, so an idle
-  Vaadin page stays connected. No platform thread for the timer.
+  closes with a 1001 Close frame (`onClose`: 1006). No platform thread for the timer. Default
+  two minutes, the container's own (BUG-20261210-11; it was `0`, none, so a client that
+  completed a handshake and stayed silent held its socket and a thread for ever): a session
+  quiet for half of it is pinged, and closed at its end if the peer sent nothing since. A
+  browser answers the ping by itself, so an idle Vaadin page stays connected; the pong of that
+  ping reaches no pong handler. Context parameter `io.vidocq.foy.websocket.idle-timeout`
+  (milliseconds, `0` for none) sets it; a timeout the application sets
+  (`setMaxIdleTimeout`, `setDefaultMaxSessionIdleTimeout`) is the plain one, with no ping.
 - **Limits.** `getDefaultMaxTextMessageBufferSize()` and the binary one default to 64 KiB
   (Atmosphere sets its own when configured). The session gives them to Chappe through
   `WebSocketPeer.maxMessageSize` (the binary limit, or 3 bytes per character of the text
@@ -391,7 +397,7 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 - The upgrade goes through the standard `HttpServletRequest.upgrade()` path, so security
   constraints, filters and request listeners apply to the handshake unchanged.
 - `addEndpoint` stays open after deployment (§5.3 step 2).
-- Default maximum message size 64 KiB; default idle timeout none.
+- Default maximum message size 64 KiB; default idle timeout two minutes, kept alive by pings.
 - Partial receive is emulated by delivering each whole message as one part.
 - Endpoint instances come from Foy's component factory through a `foy-api` hook reached
   with a `ScopedValue` during the handshake, not from reflection (§5.2).

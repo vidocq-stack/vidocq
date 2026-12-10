@@ -38,6 +38,7 @@ import java.net.InetSocketAddress;
 import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.time.Duration;
 import java.util.List;
@@ -55,7 +56,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * delivers one event at a time, so the endpoint and its message handlers never see two threads at
  * once.
  *
- * <p>Every frame in or out counts as activity for the idle timeout. A message larger than the
+ * <p>Every frame in or out counts as activity for the idle timeout. Within the container's default idle timeout, a
+ * session quiet for half of it is pinged, and closed at its end when the peer sent nothing since: a live peer answers
+ * the ping and stays open, a silent one does not hold its connection for ever (BUG-20261210-11). The pong of that ping
+ * reaches no pong handler; a timeout the application sets sends no ping. A message larger than the
  * session's maximum closes it with 1009, unread; a message handler that throws is reported to
  * {@code Endpoint.onError} and the session stays open; an {@code Endpoint.onOpen} that throws is
  * reported, then the session closes with 1011 (an {@code Error} is not reported: the session closes,
@@ -83,6 +87,8 @@ final class FoySession implements Session, WebSocketListener {
 
     private static final String PROTOCOL_VERSION = "13";
     private static final int MAX_CONTROL_PAYLOAD = 125;
+    /** The application data of the container's keep-alive pings, which their pongs carry back. */
+    private static final byte[] KEEP_ALIVE = "io.vidocq.foy.keep-alive".getBytes(StandardCharsets.US_ASCII);
     /** The close of a failed {@code onOpen}, as the peer reads it. */
     private static final CloseReason ON_OPEN_FAILED =
             new CloseReason(CloseCodes.UNEXPECTED_CONDITION, "onOpen failed");
@@ -139,6 +145,10 @@ final class FoySession implements Session, WebSocketListener {
     private volatile ClassLoader applicationLoader;
     private volatile boolean open;
     private volatile long maxIdleTimeout;
+    /** The idle timeout is the container's default: a quiet session is pinged before it expires. */
+    private volatile boolean keepAlive;
+    /** A keep-alive ping went out and the peer sent nothing since. */
+    private volatile boolean pingUnanswered;
     private volatile int maxTextMessageBufferSize;
     private volatile int maxBinaryMessageBufferSize;
     /**
@@ -177,6 +187,7 @@ final class FoySession implements Session, WebSocketListener {
         this.subprotocol = subprotocol;
         this.localAddress = request.localAddress();
         this.maxIdleTimeout = container.getDefaultMaxSessionIdleTimeout();
+        this.keepAlive = container.keepsAlive() && maxIdleTimeout > 0;
         this.maxTextMessageBufferSize = container.getDefaultMaxTextMessageBufferSize();
         this.maxBinaryMessageBufferSize = container.getDefaultMaxBinaryMessageBufferSize();
         this.timer = new SessionTimer(this::idleTimedOut, task -> applicationThread("foy-websocket-timer-", task));
@@ -215,7 +226,7 @@ final class FoySession implements Session, WebSocketListener {
         open = true;
         container.opened(this);
         if (maxIdleTimeout > 0) {
-            timer.idle(maxIdleTimeout);
+            timer.idle(keepAlive ? Math.max(1, maxIdleTimeout / 2) : maxIdleTimeout);
         }
         boolean returned = false;
         try {
@@ -244,7 +255,7 @@ final class FoySession implements Session, WebSocketListener {
 
     @Override
     public void onText(String text) {
-        timer.touch();
+        heard();
         if (text.length() > maxTextMessageBufferSize) {
             closeByContainer(new CloseReason(CloseCodes.TOO_BIG, "text message of " + text.length()
                     + " characters, the maximum is " + maxTextMessageBufferSize));
@@ -255,7 +266,7 @@ final class FoySession implements Session, WebSocketListener {
 
     @Override
     public void onBinary(ByteBuffer data) {
-        timer.touch();
+        heard();
         if (data.remaining() > maxBinaryMessageBufferSize) {
             closeByContainer(new CloseReason(CloseCodes.TOO_BIG, "binary message of " + data.remaining()
                     + " bytes, the maximum is " + maxBinaryMessageBufferSize));
@@ -267,13 +278,22 @@ final class FoySession implements Session, WebSocketListener {
     /** Activity only: the transport answered the ping itself. */
     @Override
     public void onPing(ByteBuffer data) {
-        timer.touch();
+        heard();
     }
 
+    /** Activity; the pong of a keep-alive ping of the container reaches no pong handler. */
     @Override
     public void onPong(ByteBuffer data) {
+        heard();
+        if (!ByteBuffer.wrap(KEEP_ALIVE).equals(data)) {
+            deliver(() -> handlers.pong(data));
+        }
+    }
+
+    /** A frame came in: the idle timeout counts from now, and the peer answered the keep-alive ping, if any. */
+    private void heard() {
         timer.touch();
-        deliver(() -> handlers.pong(data));
+        pingUnanswered = false;
     }
 
     /**
@@ -416,10 +436,12 @@ final class FoySession implements Session, WebSocketListener {
 
     /**
      * No frame in or out for {@code milliseconds} closes the session with 1001, which {@code Endpoint.onClose}
-     * hears as 1006, {@code "idle timeout"}; {@code 0} or less for none.
+     * hears as 1006, {@code "idle timeout"}; {@code 0} or less for none. The container sends no keep-alive ping
+     * within a timeout the application sets.
      */
     @Override
     public void setMaxIdleTimeout(long milliseconds) {
+        keepAlive = false;
         maxIdleTimeout = milliseconds;
         if (open) {
             timer.idle(milliseconds);
@@ -717,8 +739,38 @@ final class FoySession implements Session, WebSocketListener {
 
     // ---------------------------------------------------------------- helpers
 
+    /**
+     * The idle timeout, or the first half of the container's default one: then the peer is pinged, and the rest of
+     * the timeout counts from now. It ends the session when the peer sent nothing since the ping.
+     */
     private void idleTimedOut() {
+        long timeout = maxIdleTimeout;
+        if (keepAlive && !pingUnanswered && timeout > 0) {
+            pingUnanswered = true;
+            timer.idle(timeout - timeout / 2);
+            keepAlivePing();
+            return;
+        }
         closeByContainer(new CloseReason(CloseCodes.GOING_AWAY, "idle timeout"));
+    }
+
+    /**
+     * Pings the peer on a thread of its own, so a peer that does not read never holds the timer. The ping is not
+     * activity: only what the peer sends back is.
+     */
+    private void keepAlivePing() {
+        WebSocketPeer current = peer.get();
+        if (current == null || closed.get()) {
+            return;
+        }
+        applicationThread("foy-websocket-keep-alive-", () -> {
+            try {
+                current.sendPing(ByteBuffer.wrap(KEEP_ALIVE));
+            } catch (IOException e) {
+                LOG.log(System.Logger.Level.DEBUG, () -> "The keep-alive ping of the WebSocket session " + id
+                        + " failed", e);
+            }
+        }).start();
     }
 
     /** Runs a delivery to a message handler; a handler that throws is reported, and the session stays open. */
