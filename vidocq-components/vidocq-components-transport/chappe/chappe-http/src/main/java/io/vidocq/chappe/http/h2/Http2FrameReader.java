@@ -130,7 +130,27 @@ public final class Http2FrameReader {
     // Frame-specific readers
     // -------------------------------------------------------------------------
 
+    /**
+     * Refuses a DATA or HEADERS frame shorter than the fields its flags announce: the pad length (1 byte when
+     * PADDED) and, for HEADERS, the stream dependency and weight (5 bytes when PRIORITY). Read anyway, they came
+     * from the frame that follows, or past the bytes received (BUG-20261210-31). A frame too small to contain
+     * mandatory frame data is a connection error FRAME_SIZE_ERROR (RFC 9113 §4.2).
+     */
+    private static void requireFields(String frameType, int length, int fieldsLength) throws Http2ConnectionException {
+        if (length < fieldsLength) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.FRAME_SIZE_ERROR,
+                    frameType + " frame of " + length + " bytes is shorter than its " + fieldsLength
+                            + " bytes of pad length and priority fields");
+        }
+    }
+
+    private static int padLengthFieldSize(int flags) {
+        return (flags & Http2Frame.FLAG_PADDED) == 0 ? 0 : 1;
+    }
+
     private Http2Frame.DataFrame readDataFrame(int streamId, int flags, int length) throws IOException {
+        requireFields("DATA", length, padLengthFieldSize(flags));
         int consumed = 0;
         int padding = 0;
 
@@ -154,6 +174,8 @@ public final class Http2FrameReader {
     }
 
     private Http2Frame.HeadersFrame readHeadersFrame(int streamId, int flags, int length) throws IOException {
+        int priorityFieldsSize = (flags & Http2Frame.FLAG_PRIORITY) == 0 ? 0 : 5;
+        requireFields("HEADERS", length, padLengthFieldSize(flags) + priorityFieldsSize);
         int consumed = 0;
         int padding = 0;
 

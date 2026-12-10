@@ -5,6 +5,25 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-31 — HTTP/2: a short padded or prioritized frame was read past its end
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-requests`
+- **Module**: `chappe-http` (`Http2FrameReader`)
+- **Origin**: code review; reproduced in a unit test
+- **Symptom**: a DATA or HEADERS frame with the PADDED flag and no payload, or a HEADERS frame with the PRIORITY flag
+  and fewer than 5 bytes (6 with PADDED), was parsed anyway: the pad length and priority fields were read from the
+  frame that followed, which mostly ended as `GOAWAY(PROTOCOL_ERROR)`, or past the bytes received, which threw a
+  `BufferUnderflowException` on the frame loop: a `WARNING` with its stack trace and `GOAWAY(INTERNAL_ERROR)`, as
+  often as a client chose to send one. RFC 9113 §4.2 makes such a frame a connection error `FRAME_SIZE_ERROR`.
+- **Minimal repro**: `Http2FrameReaderShortFrameTest` (five short frames followed by a PING: `PROTOCOL_ERROR`; a
+  padded DATA of no byte at the end of the input: `BufferUnderflowException`); red before the fix.
+- **Cause**: `readDataFrame` and `readHeadersFrame` read the fields their flags announce without checking that the
+  frame length holds them; only the length left once they were read was checked.
+- **Fix**: both readers first check the frame length against the size of those fields (1 byte for PADDED, 5 more for
+  PRIORITY on HEADERS) and throw `FRAME_SIZE_ERROR`. A pad length of the whole payload or more stays a
+  `PROTOCOL_ERROR` (§6.1). No public API change.
+
 ## BUG-20261209-118 — HTTP/2: forbidden characters in field names and values reached the handler
 
 - **Date**: 2026-12-09
