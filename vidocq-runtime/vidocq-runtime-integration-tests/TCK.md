@@ -142,6 +142,9 @@ TCK_LOCAL_REPOSITORY=<repository> \
   -pl vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-coreprofile
 ```
 
+The TCK nightly runs it in `tck / RUNTIME`, after the prepare step has run
+`install-tck.sh` into the runner's `~/.m2/repository`.
+
 With TCK 11.0.0 (on Maven Central, used for the 0.3.0 certifying run) it was
 **10/13**: 3 tests failed on a JDK 25 vs TCK-helper incompatibility —
 `Utils.getDescriptor()` needs `RETAIN_CLASS_REFERENCE` on JDK 25 (a documented

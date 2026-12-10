@@ -95,7 +95,7 @@
                 cannot gate a pull request, like the annotations one above. With 11.0.0, the one on Central, it was red on
                 JDK 25 in the TCK's own ee.jakarta.tck.core.common.Utils ("No access to
                 RETAIN_CLASS_REFERENCE", jakartaee/platform-tck#2730); 11.0.1 fixes that and the
-                runner is green, 13/13 (2026-12-10).
+                runner is green, 13/13 (2026-12-10): the TCK nightly runs it, after installing it.
 
             The three slow ones belong in a nightly or main-branch job: their duration is imposed
             from outside and will not say anything new about one pull request.
