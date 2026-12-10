@@ -64,6 +64,8 @@ final class SessionTimer {
     /** The idle timeout in nanoseconds, {@code 0} for none. */
     private volatile long idleNanos;
     private volatile long lastActivity = System.nanoTime();
+    /** The last frame in or out, which {@link #idle(long)} does not move: what the transport counts as activity. */
+    private volatile long lastFrame = lastActivity;
     /** The thread parks with nothing armed. */
     private volatile boolean parkedIdle;
     /** The thread sleeps towards {@link #parkedUntil}. */
@@ -87,7 +89,7 @@ final class SessionTimer {
      */
     void idle(long timeoutMillis) {
         long nanos = timeoutMillis <= 0 ? 0 : Math.min(TimeUnit.MILLISECONDS.toNanos(timeoutMillis), MAX_NANOS);
-        touch();
+        lastActivity = System.nanoTime();
         idleNanos = nanos;
         if (nanos > 0) {
             wake(lastActivity + nanos);
@@ -96,7 +98,14 @@ final class SessionTimer {
 
     /** A frame came in or went out: the idle timeout counts from now. */
     void touch() {
-        lastActivity = System.nanoTime();
+        long now = System.nanoTime();
+        lastFrame = now;
+        lastActivity = now;
+    }
+
+    /** How long ago, in nanoseconds, the last frame came in or went out: since the timer started when none did. */
+    long sinceLastFrameNanos() {
+        return Math.max(0, System.nanoTime() - lastFrame);
     }
 
     /**

@@ -24,6 +24,7 @@ import jakarta.servlet.Servlet;
 import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.ServletSecurityElement;
 
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -98,7 +99,19 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
         return Collections.unmodifiableMap(initParams);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * @throws IllegalArgumentException when {@code urlPatterns} is {@code null} or empty, or holds a {@code null}
+     *                                  pattern (Servlet 6.1, {@code ServletRegistration.addMapping})
+     */
     @Override public Set<String> addMapping(String... urlPatterns) {
+        if (urlPatterns == null || urlPatterns.length == 0) {
+            throw new IllegalArgumentException("addMapping of servlet '" + name + "' needs at least one URL pattern");
+        }
+        if (Arrays.asList(urlPatterns).contains(null)) {
+            throw new IllegalArgumentException("addMapping of servlet '" + name + "' was given a null URL pattern");
+        }
         if (frozen) {
             throw new IllegalStateException("The mappings of servlet '" + name
                     + "' can no longer change: the ServletContext is initialized");

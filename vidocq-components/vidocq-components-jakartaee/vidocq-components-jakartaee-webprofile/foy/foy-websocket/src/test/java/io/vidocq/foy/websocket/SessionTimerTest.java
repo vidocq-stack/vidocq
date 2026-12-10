@@ -147,4 +147,25 @@ class SessionTimerTest {
         assertTrue(expired.await(WAIT, SECONDS));
         timer.stop();
     }
+
+    /**
+     * BUG-20261210-52: the quiet time the transport's bound accounts for runs from the last frame; a timeout set
+     * meanwhile restarts the session's idle count, not that.
+     */
+    @Test
+    void onlyAFrameRestartsTheQuietTime() {
+        var timer = new SessionTimer(() -> { }, counting);
+        timer.touch();
+        long afterTheFrame = System.nanoTime();
+        java.util.concurrent.locks.LockSupport.parkNanos(MILLISECONDS.toNanos(20));
+        long beforeTheTimeout = System.nanoTime();
+
+        timer.idle(60_000);
+
+        assertTrue(timer.sinceLastFrameNanos() >= beforeTheTimeout - afterTheFrame, "idle() counted as a frame");
+        long beforeTheNextFrame = System.nanoTime();
+        timer.touch();
+        assertTrue(timer.sinceLastFrameNanos() <= System.nanoTime() - beforeTheNextFrame, "touch() is a frame");
+        timer.stop();
+    }
 }

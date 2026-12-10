@@ -13,8 +13,10 @@
 - Status: FIXED on `fix/foy-servlet-limits`. A URL whose path is empty takes the last segment of the request URI,
   without its path parameters (a `;jsessionid` the client sent), before the id: `page;jsessionid=<id>?a=b`. A segment
   holding a `:` starts with `./`, so that it is not read as a scheme
-  (`encodeUrlOfAQueryAloneUnderASegmentWithAColonKeepsItRelative`). A request URI that ends with `/` gives
-  `;jsessionid=<id>?a=b` as before, which leads to that same directory.
+  (`encodeUrlOfAQueryAloneUnderASegmentWithAColonKeepsItRelative`). When no URL with the id leads back to the same
+  path, the URL is returned unchanged, without the id, as Tomcat does: a request URI that ends with `/` (an empty last
+  segment) and the context root requested without its slash (`/ctx`, where `ctx;jsessionid=<id>` names
+  `/ctx;jsessionid=<id>`) (`HttpServletResponseImplTest.aQueryAloneNamesTheRequestsLastSegmentOrStaysUnchanged`).
 - Open: the request URI's other path parameters on that segment are dropped from the encoded URL (the servlet path
   ignores them).
 
@@ -36,7 +38,10 @@
   declared servlet's registration gained join its patterns, after the model's (`WebAppDeployer.withMappingsAddedInCode`),
   for the dispatcher and for the constraints. A pattern any other registration holds, declared or dynamic, is a
   conflict: `addMapping` returns it and changes nothing (Servlet 6.1, `ServletRegistration.addMapping`). Changes after
-  the deployer read the registrations stay refused (BUG-20261210-16).
+  the deployer read the registrations stay refused (BUG-20261210-16). The class's `@ServletSecurity` covers an added
+  pattern as `setServletSecurity` does (`theAnnotationOfTheDeclaredServletsClassCoversTheMappingAddedInCode`).
+  `addMapping` with no pattern, a `null` array or a `null` pattern throws `IllegalArgumentException` (Servlet 6.1); an
+  empty array used to be accepted as a no-op, and a `null` failed with a `NullPointerException`.
 
 ## BUG-20261210-52 — WebSocket: an idle timeout the application sets is bounded by Chappe's own 60 seconds
 
@@ -53,11 +58,16 @@
 - Status: FIXED on `fix/foy-servlet-limits`. New `WebSocketPeer.idleTimeout(Duration)`, a default method that does
   nothing (no SPI break); Foy's takeover forwards it to Chappe's `WebSocket.idleTimeout`, ignoring a socket without
   one. A timeout the application sets, on the session or as the container's default, goes to the transport at the
-  open and at each change, under the lock of the message limits, as twice the timeout and 10 s
-  (`FoySession.transportIdleTimeout`; `Duration.ZERO`, no bound, for `0` or less). Chappe counts as activity all that
-  Foy's timer counts and more, and pings at half its bound: its ping comes 5 s after Foy's timer closed the session,
-  so a timeout the application sets still sends no ping (`SessionEndToEndTest.aVanishedPeerIsCutByTheIdleTimeout`
-  saw Chappe's ping before Foy's Close when the bound was the timeout itself), and Chappe's bound is a backstop. The
+  open and at each change, under the lock of the message limits, as twice the sum of the timeout and the time since
+  the session's last frame, and 10 s (`FoySession.transportIdleTimeout`; `Duration.ZERO`, no bound, for `0` or less).
+  Foy's timer counts a new timeout from the call; Chappe counts from its own last activity, which is no earlier than
+  the last frame Foy saw, and pings at half its bound. So Chappe's ping comes at least 5 s after Foy's deadline, and
+  its bound expires later still, also for a timeout set from another thread on a session already quiet
+  (`aTimeoutSetOnAQuietSessionWidensTheTransportsBoundByTheQuietTime`; `SessionTimer.sinceLastFrameNanos`, which a
+  timeout set again does not restart). A timeout the application sets still sends no ping
+  (`SessionEndToEndTest.aVanishedPeerIsCutByTheIdleTimeout` saw Chappe's ping before Foy's Close when the bound was
+  the timeout itself), and Chappe's bound is a backstop. After later frames, the bound Chappe keeps is the one of the
+  last call, never shorter than twice the timeout and 10 s. The
   container's own default (two minutes, or the context parameter `io.vidocq.foy.websocket.idle-timeout`, `0`
   included) leaves Chappe its 60 s, within which Chappe's pings keep a live peer open.
 - Open: a peer that answers pings still holds its connection for as long as it likes under the container's default
@@ -68,9 +78,9 @@
 - Date: 2026-12-10.
 - Symptom: `HttpServletRequestImpl.getContentLengthLong()` returned `Long.parseLong` of the header, so a value that is
   not one decimal number threw `NumberFormatException` out of `getContentLength()`, `getContentLengthLong()`, and the
-  form and multipart reads that call them (`getParameter`, `getParts`). Chappe's HTTP/1.1 parser still accepts a
-  Content-Length list such as `5, 5`, so a client reached the application with one. A sign (`+5`, `-3`) was read as a
-  number: `-3` came back as a length of `-3`.
+  form and multipart reads that call them (`getParameter`, `getParts`). Chappe refuses such values (a list such as
+  `5, 5`, a sign, leading zeros: BUG-20261209-121), but another transport or a request wrapper may pass them. A sign
+  (`+5`, `-3`) was read as a number: `-3` came back as a length of `-3`.
 - Repro: `ContentLengthTest` (`foy-core`): `5, 5`, `5,6`, `abc`, `0x10`, an empty value and values past
   `Long.MAX_VALUE` threw; `+5` gave `5` and `-3` gave `-3`.
 - Cause: `Long.parseLong` on the raw header value.

@@ -21,7 +21,9 @@ package io.vidocq.foy.internal.boot;
 
 import io.vidocq.chappe.api.Server;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
+import io.vidocq.foy.internal.container.DynamicServletRegistration;
 import jakarta.servlet.HttpConstraintElement;
+import jakarta.servlet.annotation.HttpConstraint;
 import jakarta.servlet.ServletContainerInitializer;
 import jakarta.servlet.ServletSecurityElement;
 import jakarta.servlet.annotation.ServletSecurity;
@@ -41,6 +43,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * BUG-20261210-53: a mapping added in code to a declared servlet ({@code getServletRegistration(name).addMapping}) is
@@ -80,15 +84,23 @@ class DeclaredServletMappingTest {
         }
     }
 
-    private void deploy(ServletContainerInitializer sci) {
-        var model = WebAppModel.builder("/")
+    /** Denies every request, through the annotation the descriptor merger reads into the model. */
+    @ServletSecurity(@HttpConstraint(ServletSecurity.EmptyRoleSemantic.DENY))
+    public static class Guarded extends Named {
+        public Guarded() {
+            super("G");
+        }
+    }
+
+    private void deploy(ServletContainerInitializer sci, ServletDecl... more) {
+        var builder = WebAppModel.builder("/")
                 .servlet(new ServletDecl("a", Named.class, () -> new Named("A"), List.of("/a"), Map.of(),
                         Integer.MIN_VALUE, true))
                 .servlet(new ServletDecl("b", Named.class, () -> new Named("B"), List.of("/b"), Map.of(),
                         Integer.MIN_VALUE, true))
-                .initializer(sci)
-                .build();
-        deployment = WebAppDeployer.deploy(model, DeployOptions.defaults(getClass().getClassLoader()));
+                .initializer(sci);
+        for (ServletDecl servlet : more) builder.servlet(servlet);
+        deployment = WebAppDeployer.deploy(builder.build(), DeployOptions.defaults(getClass().getClassLoader()));
         var started = io.vidocq.foy.internal.TestServerLauncherAccess.start(deployment.handler());
         server = started.server();
         port = started.port();
@@ -152,5 +164,30 @@ class DeclaredServletMappingTest {
         assertEquals(403, get("/guarded").statusCode());
         assertEquals(403, get("/a").statusCode());
         assertEquals(200, get("/b").statusCode());
+    }
+
+    /** The {@code @ServletSecurity} of the declared servlet's class covers a pattern added in code too. */
+    @Test
+    void theAnnotationOfTheDeclaredServletsClassCoversTheMappingAddedInCode() throws Exception {
+        var guarded = new ServletDecl("g", Guarded.class, Guarded::new, List.of("/g"), Map.of(), Integer.MIN_VALUE,
+                true, new ServletSecurityElement(Guarded.class.getAnnotation(ServletSecurity.class)));
+        deploy((classes, ctx) -> ANSWERS.put("g", String.valueOf(
+                ctx.getServletRegistration("g").addMapping("/g-too"))), guarded);
+
+        assertEquals("[]", ANSWERS.get("g"));
+        assertEquals(403, get("/g-too").statusCode());
+        assertEquals(403, get("/g").statusCode());
+        assertEquals(200, get("/a").statusCode());
+    }
+
+    /** Servlet 6.1, {@code ServletRegistration.addMapping}: no pattern, or a null one, is refused, and nothing changes. */
+    @Test
+    void addMappingWithoutAPatternOrWithANullOneIsRefused() {
+        var registration = new DynamicServletRegistration("s", Named.class);
+
+        assertThrows(IllegalArgumentException.class, () -> registration.addMapping((String[]) null));
+        assertThrows(IllegalArgumentException.class, registration::addMapping);
+        assertThrows(IllegalArgumentException.class, () -> registration.addMapping("/s", null));
+        assertTrue(registration.getMappings().isEmpty(), registration.getMappings()::toString);
     }
 }

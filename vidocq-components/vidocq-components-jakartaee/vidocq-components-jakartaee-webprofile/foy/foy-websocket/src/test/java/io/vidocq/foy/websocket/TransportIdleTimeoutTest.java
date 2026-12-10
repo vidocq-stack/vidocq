@@ -21,10 +21,13 @@ package io.vidocq.foy.websocket;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.vidocq.foy.websocket.TestSessions.Recorder;
 
+import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.concurrent.locks.LockSupport;
 
 import org.junit.jupiter.api.Test;
 
@@ -36,6 +39,9 @@ import org.junit.jupiter.api.Test;
  * transport's bound, within which pings keep a live peer open.
  */
 class TransportIdleTimeoutTest {
+
+    /** How long a session stays quiet before its timeout is set: a measured wait, the assertions bracket it. */
+    private static final Duration QUIET = Duration.ofMillis(50);
 
     private final FakePeer peer = new FakePeer();
 
@@ -60,30 +66,91 @@ class TransportIdleTimeoutTest {
         assertNull(peer.idleTimeout(), "the operator's setting is the container's own: the transport keeps its bound");
     }
 
+    /**
+     * Asserts that the transport got the bound of a {@code millis} timeout on a session quiet at most since
+     * {@code startNanos}: twice the timeout and 10 seconds, plus twice that quiet time.
+     */
+    private void assertTransportBound(long millis, long startNanos) {
+        Duration bound = peer.idleTimeout();
+        Duration least = Duration.ofMillis(millis).multipliedBy(2).plusSeconds(10);
+        Duration most = FoySession.transportIdleTimeout(millis, System.nanoTime() - startNanos);
+        assertTrue(bound.compareTo(least) >= 0 && bound.compareTo(most) <= 0,
+                () -> bound + " is not between " + least + " and " + most);
+    }
+
     @Test
     void aTimeoutTheApplicationSetsReachesTheTransport() {
+        long start = System.nanoTime();
         FoySession session = TestSessions.open(new Recorder(s -> { }), peer);
 
         session.setMaxIdleTimeout(600_000);
 
-        assertEquals(Duration.ofSeconds(1210), peer.idleTimeout(), "not bounded by the transport's 60 seconds");
+        assertTransportBound(600_000, start);
+        assertTrue(peer.idleTimeout().compareTo(Duration.ofMinutes(20)) > 0, "not bounded by the transport's 60 s");
     }
 
     @Test
     void theTransportsBoundOfTheLongestTimeoutDoesNotOverflow() {
         assertEquals(Duration.ofMillis(Long.MAX_VALUE).multipliedBy(2).plusSeconds(10),
-                FoySession.transportIdleTimeout(Long.MAX_VALUE));
+                FoySession.transportIdleTimeout(Long.MAX_VALUE, 0));
+        assertEquals(Duration.ofMillis(Long.MAX_VALUE).plusNanos(Long.MAX_VALUE).multipliedBy(2).plusSeconds(10),
+                FoySession.transportIdleTimeout(Long.MAX_VALUE, Long.MAX_VALUE));
+    }
+
+    @Test
+    void theQuietTimeAtTheCallWidensTheTransportsBoundTwice() {
+        assertEquals(Duration.ofSeconds(2 * (30 + 7) + 10L),
+                FoySession.transportIdleTimeout(30_000, Duration.ofSeconds(7).toNanos()));
+        assertEquals(Duration.ofSeconds(70), FoySession.transportIdleTimeout(30_000, -1),
+                "a negative quiet time counts as none");
+    }
+
+    /**
+     * A timeout set on a session already quiet counts, in the session, from the call, and in the transport, from its
+     * last activity: the transport's bound grows by twice that quiet time, so neither its ping nor its expiry comes
+     * before the session's own deadline.
+     */
+    @Test
+    void aTimeoutSetOnAQuietSessionWidensTheTransportsBoundByTheQuietTime() {
+        FoySession session = TestSessions.open(new Recorder(s -> { }), peer);
+        session.onPong(ByteBuffer.wrap(new byte[] {1}));
+        long afterTheFrame = System.nanoTime();
+        LockSupport.parkNanos(QUIET.toNanos());
+        long beforeTheCall = System.nanoTime();
+
+        session.setMaxIdleTimeout(1_000);
+
+        long quietAtLeast = beforeTheCall - afterTheFrame;
+        assertTrue(peer.idleTimeout().compareTo(FoySession.transportIdleTimeout(1_000, quietAtLeast)) >= 0,
+                () -> peer.idleTimeout() + " does not count the " + quietAtLeast + " ns the session was quiet");
+    }
+
+    /** A timeout set again does not restart the quiet time: only a frame in or out does. */
+    @Test
+    void anIdleTimeoutSetAgainDoesNotCountAsAFrame() {
+        FoySession session = TestSessions.open(new Recorder(s -> { }), peer);
+        session.setMaxIdleTimeout(600_000);
+        long afterTheFirstCall = System.nanoTime();
+        LockSupport.parkNanos(QUIET.toNanos());
+        long beforeTheSecondCall = System.nanoTime();
+
+        session.setMaxIdleTimeout(600_000);
+
+        long quietAtLeast = beforeTheSecondCall - afterTheFirstCall;
+        assertTrue(peer.idleTimeout().compareTo(FoySession.transportIdleTimeout(600_000, quietAtLeast)) >= 0,
+                () -> peer.idleTimeout() + " restarted the quiet time at the previous call");
     }
 
     @Test
     void noTimeoutLiftsTheTransportsBound() {
+        long start = System.nanoTime();
         FoySession session = TestSessions.open(new Recorder(s -> { }), peer);
 
         session.setMaxIdleTimeout(0);
         assertEquals(Duration.ZERO, peer.idleTimeout());
 
         session.setMaxIdleTimeout(30_000);
-        assertEquals(Duration.ofSeconds(70), peer.idleTimeout());
+        assertTransportBound(30_000, start);
 
         session.setMaxIdleTimeout(-5);
         assertEquals(Duration.ZERO, peer.idleTimeout(), "a negative timeout is none too");
@@ -91,13 +158,14 @@ class TransportIdleTimeoutTest {
 
     @Test
     void aTimeoutSetBeforeTheOpenReachesTheTransportAtTheOpen() {
+        long start = System.nanoTime();
         FoySession session = TestSessions.session(new Recorder(s -> { }));
         session.setMaxIdleTimeout(300_000);
         assertNull(peer.idleTimeout(), "no transport before the open");
 
         session.onOpen(peer);
 
-        assertEquals(Duration.ofSeconds(610), peer.idleTimeout());
+        assertTransportBound(300_000, start);
     }
 
     @Test

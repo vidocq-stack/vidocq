@@ -278,8 +278,9 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   (`setMaxIdleTimeout`, `setDefaultMaxSessionIdleTimeout`) is the plain one, with no ping.
   Chappe has its own idle bound on a WebSocket connection (60 s, a live peer kept open by its
   pings). A timeout the application sets replaces that bound, through
-  `WebSocketPeer.idleTimeout`: twice the timeout and 10 s (`Duration.ZERO`, no bound, for `0`
-  or less), so that Chappe neither ends a session before a longer timeout nor cuts one the
+  `WebSocketPeer.idleTimeout`: twice the timeout plus the time since the session's last frame,
+  and 10 s (`Duration.ZERO`, no bound, for `0` or less; Foy counts a new timeout from the call,
+  Chappe from its last activity), so that Chappe neither ends a session before a longer timeout nor cuts one the
   application left without a timeout (BUG-20261210-52). Chappe pings at half its bound, after
   Foy's timer closed the session: the application's timeout still sends no ping, and Chappe's
   bound is a backstop. The container's own default, the context parameter's included, leaves

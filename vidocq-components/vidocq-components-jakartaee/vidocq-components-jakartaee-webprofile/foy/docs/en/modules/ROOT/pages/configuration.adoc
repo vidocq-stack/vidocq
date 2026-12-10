@@ -788,7 +788,7 @@ vidocq.servlet.max-active-sessions=50000
 
 | `Session.setMaxIdleTimeout(long)`
 | two minutes, kept alive by pings
-| Closes a session that stays silent that long, in milliseconds. The default is the container's: a quiet session is pinged halfway, and only a peer that answers nothing is closed. A timeout set here sends no ping. It also replaces Chappe's own idle bound of the connection (60 seconds, a live peer kept open by pings) [.tag-new]#NEW#, with twice the timeout and 10 seconds, a backstop that never acts first: a longer timeout is not cut short, and `0` or less leaves the connection without any idle bound. With the container's default, Chappe keeps its own.
+| Closes a session that stays silent that long, in milliseconds. The default is the container's: a quiet session is pinged halfway, and only a peer that answers nothing is closed. A timeout set here sends no ping. It also replaces Chappe's own idle bound of the connection (60 seconds, a live peer kept open by pings) [.tag-new]#NEW#, with twice the timeout plus the time since the session's last frame, and 10 seconds: a backstop whose ping and expiry come after the session's own deadline, also when the timeout is set on a session already quiet: a longer timeout is not cut short, and `0` or less leaves the connection without any idle bound. With the container's default, Chappe keeps its own.
 
 | `RemoteEndpoint.Async.setSendTimeout(long)`
 | `0`: none

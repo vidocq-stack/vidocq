@@ -103,7 +103,7 @@ final class FoySession implements Session, WebSocketListener {
     /**
      * What the transport's idle bound adds to twice a timeout the application sets: its ping, at half that bound, then
      * comes 5 seconds after this session's timer expired, however short the timeout, even on a loaded machine
-     * ({@link #transportIdleTimeout(long)}).
+     * ({@link #transportIdleTimeout(long, long)}).
      */
     static final Duration TRANSPORT_IDLE_MARGIN = Duration.ofSeconds(10);
 
@@ -451,7 +451,7 @@ final class FoySession implements Session, WebSocketListener {
      * hears as 1006, {@code "idle timeout"}; {@code 0} or less for none. The container sends no keep-alive ping
      * within a timeout the application sets. The transport's own idle bound follows it, none included, so that it
      * neither ends the session first nor outlives the application's choice (BUG-20261210-52,
-     * {@link #transportIdleTimeout(long)}).
+     * {@link #transportIdleTimeout(long, long)}).
      */
     @Override
     public void setMaxIdleTimeout(long milliseconds) {
@@ -467,9 +467,9 @@ final class FoySession implements Session, WebSocketListener {
 
     /**
      * Runs {@code change} on the idle timeout, then gives the transport, once it is set, the idle bound of a timeout
-     * the application set ({@link #transportIdleTimeout(long)}). The container's own default leaves the transport its
-     * bound, within which the transport's pings keep a live peer open. Under {@link #limitLock}: the timeout set last
-     * is the one the transport keeps.
+     * the application set ({@link #transportIdleTimeout(long, long)}), for a session quiet since the last frame. The
+     * container's own default leaves the transport its bound, within which the transport's pings keep a live peer open.
+     * Under {@link #limitLock}: the timeout set last is the one the transport keeps.
      */
     private void changeIdleTimeout(Runnable change) {
         limitLock.lock();
@@ -477,7 +477,7 @@ final class FoySession implements Session, WebSocketListener {
             change.run();
             WebSocketPeer transport = peer.get();
             if (transport != null && idleTimeoutSetByApplication) {
-                transport.idleTimeout(transportIdleTimeout(maxIdleTimeout));
+                transport.idleTimeout(transportIdleTimeout(maxIdleTimeout, timer.sinceLastFrameNanos()));
             }
         } finally {
             limitLock.unlock();
@@ -485,15 +485,18 @@ final class FoySession implements Session, WebSocketListener {
     }
 
     /**
-     * The transport's idle bound under the session's idle timeout of {@code milliseconds}: {@link Duration#ZERO}, no
-     * bound, for none; otherwise twice the timeout and {@link #TRANSPORT_IDLE_MARGIN}. The transport counts as activity
-     * all that the session's timer counts, and more; it pings a quiet peer at half its bound, so its ping would come
-     * only after this session's timer closed the session: a timeout the application sets stays the plain one of the
-     * API, with no ping, and the transport's bound is left as a backstop.
+     * The transport's idle bound under an idle timeout of {@code milliseconds} set on a session whose last frame went
+     * {@code quietNanos} ago: {@link Duration#ZERO}, no bound, for none; otherwise twice the timeout and that quiet
+     * time, and {@link #TRANSPORT_IDLE_MARGIN}. This session's timer counts the new timeout from the call, the
+     * transport from its last activity, which is no earlier than the last frame; it pings a quiet peer at half its
+     * bound. So its ping comes, and its bound expires, after this session's timer closed the session, also when the
+     * timeout is set on a session already quiet, from any thread: a timeout the application sets stays the plain one
+     * of the API, with no ping, and the transport's bound is left as a backstop.
      */
-    static Duration transportIdleTimeout(long milliseconds) {
+    static Duration transportIdleTimeout(long milliseconds, long quietNanos) {
         return milliseconds > 0
-                ? Duration.ofMillis(milliseconds).multipliedBy(2).plus(TRANSPORT_IDLE_MARGIN)
+                ? Duration.ofMillis(milliseconds).plusNanos(Math.max(0, quietNanos)).multipliedBy(2)
+                        .plus(TRANSPORT_IDLE_MARGIN)
                 : Duration.ZERO;
     }
 

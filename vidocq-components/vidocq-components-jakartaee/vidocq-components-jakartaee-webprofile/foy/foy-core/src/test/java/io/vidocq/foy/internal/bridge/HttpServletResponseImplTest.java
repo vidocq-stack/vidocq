@@ -51,6 +51,50 @@ class HttpServletResponseImplTest {
                 });
     }
 
+    /** A request under {@code contextPath} whose session {@code X} is tracked by URL only. */
+    private static jakarta.servlet.http.HttpServletRequest urlTrackedRequest(String contextPath, String uri) {
+        ClassLoader loader = HttpServletResponseImplTest.class.getClassLoader();
+        var context = (jakarta.servlet.ServletContext) java.lang.reflect.Proxy.newProxyInstance(loader,
+                new Class<?>[] {jakarta.servlet.ServletContext.class},
+                (proxy, method, args) -> "getEffectiveSessionTrackingModes".equals(method.getName())
+                        ? Set.of(jakarta.servlet.SessionTrackingMode.URL) : null);
+        var session = (jakarta.servlet.http.HttpSession) java.lang.reflect.Proxy.newProxyInstance(loader,
+                new Class<?>[] {jakarta.servlet.http.HttpSession.class},
+                (proxy, method, args) -> "getId".equals(method.getName()) ? "X" : null);
+        return (jakarta.servlet.http.HttpServletRequest) java.lang.reflect.Proxy.newProxyInstance(loader,
+                new Class<?>[] {jakarta.servlet.http.HttpServletRequest.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getServletContext" -> context;
+                    case "isRequestedSessionIdFromCookie" -> false;
+                    case "getSession" -> session;
+                    case "getContextPath" -> contextPath;
+                    case "getRequestURI" -> uri;
+                    default -> null;
+                });
+    }
+
+    /**
+     * BUG-20261210-54: a URL made of a query alone gets the session id after the request's last segment, which it then
+     * names, and only when that leads back to the request's path; otherwise it is left unchanged.
+     */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', value = {
+            "/ctx | /ctx/s/page              | page;jsessionid=X?a=b",
+            "/ctx | /ctx/s/page;jsessionid=X | page;jsessionid=X?a=b",
+            "/ctx | /ctx/s/x:y               | ./x:y;jsessionid=X?a=b",
+            "/ctx | /ctx                     | ?a=b",
+            "/ctx | /ctx/                    | ?a=b",
+            "/ctx | /ctx/s/                  | ?a=b",
+            "/ctx | /ctx/s/;p=1              | ?a=b",
+            "''   | /page                    | page;jsessionid=X?a=b",
+            "''   | /                        | ?a=b"
+    })
+    void aQueryAloneNamesTheRequestsLastSegmentOrStaysUnchanged(String contextPath, String uri, String expected) {
+        var res = new HttpServletResponseImpl();
+        res.bindRequest(urlTrackedRequest(contextPath, uri));
+        assertEquals(expected, res.encodeURL("?a=b"));
+    }
+
     private static String redirectLocation(String requestUri, String location) throws IOException {
         var res = new HttpServletResponseImpl();
         res.bindRequest(request(requestUri));

@@ -719,8 +719,9 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
      * session whose id another request changed (a login) is not encoded: only the request that
      * changed it names the new id (BUG-20261206-106). A URL made of a query alone ({@code ?a=b}) leads to the request's
      * own path: the id goes after that path's last segment, without its path parameters, which the URL then names
-     * ({@code page;jsessionid=X?a=b}), since {@code ;jsessionid=X?a=b} would lead to its parent directory
-     * (BUG-20261210-54).
+     * ({@code page;jsessionid=X?a=b}), since {@code ;jsessionid=X?a=b} would lead to its parent directory. When that
+     * segment is empty ({@code /ctx/dir/}) or is the context root itself ({@code /ctx}), no URL with the id leads back
+     * to the same path: the URL is returned unchanged, as Tomcat does (BUG-20261210-54).
      */
     @Override public String encodeURL(String url) {
         if (url == null || boundRequest == null) return url;
@@ -732,19 +733,26 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
         if (id == null || !targetsThisApplication(url)) return url;
         String path = beforeQueryAndFragment(url);
         String rest = url.substring(path.length());
-        return (path.isEmpty() ? lastSegmentOfTheRequest() : path) + ";jsessionid=" + id + rest;
+        String target = path.isEmpty() ? lastSegmentOfTheRequest() : path;
+        if (target == null) return url;
+        return target + ";jsessionid=" + id + rest;
     }
 
     /**
      * The last segment of the request URI, without its path parameters (a {@code ;jsessionid} the client sent among
-     * them): empty when the URI ends with {@code /}, where {@code ;jsessionid=X} names that same directory. A segment
-     * holding a {@code :} starts with {@code ./}, so that a browser does not read its start as a scheme.
+     * them), for a URL made of a query alone; {@code null} when it is empty or the request URI is not under the
+     * context path and a slash (the context root {@code /ctx} itself): {@code ;jsessionid=X} would then name another
+     * path. A segment holding a {@code :} starts with {@code ./}, so that a browser does not read its start as a
+     * scheme.
      */
     private String lastSegmentOfTheRequest() {
         String uri = boundRequest.getRequestURI();
+        String contextPath = boundRequest.getContextPath();
+        if (uri == null || !uri.startsWith((contextPath == null ? "" : contextPath) + "/")) return null;
         String segment = uri.substring(uri.lastIndexOf('/') + 1);
         int parameters = segment.indexOf(';');
         String name = parameters < 0 ? segment : segment.substring(0, parameters);
+        if (name.isEmpty()) return null;
         return name.indexOf(':') < 0 ? name : "./" + name;
     }
 
