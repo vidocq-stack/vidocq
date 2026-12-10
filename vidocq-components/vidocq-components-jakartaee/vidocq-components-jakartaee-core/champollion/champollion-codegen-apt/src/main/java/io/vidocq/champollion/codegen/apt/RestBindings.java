@@ -90,6 +90,8 @@ final class RestBindings {
     private static final String PROPERTY = "property ";
     private static final String QUOTED_PROPERTY = "property \"";
     private static final String TYPE = "type ";
+    /** What follows the annotation a note names when the generated code leaves its type to the runtime. */
+    private static final String RUNTIME_ONLY = ", a customisation only the runtime implements";
     /** The element of an annotation that holds its main value. */
     private static final String VALUE = "value";
     private static final String CREATOR_PARAMETER = "@JsonbCreator parameter ";
@@ -638,7 +640,7 @@ final class RestBindings {
     private static String unsupportedAnnotation(List<? extends AnnotationMirror> annotations) {
         return annotations.stream().filter(a -> nameOf(a).startsWith(JSONB_ANNOTATIONS))
                 .filter(a -> !TYPE_ANNOTATIONS.contains(nameOf(a))).findFirst()
-                .map(a -> "@" + simpleNameOf(a) + ", a customisation only the runtime implements").orElse(null);
+                .map(a -> "@" + simpleNameOf(a) + RUNTIME_ONLY).orElse(null);
     }
 
     /** Two properties with one JSON name, or a property type the generated code cannot map; {@code null} when none. */
@@ -1417,7 +1419,7 @@ final class RestBindings {
         for (String codec : List.of(JSONB_TYPE_ADAPTER, JSONB_TYPE_SERIALIZER, JSONB_TYPE_DESERIALIZER)) {
             if (hasAnnotation(element, codec)) {
                 return TYPE + name + " carries @" + codec.substring(codec.lastIndexOf('.') + 1)
-                        + ", a customisation only the runtime implements";
+                        + RUNTIME_ONLY;
             }
         }
         return null;
@@ -1588,7 +1590,7 @@ final class RestBindings {
             for (AnnotationMirror a : m.getAnnotationMirrors()) {
                 String n = nameOf(a);
                 if (n.startsWith(JSONB_ANNOTATIONS) && !PROPERTY_ANNOTATIONS.contains(n)) {
-                    return "@" + simpleNameOf(a) + ", a customisation only the runtime implements";
+                    return "@" + simpleNameOf(a) + RUNTIME_ONLY;
                 }
             }
         }
