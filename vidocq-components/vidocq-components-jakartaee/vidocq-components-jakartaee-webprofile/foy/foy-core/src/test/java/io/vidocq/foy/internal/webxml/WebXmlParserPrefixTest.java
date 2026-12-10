@@ -103,4 +103,39 @@ class WebXmlParserPrefixTest {
                 """));
         assertTrue(e.getMessage().contains("<url-pattern>"), e.getMessage());
     }
+
+    /** The DTD of Servlet 2.2 and 2.3 allows a collection without a pattern: it is skipped, not fatal. */
+    @Test
+    void aServlet23CollectionWithoutAUrlPatternIsSkipped() throws IOException {
+        var d = parse("""
+                <web-app version="2.3">
+                  <security-constraint>
+                    <web-resource-collection><web-resource-name>none</web-resource-name></web-resource-collection>
+                    <web-resource-collection>
+                      <web-resource-name>admin</web-resource-name><url-pattern>/admin/*</url-pattern>
+                    </web-resource-collection>
+                    <auth-constraint><role-name>admin</role-name></auth-constraint>
+                  </security-constraint>
+                  <security-constraint>
+                    <web-resource-collection><web-resource-name>empty</web-resource-name></web-resource-collection>
+                  </security-constraint>
+                </web-app>
+                """);
+
+        assertEquals(1, d.securityConstraints().size());
+        var constraint = d.securityConstraints().getFirst();
+        assertEquals(1, constraint.collections().size());
+        assertEquals("admin", constraint.collections().getFirst().name());
+        assertEquals(List.of("admin"), constraint.rolesAllowed());
+    }
+
+    @Test
+    void aServlet23ConstraintWithoutACollectionStillFailsTheDescriptor() {
+        var e = assertThrows(IOException.class, () -> parse("""
+                <web-app version="2.3">
+                  <security-constraint><auth-constraint><role-name>admin</role-name></auth-constraint></security-constraint>
+                </web-app>
+                """));
+        assertTrue(e.getMessage().contains("<web-resource-collection>"), e.getMessage());
+    }
 }

@@ -231,8 +231,10 @@ public final class WebXmlParser {
                 case "response-character-encoding" -> responseEncoding = text(e);
                 case "default-context-path" -> defaultContextPath = text(e);
                 case "deny-uncovered-http-methods" -> denyUncovered = true;
-                case "security-constraint" ->
-                        securityConstraints.add(WebXmlSecurityParser.parseSecurityConstraint(e, legacy));
+                case "security-constraint" -> {
+                    var constraint = WebXmlSecurityParser.parseSecurityConstraint(e, legacy);
+                    if (constraint != null) securityConstraints.add(constraint);
+                }
                 case "login-config" -> loginConfig = WebXmlSecurityParser.parseLoginConfig(e);
                 case "security-role" -> securityRole(e);
                 case "locale-encoding-mapping-list" -> localeEncodingMappings(e);

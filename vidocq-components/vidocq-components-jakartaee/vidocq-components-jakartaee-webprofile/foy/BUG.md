@@ -6,8 +6,8 @@
 - Symptom: every `getAsyncRemote()` send went into an unbounded `ConcurrentLinkedQueue` drained by one thread that a
   peer slows by not reading. The default send timeout is `0`, and with a timeout only the send being written had a
   deadline. An endpoint that broadcasts or pushes through the async remote let a peer that reads slowly enough to
-  dodge Chappe's per-write `writeTimeout` grow the heap without limit (measured during the triage: 10,000 sends of
-  4 KiB to a peer holding its writes were all accepted, none failed, 42 MiB retained). When a send timeout expired,
+  dodge Chappe's per-write `writeTimeout` grow the heap without limit (10,000 sends of 4 KiB to a peer holding its
+  writes were all accepted, none failed, 42 MiB retained). When a send timeout expired,
   the close it started waited for Chappe's write lock while the remote still accepted and queued sends.
 - Repro: `AsyncSendQueueTest` (`foy-websocket`): with the bound disabled,
   `aSendBeyondTheMostQueuedSendsFailsWhatWaitsAndClosesTheSession` and `aSendBeyondTheMostQueuedBytesFails` saw the
@@ -52,7 +52,10 @@
   `120000` instead of `0`; a client that answers no ping is cut after two minutes of silence.
 - Open: a client that answers the pings (any WebSocket library does) still holds its connection as long as it likes;
   that needs a connection limit in Chappe (not changed here: Chappe is outside this fix). Vidocq has no configuration
-  key for the new context parameter yet.
+  key for the new context parameter yet. An outgoing message does not count as activity, and the ping waits behind
+  the write in progress: when writing to a slow client takes more than half the timeout (60 s by default) and the
+  client sends nothing meanwhile, the ping goes out too late for its pong, and a slow but healthy client is closed as
+  idle.
 
 ## BUG-20261210-15 — WebSocket: the session URI is built from the raw request target, not the matched path
 
@@ -88,11 +91,16 @@
 - Status: FIXED on `fix/foy-servlet-misc`. `DynamicFilterRegistration.markDeclaredMappings` marks the model's
   mappings once the deployer copied them into the registration; what is added after (`addedMappings`) joins the
   dynamic mappings with the declared filter's instance, before or after the declared ones as `isMatchAfter` says
-  (`aDeclaredMappingIsRoutedOnceWhenCodeAddsAnother` keeps the declared mapping routed once).
+  (`aDeclaredMappingIsRoutedOnceWhenCodeAddsAnother` keeps the declared mapping routed once). Once the deployer read
+  the registrations (after the initializers and the `contextInitialized` listeners, before any servlet `init()`),
+  they are frozen: `addMapping`, `addMappingForUrlPatterns`, `addMappingForServletNames`, `addServlet` and
+  `addFilter` throw `IllegalStateException`, as after the initialization of the context, where they were accepted,
+  reported and never routed (`aChangeAfterTheDeployerReadTheRegistrationsIsRefused`: a load-on-startup servlet's
+  `init()`). Tomcat refuses them the same way.
 - Open (read, not run): a mapping added in code to a declared servlet
-  (`getServletRegistration(name).addMapping`) is reported the same way, while the dispatcher routes the model's
-  patterns only (`WebAppDeployer.ServletUnit.patterns`): those URLs answer as if the mapping did not exist (another
-  servlet, or 404). Not changed here.
+  (`getServletRegistration(name).addMapping`) by an initializer or a listener is reported, while the dispatcher routes
+  the model's patterns only (`WebAppDeployer.ServletUnit.patterns`): those URLs answer as if the mapping did not exist
+  (another servlet, or 404). Not changed here.
 
 ## BUG-20261210-13 — `encodeURL` appends the session id to URLs that a browser resolves elsewhere
 
@@ -112,6 +120,12 @@
   not parse as a `URI`, is returned unchanged. A relative reference is resolved against the request URI; the path,
   without its path parameters and its dot segments (plain or `%2e`), must lie under the context path, and must not
   climb above the root. An absolute URL still needs the request's scheme, host and port (Tomcat's `isEncodeable`).
+  Only the part before the first `?` or `#` is parsed: the query and the fragment do not change where the URL leads,
+  and `URI` refuses characters a browser sends there as they are (`page?q=a|b`, `/ctx/x?f={"a":1}` kept no session
+  id).
+- Open: the context path is compared as `getContextPath()` gives it, decoded, with the raw path of the URL: under a
+  context path holding a space or a non-ASCII character, `encodeURL` leaves the application's own URLs unchanged
+  (a client without cookies then loses its session; no id leaks elsewhere).
 
 ## BUG-20261210-14 — A namespace-prefixed `web.xml` loses its security constraints without an error
 
@@ -125,10 +139,12 @@
   `collections=[]`, `prefixedServletsMappingsAndParametersAreRead` an empty context parameter map.
 - Cause: `childrenByTag` compared `getTagName()`, the qualified name, where the top level compared `localName`.
 - Status: FIXED on `fix/foy-servlet-misc`. Every nested lookup matches the local name. A `<security-constraint>` with
-  no `<web-resource-collection>`, or a collection with no `<url-pattern>`, now fails the descriptor (`invalid web.xml:
-  ...`): the schema requires both, and such a constraint protects nothing
-  (`aSecurityConstraintWithoutACollectionFailsTheDescriptor`, `aCollectionWithoutAUrlPatternFailsTheDescriptor`).
-  Before, it was accepted and ignored.
+  no `<web-resource-collection>` now fails the descriptor (`invalid web.xml: ...`): every version requires one. So
+  does a collection with no `<url-pattern>` in a descriptor of Servlet 2.4 or later, whose schema requires one: such
+  a constraint protects nothing (`aSecurityConstraintWithoutACollectionFailsTheDescriptor`,
+  `aCollectionWithoutAUrlPatternFailsTheDescriptor`). Before, it was accepted and ignored. The DTD of Servlet 2.2 and
+  2.3 allows a collection without a pattern: there it is skipped with a warning, and so is a constraint left with no
+  collection (`aServlet23CollectionWithoutAUrlPatternIsSkipped`).
 
 ## BUG-20261209-128 — `OPTIONS *` reaches the application's `/` servlet past security constraints and filters
 

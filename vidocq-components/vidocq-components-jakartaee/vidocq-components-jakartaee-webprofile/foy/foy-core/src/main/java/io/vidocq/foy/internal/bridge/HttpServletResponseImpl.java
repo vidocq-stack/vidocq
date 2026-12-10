@@ -788,13 +788,13 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
     }
 
     /**
-     * The raw path the relative reference {@code url} names, resolved against the request URI; {@code null} when it
-     * does not parse as a URI reference.
+     * The raw path the relative reference {@code url} names, resolved against the request URI; {@code null} when its
+     * part before the query and the fragment does not parse as a URI reference.
      */
     private String pathAgainstTheRequest(String url) {
         String ref;
         try {
-            ref = new URI(url).getRawPath();
+            ref = new URI(beforeQueryAndFragment(url)).getRawPath();
         } catch (URISyntaxException _) {
             return null;
         }
@@ -802,6 +802,19 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
         String base = boundRequest.getRequestURI();
         if (ref.isEmpty()) return base;
         return base.substring(0, base.lastIndexOf('/') + 1) + ref;
+    }
+
+    /**
+     * {@code url} up to its first {@code ?} or {@code #}: the query and the fragment do not change where it leads,
+     * and {@link URI} refuses characters a browser sends there as they are, such as {@code |}, {@code {}} or
+     * {@code "}.
+     */
+    private static String beforeQueryAndFragment(String url) {
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c == '?' || c == '#') return url.substring(0, i);
+        }
+        return url;
     }
 
     /**
@@ -833,9 +846,10 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
      * scheme, host and port as the request; {@code null} otherwise.
      */
     private String pathOnThisServer(String url) {
+        String target = beforeQueryAndFragment(url);
         URI uri;
         try {
-            uri = new URI(url.startsWith("//") ? boundRequest.getScheme() + ":" + url : url);
+            uri = new URI(target.startsWith("//") ? boundRequest.getScheme() + ":" + target : target);
         } catch (URISyntaxException _) {
             return null;
         }

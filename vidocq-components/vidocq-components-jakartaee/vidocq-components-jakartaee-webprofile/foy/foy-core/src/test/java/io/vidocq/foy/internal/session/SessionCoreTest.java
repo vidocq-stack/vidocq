@@ -131,7 +131,11 @@ class SessionCoreTest {
                                     + "/ctx/../other-app/x")
                             + "|ABOVE_ROOT=" + resp.encodeURL("/../../ctx/x")
                             + "|UNPARSABLE=" + resp.encodeURL("page{x}")
-                            + "|SIBLING=" + resp.encodeURL("../t"));
+                            + "|SIBLING=" + resp.encodeURL("../t")
+                            + "|QUERY=" + resp.encodeURL("page?f={\"a\":1}")
+                            + "|FRAGMENT=" + resp.encodeURL("/ctx/x#{y}")
+                            + "|ABS_QUERY=" + resp.encodeURL("http://localhost:" + req.getServerPort()
+                                    + "/ctx/x?q={b}"));
                 }
                 case "peek" -> {
                     HttpSession s = req.getSession(false);
@@ -725,6 +729,10 @@ class SessionCoreTest {
         assertEquals("/../../ctx/x", r.value("ABOVE_ROOT"));
         assertEquals("page{x}", r.value("UNPARSABLE"));
         assertEquals("../t;jsessionid=" + id, r.value("SIBLING"));
+        // The query and the fragment do not change where the URL leads: characters URI refuses there are kept.
+        assertEquals("page;jsessionid=" + id + "?f={\"a\":1}", r.value("QUERY"));
+        assertEquals("/ctx/x;jsessionid=" + id + "#{y}", r.value("FRAGMENT"));
+        assertEquals("http://localhost:" + port + "/ctx/x;jsessionid=" + id + "?q={b}", r.value("ABS_QUERY"));
     }
 
     @Test

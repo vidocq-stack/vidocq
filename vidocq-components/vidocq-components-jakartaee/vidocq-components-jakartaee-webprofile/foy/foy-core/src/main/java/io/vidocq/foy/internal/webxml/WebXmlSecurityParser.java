@@ -75,20 +75,26 @@ final class WebXmlSecurityParser {
     }
 
     /**
-     * A {@code <security-constraint>}. The schema requires at least one {@code <web-resource-collection>}, each with at
-     * least one {@code <url-pattern>}: a constraint without them would protect nothing, so it fails the descriptor
-     * rather than being kept empty.
+     * A {@code <security-constraint>}. Every version requires at least one {@code <web-resource-collection>}, and the
+     * schema of Servlet 2.4 and later requires each to hold at least one {@code <url-pattern>}: a constraint without
+     * them would protect nothing, so it fails the descriptor rather than being kept empty. The DTD of Servlet 2.2 and
+     * 2.3 ({@code legacy}) allows a collection without a pattern: it is skipped with a warning, and so is the
+     * constraint when no collection is left; {@code null} then.
      */
     static SecurityDefs.SecurityConstraintDef parseSecurityConstraint(Element e, boolean legacy) {
         var collections = new ArrayList<SecurityDefs.WebResourceCollectionDef>();
-        for (Element c : childrenByTag(e, "web-resource-collection")) {
+        var elements = childrenByTag(e, "web-resource-collection");
+        for (Element c : elements) {
             var col = new SecurityDefs.WebResourceCollectionDef(
                     firstText(c, "web-resource-name"), texts(c, "url-pattern").stream()
                             .map(u -> WebXmlParser.lenientPattern(u, legacy)).toList(),
                     texts(c, "http-method"), texts(c, "http-method-omission"));
             if (col.urlPatterns().isEmpty()) {
-                throw new IllegalArgumentException("<web-resource-collection> '" + col.name()
-                        + "' of a <security-constraint> has no <url-pattern>");
+                String problem = "<web-resource-collection> '" + col.name()
+                        + "' of a <security-constraint> has no <url-pattern>";
+                if (!legacy) throw new IllegalArgumentException(problem);
+                LOG.log(System.Logger.Level.WARNING, problem + "; it protects nothing and is skipped");
+                continue;
             }
             if (!col.httpMethods().isEmpty() && !col.httpMethodOmissions().isEmpty()) {
                 LOG.log(System.Logger.Level.WARNING, "<web-resource-collection> '" + col.name()
@@ -96,8 +102,13 @@ final class WebXmlSecurityParser {
             }
             collections.add(col);
         }
-        if (collections.isEmpty()) {
+        if (elements.isEmpty()) {
             throw new IllegalArgumentException("a <security-constraint> has no <web-resource-collection>");
+        }
+        if (collections.isEmpty()) {
+            LOG.log(System.Logger.Level.WARNING, "a <security-constraint> has no <web-resource-collection> with a"
+                    + " <url-pattern>; it protects nothing and is skipped");
+            return null;
         }
         List<String> roles = null;
         for (Element ac : childrenByTag(e, "auth-constraint")) {
