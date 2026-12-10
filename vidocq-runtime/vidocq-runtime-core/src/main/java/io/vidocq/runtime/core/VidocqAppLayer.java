@@ -500,7 +500,7 @@ public final class VidocqAppLayer {
     }
 
     /** The sjar key provider when vauban-sjar is present, otherwise an empty context. */
-    private static PluginContext pluginContext() {
+    static PluginContext pluginContext() {
         try {
             var providerClass = Class.forName("io.vidocq.vauban.sjar.SjarKeyProvider");
             return (PluginContext) providerClass.getDeclaredConstructor().newInstance();
