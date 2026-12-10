@@ -628,7 +628,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         pw.println("        JsonParser.Event e = p.next();");
         pw.println("        if (e == JsonParser.Event.VALUE_NULL) return null;");
         pw.println("        if (e != JsonParser.Event.START_OBJECT) {");
-        pw.println("            " + THROW_JSONB + "\"Expected START_OBJECT, got \" + e);");
+        pw.println(INDENT_12 + THROW_JSONB + "\"Expected START_OBJECT, got \" + e);");
         pw.println(CLOSE_8);
         for (var c : comps) {
             emitReadDeclaration(pw, c);
