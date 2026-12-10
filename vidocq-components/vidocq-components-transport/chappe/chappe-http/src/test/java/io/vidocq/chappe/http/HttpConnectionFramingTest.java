@@ -59,6 +59,21 @@ class HttpConnectionFramingTest {
             .body(Body.of(new ByteArrayInputStream("streamed".getBytes(StandardCharsets.US_ASCII))))
             .build();
 
+    /**
+     * An HTTP/1.0 request of the method {@code %s} that keeps its connection, then an HTTP/1.1 request that closes it.
+     * Each line ends with CRLF: the {@code \r} escape before each line end of the text block.
+     */
+    private static final String KEPT_ALIVE_THEN_CLOSE = """
+            %s /a HTTP/1.0\r
+            Host: h\r
+            Connection: keep-alive\r
+            \r
+            GET /b HTTP/1.1\r
+            Host: h\r
+            Connection: close\r
+            \r
+            """;
+
     /** Answers the body it read whole. */
     private static final Handler ECHO = request ->
             Response.ok(new String(request.body().asInputStream().readAllBytes(), StandardCharsets.US_ASCII));
@@ -155,11 +170,7 @@ class HttpConnectionFramingTest {
      */
     @Test
     void aBodyOfUnknownLengthEndsAnHttp10KeptAliveConnection() throws IOException {
-        String response = exchange(
-                UNKNOWN_LENGTH,
-                "GET /a HTTP/1.0\r\nHost: h\r\nConnection: keep-alive\r\n\r\n"
-                        + "GET /b HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
-                false);
+        String response = exchange(UNKNOWN_LENGTH, KEPT_ALIVE_THEN_CLOSE.formatted("GET"), false);
         String lower = response.toLowerCase(Locale.ROOT);
 
         assertEquals(1, response.split("HTTP/1\\.1 ", -1).length - 1, response);
@@ -171,11 +182,7 @@ class HttpConnectionFramingTest {
     /** A HEAD answer has no body to delimit: the HTTP/1.0 connection stays open for the next request. */
     @Test
     void aHeadAnswerKeepsAnHttp10KeptAliveConnection() throws IOException {
-        String response = exchange(
-                UNKNOWN_LENGTH,
-                "HEAD /a HTTP/1.0\r\nHost: h\r\nConnection: keep-alive\r\n\r\n"
-                        + "GET /b HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
-                false);
+        String response = exchange(UNKNOWN_LENGTH, KEPT_ALIVE_THEN_CLOSE.formatted("HEAD"), false);
 
         assertEquals(2, response.split("HTTP/1\\.1 ", -1).length - 1, response);
     }
