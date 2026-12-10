@@ -290,6 +290,53 @@ class ChappeListenerBindingTest {
                 "a configured listener keeps Chappe's default");
     }
 
+    @Test
+    void everyListenerKeepsChappesLimitsByDefault() {
+        bootstrap.onStart(context());
+
+        Server server = bootstrap.servers().get(0);
+        assertEquals(10_000, server.config().maxConnections());
+        assertEquals(Duration.ofMinutes(5), server.config().streamIdleTimeout());
+    }
+
+    @Test
+    void theLimitsOfTheConfigurationReachEveryListener() {
+        ChappeMountPoint.instance().declareListener(ChappeListener.http("dev", "127.0.0.1", 0),
+                new ListenerOptions(false, true, null, null));
+
+        bootstrap.onStart(context(
+                "vidocq.http.max-connections", "-1", "vidocq.http.stream-idle-timeout", "PT30M"));
+
+        for (Server server : bootstrap.servers()) {
+            assertEquals(-1, server.config().maxConnections());
+            assertEquals(Duration.ofMinutes(30), server.config().streamIdleTimeout());
+        }
+        assertEquals(2, bootstrap.servers().size());
+    }
+
+    @Test
+    void aLimitThatDoesNotParseFailsTheStartWithNothingListening() {
+        FakeExtensionContext zero = context("vidocq.http.max-connections", "0");
+
+        assertEquals("vidocq.http.max-connections is a positive number of connections, or -1 for no limit, got '0'",
+                assertThrows(IllegalArgumentException.class, () -> bootstrap.onStart(zero)).getMessage());
+        assertTrue(bootstrap.servers().isEmpty(), "nothing started");
+    }
+
+    @Test
+    void theLimitsRefuseWhatDoesNotParse() {
+        var notANumber = TestConfig.of(Map.of("vidocq.http.max-connections", "many"));
+        var belowMinusOne = TestConfig.of(Map.of("vidocq.http.max-connections", "-2"));
+        var notADuration = TestConfig.of(Map.of("vidocq.http.stream-idle-timeout", "5 minutes"));
+
+        assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notANumber));
+        assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(belowMinusOne));
+        assertTrue(assertThrows(IllegalArgumentException.class, () -> ServerLimits.from(notADuration)).getMessage()
+                .startsWith("vidocq.http.stream-idle-timeout is an ISO-8601 duration"));
+        assertEquals(new ServerLimits(20, Duration.ZERO), ServerLimits.from(TestConfig.of(Map.of(
+                "vidocq.http.max-connections", " 20 ", "vidocq.http.stream-idle-timeout", "PT0S"))));
+    }
+
     private static HttpResponse<String> get(String url) throws Exception {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
         return client.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(3)).GET().build(),

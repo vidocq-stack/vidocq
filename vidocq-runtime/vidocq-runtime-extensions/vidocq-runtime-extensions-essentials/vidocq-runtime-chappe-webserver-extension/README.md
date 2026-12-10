@@ -107,6 +107,15 @@ request as its client sent it to the first trusted proxy (scheme, remote address
 same, an open WebSocket included. Nobody is trusted by default; a request of any other peer is served without these headers. A named listener
 has its own keys, `vidocq.chappe.listener.<name>.proxy.*`.
 
+Limits of every listener, each on its own (Chappe's defaults when unset):
+
+```properties
+# the most connections a listener handles at once; at the limit new clients wait in the backlog; -1 for no limit
+vidocq.http.max-connections=10000
+# how long a gRPC call over HTTP/2 may wait for its client while no data moves on its stream; PT0S for no bound
+vidocq.http.stream-idle-timeout=PT5M
+```
+
 A listener of `vidocq.chappe.listeners` speaks TLS with key material of its own (Vidocq/vidocq#877): the same keys
 under `vidocq.chappe.listener.<name>.tls.`. It takes nothing from `vidocq.tls.*`, and the `default` listener takes
 none of these keys.

@@ -78,6 +78,8 @@ import java.util.Optional;
  *       {@value ChappeListener#HTTPS} listeners trust to say the scheme, the client address and the host of a
  *       request, and {@code vidocq.chappe.listener.<name>.proxy.*} those of any other listener
  *       ({@link ProxySettings}, {@link ForwardedRequests}); none by default</li>
+ *   <li>{@code vidocq.http.max-connections} and {@code vidocq.http.stream-idle-timeout} — the connection limit and
+ *       the gRPC stream idle bound of every listener, each on its own ({@link ServerLimits}); Chappe's defaults</li>
  *   <li>{@value #PORT_FILE} — internal to the test launcher of {@code @VidocqTest}: the file the default listener
  *       writes the port it bound to</li>
  * </ul>
@@ -121,6 +123,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     private ChappeMountPoint mountPoint;
     /** The trusted proxies of the listeners that have some, by listener name. */
     private Map<String, ProxySettings> proxies = Map.of();
+    /** The limits every listener's server applies. */
+    private ServerLimits limits = ServerLimits.DEFAULTS;
 
     /** The listeners of {@link #servers}, same order: a restart records the address under the listener's name. */
     private final List<ChappeListener> serverListeners = new ArrayList<>();
@@ -184,6 +188,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
                 TlsConfiguration.HTTPS_PREFIX + "*",
                 TlsConfiguration.TLS_PREFIX + "*",
                 TlsConfiguration.INSECURE_REQUESTS,
+                ServerLimits.MAX_CONNECTIONS_KEY,
+                ServerLimits.STREAM_IDLE_TIMEOUT_KEY,
                 ProxySettings.HTTP_PREFIX + "*");
     }
 
@@ -205,6 +211,7 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         UndeclaredListeners.check(mountPoint, context.config(), https != null);
         // Read before any server starts, as the TLS keys: a mistake fails the boot with nothing listening.
         this.proxies = proxies(context.config(), https != null);
+        this.limits = ServerLimits.from(context.config());
 
         for (Runnable h : mountPoint.beforeStartHooks()) {
             runHookSilently(h, "beforeStart");
@@ -293,13 +300,13 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
         Server server;
         boolean fellBack = false;
         try {
-            server = startServer(l, l.port(), options, handler, tls);
+            server = startServer(l, l.port(), options, handler, tls, limits);
         } catch (RuntimeException failed) {
             if (!options.anyPortWhenTaken() || l.port() == 0 || !portTaken(failed)) {
                 throw failed;
             }
             try {
-                server = startServer(l, 0, options, handler, tls);
+                server = startServer(l, 0, options, handler, tls, limits);
             } catch (RuntimeException alsoFailed) {
                 failed.addSuppressed(alsoFailed);
                 throw failed;
@@ -407,8 +414,8 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
     }
 
     private static Server startServer(ChappeListener l, int port, ListenerOptions options, Handler router,
-                                      TlsConfiguration.Https tls) {
-        Server.Builder builder = Server.builder()
+                                      TlsConfiguration.Https tls, ServerLimits limits) {
+        Server.Builder builder = limits.applyTo(Server.builder())
                 .host(l.host())
                 .port(port)
                 .handler(router);

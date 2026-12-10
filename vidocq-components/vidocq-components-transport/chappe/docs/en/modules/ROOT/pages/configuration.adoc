@@ -569,6 +569,21 @@ These values of the server are fixed in a Vidocq application:
 | The requests in progress have that long to end.
 |===
 
+Two limits have a key [.tag-new]#NEW#, which applies to every listener, each on its own:
+
+[cols="3,2,5"]
+|===
+| Key | Default | Description
+
+| `vidocq.http.max-connections`
+| `10000`
+| The most connections a listener handles at once. At the limit new clients wait in the backlog until one ends. `-1` for no limit; `0` and below `-1` fail the start. Keep it below the file descriptor limit of the process. xref:reference.adoc#connection-limit[Details]
+
+| `vidocq.http.stream-idle-timeout`
+| `PT5M`
+| How long a gRPC call over HTTP/2 may wait for its client's next message while no data moves on its stream either way, as an ISO-8601 duration. `PT0S` for no bound. Raise it for streaming calls that stay silent longer. xref:reference.adoc#timeouts[Details]
+|===
+
 What each of them covers exactly: xref:reference.adoc#timeouts[Timeouts] and xref:reference.adoc#request-body-limits[Request body limits]. To accept larger uploads, send them in parts, or run <<standalone,Chappe from a `main`>>, where each value is a method.
 
 HTTP/2 has no key either: the server speaks it to a client that asks for it, over HTTPS (negotiated during the handshake) and over plain HTTP (when the client starts with it).
