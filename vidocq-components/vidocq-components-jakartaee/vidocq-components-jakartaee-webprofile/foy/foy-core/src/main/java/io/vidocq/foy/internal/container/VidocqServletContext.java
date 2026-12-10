@@ -148,15 +148,19 @@ public final class VidocqServletContext implements ServletContext {
     }
 
     /** Indicates whether {@code pattern} is already mapped to a servlet other than
-     *  {@code selfName}, either from web.xml or another
-     *  {@link DynamicServletRegistration}. Used by addMapping (§4.4)
+     *  {@code selfName}: from web.xml, or by another registration, dynamic or declared, its mappings added in
+     *  code included (BUG-20261210-53). Used by addMapping (§4.4)
      *  to enforce all-or-nothing conflict semantics. */
     public boolean isUrlPatternMappedElsewhere(String selfName, String pattern) {
         if (pattern == null) return false;
         if (reservedUrlPatterns.contains(pattern)) return true;
-        for (var entry : dynamicServlets.entrySet()) {
-            if (entry.getKey().equals(selfName)) continue;
-            if (entry.getValue().getMappings().contains(pattern)) return true;
+        return mappedByAnother(dynamicServlets, selfName, pattern) || mappedByAnother(staticServlets, selfName, pattern);
+    }
+
+    private static boolean mappedByAnother(Map<String, DynamicServletRegistration> registrations, String selfName,
+                                           String pattern) {
+        for (var entry : registrations.entrySet()) {
+            if (!entry.getKey().equals(selfName) && entry.getValue().getMappings().contains(pattern)) return true;
         }
         return false;
     }
@@ -166,6 +170,10 @@ public final class VidocqServletContext implements ServletContext {
     }
     public Map<String, DynamicFilterRegistration> dynamicFilterRegistrations() {
         return java.util.Collections.unmodifiableMap(dynamicFilters);
+    }
+    /** The registrations of the servlets the descriptor or the annotations declared, by name. */
+    public Map<String, DynamicServletRegistration> staticServletRegistrations() {
+        return java.util.Collections.unmodifiableMap(staticServlets);
     }
     /** The registrations of the filters the descriptor or the annotations declared, by name. */
     public Map<String, DynamicFilterRegistration> staticFilterRegistrations() {

@@ -717,7 +717,10 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
      * application (a relative URL, or one whose path is under the context path and, when
      * absolute, on the request's scheme, host and port). Otherwise {@code url} is unchanged. A
      * session whose id another request changed (a login) is not encoded: only the request that
-     * changed it names the new id (BUG-20261206-106).
+     * changed it names the new id (BUG-20261206-106). A URL made of a query alone ({@code ?a=b}) leads to the request's
+     * own path: the id goes after that path's last segment, without its path parameters, which the URL then names
+     * ({@code page;jsessionid=X?a=b}), since {@code ;jsessionid=X?a=b} would lead to its parent directory
+     * (BUG-20261210-54).
      */
     @Override public String encodeURL(String url) {
         if (url == null || boundRequest == null) return url;
@@ -727,12 +730,22 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
         if (boundRequest.isRequestedSessionIdFromCookie()) return url;
         String id = sessionIdForUrls();
         if (id == null || !targetsThisApplication(url)) return url;
-        int end = url.length();
-        int q = url.indexOf('?');
-        if (q >= 0) end = q;
-        int f = url.indexOf('#');
-        if (f >= 0 && f < end) end = f;
-        return url.substring(0, end) + ";jsessionid=" + id + url.substring(end);
+        String path = beforeQueryAndFragment(url);
+        String rest = url.substring(path.length());
+        return (path.isEmpty() ? lastSegmentOfTheRequest() : path) + ";jsessionid=" + id + rest;
+    }
+
+    /**
+     * The last segment of the request URI, without its path parameters (a {@code ;jsessionid} the client sent among
+     * them): empty when the URI ends with {@code /}, where {@code ;jsessionid=X} names that same directory. A segment
+     * holding a {@code :} starts with {@code ./}, so that a browser does not read its start as a scheme.
+     */
+    private String lastSegmentOfTheRequest() {
+        String uri = boundRequest.getRequestURI();
+        String segment = uri.substring(uri.lastIndexOf('/') + 1);
+        int parameters = segment.indexOf(';');
+        String name = parameters < 0 ? segment : segment.substring(0, parameters);
+        return name.indexOf(':') < 0 ? name : "./" + name;
     }
 
     /**

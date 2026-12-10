@@ -1,5 +1,43 @@
 # BUG.md — foy
 
+## BUG-20261210-54 — `encodeURL("?a=b")` gives a URL a browser resolves to the parent directory
+
+- Date: 2026-12-10.
+- Symptom: with URL tracking and no session cookie, `encodeURL("?a=b")` on a request to `/ctx/s/page` gave
+  `;jsessionid=<id>?a=b`. `?a=b` alone leads to `/ctx/s/page?a=b`, but the encoded URL has a path, `;jsessionid=<id>`,
+  which a browser resolves against the base directory: `/ctx/s/;jsessionid=<id>?a=b`, another resource of the
+  application (or none). A link or a form action written that way lost its target for a client without cookies.
+- Repro: `SessionCoreTest.encodeUrlOfAQueryAloneKeepsTheRequestsPath` (`foy-core`) failed with
+  `;jsessionid=<id>?a=b`.
+- Cause: the id was always inserted at the end of the URL's path, even an empty one.
+- Status: FIXED on `fix/foy-servlet-limits`. A URL whose path is empty takes the last segment of the request URI,
+  without its path parameters (a `;jsessionid` the client sent), before the id: `page;jsessionid=<id>?a=b`. A segment
+  holding a `:` starts with `./`, so that it is not read as a scheme
+  (`encodeUrlOfAQueryAloneUnderASegmentWithAColonKeepsItRelative`). A request URI that ends with `/` gives
+  `;jsessionid=<id>?a=b` as before, which leads to that same directory.
+- Open: the request URI's other path parameters on that segment are dropped from the encoded URL (the servlet path
+  ignores them).
+
+## BUG-20261210-53 — A mapping added in code to a declared servlet is reported but never routed
+
+- Date: 2026-12-10.
+- Symptom: `getServletRegistration(name).addMapping(...)` on a servlet of `web.xml` or `@WebServlet`, called by an
+  initializer or a context listener, was accepted and reported (`getMappings`), but `WebAppDeployer` routed the
+  model's patterns only: the URL answered as if the mapping did not exist (another servlet, or 404), and the servlet's
+  constraints (`@ServletSecurity`, `setServletSecurity`) did not cover it. The conflict check of `addMapping` read the
+  descriptor's patterns and the dynamic servlets only: two declared servlets could both take the same pattern in code,
+  and a dynamic servlet could take one a declared servlet had taken.
+- Repro: `DeclaredServletMappingTest` (`foy-core`): `aMappingAddedInCodeToADeclaredServletIsRouted` (404),
+  `aPatternAnotherDeclaredServletTookInCodeIsAConflict` (no conflict reported) and
+  `theDeclaredServletsConstraintCoversTheMappingAddedInCode` (404, not 403) failed.
+- Cause: the declared servlet's registration was exposed for the API, not for routing (as the filters' before
+  BUG-20261210-16); `VidocqServletContext.isUrlPatternMappedElsewhere` skipped the declared registrations.
+- Status: FIXED on `fix/foy-servlet-limits`. Once the initializers and the context listeners ran, the patterns a
+  declared servlet's registration gained join its patterns, after the model's (`WebAppDeployer.withMappingsAddedInCode`),
+  for the dispatcher and for the constraints. A pattern any other registration holds, declared or dynamic, is a
+  conflict: `addMapping` returns it and changes nothing (Servlet 6.1, `ServletRegistration.addMapping`). Changes after
+  the deployer read the registrations stay refused (BUG-20261210-16).
+
 ## BUG-20261210-52 — WebSocket: an idle timeout the application sets is bounded by Chappe's own 60 seconds
 
 - Date: 2026-12-10.
@@ -140,7 +178,7 @@
 - Open (read, not run): a mapping added in code to a declared servlet
   (`getServletRegistration(name).addMapping`) by an initializer or a listener is reported, while the dispatcher routes
   the model's patterns only (`WebAppDeployer.ServletUnit.patterns`): those URLs answer as if the mapping did not exist
-  (another servlet, or 404). Not changed here.
+  (another servlet, or 404). Not changed here; fixed since as BUG-20261210-53.
 
 ## BUG-20261210-13 — `encodeURL` appends the session id to URLs that a browser resolves elsewhere
 

@@ -457,11 +457,14 @@ public final class WebAppDeployer {
      * the servlet/filter lists, without overriding names declared statically (web.xml has
      * precedence on duplicates). The mappings added in code to a declared filter
      * ({@code getFilterRegistration(name).addMappingFor...}) join the dynamic mappings, with that filter's
-     * instance: they used to be reported by the registration but never routed (BUG-20261210-16).
+     * instance: they used to be reported by the registration but never routed (BUG-20261210-16). So do the mappings
+     * added in code to a declared servlet ({@code getServletRegistration(name).addMapping}), which join that servlet's
+     * patterns, and its constraints with them (BUG-20261210-53).
      */
     private static void materializeDynamic(WebAppModel model, VidocqServletContext ctx, ComponentFactory factory,
                                            List<ServletUnit> servlets, List<FilterUnit> filters,
                                            DynamicMappings dynamicMappings) {
+        servlets.replaceAll(declared -> withMappingsAddedInCode(ctx, declared));
         var staticServletNames = new HashSet<String>();
         for (ServletDecl d : model.servlets()) staticServletNames.add(d.name());
         for (var e : ctx.dynamicServletRegistrations().entrySet()) {
@@ -485,6 +488,22 @@ public final class WebAppDeployer {
             FilterUnit unit = dynamicFilter(factory, e.getKey(), e.getValue(), dynamicMappings);
             if (unit != null) filters.add(unit);
         }
+    }
+
+    /**
+     * The declared servlet {@code declared} with the patterns its registration gained in code after the model's, in
+     * the order they were added; {@code declared} itself when it gained none.
+     */
+    private static ServletUnit withMappingsAddedInCode(VidocqServletContext ctx, ServletUnit declared) {
+        var registration = ctx.staticServletRegistrations().get(declared.name());
+        if (registration == null) return declared;
+        var patterns = new ArrayList<>(declared.patterns());
+        for (String pattern : registration.getMappings()) {
+            if (!patterns.contains(pattern)) patterns.add(pattern);
+        }
+        if (patterns.size() == declared.patterns().size()) return declared;
+        return new ServletUnit(declared.name(), declared.type(), declared.instance(), List.copyOf(patterns),
+                declared.initParams(), declared.loadOnStartup(), declared.asyncSupported(), declared.security());
     }
 
     /**

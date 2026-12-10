@@ -118,7 +118,7 @@ class SessionCoreTest {
                             + "|OUT=" + resp.encodeURL("/other/b")
                             + "|ABS=" + resp.encodeURL("http://localhost:" + port + "/ctx/z#q"));
                 }
-                case "elsewhere" -> {
+                case "elsewhere", "x:elsewhere" -> {
                     HttpSession s = req.getSession(true);
                     out.write("ID=" + s.getId()
                             + "|SPACE=" + resp.encodeURL(" https://evil.example/")
@@ -135,7 +135,9 @@ class SessionCoreTest {
                             + "|QUERY=" + resp.encodeURL("page?f={\"a\":1}")
                             + "|FRAGMENT=" + resp.encodeURL("/ctx/x#{y}")
                             + "|ABS_QUERY=" + resp.encodeURL("http://localhost:" + req.getServerPort()
-                                    + "/ctx/x?q={b}"));
+                                    + "/ctx/x?q={b}")
+                            + "|QUERY_ONLY=" + resp.encodeURL("?a=b")
+                            + "|QUERY_ONLY_FRAGMENT=" + resp.encodeURL("?a=b#f"));
                 }
                 case "peek" -> {
                     HttpSession s = req.getSession(false);
@@ -733,6 +735,33 @@ class SessionCoreTest {
         assertEquals("page;jsessionid=" + id + "?f={\"a\":1}", r.value("QUERY"));
         assertEquals("/ctx/x;jsessionid=" + id + "#{y}", r.value("FRAGMENT"));
         assertEquals("http://localhost:" + port + "/ctx/x;jsessionid=" + id + "?q={b}", r.value("ABS_QUERY"));
+    }
+
+    /**
+     * BUG-20261210-54: a URL made of a query alone leads to the request's own path. The session id goes after that
+     * path's last segment, which the URL then names: {@code ;jsessionid=X?a=b} alone would lead a browser to the
+     * parent directory ({@code /ctx/s/;jsessionid=X}).
+     */
+    @Test
+    void encodeUrlOfAQueryAloneKeepsTheRequestsPath() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()).trackingModes(EnumSet.of(SessionTrackingMode.URL)));
+        var first = get("/ctx/s/elsewhere", null);
+        String id = first.value("ID");
+        assertEquals("elsewhere;jsessionid=" + id + "?a=b", first.value("QUERY_ONLY"));
+        assertEquals("elsewhere;jsessionid=" + id + "?a=b#f", first.value("QUERY_ONLY_FRAGMENT"));
+
+        // The client follows such a URL: the id it sends in the path is not repeated.
+        var followed = get("/ctx/s/elsewhere;jsessionid=" + id + "?a=b", null);
+        assertEquals(id, followed.value("ID"));
+        assertEquals("elsewhere;jsessionid=" + id + "?a=b", followed.value("QUERY_ONLY"));
+    }
+
+    /** BUG-20261210-54: a last segment holding a colon is not read as a scheme by the browser. */
+    @Test
+    void encodeUrlOfAQueryAloneUnderASegmentWithAColonKeepsItRelative() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()).trackingModes(EnumSet.of(SessionTrackingMode.URL)));
+        var r = get("/ctx/s/x:elsewhere", null);
+        assertEquals("./x:elsewhere;jsessionid=" + r.value("ID") + "?a=b", r.value("QUERY_ONLY"));
     }
 
     @Test
