@@ -280,6 +280,9 @@ public final class WebAppDeployer {
     /**
      * The model's listeners, instantiated, then those of the JSP application ({@code jsp}) whose
      * type is not already registered.
+     *
+     * @throws IllegalStateException when a listener of the JSP application (a TLD's) implements no Servlet listener
+     *         interface: it would never be called (BUG-20261210-111)
      */
     private static ListenerRegistry listenerRegistry(VidocqServletContext ctx, WebAppModel model, boolean jsp) {
         var listeners = new ArrayList<EventListener>();
@@ -290,10 +293,24 @@ public final class WebAppDeployer {
             var registeredTypes = new java.util.HashSet<Class<?>>();
             for (var listener : listeners) registeredTypes.add(listener.getClass());
             for (var descriptor : ctx.jspEngineApplication().listeners()) {
+                requireServletListener(descriptor.type());
                 if (registeredTypes.add(descriptor.type())) registry.register(descriptor.createListener(), true);
             }
         }
         return registry;
+    }
+
+    /**
+     * Fails the deployment when {@code type}, a listener of the JSP application, implements no Servlet listener
+     * interface: a {@code javax.servlet} listener of a TLD is a {@code java.util.EventListener}, but it would never be
+     * called (BUG-20261210-111).
+     */
+    private static void requireServletListener(Class<?> type) {
+        if (!io.vidocq.foy.internal.gen.ClassFileDescriptorReader.isServletListener(type)) {
+            throw new IllegalStateException("TLD listener " + type.getName()
+                    + " implements no Servlet listener interface, so it would never be called"
+                    + " (a javax.servlet listener left over from a migration to jakarta.servlet?)");
+        }
     }
 
     /**
@@ -618,16 +635,18 @@ public final class WebAppDeployer {
     /**
      * Warns that the dynamic servlet {@code name}, without a constraint, is a {@code java.lang.reflect.Proxy}
      * ({@code type}): nothing can read the annotations of the object behind such a proxy, so its {@code @ServletSecurity}
-     * and {@code @MultipartConfig} do not apply (BUG-20261210-114). The class is recognised by its superclass's name,
-     * without the reflection API.
+     * and {@code @MultipartConfig} do not apply (BUG-20261210-114); a {@code <security-constraint>} on its URLs still
+     * does. The class is recognised by its superclass's name, without the reflection API. A proxy given a constraint
+     * but no multipart configuration is not reported: its {@code getParts()} fails closed
+     * ({@code IllegalStateException}).
      */
     private static void warnOfInterfaceProxy(String name, Class<?> type) {
         Class<?> parent = type.getSuperclass();
         if (parent != null && JDK_PROXY.equals(parent.getName())) {
             LOG.log(System.Logger.Level.WARNING, "dynamic servlet {0} is a {1}: the @ServletSecurity and @MultipartConfig"
-                    + " of the object behind it cannot be read, so no constraint protects its mappings; give it its"
-                    + " constraint with ServletRegistration.Dynamic.setServletSecurity, and its multipart configuration"
-                    + " with setMultipartConfig", name, JDK_PROXY);
+                    + " of the object behind it cannot be read and do not apply, so only a <security-constraint> on its"
+                    + " URLs protects them; give it its constraint with ServletRegistration.Dynamic.setServletSecurity,"
+                    + " and its multipart configuration with setMultipartConfig", name, JDK_PROXY);
         }
     }
 
@@ -852,8 +871,33 @@ public final class WebAppDeployer {
                                 s.asyncSupported()));
             }
         }
+        appendNoPageEngine(ctx, servlets, live);
         appendContainerDefault(ctx, live);
         return new ServletDispatcher(live, named);
+    }
+
+    /**
+     * Without a page engine, maps a {@link NoPageEngineServlet}, which answers 500, on {@code *.jsp}, {@code *.jspx}
+     * and the {@code jsp-property-group} patterns that no servlet of the application maps: otherwise the default
+     * servlet sent a page as its source (BUG-20261210-115). It is no registration, like the container default
+     * servlet, so the name {@code jsp} and those patterns stay free for an application that brings its own JSP
+     * servlet; the constraints on those URLs apply as on any other.
+     */
+    private static void appendNoPageEngine(VidocqServletContext ctx, List<ServletUnit> servlets,
+                                           List<ServletDispatcher.Mapping> live) {
+        if (ctx.jspEngineApplication() != null) return;
+        var mapped = new HashSet<String>();
+        for (ServletUnit s : servlets) mapped.addAll(s.patterns());
+        var pages = new LinkedHashSet<>(List.of("*.jsp", "*.jspx"));
+        var config = ctx.getJspConfigDescriptor();
+        if (config != null) {
+            for (var group : config.getJspPropertyGroups()) pages.addAll(group.getUrlPatterns());
+        }
+        pages.removeAll(mapped);
+        Servlet standIn = new NoPageEngineServlet();
+        for (String pattern : pages) {
+            live.add(new ServletDispatcher.Mapping(UrlPatternMatcher.of(pattern), standIn, JSP, true));
+        }
     }
 
     /**

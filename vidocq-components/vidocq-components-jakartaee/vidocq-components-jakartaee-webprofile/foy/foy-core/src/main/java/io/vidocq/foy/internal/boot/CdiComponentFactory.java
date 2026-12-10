@@ -81,18 +81,30 @@ public final class CdiComponentFactory implements ComponentFactory {
     }
 
     /**
-     * The nearest class, from {@code runtime} up its superclasses, that is the class of a bean of its own: the bean
+     * The nearest class, from {@code runtime} up its superclasses, that has beans of its own, one or several: the bean
      * class behind a client proxy or an intercepted subclass the container generated, which has no bean and declares
-     * no annotation of its own (BUG-20261210-113); the delegate's answer when there is none.
+     * no annotation of its own (BUG-20261210-113); the delegate's answer when there is none. The walk stops at the first
+     * class with a bean, even two: a class above it would describe it by annotations that are not its own. No
+     * container-neutral mark tells a generated proxy from an application subclass that is no bean, so such a subclass
+     * is described by the bean class above it too.
      */
     @Override
     public Class<?> componentClass(Class<?> runtime) {
-        for (Class<?> type = runtime; type != null && type != Object.class; type = type.getSuperclass()) {
-            if (ownBean(type) != null) {
-                return type;
+        Class<?> type = runtime;
+        while (type != null && type != Object.class && !hasOwnBean(type)) {
+            type = type.getSuperclass();
+        }
+        return type == null || type == Object.class ? delegate.componentClass(runtime) : type;
+    }
+
+    /** Whether a bean, one or several, has {@code type} as its class. */
+    private boolean hasOwnBean(Class<?> type) {
+        for (Bean<?> bean : beanManager.getBeans(type, Any.Literal.INSTANCE)) {
+            if (bean.getBeanClass() == type) {
+                return true;
             }
         }
-        return delegate.componentClass(runtime);
+        return false;
     }
 
     /** The only bean whose class is {@code type}, or {@code null}. */

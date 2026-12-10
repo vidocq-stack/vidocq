@@ -75,6 +75,14 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
     void freeze() { frozen = true; }
 
     @Override public String getName() { return name; }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>{@code null} for the servlet of a page that no page engine serves, a {@code <jsp-file>} declaration or an
+     * {@code addJspFile} registration: its stand-in answers 500 and has no class of the application
+     * (BUG-20261210-112).</p>
+     */
     @Override public String getClassName() {
         if (instance != null) return instance.getClass().getName();
         if (klass != null) return klass.getName();

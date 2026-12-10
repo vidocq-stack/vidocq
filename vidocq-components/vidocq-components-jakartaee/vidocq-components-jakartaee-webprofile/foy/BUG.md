@@ -1,5 +1,24 @@
 # BUG.md — foy
 
+## BUG-20261210-115 — Without a page engine, a page of the application is sent as its source
+
+- Date: 2026-12-10.
+- Symptom: with no page engine, nothing mapped `*.jsp` or `*.jspx`, and neither the container's default servlet nor
+  the resource lookup keeps pages out: a page in the root of the application, `/admin.jsp` say, was sent as its raw
+  source (`200`), outside any constraint set on its `<jsp-file>` servlet's pattern. Scriptlets, credentials and
+  internal paths it holds were disclosed.
+- Repro: `PageSourceWithoutEngineTest.aPageIsNeverSentAsItsSourceWithoutEngine` (`foy-core`): `/admin.jsp` and
+  `/doc.jspx` answered `200` with their source. `aConstraintOnAPageStillAppliesWithoutEngine` pins that a descriptor
+  constraint on a page's URL applies.
+- Cause: `WebAppDeployer` registered the `jsp` servlet only with an engine.
+- Status: FIXED on `fix/foy-servlet-leftovers`. Without an engine, `WebAppDeployer.appendNoPageEngine` maps a
+  `NoPageEngineServlet`, which answers 500 (`sendError`, no exception, so a request for a page logs nothing), on
+  `*.jsp`, `*.jspx` and the `jsp-property-group` patterns that no application servlet maps, as Jetty's `NoJspServlet`
+  does. Like the container default servlet it is no registration: the name `jsp` and those patterns stay free for an
+  application that brings its own JSP servlet (`JspEngineLifecycleTest.withoutAnEngineTheJspNameAndPatternsStayFree`).
+  The descriptor's constraints
+  cover its URLs. With an engine nothing changes.
+
 ## BUG-20261210-114 — A servlet instance that is an interface proxy is deployed without its target's constraint, silently
 
 - Date: 2026-12-10.
@@ -13,8 +32,10 @@
 - Status: FIXED (reported) on `fix/foy-servlet-leftovers`. No container can read the target of an arbitrary interface
   proxy, so Foy cannot apply its constraint: such a servlet without `setServletSecurity` is now reported at deployment
   with a `WARNING` that names it and says to give it its constraint with `setServletSecurity` (and its multipart
-  configuration with `setMultipartConfig`). It is still served without a constraint: refusing it, or denying every
-  request, would break a proxy that wraps an unprotected servlet. The class is recognised by its superclass's name,
+  configuration with `setMultipartConfig`). It is still served under the descriptor's `<security-constraint>`s alone:
+  refusing it, or denying every request, would break a proxy that wraps an unprotected servlet. A proxy given
+  `setServletSecurity` but no `setMultipartConfig` is not reported: its `getParts()` fails closed
+  (`IllegalStateException`); the usage page says so. The class is recognised by its superclass's name,
   so the deployer uses no reflection API. A CDI client proxy that is a subclass is described by its bean class
   (BUG-20261210-113).
 - Open: an interface proxy keeps no constraint of its own; the warning is the only protection.
@@ -33,11 +54,15 @@
 - Cause: `WebAppDeployer.dynamicServlet` described `instance.getClass()`, even for a servlet registered by its class.
 - Status: FIXED on `fix/foy-servlet-leftovers`. A dynamic servlet's constraint and multipart configuration are those
   its instance's class declares, else those of the class it stands for: the registered class, else the class
-  `ComponentFactory.componentClass` names. `CdiComponentFactory` answers the nearest class, from the instance's class
-  up, that has a bean of its own, which a container-generated proxy or intercepted subclass does not. A class that
-  declares its own `@MultipartConfig` keeps it (`aMultipartConfigTheInstancesClassDeclaresWins`).
-- Open: a subclass that is not a bean, of a bean class, registered as an instance, takes the bean class's
-  `@MultipartConfig` when it declares none. A Vauban proxy that does not extend its bean class (a final bean class, or
+  `ComponentFactory.componentClass` names. Each annotation is taken on its own. `CdiComponentFactory` answers the
+  nearest class, from the instance's class up, that has beans of its own, one or several, which a container-generated
+  proxy or intercepted subclass does not: the walk stops at a class with two beans
+  (`theWalkStopsAtAClassWithBeansOfItsOwnEvenAmbiguous`), whose own annotations a class above would otherwise
+  replace. A class that declares its own `@MultipartConfig` keeps it
+  (`aMultipartConfigTheInstancesClassDeclaresWins`).
+- Open: no container-neutral mark tells a generated proxy from an application subclass that is not a bean (Vauban's
+  `ClientProxyClass` is out of reach of `foy-core`), so such a subclass, of a bean class, registered as an instance,
+  takes the bean class's `@MultipartConfig` when it declares none. A Vauban proxy that does not extend its bean class (a final bean class, or
   one past a final method) is not described by it; such a proxy cannot be cast to the bean class, so `createServlet`
   never returns one.
 
@@ -72,7 +97,11 @@
   (BUG-20261204-11). The interfaces are the seven a `@WebListener` class must implement
   (`ClassFileDescriptorReader.isServletListener`). Chosen over a warning: a listener that sets up security must not
   be skipped while the application serves. A `web.xml` listener implementing only another `jakarta.servlet` listener
-  interface (`HttpSessionBindingListener`, `AsyncListener`, ...), never called either, now fails as well.
+  interface (`HttpSessionBindingListener`, `AsyncListener`, ...), never called either, now fails as well, where Tomcat
+  and Jetty create it and ignore it: such a WAR deploys there and not on Foy. A listener a page engine declares in a
+  TLD (`JspEngine.Application.listeners()`) is held to the same interfaces: `WebAppDeployer.deploy` throws an
+  `IllegalStateException` that names it
+  (`JspEngineLifecycleTest.aTldListenerOfNoServletListenerInterfaceFailsTheDeployment`).
 
 ## BUG-20261210-54 — `encodeURL("?a=b")` gives a URL a browser resolves to the parent directory
 

@@ -109,6 +109,18 @@ class CdiComponentFactoryTest {
         assertEquals(ComponentProxy.class, factory.componentClass(ComponentProxy.class), "no bean above it");
     }
 
+    /**
+     * BUG-20261210-113: a class with beans of its own, even two, is described by itself; the walk never reaches the
+     * bean class above it, whose annotations would replace its own.
+     */
+    @Test
+    void theWalkStopsAtAClassWithBeansOfItsOwnEvenAmbiguous() {
+        var factory = new CdiComponentFactory(new Beans().bean(Component.class, new Component())
+                .bean(Sub.class, new Sub()).bean(Sub.class, new Sub()).manager(), reflective);
+
+        assertEquals(Sub.class, factory.componentClass(Sub.class));
+    }
+
     @Test
     void loadingVisibilityAndDescriptorsAreTheDelegates() throws Exception {
         ComponentFactory hidingAll = ComponentFactory.reflective(getClass().getClassLoader(), Set.of());

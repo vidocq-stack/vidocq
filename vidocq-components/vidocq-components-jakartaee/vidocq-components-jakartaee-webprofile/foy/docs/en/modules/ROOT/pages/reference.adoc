@@ -755,7 +755,14 @@ application before initializers/listeners. It supplies the `jsp` servlet's
 `ServletContext.addJspFile` and descriptor `jsp-file` declarations. Without an
 engine, such a servlet keeps its patterns and its constraint (`setServletSecurity`,
 `<security-constraint>`) and answers 500, after one `WARNING` at deployment: its
-URLs never fall to another servlet.
+URLs never fall to another servlet; its registration's `getClassName()` is `null`.
+Without an engine, a container stand-in answers 500 on `*.jsp`, `*.jspx` and the
+`jsp-property-group` patterns that no application servlet maps, as Jetty's
+`NoJspServlet` does, so the default servlet never sends a page as its source; like
+the container default servlet it is no registration, so the name `jsp` and those
+patterns stay free for an application that brings its own JSP servlet, and the
+constraints on those URLs apply as usual. The listeners an engine declares (TLD listeners) must implement
+a Servlet listener interface, as a `web.xml` listener must, or the deployment fails.
 Engine-owned servlet instances retain application-layer isolation; Foy owns
 their initialization and destruction. Close the deployment before you stop the
 HTTP server (<<foychappeboot>>). Engine application close follows servlet and listener

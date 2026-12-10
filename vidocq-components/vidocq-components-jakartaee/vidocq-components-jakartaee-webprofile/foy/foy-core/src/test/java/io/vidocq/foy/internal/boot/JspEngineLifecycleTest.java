@@ -99,6 +99,51 @@ class JspEngineLifecycleTest {
         }
     }
 
+    /** What a {@code javax.servlet} listener of a TLD is to Foy: an {@code EventListener} of no Servlet interface. */
+    public static final class LegacyTldListener implements java.util.EventListener {
+    }
+
+    /** BUG-20261210-111: a TLD listener of no Servlet listener interface fails the deployment, as a web.xml one. */
+    @Test
+    void aTldListenerOfNoServletListenerInterfaceFailsTheDeployment() {
+        int[] closed = {0};
+        JspEngine engine = (context, layer) -> new JspEngine.Application() {
+            @Override public Servlet servlet() { return new HttpServlet() { }; }
+            @Override public Servlet servletFor(String path) { return new HttpServlet() { }; }
+            @Override public List<JspEngine.Listener> listeners() {
+                return List.of(new JspEngine.Listener(LegacyTldListener.class, LegacyTldListener::new));
+            }
+            @Override public void close() { closed[0]++; }
+        };
+        var model = WebAppModel.builder("/pages").build();
+        var options = DeployOptions.defaults(getClass().getClassLoader());
+        var bootLayer = ModuleLayer.boot();
+
+        var ex = assertThrows(IllegalStateException.class, () -> WebAppDeployer.deploy(model, options, bootLayer, engine));
+
+        assertTrue(ex.getMessage().contains(LegacyTldListener.class.getName())
+                && ex.getMessage().contains("no Servlet listener interface"), ex::getMessage);
+        assertEquals(1, closed[0]);
+    }
+
+    /**
+     * BUG-20261210-115: the stand-in that keeps pages from being sent as their source without an engine is no
+     * registration: an application that brings its own JSP servlet still names it {@code jsp} and maps it on
+     * {@code *.jsp}.
+     */
+    @Test
+    void withoutAnEngineTheJspNameAndPatternsStayFree() {
+        var conflicts = new ArrayList<String>();
+        var model = WebAppModel.builder("/pages").initializer((types, context) ->
+                conflicts.addAll(context.addServlet("jsp", new HttpServlet() { }).addMapping("*.jsp"))).build();
+        try (var deployed = WebAppDeployer.deploy(model, DeployOptions.defaults(getClass().getClassLoader()),
+                ModuleLayer.boot(), null)) {
+            assertEquals(List.of(), conflicts);
+            assertEquals(List.of("*.jsp"),
+                    List.copyOf(deployed.servletContext().getServletRegistration("jsp").getMappings()));
+        }
+    }
+
     public static final class CountingServlet extends HttpServlet {
         private final String name; private final List<String> events;
         public CountingServlet(String name, List<String> events) { this.name = name; this.events = events; }
