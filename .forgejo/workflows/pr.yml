@@ -177,8 +177,11 @@ jobs:
         # request pushed after a merge compiled against the code before it (vidocq#766: the dev console against
         # a vidocq-runtime-spi without VidocqConfig.activeProfile()).
         # -Pquality: the JaCoCo reports the SonarQube analysis below reads; the build is not run a second time.
+        # -T 4: four modules at a time. The runner has 16 CPUs and runs other jobs beside this one; the tests that
+        # failed under that load were made robust first (#1022 to #1026), and a full -T 1C build of main passes
+        # locally (12.5 min, 2026-12-11).
         run: >-
-          mvn -B -ntp -U install -am -Pquality -Dvidocq.build-info.dirty=^none -Dvidocq.jlink.skip=true -P!dist
+          mvn -B -ntp -U -T 4 install -am -Pquality -Dvidocq.build-info.dirty=^none -Dvidocq.jlink.skip=true -P!dist
           -Dgib.disable=false
           -Dgib.referenceBranch=refs/remotes/origin/${{ github.base_ref }}
           -Dgib.buildUpstreamMode=impacted
