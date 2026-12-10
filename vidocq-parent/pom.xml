@@ -307,6 +307,34 @@
                     <artifactId>versions-maven-plugin</artifactId>
                     <version>${versions.plugin.version}</version>
                 </plugin>
+
+                <!--
+                    The *-it-openliberty modules. Their start goal returns once the server says it is
+                    ready (CWWKF0011I), and Liberty says so without its application when that one is
+                    slower than Liberty's own 30 s application timeout (CWWKZ0022W). On a busy machine
+                    (a `-T 1C` build starts several servers at once) the tests then ran before the
+                    WAR, and got Liberty's "Context Root Not Found" page. The plugin waits for an
+                    application only when it is named: each module deploys `${project.artifactId}.war`,
+                    so the execution `start-liberty` names it, and the timeouts leave room for a loaded
+                    machine. An execution that expects the application to fail (the invalid
+                    configuration servers of Ravel and Cervantes) has another id and does not wait.
+                -->
+                <plugin>
+                    <groupId>io.openliberty.tools</groupId>
+                    <artifactId>liberty-maven-plugin</artifactId>
+                    <configuration>
+                        <serverStartTimeout>300</serverStartTimeout>
+                        <verifyTimeout>300</verifyTimeout>
+                    </configuration>
+                    <executions>
+                        <execution>
+                            <id>start-liberty</id>
+                            <configuration>
+                                <applications>${project.artifactId}</applications>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
             </plugins>
         </pluginManagement>
 
