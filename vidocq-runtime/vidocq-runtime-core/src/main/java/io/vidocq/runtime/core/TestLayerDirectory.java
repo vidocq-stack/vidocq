@@ -48,7 +48,7 @@ import java.util.List;
 final class TestLayerDirectory {
 
     /** The file of a merge that records what it was merged from. */
-    static final String STAMP = ".vidocq-test-layer.stamp";
+    static final String STAMP_FILE = ".vidocq-test-layer.stamp";
 
     /** How long a merge nobody used is kept. */
     static final Duration STALE = Duration.ofHours(1);
@@ -72,7 +72,7 @@ final class TestLayerDirectory {
             var temporary = Files.createTempDirectory(merges, TEMPORARY_PREFIX);
             try {
                 copy(roots, temporary);
-                Files.writeString(temporary.resolve(STAMP), stamp);
+                Files.writeString(temporary.resolve(STAMP_FILE), stamp);
                 moveInPlace(temporary, merged, stamp);
             } finally {
                 deleteTree(temporary);
@@ -145,7 +145,7 @@ final class TestLayerDirectory {
 
     private static String stampOf(Path merged) throws IOException {
         try {
-            return Files.readString(merged.resolve(STAMP));
+            return Files.readString(merged.resolve(STAMP_FILE));
         } catch (NoSuchFileException _) {
             return "";
         }
