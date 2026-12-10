@@ -5,6 +5,27 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-32 — HTTP/2: a malformed request ended the whole connection
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-requests`
+- **Module**: `chappe-http` (`Http2Connection`)
+- **Origin**: review of the HTTP/2 hardening batch (BUG-20261209-115 to 118); reproduced in a unit test
+- **Symptom**: an HTTP/2 request carrying a connection-specific field, a `te` other than `trailers` (`te: Trailers`
+  included: the comparison was case-sensitive), a pseudo-header that was unknown, repeated, after a regular field or
+  missing, or an empty `:path`, and a request whose trailers carried a pseudo-header, ended the connection with
+  `GOAWAY(PROTOCOL_ERROR)`, and with it every other stream multiplexed on it. RFC 9113 §8.1.1 makes each of these a
+  malformed request, a stream error `PROTOCOL_ERROR`.
+- **Minimal repro**: `Http2MalformedRequestUnitTest` (12 malformed heads followed by a valid request on stream 3:
+  `GOAWAY`, stream 3 never answered; `te: Trailers`: `GOAWAY`; a pseudo-header trailer: `GOAWAY`); red before the fix.
+- **Cause**: `checkField`, `pseudoHeaderBit`, `checkRegularField`, `extractPseudoHeaders` and `TrailerSink` threw
+  `Http2ConnectionException`, which ends the frame loop.
+- **Fix**: they throw a private `MalformedRequestException` (no stack trace, no request value in its message), on
+  which `completeHeaders` resets the stream with `RST_STREAM(PROTOCOL_ERROR)` before any handler runs, counted against
+  the peer's reset budget as any stream error the server answers (MadeYouReset); the DATA already on its way is
+  ignored. A pseudo-header in trailers makes the trailers malformed, as a connection-specific field already did.
+  `te` is compared without regard to case. No public API change.
+
 ## BUG-20261210-31 — HTTP/2: a short padded or prioritized frame was read past its end
 
 - **Date**: 2026-12-10

@@ -164,10 +164,13 @@ class Http2RequestFieldsUnitTest {
     }
 
     @Test
-    void aPseudoHeaderInTrailersIsAConnectionError() {
+    void aPseudoHeaderInTrailersResetsTheStream() {
+        // A stream error since BUG-20261210-32: it used to end the connection.
         var frames = sendWithTrailers(block(":path", "/"));
         assertEquals(
-                Http2ErrorCode.PROTOCOL_ERROR.code(), first(frames, TYPE_GOAWAY).errorCode());
+                Http2ErrorCode.PROTOCOL_ERROR.code(),
+                first(frames, TYPE_RST_STREAM).errorCode());
+        assertNull(first(frames, TYPE_GOAWAY), "the connection goes on");
     }
 
     /** A POST of {@code /} with a body of five bytes, then {@code trailers} on stream 1. */

@@ -728,27 +728,7 @@ public final class Http2Connection {
         ByteBuffer headerBlock = stream.completeHeaderBlock();
 
         if (stream.inTrailers()) {
-            // Trailers: decode into a separate Headers.Builder and attach to request.
-            var trailers = new TrailerSink();
-            boolean withinLimit = hpackDecoder.decode(headerBlock, trailers);
-            if (!withinLimit) {
-                // Trailers past the advertised limit: the response may already be under way, so no
-                // 431; a stream error, and the connection lives on (CHAPPE-032). Fields past the
-                // limit never reach the sink, so a pseudo-header among them goes undetected: the
-                // stream is reset all the same, only with ENHANCE_YOUR_CALM, not PROTOCOL_ERROR.
-                resetForPeerError(stream, Http2ErrorCode.ENHANCE_YOUR_CALM);
-                return;
-            }
-            if (trailers.malformed) {
-                // A malformed message is a stream error PROTOCOL_ERROR (RFC 9113 §8.1.1): the handler never sees
-                // its trailers, and its body read fails (BUG-20261209-117).
-                resetForPeerError(stream, Http2ErrorCode.PROTOCOL_ERROR);
-                return;
-            }
-            stream.request().setTrailers(trailers.fields.build());
-            // Trailers always carry END_STREAM.
-            stream.signalEndStream();
-            stream.halfCloseRemote();
+            completeTrailers(stream, headerBlock);
             return;
         }
 
@@ -756,7 +736,15 @@ public final class Http2Connection {
         var req = stream.request();
         boolean withinLimit = hpackDecoder.decode(headerBlock, req::addHeader);
 
-        StatusCode refusal = refusalOf(req, withinLimit);
+        StatusCode refusal;
+        try {
+            refusal = refusalOf(req, withinLimit);
+        } catch (MalformedRequestException _) {
+            // A malformed request is a stream error PROTOCOL_ERROR (RFC 9113 §8.1.1): no handler, and the DATA
+            // already on its way is ignored (BUG-20261210-32).
+            resetForPeerError(stream, Http2ErrorCode.PROTOCOL_ERROR);
+            return;
+        }
 
         // Half-close remote if END_STREAM was set on HEADERS
         boolean hasBody = !stream.headersEndStream();
@@ -794,6 +782,30 @@ public final class Http2Connection {
             // A thread that could not start runs no handler: its place is given back at once.
             if (!started) handlerEnded();
         }
+    }
+
+    /** Trailers: decoded into a separate {@link Headers.Builder} and attached to the request. */
+    private void completeTrailers(Http2Stream stream, ByteBuffer headerBlock) throws IOException {
+        var trailers = new TrailerSink();
+        boolean withinLimit = hpackDecoder.decode(headerBlock, trailers);
+        if (!withinLimit) {
+            // Trailers past the advertised limit: the response may already be under way, so no
+            // 431; a stream error, and the connection lives on (CHAPPE-032). Fields past the
+            // limit never reach the sink, so a pseudo-header among them goes undetected: the
+            // stream is reset all the same, only with ENHANCE_YOUR_CALM, not PROTOCOL_ERROR.
+            resetForPeerError(stream, Http2ErrorCode.ENHANCE_YOUR_CALM);
+            return;
+        }
+        if (trailers.malformed) {
+            // A malformed message is a stream error PROTOCOL_ERROR (RFC 9113 §8.1.1): the handler never sees
+            // its trailers, and its body read fails (BUG-20261209-117).
+            resetForPeerError(stream, Http2ErrorCode.PROTOCOL_ERROR);
+            return;
+        }
+        stream.request().setTrailers(trailers.fields.build());
+        // Trailers always carry END_STREAM.
+        stream.signalEndStream();
+        stream.halfCloseRemote();
     }
 
     /**
@@ -1252,7 +1264,7 @@ public final class Http2Connection {
      * (CHAPPE-032). A host, {@code :authority} or {@code :scheme} that is none gets 400
      * (BUG-20261205-86), a {@code :method} Chappe does not implement 501 (BUG-20261205-104).
      */
-    private static StatusCode refusalOf(HttpRequestImpl request, boolean withinLimit) throws Http2ConnectionException {
+    private static StatusCode refusalOf(HttpRequestImpl request, boolean withinLimit) throws MalformedRequestException {
         if (!withinLimit) return REQUEST_HEADER_FIELDS_TOO_LARGE;
         return extractPseudoHeaders(request);
     }
@@ -1765,9 +1777,9 @@ public final class Http2Connection {
             java.util.Set.of("content-length", HOST, "te", "trailer");
 
     /**
-     * Collects the fields of a trailer section (RFC 9113 §8.1). A pseudo-header is a connection error. A
-     * connection-specific field, or one that is not {@linkplain #isWellFormedField well-formed}, makes the message
-     * malformed (§8.2.1, §8.2.2). The fields of {@link #HEADER_SECTION_ONLY} are dropped. Connection thread only.
+     * Collects the fields of a trailer section (RFC 9113 §8.1). A pseudo-header, a connection-specific field, or one
+     * that is not {@linkplain #isWellFormedField well-formed}, makes the message malformed (§8.2.1, §8.2.2, §8.3). The
+     * fields of {@link #HEADER_SECTION_ONLY} are dropped. Connection thread only.
      */
     private static final class TrailerSink implements HpackDecoder.HeaderSink {
 
@@ -1775,12 +1787,10 @@ public final class Http2Connection {
         private boolean malformed;
 
         @Override
-        public void accept(String name, String value) throws Http2ConnectionException {
-            if (name.startsWith(":")) {
-                throw new Http2ConnectionException(
-                        Http2ErrorCode.PROTOCOL_ERROR, "Pseudo-header '" + name + "' not allowed in trailers");
-            }
-            if (FORBIDDEN_HEADERS.contains(name) || !isWellFormedField(name, value)) {
+        public void accept(String name, String value) {
+            // A pseudo-header in trailers makes the message malformed (RFC 9113 §8.1, §8.3), a stream error: it used
+            // to end the connection (BUG-20261210-32).
+            if (name.startsWith(":") || FORBIDDEN_HEADERS.contains(name) || !isWellFormedField(name, value)) {
                 malformed = true; // a field of an empty name, or of another name or value: BUG-20261209-118
             } else if (!HEADER_SECTION_ONLY.contains(name)) {
                 fields.add(name, value);
@@ -1838,7 +1848,7 @@ public final class Http2Connection {
      *         status it is answered with on its stream alone, 400 for a malformed request, 501 for a
      *         method of another name or case (BUG-20261205-104)
      */
-    private static StatusCode extractPseudoHeaders(HttpRequestImpl request) throws Http2ConnectionException {
+    private static StatusCode extractPseudoHeaders(HttpRequestImpl request) throws MalformedRequestException {
         // Walk headers: validate ordering, duplicates, forbidden headers (RFC 9113 §8.2.2, §8.3)
         int count = request.headerCount();
         int seen = 0;
@@ -1860,13 +1870,30 @@ public final class Http2Connection {
 
         // :method and :path are required (RFC 9113 §8.3.1)
         if ((seen & SEEN_METHOD) == 0) {
-            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Missing required :method pseudo-header");
+            throw new MalformedRequestException("Missing required :method pseudo-header");
         }
         if ((seen & SEEN_PATH) == 0) {
-            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Missing required :path pseudo-header");
+            throw new MalformedRequestException("Missing required :path pseudo-header");
         }
 
         return applyPseudoHeaders(request, count, fieldsWellFormed);
+    }
+
+    /**
+     * A request head RFC 9113 makes malformed (§8.1.1): a connection-specific field or a {@code te} other than
+     * {@code trailers} (§8.2.2), a pseudo-header unknown, repeated, after a regular field or missing, an empty
+     * {@code :path} (§8.3). A stream error PROTOCOL_ERROR, on its stream alone: each used to end the connection and
+     * every stream on it (BUG-20261210-32). It never leaves the connection thread, so it carries no stack trace, and
+     * its message names no value of the request.
+     */
+    private static final class MalformedRequestException extends Exception {
+
+        @java.io.Serial
+        private static final long serialVersionUID = 1L;
+
+        MalformedRequestException(String message) {
+            super(message, null, false, false);
+        }
     }
 
     /**
@@ -1874,46 +1901,44 @@ public final class Http2Connection {
      *
      * @return {@code seen} with the bit of this field
      */
-    private static int checkField(String name, String value, int seen) throws Http2ConnectionException {
+    private static int checkField(String name, String value, int seen) throws MalformedRequestException {
         if (name.charAt(0) != ':') {
             checkRegularField(name, value);
             return seen | SEEN_REGULAR;
         }
         // Pseudo-headers must appear before regular headers (RFC 9113 §8.3)
         if ((seen & SEEN_REGULAR) != 0) {
-            throw new Http2ConnectionException(
-                    Http2ErrorCode.PROTOCOL_ERROR, "Pseudo-header after regular header: " + name);
+            throw new MalformedRequestException("Pseudo-header after a regular field");
         }
         int bit = pseudoHeaderBit(name);
         if ((seen & bit) != 0) {
-            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Duplicate " + name + " pseudo-header");
+            throw new MalformedRequestException("Duplicate pseudo-header");
         }
         if (bit == SEEN_PATH && (value == null || value.isEmpty())) {
-            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, ":path must not be empty");
+            throw new MalformedRequestException(":path must not be empty");
         }
         return seen | bit;
     }
 
-    private static int pseudoHeaderBit(String name) throws Http2ConnectionException {
+    private static int pseudoHeaderBit(String name) throws MalformedRequestException {
         return switch (name) {
             case PSEUDO_METHOD -> SEEN_METHOD;
             case PSEUDO_PATH -> SEEN_PATH;
             case PSEUDO_SCHEME -> SEEN_SCHEME;
             case PSEUDO_AUTHORITY -> SEEN_AUTHORITY;
-            default ->
-                throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Unknown pseudo-header: " + name);
+            default -> throw new MalformedRequestException("Unknown pseudo-header");
         };
     }
 
-    private static void checkRegularField(String name, String value) throws Http2ConnectionException {
+    private static void checkRegularField(String name, String value) throws MalformedRequestException {
         // Forbidden connection-specific headers (RFC 9113 §8.2.2)
         if (FORBIDDEN_HEADERS.contains(name)) {
-            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Forbidden header: " + name);
+            throw new MalformedRequestException("Connection-specific field");
         }
-        // TE header is only allowed with value "trailers" (RFC 9113 §8.2.2)
-        if ("te".equals(name) && !"trailers".equals(value)) {
-            throw new Http2ConnectionException(
-                    Http2ErrorCode.PROTOCOL_ERROR, "te header only allowed with value 'trailers', got: " + value);
+        // TE is only allowed with the value "trailers" (RFC 9113 §8.2.2), a token compared without regard to case
+        // (RFC 9110 §10.1.4): Trailers is the same value.
+        if ("te".equals(name) && !"trailers".equalsIgnoreCase(value)) {
+            throw new MalformedRequestException("te other than trailers");
         }
     }
 
