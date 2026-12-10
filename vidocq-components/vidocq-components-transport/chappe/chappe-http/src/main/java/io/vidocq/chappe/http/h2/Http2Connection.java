@@ -784,6 +784,7 @@ public final class Http2Connection {
         StatusCode refusal;
         try {
             refusal = refusalOf(req, withinLimit);
+            if (withinLimit) declareLength(stream);
         } catch (MalformedRequestException _) {
             // A malformed request is a stream error PROTOCOL_ERROR (RFC 9113 §8.1.1): no handler, and the DATA
             // already on its way is ignored (BUG-20261210-32).
@@ -841,9 +842,10 @@ public final class Http2Connection {
             resetForPeerError(stream, Http2ErrorCode.ENHANCE_YOUR_CALM);
             return;
         }
-        if (trailers.malformed) {
+        if (trailers.malformed || !stream.agreesWithDeclaredLength(0, true)) {
             // A malformed message is a stream error PROTOCOL_ERROR (RFC 9113 §8.1.1): the handler never sees
-            // its trailers, and its body read fails (BUG-20261209-117).
+            // its trailers, and its body read fails (BUG-20261209-117). So is a body that ends short of its
+            // content-length (BUG-20261210-34).
             resetForPeerError(stream, Http2ErrorCode.PROTOCOL_ERROR);
             return;
         }
@@ -919,15 +921,10 @@ public final class Http2Connection {
         // The connection window is credited back on receipt (replenishConnectionWindow), the stream
         // window only as the body is read (Http2Stream.bodyBytesConsumed): what a stream buffers is
         // bounded by its window, and a stream nobody reads never blocks the others (CHAPPE-024).
-        if (flowLength > stream.recvWindow()) {
-            // The peer overran the stream window (RFC 9113 §6.9.1): a stream error, the connection lives on.
-            resetForPeerError(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
-            replenishConnectionWindow();
-            return;
-        }
+        int dataLength = frame.data().remaining();
+        if (resetForRefusedData(stream, flowLength, dataLength, frame.endStream())) return;
         stream.consumeRecvWindow(flowLength);
 
-        int dataLength = frame.data().remaining();
         if (stream.bodyTooLarge()) {
             // Rejected for going past maxRequestSize: dropped, and not credited back to the stream
             // window, so the client stops at it (CHAPPE-025).
@@ -957,6 +954,25 @@ public final class Http2Connection {
             stream.halfCloseRemote();
         }
         replenishConnectionWindow();
+    }
+
+    /**
+     * Resets {@code stream} for a DATA frame the peer may not send on it, before any of its bytes reach the body: one
+     * that overruns the stream window (RFC 9113 §6.9.1), FLOW_CONTROL_ERROR, or one that takes the body past its
+     * {@code content-length}, or ends it short of it, a malformed request (§8.1.1), PROTOCOL_ERROR (BUG-20261210-34).
+     * A stream error: the connection lives on.
+     *
+     * @return whether the stream was reset
+     */
+    private boolean resetForRefusedData(Http2Stream stream, int flowLength, int dataLength, boolean endStream)
+            throws IOException {
+        Http2ErrorCode error;
+        if (flowLength > stream.recvWindow()) error = Http2ErrorCode.FLOW_CONTROL_ERROR;
+        else if (!stream.agreesWithDeclaredLength(dataLength, endStream)) error = Http2ErrorCode.PROTOCOL_ERROR;
+        else return false;
+        resetForPeerError(stream, error);
+        replenishConnectionWindow();
+        return true;
     }
 
     /**
@@ -1809,6 +1825,7 @@ public final class Http2Connection {
     // -------------------------------------------------------------------------
 
     private static final String HOST = "host";
+    private static final String CONTENT_LENGTH = "content-length";
 
     private static final java.util.Set<String> FORBIDDEN_HEADERS =
             java.util.Set.of("connection", "keep-alive", "proxy-connection", "transfer-encoding", "upgrade");
@@ -1819,7 +1836,7 @@ public final class Http2Connection {
      * the trailers malformed instead, they are the fields HTTP/1.1 drops from its trailers (BUG-20261209-117).
      */
     private static final java.util.Set<String> HEADER_SECTION_ONLY =
-            java.util.Set.of("content-length", HOST, "te", "trailer");
+            java.util.Set.of(CONTENT_LENGTH, HOST, "te", "trailer");
 
     /**
      * Collects the fields of a trailer section (RFC 9113 §8.1). A pseudo-header, a connection-specific field, or one
@@ -1939,6 +1956,43 @@ public final class Http2Connection {
         MalformedRequestException(String message) {
             super(message, null, false, false);
         }
+    }
+
+    /** The most digits a {@code content-length} may have: 18 always fit a {@code long}. */
+    private static final int CONTENT_LENGTH_MAX_DIGITS = 18;
+
+    /**
+     * Records the request's {@code content-length} on {@code stream}, which the DATA frames must then add up to (RFC
+     * 9113 §8.1.1, BUG-20261210-34). Its fields must each be one decimal number, all the same: a list ({@code 5, 5}),
+     * a sign, another value or two values make the request malformed, as would a length of no DATA frame to carry it.
+     * The value reaches the handler as received, so {@code Request.header("content-length")} parses as a number.
+     */
+    private static void declareLength(Http2Stream stream) throws MalformedRequestException {
+        HttpRequestImpl request = stream.request();
+        String declared = null;
+        for (int i = 0; i < request.headerCount(); i++) {
+            if (!CONTENT_LENGTH.equals(request.headerName(i))) continue;
+            String value = request.headerValue(i);
+            if (!isDecimal(value) || (declared != null && !declared.equals(value))) {
+                throw new MalformedRequestException("content-length is not one decimal value");
+            }
+            declared = value;
+        }
+        if (declared == null) return;
+        stream.declaredLength(Long.parseLong(declared));
+        if (stream.headersEndStream() && !stream.agreesWithDeclaredLength(0, true)) {
+            throw new MalformedRequestException("content-length of a request without DATA");
+        }
+    }
+
+    /** Whether {@code value} is 1 to {@value #CONTENT_LENGTH_MAX_DIGITS} ASCII digits, and nothing else. */
+    private static boolean isDecimal(String value) {
+        if (value.isEmpty() || value.length() > CONTENT_LENGTH_MAX_DIGITS) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') return false;
+        }
+        return true;
     }
 
     /**

@@ -481,6 +481,27 @@ public final class Http2Stream {
         return dataQueue.isEmpty();
     }
 
+    // --- Declared content-length (RFC 9113 §8.1.1, BUG-20261210-34); connection thread only ---
+
+    private long declaredLength = -1;
+    private long dataReceived;
+
+    /** Records the request's {@code content-length}, -1 when it declares none. */
+    void declaredLength(long length) {
+        this.declaredLength = length;
+    }
+
+    /**
+     * Counts {@code n} DATA bytes received (padding excluded) and tells whether the body still agrees with the
+     * declared {@code content-length}: no more than it, and all of it once the request ends ({@code endStream}). A
+     * request that declares none always agrees.
+     */
+    boolean agreesWithDeclaredLength(int n, boolean endStream) {
+        dataReceived += n;
+        if (declaredLength < 0) return true;
+        return endStream ? dataReceived == declaredLength : dataReceived <= declaredLength;
+    }
+
     // --- Request body limit (CHAPPE-025) ---
 
     void bodyLimit(long limit) {

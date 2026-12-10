@@ -5,6 +5,27 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-34 — HTTP/2: `content-length` was neither parsed nor compared with the DATA received
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-requests`
+- **Module**: `chappe-http` (`Http2Connection`, `Http2Stream`)
+- **Origin**: reading for the HTTP/1.1 framing fix; reproduced in a unit test
+- **Symptom**: an HTTP/2 request's `content-length` reached the handler as sent: `5, 5` or `abc` made Foy's
+  `getContentLengthLong()` throw `NumberFormatException`. A body shorter or longer than the declared length was
+  delivered as is, though RFC 9113 §8.1.1 makes such a request malformed: behind a proxy that translates HTTP/2 to
+  HTTP/1.1 with the declared length, the two sides frame the body differently (the request smuggling class).
+- **Minimal repro**: `Http2ContentLengthUnitTest` (14 cases: a shorter body, a longer one, a length without DATA,
+  trailers ending a shorter body, nine values that are not one decimal number, two different values: all served or
+  delivered, no reset); red before the fix.
+- **Cause**: the HTTP/2 request path never looked at `content-length`.
+- **Fix**: once the request head is complete, its `content-length` fields must each be 1 to 18 digits and all the
+  same, and a request whose `HEADERS` carries `END_STREAM` must declare 0; the length is recorded on the stream. Each
+  DATA frame is counted before its bytes reach the body: one past the length, or an end of the request (a last DATA
+  frame or trailers) short of it, resets the stream with `RST_STREAM(PROTOCOL_ERROR)`, counted against the peer's
+  reset budget. A request without `content-length` is not checked. Foy's `getContentLengthLong()` still throws on an
+  unparseable value; over HTTP/2 it no longer gets one. No public API change.
+
 ## BUG-20261210-33 — HTTP/2: a failure of the frame loop logged request bytes unescaped, with a stack trace at WARNING
 
 - **Date**: 2026-12-10
