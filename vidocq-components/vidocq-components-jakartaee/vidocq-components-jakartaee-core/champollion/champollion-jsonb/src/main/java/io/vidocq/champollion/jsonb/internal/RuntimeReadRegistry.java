@@ -1882,9 +1882,16 @@ final class RuntimeReadRegistry {
 
     /**
      * The reader of the members of {@code concrete} once its discriminators are read, its {@code START_OBJECT}
-     * consumed: it reads the members the same record or bean reads on its own (BUG-20261210-21).
+     * consumed: the adapter or deserializer the class declares, else the members the same record or bean reads on
+     * its own (BUG-20261210-21).
      */
     private BindingReader subtypeReader(Class<?> concrete) {
+        BindingReader declared = declaredReader(concrete);
+        if (declared != null) {
+            // The adapter or deserializer the class declares reads the whole object (BUG-20261210-27): replay the
+            // START_OBJECT the discriminators came after.
+            return parser -> declared.read(new PrimedJsonParser(JsonParser.Event.START_OBJECT, parser));
+        }
         if (concrete.isRecord()) return recordMembersReader(concrete);
         var creator = findJsonbCreatorPolymorphic(concrete);
         if (creator != null) {

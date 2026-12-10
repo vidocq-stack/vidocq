@@ -6,6 +6,46 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-28 — Codegen: a generated binding maps an interface, an abstract class or an enum past the adapter, serializer or deserializer the type declares
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-typeinfo`).
+- **Module**: `champollion-codegen-apt` (`RestBindings`, `JsonbStaticProcessor`).
+- **Symptom**: the binding generated for a type a REST resource exchanges hands a property typed by an interface or an
+  abstract class to the runtime by the class of its value, and writes an enum by its constants' names. With
+  `@JsonbTypeSerializer(Hidden.class)` on the interface `Credential`, `record Account(String who, Credential
+  credential)` was written `{"credential":{"password":"pa55"}}` by its binding, where the runtime writes
+  `"hidden"`; an enum carrying `@JsonbTypeAdapter` was written `"ADMIN"` instead of the adapter's value, also by the
+  binding of a `@JsonbStatic` record holding it.
+- **Minimal reproduction**: `TypeLevelCodecBindingsTest`.
+- **Cause**: `RestBindings.isDynamic` and `enumReason` looked at `@JsonbTypeInfo` and at the annotations of the enum
+  constants only; `JsonbStaticProcessor` accepts every enum component.
+- **Fix**: a property whose interface, abstract class or enum type declares one of the three annotations keeps the
+  runtime, with a note naming the annotation, and the types that hold it with it. A `@JsonbStatic` record with such an
+  enum component, alone or in a container, is a compile error. A concrete class or record declaring one was already
+  left to the runtime.
+
+## BUG-20261210-27 — JSON-B: a `@JsonbTypeInfo` subtype that declares its adapter, serializer or deserializer is mapped by its members
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-typeinfo`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`, `RuntimeReadRegistry`).
+- **Symptom**: after the fixes of BUG-20261210-21 to -25, a subtype read or written through its `@JsonbTypeInfo` base
+  still ignored the codec of its own class: `fromJson({"@type":"order","qty":-5,"approved":true}, Item.class)` with
+  `@JsonbTypeDeserializer(StrictOrder.class)` on the subtype bound `-5` and `approved`, and `toJson(dog, Animal.class)`
+  with `@JsonbTypeSerializer(MaskDog.class)` on `Dog extends Animal` wrote `"secret":"s3cr3t"`, also as a member typed
+  `Animal` or `List<Animal>`. Records below an interface were affected on read.
+- **Minimal reproduction**:
+  `ClassLevelCustomisationsTest.a_subtype_that_declares_its_codec_is_mapped_by_it_below_its_type_info`,
+  `a_subtype_of_a_class_base_that_declares_its_serializer_is_written_by_it`.
+- **Cause**: the per-subtype writer and reader of the polymorphic dispatch did not call `declaredWriter` /
+  `declaredReader` on the concrete class.
+- **Fix**: the codec the concrete class declares writes the whole value, without the discriminators, and reads the
+  object after them (the reader is given a parser that replays its `START_OBJECT`).
+- **Change of behaviour**: such a subtype is written as its serializer or adapter writes it, without a discriminator;
+  what it writes reads back through the subtype, not through the base, unless the serializer writes the discriminator
+  itself.
+
 ## BUG-20261210-26 — Codegen: a `@JsonbStatic` record ignores the adapter, serializer or deserializer it declares
 
 - **Date**: 2026-12-10
@@ -67,10 +107,19 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   class of its value.
 - **Fix**: `resolveClassNow` builds the serializer's writer for a type that declares one; a member typed by an
   interface that declares an adapter or a serializer is written by it.
-- **Still open**: the annotation of a superclass or an interface does not apply to a value written by its own class
-  (`toJson(subCard)`, a member typed `Object`); the specification names the type, and a deserializer of a supertype
-  cannot build the subclass. A serializer of a type that hands a value of that type to its context recurses until
-  the stack overflows (a `JsonbException`).
+- **Still open**:
+  - The annotation of a superclass or an interface does not apply to a value written by its own class:
+    `toJson(new Login())`, where `Login implements Credential` and `Credential` carries
+    `@JsonbTypeSerializer(Hidden.class)`, writes the password; so does a member typed `Object` or by the class. Only a
+    value written as the annotated type (its declared type, or the type given to `toJson`) gets it. Applying the
+    supertype's serializer to every subclass would make the common serializer that hands a subclass value to
+    `ctx.serialize` call itself until the stack overflows, and a deserializer of a supertype cannot build the
+    subclass; the specification names the type. Annotate the class, or write the value as the interface.
+  - A serializer, deserializer or adapter registered in `JsonbConfig` for the type or any supertype of it wins over
+    the annotation of the type: a serializer registered for `Object` replaces a masking `@JsonbTypeSerializer`. Kept
+    as it was: the specification does not order the two, and the configuration is the application's own choice.
+  - A serializer of a type that hands a value of that type to its context recurses until the stack overflows (a
+    `JsonbException`).
 
 ## BUG-20261210-22 — JSON-B: a `@JsonbTypeInfo` subtype is written past the visibility strategy and without the customisations of its properties
 

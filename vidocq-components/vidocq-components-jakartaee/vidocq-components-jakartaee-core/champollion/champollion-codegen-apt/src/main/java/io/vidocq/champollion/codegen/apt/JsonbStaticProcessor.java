@@ -309,6 +309,12 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                                 + " (only primitives + String supported — containers in M5.3)");
                 return;
             }
+            String codecEnum = enumWithDeclaredCodec(c.asType());
+            if (codecEnum != null) {
+                error(recordType, "@JsonbStatic component " + c.getSimpleName() + ": " + codecEnum
+                        + ", which only the runtime applies; remove @JsonbStatic to keep the runtime mapping");
+                return;
+            }
         }
 
         // Single emission mode: Java source compiled by javac (workspace APT-first
@@ -391,6 +397,24 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                 && elem.getAnnotation(JsonbStatic.class) != null;
     }
 
+    /**
+     * The enum {@code tm} is or holds (as the argument of a container) that declares an adapter, a serializer or a
+     * deserializer, described, or {@code null}: the binding would write and read its constants' names
+     * (BUG-20261210-28).
+     */
+    private static String enumWithDeclaredCodec(TypeMirror tm) {
+        if (tm.getKind() != javax.lang.model.type.TypeKind.DECLARED) return null;
+        DeclaredType dt = (DeclaredType) tm;
+        TypeElement element = (TypeElement) dt.asElement();
+        String declared = isEnum(dt) ? declaredCodec(element) : null;
+        if (declared != null) return "enum " + element.getQualifiedName() + " carries @" + declared;
+        for (TypeMirror argument : dt.getTypeArguments()) {
+            String inArgument = enumWithDeclaredCodec(argument);
+            if (inArgument != null) return inArgument;
+        }
+        return null;
+    }
+
     /** True if the declared type is an enum (any enum — no annotation needed). */
     private static boolean isEnum(DeclaredType dt) {
         return dt.asElement().getKind() == javax.lang.model.element.ElementKind.ENUM;
@@ -430,11 +454,11 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
 
     /**
      * The simple name of the {@code @JsonbTypeAdapter}, {@code @JsonbTypeSerializer} or {@code @JsonbTypeDeserializer}
-     * the record declares, or {@code null}: a binding would map the record by its components, past what the class
-     * declares (BUG-20261210-26).
+     * {@code type} declares, or {@code null}: a binding would map a record by its components and an enum by its
+     * constants' names, past what the type declares (BUG-20261210-26).
      */
-    private static String declaredCodec(TypeElement recordType) {
-        for (var annotation : recordType.getAnnotationMirrors()) {
+    private static String declaredCodec(TypeElement type) {
+        for (var annotation : type.getAnnotationMirrors()) {
             String name = ((TypeElement) annotation.getAnnotationType().asElement()).getQualifiedName().toString();
             if (DECLARED_CODECS.contains(name)) return name.substring(name.lastIndexOf('.') + 1);
         }

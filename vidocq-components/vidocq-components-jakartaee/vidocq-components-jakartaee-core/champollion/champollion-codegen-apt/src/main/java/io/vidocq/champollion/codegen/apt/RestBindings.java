@@ -1398,6 +1398,8 @@ final class RestBindings {
         if (element.getKind() == ElementKind.ENUM) return enumReason(element, name);
         if (COLLECTIONS.contains(name) || OPTIONAL.equals(name) || MAP.equals(name)) return "nested container " + type;
         if (isDynamic(type)) {
+            String declaredCodec = declaredCodec(element, name);
+            if (declaredCodec != null) return declaredCodec;
             reach(type);
             return null;
         }
@@ -1406,9 +1408,26 @@ final class RestBindings {
         return null;   // provisionally: dropModelsReferencingSkipped checks it got a binding
     }
 
+    /**
+     * Why a property of the type {@code element} keeps the runtime when the type declares how it is written or read,
+     * or {@code null}: the generated code would map an enum by its constants' names, and an interface or an abstract
+     * class by the class of its value, past the adapter, serializer or deserializer of the type (BUG-20261210-28).
+     */
+    private static String declaredCodec(TypeElement element, String name) {
+        for (String codec : List.of(JSONB_TYPE_ADAPTER, JSONB_TYPE_SERIALIZER, JSONB_TYPE_DESERIALIZER)) {
+            if (hasAnnotation(element, codec)) {
+                return TYPE + name + " carries @" + codec.substring(codec.lastIndexOf('.') + 1)
+                        + ", a customisation only the runtime implements";
+            }
+        }
+        return null;
+    }
+
     /** Why the generated code cannot map an enum, or {@code null}: it writes and reads the constants' names. */
     private static String enumReason(TypeElement element, String name) {
         if (element.getModifiers().contains(Modifier.PRIVATE)) return "private enum " + name;
+        String declaredCodec = declaredCodec(element, name);
+        if (declaredCodec != null) return declaredCodec;
         boolean customised = element.getEnclosedElements().stream().flatMap(c -> c.getAnnotationMirrors().stream())
                 .anyMatch(a -> nameOf(a).startsWith(JSONB_ANNOTATIONS));
         return customised ? "enum " + name + " customises its constants" : null;

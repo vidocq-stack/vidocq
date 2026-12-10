@@ -1617,30 +1617,35 @@ final class RuntimeBindingRegistry {
             Class<?> concrete = value.getClass();
             // §4.8 validations on the first annotation encountered.
             validateTypeInfo(concrete, info);
-            // Cascade: write each (key, alias) pair from the @JsonbTypeInfo chain
-            // from the most general ancestor to the most specific child
-            // (MultipleTypeInfoTest.testMultipleTypeInfoPropertySerialization).
-            g.writeStartObject();
-            for (var ann : typeInfoChain(concrete)) {
-                String alias = aliasFor(ann, concrete);
-                if (alias != null) g.write(ann.key(), alias);
-            }
-            for (Property p : subtypeProperties.get(concrete)) {
-                writeProperty(g, p, value);
-            }
-            g.writeEnd();
+            subtypeWriters.get(concrete).write(g, value);
         };
     }
 
-    /**
-     * The properties of each concrete class written below a {@code @JsonbTypeInfo}, computed once per class: those of
-     * the same record or bean written on its own (BUG-20261210-22).
-     */
-    private final ClassValue<List<Property>> subtypeProperties = new ComputedClassValue<>(this::concretePropertiesOf);
+    /** The writer of each concrete class written below a {@code @JsonbTypeInfo}, built once per class. */
+    private final ClassValue<BindingWriter> subtypeWriters = new ComputedClassValue<>(this::subtypeWriter);
 
-    private List<Property> concretePropertiesOf(Class<?> concrete) {
-        if (concrete.isRecord()) return propertiesFromRecord(concrete);
-        return List.copyOf(pojoProperties(concrete));
+    /**
+     * The writer of {@code concrete} below a {@code @JsonbTypeInfo}: the adapter or serializer the class declares,
+     * which writes the whole value (BUG-20261210-27), else its discriminators then the properties of the same record or
+     * bean written on its own (BUG-20261210-22).
+     */
+    private BindingWriter subtypeWriter(Class<?> concrete) {
+        BindingWriter declared = declaredWriter(concrete);
+        if (declared != null) return declared;
+        // Cascade: each (key, alias) pair of the @JsonbTypeInfo chain, from the most general ancestor to the most
+        // specific child (MultipleTypeInfoTest.testMultipleTypeInfoPropertySerialization).
+        var discriminators = new ArrayList<java.util.Map.Entry<String, String>>();
+        for (var ann : typeInfoChain(concrete)) {
+            String alias = aliasFor(ann, concrete);
+            if (alias != null) discriminators.add(java.util.Map.entry(ann.key(), alias));
+        }
+        List<Property> props = concrete.isRecord() ? propertiesFromRecord(concrete) : List.copyOf(pojoProperties(concrete));
+        return (g, value) -> {
+            g.writeStartObject();
+            for (var d : discriminators) g.write(d.getKey(), d.getValue());
+            for (Property p : props) writeProperty(g, p, value);
+            g.writeEnd();
+        };
     }
 
     private List<Property> propertiesFromRecord(Class<?> type) {

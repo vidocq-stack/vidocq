@@ -104,7 +104,8 @@ Measured binding figures (runtime mode and static codegen mode) are recorded in 
 
 * No `synchronized`, no application-visible thread-local state — better behavior under virtual threads (no `ThreadLocal`: the parser a `Jsonb` keeps between calls sits in an atomic slot).
 * The error on a missing key in `JsonObject.getString(key)` is stricter (NPE per spec §2.1.4) — Yasson tolerated silently.
-* A `@JsonbTypeAdapter`, `@JsonbTypeSerializer` or `@JsonbTypeDeserializer` on a type applies to the type named where the value appears, not to its subclasses written by their own class. Earlier Champollion versions ignored these annotations on a type: a type written by its members until now is written by its serializer or adapter.
+* A `@JsonbTypeAdapter`, `@JsonbTypeSerializer` or `@JsonbTypeDeserializer` on a type applies to the type named where the value appears, not to its subclasses written by their own class. Earlier Champollion versions ignored these annotations on a type: a type written by its members until now is written by its serializer or adapter, below a `@JsonbTypeInfo` type too (without the discriminators), and the bindings generated at build leave a property of such an interface, abstract class or enum type to the runtime. A `@JsonbStatic` record that declares one of them, or holds such an enum, no longer compiles.
+* A class below a `@JsonbTypeInfo` type is now checked as any bean: a property that combines `@JsonbTransient` with another JSON-B annotation (on its field, getter or setter) is refused with a `JsonbException` when the subtype is first written or read, where earlier Champollion versions accepted it for a subtype.
 
 == From Jackson
 
