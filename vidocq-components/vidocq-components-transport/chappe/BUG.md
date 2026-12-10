@@ -5,6 +5,25 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-35 — `Host` accepted an empty host before a port, and sub-delims in a host name
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-requests`
+- **Module**: `chappe-http` (`HostSyntax`)
+- **Origin**: independent review of the HTTP/1.1 target fix; reproduced in a unit test
+- **Symptom**: `HostSyntax.isHost` accepted `:80` (a port with no host) and a registered name holding RFC 3986
+  sub-delims, `a,b`, `a;b`, `a=b`. RFC 9110 §7.2 gives `Host = uri-host [ ":" port ]` with a non-empty host for an
+  HTTP URI; a `,` never appears in a real host name, and splits the value in a consumer that reads it as a list (a
+  cache key, a log line, a redirect built from `getServerName()` or `getRequestURL()` in Foy): Host-header injection.
+  The same check guards the HTTP/2 `:authority` and `host`, the `CONNECT` target and the authority of an
+  absolute-form target.
+- **Minimal repro**: `HostSyntaxTest.anEmptyHostWithAPortOrASubDelimIsNot` (15 values, all accepted);
+  `HostAuthorityValidationTest` with `:80`, `a,b` and `a;b` over HTTP/1.1 and HTTP/2; red before the fix.
+- **Cause**: the registered name followed RFC 3986 §3.2.2 to the letter (sub-delims, maybe empty).
+- **Fix**: a registered name holds unreserved characters and percent-encodings only, as most servers require, and a
+  host before a port is never empty. The whole value may still be empty (RFC 9110 §7.2). No change to
+  `HttpConnection`, `RequestTargets` or `HttpRequestImpl`, which call it. No public API change.
+
 ## BUG-20261210-34 — HTTP/2: `content-length` was neither parsed nor compared with the DATA received
 
 - **Date**: 2026-12-10

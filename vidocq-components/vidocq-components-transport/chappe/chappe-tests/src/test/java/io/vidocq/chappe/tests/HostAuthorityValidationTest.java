@@ -62,7 +62,11 @@ class HostAuthorityValidationTest {
         "x y",
         "x\\y",
         "x:8o",
-        "x:65536"
+        "x:65536",
+        // An empty host with a port, a sub-delim in a registered name (BUG-20261210-35).
+        ":80",
+        "a,b",
+        "a;b"
     };
 
     static String[] notAuthorities() {

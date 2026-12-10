@@ -47,7 +47,6 @@ class HostSyntaxTest {
                 "a-b.c_d~e",
                 "xn--bcher-kva.example",
                 "caf%C3%A9.example",
-                "a!$&'()*+,;=b",
                 "[::1]",
                 "[::1]:8443",
                 "[::]",
@@ -59,7 +58,6 @@ class HostSyntaxTest {
                 "[1:2:3:4:5:6:1.2.3.4]",
                 "a%41",
                 "%41:80",
-                ":80",
                 "[::1]:",
                 ""
             })
@@ -124,6 +122,35 @@ class HostSyntaxTest {
                 "[g::]"
             })
     void anythingElseIsNot(String host) {
+        assertFalse(HostSyntax.isHost(host), host);
+    }
+
+    /**
+     * A host is not empty when a port follows, and a registered name holds unreserved characters and
+     * percent-encodings only: the sub-delims RFC 3986 allows never appear in a real host name, and a {@code ,} or a
+     * {@code ;} in a {@code Host} splits it in a consumer that reads a list, a cache key or a log line
+     * (BUG-20261210-35). The whole value may still be empty (RFC 9110 §7.2).
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                ":80",
+                ":",
+                ":8080",
+                "a,b",
+                "a;b",
+                "a,b:80",
+                "a=b",
+                "a&b",
+                "a!b",
+                "a$b",
+                "a'b",
+                "a(b)",
+                "a*b",
+                "a+b",
+                "a!$&'()*+,;=b"
+            })
+    void anEmptyHostWithAPortOrASubDelimIsNot(String host) {
         assertFalse(HostSyntax.isHost(host), host);
     }
 

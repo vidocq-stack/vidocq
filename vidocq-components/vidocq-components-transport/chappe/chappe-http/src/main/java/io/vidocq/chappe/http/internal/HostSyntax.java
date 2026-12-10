@@ -26,10 +26,15 @@ package io.vidocq.chappe.http.internal;
  * early and move the path of the URI away from the one the router matched (BUG-20261205-86). Not an API: the
  * connections of this module share it.
  *
- * <p>A host is a registered name (unreserved characters, sub-delims and percent-encodings, maybe empty), an IPv4
- * address (a registered name too), or an IPv6 literal in brackets. An {@code IPvFuture} literal, which
- * {@code java.net.URI} cannot parse, and an IPv6 zone are refused. The port, when there is one, holds at most five
- * digits and is at most 65535; {@code host:} with no digit is allowed, as RFC 3986 allows it.
+ * <p>A host is a registered name (unreserved characters and percent-encodings), an IPv4 address (a registered name
+ * too), or an IPv6 literal in brackets. An {@code IPvFuture} literal, which {@code java.net.URI} cannot parse, and an
+ * IPv6 zone are refused. The port, when there is one, holds at most five digits and is at most 65535; {@code host:}
+ * with no digit is allowed, as RFC 3986 allows it. The whole value may be empty, as RFC 9110 §7.2 asks of a request
+ * whose target URI has no authority; a host is never empty before a port ({@code :80}).
+ *
+ * <p>The registered name is narrower than RFC 3986's, which also allows the sub-delims {@code !$&'()*+,;=}: none of
+ * them appears in a host name DNS resolves, and a {@code ,} or {@code ;} in a {@code Host} splits it in a consumer that
+ * reads it as a list, a cache key or a log line, as most servers refuse them (BUG-20261210-35).
  */
 public final class HostSyntax {
 
@@ -42,8 +47,9 @@ public final class HostSyntax {
     /** Whether {@code value} is {@code uri-host [":" port]}; {@code false} for {@code null}. */
     public static boolean isHost(String value) {
         if (value == null) return false;
+        if (value.isEmpty()) return true;
         int end = value.startsWith("[") ? ipLiteralEnd(value) : regNameEnd(value); // just after the host
-        if (end < 0) return false;
+        if (end <= 0) return false; // no host, or an empty one before a port
         return end == value.length() || (value.charAt(end) == ':' && isPort(value, end + 1, value.length()));
     }
 
@@ -67,12 +73,12 @@ public final class HostSyntax {
     }
 
     /**
-     * The index just after the character of a registered name at {@code i}: an unreserved character or a sub-delim,
-     * or a percent-encoding of three characters; -1 when there is none.
+     * The index just after the character of a registered name at {@code i}: an unreserved character, or a
+     * percent-encoding of three characters; -1 when there is none.
      */
     private static int regNameCharEnd(String value, int i) {
         char c = value.charAt(i);
-        if (c != '%') return isUnreserved(c) || isSubDelim(c) ? i + 1 : -1;
+        if (c != '%') return isUnreserved(c) ? i + 1 : -1;
         boolean encoded = i + 2 < value.length() && isHexDigit(value.charAt(i + 1)) && isHexDigit(value.charAt(i + 2));
         return encoded ? i + 3 : -1;
     }
@@ -166,13 +172,6 @@ public final class HostSyntax {
 
     private static boolean isUnreserved(char c) {
         return isAlpha(c) || isDigit(c) || c == '-' || c == '.' || c == '_' || c == '~';
-    }
-
-    private static boolean isSubDelim(char c) {
-        return switch (c) {
-            case '!', '$', '&', '\'', '(', ')', '*', '+', ',', ';', '=' -> true;
-            default -> false;
-        };
     }
 
     private static boolean isAlpha(char c) {
