@@ -55,7 +55,8 @@ import java.lang.reflect.AccessFlag;
  *
  * <p>This module is dependency-free on purpose (it doubles as a self-contained agent jar),
  * so the marker type is referenced by name only — kept in sync with
- * {@code io.vidocq.vauban.api.ProxyLink.CLASS_NAME}.
+ * {@code io.vidocq.vauban.api.ProxyLink.CLASS_NAME}, and the proxy's names with
+ * {@code ClientProxyShape}, by {@code ProxyLinkWeaverMirrorTest} of vauban-core.
  */
 public final class ProxyLinkWeaver {
 
@@ -67,10 +68,16 @@ public final class ProxyLinkWeaver {
             MethodTypeDesc.of(ConstantDescs.CD_void, CD_PROXY_LINK);
     private static final String MARKER_DESCRIPTOR = MTD_MARKER.descriptorString();
     private static final MethodTypeDesc MTD_VOID = MethodTypeDesc.of(ConstantDescs.CD_void);
-    /** The client proxy's name suffix — mirror of {@code ClientProxyShape.PROXY_SUFFIX}. */
-    private static final String PROXY_SUFFIX = "_ClientProxy";
-    /** The client proxy's delegate field — mirror of {@code ClientProxyShape.FIELD_DELEGATE}. */
-    private static final String FIELD_DELEGATE = "$$delegate";
+    /**
+     * The client proxy's name suffix — mirror of {@code ClientProxyShape.PROXY_SUFFIX}, public for
+     * the test of vauban-core that keeps the two equal.
+     */
+    public static final String PROXY_SUFFIX = "_ClientProxy";
+    /**
+     * The client proxy's delegate field — mirror of {@code ClientProxyShape.FIELD_DELEGATE}, public
+     * for the test of vauban-core that keeps the two equal.
+     */
+    public static final String FIELD_DELEGATE = "$$delegate";
     private static final ClassDesc CD_SUPPLIER = ClassDesc.of("java.util.function.Supplier");
     private static final MethodTypeDesc MTD_DELEGATE_CTOR =
             MethodTypeDesc.of(ConstantDescs.CD_void, CD_SUPPLIER);
