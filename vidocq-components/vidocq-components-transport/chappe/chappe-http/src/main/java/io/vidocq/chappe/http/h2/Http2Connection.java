@@ -2029,24 +2029,23 @@ public final class Http2Connection {
     private static final String METHOD_CONNECT = "CONNECT";
 
     /**
-     * Checks that the pseudo-headers {@code seen} are the ones the request needs: {@code :method} and {@code :path}
-     * (RFC 9113 §8.3.1); for a {@code CONNECT}, {@code :method} and {@code :authority} without {@code :scheme} nor
-     * {@code :path} (§8.5). A {@code CONNECT} without {@code :path} was taken for a malformed request, and reset
-     * instead of reaching the handler as it does over HTTP/1.1 (BUG-20261210-45).
+     * Checks that the pseudo-headers {@code seen} are the ones the request needs: {@code :method}, {@code :scheme}
+     * and {@code :path} (RFC 9113 §8.3.1); for a {@code CONNECT}, {@code :method} and {@code :authority} without
+     * {@code :scheme} nor {@code :path} (§8.5). A {@code CONNECT} without {@code :path} was taken for a malformed
+     * request, and reset instead of reaching the handler as it does over HTTP/1.1; another request without
+     * {@code :scheme} was served (BUG-20261210-45).
      */
     private static void checkRequiredPseudoHeaders(int seen, boolean connect) throws MalformedRequestException {
         if ((seen & SEEN_METHOD) == 0) {
             throw new MalformedRequestException("Missing required :method pseudo-header");
         }
-        if (connect) {
-            if ((seen & (SEEN_SCHEME | SEEN_PATH)) != 0) {
-                throw new MalformedRequestException("CONNECT with :scheme or :path");
-            }
-            if ((seen & SEEN_AUTHORITY) == 0) {
-                throw new MalformedRequestException("CONNECT without :authority");
-            }
-        } else if ((seen & SEEN_PATH) == 0) {
-            throw new MalformedRequestException("Missing required :path pseudo-header");
+        int required = connect ? SEEN_AUTHORITY : SEEN_SCHEME | SEEN_PATH;
+        int forbidden = connect ? SEEN_SCHEME | SEEN_PATH : 0;
+        if ((seen & required) != required || (seen & forbidden) != 0) {
+            throw new MalformedRequestException(
+                    connect
+                            ? "CONNECT without :authority, or with :scheme or :path"
+                            : "Missing required :scheme or :path pseudo-header");
         }
     }
 
@@ -2210,7 +2209,7 @@ public final class Http2Connection {
         }
 
         int hosts = hostFields(request);
-        wellFormed &= authorityNotEmpty(request, authority, scheme);
+        wellFormed &= authorityNotEmpty(request, authority);
         wellFormed &= reconcileHost(request, authority, hosts, scheme);
         return methodAndPathStatus(request, method, path, wellFormed && hosts >= 0 && hosts <= 1);
     }
@@ -2219,12 +2218,12 @@ public final class Http2Connection {
     private static final String SCHEME_HTTPS = "https";
 
     /**
-     * Whether the {@code :authority} and the {@code host} fields of a request whose {@code scheme} has a mandatory
-     * authority ({@code http}, {@code https}) are not empty when present (RFC 9113 §8.3.1): an empty one names no
-     * host, and was served (BUG-20261210-44). Another scheme may have an empty authority.
+     * Whether the {@code :authority} and the {@code host} fields of the request are not empty when present (RFC 9113
+     * §8.3.1): an empty one names no host, and was served (BUG-20261210-44). The rule holds for a scheme with a
+     * mandatory authority; the request is served over the connection's, {@code http} or {@code https}, which
+     * {@code uri()} carries, whatever {@code :scheme} declares: an absent or other {@code :scheme} does not lift it.
      */
-    private static boolean authorityNotEmpty(HttpRequestImpl request, String authority, String scheme) {
-        if (!SCHEME_HTTP.equalsIgnoreCase(scheme) && !SCHEME_HTTPS.equalsIgnoreCase(scheme)) return true;
+    private static boolean authorityNotEmpty(HttpRequestImpl request, String authority) {
         if (authority != null && authority.isEmpty()) return false;
         for (int i = 0; i < request.headerCount(); i++) {
             if (HOST.equalsIgnoreCase(request.headerName(i))
