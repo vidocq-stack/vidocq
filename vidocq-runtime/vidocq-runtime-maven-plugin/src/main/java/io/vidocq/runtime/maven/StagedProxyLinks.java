@@ -67,7 +67,7 @@ final class StagedProxyLinks {
         }
     }
 
-    private static final String PROXY_SUFFIX = "_ClientProxy";
+    private static final String PROXY_SUFFIX = io.vidocq.vauban.api.ClientProxyClass.SUFFIX;
     private static final String CLASS_SUFFIX = ".class";
     private static final String VERSIONS = "META-INF/versions/";
     private static final String OBJECT = "java.lang.Object";

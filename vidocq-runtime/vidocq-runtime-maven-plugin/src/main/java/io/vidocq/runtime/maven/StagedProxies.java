@@ -68,7 +68,8 @@ final class StagedProxies {
     /** Where a bean archive ships the proxies that Vauban's class loader places. */
     private static final String PLACED = "META-INF/vauban/placed/";
 
-    private static final String PROXY_SUFFIX = "_ClientProxy.class";
+    /** The entry of a client proxy class: Vauban names it with its suffix. */
+    private static final String PROXY_SUFFIX = io.vidocq.vauban.api.ClientProxyClass.SUFFIX + ".class";
 
     /** What Vauban generates in a package for the container to find the classes it generated there. */
     private static final String COMPONENTS = "_VaubanComponents.class";

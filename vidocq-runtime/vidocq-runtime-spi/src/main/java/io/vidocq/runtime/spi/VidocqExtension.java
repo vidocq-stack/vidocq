@@ -41,13 +41,12 @@ import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 public interface VidocqExtension {
 
     /**
-     * Unique name of the extension. / Unique extension name.
+     * Unique name of the extension.
      */
     String name();
 
     /**
      * Execution priority (lower = higher priority, default 1000).
-     * <p>Execution priority (lower = higher priority, default 1000).</p>
      */
     default int priority() {
         return 1000;
@@ -55,25 +54,23 @@ public interface VidocqExtension {
 
     /**
      * Configuration phase: called before CDI boot.
-     * <p>Configuration phase: called before CDI boot.</p>
      */
     default void configure(VidocqConfiguration config) {}
 
     /**
-     * Pre-startup phase: enrich the {@link VaubanContainerBuilder}.
-     * <p>Pre-start phase: enrich the {@link VaubanContainerBuilder}.</p>
+     * Pre-start phase: enrich the {@link VaubanContainerBuilder}.
      */
     default void beforeStart(VaubanContainerBuilder builder) {}
 
     /**
-     * Startup phase: the CDI container is initialized.
-     * <p>Start phase: the CDI container is initialized.</p>
+     * Start phase: the CDI container is initialized.
      */
     default void onStart(ExtensionContext context) {}
 
     /**
-     * Shutdown phase: release resources.
-     * <p>Stop phase: release resources. Also called when the boot fails after this extension's
+     * Stop phase: release resources.
+     *
+     * <p>Also called when the boot fails after this extension's
      * {@link #beforeStart beforeStart} was called, even if {@link #onStart onStart} never ran or failed halfway:
      * release what exists and leave the rest.</p>
      */
