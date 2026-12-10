@@ -92,6 +92,7 @@ final class RestBindings {
     private static final String TYPE = "type ";
     /** What follows the annotation a note names when the generated code leaves its type to the runtime. */
     private static final String RUNTIME_ONLY = ", a customisation only the runtime implements";
+    private static final String CARRIES = " carries ";
     /** The element of an annotation that holds its main value. */
     private static final String VALUE = "value";
     private static final String CREATOR_PARAMETER = "@JsonbCreator parameter ";
@@ -631,10 +632,10 @@ final class RestBindings {
         for (TypeElement level : hierarchy(type)) {
             String onType = unsupportedAnnotation(level.getAnnotationMirrors());
             if (onType != null) return (level.equals(type) ? "the class" : "superclass " + level.getQualifiedName())
-                    + " carries " + onType;
+                    + CARRIES + onType;
             PackageElement pkg = env.getElementUtils().getPackageOf(level);
             String onPackage = unsupportedAnnotation(pkg.getAnnotationMirrors());
-            if (onPackage != null) return "package " + pkg.getQualifiedName() + " carries " + onPackage;
+            if (onPackage != null) return "package " + pkg.getQualifiedName() + CARRIES + onPackage;
         }
         return null;
     }
@@ -654,7 +655,7 @@ final class RestBindings {
             TypeElement itf = todo.poll();
             if (seen.add(itf)) {
                 String codec = writeCodec(itf);
-                if (codec != null) return "interface " + itf.getQualifiedName() + " carries " + codec + RUNTIME_ONLY;
+                if (codec != null) return "interface " + itf.getQualifiedName() + CARRIES + codec + RUNTIME_ONLY;
                 for (TypeMirror i : itf.getInterfaces()) todo.add((TypeElement) ((DeclaredType) i).asElement());
             }
         }
