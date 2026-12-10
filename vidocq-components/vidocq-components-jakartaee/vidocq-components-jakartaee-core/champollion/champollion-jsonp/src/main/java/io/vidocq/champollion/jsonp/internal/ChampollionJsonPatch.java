@@ -27,6 +27,8 @@ import jakarta.json.JsonString;
 import jakarta.json.JsonStructure;
 import jakarta.json.JsonValue;
 
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -139,6 +141,8 @@ public final class ChampollionJsonPatch implements JsonPatch {
     private static final class ApplyLimits {
         private final long maxCopy;
         private final int maxDepth;
+        /** The levels of the containers this {@code apply} has walked, by identity (capped at {@code maxDepth}). */
+        private final Map<JsonValue, Integer> levels = new IdentityHashMap<>();
         private long used;
 
         ApplyLimits(long maxCopy, int maxDepth) {
@@ -160,11 +164,14 @@ public final class ChampollionJsonPatch implements JsonPatch {
          * a move, in the patch for an add or a replace. A copy of the whole document into its own deepest member
          * doubles the depth at each operation: four of them in a patch of a few kilobytes built thousands of levels,
          * and the next traversal overflowed the stack. A value that already sat as deep may still move or be copied
-         * across a document built in memory deeper than the limit.
+         * across a document built in memory deeper than the limit. The levels of a value are counted once per
+         * {@code apply}: a value moved back and forth was walked whole at each move.
+         *
+         * <p>The level checked is at least 1, so levels capped at the limit tell whether the value passes it.</p>
          */
         void checkNesting(ChampollionJsonPointer path, int sourceLevel, JsonValue value) {
             int level = path.tokenCount();
-            if (level > sourceLevel && PatchLimits.nestsDeeperThan(value, maxDepth - level)) {
+            if (level > sourceLevel && PatchLimits.levels(value, maxDepth, levels) > maxDepth - level) {
                 throw new JsonException("JSON Patch refused: the operation at " + abbreviate(path.toString())
                         + " nests the document deeper than " + maxDepth + " levels (system property "
                         + NestingLimits.MAX_NESTING_DEPTH + ")");

@@ -116,7 +116,7 @@ public final class ProtobufStaticProcessor extends AbstractProcessor {
             } else if (e.getAnnotation(ProtobufMessage.class) == null) {
                 messager.printMessage(Diagnostic.Kind.ERROR,
                         "@ProtobufStatic record must also be @ProtobufMessage.", e);
-            } else {
+            } else if (!refuseMapFields((TypeElement) e, messager)) {
                 emitStaticParser((TypeElement) e, filer, messager);
             }
         }
@@ -130,6 +130,25 @@ public final class ProtobufStaticProcessor extends AbstractProcessor {
         }
         // Leaves @ProtobufStatic to any other processor that asks for it.
         return false;
+    }
+
+    /**
+     * Reports an error on each {@code FieldType.MAP} component of {@code type}, and tells whether there was one. The
+     * generated parser has no reader for a map entry: it assigned {@code null} without consuming the entry, so the
+     * entry's bytes were read as fields of the record (BUG-20261210-62). Such a record keeps the runtime binding.
+     */
+    private static boolean refuseMapFields(TypeElement type, Messager messager) {
+        boolean refused = false;
+        for (RecordComponentElement rc : type.getRecordComponents()) {
+            ProtobufField pf = rc.getAnnotation(ProtobufField.class);
+            if (pf != null && pf.type() == FieldType.MAP) {
+                messager.printMessage(Diagnostic.Kind.ERROR, "@ProtobufStatic does not support map fields: "
+                        + rc.getSimpleName() + " is a FieldType.MAP; remove @ProtobufStatic to read "
+                        + type.getSimpleName() + " with the runtime binding.", rc);
+                refused = true;
+            }
+        }
+        return refused;
     }
 
     // ============================================================ Parser emission
@@ -401,8 +420,8 @@ public final class ProtobufStaticProcessor extends AbstractProcessor {
             case BYTES -> "in.readBytes()";
             case ENUM -> enumDecoderName(javaElemType) + "(in.readEnum())";
             case MESSAGE -> "readNested(" + javaElemType + ".class, in)";
-            // MAP is not supported in static codegen — the reflective runtime handles these fields.
-            case MAP -> "/* MAP handled by runtime */null";
+            // A record with a map field is refused before any code is emitted (refuseMapFields).
+            case MAP -> throw new IllegalStateException("map field reached the parser emission");
         };
     }
 

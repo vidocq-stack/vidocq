@@ -397,6 +397,37 @@ class ProtobufStaticProcessorTest {
             }
         }
 
+        /**
+         * BUG-20261210-62: the generated parser had no reader for a map entry; it assigned null without consuming the
+         * entry, whose bytes were then read as fields. A map field is a compile error that names it, and no parser is
+         * generated.
+         */
+        @Test
+        void a_map_field_is_refused_at_compile_time(@TempDir Path tmp) throws Exception {
+            String src = """
+                    package io.test;
+
+                    import io.vidocq.champollion.protobuf.FieldType;
+                    import io.vidocq.champollion.protobuf.Message;
+                    import io.vidocq.champollion.protobuf.ProtobufField;
+                    import io.vidocq.champollion.protobuf.ProtobufMessage;
+                    import io.vidocq.champollion.protobuf.ProtobufStatic;
+
+                    @ProtobufStatic
+                    @ProtobufMessage("io.test.Counts")
+                    public record Counts(
+                        @ProtobufField(number = 1, type = FieldType.STRING) String name,
+                        @ProtobufField(number = 2, type = FieldType.MAP, mapValue = FieldType.INT32)
+                        java.util.Map byName
+                    ) implements Message {}
+                    """;
+            Attempt attempt = attempt(tmp, Map.of("io.test.Counts", src));
+            assertFalse(attempt.ok());
+            assertTrue(attempt.diagnostics().contains("@ProtobufStatic does not support map fields: byName"),
+                    attempt.diagnostics());
+            assertFalse(Files.exists(attempt.result().sourcesOutput().resolve("io/test/Counts$$Parser.java")));
+        }
+
         private static void assertWrongWireType(Parser<?> parser, byte[] bytes, String what) {
             var e = org.junit.jupiter.api.Assertions.assertThrows(
                     io.vidocq.champollion.protobuf.MalformedProtobufException.class, () -> parser.parseFrom(bytes),

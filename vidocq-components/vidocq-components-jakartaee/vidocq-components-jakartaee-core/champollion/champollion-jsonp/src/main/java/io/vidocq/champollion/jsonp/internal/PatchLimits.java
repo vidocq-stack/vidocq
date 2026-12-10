@@ -26,6 +26,8 @@ import jakarta.json.JsonValue;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Iterator;
+import java.util.Map;
 
 /**
  * Bound on the work a JSON Patch of an untrusted client can force (BUG-20261206-107). A {@code copy} inserts its value
@@ -68,29 +70,70 @@ final class PatchLimits {
     }
 
     /**
-     * Whether {@code value} holds more than {@code levels} objects and arrays one in the other, a container counting
-     * one level: a scalar never does, an empty array does for a negative {@code levels}. The walk keeps its own stack
-     * and goes no deeper than {@code levels + 1}.
+     * The levels of objects and arrays {@code value} holds one in the other, a container counting one and a scalar
+     * none, or {@code cap} when there are more. The walk keeps its own stack and goes no deeper than {@code cap}. It
+     * records, by identity, the levels of each container it completes in {@code known}, and does not walk a container
+     * found there again: a value a patch moves back and forth is the same instance, and so are the values a container
+     * rebuilt around them still holds, so one {@code apply} walks each of them once (BUG-20261210-63).
      */
-    static boolean nestsDeeperThan(JsonValue value, int levels) {
-        Deque<Nested> pending = new ArrayDeque<>();
-        pending.push(new Nested(value, 1));
-        while (!pending.isEmpty()) {
-            Nested current = pending.pop();
-            Iterable<JsonValue> children = switch (current.value().getValueType()) {
-                case OBJECT -> ((JsonObject) current.value()).values();
-                case ARRAY -> (JsonArray) current.value();
-                default -> null;
-            };
-            if (children == null) continue;
-            if (current.level() > levels) return true;
-            for (JsonValue child : children) pending.push(new Nested(child, current.level() + 1));
+    static int levels(JsonValue value, int cap, Map<JsonValue, Integer> known) {
+        if (!isContainer(value)) return 0;
+        Integer cached = known.get(value);
+        if (cached != null) return cached;
+        Deque<Walk> walks = new ArrayDeque<>();
+        walks.push(new Walk(value));
+        while (true) {
+            Walk top = walks.getFirst();
+            JsonValue child = top.nextUnknownContainer(known);
+            if (child != null && walks.size() >= cap) {
+                // The child would sit past the cap: so does the value.
+                known.put(value, cap);
+                return cap;
+            }
+            if (child != null) {
+                walks.push(new Walk(child));
+            } else {
+                walks.pop();
+                int levels = Math.min(cap, top.deepest + 1);
+                known.put(top.value, levels);
+                if (walks.isEmpty()) return levels;
+                walks.getFirst().fold(levels);
+            }
         }
-        return false;
     }
 
-    /** A value met by {@link #nestsDeeperThan}, at the level it would have if it is a container. */
-    private record Nested(JsonValue value, int level) {}
+    private static boolean isContainer(JsonValue value) {
+        JsonValue.ValueType type = value.getValueType();
+        return type == JsonValue.ValueType.OBJECT || type == JsonValue.ValueType.ARRAY;
+    }
+
+    /** A container {@link #levels} is walking: its children not looked at yet, and the most levels of those seen. */
+    private static final class Walk {
+        private final JsonValue value;
+        private final Iterator<JsonValue> children;
+        private int deepest;
+
+        Walk(JsonValue value) {
+            this.value = value;
+            this.children = value instanceof JsonObject object ? object.values().iterator()
+                    : ((JsonArray) value).iterator();
+        }
+
+        /** The next child that is a container not known yet; the others are folded in on the way. */
+        JsonValue nextUnknownContainer(Map<JsonValue, Integer> known) {
+            while (children.hasNext()) {
+                JsonValue child = children.next();
+                Integer levels = isContainer(child) ? known.get(child) : Integer.valueOf(0);
+                if (levels == null) return child;
+                fold(levels);
+            }
+            return null;
+        }
+
+        void fold(int levels) {
+            deepest = Math.max(deepest, levels);
+        }
+    }
 
     /**
      * The length of the compact JSON text of {@code value}, strings and keys counted without their escapes, or a number

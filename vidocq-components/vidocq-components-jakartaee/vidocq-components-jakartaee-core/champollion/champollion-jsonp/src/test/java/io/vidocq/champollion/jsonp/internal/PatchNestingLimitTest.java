@@ -29,6 +29,9 @@ import jakarta.json.JsonValue;
 import org.junit.jupiter.api.Test;
 
 import java.io.StringReader;
+import java.util.Collections;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -158,6 +161,56 @@ class PatchNestingLimitTest {
         var tooDeep = new ChampollionJsonPatch((JsonArray) read("[{\"op\":\"add\",\"path\":\""
                 + innermost(500, "/n") + "\",\"value\":[]}]"));
         assertThrows(JsonException.class, () -> tooDeep.apply(doc));
+    }
+
+    /** An array of {@code size} scalars that count each time a walk asks their type. */
+    private static JsonArray countedArray(int size, AtomicInteger visits) {
+        JsonValue counted = () -> {
+            visits.incrementAndGet();
+            return JsonValue.ValueType.NULL;
+        };
+        return ChampollionJsonArray.of(Collections.nCopies(size, counted));
+    }
+
+    /**
+     * A value moved one level down and back up again and again is the same instance: its levels are counted once per
+     * {@code apply}, not at each move. A patch of 2,000 such pairs walked an array of 100,000 values 2,000 times.
+     */
+    @Test
+    void aValueMovedBackAndForthIsWalkedOnce() {
+        var visits = new AtomicInteger();
+        JsonObject doc = ChampollionJsonObject.of(Map.of("a", JsonValue.EMPTY_JSON_OBJECT,
+                "x", countedArray(10_000, visits)));
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < 200; i++) {
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/x").add("path", "/a/x"));
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/a/x").add("path", "/x"));
+        }
+        var patch = new ChampollionJsonPatch(ops.build());
+        visits.set(0);
+        JsonObject result = patch.apply(doc);
+        assertSame(doc.get("x"), result.get("x"));
+        assertTrue(visits.get() <= 10_000, visits.get() + " values visited");
+    }
+
+    /** A container rebuilt around the moved value is walked, not the value it still holds. */
+    @Test
+    void aContainerRebuiltAroundAWalkedValueDoesNotWalkItAgain() {
+        var visits = new AtomicInteger();
+        JsonObject doc = ChampollionJsonObject.of(Map.of("a", JsonValue.EMPTY_JSON_OBJECT,
+                "b", JsonValue.EMPTY_JSON_OBJECT, "x", countedArray(10_000, visits)));
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/x").add("path", "/a/x"));
+        for (int i = 0; i < 100; i++) {
+            ops.add(Json.createObjectBuilder().add("op", "add").add("path", "/a/k").add("value", i));
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/a").add("path", "/b/a"));
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/b/a").add("path", "/a"));
+        }
+        var patch = new ChampollionJsonPatch(ops.build());
+        visits.set(0);
+        JsonObject result = patch.apply(doc);
+        assertEquals(Json.createValue(99), result.getValue("/a/k"));
+        assertTrue(visits.get() <= 10_000, visits.get() + " values visited");
     }
 
     /**
