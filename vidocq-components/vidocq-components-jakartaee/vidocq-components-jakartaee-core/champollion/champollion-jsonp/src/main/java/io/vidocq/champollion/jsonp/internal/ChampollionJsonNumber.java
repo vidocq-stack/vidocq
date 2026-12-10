@@ -34,6 +34,9 @@ import java.util.Objects;
  */
 public final class ChampollionJsonNumber implements JsonNumber {
 
+    /** The power of ten a number whose trailing zeros overflow the scale is divided by before they are dropped. */
+    private static final int HASH_SHIFT = 1 << 30;
+
     private final String literal;
     private volatile BigDecimal cache;
 
@@ -99,8 +102,33 @@ public final class ChampollionJsonNumber implements JsonNumber {
         return bigDecimalValue().compareTo(that.bigDecimalValue()) == 0;
     }
 
+    /**
+     * The hash of the value with its trailing zeros dropped, so that equal numbers hash alike ({@code 1} and
+     * {@code 1.0}). Dropping the zeros of {@code 100e2147483647} gives a scale below {@code Integer.MIN_VALUE}, which
+     * {@code stripTrailingZeros} refuses with an {@code ArithmeticException}: such a number is divided by a power of
+     * ten first, the same for every number equal to it, since they all overflow alike (BUG-20261210-107).
+     */
     @Override public int hashCode() {
-        return Objects.hash(bigDecimalValue().stripTrailingZeros());
+        BigDecimal value = bigDecimalValue();
+        try {
+            return Objects.hash(value.stripTrailingZeros());
+        } catch (ArithmeticException _) {
+            return Objects.hash(value.scaleByPowerOfTen(-HASH_SHIFT).stripTrailingZeros());
+        }
+    }
+
+    /**
+     * Whether {@code new BigDecimal(literal)} may refuse this JSON number: an exponent of ten digits or more, past the
+     * range of an {@code int} scale. A cheap test on the end of the literal, for the readers to convert only these.
+     */
+    static boolean mayBeOutOfRange(String literal) {
+        int end = literal.length() - 1;
+        int i = end;
+        while (i >= 0 && Character.isDigit(literal.charAt(i))) i--;
+        if (end - i < 10 || i <= 0) return false;
+        char marker = literal.charAt(i);
+        if (marker == '+' || marker == '-') marker = literal.charAt(i - 1);
+        return marker == 'e' || marker == 'E';
     }
 
     @Override public String toString() { return literal; }

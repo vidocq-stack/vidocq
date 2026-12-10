@@ -59,6 +59,8 @@ public final class ChampollionJsonb implements Jsonb {
     private final RuntimeBindingRegistry writeRegistry;
     private final RuntimeReadRegistry readRegistry;
     private final StaticBindings staticBindings;
+    /** Holds the per-class caches of the registries, which reach them weakly: see {@link #classCaches()}. */
+    private final List<Object> classCaches;
     private final boolean prettyPrinting;
     private final boolean writeNullValues;
     private final boolean strictIJson;
@@ -133,18 +135,25 @@ public final class ChampollionJsonb implements Jsonb {
         this.writeRegistry.setGlobalSerializers(serializers);
         this.readRegistry.setGlobalDeserializers(deserializers);
         // A generated binding implements the default mapping of its type: under a configuration that changes the
-        // mapping, the runtime registries serve every type, the generated bindings are not consulted.
+        // mapping, the runtime registries serve every type, the generated bindings are not consulted. Neither are
+        // those a type would find later through its own class loader, when the loaders scanned now held none: the
+        // decision is the configuration's, not the bindings found so far (BUG-20261210-101).
         List<String> customised = mappingSettings(config, names, !adapterMap.isEmpty(), !serializers.isEmpty(),
                 !deserializers.isEmpty());
         StaticBindings generated = staticBindings == null ? StaticBindings.EMPTY : staticBindings;
-        if (!customised.isEmpty() && !generated.view().isEmpty()) {
-            LOG.log(System.Logger.Level.DEBUG, () -> "Generated JSON-B bindings not used: the configuration sets "
-                    + customised + ", which they do not implement; the runtime mapping serves every type.");
+        if (!customised.isEmpty()) {
+            if (!generated.view().isEmpty()) {
+                LOG.log(System.Logger.Level.DEBUG, () -> "Generated JSON-B bindings not used: the configuration sets "
+                        + customised + ", which they do not implement; the runtime mapping serves every type.");
+            }
             generated = StaticBindings.EMPTY;
         }
         this.staticBindings = generated;
         this.writeRegistry.setStaticBindings(this.staticBindings);
         this.readRegistry.setStaticBindings(this.staticBindings);
+        List<Object> caches = new ArrayList<>(writeRegistry.classCaches());
+        caches.addAll(readRegistry.classCaches());
+        this.classCaches = List.copyOf(caches);
     }
 
     /**
@@ -603,6 +612,15 @@ public final class ChampollionJsonb implements Jsonb {
     /** The context this instance gives the {@code JsonbSerializer}s it calls. */
     jakarta.json.bind.serializer.SerializationContext serializationContext() {
         return writeRegistry.serializationContext();
+    }
+
+    /**
+     * The per-class caches of the registries, which this instance holds for them: they reach them weakly, so that
+     * a class of an application layer, which keeps the writers and readers resolved for it, does not keep this
+     * instance alive through them (BUG-20261210-106).
+     */
+    List<Object> classCaches() {
+        return classCaches;
     }
 
     /** The context this instance gives the {@code JsonbDeserializer}s it calls. */

@@ -151,7 +151,15 @@ final class RuntimeReadRegistry {
     }
 
     /** Readers resolved by raw class. */
-    private final ClassValue<BindingReader> classCache = new ComputedClassValue<>(this::resolveClass);
+    private final OwnedClassCache<BindingReader> classCache = new OwnedClassCache<>(this::resolveClass);
+
+    /**
+     * The per-class caches of this registry, which it reaches weakly: the {@code Jsonb} that owns it holds them
+     * (BUG-20261210-106).
+     */
+    List<Object> classCaches() {
+        return List.of(classCache.owned(), subtypeReaders.owned());
+    }
 
     /**
      * The classes whose reader is being built, by any thread: a member whose type names one of them gets a reader
@@ -329,12 +337,7 @@ final class RuntimeReadRegistry {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private BindingReader adapterReaderFor(Class<?> raw) {
         if (globalAdapters.isEmpty() || raw == null || raw == Object.class) return null;
-        var direct = globalAdapters.get(raw);
-        if (direct == null) {
-            for (var entry : globalAdapters.entrySet()) {
-                if (entry.getKey().isAssignableFrom(raw)) { direct = entry.getValue(); break; }
-            }
-        }
+        var direct = RuntimeBindingRegistry.registeredFor(globalAdapters, raw, readCodecBearer(raw));
         if (direct == null) return null;
         final jakarta.json.bind.adapter.JsonbAdapter adapter = direct;
         java.lang.reflect.Type adaptedGeneric = RuntimeBindingRegistry.findAdaptedGenericType(adapter.getClass());
@@ -361,15 +364,20 @@ final class RuntimeReadRegistry {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private BindingReader deserializerReaderFor(Class<?> raw, Type fullType) {
         if (globalDeserializers.isEmpty() || raw == null || raw == Object.class) return null;
-        var direct = globalDeserializers.get(raw);
-        if (direct == null) {
-            for (var entry : globalDeserializers.entrySet()) {
-                if (entry.getKey().isAssignableFrom(raw)) { direct = entry.getValue(); break; }
-            }
-        }
+        var direct = RuntimeBindingRegistry.registeredFor(globalDeserializers, raw, readCodecBearer(raw));
         if (direct == null) return null;
         final jakarta.json.bind.serializer.JsonbDeserializer deser = direct;
         return parser -> deserialize(deser, DeserializerParser.before(parser), fullType);
+    }
+
+    /**
+     * {@code raw} when it declares its {@code @JsonbTypeAdapter} or {@code @JsonbTypeDeserializer}, which then wins
+     * over a registration of the configuration for a supertype (BUG-20261210-105); {@code null} otherwise. A reader
+     * does not take the codec of a supertype: it would build the supertype, not {@code raw}.
+     */
+    private static Class<?> readCodecBearer(Class<?> raw) {
+        return RuntimeBindingRegistry.declaresCustomisation(raw, jakarta.json.bind.annotation.JsonbTypeDeserializer.class)
+                ? raw : null;
     }
 
     /** What {@code deserializer} makes of a value; what it leaves unread of it is skipped. */
@@ -453,9 +461,18 @@ final class RuntimeReadRegistry {
         return switch (ev) {
             case VALUE_NULL -> null;
             case VALUE_NUMBER -> parser.getBigDecimal();
-            case VALUE_STRING -> new BigDecimal(numberText(parser.getString()));
+            case VALUE_STRING -> numberOfString(parser.getString());
             default -> throw new JsonbException("Cannot deserialize Number from " + ev);
         };
+    }
+
+    /** The number a JSON string holds; a string that is no number is refused with a {@code JsonbException}. */
+    private static BigDecimal numberOfString(String s) {
+        try {
+            return new BigDecimal(numberText(s));
+        } catch (NumberFormatException e) {
+            throw new JsonbException("Cannot deserialize Number from a string that is no number", e);
+        }
     }
 
     /**
@@ -1041,7 +1058,8 @@ final class RuntimeReadRegistry {
                 // A NumberFormat is not thread-safe: each read parses with its own copy.
                 Number parsed = ((java.text.NumberFormat) fmt.clone()).parse(s);
                 return convertNumber(parsed, boxed);
-            } catch (java.text.ParseException pe) {
+            } catch (java.text.ParseException | NumberFormatException pe) {
+                // NumberFormatException: an infinite or a fractional value converted to BigDecimal or BigInteger.
                 throw new JsonbException("Number parse error: " + pe.getMessage(), pe);
             }
         };
@@ -1878,7 +1896,7 @@ final class RuntimeReadRegistry {
     }
 
     /** The reader of the members of each concrete class below a {@code @JsonbTypeInfo}, built once per class. */
-    private final ClassValue<BindingReader> subtypeReaders = new ComputedClassValue<>(this::subtypeReader);
+    private final OwnedClassCache<BindingReader> subtypeReaders = new OwnedClassCache<>(this::subtypeReader);
 
     /**
      * The reader of the members of {@code concrete} once its discriminators are read, its {@code START_OBJECT}
@@ -2196,36 +2214,50 @@ final class RuntimeReadRegistry {
             return nextIsNull(p) ? null : p.getString();
         }
 
+        /**
+         * Consumes the value's first event: true for a JSON {@code null}. Anything but a number is refused with a
+         * {@code JsonbException}, where the accessor of the parser threw an {@code IllegalStateException}
+         * (BUG-20261210-108).
+         */
+        private static boolean nextIsNullNumber(JsonParser p, Class<?> type) {
+            var e = p.next();
+            if (e == JsonParser.Event.VALUE_NULL) return true;
+            if (e != JsonParser.Event.VALUE_NUMBER) {
+                throw new JsonbException("Cannot deserialize " + type.getSimpleName() + " from " + e);
+            }
+            return false;
+        }
+
         private static Object readInt(JsonParser p) {
-            return nextIsNull(p) ? null : p.getInt();
+            return nextIsNullNumber(p, Integer.class) ? null : p.getInt();
         }
 
         private static Object readLong(JsonParser p) {
-            return nextIsNull(p) ? null : p.getLong();
+            return nextIsNullNumber(p, Long.class) ? null : p.getLong();
         }
 
         private static Object readDouble(JsonParser p) {
-            return nextIsNull(p) ? null : p.getBigDecimal().doubleValue();
+            return nextIsNullNumber(p, Double.class) ? null : p.getBigDecimal().doubleValue();
         }
 
         private static Object readFloat(JsonParser p) {
-            return nextIsNull(p) ? null : p.getBigDecimal().floatValue();
+            return nextIsNullNumber(p, Float.class) ? null : p.getBigDecimal().floatValue();
         }
 
         private static Object readShort(JsonParser p) {
-            return nextIsNull(p) ? null : (short) p.getInt();
+            return nextIsNullNumber(p, Short.class) ? null : (short) p.getInt();
         }
 
         private static Object readByte(JsonParser p) {
-            return nextIsNull(p) ? null : (byte) p.getInt();
+            return nextIsNullNumber(p, Byte.class) ? null : (byte) p.getInt();
         }
 
         private static Object readBigDecimal(JsonParser p) {
-            return nextIsNull(p) ? null : p.getBigDecimal();
+            return nextIsNullNumber(p, BigDecimal.class) ? null : p.getBigDecimal();
         }
 
         private static Object readBigInteger(JsonParser p) {
-            if (nextIsNull(p)) return null;
+            if (nextIsNullNumber(p, BigInteger.class)) return null;
             BigDecimal value = p.getBigDecimal();
             try {
                 return NumberLimits.toBigIntegerExact(value);

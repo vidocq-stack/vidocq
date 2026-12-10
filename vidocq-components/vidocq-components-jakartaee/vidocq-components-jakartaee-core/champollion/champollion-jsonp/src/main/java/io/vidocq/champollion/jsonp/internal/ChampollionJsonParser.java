@@ -364,7 +364,7 @@ public final class ChampollionJsonParser implements JsonParser {
             case START_OBJECT -> readObjectMembers();
             case START_ARRAY -> readArrayElements();
             case KEY_NAME, VALUE_STRING -> new ChampollionJsonString(tokenizer.currentString());
-            case VALUE_NUMBER -> ChampollionJsonNumber.of(tokenizer.currentString());
+            case VALUE_NUMBER -> tokenizer.currentJsonNumber();
             case VALUE_TRUE -> JsonValue.TRUE;
             case VALUE_FALSE -> JsonValue.FALSE;
             case VALUE_NULL -> JsonValue.NULL;
@@ -430,7 +430,7 @@ public final class ChampollionJsonParser implements JsonParser {
             case START_OBJECT -> readObjectMembers();
             case START_ARRAY -> readArrayElements();
             case VALUE_STRING -> new ChampollionJsonString(tokenizer.currentString());
-            case VALUE_NUMBER -> ChampollionJsonNumber.of(tokenizer.currentString());
+            case VALUE_NUMBER -> tokenizer.currentJsonNumber();
             case VALUE_TRUE -> JsonValue.TRUE;
             case VALUE_FALSE -> JsonValue.FALSE;
             case VALUE_NULL -> JsonValue.NULL;

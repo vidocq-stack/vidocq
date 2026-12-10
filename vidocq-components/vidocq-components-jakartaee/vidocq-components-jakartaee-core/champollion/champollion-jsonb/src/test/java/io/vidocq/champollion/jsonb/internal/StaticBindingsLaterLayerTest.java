@@ -173,6 +173,37 @@ class StaticBindingsLaterLayerTest {
         }
     }
 
+    /** Writes {@link Marked} its own way, so that a test tells a serializer of the configuration from a binding. */
+    public static final class RedactingSerializer implements jakarta.json.bind.serializer.JsonbSerializer<Marked> {
+        @Override
+        public void serialize(Marked value, JsonGenerator generator,
+                              jakarta.json.bind.serializer.SerializationContext ctx) {
+            generator.write("redacted");
+        }
+    }
+
+    /**
+     * BUG-20261210-101: a configuration that changes the mapping switches the generated bindings off, those found
+     * later through the class loader of a type too: the loaders scanned when the {@code Jsonb} was built held none.
+     */
+    @Test
+    void aCustomisedConfigurationIgnoresTheBindingsOfALaterLayer(@TempDir Path dir) throws Exception {
+        try (ApplicationLayer layer = applicationLayer(dir)) {
+            var ordered = new ChampollionJsonbBuilder();
+            ordered.withConfig(new jakarta.json.bind.JsonbConfig()
+                    .withPropertyOrderStrategy(jakarta.json.bind.config.PropertyOrderStrategy.ANY));
+            assertEquals("{\"x\":9}", ordered.buildChampollion().toJson(layer.marked(9)),
+                    "a customised configuration maps the type of a later layer at runtime");
+            // A serializer of the configuration, for another type: the mapping is customised all the same.
+            var serializing = new ChampollionJsonbBuilder();
+            serializing.withConfig(new jakarta.json.bind.JsonbConfig().withSerializers(new RedactingSerializer()));
+            assertEquals("{\"x\":10}", serializing.buildChampollion().toJson(layer.marked(10)));
+            assertEquals("\"redacted\"", serializing.buildChampollion().toJson(new Marked(12)));
+            assertEquals("{\"generated\":11}", new ChampollionJsonbBuilder().buildChampollion()
+                    .toJson(layer.marked(11)), "the default configuration still uses the binding");
+        }
+    }
+
     /** The services files of a layer are read once: its other types are answered from the same index. */
     @Test
     void theOtherTypesOfALayerAreServedToo(@TempDir Path dir) throws Exception {

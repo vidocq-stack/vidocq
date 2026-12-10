@@ -111,7 +111,8 @@ public final class ChampollionJsonReader implements JsonReader {
                 case START_ARRAY -> stack.push(new ArrayFrame());
                 case KEY_NAME -> ((ObjectFrame) stack.peek()).pendingKey = parser.getString();
                 case VALUE_STRING -> currentValue = new ChampollionJsonString(parser.getString());
-                case VALUE_NUMBER -> currentValue = ChampollionJsonNumber.of(parser.getString());
+                // The parser's value: it refuses a number out of the range of BigDecimal (BUG-20261210-107).
+                case VALUE_NUMBER -> currentValue = parser.getValue();
                 case VALUE_TRUE -> currentValue = JsonValue.TRUE;
                 case VALUE_FALSE -> currentValue = JsonValue.FALSE;
                 case VALUE_NULL -> currentValue = JsonValue.NULL;

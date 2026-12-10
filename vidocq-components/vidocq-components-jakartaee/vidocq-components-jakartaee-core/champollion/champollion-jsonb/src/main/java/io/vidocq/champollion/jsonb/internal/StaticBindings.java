@@ -81,9 +81,25 @@ final class StaticBindings {
         if (bindings == null || bindings.isEmpty()) return read.isEmpty() ? EMPTY : new StaticBindings(Map.of(), read);
         var idx = new LinkedHashMap<Class<?>, JsonbBinding<?>>();
         for (JsonbBinding<?> b : bindings) {
-            idx.putIfAbsent(b.type(), b);
+            if (takesTypeCodec(b.type())) {
+                LOG.log(System.Logger.Level.DEBUG, () -> "Generated JSON-B binding of " + b.type().getName()
+                        + " not used: the type takes an adapter, serializer or deserializer it declares or inherits");
+            } else {
+                idx.putIfAbsent(b.type(), b);
+            }
         }
         return new StaticBindings(idx, read);
+    }
+
+    /**
+     * Whether {@code type} is mapped by a type-level adapter, serializer or deserializer, its own or a supertype's,
+     * which a generated binding does not apply: a binding compiled before a supertype took one, or by a release that
+     * did not look at the supertypes, would write what the codec hides (BUG-20261210-104).
+     */
+    private static boolean takesTypeCodec(Class<?> type) {
+        return RuntimeBindingRegistry.codecBearer(type) != null
+                || RuntimeBindingRegistry.declaresCustomisation(type,
+                        jakarta.json.bind.annotation.JsonbTypeDeserializer.class);
     }
 
     /**

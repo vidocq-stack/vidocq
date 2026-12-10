@@ -229,11 +229,38 @@ public abstract class JsonTokenizer {
         return true;
     }
 
-    /** Pending number as {@code BigDecimal} — no String on the range fast path. */
+    /**
+     * Pending number as {@code BigDecimal} — no String on the range fast path.
+     *
+     * @throws jakarta.json.stream.JsonParsingException when its exponent is beyond what a {@code BigDecimal} holds
+     *         ({@code 1e99999999999}), instead of the {@code NumberFormatException} of {@code BigDecimal}
+     *         (BUG-20261210-107)
+     */
     public final BigDecimal currentBigDecimal() {
-        if (valMaterialized != null) return new BigDecimal(valMaterialized);
-        if (valScratch) return new BigDecimal(currentString());
-        return rangeBigDecimal();
+        try {
+            if (valMaterialized != null) return new BigDecimal(valMaterialized);
+            if (valScratch) return new BigDecimal(currentString());
+            return rangeBigDecimal();
+        } catch (NumberFormatException e) {
+            throw error("JSON number out of the range of BigDecimal: " + abbreviatedNumber(), e);
+        }
+    }
+
+    /**
+     * Pending number as a value of the object model. A number whose exponent may be beyond what a {@code BigDecimal}
+     * holds is converted once here, so that the reading of the document fails where the number is, not every later
+     * use of the value.
+     */
+    final ChampollionJsonNumber currentJsonNumber() {
+        String literal = currentString();
+        if (ChampollionJsonNumber.mayBeOutOfRange(literal)) currentBigDecimal();
+        return ChampollionJsonNumber.of(literal);
+    }
+
+    /** The pending number for a message: its first characters when it is long. */
+    private String abbreviatedNumber() {
+        String literal = currentString();
+        return literal.length() <= 40 ? literal : literal.substring(0, 40) + "...";
     }
 
     /**
@@ -336,8 +363,12 @@ public abstract class JsonTokenizer {
     }
 
     protected final jakarta.json.stream.JsonParsingException error(String message) {
+        return error(message, null);
+    }
+
+    private jakarta.json.stream.JsonParsingException error(String message, Throwable cause) {
         return new jakarta.json.stream.JsonParsingException(
-                message + " (at line " + line + ", column " + column + ", offset " + offset + ")",
+                message + " (at line " + line + ", column " + column + ", offset " + offset + ")", cause,
                 new SimpleLocation(line, column, offset));
     }
 

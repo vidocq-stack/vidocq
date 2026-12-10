@@ -133,7 +133,15 @@ final class RuntimeBindingRegistry {
         this.configLocale = configLocale;
     }
 
-    private final ClassValue<BindingWriter> cache = new ComputedClassValue<>(this::resolveClass);
+    private final OwnedClassCache<BindingWriter> cache = new OwnedClassCache<>(this::resolveClass);
+
+    /**
+     * The per-class caches of this registry, which it reaches weakly: the {@code Jsonb} that owns it holds them
+     * (BUG-20261210-106).
+     */
+    List<Object> classCaches() {
+        return List.of(cache.owned(), subtypeWriters.owned());
+    }
 
     /**
      * The classes whose writer is being built, by any thread. A member whose type names one of them gets a writer
@@ -174,8 +182,18 @@ final class RuntimeBindingRegistry {
         if (staticBinding != null) {
             return (g, value) -> staticBinding.write(g, value, serContext);
         }
-        BindingWriter declared = declaredWriter(type);
-        if (declared != null) return declared;
+        Class<?> bearer = codecBearer(type);
+        if (bearer != null) return guardedCodec(declaredWriter(bearer), () -> ownMapping(type));
+        return mappingWriter(type);
+    }
+
+    /** The mapping of {@code type} without the codec it declares or inherits: what its codec hands back is written by. */
+    private BindingWriter ownMapping(Class<?> type) {
+        return type.isInterface() ? dynamicWriter() : mappingWriter(type);
+    }
+
+    /** The mapping of {@code type} when it has neither a generated binding nor a type-level codec. */
+    private BindingWriter mappingWriter(Class<?> type) {
         BindingWriter built = Builtins.lookup(type);
         if (built != null) return built;
         if (type.isEnum()) return Builtins.ENUM;
@@ -243,7 +261,7 @@ final class RuntimeBindingRegistry {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private BindingWriter adapterWriterFor(Class<?> raw) {
         if (globalAdapters.isEmpty() || raw == null || raw == Object.class) return null;
-        final jakarta.json.bind.adapter.JsonbAdapter adapter = registeredFor(globalAdapters, raw);
+        final jakarta.json.bind.adapter.JsonbAdapter adapter = registeredFor(globalAdapters, raw, codecBearer(raw));
         if (adapter == null) return null;
         java.lang.reflect.Type adaptedGeneric = findAdaptedGenericType(adapter.getClass());
         BindingWriter inner = writerForGeneric(adaptedGeneric);
@@ -272,7 +290,8 @@ final class RuntimeBindingRegistry {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private BindingWriter serializerWriterFor(Class<?> raw) {
         if (globalSerializers.isEmpty() || raw == null || raw == Object.class) return null;
-        final jakarta.json.bind.serializer.JsonbSerializer ser = registeredFor(globalSerializers, raw);
+        final jakarta.json.bind.serializer.JsonbSerializer ser = registeredFor(globalSerializers, raw,
+                codecBearer(raw));
         if (ser == null) return null;
         return (g, value) -> {
             if (value == null) { g.writeNull(); return; }
@@ -280,12 +299,20 @@ final class RuntimeBindingRegistry {
         };
     }
 
-    /** The value registered for {@code raw}: its exact type first, then the first assignable one. */
-    private static <V> V registeredFor(java.util.Map<Class<?>, V> registry, Class<?> raw) {
+    /**
+     * The value registered for {@code raw}: its exact type first, then the first assignable one. A registration for a
+     * supertype gives way to the codec of {@code bearer}, the type that declares the codec {@code raw} takes, when it
+     * is more specific than the registered type: the configuration's codec for {@code Object} does not replace a
+     * masking {@code @JsonbTypeSerializer} (BUG-20261210-105). {@code null} when {@code raw} takes no type-level codec.
+     */
+    static <V> V registeredFor(java.util.Map<Class<?>, V> registry, Class<?> raw, Class<?> bearer) {
         V direct = registry.get(raw);
         if (direct != null) return direct;
         for (var entry : registry.entrySet()) {
-            if (entry.getKey().isAssignableFrom(raw)) return entry.getValue();
+            Class<?> registered = entry.getKey();
+            if (registered.isAssignableFrom(raw) && (bearer == null || bearer.isAssignableFrom(registered))) {
+                return entry.getValue();
+            }
         }
         return null;
     }
@@ -328,6 +355,85 @@ final class RuntimeBindingRegistry {
     static boolean declaresCustomisation(Class<?> type, Class<? extends java.lang.annotation.Annotation> codec) {
         return type.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTypeAdapter.class)
                 || type.isAnnotationPresent(codec);
+    }
+
+    /** {@link #findCodecBearer} of each class, computed once: the values are supertypes of the class, nothing more. */
+    private static final ClassValue<java.util.Optional<Class<?>>> CODEC_BEARERS = new ClassValue<>() {
+        @Override
+        protected java.util.Optional<Class<?>> computeValue(Class<?> type) {
+            return java.util.Optional.ofNullable(findCodecBearer(type));
+        }
+    };
+
+    /**
+     * The type whose {@code @JsonbTypeAdapter} or {@code @JsonbTypeSerializer} writes a value of class {@code type}, or
+     * {@code null}: the class itself when it declares one; for a concrete class, else, the nearest superclass, then
+     * the first interface, breadth first, that declares one (BUG-20261210-104). An interface or an abstract class takes
+     * only its own: the class of the value it holds may declare a closer one.
+     */
+    static Class<?> codecBearer(Class<?> type) {
+        return CODEC_BEARERS.get(type).orElse(null);
+    }
+
+    private static boolean writesWithCodec(Class<?> type) {
+        return declaresCustomisation(type, jakarta.json.bind.annotation.JsonbTypeSerializer.class);
+    }
+
+    private static Class<?> findCodecBearer(Class<?> type) {
+        if (writesWithCodec(type)) return type;
+        if (type.isInterface() || type.isPrimitive() || type.isArray() || Modifier.isAbstract(type.getModifiers())) {
+            return null;
+        }
+        for (Class<?> c = type.getSuperclass(); c != null && c != Object.class; c = c.getSuperclass()) {
+            if (writesWithCodec(c)) return c;
+        }
+        var pending = new java.util.ArrayDeque<Class<?>>();
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) pending.addAll(List.of(c.getInterfaces()));
+        var seen = new java.util.HashSet<Class<?>>();
+        while (!pending.isEmpty()) {
+            Class<?> next = pending.poll();
+            if (seen.add(next)) {
+                if (writesWithCodec(next)) return next;
+                pending.addAll(List.of(next.getInterfaces()));
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The value a type-level codec is writing on this thread. Handed back to the context, the same instance is written
+     * by the mapping of its class, not by the codec again: the common serializer that wraps a value, or that writes a
+     * subclass of its type through {@code ctx.serialize}, would otherwise call itself until the stack overflows.
+     */
+    private static final ScopedValue<Object> CODEC_VALUE = ScopedValue.newInstance();
+
+    /**
+     * {@code codec}, which writes by {@code mapping} the value it hands back to the context (BUG-20261210-103,
+     * BUG-20261210-104).
+     */
+    private static BindingWriter guardedCodec(BindingWriter codec, java.util.function.Supplier<BindingWriter> mapping) {
+        var resolved = new java.util.concurrent.atomic.AtomicReference<BindingWriter>();
+        return (g, value) -> {
+            if (value == null) {
+                codec.write(g, null);
+            } else if (isWrittenByCodec(value)) {
+                BindingWriter own = resolved.get();
+                if (own == null) {
+                    own = mapping.get();
+                    resolved.set(own);
+                }
+                own.write(g, value);
+            } else {
+                ScopedValue.where(CODEC_VALUE, value).run(() -> codec.write(g, value));
+            }
+        };
+    }
+
+    /** Whether a type-level codec is writing this very instance. */
+    // Identity on purpose: the instance handed back, not an equal one.
+    @SuppressWarnings("ReferenceEquality")
+    private static boolean isWrittenByCodec(Object value) {
+        return CODEC_VALUE.isBound() && CODEC_VALUE.get() == value;
     }
 
     /** Writer that resolves at runtime via {@code value.getClass()}: needed for
@@ -1622,7 +1728,7 @@ final class RuntimeBindingRegistry {
     }
 
     /** The writer of each concrete class written below a {@code @JsonbTypeInfo}, built once per class. */
-    private final ClassValue<BindingWriter> subtypeWriters = new ComputedClassValue<>(this::subtypeWriter);
+    private final OwnedClassCache<BindingWriter> subtypeWriters = new OwnedClassCache<>(this::subtypeWriter);
 
     /**
      * The writer of {@code concrete} below a {@code @JsonbTypeInfo}: the adapter or serializer the class declares,
@@ -1630,8 +1736,13 @@ final class RuntimeBindingRegistry {
      * bean written on its own (BUG-20261210-22).
      */
     private BindingWriter subtypeWriter(Class<?> concrete) {
-        BindingWriter declared = declaredWriter(concrete);
-        if (declared != null) return declared;
+        Class<?> bearer = codecBearer(concrete);
+        if (bearer != null) return guardedCodec(declaredWriter(bearer), () -> subtypeMembersWriter(concrete));
+        return subtypeMembersWriter(concrete);
+    }
+
+    /** The discriminators of {@code concrete} below its {@code @JsonbTypeInfo}, then its properties. */
+    private BindingWriter subtypeMembersWriter(Class<?> concrete) {
         // Cascade: each (key, alias) pair of the @JsonbTypeInfo chain, from the most general ancestor to the most
         // specific child (MultipleTypeInfoTest.testMultipleTypeInfoPropertySerialization).
         var discriminators = new ArrayList<java.util.Map.Entry<String, String>>();

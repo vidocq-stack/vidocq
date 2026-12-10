@@ -58,7 +58,13 @@ class TypeLevelCodecBindingsTest {
                         @GET @Path("account") public Account account() { return null; }
                         @GET @Path("vault") public Vault vault() { return null; }
                         @GET @Path("plain") public Plain plain() { return null; }
+                        @GET @Path("session") public Session session() { return null; }
+                        @GET @Path("login") public Login login() { return null; }
                     }
+                    """),
+            Map.entry("codec.Session", """
+                    package codec;
+                    public record Session(String who, Login login) {}
                     """),
             Map.entry("codec.Role", """
                     package codec;
@@ -149,6 +155,23 @@ class TypeLevelCodecBindingsTest {
             assertTrue(b.noted("codec.Account", "@JsonbTypeSerializer"), b.notes()::toString);
             // An interface that declares nothing is still mapped by the class of its value.
             assertTrue(b.hasBinding("codec.Plain"), b.notes()::toString);
+        }
+    }
+
+    /** BUG-20261210-104: the serializer of an interface writes a class that implements it, wherever it appears. */
+    @Test
+    void a_class_that_implements_an_interface_declaring_a_codec_keeps_the_runtime(@TempDir Path tmp)
+            throws Exception {
+        try (GeneratedBindings b = GeneratedBindings.compile(tmp, SOURCES)) {
+            Object login = b.type("codec.Login").getConstructor().newInstance();
+            Object session = b.newInstance("codec.Session", "eve", login);
+            try (var jsonb = b.jsonbWithBindings()) {
+                assertEquals("\"hidden\"", jsonb.toJson(login));
+                assertEquals("{\"who\":\"eve\",\"login\":\"hidden\"}", jsonb.toJson(session));
+            }
+            assertFalse(b.hasBinding("codec.Login"), b.notes()::toString);
+            assertFalse(b.hasBinding("codec.Session"), b.notes()::toString);
+            assertTrue(b.noted("codec.Login", "@JsonbTypeSerializer"), b.notes()::toString);
         }
     }
 

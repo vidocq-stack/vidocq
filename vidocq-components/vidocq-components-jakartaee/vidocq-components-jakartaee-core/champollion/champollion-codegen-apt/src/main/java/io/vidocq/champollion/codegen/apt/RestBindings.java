@@ -626,6 +626,8 @@ final class RestBindings {
         if (type.getKind() == ElementKind.CLASS && !typeInfoChain(type).isEmpty()) {
             return "it implements an interface carrying @JsonbTypeInfo, which only the runtime implements for a class";
         }
+        String interfaceCodec = interfaceCodec(type);
+        if (interfaceCodec != null) return interfaceCodec;
         for (TypeElement level : hierarchy(type)) {
             String onType = unsupportedAnnotation(level.getAnnotationMirrors());
             if (onType != null) return (level.equals(type) ? "the class" : "superclass " + level.getQualifiedName())
@@ -633,6 +635,36 @@ final class RestBindings {
             PackageElement pkg = env.getElementUtils().getPackageOf(level);
             String onPackage = unsupportedAnnotation(pkg.getAnnotationMirrors());
             if (onPackage != null) return "package " + pkg.getQualifiedName() + " carries " + onPackage;
+        }
+        return null;
+    }
+
+    /**
+     * The adapter or serializer an interface of {@code type}, or of its superclasses, declares, as a reason to keep the
+     * runtime; {@code null} when none. The runtime writes a class by the codec of the interfaces it implements, which
+     * the generated code would pass by (BUG-20261210-104).
+     */
+    private String interfaceCodec(TypeElement type) {
+        Deque<TypeElement> todo = new ArrayDeque<>();
+        for (TypeElement level : hierarchy(type)) {
+            for (TypeMirror i : level.getInterfaces()) todo.add((TypeElement) ((DeclaredType) i).asElement());
+        }
+        Set<TypeElement> seen = new java.util.HashSet<>();
+        while (!todo.isEmpty()) {
+            TypeElement itf = todo.poll();
+            if (seen.add(itf)) {
+                String codec = writeCodec(itf);
+                if (codec != null) return "interface " + itf.getQualifiedName() + " carries " + codec + RUNTIME_ONLY;
+                for (TypeMirror i : itf.getInterfaces()) todo.add((TypeElement) ((DeclaredType) i).asElement());
+            }
+        }
+        return null;
+    }
+
+    /** {@code @JsonbTypeAdapter} or {@code @JsonbTypeSerializer} when {@code type} declares it, else {@code null}. */
+    private static String writeCodec(TypeElement type) {
+        for (String codec : List.of(JSONB_TYPE_ADAPTER, JSONB_TYPE_SERIALIZER)) {
+            if (hasAnnotation(type, codec)) return "@" + codec.substring(codec.lastIndexOf('.') + 1);
         }
         return null;
     }

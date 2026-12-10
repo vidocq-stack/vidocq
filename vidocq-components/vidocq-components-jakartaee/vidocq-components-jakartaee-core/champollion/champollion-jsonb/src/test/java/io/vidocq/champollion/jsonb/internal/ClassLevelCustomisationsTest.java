@@ -245,9 +245,9 @@ class ClassLevelCustomisationsTest {
     void an_interface_serializer_writes_the_members_the_interface_types() throws Exception {
         try (Jsonb jsonb = JsonbBuilder.create()) {
             Login login = new Login("pa55");
-            // The member typed by the interface takes its serializer; the one typed by the record keeps its mapping.
-            assertEquals("{\"credential\":\"hidden\",\"login\":{\"password\":\"pa55\"}}",
-                    jsonb.toJson(new Account(login, login)));
+            // The member typed by the interface takes its serializer; so does the one typed by the record, which
+            // implements it (BUG-20261210-104).
+            assertEquals("{\"credential\":\"hidden\",\"login\":\"hidden\"}", jsonb.toJson(new Account(login, login)));
         }
     }
 

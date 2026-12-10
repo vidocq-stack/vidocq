@@ -6,6 +6,159 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-108 — JSON-B: what is no number, read as a number, escapes as a raw runtime exception
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`RuntimeReadRegistry`).
+- **Symptom**: the string `"abc"` read as `Number` threw a raw `NumberFormatException`; a JSON string read as
+  `Integer`, `Long`, `Double`, `BigDecimal`, `BigInteger`... at the root or as an element threw the
+  `IllegalStateException` of the parser's number accessor. As a property, both were wrapped in a `JsonbException`.
+  `@JsonbNumberFormat` on a `BigInteger` or `BigDecimal` let a `NumberFormatException` out of the conversion of a
+  fraction or an infinity.
+- **Minimal reproduction**: `MalformedNumbersTest` (`aStringThatIsNoNumber`, `aNumberOfAnExponentBigDecimalCannotHold`).
+- **Cause**: `readNumber` called `new BigDecimal` on the string unguarded; the builtin number readers called
+  `getInt`/`getBigDecimal` whatever the event.
+- **Fix**: `readNumber` turns the `NumberFormatException` into a `JsonbException`; the builtin number readers refuse
+  an event other than a number or `null` with a `JsonbException` naming it; the reader of `@JsonbNumberFormat` wraps the
+  `NumberFormatException` of the conversion as it wraps a `ParseException`.
+- **Change of behaviour**: the exception type only.
+
+## BUG-20261210-107 — JSON-P: a number out of the range of `BigDecimal` escapes as a raw runtime exception
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonp` (`JsonTokenizer`, `ChampollionJsonParser`, `ChampollionJsonReader`,
+  `ChampollionJsonNumber`).
+- **Symptom**: `[1e99999999999]` parsed, then `getBigDecimal`, `getLong` and `getInt` threw a raw
+  `NumberFormatException` (`Too many nonzero exponent digits`), so did JSON-B reading it into any numeric property, a
+  `Map<String, Object>` or an `Object`; the object model (`JsonReader`, `getValue`) built a `JsonNumber` whose every
+  use threw it. `hashCode()` of `100e2147483647` threw `ArithmeticException: Overflow` (`stripTrailingZeros` takes the
+  scale below `Integer.MIN_VALUE`), which a `HashSet` of values or an `equals` of objects reaches.
+- **Minimal reproduction**: `NumberRangeTest` (JSON-P), `MalformedNumbersTest` (JSON-B).
+- **Cause**: the literal is valid JSON; `new BigDecimal` refuses an exponent past an `int` scale.
+- **Fix**: `JsonTokenizer.currentBigDecimal` turns the `NumberFormatException` into a `JsonParsingException` with the
+  location of the number. The object model converts a number whose exponent has ten digits or more (a test on the end
+  of the literal, so that other numbers cost nothing more) when it reads it, and refuses it there; `ChampollionJsonReader`
+  takes the parser's value instead of building its own. `getString()` still gives the text. `hashCode` divides such a
+  number by `10^(2^30)` before dropping its zeros: numbers equal to it overflow alike, and hash alike.
+- **Change of behaviour**: a document holding such a number fails, with a `JsonParsingException`, when its object
+  model is read, where the failure came at the first use of the value. JSON-P TCK not run on this branch.
+
+## BUG-20261210-106 — JSON-B: an application class keeps every `Jsonb` that wrote or read it alive
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`OwnedClassCache`, `RuntimeBindingRegistry`, `RuntimeReadRegistry`,
+  `ChampollionJsonb`).
+- **Symptom**: a class of a loader other than the JDK's and the application's (an application layer, a web
+  application) kept, for each `Jsonb` that had written or read it, the writers and readers of its registries; an
+  application that builds a `Jsonb` per request grew by one registry per request, never collected while the class
+  lived. Found in review of BUG-20261210-104.
+- **Minimal reproduction**: `JsonbPerRequestLeakTest.aJsonbPerRequestIsCollected`.
+- **Cause**: `ComputedClassValue` (BUG-20261102-02) stores the value of such a class in the class, keyed weakly by the
+  `ClassValue`; the values are lambdas over the registry, and the registry held the `ClassValue`: the weak key was
+  reachable from its own value.
+- **Fix**: `OwnedClassCache` reaches its `ComputedClassValue` weakly; `ChampollionJsonb` holds the four caches of its
+  registries (`classCaches()`). Once the `Jsonb` is dropped, the `ClassValue` is collected, and the class drops the
+  stale values when it next stores one (the next `Jsonb` that touches it). A registry used after its `Jsonb` is gone
+  (a context kept by a serializer) makes its cache again. Values of the JDK's and the application's classes stay in a
+  map the cache owns, as before.
+
+## BUG-20261210-105 — JSON-B: a `JsonbConfig` registration for a supertype wins over the codec of the type
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry.registeredFor`, `RuntimeReadRegistry`).
+- **Symptom**: the open point of BUG-20261210-23: a serializer registered with `withSerializers` for `Object`
+  replaced the masking `@JsonbTypeSerializer` of `Card`; a deserializer registered for `Object` replaced the validating
+  `@JsonbTypeDeserializer` of `Order`. Same for adapters.
+- **Minimal reproduction**: `InheritedTypeCodecsTest.aTypeCodecWinsOverASerializerTheConfigurationRegistersForASupertype`,
+  `aTypeDeserializerWinsOverOneTheConfigurationRegistersForASupertype`.
+- **Cause**: `writerFor` and `readerFor` took the first registration assignable from the type before looking at the
+  type.
+- **Fix**: a registration for the type itself still wins; one for a supertype is skipped when the type that declares
+  the codec the value takes (BUG-20261210-104, the type itself on read) is not a supertype of the registered one. So
+  `Object` gives way to `Card`'s serializer, while a registration for `Login` wins over the serializer `Login` inherits
+  from `Credential`.
+- **Change of behaviour**: under a configuration that registers a codec for a broad type, a type that declares or
+  inherits its own is written and read by it. The JSON-B TCK has no type-level codec.
+
+## BUG-20261210-104 — JSON-B: the codec of an interface or a superclass does not write a value of its own class
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Modules**: `champollion-jsonb` (`RuntimeBindingRegistry`, `StaticBindings`), `champollion-codegen-apt`
+  (`RestBindings`).
+- **Symptom**: the open point of BUG-20261210-23: `toJson(new Login())`, where `Login implements Credential` and
+  `Credential` carries `@JsonbTypeSerializer(Hidden.class)`, wrote the password; so did a property typed `Login` or
+  `Object`, an element of a `List<Object>`, a subclass of a class carrying a serializer, and a class implementing an
+  interface carrying an adapter. The binding generated for a type a REST resource exchanges wrote such a `Login`
+  property by its members.
+- **Minimal reproduction**: `InheritedTypeCodecsTest`,
+  `TypeLevelCodecBindingsTest.a_class_that_implements_an_interface_declaring_a_codec_keeps_the_runtime`.
+- **Cause**: only the annotations of the class itself were read.
+- **Fix**: `codecBearer` finds, once per class, the type whose `@JsonbTypeAdapter` or `@JsonbTypeSerializer` writes a
+  concrete class: itself, its nearest superclass, then its interfaces breadth first. An interface or an abstract class
+  takes its own only: the class of its value may declare a closer one. On read, nothing changes: a deserializer or an
+  adapter of a supertype would build the supertype. The codec hands the value it writes back to the context without
+  calling itself again (BUG-20261210-103). `StaticBindings` drops a generated binding of a type that declares or
+  inherits a codec (one compiled by an earlier release), and `RestBindings` leaves to the runtime a class whose
+  interface declares one, as it did for a superclass.
+- **Change of behaviour**: such a class is written by the codec of its supertype wherever it appears, where it was
+  written by its members unless written as the supertype. The JSON-B TCK has no type-level codec (checked on its
+  3.0.0 classes).
+
+## BUG-20261210-103 — JSON-B: a type-level serializer that hands its value back to the context calls itself
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry.guardedCodec`).
+- **Symptom**: the last open point of BUG-20261210-23: `@JsonbTypeSerializer(Envelope.class) class Letter`, whose
+  serializer writes `{"letter": <the letter>}` with `ctx.serialize("letter", letter, g)`, ended in a `JsonbException`
+  (the `StackOverflowError` net of BUG-20261206-109). With BUG-20261210-104, the common serializer of an interface that
+  wraps the value of a class implementing it would have done the same; written as the interface, it wrapped the value
+  twice. The same held for a subtype below a `@JsonbTypeInfo` type that declares its serializer.
+- **Minimal reproduction**: `InheritedTypeCodecsTest.aSerializerOfTheClassThatHandsTheValueBackWritesItsMembers`,
+  `aSerializerThatHandsTheValueBackWritesItsMembersOnce`.
+- **Cause**: the context writes a value by the writer of its class, which is the codec.
+- **Fix**: a type-level codec runs with the instance it writes bound to a `ScopedValue`; the writer of a codec given
+  that very instance (by identity) writes it by the mapping of its class without the codec (for a subtype below a
+  `@JsonbTypeInfo`, its discriminators and members). Another instance, a member of the same class included, still goes
+  through the codec. Deserializers are unchanged: a deserializer that hands its value back still recurses.
+
+## BUG-20261210-102 — JSON-B: a member deserializer that recurses through its context costs depth x tokens
+
+- **Date**: 2026-12-10
+- **Status**: NOT REPRODUCED on `main` (branch `fix/champollion-jsonb-leftovers` adds the regression test).
+- **Module**: `champollion-jsonb` (`DeserializerParser`).
+- **Symptom**: reported in the review of an earlier fix: a `@JsonbTypeDeserializer` member whose deserializer calls
+  `ctx.deserialize` on its own type added a `DepthTrackingParser` and a replaying parser per level; 1.6 MB nested
+  1,000 levels took 5.3 s against 50 ms flat.
+- **Minimal reproduction**: `RecursiveDeserializerCostTest` (a field deserializer, a deserializer of a `List` member
+  that loops over the elements, a creator parameter deserializer, 450 and 220 levels): the wrappers each read goes
+  through are as many for the deep body as for a flat one. A timing probe of 1.5 MB under 450 levels read in 5 to
+  9 ms, as the same tokens flat.
+- **Cause**: `DepthTrackingParser`, replaced by `DeserializerParser` in BUG-20261204-92, whose nested deserializers
+  share the count of their document instead of wrapping its parser.
+- **Fix**: none needed; the test guards it.
+
+## BUG-20261210-101 — JSON-B: a customised `JsonbConfig` keeps the generated bindings found later through a type's class loader
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`ChampollionJsonb`).
+- **Symptom**: a `Jsonb` built with a configuration that changes the mapping (serializers, adapters, visibility, naming,
+  order...) from loaders that held no generated binding still wrote a type of a later application layer by the
+  binding its own class loader lists, past the configuration: `{"generated":9}` under `PropertyOrderStrategy.ANY`, a
+  redacting serializer or a visibility strategy bypassed. `vidocq dev` after a hot reload, a `Jsonb` built in a parent
+  layer.
+- **Minimal reproduction**:
+  `StaticBindingsLaterLayerTest.aCustomisedConfigurationIgnoresTheBindingsOfALaterLayer`.
+- **Cause**: the constructor replaced the bindings by `StaticBindings.EMPTY` only when those found at construction
+  (`view()`) were not empty; the lookup in later layers (BUG-20261102-01) stayed on.
+- **Fix**: a customised configuration always takes `StaticBindings.EMPTY`, which looks in no later layer.
+
 ## BUG-20261210-65 — JSON-P: a JSON Patch costs its operations times the width of the containers they change
 
 - **Date**: 2026-12-10
@@ -241,7 +394,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   class of its value.
 - **Fix**: `resolveClassNow` builds the serializer's writer for a type that declares one; a member typed by an
   interface that declares an adapter or a serializer is written by it.
-- **Still open**:
+- **Still open** (all three fixed since: BUG-20261210-104, BUG-20261210-105, BUG-20261210-103):
   - The annotation of a superclass or an interface does not apply to a value written by its own class:
     `toJson(new Login())`, where `Login implements Credential` and `Credential` carries
     `@JsonbTypeSerializer(Hidden.class)`, writes the password; so does a member typed `Object` or by the class. Only a

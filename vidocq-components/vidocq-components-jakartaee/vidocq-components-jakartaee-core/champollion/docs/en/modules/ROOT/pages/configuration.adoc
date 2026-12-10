@@ -205,7 +205,7 @@ The last column says whether the <<bindings-explained,generated bindings>> are s
 ====
 *Why it exists.* `champollion-codegen-apt` writes, at build, the code that maps a type. That code writes the default JSON: the names of the Java properties, no `null`, ISO dates. A `Jsonb` whose configuration asks for something else cannot use it.
 
-*What you observe.* With one of the settings marked _no_, every type goes through reflection, also those annotated `@JsonbStatic`. The JSON is right. On the module path, the package of the types must then be open, or the first `toJson` fails:
+*What you observe.* With one of the settings marked _no_, every type goes through reflection, also those annotated `@JsonbStatic`, and also [.tag-new]#NEW# the types of an application layer booted after the `Jsonb` (`vidocq dev` after a hot reload, a `Jsonb` built in a parent layer), whose bindings a `Jsonb` of the default configuration finds through the class loader of the type: they were used there, past a serializer or a visibility strategy of the configuration (BUG-20261210-101). The JSON is right. On the module path, the package of the types must then be open, or the first `toJson` fails:
 
 [source,text]
 ----
