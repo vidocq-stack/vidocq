@@ -62,6 +62,12 @@ public final class WebSocketConnection implements WebSocket {
      */
     private static final Duration MAX_IDLE_TIMEOUT = Duration.ofNanos(Long.MAX_VALUE / 4);
 
+    /**
+     * The payload of the keep-alive Ping: the Pong that echoes it answers Chappe, not the application, and does not
+     * reach {@link WebSocketHandler#onPong}.
+     */
+    private static final byte[] IDLE_PING_PAYLOAD = "chappe-idle-ping".getBytes(StandardCharsets.US_ASCII);
+
     /** Where the peer's frames are read from: between two frames, and inside one. */
     private final WebSocketFrameReader.FrameChannels frameChannels;
 
@@ -90,8 +96,17 @@ public final class WebSocketConnection implements WebSocket {
     /** {@link #idleTimeout()} in nanoseconds, {@code 0} for no bound: set by any thread, read by the idle keeper. */
     private volatile long idleTimeoutNanos = nanos(DEFAULT_IDLE_TIMEOUT);
 
-    /** {@link System#nanoTime()} of the last byte read from the peer, or of the start of the session. */
+    /**
+     * {@link System#nanoTime()} of the last activity of the session: a byte read from the peer, a frame the
+     * application sent, the end of a handler call, or the start of the session.
+     */
     private volatile long lastActivityNanos;
+
+    /**
+     * Set while a handler runs on the reading thread: nothing is read meanwhile, and that time is the application's,
+     * not idle time.
+     */
+    private volatile boolean dispatching;
 
     /** Set once {@link #run} is over: the idle keeper stops. */
     private volatile boolean ended;
@@ -223,17 +238,19 @@ public final class WebSocketConnection implements WebSocket {
     }
 
     /**
-     * Pings the peer once half the idle timeout passed without a byte from it, and ends the session once the whole
-     * timeout passed: a Close frame with 1001, the wait for the peer's Close, then an abort if the session has not
-     * ended within one more timeout. A timeout set to zero parks the keeper until another one is set.
+     * Pings the peer once half the idle timeout passed without activity, and ends the session once the whole timeout
+     * passed: a Close frame with 1001, the wait for the peer's Close, then an abort if the session has not ended
+     * within one more timeout. A handler that runs counts as activity for as long as it runs. A timeout set to zero
+     * parks the keeper until another one is set.
      */
     private void keepIdleBound() {
         long pingedFor = 0L;
         boolean pinged = false;
         while (!ended) {
             long timeout = idleTimeoutNanos;
-            long activity = lastActivityNanos;
-            long idle = System.nanoTime() - activity;
+            long now = System.nanoTime();
+            long activity = dispatching ? now : lastActivityNanos;
+            long idle = now - activity;
             if (timeout <= 0L) {
                 LockSupport.park(this);
             } else if (idle >= timeout) {
@@ -252,10 +269,13 @@ public final class WebSocketConnection implements WebSocket {
         }
     }
 
-    /** The keep-alive Ping, with an empty payload; a failed write ends the read loop on its own. */
+    /**
+     * The keep-alive Ping, with {@link #IDLE_PING_PAYLOAD}; it is not activity of the session. A failed write ends the
+     * read loop on its own.
+     */
     private void pingIdlePeer() {
         try {
-            sendFrame(WebSocketFrame.OP_PING, ByteBuffer.allocate(0));
+            sendFrame(WebSocketFrame.OP_PING, ByteBuffer.wrap(IDLE_PING_PAYLOAD));
         } catch (IOException _) {
             // the connection is closing or broken: the read loop reports it
         }
@@ -333,11 +353,27 @@ public final class WebSocketConnection implements WebSocket {
                 // Peer closed TCP without Close frame — abnormal closure.
                 receivedCloseCode = CloseCodes.ABNORMAL_CLOSURE;
                 connected = false;
-            } else if (frame.isControl()) {
+            } else {
+                dispatch(frame);
+            }
+        }
+    }
+
+    /**
+     * Handles a frame, which may call the application's handler on this thread: the time it runs is not idle time,
+     * and its end is activity (BUG-20261210-1).
+     */
+    private void dispatch(WebSocketFrame frame) throws Exception {
+        dispatching = true;
+        try {
+            if (frame.isControl()) {
                 handleControl(frame);
             } else {
                 handleData(frame);
             }
+        } finally {
+            lastActivityNanos = System.nanoTime();
+            dispatching = false;
         }
     }
 
@@ -436,7 +472,12 @@ public final class WebSocketConnection implements WebSocket {
                 writeLocked(() -> WebSocketFrameWriter.writeFrame(writeChannel, WebSocketFrame.OP_PONG, pongPayload));
                 handler.onPing(this, frame.payload().duplicate());
             }
-            case WebSocketFrame.OP_PONG -> handler.onPong(this, frame.payload());
+            case WebSocketFrame.OP_PONG -> {
+                // The answer to the keep-alive Ping is Chappe's: its arrival is activity, already counted.
+                if (!frame.payload().equals(ByteBuffer.wrap(IDLE_PING_PAYLOAD))) {
+                    handler.onPong(this, frame.payload());
+                }
+            }
             case WebSocketFrame.OP_CLOSE -> handleClose(frame);
             default ->
                 throw new WebSocketProtocolException(
@@ -488,13 +529,13 @@ public final class WebSocketConnection implements WebSocket {
     @Override
     public void sendText(String message) throws IOException {
         checkOpen();
-        sendFrame(WebSocketFrame.OP_TEXT, StandardCharsets.UTF_8.encode(message));
+        sendApplicationFrame(WebSocketFrame.OP_TEXT, StandardCharsets.UTF_8.encode(message));
     }
 
     @Override
     public void sendBinary(ByteBuffer payload) throws IOException {
         checkOpen();
-        sendFrame(WebSocketFrame.OP_BINARY, payload);
+        sendApplicationFrame(WebSocketFrame.OP_BINARY, payload);
     }
 
     /**
@@ -510,6 +551,15 @@ public final class WebSocketConnection implements WebSocket {
         });
     }
 
+    /**
+     * {@link #sendFrame} for a frame the application sends, which is activity of the session: a server that pushes to
+     * its peer keeps the session (BUG-20261210-1). The keep-alive Ping is not.
+     */
+    private void sendApplicationFrame(int opcode, ByteBuffer payload) throws IOException {
+        sendFrame(opcode, payload);
+        lastActivityNanos = System.nanoTime();
+    }
+
     /** Whether nothing more may be written: this side's Close frame went out, or the connection was aborted. */
     private boolean writesClosed() {
         return closeSent || aborted;
@@ -521,7 +571,7 @@ public final class WebSocketConnection implements WebSocket {
         if (payload.remaining() > 125) {
             throw new IOException("PING payload must be ≤ 125 bytes");
         }
-        sendFrame(WebSocketFrame.OP_PING, payload);
+        sendApplicationFrame(WebSocketFrame.OP_PING, payload);
     }
 
     @Override
@@ -530,7 +580,7 @@ public final class WebSocketConnection implements WebSocket {
         if (payload.remaining() > 125) {
             throw new IOException("PONG payload must be ≤ 125 bytes");
         }
-        sendFrame(WebSocketFrame.OP_PONG, payload);
+        sendApplicationFrame(WebSocketFrame.OP_PONG, payload);
     }
 
     /** Sends the Close frame as {@link #sendClose(int, String)} does; whether it sent it does not matter here. */

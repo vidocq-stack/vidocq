@@ -119,14 +119,26 @@ cause hypothesis, and status.
 - **Fix**: `WebSocket` gains `DEFAULT_IDLE_TIMEOUT` (60 s, the default `idleTimeout` of the server), `idleTimeout()`
   and `idleTimeout(Duration)`, the methods with defaults (binary compatible; the setter of another implementation
   throws `UnsupportedOperationException`, as `maxMessageSize(int)` does). `WebSocketConnection` records the time of
-  each byte read from the peer, and a virtual thread per session, started once `onOpen` returned, sends a Ping with
-  an empty payload after half the timeout without a byte, then, after the whole timeout, a Close frame with `1001`
+  each byte read from the peer, and a virtual thread per session, started once `onOpen` returned, sends a Ping
+  after half the timeout without a byte, then, after the whole timeout, a Close frame with `1001`
   (`idle timeout`) through `sendClose`, so the close handshake is bounded by `readTimeout` as for any close of this
   side; if the session has not ended one more timeout later, it aborts the connection. A live peer answers the
-  Ping (RFC 6455 §5.5.2), which starts the timeout again, so a session that is only quiet is kept; the handler's
-  `onPong` sees that Pong. `Duration.ZERO` or a negative value disables the bound. `HttpConnection` is not changed:
+  Ping (RFC 6455 §5.5.2), which starts the timeout again, so a session that is only quiet is kept (since the
+  follow-up below, that Pong does not reach `onPong`). `Duration.ZERO` or a negative value disables the bound. `HttpConnection` is not changed:
   the bound lives in the session and does not use the connection's watchdog, which the close hook arms
   (CHAPPE-056).
+- **Follow-up on review** (each reproduced red first in `WebSocketIdleTimeoutTest`):
+  - a handler runs on the thread that reads the peer, so the time it ran counted as idle: a handler that streamed an
+    answer for longer than the timeout had its healthy session pinged, then closed with `1001`
+    (`aHandlerBusyForLongerThanTheTimeoutKeepsTheSession`). The time a handler runs is now activity, and so is its
+    end; a frame the application sends (`sendText`, `sendBinary`, `sendPing`, `sendPong`) is activity too
+    (`whatTheApplicationSendsKeepsTheSession`). The keep-alive Ping and the Close are not.
+  - the Pong that answered the keep-alive Ping reached the application's `onPong`
+    (`thePongOfTheIdlePingDoesNotReachTheHandler`). The Ping now carries `chappe-idle-ping`, and a Pong with that
+    payload is not dispatched.
+  - `aPeerThatAnswersThePingKeepsTheSession` gave the peer 200 ms to answer; it now runs with a 4 s timeout.
+  - the Javadoc of `idleTimeout(Duration)` said a new timeout applies "at most half the former timeout later"; the
+    setter wakes the idle keeper, so it applies at once.
 - **Open**: Foy does not map `Session.setMaxIdleTimeout` onto `idleTimeout(Duration)` yet (its sessions get the
   default); `ChappeServer` still has no global connection cap.
 

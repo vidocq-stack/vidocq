@@ -175,25 +175,28 @@ public interface WebSocket {
     Duration DEFAULT_IDLE_TIMEOUT = Duration.ofSeconds(60);
 
     /**
-     * How long this connection waits for a byte from the peer before it ends the session; {@link Duration#ZERO} when
-     * it waits without a bound. By default {@link #DEFAULT_IDLE_TIMEOUT}.
+     * How long this connection stays without activity before it ends the session; {@link Duration#ZERO} when it waits
+     * without a bound. By default {@link #DEFAULT_IDLE_TIMEOUT}.
      * <p>
-     * Any byte the peer sends counts: a message, a fragment of one, a ping, a pong. After half the timeout without
-     * one, the connection sends a Ping with an empty payload, which a live peer answers with a Pong (RFC 6455 §5.5.2),
-     * so a peer that stays connected but has nothing to say keeps its session; the handler's
-     * {@link WebSocketHandler#onPong onPong} sees that Pong. Once the whole timeout has passed without a byte, the
-     * connection sends a Close frame with {@link CloseCodes#GOING_AWAY} (1001) and reason {@code idle timeout}, and
-     * waits for the peer's Close as after any close of this side; a peer that does not answer is cut, and the
-     * handler's {@link WebSocketHandler#onClose onClose} sees {@link CloseCodes#ABNORMAL_CLOSURE} (1006).
+     * Activity is any byte the peer sends (a message, a fragment of one, a ping, a pong), any frame the application
+     * sends, and the time a handler runs: a handler called for a message may take longer than the timeout, streaming
+     * its answer or not, and the session idles from its end only. After half the timeout without activity, the
+     * connection sends a Ping, which a live peer answers with a Pong (RFC 6455 §5.5.2), so a peer that stays connected
+     * but has nothing to say keeps its session; that Pong answers the connection, not the application, and the
+     * handler's {@link WebSocketHandler#onPong onPong} does not see it. Once the whole timeout has passed without
+     * activity, the connection sends a Close frame with {@link CloseCodes#GOING_AWAY} (1001) and reason
+     * {@code idle timeout}, and waits for the peer's Close as after any close of this side; a peer that does not
+     * answer is cut, and the handler's {@link WebSocketHandler#onClose onClose} sees
+     * {@link CloseCodes#ABNORMAL_CLOSURE} (1006).
      */
     default Duration idleTimeout() {
         return DEFAULT_IDLE_TIMEOUT;
     }
 
     /**
-     * Sets {@link #idleTimeout()} for this connection, from any thread; it applies from the next check, at most half
-     * the former timeout later. A handler that expects long silences, or sends its own pings, sets it in
-     * {@link WebSocketHandler#onOpen onOpen}.
+     * Sets {@link #idleTimeout()} for this connection, from any thread; it applies at once, counted from the last
+     * activity: a timeout shorter than the session has already been idle ends it now. A handler that expects long
+     * silences, or sends its own pings, sets it in {@link WebSocketHandler#onOpen onOpen}.
      *
      * @param timeout the idle timeout; zero or negative waits without a bound, which lets a silent peer hold the
      *     connection for ever
