@@ -43,11 +43,13 @@ public final class TestApplicationLayer implements Closeable {
 
     private final VaubanLayerFactory.AppLayer layer;
     private final Module module;
+    private final List<Path> roots;
     private volatile boolean closed;
 
-    private TestApplicationLayer(VaubanLayerFactory.AppLayer layer, Module module) {
+    private TestApplicationLayer(VaubanLayerFactory.AppLayer layer, Module module, List<Path> roots) {
         this.layer = layer;
         this.module = module;
+        this.roots = List.copyOf(roots);
     }
 
     /**
@@ -78,7 +80,7 @@ public final class TestApplicationLayer implements Closeable {
                 .findFirst()
                 .orElseThrow(() -> new IOException("No Java module found in the test layer directory "
                         + mergedDirectory));
-        return new TestApplicationLayer(appLayer, appLayer.layer().findModule(name).orElseThrow());
+        return new TestApplicationLayer(appLayer, appLayer.layer().findModule(name).orElseThrow(), roots);
     }
 
     /** The class loader of the layer. */
@@ -104,14 +106,32 @@ public final class TestApplicationLayer implements Closeable {
         }
     }
 
+    /**
+     * Makes this layer the one the runtime boots on: the installed application layer, under the origin
+     * {@code test layer}, and the context class loader of the calling thread. It replaces the test layer active before.
+     *
+     * @throws IllegalStateException when the layer is closed, or a layer that is not a test layer is installed (an
+     *                               application started by its own main in the same JVM)
+     */
+    public void activate() {
+        if (closed) {
+            throw new IllegalStateException("The test application layer of " + module.getName() + " is closed");
+        }
+        VidocqAppLayer.installTest(layer, roots);
+    }
+
+    /**
+     * When this layer is the active one, uninstalls it and restores the context class loader of before the first
+     * {@link #activate()}; otherwise does nothing.
+     */
+    public void deactivate() {
+        VidocqAppLayer.uninstallTest(layer);
+    }
+
     /** Closes the loader of the layer: the instance is unusable afterwards. */
     @Override
     public void close() throws IOException {
         closed = true;
         layer.loader().close();
-    }
-
-    boolean closed() {
-        return closed;
     }
 }

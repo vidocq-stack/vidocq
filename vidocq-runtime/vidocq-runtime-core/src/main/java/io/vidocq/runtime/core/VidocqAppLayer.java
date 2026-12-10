@@ -158,6 +158,47 @@ public final class VidocqAppLayer {
         }
     }
 
+    /** The origin of a test layer, as the startup report names it. */
+    static final String TEST_LAYER_ORIGIN = "test layer";
+
+    /**
+     * Installs the layer of an in-process test, as {@link #installIfConfigured()} installs the application's: the
+     * installed layer, the context class loader and the loader of the common pool. A test layer replaces the test layer
+     * installed before it without closing it: its owner does.
+     *
+     * @param roots the outputs merged into the layer's module, for the startup report
+     * @throws IllegalStateException when a layer that is not a test layer is installed
+     */
+    static synchronized void installTest(VaubanLayerFactory.AppLayer layer, List<Path> roots) {
+        var installed = INSTALLED.get();
+        var found = INSTALLATION.get();
+        if (installed != null && (found == null || !TEST_LAYER_ORIGIN.equals(found.origin()))) {
+            throw new IllegalStateException("An application layer is already installed ("
+                    + (found == null ? "unknown origin" : found.origin()) + "): a @VidocqTest cannot boot over it");
+        }
+        if (installed == null) {
+            PARENT_LOADER_BEFORE_INSTALL.set(Thread.currentThread().getContextClassLoader());
+        }
+        INSTALLED.set(layer);
+        INSTALLATION.set(new Installation(TEST_LAYER_ORIGIN, roots.stream().map(Path::toString).toList(), false,
+                java.util.Map.of()));
+        Thread.currentThread().setContextClassLoader(layer.loader());
+        CommonPoolThreadFactory.useLoader(layer.loader());
+    }
+
+    /**
+     * Uninstalls the layer of an in-process test when it is the installed one, and restores the context class loader
+     * and the loader of the common pool of before the first test layer. Does not close it: its owner does.
+     */
+    static synchronized void uninstallTest(VaubanLayerFactory.AppLayer layer) {
+        if (!INSTALLED.compareAndSet(layer, null)) {
+            return;
+        }
+        INSTALLATION.set(null);
+        Thread.currentThread().setContextClassLoader(PARENT_LOADER_BEFORE_INSTALL.get());
+        CommonPoolThreadFactory.useLoader(PARENT_LOADER_BEFORE_INSTALL.get());
+    }
+
     /**
      * The reload warning for the threads that still hold the previous layer. The hint to pin their library applies
      * only to a layer built under {@code all}: under {@code classes} the libraries already live in the parent layer.

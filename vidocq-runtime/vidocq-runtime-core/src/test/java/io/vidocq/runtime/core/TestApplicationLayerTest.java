@@ -38,6 +38,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -106,6 +107,102 @@ class TestApplicationLayerTest {
 
         assertTrue(failure.getMessage().startsWith("No Java module found on the application path"),
                 failure.getMessage());
+    }
+
+    @Test
+    @DisplayName("activate makes it the installed layer, under the origin test layer")
+    void activateMakesItTheInstalledLayer() throws Exception {
+        var before = Thread.currentThread().getContextClassLoader();
+        try (var layer = layer()) {
+            layer.activate();
+            try {
+                assertSame(layer.loader(), Thread.currentThread().getContextClassLoader());
+                assertSame(layer.layer(), VidocqAppLayer.installedLayer());
+                assertTrue(VidocqAppLayer.alreadyInLayer());
+                assertEquals("test layer", VidocqAppLayer.installation().origin());
+            } finally {
+                layer.deactivate();
+            }
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+        }
+    }
+
+    @Test
+    @DisplayName("deactivate restores the context class loader of before activate")
+    void deactivateRestoresTheLoaderOfBeforeActivate() throws Exception {
+        var before = Thread.currentThread().getContextClassLoader();
+        try (var layer = layer()) {
+            layer.activate();
+            layer.deactivate();
+
+            assertSame(before, Thread.currentThread().getContextClassLoader());
+            assertNull(VidocqAppLayer.installedLayer());
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+        }
+    }
+
+    @Test
+    @DisplayName("activating a second layer replaces the first, and its deactivate restores the loader of before both")
+    void activatingASecondLayerReplacesTheFirst() throws Exception {
+        var before = Thread.currentThread().getContextClassLoader();
+        try (var first = layer(); var second = layer()) {
+            first.activate();
+            second.activate();
+            try {
+                assertSame(second.layer(), VidocqAppLayer.installedLayer());
+            } finally {
+                second.deactivate();
+            }
+
+            assertSame(before, Thread.currentThread().getContextClassLoader());
+            assertNull(VidocqAppLayer.installedLayer());
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+        }
+    }
+
+    @Test
+    @DisplayName("activate over a layer that is not a test layer is refused")
+    void activateOverANonTestLayerIsRefused() throws Exception {
+        var before = Thread.currentThread().getContextClassLoader();
+        try (var layer = layer()) {
+            var application = dir.resolve("application");
+            Files.createDirectories(application);
+            Files.write(application.resolve("module-info.class"), ClassFile.of().buildModule(
+                    ModuleAttribute.of(ModuleDesc.of("acme.other"), mb -> mb.requires(
+                            ModuleRequireInfo.of(ModuleDesc.of("java.base"), ClassFile.ACC_MANDATED, null)))));
+            writeClass(application, "acme.other.Other");
+            var previous = System.setProperty(VidocqAppLayer.APP_PATH_PROPERTY, application.toString());
+            try {
+                assertTrue(VidocqAppLayer.installIfConfigured());
+
+                var refusal = assertThrows(IllegalStateException.class, layer::activate);
+
+                assertTrue(refusal.getMessage().contains("already installed"), refusal.getMessage());
+                assertTrue(refusal.getMessage().contains("@VidocqTest"), refusal.getMessage());
+                assertNotSame(layer.layer(), VidocqAppLayer.installedLayer());
+            } finally {
+                VidocqAppLayer.resetForReload();
+                if (previous == null) {
+                    System.clearProperty(VidocqAppLayer.APP_PATH_PROPERTY);
+                } else {
+                    System.setProperty(VidocqAppLayer.APP_PATH_PROPERTY, previous);
+                }
+            }
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+        }
+    }
+
+    @Test
+    @DisplayName("a closed layer cannot be activated")
+    void aClosedLayerCannotBeActivated() throws Exception {
+        var layer = layer();
+        layer.close();
+
+        assertThrows(IllegalStateException.class, layer::activate);
     }
 
     /** {@code module acme.app} with {@code acme.app.Main} as main output, {@code acme.app.test.MainTest} as test. */
