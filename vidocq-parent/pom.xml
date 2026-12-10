@@ -101,6 +101,10 @@
         <junit.version>6.0.3</junit.version>
 
         <!-- Maven plugin versions - overridable via property in child modules -->
+        <!-- The *-it-openliberty modules; the version must stay here with the managed configuration below: an
+             entry without a version makes every project inheriting this parent resolve the plugin, which an
+             offline build (the applications the runtime's integration tests generate) cannot do. -->
+        <liberty.maven.plugin.version>3.12.3</liberty.maven.plugin.version>
         <!-- 3.15.0: required for Maven 4, which enables Reproducible Builds by
              default and thereby the compiler-plugin's JDK-8318913 module-info
              patch; the ASM 9.6 bundled with 3.13.0 cannot read Java 25 classes. -->
@@ -322,6 +326,7 @@
                 <plugin>
                     <groupId>io.openliberty.tools</groupId>
                     <artifactId>liberty-maven-plugin</artifactId>
+                    <version>${liberty.maven.plugin.version}</version>
                     <configuration>
                         <serverStartTimeout>300</serverStartTimeout>
                         <verifyTimeout>300</verifyTimeout>
