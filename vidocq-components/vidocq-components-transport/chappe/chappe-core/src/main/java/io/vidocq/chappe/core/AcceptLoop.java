@@ -203,17 +203,45 @@ final class AcceptLoop implements Runnable {
         } catch (IOException | RuntimeException e) {
             return acceptFailed(e);
         }
-        slots.take();
-        boolean handedOver = false;
+        TakenSlot slot = TakenSlot.of(slots);
         try {
             recovered();
             if (!setUp(accepted)) {
                 return true;
             }
             DispatchOutcome outcome = dispatch(accepted);
-            handedOver = outcome == DispatchOutcome.HANDED_OVER;
+            if (outcome == DispatchOutcome.HANDED_OVER) slot.handOver();
             return outcome != DispatchOutcome.REFUSED;
         } finally {
+            slot.giveBackUnlessHandedOver();
+        }
+    }
+
+    /**
+     * A slot the loop took for a connection it accepted: the loop gives it back, unless it handed the connection
+     * over, whose end then gives it back (BUG-20261210-81).
+     */
+    private static final class TakenSlot {
+        private final ConnectionSlots slots;
+        private boolean handedOver;
+
+        private TakenSlot(ConnectionSlots slots) {
+            this.slots = slots;
+        }
+
+        /** Takes a slot of {@code slots}. */
+        static TakenSlot of(ConnectionSlots slots) {
+            slots.take();
+            return new TakenSlot(slots);
+        }
+
+        /** The connection went to the dispatcher, with its slot. */
+        void handOver() {
+            handedOver = true;
+        }
+
+        /** Gives the slot back, unless the connection took it with it. */
+        void giveBackUnlessHandedOver() {
             if (!handedOver) slots.giveBack();
         }
     }
