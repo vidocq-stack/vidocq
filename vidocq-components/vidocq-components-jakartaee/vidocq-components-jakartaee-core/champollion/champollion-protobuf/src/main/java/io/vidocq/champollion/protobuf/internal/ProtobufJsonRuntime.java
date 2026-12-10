@@ -90,7 +90,8 @@ public final class ProtobufJsonRuntime {
     /**
      * Bytes of {@code Any} values the writer may unpack along one path from the top message, as a multiple of the
      * value of the outermost {@code Any} on the path. Each unpacked value copies every level below it, and all of
-     * them stay live until the innermost is written (BUG-20261205-89).
+     * them stay live until the innermost is written (BUG-20261205-89). The reader bounds by the same multiple the
+     * bytes it encodes for an {@code Any} and those it holds (BUG-20261210-61).
      */
     private static final long ANY_UNPACK_FACTOR = 16;
     /** The least the bytes unpacked along one path may reach, whatever the size of the outermost value. */
@@ -566,8 +567,37 @@ public final class ProtobufJsonRuntime {
         return new IOException("JSON message had too many levels of nesting (limit " + limit + ")");
     }
 
+    /**
+     * Reads an {@code Any} and checks what encoding it cost. Its value is encoded from what the object holds, and a
+     * message in it holding an {@code Any} again had that one encoded first, so that each level copies every level
+     * below it: an {@code Any} may encode, its own value and those of the {@code Any} it holds summed, at most
+     * {@link #ANY_UNPACK_FACTOR} times its value, once the document has encoded {@link #ANY_UNPACK_FLOOR} bytes in
+     * all (BUG-20261210-61). The writer bounds the same chain as it unpacks it (BUG-20261205-89).
+     */
     private static Any readAnyFromObject(JsonObject obj, int depth) throws java.io.IOException {
-        return readAnyParts(obj, depth).toAny();
+        AnyEncoding encoding = ANY_ENCODING.get();
+        long before = encoding.total;
+        Any any = readAnyParts(obj, depth).toAny();
+        long cost = encoding.total - before;
+        if (encoding.total > ANY_UNPACK_FLOOR && cost > ANY_UNPACK_FACTOR * any.value().length) {
+            throw new IOException("JSON message would encode " + cost + " bytes of nested Any values for an Any of "
+                    + any.value().length + " bytes, more than " + ANY_UNPACK_FACTOR + " times it");
+        }
+        return any;
+    }
+
+    /** The bytes the reader encoded for the values of {@code Any}, in the document being read. */
+    private static final class AnyEncoding {
+        private long total;
+    }
+
+    /** The encoding of the document being read, bound by {@link #fromJsonString}. */
+    private static final ScopedValue<AnyEncoding> ANY_ENCODING = ScopedValue.newInstance();
+
+    /** {@code bytes}, the value of an {@code Any} just encoded, counted in the encoding of the document. */
+    private static byte[] encodedForAny(byte[] bytes) {
+        ANY_ENCODING.get().total += bytes.length;
+        return bytes;
     }
 
     /**
@@ -607,7 +637,7 @@ public final class ProtobufJsonRuntime {
         }
 
         Any toAny() throws IOException {
-            return new Any(typeUrl, wrappers.isEmpty() ? payload : encodeWrapped(payload, wrappers));
+            return new Any(typeUrl, wrappers.isEmpty() ? payload : encodedForAny(encodeWrapped(payload, wrappers)));
         }
     }
 
@@ -703,7 +733,7 @@ public final class ProtobufJsonRuntime {
             if (!entry.getKey().equals(ANY_TYPE)) builder.add(entry.getKey(), entry.getValue());
         }
         Object wrapped = readFromValue(type, builder.build(), depth);
-        return AnyParts.of(typeUrl, Protobuf.toByteArray(wrapped));
+        return AnyParts.of(typeUrl, encodedForAny(Protobuf.toByteArray(wrapped)));
     }
 
     /** The bytes of a WKT wrapped in an {@code Any}: its single "value" member, parsed through the WKT machinery. */
@@ -714,7 +744,7 @@ public final class ProtobufJsonRuntime {
             throw new java.io.IOException("Any/" + fullName + " missing required 'value'");
         }
         // An Any holding an Any as an object never comes here: readAnyParts encodes it with its chain.
-        return Protobuf.toByteArray(readFromValue(type, v, depth));
+        return encodedForAny(Protobuf.toByteArray(readFromValue(type, v, depth)));
     }
 
     /** Reads a message from a parsed JSON value: an object or an array in place, a scalar from its text. */
@@ -997,8 +1027,13 @@ public final class ProtobufJsonRuntime {
 
     // ============================================================ Read
 
-    @SuppressWarnings("unchecked")
+    /** Reads a message of {@code type}, the bytes encoded for {@code Any} values counted per document. */
     public static <T> T fromJsonString(Class<T> type, String json) throws IOException {
+        return ScopedValue.where(ANY_ENCODING, new AnyEncoding()).call(() -> readDocument(type, json));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T> T readDocument(Class<T> type, String json) throws IOException {
         try (JsonParser parser = Json.createParser(new StringReader(json))) {
             T message = (T) readFrom(type, parser, 0);
             requireEnd(parser);

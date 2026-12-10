@@ -68,6 +68,31 @@ final class PatchLimits {
     }
 
     /**
+     * Whether {@code value} holds more than {@code levels} objects and arrays one in the other, a container counting
+     * one level: a scalar never does, an empty array does for a negative {@code levels}. The walk keeps its own stack
+     * and goes no deeper than {@code levels + 1}.
+     */
+    static boolean nestsDeeperThan(JsonValue value, int levels) {
+        Deque<Nested> pending = new ArrayDeque<>();
+        pending.push(new Nested(value, 1));
+        while (!pending.isEmpty()) {
+            Nested current = pending.pop();
+            Iterable<JsonValue> children = switch (current.value().getValueType()) {
+                case OBJECT -> ((JsonObject) current.value()).values();
+                case ARRAY -> (JsonArray) current.value();
+                default -> null;
+            };
+            if (children == null) continue;
+            if (current.level() > levels) return true;
+            for (JsonValue child : children) pending.push(new Nested(child, current.level() + 1));
+        }
+        return false;
+    }
+
+    /** A value met by {@link #nestsDeeperThan}, at the level it would have if it is a container. */
+    private record Nested(JsonValue value, int level) {}
+
+    /**
      * The length of the compact JSON text of {@code value}, strings and keys counted without their escapes, or a number
      * above {@code limit} as soon as the count passes it: the walk stops there, so that it costs no more than the limit
      * however many times a value is shared. The walk keeps its own stack: a deep value does not overflow the thread's.

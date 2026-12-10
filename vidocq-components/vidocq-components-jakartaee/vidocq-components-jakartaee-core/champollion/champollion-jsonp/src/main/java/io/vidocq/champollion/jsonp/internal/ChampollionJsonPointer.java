@@ -49,8 +49,14 @@ public final class ChampollionJsonPointer implements JsonPointer {
     private final List<String> tokens;
     private final JsonException parseError;
 
-    /** Maximum number of reference tokens: bounds the recursion depth of the mutation traversal (audit F-11). */
+    /**
+     * Maximum number of reference tokens (audit F-11): it bounded the recursion of the mutations, which no longer
+     * recurse (BUG-20261210-63), and still bounds the walk of one pointer.
+     */
     private static final int MAX_TOKENS = 10_000;
+
+    /** Message of a pointer that steps into a string, a number, a boolean or null. */
+    private static final String NOT_STRUCTURAL = "Cannot navigate into non-structural value";
 
     public ChampollionJsonPointer(String pointer) {
         if (pointer == null) throw new IllegalArgumentException("pointer is null");
@@ -155,7 +161,7 @@ public final class ChampollionJsonPointer implements JsonPointer {
             }
             return arr.get(idx);
         }
-        throw new JsonException("Cannot navigate into non-structural value");
+        throw new JsonException(NOT_STRUCTURAL);
     }
 
     private static JsonValue stepOrNull(JsonValue cur, String tok) {
@@ -218,77 +224,113 @@ public final class ChampollionJsonPointer implements JsonPointer {
             if (!(value instanceof JsonStructure s)) throw new JsonException("Root replacement must be object or array");
             return (T) s;
         }
-        return (T) mutateRecursive(target, 0, op, value);
+        return (T) mutateAlong(target, op, value);
     }
 
-    private JsonValue mutateRecursive(JsonValue current, int depth, Op op, JsonValue value) {
-        String tok = tokens.get(depth);
-        boolean last = (depth == tokens.size() - 1);
+    /** The number of reference tokens: the level, below the root, of the value this pointer names. */
+    int tokenCount() {
+        return tokens.size();
+    }
 
+    /**
+     * Walks down to the parent of the last token, mutates it, then builds each container on the way back up with its
+     * new child. The walk keeps the containers in a list, not in stack frames: a pointer of thousands of tokens into
+     * a document built in memory recursed once per token and overflowed the stack (BUG-20261210-63).
+     */
+    private JsonValue mutateAlong(JsonValue target, Op op, JsonValue value) {
+        int last = tokens.size() - 1;
+        List<JsonValue> parents = new ArrayList<>(last);
+        JsonValue current = target;
+        for (int i = 0; i < last; i++) {
+            parents.add(current);
+            current = childOf(current, tokens.get(i));
+        }
+        JsonValue result = mutateLast(current, tokens.get(last), op, value);
+        for (int i = last - 1; i >= 0; i--) {
+            result = withChild(parents.get(i), tokens.get(i), result);
+        }
+        return result;
+    }
+
+    /** The member or item {@code tok} names in {@code current}, on the way down to the last token. */
+    private static JsonValue childOf(JsonValue current, String tok) {
         if (current instanceof JsonObject obj) {
-            return mutateObject(obj, tok, depth, last, op, value);
+            JsonValue child = obj.get(tok);
+            if (child == null) throw new JsonException("Member '" + tok + "' not found");
+            return child;
         }
         if (current instanceof JsonArray arr) {
-            return mutateArray(arr, tok, depth, last, op, value);
+            int idx = parseIndex(tok, arr.size(), /*allowDash*/ false);
+            if (idx >= arr.size()) throw new JsonException("Array index out of bounds: " + idx);
+            return arr.get(idx);
         }
-        throw new JsonException("Cannot navigate into non-structural value");
+        throw new JsonException(NOT_STRUCTURAL);
     }
 
-    private JsonValue mutateObject(JsonObject obj, String tok, int depth, boolean last, Op op, JsonValue value) {
+    /** A copy of {@code parent}, {@code childOf} checked already, with {@code child} in place of {@code tok}. */
+    private static JsonValue withChild(JsonValue parent, String tok, JsonValue child) {
+        if (parent instanceof JsonObject obj) {
+            var copy = new LinkedHashMap<String, JsonValue>(obj);
+            copy.put(tok, child);
+            return ChampollionJsonObject.of(copy);
+        }
+        var copy = new ArrayList<JsonValue>((JsonArray) parent);
+        copy.set(Integer.parseInt(tok), child);
+        return ChampollionJsonArray.of(copy);
+    }
+
+    private static JsonValue mutateLast(JsonValue current, String tok, Op op, JsonValue value) {
+        if (current instanceof JsonObject obj) {
+            return mutateObject(obj, tok, op, value);
+        }
+        if (current instanceof JsonArray arr) {
+            return mutateArray(arr, tok, op, value);
+        }
+        throw new JsonException(NOT_STRUCTURAL);
+    }
+
+    private static JsonValue mutateObject(JsonObject obj, String tok, Op op, JsonValue value) {
         var copy = new LinkedHashMap<String, JsonValue>(obj);
-        if (last) {
-            switch (op) {
-                case ADD -> copy.put(tok, value);  // ADD replaces if already present (see RFC 6902 §4.1)
-                case REPLACE -> {
-                    if (!copy.containsKey(tok)) throw new JsonException("Cannot replace missing member: " + tok);
-                    copy.put(tok, value);
-                }
-                case REMOVE -> {
-                    if (!copy.containsKey(tok)) throw new JsonException("Cannot remove missing member: " + tok);
-                    copy.remove(tok);
-                }
+        switch (op) {
+            case ADD -> copy.put(tok, value);  // ADD replaces if already present (see RFC 6902 §4.1)
+            case REPLACE -> {
+                if (!copy.containsKey(tok)) throw new JsonException("Cannot replace missing member: " + tok);
+                copy.put(tok, value);
             }
-        } else {
-            JsonValue child = copy.get(tok);
-            if (child == null) throw new JsonException("Member '" + tok + "' not found");
-            copy.put(tok, mutateRecursive(child, depth + 1, op, value));
+            case REMOVE -> {
+                if (!copy.containsKey(tok)) throw new JsonException("Cannot remove missing member: " + tok);
+                copy.remove(tok);
+            }
         }
         return ChampollionJsonObject.of(copy);
     }
 
-    private JsonValue mutateArray(JsonArray arr, String tok, int depth, boolean last, Op op, JsonValue value) {
-        if (last) {
-            int idx;
-            switch (op) {
-                case ADD -> {
-                    idx = parseIndex(tok, arr.size(), /*allowDash*/ true);
-                    var copy = new ArrayList<JsonValue>(arr.size() + 1);
-                    copy.addAll(arr);
-                    copy.add(idx, value);
-                    return ChampollionJsonArray.of(copy);
-                }
-                case REPLACE -> {
-                    idx = parseIndex(tok, arr.size(), /*allowDash*/ false);
-                    if (idx >= arr.size()) throw new JsonException("Cannot replace at index out of bounds: " + idx);
-                    var copy = new ArrayList<JsonValue>(arr);
-                    copy.set(idx, value);
-                    return ChampollionJsonArray.of(copy);
-                }
-                case REMOVE -> {
-                    idx = parseIndex(tok, arr.size(), /*allowDash*/ false);
-                    if (idx >= arr.size()) throw new JsonException("Cannot remove at index out of bounds: " + idx);
-                    var copy = new ArrayList<JsonValue>(arr);
-                    copy.remove(idx);
-                    return ChampollionJsonArray.of(copy);
-                }
-                default -> throw new IllegalStateException();
+    private static JsonValue mutateArray(JsonArray arr, String tok, Op op, JsonValue value) {
+        int idx;
+        switch (op) {
+            case ADD -> {
+                idx = parseIndex(tok, arr.size(), /*allowDash*/ true);
+                var copy = new ArrayList<JsonValue>(arr.size() + 1);
+                copy.addAll(arr);
+                copy.add(idx, value);
+                return ChampollionJsonArray.of(copy);
             }
+            case REPLACE -> {
+                idx = parseIndex(tok, arr.size(), /*allowDash*/ false);
+                if (idx >= arr.size()) throw new JsonException("Cannot replace at index out of bounds: " + idx);
+                var copy = new ArrayList<JsonValue>(arr);
+                copy.set(idx, value);
+                return ChampollionJsonArray.of(copy);
+            }
+            case REMOVE -> {
+                idx = parseIndex(tok, arr.size(), /*allowDash*/ false);
+                if (idx >= arr.size()) throw new JsonException("Cannot remove at index out of bounds: " + idx);
+                var copy = new ArrayList<JsonValue>(arr);
+                copy.remove(idx);
+                return ChampollionJsonArray.of(copy);
+            }
+            default -> throw new IllegalStateException();
         }
-        int idx = parseIndex(tok, arr.size(), /*allowDash*/ false);
-        if (idx >= arr.size()) throw new JsonException("Array index out of bounds: " + idx);
-        var copy = new ArrayList<JsonValue>(arr);
-        copy.set(idx, mutateRecursive(arr.get(idx), depth + 1, op, value));
-        return ChampollionJsonArray.of(copy);
     }
 
     @Override public boolean equals(Object o) {

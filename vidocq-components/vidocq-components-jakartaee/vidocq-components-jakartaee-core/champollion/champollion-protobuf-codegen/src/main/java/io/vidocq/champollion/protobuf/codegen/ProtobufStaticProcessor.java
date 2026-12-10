@@ -24,6 +24,7 @@ import io.vidocq.champollion.protobuf.ProtoEnumValue;
 import io.vidocq.champollion.protobuf.ProtobufField;
 import io.vidocq.champollion.protobuf.ProtobufMessage;
 import io.vidocq.champollion.protobuf.ProtobufStatic;
+import io.vidocq.champollion.protobuf.WireFormat;
 
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Filer;
@@ -335,15 +336,34 @@ public final class ProtobufStaticProcessor extends AbstractProcessor {
                 pw.println("                            in.popLimit(ol);");
                 pw.println("                        }");
                 pw.println("                    } else {");
+                pw.println("                        " + requireWireType(pf.type()));
                 pw.println("                        " + name + LIST_ADD + scalarRead(pf.type(), elem) + ");");
                 pw.println("                    }");
             } else {
-                // STRING/BYTES/MESSAGE non packable : un tag par valeur.
+                // STRING/BYTES/MESSAGE, not packable: one tag per value.
+                pw.println(CASE_BODY + requireWireType(pf.type()));
                 pw.println(CASE_BODY + name + LIST_ADD + scalarRead(pf.type(), elem) + ");");
             }
             return;
         }
+        pw.println(CASE_BODY + requireWireType(pf.type()));
         pw.println(CASE_BODY + name + " = " + scalarRead(pf.type(), javaTypeName(tm)) + ";");
+    }
+
+    /**
+     * The statement that refuses a value whose wire type is not the one of {@code type}, as the runtime binding
+     * does: read as its type whatever its wire type, a VARINT where a string is expected was taken for its length,
+     * and the bytes after it for the string (BUG-20261210-62).
+     */
+    private static String requireWireType(FieldType type) {
+        String expected = switch (type.wireType()) {
+            case WireFormat.WIRETYPE_VARINT -> "WIRETYPE_VARINT";
+            case WireFormat.WIRETYPE_FIXED64 -> "WIRETYPE_FIXED64";
+            case WireFormat.WIRETYPE_FIXED32 -> "WIRETYPE_FIXED32";
+            default -> "WIRETYPE_LENGTH_DELIMITED";
+        };
+        return "if (wt != WireFormat." + expected
+                + ") throw io.vidocq.champollion.protobuf.MalformedProtobufException.invalidWireType(wt);";
     }
 
     /**

@@ -23,7 +23,6 @@ import jakarta.json.JsonArray;
 import jakarta.json.JsonException;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonPatch;
-import jakarta.json.JsonPointer;
 import jakarta.json.JsonString;
 import jakarta.json.JsonStructure;
 import jakarta.json.JsonValue;
@@ -45,6 +44,9 @@ public final class ChampollionJsonPatch implements JsonPatch {
     /** The longest text of a value, a path or an operation name an exception message holds. */
     private static final int MESSAGE_TEXT_LENGTH = 100;
 
+    /** The level of the value of an add or a replace in the patch: {@code /<operation>/value}. */
+    private static final int PATCH_VALUE_LEVEL = 2;
+
     private final JsonArray operations;
 
     public ChampollionJsonPatch(JsonArray operations) {
@@ -54,12 +56,12 @@ public final class ChampollionJsonPatch implements JsonPatch {
 
     @Override public <T extends JsonStructure> T apply(T target) {
         JsonStructure current = target;
-        var budget = new CopyBudget(PatchLimits.maxCopySize());
+        var limits = new ApplyLimits(PatchLimits.maxCopySize(), NestingLimits.maxNestingDepth());
         for (JsonValue op : operations) {
             if (!(op instanceof JsonObject opObj)) {
                 throw new JsonException("Patch operation must be an object");
             }
-            current = applyOne(current, opObj, budget);
+            current = applyOne(current, opObj, limits);
         }
         @SuppressWarnings("unchecked")
         T result = (T) current;
@@ -68,22 +70,23 @@ public final class ChampollionJsonPatch implements JsonPatch {
 
     @Override public JsonArray toJsonArray() { return operations; }
 
-    private JsonStructure applyOne(JsonStructure target, JsonObject op, CopyBudget budget) {
+    private JsonStructure applyOne(JsonStructure target, JsonObject op, ApplyLimits limits) {
         String name = requireString(op, "op");
         return switch (name) {
-            case "add" -> applyAdd(target, op);
+            case "add" -> applyAdd(target, op, limits);
             case "remove" -> applyRemove(target, op);
-            case "replace" -> applyReplace(target, op);
-            case "move" -> applyMove(target, op);
-            case "copy" -> applyCopy(target, op, budget);
+            case "replace" -> applyReplace(target, op, limits);
+            case "move" -> applyMove(target, op, limits);
+            case "copy" -> applyCopy(target, op, limits);
             case "test" -> applyTest(target, op);
             default -> throw new JsonException("Unknown patch op: " + abbreviate(name));
         };
     }
 
-    private JsonStructure applyAdd(JsonStructure target, JsonObject op) {
+    private JsonStructure applyAdd(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var pointer = pointerOf(op, "path");
         JsonValue value = requireMember(op, VALUE_MEMBER);
+        limits.checkNesting(pointer, PATCH_VALUE_LEVEL, value);
         return pointer.add(target, value);
     }
 
@@ -92,25 +95,28 @@ public final class ChampollionJsonPatch implements JsonPatch {
         return pointer.remove(target);
     }
 
-    private JsonStructure applyReplace(JsonStructure target, JsonObject op) {
+    private JsonStructure applyReplace(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var pointer = pointerOf(op, "path");
         JsonValue value = requireMember(op, VALUE_MEMBER);
+        limits.checkNesting(pointer, PATCH_VALUE_LEVEL, value);
         return pointer.replace(target, value);
     }
 
-    private JsonStructure applyMove(JsonStructure target, JsonObject op) {
+    private JsonStructure applyMove(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var from = pointerOf(op, "from");
         var path = pointerOf(op, "path");
         JsonValue moved = from.getValue(target);
+        limits.checkNesting(path, from.tokenCount(), moved);
         JsonStructure removed = from.remove(target);
         return path.add(removed, moved);
     }
 
-    private JsonStructure applyCopy(JsonStructure target, JsonObject op, CopyBudget budget) {
+    private JsonStructure applyCopy(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var from = pointerOf(op, "from");
         var path = pointerOf(op, "path");
         JsonValue copied = from.getValue(target);
-        budget.charge(copied);
+        limits.charge(copied);
+        limits.checkNesting(path, from.tokenCount(), copied);
         return path.add(target, copied);
     }
 
@@ -126,22 +132,42 @@ public final class ChampollionJsonPatch implements JsonPatch {
     }
 
     /**
-     * The sizes of the values the copies of one {@code apply} insert, summed against the limit of
-     * {@link PatchLimits#MAX_COPY_SIZE} (BUG-20261206-107).
+     * The limits of one {@code apply}: the sizes of the values its copies insert, summed against
+     * {@link PatchLimits#MAX_COPY_SIZE} (BUG-20261206-107), and the nesting of the document it builds, against
+     * {@link NestingLimits#MAX_NESTING_DEPTH} (BUG-20261210-63).
      */
-    private static final class CopyBudget {
-        private final long max;
+    private static final class ApplyLimits {
+        private final long maxCopy;
+        private final int maxDepth;
         private long used;
 
-        CopyBudget(long max) {
-            this.max = max;
+        ApplyLimits(long maxCopy, int maxDepth) {
+            this.maxCopy = maxCopy;
+            this.maxDepth = maxDepth;
         }
 
         void charge(JsonValue copied) {
-            used += PatchLimits.size(copied, max - used);
-            if (used > max) {
-                throw new JsonException("JSON Patch refused: its copy operations insert more than " + max
+            used += PatchLimits.size(copied, maxCopy - used);
+            if (used > maxCopy) {
+                throw new JsonException("JSON Patch refused: its copy operations insert more than " + maxCopy
                         + " characters of JSON (system property " + PatchLimits.MAX_COPY_SIZE + ")");
+            }
+        }
+
+        /**
+         * Refuses to put {@code value} at {@code path} when that nests the document deeper than the limit and the
+         * value deeper than it sat where it comes from, {@code sourceLevel} tokens down: in the target for a copy or
+         * a move, in the patch for an add or a replace. A copy of the whole document into its own deepest member
+         * doubles the depth at each operation: four of them in a patch of a few kilobytes built thousands of levels,
+         * and the next traversal overflowed the stack. A value that already sat as deep may still move or be copied
+         * across a document built in memory deeper than the limit.
+         */
+        void checkNesting(ChampollionJsonPointer path, int sourceLevel, JsonValue value) {
+            int level = path.tokenCount();
+            if (level > sourceLevel && PatchLimits.nestsDeeperThan(value, maxDepth - level)) {
+                throw new JsonException("JSON Patch refused: the operation at " + abbreviate(path.toString())
+                        + " nests the document deeper than " + maxDepth + " levels (system property "
+                        + NestingLimits.MAX_NESTING_DEPTH + ")");
             }
         }
     }
@@ -248,7 +274,7 @@ public final class ChampollionJsonPatch implements JsonPatch {
         return true;
     }
 
-    private JsonPointer pointerOf(JsonObject op, String memberName) {
+    private ChampollionJsonPointer pointerOf(JsonObject op, String memberName) {
         return new ChampollionJsonPointer(requireString(op, memberName));
     }
 

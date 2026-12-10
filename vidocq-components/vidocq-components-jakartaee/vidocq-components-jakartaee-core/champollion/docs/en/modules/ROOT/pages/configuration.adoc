@@ -427,7 +427,7 @@ They apply wherever Champollion runs. Champollion, or the JSON-P API for `jakart
 
 | `io.vidocq.champollion.jsonp.maxNestingDepth` [.tag-new]#NEW#
 | `500`
-| The objects and arrays a document may open one in the other. See <<nesting-limit>>.
+| The objects and arrays a document may open one in the other, parsed or built by a JSON Patch. See <<nesting-limit>>.
 
 | `io.vidocq.champollion.jsonp.maxPatchCopySize` [.tag-new]#NEW#
 | `1000000`
@@ -498,7 +498,10 @@ JsonParserFactory factory = Json.createParserFactory(
         Map.of("io.vidocq.champollion.jsonp.maxNestingDepth", 5000));
 ----
 
-The limit applies to what is parsed from text. A structure built in memory, with the builders, `JsonPointer.add` or a `JsonPatch`, is not checked: walking a structure much deeper than the limit, with `toString()`, a writer, `equals()` or `hashCode()`, may still overflow the stack, and so may `JsonPatch.apply` itself, on a patch whose `copy` operations nest the document in itself.
+The limit applies to what is parsed from text, and to what a JSON Patch builds. A structure built in memory, with the builders or `JsonPointer.add`, is not checked: walking a structure much deeper than the limit, with `toString()`, a writer, `equals()` or `hashCode()`, may still overflow the stack. A pointer itself walks and mutates a structure of any depth without recursion.
+
+[#patch-nesting]
+`JsonPatch.apply` [.tag-new]#NEW# refuses, with a `JsonException` that names the operation's path and the property, an `add`, `replace`, `copy` or `move` that would nest the document deeper than the limit (the length of its `path` in tokens plus the levels of the value it inserts), unless the value already sat at least that many levels down where it comes from: in the target for a `copy` or a `move`, two levels down in the patch for an `add` or a `replace`. Four operations `{"op":"copy","from":"","path":"<the deepest member>/b"}`, a patch of a few kilobytes and three levels, doubled the depth of a document of 400 levels four times: `apply`, then `toString()` or `equals()` on its result, overflowed the stack (BUG-20261210-63). The limit is read at each `apply`. What a document built in memory deeper than the limit already holds may still be copied or moved across it, not deeper.
 
 The nesting of protobuf messages has a limit of its own: xref:reference.adoc#protobuf-nesting-limit[Nesting limit of protobuf messages].
 

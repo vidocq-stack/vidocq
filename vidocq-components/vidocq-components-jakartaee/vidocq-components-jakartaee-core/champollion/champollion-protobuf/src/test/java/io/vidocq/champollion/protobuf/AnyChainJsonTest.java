@@ -25,12 +25,14 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.vidocq.champollion.protobuf.wkt.Any;
+import io.vidocq.champollion.protobuf.wkt.TypeRegistry;
 import io.vidocq.champollion.protobuf.wkt.Wrappers;
 
 import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -102,6 +104,81 @@ class AnyChainJsonTest {
         // Read once, the text, the tree, the decoded payload and its encodings take about 21 times the payload.
         assertTrue(allocated < 32L * payload.length,
                 "reading " + json.length() + " characters allocated " + allocated + " bytes");
+    }
+
+    // ------------------------------------------------ A chain through an application message (BUG-20261210-61)
+
+    private static final String STATUS_URL = "type.googleapis.com/champollion.test.ChainStatus";
+
+    /** The shape of {@code google.rpc.Status}: its details are {@code Any}, which may hold a status again. */
+    @ProtobufMessage("champollion.test.ChainStatus")
+    public record ChainStatus(
+            @ProtobufField(number = 1, type = FieldType.INT32) int code,
+            @ProtobufField(number = 2, type = FieldType.MESSAGE) List<Any> details) implements Message {}
+
+    static {
+        TypeRegistry.register(ChainStatus.class);
+    }
+
+    /** {@code anys} Any, each but the innermost holding a status whose one detail is the next. */
+    private static String statusChain(int anys, byte[] payload) {
+        String open = "{\"@type\":\"" + STATUS_URL + "\",\"code\":1,\"details\":[";
+        String inner = "{\"@type\":\"" + BYTES_URL + "\",\"value\":\""
+                + Base64.getEncoder().encodeToString(payload) + "\"}";
+        return open.repeat(anys - 1) + inner + "]}".repeat(anys - 1);
+    }
+
+    /** The same chain built message by message. */
+    private static Any expectedStatusChain(int anys, byte[] payload) {
+        Any any = new Any(BYTES_URL, Protobuf.toByteArray(new Wrappers.BytesValue(payload)));
+        for (int i = 1; i < anys; i++) any = Any.pack(new ChainStatus(1, List.of(any)));
+        return any;
+    }
+
+    @Test
+    void a_short_chain_through_a_message_reads_as_the_binary_encoder_writes_it() {
+        byte[] payload = new byte[256 * 1024];
+        Arrays.fill(payload, (byte) 5);
+        for (int anys : new int[] {1, 2, 8}) {
+            String json = statusChain(anys, payload);
+            Any read = ProtobufJson.fromJson(Any.class, json);
+            assertArrayEquals(expectedStatusChain(anys, payload).value(), read.value(), "chain of " + anys);
+            assertEquals(json, ProtobufJson.toJson(read));
+        }
+    }
+
+    @Test
+    void a_long_chain_of_small_values_through_a_message_stays_within_the_floor() {
+        // Each level encodes every level below it again, but a hundred levels around three bytes are a few hundred
+        // kilobytes in all: under the floor of a megabyte, they are read.
+        byte[] payload = {1, 2, 3};
+        int anys = CodedInputStream.DEFAULT_RECURSION_LIMIT + 1;
+        String json = statusChain(anys, payload);
+        Any read = ProtobufJson.fromJson(Any.class, json);
+        assertArrayEquals(expectedStatusChain(anys, payload).value(), read.value());
+        assertEquals(json, ProtobufJson.toJson(read));
+    }
+
+    @Test
+    void a_long_chain_through_a_message_is_refused_before_it_copies_the_payload_at_every_level() {
+        byte[] payload = new byte[256 * 1024];
+        Arrays.fill(payload, (byte) 3);
+        String json = statusChain(CodedInputStream.DEFAULT_RECURSION_LIMIT, payload);
+        for (int i = 0; i < 3; i++) {
+            assertThrows(UncheckedIOException.class, () -> ProtobufJson.fromJson(Any.class, json));
+        }
+        UncheckedIOException[] refused = new UncheckedIOException[1];
+        long allocated = allocatedBy(() -> refused[0] = assertThrows(UncheckedIOException.class,
+                () -> ProtobufJson.fromJson(Any.class, json)));
+        assertTrue(refused[0].getMessage().contains("nested Any"), refused[0].getMessage());
+        // Encoding every level again allocated 32 MB here, 122 times the payload. Refused once the levels encoded
+        // pass 16 times the one being encoded, the read stops after 17 of them: with the parse and the decoding of the
+        // innermost value, about 38 times the payload.
+        assertTrue(allocated < 48L * payload.length,
+                "reading " + json.length() + " characters allocated " + allocated + " bytes");
+        // The writer refuses the same chain, built in memory, for the same reason (BUG-20261205-89).
+        Any built = expectedStatusChain(CodedInputStream.DEFAULT_RECURSION_LIMIT, payload);
+        assertThrows(UncheckedIOException.class, () -> ProtobufJson.toJson(built));
     }
 
     /** Bytes the current thread allocates in {@code call}; reflection, as the module reads no management module. */

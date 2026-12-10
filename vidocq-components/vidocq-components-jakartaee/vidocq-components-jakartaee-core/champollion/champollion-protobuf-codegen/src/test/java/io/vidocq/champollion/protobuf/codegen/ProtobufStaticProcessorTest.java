@@ -334,6 +334,76 @@ class ProtobufStaticProcessorTest {
             }
         }
 
+        /**
+         * BUG-20261210-62: each field accepts only the wire type of its type (and, for a packable repeated field, the
+         * packed form), as the runtime binding does. A VARINT where a string is expected was read as a length, and
+         * the bytes after it taken for the string.
+         */
+        @Test
+        void generated_parser_refuses_a_field_of_the_wrong_wire_type(@TempDir Path tmp) throws Exception {
+            CompileResult r = compile(tmp, Map.of("io.test.AllTypes", ALL_TYPES_SRC, "io.test.Level", LEVEL_SRC,
+                    "io.test.Point", POINT_SRC));
+            // Wire types each field accepts, by field number: 0 VARINT, 1 FIXED64, 2 LEN, 5 FIXED32.
+            Map<Integer, List<Integer>> accepted = new java.util.TreeMap<>();
+            for (int n : new int[] {1, 2, 3, 4, 5, 12, 14, 16, 17}) accepted.put(n, List.of(0));
+            for (int n : new int[] {6, 7, 8}) accepted.put(n, List.of(5));
+            for (int n : new int[] {9, 10, 11}) accepted.put(n, List.of(1));
+            for (int n : new int[] {13, 15, 20}) accepted.put(n, List.of(2));
+            accepted.put(18, List.of(1, 2));
+            accepted.put(19, List.of(0, 2));
+            accepted.put(21, List.of(5, 2));
+            accepted.put(22, List.of(0, 2));
+            byte[][] payloads = new byte[6][];
+            payloads[0] = new byte[] {0x01};
+            payloads[1] = new byte[8];
+            payloads[2] = new byte[] {0x01, 0x00};
+            payloads[5] = new byte[4];
+            try (URLClassLoader cl = new URLClassLoader(
+                    new URL[]{r.classesOutput.toUri().toURL()},
+                    ProtobufStaticProcessorTest.class.getClassLoader())) {
+                Parser<?> generated = (Parser<?>) cl.loadClass("io.test.AllTypes$$Parser")
+                        .getDeclaredConstructor().newInstance();
+                int refused = 0;
+                for (var field : accepted.entrySet()) {
+                    for (int wireType : new int[] {0, 1, 2, 5}) {
+                        if (field.getValue().contains(wireType)) continue;
+                        int tag = field.getKey() << 3 | wireType;
+                        // A field number past 15 takes a tag of two bytes.
+                        byte[] tagBytes = tag < 0x80 ? new byte[] {(byte) tag}
+                                : new byte[] {(byte) (tag & 0x7f | 0x80), (byte) (tag >>> 7)};
+                        byte[] bytes = new byte[tagBytes.length + payloads[wireType].length];
+                        System.arraycopy(tagBytes, 0, bytes, 0, tagBytes.length);
+                        System.arraycopy(payloads[wireType], 0, bytes, tagBytes.length, payloads[wireType].length);
+                        assertWrongWireType(generated, bytes, "field " + field.getKey() + ", wire type " + wireType);
+                        refused++;
+                    }
+                }
+                assertEquals(22 * 4 - 26, refused);
+            }
+        }
+
+        @Test
+        void generated_parser_does_not_read_a_varint_as_a_string_length(@TempDir Path tmp) throws Exception {
+            CompileResult r = compile(tmp, Map.of("io.test.Person", PERSON_SRC));
+            try (URLClassLoader cl = new URLClassLoader(
+                    new URL[]{r.classesOutput.toUri().toURL()},
+                    ProtobufStaticProcessorTest.class.getClassLoader())) {
+                Parser<?> generated = (Parser<?>) cl.loadClass("io.test.Person$$Parser")
+                        .getDeclaredConstructor().newInstance();
+                // name (1, STRING) sent as VARINT 5, then "ABCDE": read before as the name "ABCDE".
+                assertWrongWireType(generated, new byte[] {0x08, 0x05, 'A', 'B', 'C', 'D', 'E'}, "name");
+                // tags (3, repeated STRING) sent as FIXED32.
+                assertWrongWireType(generated, new byte[] {0x1d, 'A', 'B', 'C', 'D'}, "tags");
+            }
+        }
+
+        private static void assertWrongWireType(Parser<?> parser, byte[] bytes, String what) {
+            var e = org.junit.jupiter.api.Assertions.assertThrows(
+                    io.vidocq.champollion.protobuf.MalformedProtobufException.class, () -> parser.parseFrom(bytes),
+                    what);
+            assertTrue(e.getMessage().contains("invalid wire type"), what + ": " + e.getMessage());
+        }
+
         @Test
         void the_provider_answers_only_for_its_own_type(@TempDir Path tmp) throws Exception {
             CompileResult r = compile(tmp, Map.of("io.test.Person", PERSON_SRC));
