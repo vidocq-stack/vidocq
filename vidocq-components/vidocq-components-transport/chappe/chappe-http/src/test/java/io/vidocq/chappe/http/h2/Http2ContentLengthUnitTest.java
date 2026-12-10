@@ -45,6 +45,7 @@ class Http2ContentLengthUnitTest {
 
     private static final String CONTENT_LENGTH = "content-length";
     private static final String OK = "200";
+    private static final String HELLO = "hello";
 
     private final AtomicReference<String> body = new AtomicReference<>();
 
@@ -68,10 +69,10 @@ class Http2ContentLengthUnitTest {
 
     @Test
     void aBodyOfTheDeclaredLengthIsServed() {
-        var frames = exchange(this::readBody, 1, headers(1, false, post(CONTENT_LENGTH, "5")), data(true, "hello"));
+        var frames = exchange(this::readBody, 1, headers(1, false, post(CONTENT_LENGTH, "5")), data(true, HELLO));
 
         assertEquals(OK, status(frames, 1));
-        assertEquals("hello", body.get());
+        assertEquals(HELLO, body.get());
     }
 
     @Test
@@ -84,7 +85,7 @@ class Http2ContentLengthUnitTest {
                 data(true, "lo"));
 
         assertEquals(OK, status(frames, 1));
-        assertEquals("hello", body.get());
+        assertEquals(HELLO, body.get());
     }
 
     @Test
@@ -130,7 +131,7 @@ class Http2ContentLengthUnitTest {
                 this::readBody,
                 1,
                 headers(1, false, post(CONTENT_LENGTH, "5")),
-                data(false, "hello"),
+                data(false, HELLO),
                 headers(1, true, block("x-checksum", "1")));
 
         assertEquals(OK, status(frames, 1));
@@ -142,7 +143,7 @@ class Http2ContentLengthUnitTest {
                 this::readBody,
                 1,
                 headers(1, false, post(CONTENT_LENGTH, "6")),
-                data(false, "hello"),
+                data(false, HELLO),
                 headers(1, true, block("x-checksum", "1")));
 
         assertMalformed(frames);
@@ -151,7 +152,7 @@ class Http2ContentLengthUnitTest {
     @ParameterizedTest
     @ValueSource(strings = {"5, 5", "5,5", "abc", "", "-1", "+5", "0x5", "1e3", "99999999999999999999"})
     void aValueThatIsNotOneDecimalNumberResetsTheStream(String value) {
-        var frames = exchange(this::readBody, 0, headers(1, false, post(CONTENT_LENGTH, value)), data(true, "hello"));
+        var frames = exchange(this::readBody, 0, headers(1, false, post(CONTENT_LENGTH, value)), data(true, HELLO));
 
         assertMalformed(frames);
     }
@@ -162,7 +163,7 @@ class Http2ContentLengthUnitTest {
                 this::readBody,
                 0,
                 headers(1, false, post(CONTENT_LENGTH, "5", CONTENT_LENGTH, "6")),
-                data(true, "hello"));
+                data(true, HELLO));
 
         assertMalformed(frames);
     }
