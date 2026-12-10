@@ -202,6 +202,21 @@ cause hypothesis, and status.
   Visible change: a compressed response has no `Content-Length` (chunked over HTTP/1.1), and an error of the body
   while it is compressed cuts the response instead of becoming a `500`. `text/event-stream` stays uncompressed. No
   public API change.
+- **Follow-up on review**: HTTP/1.0 has no chunked encoding, but an HTTP/1.0 request with `Connection: keep-alive`
+  got the compressed answer chunked, as `HttpResponseWriter` chunks any body without a length on a kept-alive
+  connection whatever the version (`GzipBodyTest.anHttp10RequestThatKeepsItsConnectionIsNotCompressed`, red; the
+  old filter buffered and sent a `Content-Length`). The filter now leaves such a request uncompressed, with its
+  length (as nginx's `gzip_http_version 1.1` default does); an HTTP/1.0 request without keep-alive is still
+  compressed, delimited by the end of the connection (`GzipFilterTest.anHttp10Client…`, over a socket). Fixing it
+  in the connection instead (close an HTTP/1.0 connection after a body without a length) means changing
+  `HttpConnection`, which another pull request is changing.
+- **Still open**:
+  - any other body without a length (`Body.of(InputStream)`, `Body.ofOutputStream`) answered to an HTTP/1.0
+    request with `Connection: keep-alive` is still sent chunked: the keep-alive decision of `HttpConnection` does
+    not look at the version for a body without a length (behaviour that predates this fix).
+  - a compressed answer keeps the handler's `ETag` as it is, a strong one included, although its bytes differ from
+    the uncompressed answer's (RFC 9110 §8.8.3 asks for a weak or a different tag), and `Vary: Accept-Encoding` is
+    added even when the handler set a `Vary` that already names it, so the header may be duplicated.
 
 ## BUG-20261210-2 — `StaticFileHandler`: the in-memory cache had no bound and keyed each alias of a path apart
 

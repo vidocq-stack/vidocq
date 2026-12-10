@@ -153,7 +153,9 @@ public interface Filter {
      * via {@code Accept-Encoding}. Default threshold: {@value #GZIP_DEFAULT_THRESHOLD} bytes.
      * <p>
      * The body is compressed as the server sends it, a buffer at a time: a large or endless body is never held
-     * whole in memory. A compressed response has no {@code Content-Length}: over HTTP/1.1 it is sent chunked.
+     * whole in memory. A compressed response has no {@code Content-Length}: over HTTP/1.1 it is sent chunked, over
+     * HTTP/1.0 the end of the connection delimits it. An HTTP/1.0 request that asks to keep its connection is
+     * therefore not compressed: HTTP/1.0 has no chunked encoding.
      * What the body has produced so far is flushed when it has nothing more to give at once, so a slow stream
      * reaches the client as it comes. A {@code text/event-stream} is still never compressed: its events reach
      * the client as they are written, byte for byte.
@@ -171,8 +173,22 @@ public interface Filter {
         return next -> request -> {
             String acceptEnc = request.header("Accept-Encoding").orElse(null);
             Response r = next.handle(request);
-            return shouldGzip(acceptEnc, r, threshold) ? gzipped(r) : r;
+            return !keepsAnHttp10Connection(request) && shouldGzip(acceptEnc, r, threshold) ? gzipped(r) : r;
         };
+    }
+
+    /**
+     * Whether the request is HTTP/1.0 and asks to keep its connection: a compressed body has no length, and HTTP/1.0
+     * has no chunked encoding to delimit it, so the response is sent as it is, with its length (BUG-20261210-4).
+     * Without keep-alive, the end of the connection delimits the compressed body.
+     */
+    private static boolean keepsAnHttp10Connection(Request request) {
+        if (request.version() != HttpVersion.HTTP_1_0) return false;
+        String connection = request.header("Connection").orElse("");
+        for (String token : connection.split(",", -1)) {
+            if (token.strip().equalsIgnoreCase("keep-alive")) return true;
+        }
+        return false;
     }
 
     /**

@@ -21,15 +21,21 @@ package io.vidocq.chappe.tests;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.BufferedInputStream;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -172,6 +178,73 @@ class GzipFilterTest {
         assertEquals(StatusCode.CREATED, r.status());
         assertEquals("kept", r.headers().firstOrNull("X-Custom"));
         assertEquals("gzip", r.headers().firstOrNull("Content-Encoding"));
+    }
+
+    /**
+     * HTTP/1.0 has no chunked encoding (BUG-20261210-4): a client that keeps its connection alive gets the response
+     * with its length, uncompressed, and the connection stays open for its next request.
+     */
+    @Test
+    void anHttp10ClientThatKeepsItsConnectionGetsALength() throws Exception {
+        Server server = Server.builder()
+                .port(0)
+                .handler(Filter.gzip().apply(_ -> Response.ok(LARGE_PAYLOAD)))
+                .build();
+        server.start();
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
+            socket.setSoTimeout(10_000);
+            var in = new BufferedInputStream(socket.getInputStream());
+            for (int i = 0; i < 2; i++) {
+                socket.getOutputStream()
+                        .write("GET / HTTP/1.0\r\nHost: x\r\nConnection: keep-alive\r\nAccept-Encoding: gzip\r\n\r\n"
+                                .getBytes(StandardCharsets.US_ASCII));
+                String head = readHead(in).toLowerCase(java.util.Locale.ROOT);
+
+                assertFalse(head.contains("transfer-encoding"), head);
+                assertFalse(head.contains("content-encoding"), head);
+                assertTrue(head.contains("content-length: " + LARGE_PAYLOAD.length()), head);
+                assertEquals(LARGE_PAYLOAD, new String(in.readNBytes(LARGE_PAYLOAD.length()), StandardCharsets.UTF_8));
+            }
+        } finally {
+            server.stop();
+        }
+    }
+
+    /** An HTTP/1.0 client that lets its connection close gets the compressed body, delimited by the close. */
+    @Test
+    void anHttp10ClientThatClosesItsConnectionGetsTheCompressedBody() throws Exception {
+        Server server = Server.builder()
+                .port(0)
+                .handler(Filter.gzip().apply(_ -> Response.ok(LARGE_PAYLOAD)))
+                .build();
+        server.start();
+        try (var socket = new Socket(InetAddress.getLoopbackAddress(), server.port())) {
+            socket.setSoTimeout(10_000);
+            var in = new BufferedInputStream(socket.getInputStream());
+            socket.getOutputStream()
+                    .write("GET / HTTP/1.0\r\nHost: x\r\nAccept-Encoding: gzip\r\n\r\n"
+                            .getBytes(StandardCharsets.US_ASCII));
+            String head = readHead(in).toLowerCase(java.util.Locale.ROOT);
+
+            assertFalse(head.contains("transfer-encoding"), head);
+            assertTrue(head.contains("content-encoding: gzip"), head);
+            try (var body = new GZIPInputStream(in)) {
+                assertEquals(LARGE_PAYLOAD, new String(body.readAllBytes(), StandardCharsets.UTF_8));
+            }
+        } finally {
+            server.stop();
+        }
+    }
+
+    /** The head of a response, up to the empty line, the body left in {@code in}. */
+    private static String readHead(InputStream in) throws IOException {
+        var head = new StringBuilder();
+        while (head.length() < 4 || !"\r\n\r\n".contentEquals(head.subSequence(head.length() - 4, head.length()))) {
+            int b = in.read();
+            if (b < 0) throw new java.io.EOFException("the connection closed in the head: " + head);
+            head.append((char) b);
+        }
+        return head.toString();
     }
 
     /**

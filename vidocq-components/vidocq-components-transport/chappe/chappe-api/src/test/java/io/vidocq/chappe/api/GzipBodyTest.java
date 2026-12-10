@@ -175,7 +175,9 @@ class GzipBodyTest {
         });
         done.get(10, java.util.concurrent.TimeUnit.SECONDS);
 
-        assertEquals("hello", new String(gunzip(new java.io.ByteArrayInputStream(out.toByteArray()))));
+        assertEquals(
+                "hello",
+                new String(gunzip(new java.io.ByteArrayInputStream(out.toByteArray())), StandardCharsets.UTF_8));
     }
 
     @Test
@@ -184,6 +186,38 @@ class GzipBodyTest {
 
         assertFalse(response.headers().contains("Content-Encoding"));
         assertTrue(response.body().contentLength() > 0);
+    }
+
+    /**
+     * HTTP/1.0 has no chunked encoding: on a connection the client keeps alive, a body without a length cannot be
+     * delimited, so the response keeps its own body and length.
+     */
+    @Test
+    void anHttp10RequestThatKeepsItsConnectionIsNotCompressed() throws Exception {
+        var request = new GzipRequest(
+                HttpVersion.HTTP_1_0,
+                Headers.builder()
+                        .add("Accept-Encoding", "gzip")
+                        .add("Connection", "Keep-Alive")
+                        .build());
+        String big = "hello world ".repeat(400);
+
+        Response response = Filter.gzip().apply(_ -> text(Body.of(big))).handle(request);
+
+        assertFalse(response.headers().contains("Content-Encoding"));
+        assertEquals(big.length(), response.body().contentLength());
+    }
+
+    /** An HTTP/1.0 response without keep-alive ends with its connection: a compressed body needs no length. */
+    @Test
+    void anHttp10RequestThatClosesItsConnectionIsCompressed() throws Exception {
+        var request = new GzipRequest(HttpVersion.HTTP_1_0, Headers.of("Accept-Encoding", "gzip"));
+        String big = "hello world ".repeat(400);
+
+        Response response = Filter.gzip().apply(_ -> text(Body.of(big))).handle(request);
+
+        assertEquals("gzip", response.headers().firstOrNull("Content-Encoding"));
+        assertEquals(big, new String(gunzip(response.body().asInputStream()), StandardCharsets.UTF_8));
     }
 
     private static Response text(Body body) {
@@ -266,7 +300,11 @@ class GzipBodyTest {
     }
 
     /** A {@code GET /} that accepts gzip. */
-    private record GzipRequest() implements Request {
+    private record GzipRequest(HttpVersion version, Headers headers) implements Request {
+        GzipRequest() {
+            this(HttpVersion.HTTP_1_1, Headers.of("Accept-Encoding", "gzip"));
+        }
+
         @Override
         public HttpMethod method() {
             return HttpMethod.GET;
@@ -285,16 +323,6 @@ class GzipBodyTest {
         @Override
         public String query() {
             return null;
-        }
-
-        @Override
-        public HttpVersion version() {
-            return HttpVersion.HTTP_1_1;
-        }
-
-        @Override
-        public Headers headers() {
-            return Headers.of("Accept-Encoding", "gzip");
         }
 
         @Override
