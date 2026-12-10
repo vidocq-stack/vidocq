@@ -32,7 +32,6 @@ import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
 /**
@@ -163,7 +162,7 @@ final class PatchLimits {
         static final long SWEEP_CONTAINER_WEIGHT = 32;
 
         private final long floor;
-        private Map<JsonValue, Integer> levels = new IdentityHashMap<>();
+        private IdentityHashMap<JsonValue, Integer> levels = new IdentityHashMap<>();
         /** The containers walked since the last sweep, each counted once and once per child. */
         private long walked;
         /** {@link #walked} past this calls for a sweep: what the last sweep weighed, or the floor. */
@@ -205,7 +204,7 @@ final class PatchLimits {
          */
         void sweepIfDue(JsonStructure root) {
             if (walked <= sweepAt) return;
-            Map<JsonValue, Integer> kept = new IdentityHashMap<>();
+            IdentityHashMap<JsonValue, Integer> kept = new IdentityHashMap<>();
             Set<JsonValue> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             Deque<JsonValue> pending = new ArrayDeque<>();
             seen.add(root);

@@ -367,10 +367,10 @@ class ProtobufStaticProcessorTest {
                 for (var field : accepted.entrySet()) {
                     for (int wireType : new int[] {0, 1, 2, 5}) {
                         if (field.getValue().contains(wireType)) continue;
-                        int tag = field.getKey() << 3 | wireType;
+                        int tag = (field.getKey() << 3) | wireType;
                         // A field number past 15 takes a tag of two bytes.
                         byte[] tagBytes = tag < 0x80 ? new byte[] {(byte) tag}
-                                : new byte[] {(byte) (tag & 0x7f | 0x80), (byte) (tag >>> 7)};
+                                : new byte[] {(byte) ((tag & 0x7f) | 0x80), (byte) (tag >>> 7)};
                         byte[] bytes = new byte[tagBytes.length + payloads[wireType].length];
                         System.arraycopy(tagBytes, 0, bytes, 0, tagBytes.length);
                         System.arraycopy(payloads[wireType], 0, bytes, tagBytes.length, payloads[wireType].length);

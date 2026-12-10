@@ -606,6 +606,8 @@ public final class ProtobufJsonRuntime {
      * the inner type URL to the wrappers of the inner one, and the chain is encoded once, at the top: encoding each
      * level as it was read copied every level below it (BUG-20261209-124).
      */
+    // The payload array is compared, hashed and printed by its content below, as the check asks.
+    @SuppressWarnings("ArrayRecordComponent")
     record AnyParts(String typeUrl, byte[] payload, List<String> wrappers) {
 
         static AnyParts of(String typeUrl, byte[] value) {
