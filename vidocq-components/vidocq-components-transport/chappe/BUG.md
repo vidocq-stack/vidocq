@@ -102,6 +102,31 @@ cause hypothesis, and status.
   PRIORITY on HEADERS) and throw `FRAME_SIZE_ERROR`. A pad length of the whole payload or more stays a
   `PROTOCOL_ERROR` (§6.1). No public API change.
 
+## BUG-20261210-4 — `Filter.gzip` compressed the whole response body into memory before sending it
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-websocket-static-grpc`
+- **Module**: `chappe-api` (`Filter`, `GzipBody`)
+- **Origin**: security review; reproduced with a unit test
+- **Symptom**: `Filter.gzip()` (`--gzip` of `chappe serve`, opt-in) read the whole body through a
+  `GZIPOutputStream` into a `ByteArrayOutputStream` inside the filter, before the response was returned, with no
+  bound: a large compressible file cost its compressed size per request in flight, and a streamed body of a text
+  type was held until it ended, an endless one until the heap ran out, and nothing of it reached the client.
+- **Minimal repro**: `GzipBodyTest.theFilterDoesNotReadTheBodyBeforeTheServerSendsIt`: the body is read inside the
+  filter (`AssertionError` from the guarded stream); red before the fix. `anEndlessBodyIsCompressedAsItIsRead`
+  reads 8 MiB of an endless body through the filter (the old code read it whole first, until the heap ran out; not run).
+- **Cause**: `Filter.gzipped` compressed eagerly into a byte array.
+- **Fix**: the filter wraps the body in a `GzipBody`, whose stream deflates the source a buffer at a time as the
+  server reads it (gzip header, raw deflate, CRC-32 and length trailer), so a response holds the deflater's memory
+  and two 8 KiB buffers whatever its length. When the source has nothing more to give at once (`available()` is 0)
+  the deflater is flushed (`SYNC_FLUSH`), so a slow stream reaches the client as it comes; a flush ends once a call
+  leaves room in the output buffer, as `DeflaterOutputStream` does (asked again, zlib writes another empty block).
+  `release()` closes the stream, which ends the deflater, and releases the source once; the deflater is used under
+  a lock that a read of the source never holds, so a release from another thread while a read waits is safe.
+  Visible change: a compressed response has no `Content-Length` (chunked over HTTP/1.1), and an error of the body
+  while it is compressed cuts the response instead of becoming a `500`. `text/event-stream` stays uncompressed. No
+  public API change.
+
 ## BUG-20261210-2 — `StaticFileHandler`: the in-memory cache had no bound and keyed each alias of a path apart
 
 - **Date**: 2026-12-10

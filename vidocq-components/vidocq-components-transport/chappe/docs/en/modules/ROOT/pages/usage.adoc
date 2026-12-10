@@ -192,7 +192,9 @@ Auto-skip rules:
 * the `Content-Type` is not a kind of text: `text/*`, JSON, XML, JavaScript, SVG and WebAssembly are compressed, images, archives and the other types are not;
 * the `Content-Type` is `text/event-stream` (Server-Sent Events) [.tag-new]#NEW#: the events reach the client as they are sent.
 
-WARNING: The filter compresses a response once it is whole. Another streamed answer of a text type, `text/plain` or `application/json`, reaches the client only when it ends: put the filter on a `group` that holds the other routes, or set `Cache-Control: no-transform` on the stream. Up to 0.5.0, a `text/event-stream` was held too, until it ended.
+The filter compresses a body as the server sends it, a buffer at a time [.tag-new]#NEW#: a large file or an endless stream is never held whole in memory. A compressed answer has no `Content-Length`, and goes chunked over HTTP/1.1. When the body has nothing more to give at once, what it gave so far is flushed, so a streamed answer of a text type, `text/plain` or `application/json`, reaches the client as it comes, a few bytes later than uncompressed. Set `Cache-Control: no-transform` on a stream to keep it byte for byte.
+
+Behaviour change:: Up to 0.5.0, the filter compressed a response whole into memory before it sent a byte: a large compressible file cost its compressed size per request in flight, and a streamed text answer reached the client only when it ended, or never for an endless one. A compressed answer used to carry a `Content-Length`. A `text/event-stream` was held too, until it ended.
 
 `AcceptEncoding.parse(header)` and `AcceptEncoding.accepts(header, coding)` expose the RFC 9110 §12.5.3 algorithm (q-values, wildcard, implicit `identity`) — handy for handlers that want to negotiate themselves.
 

@@ -19,8 +19,6 @@
  */
 package io.vidocq.chappe.api;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
 import java.net.InetAddress;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -32,7 +30,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
-import java.util.zip.GZIPOutputStream;
 
 import io.vidocq.chappe.api.internal.HeaderFields;
 
@@ -155,8 +152,11 @@ public interface Filter {
      * On-the-fly {@code Content-Encoding: gzip} compression filter, negotiated
      * via {@code Accept-Encoding}. Default threshold: {@value #GZIP_DEFAULT_THRESHOLD} bytes.
      * <p>
-     * A response is compressed whole before it is sent, so a {@code text/event-stream} is never
-     * compressed: its events reach the client as they are written.
+     * The body is compressed as the server sends it, a buffer at a time: a large or endless body is never held
+     * whole in memory. A compressed response has no {@code Content-Length}: over HTTP/1.1 it is sent chunked.
+     * What the body has produced so far is flushed when it has nothing more to give at once, so a slow stream
+     * reaches the client as it comes. A {@code text/event-stream} is still never compressed: its events reach
+     * the client as they are written, byte for byte.
      */
     static Filter gzip() {
         return gzip(GZIP_DEFAULT_THRESHOLD);
@@ -190,17 +190,12 @@ public interface Filter {
         return len < 0 || len >= threshold;
     }
 
-    /** The response with its body gzipped, without {@code Content-Length}, with {@code Content-Encoding} and {@code Vary}. */
-    private static Response gzipped(Response r) throws IOException {
-        byte[] compressed;
-        try (var in = r.body().asInputStream();
-                var bos = new ByteArrayOutputStream();
-                var gout = new GZIPOutputStream(bos)) {
-            in.transferTo(gout);
-            gout.finish();
-            compressed = bos.toByteArray();
-        }
-
+    /**
+     * The response with its body gzipped as the server sends it, without {@code Content-Length}, with {@code
+     * Content-Encoding} and {@code Vary}. Nothing of the body is read here: a large or endless body is compressed a
+     * buffer at a time, never held whole (BUG-20261210-4).
+     */
+    private static Response gzipped(Response r) {
         Headers.Builder hb = Headers.builder();
         for (Headers.Entry e : r.headers()) {
             if (!e.name().equalsIgnoreCase("Content-Length")) {
@@ -209,7 +204,7 @@ public interface Filter {
         }
         hb.add("Content-Encoding", "gzip");
         hb.add("Vary", "Accept-Encoding");
-        return withHeaders(r, hb.build(), Body.of(compressed));
+        return withHeaders(r, hb.build(), new GzipBody(r.body()));
     }
 
     /** Apache date format: {@code [day/Mon/yyyy:HH:mm:ss +0000]}. */
@@ -370,8 +365,9 @@ public interface Filter {
     private static boolean isCompressible(String contentType) {
         if (contentType == null) return false;
         String ct = contentType.toLowerCase(Locale.ROOT);
-        // The compressed body is complete before it is sent: the events would wait for the end of the stream, which
-        // may never come (BUG-20261205-16).
+        // Events are sent as they are written, uncompressed: compressed, an event would wait for the deflater's flush.
+        // Before the body was compressed as it is sent, it waited for the end of the stream, which may never come
+        // (BUG-20261205-16, BUG-20261210-4).
         if (ct.startsWith("text/event-stream")) return false;
         if (ct.startsWith("text/")) return true;
         if (ct.startsWith("image/svg+xml")) return true;
