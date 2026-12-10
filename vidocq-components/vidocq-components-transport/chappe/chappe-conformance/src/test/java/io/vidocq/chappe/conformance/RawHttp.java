@@ -23,10 +23,16 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.lang.management.ManagementFactory;
 import java.net.InetAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
+
+import com.sun.management.HotSpotDiagnosticMXBean;
 
 /**
  * Utility for sending raw HTTP requests via Socket
@@ -34,7 +40,11 @@ import java.util.Locale;
  */
 final class RawHttp {
 
-    private static final int DEFAULT_TIMEOUT_MS = 5_000;
+    /**
+     * Long enough that only a hang fails a test: a CI host can stall a few seconds (2026-12-10, a smuggling test
+     * received nothing in 5 s once and never again in 280,000 runs).
+     */
+    private static final int DEFAULT_TIMEOUT_MS = 30_000;
 
     private RawHttp() {}
 
@@ -159,22 +169,41 @@ final class RawHttp {
     }
 
     /**
-     * Reads all available data from an InputStream until EOF or timeout.
+     * Reads all data from an InputStream until EOF. A timeout fails with the bytes received so far and a thread dump
+     * of every thread, virtual ones included, written to a file under {@code target/} and to the standard error: the
+     * response did not end, and the dump shows where the server stands.
      */
     static String readAll(InputStream in) {
+        var baos = new ByteArrayOutputStream();
         try {
-            var baos = new ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int read;
             while ((read = in.read(buf)) != -1) {
                 baos.write(buf, 0, read);
             }
             return baos.toString(StandardCharsets.UTF_8);
-        } catch (java.net.SocketTimeoutException _) {
-            // Timeout is expected when server keeps connection open
-            return "";
+        } catch (SocketTimeoutException e) {
+            throw new AssertionError(
+                    "the response did not end before the timeout; " + baos.size() + " bytes received: ["
+                            + baos.toString(StandardCharsets.UTF_8) + "]; thread dump: " + threadDump(),
+                    e);
         } catch (IOException e) {
             throw new RuntimeException("Failed to read response", e);
+        }
+    }
+
+    private static String threadDump() {
+        try {
+            Path dir = Path.of("target");
+            Path file = Files.createTempFile(Files.isDirectory(dir) ? dir : Path.of("."), "rawhttp-timeout-", ".txt");
+            Files.delete(file);
+            ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class)
+                    .dumpThreads(file.toAbsolutePath().toString(), HotSpotDiagnosticMXBean.ThreadDumpFormat.TEXT_PLAIN);
+            // The CI keeps the build log, not target/: the dump goes to the log too.
+            System.err.println(Files.readString(file));
+            return file.toAbsolutePath().toString();
+        } catch (IOException | RuntimeException e) {
+            return "unavailable (" + e + ")";
         }
     }
 
