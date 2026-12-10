@@ -191,7 +191,8 @@ final class RuntimeBindingRegistry {
     private BindingWriter mappingWriter(Class<?> type) {
         BindingWriter built = Builtins.lookup(type);
         if (built != null) return built;
-        if (type.isEnum()) return Builtins.ENUM;
+        // A constant with a body is of a subclass of its enum, which isEnum() denies (BUG-20261210-119).
+        if (Enum.class.isAssignableFrom(type)) return Builtins.ENUM;
         if (type == Number.class) return dynamicWriter();   // abstract → resolve by runtime value
         if (Modifier.isAbstract(type.getModifiers()) && !type.isInterface()
                 && !java.util.Map.class.isAssignableFrom(type)
@@ -262,7 +263,8 @@ final class RuntimeBindingRegistry {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private BindingWriter adapterWriterFor(Class<?> raw) {
         if (globalAdapters.isEmpty() || raw == null || raw == Object.class) return null;
-        final jakarta.json.bind.adapter.JsonbAdapter adapter = registeredFor(globalAdapters, raw, codecBearer(raw));
+        final jakarta.json.bind.adapter.JsonbAdapter adapter = registeredFor(globalAdapters, raw,
+                RuntimeBindingRegistry::codecBearer);
         if (adapter == null) return null;
         java.lang.reflect.Type adaptedGeneric = findAdaptedGenericType(adapter.getClass());
         BindingWriter inner = writerForGeneric(adaptedGeneric);
@@ -292,7 +294,7 @@ final class RuntimeBindingRegistry {
     private BindingWriter serializerWriterFor(Class<?> raw) {
         if (globalSerializers.isEmpty() || raw == null || raw == Object.class) return null;
         final jakarta.json.bind.serializer.JsonbSerializer ser = registeredFor(globalSerializers, raw,
-                codecBearer(raw));
+                RuntimeBindingRegistry::codecBearer);
         if (ser == null) return null;
         return (g, value) -> {
             if (value == null) { g.writeNull(); return; }
@@ -302,17 +304,21 @@ final class RuntimeBindingRegistry {
 
     /**
      * The value registered for {@code raw}: its exact type first, then the first assignable one. A registration for a
-     * supertype gives way to the codec of {@code bearer}, the type that declares the codec {@code raw} takes, when it
-     * is more specific than the registered type: the configuration's codec for {@code Object} does not replace a
-     * masking {@code @JsonbTypeSerializer} (BUG-20261210-105). {@code null} when {@code raw} takes no type-level codec.
+     * supertype gives way to the codec of the type {@code bearerOf} gives for {@code raw}, the type that declares the
+     * codec {@code raw} takes ({@code null} when none), when it is more specific than the registered type: the
+     * configuration's codec for {@code Object} does not replace a masking {@code @JsonbTypeSerializer}
+     * (BUG-20261210-105). The bearer is looked for only past an exact registration: one for the class itself writes a
+     * class that inherits two codecs, which {@code codecBearer} refuses (BUG-20261210-118).
      */
-    static <V> V registeredFor(java.util.Map<Class<?>, V> registry, Class<?> raw, Class<?> bearer) {
+    static <V> V registeredFor(java.util.Map<Class<?>, V> registry, Class<?> raw,
+                               java.util.function.Function<Class<?>, Class<?>> bearerOf) {
         V direct = registry.get(raw);
         if (direct != null) return direct;
         for (var entry : registry.entrySet()) {
             Class<?> registered = entry.getKey();
-            if (registered.isAssignableFrom(raw) && (bearer == null || bearer.isAssignableFrom(registered))) {
-                return entry.getValue();
+            if (registered.isAssignableFrom(raw)) {
+                Class<?> bearer = bearerOf.apply(raw);
+                if (bearer == null || bearer.isAssignableFrom(registered)) return entry.getValue();
             }
         }
         return null;

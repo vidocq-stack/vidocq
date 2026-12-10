@@ -6,6 +6,20 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-119 — JSON-B: an enum constant with a body, written by its class, is mapped as a bean
+
+- **Date**: 2026-12-11
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry.mappingWriter`).
+- **Symptom**: present on `main`, found in review: `enum Grade { A { ... }, B }`; `toJson(Grade.A)`, `Grade.A` as an
+  `Object` property or in a `List<Object>` failed with `Failed to read property annotations: module java.base does
+  not open sun.reflect.annotation`. Written as `Grade`, it was written by its name.
+- **Minimal reproduction**: `InheritedTypeCodecsTest.anEnumConstantWithABodyIsWrittenByItsName`.
+- **Cause**: the writer of a value written by its class looks at `value.getClass()`, the anonymous subclass of the
+  enum a constant with a body has; `mappingWriter` tested `isEnum()`, which is false for it, and mapped it as a bean
+  (the same defect as BUG-20261127-91 on the protobuf side).
+- **Fix**: `mappingWriter` writes by its name any subclass of `Enum`.
+
 ## BUG-20261210-118 — JSON-B: a class inheriting the codecs of two unrelated interfaces takes the first one listed
 
 - **Date**: 2026-12-10
@@ -23,7 +37,9 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   The class itself or a superclass that declares a codec still wins over the interfaces. A `@JsonbStatic` record of
   such interfaces was already a compile error (BUG-20261210-109).
 - **Change of behaviour**: such a class is no longer written; declare its codec on the class, or on an interface that
-  extends the two.
+  extends the two, or register a serializer or an adapter for the class itself in `JsonbConfig`: the configuration's
+  exact registration is looked up before the inherited codecs, and writes it (test:
+  `aSerializerTheConfigurationRegistersForAClassInheritingTwoCodecsWritesIt`).
 
 ## BUG-20261210-117 — JSON-B: a codec the configuration registers for a class is skipped when the runtime writes it by its value's class
 
@@ -268,9 +284,10 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   same serializer, the serializer is skipped and the members of the class are written; when the class declares or
   inherits a closer codec, that codec writes it (BUG-20261210-104). Another instance, a member of the same class
   included, still goes through the serializer. Deserializers are unchanged: a deserializer that hands its value back
-  still recurses. An adapter that returns the instance it adapts still recurses, as does a serializer that hands the
-  value back inside another value (`ctx.serialize(List.of(value), g)`): both end in the `JsonbException` of
-  BUG-20261206-109.
+  still recurses. An adapter that returns the instance it adapts or a value holding it (`Map.of("w", value)`) still
+  recurses, as does a serializer that hands the value back inside another value (`ctx.serialize(List.of(value), g)`),
+  and a serializer registered in `JsonbConfig` that hands its value, or a value holding it, back to the context,
+  wherever the value appears (as a supertype, as `Object`): all end in the `JsonbException` of BUG-20261206-109.
 - **Stack**: a first version bound the instance to a `ScopedValue` around each call of the serializer; the frames of
   `ScopedValue.where(...).run(...)` cut the deepest chain of such serializers (a `Box` written by a wrapping serializer,
   holding a `Box`...) to about 1,600 levels on a platform thread and 7,800 on a virtual thread, against 3,859 and 28,126

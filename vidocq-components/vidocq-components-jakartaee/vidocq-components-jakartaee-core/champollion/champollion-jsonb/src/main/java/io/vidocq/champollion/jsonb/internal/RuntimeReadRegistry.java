@@ -337,7 +337,7 @@ final class RuntimeReadRegistry {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private BindingReader adapterReaderFor(Class<?> raw) {
         if (globalAdapters.isEmpty() || raw == null || raw == Object.class) return null;
-        var direct = RuntimeBindingRegistry.registeredFor(globalAdapters, raw, readCodecBearer(raw));
+        var direct = RuntimeBindingRegistry.registeredFor(globalAdapters, raw, RuntimeReadRegistry::readCodecBearer);
         if (direct == null) return null;
         final jakarta.json.bind.adapter.JsonbAdapter adapter = direct;
         java.lang.reflect.Type adaptedGeneric = RuntimeBindingRegistry.findAdaptedGenericType(adapter.getClass());
@@ -364,7 +364,8 @@ final class RuntimeReadRegistry {
     @SuppressWarnings({"rawtypes", "unchecked"})
     private BindingReader deserializerReaderFor(Class<?> raw, Type fullType) {
         if (globalDeserializers.isEmpty() || raw == null || raw == Object.class) return null;
-        var direct = RuntimeBindingRegistry.registeredFor(globalDeserializers, raw, readCodecBearer(raw));
+        var direct = RuntimeBindingRegistry.registeredFor(globalDeserializers, raw,
+                RuntimeReadRegistry::readCodecBearer);
         if (direct == null) return null;
         final jakarta.json.bind.serializer.JsonbDeserializer deser = direct;
         return parser -> deserialize(deser, DeserializerParser.before(parser), fullType);

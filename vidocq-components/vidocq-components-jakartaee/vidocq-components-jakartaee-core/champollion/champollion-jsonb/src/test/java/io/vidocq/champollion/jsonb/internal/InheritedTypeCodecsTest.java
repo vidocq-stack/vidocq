@@ -698,6 +698,53 @@ class InheritedTypeCodecsTest {
                 "a generated binding does not write it either");
     }
 
+    /** Registered in the configuration for exactly the class that inherits two codecs. */
+    public static final class TwoCodecsInClear implements JsonbSerializer<TwoCodecs> {
+        @Override
+        public void serialize(TwoCodecs value, JsonGenerator generator, SerializationContext ctx) {
+            generator.write("cfg");
+        }
+    }
+
+    /** A serializer the configuration registers for the class itself writes a class that inherits two codecs. */
+    @Test
+    void aSerializerTheConfigurationRegistersForAClassInheritingTwoCodecsWritesIt() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(new TwoCodecsInClear()))) {
+            assertEquals("\"cfg\"", jsonb.toJson(new TwoCodecs()));
+            assertEquals("[\"cfg\"]", jsonb.toJson(List.of(new TwoCodecs())));
+            assertEquals("{\"veiled\":{\"wrapped\":\"cfg\"}}", jsonb.toJson(new TwoCodecsHolder()));
+        }
+    }
+
+    /** An enum whose first constant has a body: the class of that constant is a subclass of the enum. */
+    public enum Grade {
+        A {
+            @Override
+            public String toString() {
+                return "a";
+            }
+        },
+        B
+    }
+
+    public static class Grades {
+        public Object any = Grade.A;
+        public List<Object> all = List.of(Grade.A, Grade.B);
+    }
+
+    /**
+     * A constant with a body is written by its name, written by its class: it failed with "module java.base does not
+     * open sun.reflect.annotation", mapped as a bean (BUG-20261210-119).
+     */
+    @Test
+    void anEnumConstantWithABodyIsWrittenByItsName() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            assertEquals("\"A\"", jsonb.toJson(Grade.A));
+            assertEquals("\"A\"", jsonb.toJson(Grade.A, Object.class));
+            assertEquals("{\"all\":[\"A\",\"B\"],\"any\":\"A\"}", jsonb.toJson(new Grades()));
+        }
+    }
+
     @Test
     void aGeneratedBindingDoesNotWriteATypeThatInheritsACodec() {
         ChampollionJsonb jsonb = new ChampollionJsonbBuilder().withStaticBindings(List.of(new LoginBinding()))
