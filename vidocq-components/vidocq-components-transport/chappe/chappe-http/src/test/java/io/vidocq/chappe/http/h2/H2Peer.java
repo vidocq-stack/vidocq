@@ -61,9 +61,11 @@ final class H2Peer implements AutoCloseable {
 
     /**
      * A frame the server wrote: its payload {@code length}, the {@code errorCode} of a RST_STREAM or GOAWAY frame (0
-     * otherwise), and {@code headers}, the decoded block of a HEADERS frame, empty otherwise.
+     * otherwise), {@code headers}, the decoded block of a HEADERS frame, empty otherwise, and {@code text}, the payload
+     * of a DATA frame read as ISO-8859-1, empty otherwise.
      */
-    record Frame(int type, int flags, int streamId, int length, int errorCode, Map<String, String> headers) {
+    record Frame(
+            int type, int flags, int streamId, int length, int errorCode, Map<String, String> headers, String text) {
 
         boolean endStream() {
             return (flags & FLAG_END_STREAM) != 0;
@@ -184,6 +186,19 @@ final class H2Peer implements AutoCloseable {
         return f -> f.streamId() == streamId && (f.type() == TYPE_DATA || f.type() == TYPE_HEADERS) && f.endStream();
     }
 
+    /** The trailers of a gRPC call on {@code streamId} with this {@code grpc-status}. */
+    static Predicate<Frame> grpcStatus(int streamId, String status) {
+        return f -> f.type() == TYPE_HEADERS
+                && f.streamId() == streamId
+                && status.equals(f.headers().get("grpc-status"));
+    }
+
+    /** A DATA frame on {@code streamId} whose payload, read as ISO-8859-1, holds {@code text}. */
+    static Predicate<Frame> dataHolding(int streamId, String text) {
+        return f ->
+                f.type() == TYPE_DATA && f.streamId() == streamId && f.text().contains(text);
+    }
+
     static Predicate<Frame> status(int streamId, String status) {
         return f -> f.type() == TYPE_HEADERS
                 && f.streamId() == streamId
@@ -209,7 +224,9 @@ final class H2Peer implements AutoCloseable {
                 int streamId = buffer.getInt() & 0x7FFF_FFFF;
                 byte[] payload = new byte[length];
                 buffer.get(payload);
-                frames.add(new Frame(type, flags, streamId, length, errorCode(type, payload), decode(type, payload)));
+                String text = type == TYPE_DATA ? new String(payload, StandardCharsets.ISO_8859_1) : "";
+                frames.add(new Frame(
+                        type, flags, streamId, length, errorCode(type, payload), decode(type, payload), text));
             }
             pending.reset();
             pending.write(buffer.array(), buffer.position(), buffer.remaining());

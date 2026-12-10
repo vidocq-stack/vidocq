@@ -22,7 +22,9 @@ package io.vidocq.chappe.http.grpc;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 
 import io.vidocq.chappe.api.GrpcCall;
 import io.vidocq.chappe.api.GrpcHandler;
@@ -50,6 +52,14 @@ final class GrpcCallRunner {
     static final String INTERNAL_ERROR_MESSAGE = "internal error";
 
     private static final String DEADLINE_EXCEEDED_MESSAGE = "deadline exceeded";
+
+    /** The message of the UNAVAILABLE status of a call cut by {@code streamIdleTimeout} (BUG-20261210-84). */
+    static final String STREAM_IDLE_MESSAGE = "stream idle timeout";
+
+    private static final long IDLE_LOG_INTERVAL_NANOS = TimeUnit.MINUTES.toNanos(1);
+    // When a call cut for its idle stream was last said at INFO, if one was.
+    private static final AtomicLong LAST_IDLE_LOG_NANOS = new AtomicLong();
+    private static final AtomicBoolean IDLE_LOGGED = new AtomicBoolean();
 
     private static final System.Logger LOG = System.getLogger(GrpcCallRunner.class.getName());
 
@@ -90,7 +100,7 @@ final class GrpcCallRunner {
      * Runs {@code handler} on {@code call}. A handler that returns without completing the call
      * completes it with OK; one that throws completes it with INTERNAL and {@link #INTERNAL_ERROR_MESSAGE}, the
      * exception logged at WARNING, unless it is a {@link GrpcFrameException}: Chappe could not read the request,
-     * and says why.
+     * and says why, or its stream was cut by {@code streamIdleTimeout}: UNAVAILABLE then.
      * <p>
      * With a deadline ({@code deadlineNanoTime >= 0}), a watchdog virtual thread runs in parallel:
      * on expiry it cancels the stream (unblocking {@link GrpcCall#receive()}) and then attempts
@@ -122,12 +132,42 @@ final class GrpcCallRunner {
             // Past the deadline, the failure is most likely the watchdog's cancel (a send it woke
             // fails): the call ended for its deadline, whichever thread completes it first.
             boolean pastDeadline = deadlineNanoTime >= 0L && System.nanoTime() - deadlineNanoTime >= 0L;
-            String message = failureMessage(e, pastDeadline, completed.get() || call.isCancelled());
-            if (!completed.get()) {
-                completeQuietly(call, pastDeadline ? GrpcStatus.DEADLINE_EXCEEDED : GrpcStatus.INTERNAL, message);
+            // A call without an HTTP/2 stream has no idle bound.
+            if (!pastDeadline && stream != null && stream.idleTimedOut()) {
+                idleCallEnded(call, completed, stream, e);
+            } else {
+                String message = failureMessage(e, pastDeadline, completed.get() || call.isCancelled());
+                if (!completed.get()) {
+                    completeQuietly(call, pastDeadline ? GrpcStatus.DEADLINE_EXCEEDED : GrpcStatus.INTERNAL, message);
+                }
             }
         } finally {
             if (watchdog != null) watchdog.interrupt();
+        }
+    }
+
+    /**
+     * The handler failed once its stream moved no DATA either way for {@code streamIdleTimeout}: the call ends with
+     * {@link GrpcStatus#UNAVAILABLE}, which a client may retry, not with INTERNAL, which says the server failed
+     * (BUG-20261210-84). Said at INFO, at most once a minute; the other cuts at DEBUG.
+     */
+    private static void idleCallEnded(GrpcCall call, AtomicBoolean completed, Http2Stream stream, Throwable failure) {
+        long now = System.nanoTime();
+        long last = LAST_IDLE_LOG_NANOS.get();
+        boolean logNow = (!IDLE_LOGGED.get() || now - last >= IDLE_LOG_INTERVAL_NANOS)
+                && LAST_IDLE_LOG_NANOS.compareAndSet(last, now);
+        if (logNow) {
+            IDLE_LOGGED.set(true);
+            LOG.log(
+                    System.Logger.Level.INFO,
+                    "gRPC call on HTTP/2 stream {0} ended UNAVAILABLE: no DATA either way for"
+                            + " streamIdleTimeout; raise it for calls that stay silent longer (logged at most once a minute)",
+                    stream.streamId());
+        } else {
+            LOG.log(System.Logger.Level.DEBUG, "gRPC call ended for its idle stream", failure);
+        }
+        if (!completed.get()) {
+            completeQuietly(call, GrpcStatus.UNAVAILABLE, STREAM_IDLE_MESSAGE);
         }
     }
 

@@ -22,7 +22,9 @@ package io.vidocq.chappe.http.h2;
 import static io.vidocq.chappe.http.h2.H2Peer.CANCEL;
 import static io.vidocq.chappe.http.h2.H2Peer.SETTINGS_INITIAL_WINDOW_SIZE;
 import static io.vidocq.chappe.http.h2.H2Peer.data;
+import static io.vidocq.chappe.http.h2.H2Peer.dataHolding;
 import static io.vidocq.chappe.http.h2.H2Peer.endOf;
+import static io.vidocq.chappe.http.h2.H2Peer.grpcStatus;
 import static io.vidocq.chappe.http.h2.H2Peer.reset;
 import static io.vidocq.chappe.http.h2.H2Peer.status;
 import static io.vidocq.chappe.http.h2.H2Peer.windowUpdate;
@@ -46,6 +48,7 @@ import io.vidocq.chappe.api.ClientAuth;
 import io.vidocq.chappe.api.GrpcCall;
 import io.vidocq.chappe.api.GrpcDispatch;
 import io.vidocq.chappe.api.GrpcHandler;
+import io.vidocq.chappe.api.GrpcWebDispatch;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.ServerConfig;
@@ -241,8 +244,77 @@ class Http2SlowPeerTest {
         try (var peer = new H2Peer(_ -> new GrpcDispatch(receiveOne), idle(TIGHT))) {
             peer.send(grpcCall());
 
-            assertNotNull(peer.await(endOf(1).or(reset(1)), WAIT), "the idle call should end");
+            var trailers = peer.await(grpcStatus(1, "14"), WAIT);
+            assertNotNull(trailers, "the idle call should end UNAVAILABLE, which a client may retry");
+            assertEquals("stream idle timeout", trailers.headers().get("grpc-message"));
             assertInstanceOf(SocketTimeoutException.class, failure.get());
+            var reset = peer.await(reset(1), WAIT);
+            assertNotNull(reset, "the stream should be reset after the status: the client still had a body open");
+            assertEquals(CANCEL, reset.errorCode());
+        }
+    }
+
+    @Test
+    void aGrpcWebBinaryCallIdleBothWaysIsCut() throws Exception {
+        GrpcHandler receiveOne = call -> {
+            var _ = call.receive();
+        };
+        try (var peer = new H2Peer(_ -> new GrpcWebDispatch(receiveOne, GrpcWebDispatch.Mode.BINARY), idle(TIGHT))) {
+            peer.send(H2Wire.headers(
+                    1, false, H2Wire.request("POST", "http", "localhost", "content-type", "application/grpc-web")));
+
+            assertNotNull(peer.await(dataHolding(1, "grpc-status:14"), WAIT), "the idle call should end UNAVAILABLE");
+            assertNotNull(peer.await(reset(1), WAIT), "the stream should be reset after the status");
+        }
+    }
+
+    /**
+     * Small writes that each wait for a stream window opened a few bytes at a time add their waits up: 40 gRPC messages
+     * of 25 bytes on the wire, the window opened 25 bytes every 300 ms, about 33 bytes per {@code writeTimeout} of 400
+     * ms. A write that went through whole used to start a new wait, so the call was never cut (BUG-20261210-82).
+     */
+    @Test
+    void smallWritesThatEachWaitForTheWindowAreCut() throws Exception {
+        var sends = new AtomicInteger();
+        GrpcHandler streamer = call -> {
+            for (int i = 0; i < 40; i++) {
+                call.send(new byte[20]);
+                sends.incrementAndGet();
+            }
+        };
+        try (var peer =
+                new H2Peer(_ -> new GrpcDispatch(streamer), config(ROOMY, TIGHT), SETTINGS_INITIAL_WINDOW_SIZE, 0)) {
+            peer.send(windowUpdate(0, 10 << 20));
+            peer.send(grpcCall());
+            peer.send(data(1, 5, true));
+            every(300, peer, windowUpdate(1, 25));
+
+            assertNotNull(peer.await(reset(1), WAIT), "the stream should be reset: 25 bytes per 300 ms");
+            assertTrue(sends.get() < 40, "messages sent: " + sends.get());
+        }
+    }
+
+    /**
+     * A stream whose writes wait now and then is not cut, whatever it sends in all: each write that went through
+     * without waiting starts afresh, so its stalls never add up to {@code writeTimeout}.
+     */
+    @Test
+    void writesThatWaitNowAndThenAreServedToTheEnd() throws Exception {
+        GrpcHandler streamer = call -> {
+            for (int i = 0; i < 20; i++) {
+                call.send(new byte[95]); // 100 bytes on the wire
+            }
+        };
+        try (var peer =
+                new H2Peer(_ -> new GrpcDispatch(streamer), config(ROOMY, TIGHT), SETTINGS_INITIAL_WINDOW_SIZE, 300)) {
+            peer.send(windowUpdate(0, 10 << 20));
+            peer.send(grpcCall());
+            peer.send(data(1, 5, true));
+            // three messages per opening of the window, an opening every 50 ms: most writes go through without waiting
+            every(50, peer, windowUpdate(1, 300));
+
+            assertNotNull(peer.await(grpcStatus(1, "0"), WAIT), "the call should end OK");
+            assertEquals(20 * 100, peer.dataBytes(1));
         }
     }
 

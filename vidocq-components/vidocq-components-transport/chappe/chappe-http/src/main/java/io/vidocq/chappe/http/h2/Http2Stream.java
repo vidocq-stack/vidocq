@@ -25,6 +25,7 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -595,11 +596,14 @@ public final class Http2Stream {
     // Sending threads: what the response waited for its stream send window, and sent, since it last made progress.
     private final AtomicLong sendStallNanos = new AtomicLong();
     private final AtomicLong sentSinceProgress = new AtomicLong();
+    // Whether the write under way waited for the stream send window.
+    private final AtomicBoolean writeWaited = new AtomicBoolean();
 
     // When a DATA frame last went either way on the stream (System.nanoTime), and the idle bound of a stream that has
     // no body read timeout, in nanoseconds, 0 for none.
     private volatile long lastActivityNanos = System.nanoTime();
     private volatile long streamIdleNanos;
+    private volatile boolean idleTimedOut;
 
     /**
      * Sets the idle bound of a stream that has no body read timeout: a gRPC call (BUG-20261210-84). Called on the
@@ -616,14 +620,30 @@ public final class Http2Stream {
         return idle > 0 ? Duration.ofNanos(idle) : null;
     }
 
+    /**
+     * Marks the stream as having moved no DATA either way for its {@linkplain #streamIdleTimeout idle timeout}, which
+     * {@link #idleTimedOut()} then says: the gRPC call ends with {@code UNAVAILABLE}, not as a failure of the
+     * application, then the stream is reset (BUG-20261210-84). It is not cancelled yet, so that the status, a DATA
+     * frame in gRPC-Web, still goes out.
+     */
+    void markIdleTimedOut() {
+        idleTimedOut = true;
+    }
+
+    /** Whether the stream moved no DATA either way for its idle timeout, and its read failed for it. */
+    public boolean idleTimedOut() {
+        return idleTimedOut;
+    }
+
     /** A DATA frame went out on the stream, or came in: it is not idle. */
     void markActivity() {
         lastActivityNanos = System.nanoTime();
     }
 
-    /** The response waited {@code nanos} for its stream send window. */
+    /** The response waited {@code nanos} for its stream send window: the write under way did not go through whole. */
     void sendWaited(long nanos) {
         sendStallNanos.addAndGet(nanos);
+        writeWaited.set(true);
     }
 
     /** What the response waited for its stream send window since it last made progress, in nanoseconds. */
@@ -633,11 +653,15 @@ public final class Http2Stream {
 
     /**
      * The response sent {@code n} bytes; {@code writeDone} when that ends a write of the application. Progress, which
-     * clears the time waited, is {@link #MIN_PROGRESS_BYTES} sent since the last progress, or a write done.
+     * clears the time waited, is {@link #MIN_PROGRESS_BYTES} sent since the last progress, or a write done that never
+     * waited for the stream window: a stream that only stalls now and then (Server-Sent Events) starts afresh at each
+     * write that went through, while small writes that each wait for a window opened a few bytes at a time add their
+     * waits up (BUG-20261210-82).
      */
     void sent(int n, boolean writeDone) {
         markActivity();
-        if (writeDone || sentSinceProgress.addAndGet(n) >= MIN_PROGRESS_BYTES) {
+        boolean doneWithoutWaiting = writeDone && !writeWaited.getAndSet(false);
+        if (sentSinceProgress.addAndGet(n) >= MIN_PROGRESS_BYTES || doneWithoutWaiting) {
             sentSinceProgress.set(0);
             sendStallNanos.set(0);
         }

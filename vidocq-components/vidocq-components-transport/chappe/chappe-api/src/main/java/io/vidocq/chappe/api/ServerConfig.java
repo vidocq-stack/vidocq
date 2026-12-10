@@ -125,13 +125,16 @@ import javax.net.ssl.SSLContext;
  *     is closed, whatever its protocol (default: {@value #DEFAULT_MAX_CONNECTIONS}). At the limit the server accepts
  *     no more until one ends: a client then waits in the TCP backlog ({@code backlog}), and the operating system
  *     refuses new ones past it. A {@code WARNING} says so, once a minute at most. {@value #UNLIMITED_CONNECTIONS} for no
- *     limit; {@code 0} and anything below {@value #UNLIMITED_CONNECTIONS} are refused
+ *     limit; {@code 0} and anything below {@value #UNLIMITED_CONNECTIONS} are refused. Keep it below the file
+ *     descriptor limit of the process, which {@code accept()} may otherwise reach first. Long-lived connections of one
+ *     host can fill it: put a proxy with a per-address limit in front of a server the internet reaches
  * @param streamIdleTimeout over HTTP/2, how long a gRPC call ({@code Router.grpc}, or {@code Router.grpcWeb} in binary
  *     mode), which {@code readTimeout} does not bound, waits for the next DATA of its request while nothing moved on
- *     its stream in either direction (default: 5 minutes). Past it the stream is cancelled and the handler's {@code
- *     receive()} throws {@link java.net.SocketTimeoutException}. Every DATA frame received or sent on the stream
- *     starts it again, so a streaming call that pauses less than that, or that sends while its client is silent, is
- *     never cut; a {@code grpc-timeout} deadline still ends a call when it passes. Zero or negative: no bound
+ *     its stream in either direction (default: 5 minutes). Past it the handler's {@code receive()} throws {@link
+ *     java.net.SocketTimeoutException}; the call ends with {@code UNAVAILABLE}, then the stream is reset. Every DATA
+ *     frame received or sent on the stream starts it again, PING frames do not, so a streaming call that pauses less
+ *     than that, or that sends while its client is silent, is never cut, while a bidi call silent both ways is; a
+ *     {@code grpc-timeout} deadline still ends a call when it passes. Zero or negative: no bound
  */
 public record ServerConfig(
         String host,

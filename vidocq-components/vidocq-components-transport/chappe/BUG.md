@@ -124,8 +124,11 @@ cause hypothesis, and status.
 - **Cause**: the exemption removed the only bound on the wait for DATA.
 - **Fix**: `streamIdleTimeout` (default 5 minutes, `ServerConfig` component and `Server.Builder` default
   method): a gRPC read waiting for DATA is cut once no DATA frame went either way on the stream for that long; the
-  stream is cancelled and `receive()` throws `SocketTimeoutException`. A call that sends while its client is silent
-  is not cut; a `grpc-timeout` deadline still applies. `Duration.ZERO` restores the old behaviour.
+  handler's `receive()` throws `SocketTimeoutException`. When that failure escapes the handler, the call ends with
+  `UNAVAILABLE` (`stream idle timeout`), which a client may retry, not `INTERNAL`, then the stream is reset with
+  `RST_STREAM(CANCEL)`; said at `INFO`, at most once a minute (`aGrpcCallIdleBothWaysIsCut`, `aGrpcWebBinaryCallIdleBothWaysIsCut`). A call that sends while
+  its client is silent is not cut; `PING` frames are not activity; a `grpc-timeout` deadline still applies.
+  `Duration.ZERO` restores the old behaviour. In a Vidocq application: `vidocq.http.stream-idle-timeout`.
 
 ## BUG-20261210-83 — HTTP/2: a request body sent a byte at a time held its stream without limit
 
@@ -157,12 +160,16 @@ cause hypothesis, and status.
   50 ms on the stream, or on the connection; the response was never cut.
 - **Cause**: any window growth counted as progress.
 - **Fix**: a stream may wait for its stream window `writeTimeout` in all while it sends fewer than 1 KiB; each 1 KiB
-  sent, or each application write sent whole, starts a new wait; past it the stream is reset with
-  `RST_STREAM(CANCEL)`. The waits for the connection window add up, while some sender waits, until 1 KiB was
-  credited to it; past `writeTimeout` the connection ends with `GOAWAY(ENHANCE_YOUR_CALM)`. The threshold is fixed,
-  not the peer-controlled send floor. At the defaults the floor is about 34 bytes a second. Changed behaviour: two
-  tests of `Http2StreamLimitsTest` that credited 100 and 500 bytes every 150 ms with `writeTimeout` 500 ms now
-  credit 1 KiB. No API change.
+  sent, or each write of the application that went through without waiting for the window, starts a new wait; past
+  it the stream is reset with `RST_STREAM(CANCEL)`. The waits for the connection window add up, while some sender
+  waits, until 1 KiB was credited to it; past `writeTimeout` the connection ends with `GOAWAY(ENHANCE_YOUR_CALM)`. The
+  threshold is fixed, not the peer-controlled send floor. What holds: a response written in writes of 1 KiB or more
+  must get about 34 bytes a second at the default `writeTimeout`; one written in smaller writes, about two of its
+  writes per `writeTimeout`, as a client that opens the window just enough for one write in two to go through
+  without waiting starts a new wait each time. A first version started a new wait at the end of every write, so 40
+  gRPC messages of 25 bytes, the window opened 25 bytes every 300 ms, were never cut with `writeTimeout` 400 ms
+  (`smallWritesThatEachWaitForTheWindowAreCut`). Changed behaviour: two tests of `Http2StreamLimitsTest` that
+  credited 100 and 500 bytes every 150 ms with `writeTimeout` 500 ms now credit 1 KiB. No API change.
 
 ## BUG-20261210-81 — Chappe had no limit on the connections it handles at once
 
@@ -181,7 +188,10 @@ cause hypothesis, and status.
   connection ends, so new clients wait in the backlog, with one `WARNING` a minute at most. A connection takes its
   slot once accepted and gives it back in a `finally` on every path: setup failure, refused or failed dispatch, or
   the end of its task. Pausing was chosen over accept-and-close: a short burst past the limit is served late
-  instead of failed, as Tomcat's `maxConnections` does. Foy's bridge uses the default.
+  instead of failed, as Tomcat's `maxConnections` does. Foy's bridge uses the default; the Vidocq runtime reads
+  `vidocq.http.max-connections`. The cap is a trade-off: a peer that keeps 10,000 connections alive (one keep-alive
+  request a minute, a trickling HTTP/2 stream, a WebSocket without idle timeout) stops the server accepting others;
+  a front proxy with a per-address limit is the answer to that.
 
 ## BUG-20261210-48 — HTTP/1.1: the `DEBUG` line of a failed body read carried the path and the exception message
 

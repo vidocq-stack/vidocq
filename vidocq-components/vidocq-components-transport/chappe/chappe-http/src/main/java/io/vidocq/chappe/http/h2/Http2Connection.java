@@ -1365,6 +1365,7 @@ public final class Http2Connection {
                 stream.exemptFromBodyLimit();
                 var call = new io.vidocq.chappe.http.grpc.GrpcCallImpl(stream, request, this);
                 io.vidocq.chappe.http.grpc.GrpcCallImpl.run(call, grpcHandler);
+                endIdleStream(stream);
                 completed = true;
                 return; // GrpcCallImpl handles initial headers, DATA, trailers, half-close
             }
@@ -1381,6 +1382,7 @@ public final class Http2Connection {
                 }
                 var call = new io.vidocq.chappe.http.grpc.GrpcWebCallImpl(stream, request, this, mode);
                 io.vidocq.chappe.http.grpc.GrpcWebCallImpl.run(call, grpcWebHandler);
+                endIdleStream(stream);
                 completed = true;
                 return;
             }
@@ -1527,6 +1529,19 @@ public final class Http2Connection {
         resetStreams.add(stream.streamId());
         streams.remove(stream.streamId());
         writeRstStream(stream, error, true);
+    }
+
+    /**
+     * Once a gRPC call cut by {@code streamIdleTimeout} sent its {@code UNAVAILABLE} status, resets its stream with
+     * CANCEL, as gRPC servers do: the client stops sending on it, and the server forgets it (BUG-20261210-84).
+     */
+    private void endIdleStream(Http2Stream stream) {
+        if (!stream.idleTimedOut() || stream.isCancelled()) return;
+        try {
+            resetStream(stream, Http2ErrorCode.CANCEL);
+        } catch (IOException _) {
+            // the connection is gone: nothing more reaches the client
+        }
     }
 
     /** {@link Body#release() Releases} the body of a response the handler returned; never throws. */
@@ -1915,7 +1930,8 @@ public final class Http2Connection {
 
     /**
      * How long {@code stream} may still wait for its stream send window: {@code writeTimeout} in all, less what it
-     * waited since it last sent {@link Http2Stream#MIN_PROGRESS_BYTES} or ended a write (BUG-20261210-82).
+     * waited since it last sent {@link Http2Stream#MIN_PROGRESS_BYTES} or ended a write that never waited
+     * (BUG-20261210-82).
      */
     private long sendStallLeft(Http2Stream stream) {
         return windowWaitNanos - stream.sendStallNanos();
@@ -1923,7 +1939,7 @@ public final class Http2Connection {
 
     /**
      * The stream waited {@code writeTimeout} in all for its stream send window without sending {@link
-     * Http2Stream#MIN_PROGRESS_BYTES} or ending a write: the peer left its window closed, or opened it a few
+     * Http2Stream#MIN_PROGRESS_BYTES} or ending a write that never waited: the peer left its window closed, or opened it a few
      * bytes at a time, the HTTP/2 twin of a socket that refuses the bytes sent to it. The stream is reset with
      * CANCEL, its response body released, and the response thread freed; the connection and its other streams
      * go on (BUG-20261203-19, BUG-20261210-82). A reader that keeps reading opens it by more than that well

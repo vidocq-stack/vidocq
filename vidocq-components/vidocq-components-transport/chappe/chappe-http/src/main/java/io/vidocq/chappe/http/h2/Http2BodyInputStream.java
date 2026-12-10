@@ -130,8 +130,8 @@ final class Http2BodyInputStream extends InputStream {
     /**
      * The failure of a read that waited too long. A stream with a body read timeout waited it in all with fewer than
      * {@link Http2Stream#MIN_PROGRESS_BYTES} received (BUG-20261210-83). A stream without one, a gRPC call, saw no
-     * DATA either way for its idle timeout: it is cancelled too, which wakes a sender of the call and tells the gRPC
-     * layer the call ended for its peer, not for the application (BUG-20261210-84).
+     * DATA either way for its idle timeout: it is marked so, which tells the gRPC layer to end the call with {@code
+     * UNAVAILABLE}, then reset the stream (BUG-20261210-84).
      */
     private SocketTimeoutException readTimedOut() {
         Duration timeout = stream.bodyReadTimeout();
@@ -140,7 +140,7 @@ final class Http2BodyInputStream extends InputStream {
                     + " received fewer than " + Http2Stream.MIN_PROGRESS_BYTES + " bytes in "
                     + timeout.toMillis() + " ms of waiting");
         }
-        stream.cancel();
+        stream.markIdleTimedOut();
         Duration idle = stream.streamIdleTimeout();
         return new SocketTimeoutException("HTTP/2 stream " + stream.streamId() + " moved no DATA either way for "
                 + (idle == null ? 0 : idle.toMillis()) + " ms");
