@@ -25,7 +25,6 @@ import java.lang.module.ModuleFinder;
 import java.nio.file.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import io.vidocq.ibarra.compiler.internal.TagFileCompiler;
 import io.vidocq.ibarra.compiler.internal.TldReferences;
@@ -877,15 +876,12 @@ class TagGenerationTest {
         sources.add(new GeneratedPage("io.vidocq.ibarra.core.internal.TagFileValidationMain", main, Map.of()));
         sources.add(new GeneratedPage("io.vidocq.ibarra.core.internal.ServletDoubles", doubles, Map.of()));
         compile(sources);
-        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+        var fixture = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
                 "--limit-modules", "io.vidocq.ibarra.core,io.vidocq.peano.core", "--add-modules", "io.vidocq.peano.core",
                 "--add-reads", "io.vidocq.ibarra.core=io.vidocq.peano.api", "--module-path", modulePath(),
                 "--patch-module", "io.vidocq.ibarra.core=" + directory,
-                "-m", "io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.TagFileValidationMain")
-                .redirectErrorStream(true).redirectOutput(directory.resolve("tag-file-validation.log").toFile()).start();
-        assertTrue(process.waitFor(30, TimeUnit.SECONDS));
-        String output = Files.readString(directory.resolve("tag-file-validation.log"));
-        assertEquals(0, process.exitValue(), output);
+                "-m", "io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.TagFileValidationMain");
+        String output = FixtureJvm.run(fixture, directory.resolve("tag-file-validation.log"));
         assertTrue(output.startsWith("RESULT="), output);
         return output.substring(7);
     }
@@ -1685,13 +1681,11 @@ class TagGenerationTest {
         sources.add(new GeneratedPage("io.vidocq.ibarra.core.internal.TagMain",main,Map.of()));
         sources.add(new GeneratedPage("io.vidocq.ibarra.core.internal.ServletDoubles",doubles,Map.of()));
         compile(sources);
-        var process=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin/java").toString(),
+        var fixture=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin/java").toString(),
                 "--limit-modules","io.vidocq.ibarra.core,io.vidocq.peano.core","--add-modules","io.vidocq.peano.core",
                 "--add-reads","io.vidocq.ibarra.core=io.vidocq.peano.api","--module-path",modulePath(),
-                "--patch-module","io.vidocq.ibarra.core="+directory,"-m","io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.TagMain")
-                .redirectErrorStream(true).redirectOutput(directory.resolve("tags.log").toFile()).start();
-        assertTrue(process.waitFor(30,TimeUnit.SECONDS));
-        String output=Files.readString(directory.resolve("tags.log")); assertEquals(0,process.exitValue(),output);
+                "--patch-module","io.vidocq.ibarra.core="+directory,"-m","io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.TagMain");
+        String output=FixtureJvm.run(fixture,directory.resolve("tags.log"));
         assertTrue(output.startsWith("RESULT="),output);
         return new String(Base64.getDecoder().decode(output.substring(7)),StandardCharsets.UTF_8);
     }

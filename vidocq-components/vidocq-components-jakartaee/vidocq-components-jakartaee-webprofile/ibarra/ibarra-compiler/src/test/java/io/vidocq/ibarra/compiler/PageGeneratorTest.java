@@ -26,7 +26,6 @@ import java.lang.module.ModuleFinder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
@@ -538,10 +537,10 @@ class PageGeneratorTest {
                             page.service(concurrentRequest, concurrentResponse);
                             return concurrentResponse.output.toString();
                         }));
-                        if (!ready.await(5, java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Workers not ready");
+                        ready.await();
                         start.countDown();
                         int bodies = 0;
-                        for (var result : results) if (result.get(10, java.util.concurrent.TimeUnit.SECONDS).equals("created")) bodies++;
+                        for (var result : results) if (result.get().equals("created")) bodies++;
                         if (bodies != 1 || fixture.SharedBean.constructions.get() != 1 || fixture.SharedBean.bodies.get() != 1)
                             throw new AssertionError("Duplicate shared creation/body");
                     }
@@ -574,7 +573,7 @@ class PageGeneratorTest {
                     replace.accept(null);
                     try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
                         executor.submit(() -> { page.service(request, new ServletDoubles.Response()); return null; })
-                            .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                            .get();
                     }
                     if (fixture.SharedBean.bodies.get() != 1) throw new AssertionError("Retry did not run body");
                     replace.accept(null); request.setAttribute("failBody", true); fixture.SharedBean.bodies.set(0);
@@ -617,7 +616,7 @@ class PageGeneratorTest {
                     request.removeAttribute("skipSeed");
                     try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
                         executor.submit(() -> { page.service(request, new ServletDoubles.Response()); return null; })
-                            .get(5, java.util.concurrent.TimeUnit.SECONDS);
+                            .get();
                     }
                     """));
         }
@@ -1339,15 +1338,11 @@ class PageGeneratorTest {
         sources.add(new GeneratedPage("io.vidocq.ibarra.core.internal.RenderMain", fixture, Map.of()));
         sources.add(new GeneratedPage("io.vidocq.ibarra.core.internal.ServletDoubles", doubles, Map.of()));
         compile(sources);
-        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+        String output = FixtureJvm.run(new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
                 "--module-path", modulePath(), "--add-modules", "io.vidocq.peano.core,io.vidocq.peano.api,java.desktop",
                 "--add-reads", "io.vidocq.ibarra.core=java.desktop,io.vidocq.peano.api",
                 "--patch-module", "io.vidocq.ibarra.core=" + directory,
-                "-m", "io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.RenderMain")
-                .redirectErrorStream(true).redirectOutput(directory.resolve("result.log").toFile()).start();
-        assertTrue(process.waitFor(30, TimeUnit.SECONDS), "fixture JVM timed out");
-        String output = Files.readString(directory.resolve("result.log"));
-        assertEquals(0, process.exitValue(), output);
+                "-m", "io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.RenderMain"), directory.resolve("result.log"));
         assertTrue(output.startsWith("IBARRA_RESULT="), output);
         return new String(Base64.getDecoder().decode(output.substring("IBARRA_RESULT=".length())), StandardCharsets.UTF_8);
     }

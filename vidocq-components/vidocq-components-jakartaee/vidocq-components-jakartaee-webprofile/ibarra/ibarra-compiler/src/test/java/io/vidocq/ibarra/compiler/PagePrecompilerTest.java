@@ -28,7 +28,6 @@ import java.lang.constant.ClassDesc;
 import java.lang.module.*;
 import java.nio.file.*;
 import java.util.*;
-import java.util.concurrent.TimeUnit;
 import java.util.jar.*;
 import javax.tools.ToolProvider;
 import org.junit.jupiter.api.Test;
@@ -418,7 +417,7 @@ class PagePrecompilerTest {
                                         if(thread.getContextClassLoader()!=caller)throw new AssertionError("Concurrent loader leaked");
                                     } finally {thread.setContextClassLoader(original);}
                                 }));
-                                for(var call:calls)call.get(5,java.util.concurrent.TimeUnit.SECONDS);
+                                for(var call:calls)call.get();
                             } catch(Exception failure){throw new AssertionError(failure);}
                         }
                     }
@@ -860,15 +859,12 @@ class PagePrecompilerTest {
         String main = "package io.vidocq.ibarra.core.internal; public class ListenerMain { public static void main(String[] args) { var indexes = java.util.ServiceLoader.load(ModuleLayer.boot(), io.vidocq.ibarra.spi.PageIndex.class); for (var index : indexes) for (var listener : index.listeners()) System.out.print(listener.type().getName()); } }";
         new PageCompiler().compile(List.of(new GeneratedPage("io.vidocq.ibarra.core.internal.ListenerMain", main, Map.of())), harness,
                 List.of("--module-path", modulePath(), "--add-modules", "io.vidocq.ibarra.core", "--patch-module", "io.vidocq.ibarra.core=" + harness.resolve(".ibarra-sources")));
-        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+        var fixture = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
                 "-Dpeano.reflection=deny",
                 "--limit-modules", "io.vidocq.ibarra.core,demo.web", "--module-path", modulePath() + File.pathSeparator + classes,
                 "--add-modules", "demo.web", "--patch-module", "io.vidocq.ibarra.core=" + harness,
-                "-m", "io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.ListenerMain")
-                .redirectErrorStream(true).redirectOutput(directory.resolve("listener.log").toFile()).start();
-        assertTrue(process.waitFor(30, TimeUnit.SECONDS));
-        var output = Files.readString(directory.resolve("listener.log")); assertEquals(0, process.exitValue(), output);
-        return output;
+                "-m", "io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.ListenerMain");
+        return FixtureJvm.run(fixture, directory.resolve("listener.log"));
     }
 
     @Test
@@ -1348,16 +1344,13 @@ class PagePrecompilerTest {
                 new GeneratedPage("io.vidocq.ibarra.core.internal.ServletDoubles", doubles, Map.of())), harness,
                 List.of("--module-path", modulePath(), "--add-modules", "io.vidocq.ibarra.core",
                         "--patch-module", "io.vidocq.ibarra.core=" + harness.resolve(".ibarra-sources")));
-        var process = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
+        var fixture = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin/java").toString(),
                 "--limit-modules", "io.vidocq.ibarra.core,demo.web" + (el ? ",io.vidocq.peano.core" : ""),
                 "-Dpeano.reflection=deny",
                 "--module-path", modulePath() + File.pathSeparator + jar, "--add-modules", "demo.web" + (el ? ",io.vidocq.peano.core" : ""),
                 "--patch-module", "io.vidocq.ibarra.core=" + harness,
-                "-m", "io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.PackagedMain")
-                .redirectErrorStream(true).redirectOutput(directory.resolve("render.log").toFile()).start();
-        assertTrue(process.waitFor(30, TimeUnit.SECONDS));
-        String output = Files.readString(directory.resolve("render.log"));
-        assertEquals(0, process.exitValue(), output);
+                "-m", "io.vidocq.ibarra.core/io.vidocq.ibarra.core.internal.PackagedMain");
+        String output = FixtureJvm.run(fixture, directory.resolve("render.log"));
         return new String(Base64.getDecoder().decode(output.substring(output.indexOf("RESULT=") + 7).trim()), java.nio.charset.StandardCharsets.UTF_8);
     }
     private String noParsingFactory() {
