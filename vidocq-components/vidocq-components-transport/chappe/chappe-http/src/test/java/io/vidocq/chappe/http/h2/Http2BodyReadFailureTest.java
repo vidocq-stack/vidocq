@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 
 import io.vidocq.chappe.api.RequestBodyTooLargeException;
@@ -52,8 +53,38 @@ class Http2BodyReadFailureTest {
 
         IOException first = assertThrows(IOException.class, body::read);
         assertSame(first, stream.bodyReadFailure());
-        assertThrows(IOException.class, () -> body.read(new byte[4], 0, 4));
+        byte[] bytes = new byte[4];
+        IOException again = assertThrows(IOException.class, () -> body.read(bytes, 0, 4));
         assertSame(first, stream.bodyReadFailure(), "a later failure does not replace the first");
+        assertSame(first, again, "a later read throws the first failure again");
+    }
+
+    /**
+     * A handler that catches the failed read, reads again and lets that second failure escape still fails for the
+     * client: the second read throws the first failure, which the connection recognises.
+     */
+    @Test
+    void aSecondReadAfterAFailureIsStillTheClients() {
+        var stream = new Http2Stream(1, 65_535, 65_535);
+        stream.bodyReadFailed(new SocketTimeoutException("HTTP/2 request body read on stream 1 timed out"));
+        InputStream body = stream.createBody().asInputStream();
+
+        IOException second = assertThrows(IOException.class, body::readAllBytes);
+
+        assertSame(stream.bodyReadFailure(), second);
+        assertEquals(
+                StatusCode.BAD_REQUEST,
+                Http2Connection.clientBodyFailure(new UncheckedIOException(second), stream.bodyReadFailure()));
+    }
+
+    @Test
+    void aBodyPastTheLimitThrowsItsFirstFailureAgain() {
+        var stream = new Http2Stream(1, 65_535, 65_535);
+        var tooLarge = new RequestBodyTooLargeException(10);
+        stream.bodyReadFailed(tooLarge);
+        InputStream body = stream.createBody().asInputStream();
+
+        assertSame(tooLarge, assertThrows(IOException.class, body::read));
     }
 
     @Test
