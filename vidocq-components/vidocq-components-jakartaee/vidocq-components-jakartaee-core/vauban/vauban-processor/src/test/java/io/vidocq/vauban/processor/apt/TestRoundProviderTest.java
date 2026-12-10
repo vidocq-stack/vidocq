@@ -91,10 +91,10 @@ class TestRoundProviderTest {
             files.add(file);
         }
         Files.createDirectories(output);
-        String classpath = resolveCompilationClasspath();
-        for (Path entry : extraClasspath.reversed()) {
-            classpath = entry + File.pathSeparator + classpath;
-        }
+        var entries = new ArrayList<String>();
+        extraClasspath.forEach(entry -> entries.add(entry.toString()));
+        entries.add(resolveCompilationClasspath());
+        String classpath = String.join(File.pathSeparator, entries);
         try (var fileManager = compiler.getStandardFileManager(diagnostics, null, StandardCharsets.UTF_8)) {
             var task = compiler.getTask(null, fileManager, diagnostics,
                     List.of("-d", output.toString(), "--release", "25", "-classpath", classpath, "-proc:full"),

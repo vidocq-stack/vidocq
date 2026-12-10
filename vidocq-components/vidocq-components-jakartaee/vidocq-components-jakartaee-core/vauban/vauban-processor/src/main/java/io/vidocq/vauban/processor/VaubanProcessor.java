@@ -1293,10 +1293,7 @@ public class VaubanProcessor extends AbstractProcessor {
                     "Vauban synthetic metadata, generated at compile time by APT, main sources' merged", merged),
                     StandardCharsets.UTF_8);
         } catch (IOException e) {
-            processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
-                    "[Vauban] Cannot add the main sources' " + SyntheticMetadataSerializer.METADATA_PATH
-                            + " to the test compilation's: " + e.getMessage()
-                            + ". When the tests run, the main synthetic beans may be missing.");
+            warnMainNotMerged(SyntheticMetadataSerializer.METADATA_PATH, e, "synthetic beans");
         }
     }
 
@@ -1314,12 +1311,15 @@ public class VaubanProcessor extends AbstractProcessor {
                 EnhancementPatchSerializer.write(merged, out);
             }
         } catch (IOException e) {
-            processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
-                    "[Vauban] Cannot add the main sources' "
-                            + EnhancementPatchSerializer.PATCH_PATH
-                            + " to the test compilation's: " + e.getMessage()
-                            + ". When the tests run, the main enhancements may be missing.");
+            warnMainNotMerged(EnhancementPatchSerializer.PATCH_PATH, e, "enhancements");
         }
+    }
+
+    /** Warns that the main sources' {@code path} could not be added to this test compilation's. */
+    private void warnMainNotMerged(String path, IOException e, String missing) {
+        processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
+                "[Vauban] Cannot add the main sources' " + path + " to the test compilation's: " + e.getMessage()
+                        + ". When the tests run, the main " + missing + " may be missing.");
     }
 
     private static Map<String, List<AnnotationInfo>> readPatch(java.nio.file.Path file) throws IOException {
@@ -1349,9 +1349,7 @@ public class VaubanProcessor extends AbstractProcessor {
             }
             java.nio.file.Files.write(own, lines, StandardCharsets.UTF_8);
         } catch (IOException e) {
-            processingEnv.getMessager().printMessage(Diagnostic.Kind.WARNING,
-                    "[Vauban] Cannot add the main sources' " + path + " to the test compilation's: "
-                            + e.getMessage() + ". When the tests run, the main beans may be missing.");
+            warnMainNotMerged(path, e, "beans");
         }
     }
 
