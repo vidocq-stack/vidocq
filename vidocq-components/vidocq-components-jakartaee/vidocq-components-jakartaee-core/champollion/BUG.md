@@ -34,6 +34,16 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   instance, and a container rebuilt around it holds the same children, so each is walked once.
   `aValueMovedBackAndForthIsWalkedOnce` and `aContainerRebuiltAroundAWalkedValueDoesNotWalkItAgain` count the values
   visited (2,000,000 and 1,010,000 before, at most 10,000 now).
+- **Found in the second review**: that cache kept every container it walked, so each version of a wide object
+  rebuilt by an operation (`replace /w/k0`) and then walked (`move /w -> /a/w`) stayed alive until `apply` returned:
+  1.8 GB live for a 10,000-member object and a 680 KB patch, `OutOfMemoryError` under `-Xmx256m`. The pointer now
+  hands each container a mutation rebuilds (the root down to the one the last token changed) to the patch, which
+  drops its count, so the cache keeps what the document holds; a container shared through a copy is walked again at
+  most once per copy, and copies are bounded. `theContainersAnOperationRebuildsAreForgotten` and
+  `theContainersRebuiltUnderAMovedParentAreForgotten` count the containers kept after 300 rounds (2 and 3; 300 and
+  more before). A scalar was also refused at a level past the limit of a document built deeper, where the first
+  version accepted it: a scalar adds no level and is never refused (`aScalarIsNeverRefused`). A pointer took
+  10,001 tokens where 10,000 is its limit (`aPointerHoldsTenThousandTokensAtMost`).
 - **Limit used**: the system property, or the default. A JSON Patch has no factory, so a limit set on a parser or
   reader factory does not reach it; `configuration.adoc` says so.
 - **Change of behaviour**: a patch whose result would nest past the limit is refused where it was applied (or

@@ -57,8 +57,12 @@ public final class ChampollionJsonPatch implements JsonPatch {
     }
 
     @Override public <T extends JsonStructure> T apply(T target) {
+        return apply(target, new ApplyLimits(PatchLimits.maxCopySize(), NestingLimits.maxNestingDepth()));
+    }
+
+    /** {@link #apply(JsonStructure)} within {@code limits}, which a test may look into afterwards. */
+    <T extends JsonStructure> T apply(T target, ApplyLimits limits) {
         JsonStructure current = target;
-        var limits = new ApplyLimits(PatchLimits.maxCopySize(), NestingLimits.maxNestingDepth());
         for (JsonValue op : operations) {
             if (!(op instanceof JsonObject opObj)) {
                 throw new JsonException("Patch operation must be an object");
@@ -76,7 +80,7 @@ public final class ChampollionJsonPatch implements JsonPatch {
         String name = requireString(op, "op");
         return switch (name) {
             case "add" -> applyAdd(target, op, limits);
-            case "remove" -> applyRemove(target, op);
+            case "remove" -> applyRemove(target, op, limits);
             case "replace" -> applyReplace(target, op, limits);
             case "move" -> applyMove(target, op, limits);
             case "copy" -> applyCopy(target, op, limits);
@@ -89,19 +93,19 @@ public final class ChampollionJsonPatch implements JsonPatch {
         var pointer = pointerOf(op, "path");
         JsonValue value = requireMember(op, VALUE_MEMBER);
         limits.checkNesting(pointer, PATCH_VALUE_LEVEL, value);
-        return pointer.add(target, value);
+        return pointer.add(target, value, limits::forget);
     }
 
-    private JsonStructure applyRemove(JsonStructure target, JsonObject op) {
+    private JsonStructure applyRemove(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var pointer = pointerOf(op, "path");
-        return pointer.remove(target);
+        return pointer.remove(target, limits::forget);
     }
 
     private JsonStructure applyReplace(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var pointer = pointerOf(op, "path");
         JsonValue value = requireMember(op, VALUE_MEMBER);
         limits.checkNesting(pointer, PATCH_VALUE_LEVEL, value);
-        return pointer.replace(target, value);
+        return pointer.replace(target, value, limits::forget);
     }
 
     private JsonStructure applyMove(JsonStructure target, JsonObject op, ApplyLimits limits) {
@@ -109,8 +113,8 @@ public final class ChampollionJsonPatch implements JsonPatch {
         var path = pointerOf(op, "path");
         JsonValue moved = from.getValue(target);
         limits.checkNesting(path, from.tokenCount(), moved);
-        JsonStructure removed = from.remove(target);
-        return path.add(removed, moved);
+        JsonStructure removed = from.remove(target, limits::forget);
+        return path.add(removed, moved, limits::forget);
     }
 
     private JsonStructure applyCopy(JsonStructure target, JsonObject op, ApplyLimits limits) {
@@ -119,7 +123,7 @@ public final class ChampollionJsonPatch implements JsonPatch {
         JsonValue copied = from.getValue(target);
         limits.charge(copied);
         limits.checkNesting(path, from.tokenCount(), copied);
-        return path.add(target, copied);
+        return path.add(target, copied, limits::forget);
     }
 
     private JsonStructure applyTest(JsonStructure target, JsonObject op) {
@@ -138,16 +142,30 @@ public final class ChampollionJsonPatch implements JsonPatch {
      * {@link PatchLimits#MAX_COPY_SIZE} (BUG-20261206-107), and the nesting of the document it builds, against
      * {@link NestingLimits#MAX_NESTING_DEPTH} (BUG-20261210-63).
      */
-    private static final class ApplyLimits {
+    static final class ApplyLimits {
         private final long maxCopy;
         private final int maxDepth;
-        /** The levels of the containers this {@code apply} has walked, by identity (capped at {@code maxDepth}). */
+        /**
+         * The levels of the containers this {@code apply} has walked, by identity (capped at {@code maxDepth}). A
+         * container an operation rebuilds is forgotten: kept, every version of a wide object rebuilt at each operation
+         * stayed in memory until {@code apply} returned, gigabytes for a patch of a few hundred kilobytes.
+         */
         private final Map<JsonValue, Integer> levels = new IdentityHashMap<>();
         private long used;
 
         ApplyLimits(long maxCopy, int maxDepth) {
             this.maxCopy = maxCopy;
             this.maxDepth = maxDepth;
+        }
+
+        /** Forgets the levels of {@code replaced}, a container an operation rebuilt or dropped. */
+        void forget(JsonValue replaced) {
+            levels.remove(replaced);
+        }
+
+        /** The number of containers whose levels are kept. */
+        int remembered() {
+            return levels.size();
         }
 
         void charge(JsonValue copied) {
@@ -167,11 +185,13 @@ public final class ChampollionJsonPatch implements JsonPatch {
          * across a document built in memory deeper than the limit. The levels of a value are counted once per
          * {@code apply}: a value moved back and forth was walked whole at each move.
          *
-         * <p>The level checked is at least 1, so levels capped at the limit tell whether the value passes it.</p>
+         * <p>The level checked is at least 1, so levels capped at the limit tell whether the value passes it. A
+         * scalar adds no level: it is never refused, even at a level past the limit of a document built deeper.</p>
          */
         void checkNesting(ChampollionJsonPointer path, int sourceLevel, JsonValue value) {
             int level = path.tokenCount();
-            if (level > sourceLevel && PatchLimits.levels(value, maxDepth, levels) > maxDepth - level) {
+            int inserted = level > sourceLevel ? PatchLimits.levels(value, maxDepth, levels) : 0;
+            if (inserted > 0 && inserted > maxDepth - level) {
                 throw new JsonException("JSON Patch refused: the operation at " + abbreviate(path.toString())
                         + " nests the document deeper than " + maxDepth + " levels (system property "
                         + NestingLimits.MAX_NESTING_DEPTH + ")");

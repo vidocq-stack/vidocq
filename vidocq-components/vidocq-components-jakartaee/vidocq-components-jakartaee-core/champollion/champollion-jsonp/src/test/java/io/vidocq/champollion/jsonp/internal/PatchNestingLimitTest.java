@@ -213,6 +213,90 @@ class PatchNestingLimitTest {
         assertTrue(visits.get() <= 10_000, visits.get() + " values visited");
     }
 
+    /** An object of {@code size} members {@code k0, k1, ...}, each {@code member(i)}. */
+    private static JsonObject wide(int size, java.util.function.IntFunction<JsonValue> member) {
+        var members = new java.util.LinkedHashMap<String, JsonValue>();
+        for (int i = 0; i < size; i++) members.put("k" + i, member.apply(i));
+        return ChampollionJsonObject.of(members);
+    }
+
+    private static JsonObject op(String name, String from, String path) {
+        var op = Json.createObjectBuilder().add("op", name).add("path", path);
+        return from == null ? op.add("value", 1).build() : op.add("from", from).build();
+    }
+
+    /**
+     * Each round rebuilds a wide object, then moves it one level down, where its levels are counted, and back. The
+     * levels of every version stayed in the cache, with the version itself, until {@code apply} returned: 1.8 GB live
+     * for a 10,000-member object and a 680 KB patch. A rebuilt container is forgotten, so the cache keeps what the
+     * document holds now.
+     */
+    @Test
+    void theContainersAnOperationRebuildsAreForgotten() {
+        JsonObject doc = ChampollionJsonObject.of(Map.of("a", JsonValue.EMPTY_JSON_OBJECT,
+                "w", wide(1_000, Json::createValue)));
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < 300; i++) {
+            ops.add(op("replace", null, "/w/k0"));
+            ops.add(op("move", "/w", "/a/w"));
+            ops.add(op("move", "/a/w", "/w"));
+        }
+        var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, 500);
+        JsonObject result = new ChampollionJsonPatch(ops.build()).apply(doc, limits);
+        assertEquals(1_000, result.getJsonObject("w").size());
+        assertTrue(limits.remembered() <= 2, limits.remembered() + " containers remembered");
+    }
+
+    /** The same through a parent moved instead of the wide object, whose members are objects shared by every version. */
+    @Test
+    void theContainersRebuiltUnderAMovedParentAreForgotten() {
+        JsonObject doc = ChampollionJsonObject.of(Map.of("a", JsonValue.EMPTY_JSON_OBJECT,
+                "p", ChampollionJsonObject.of(Map.of("w", wide(1_000, _ -> JsonValue.EMPTY_JSON_OBJECT)))));
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < 300; i++) {
+            ops.add(op("replace", null, "/p/w/k0"));
+            ops.add(op("move", "/p", "/a/p"));
+            ops.add(op("move", "/a/p", "/p"));
+        }
+        var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, 500);
+        JsonObject result = new ChampollionJsonPatch(ops.build()).apply(doc, limits);
+        assertEquals(Json.createValue(1), result.getValue("/p/w/k0"));
+        // The members of w, the same empty object, one entry; the last w and p.
+        assertTrue(limits.remembered() <= 3, limits.remembered() + " containers remembered");
+    }
+
+    /**
+     * A scalar adds no level: in a document built in memory deeper than the limit, a scalar may go anywhere, and may
+     * replace a container, as before the nesting check. A container still may not go past the limit.
+     */
+    @Test
+    void aScalarIsNeverRefused() {
+        JsonValue deep = JsonValue.EMPTY_JSON_OBJECT;
+        for (int i = 0; i < 599; i++) deep = Json.createObjectBuilder().add("a", deep).build();
+        JsonObject doc = Json.createObjectBuilder(((JsonObject) deep)).add("s", 5).build();
+        String bottom = "/a".repeat(599);
+        var patch = new ChampollionJsonPatch((JsonArray) read("[{\"op\":\"add\",\"path\":\"" + bottom
+                + "/n\",\"value\":1},{\"op\":\"move\",\"from\":\"/s\",\"path\":\"" + bottom + "/s\"},"
+                + "{\"op\":\"replace\",\"path\":\"" + bottom + "\",\"value\":2}]"));
+        JsonObject result = patch.apply(doc);
+        assertEquals(Json.createValue(2), result.getValue(bottom));
+        var container = new ChampollionJsonPatch((JsonArray) read("[{\"op\":\"add\",\"path\":\"" + bottom
+                + "/n\",\"value\":[]}]"));
+        assertThrows(JsonException.class, () -> container.apply(doc));
+    }
+
+    /** A pointer holds 10,000 reference tokens at most: it took 10,001 (audit F-11). */
+    @Test
+    void aPointerHoldsTenThousandTokensAtMost() {
+        JsonObject doc = JsonValue.EMPTY_JSON_OBJECT;
+        var atTheLimit = new ChampollionJsonPointer("/a".repeat(10_000));
+        assertEquals(10_000, atTheLimit.tokenCount());
+        assertEquals("Member 'a' not found",
+                assertThrows(JsonException.class, () -> atTheLimit.getValue(doc)).getMessage());
+        var past = new ChampollionJsonPointer("/a".repeat(10_001));
+        assertTrue(assertThrows(JsonException.class, () -> past.getValue(doc)).getMessage().contains("too deep"));
+    }
+
     /**
      * The pointer walks down and builds the new containers back up without recursion: a pointer of thousands of
      * tokens into a document built in memory mutates on a small stack.

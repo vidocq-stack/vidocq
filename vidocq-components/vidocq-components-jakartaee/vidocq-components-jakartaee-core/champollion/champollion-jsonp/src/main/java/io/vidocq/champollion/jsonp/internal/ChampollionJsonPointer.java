@@ -29,6 +29,7 @@ import jakarta.json.JsonValue;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * Immutable {@link JsonPointer} implementation conforming to RFC 6901.
@@ -97,9 +98,9 @@ public final class ChampollionJsonPointer implements JsonPointer {
             if (c == '/') {
                 out.add(sb.toString());
                 sb.setLength(0);
-                // Security audit F-11: mutations recurse once per token, so a crafted pointer with
-                // tens of thousands of tokens would overflow the stack. Cap the depth here.
-                if (out.size() > MAX_TOKENS) throw new JsonException("JSON Pointer too deep: more than " + MAX_TOKENS + " tokens");
+                // Security audit F-11: cap the number of tokens. A '/' always starts one more token, so MAX_TOKENS
+                // tokens before it make one too many: the check after the add let MAX_TOKENS + 1 through.
+                if (out.size() >= MAX_TOKENS) throw new JsonException("JSON Pointer too deep: more than " + MAX_TOKENS + " tokens");
             } else if (c == '~') {
                 if (i + 1 >= len) throw new JsonException("Unfinished escape in JSON Pointer");
                 i++;
@@ -202,29 +203,48 @@ public final class ChampollionJsonPointer implements JsonPointer {
     // ===== Mutations (return NEW structure) =====
 
     @Override public <T extends JsonStructure> T add(T target, JsonValue value) {
-        return mutate(target, Op.ADD, value);
+        return mutate(target, Op.ADD, value, NOT_TOLD);
     }
 
     @Override public <T extends JsonStructure> T replace(T target, JsonValue value) {
-        return mutate(target, Op.REPLACE, value);
+        return mutate(target, Op.REPLACE, value, NOT_TOLD);
     }
 
     @Override public <T extends JsonStructure> T remove(T target) {
-        return mutate(target, Op.REMOVE, null);
+        return mutate(target, Op.REMOVE, null, NOT_TOLD);
+    }
+
+    /** {@link #add(JsonStructure, JsonValue)}, handing each container of {@code target} it rebuilds to {@code replaced}. */
+    <T extends JsonStructure> T add(T target, JsonValue value, Consumer<JsonValue> replaced) {
+        return mutate(target, Op.ADD, value, replaced);
+    }
+
+    /** {@link #replace(JsonStructure, JsonValue)}, handing each container it rebuilds to {@code replaced}. */
+    <T extends JsonStructure> T replace(T target, JsonValue value, Consumer<JsonValue> replaced) {
+        return mutate(target, Op.REPLACE, value, replaced);
+    }
+
+    /** {@link #remove(JsonStructure)}, handing each container it rebuilds to {@code replaced}. */
+    <T extends JsonStructure> T remove(T target, Consumer<JsonValue> replaced) {
+        return mutate(target, Op.REMOVE, null, replaced);
     }
 
     private enum Op { ADD, REPLACE, REMOVE }
 
+    /** Told of no replaced container: the mutations of the public API. */
+    private static final Consumer<JsonValue> NOT_TOLD = _ -> { };
+
     @SuppressWarnings("unchecked")
-    private <T extends JsonStructure> T mutate(T target, Op op, JsonValue value) {
+    private <T extends JsonStructure> T mutate(T target, Op op, JsonValue value, Consumer<JsonValue> replaced) {
         requireValidPointer();
         if (tokens.isEmpty()) {
             // Empty pointer = replace the whole document (add/replace) or forbidden (remove).
             if (op == Op.REMOVE) throw new JsonException("Cannot remove root document");
             if (!(value instanceof JsonStructure s)) throw new JsonException("Root replacement must be object or array");
+            replaced.accept(target);
             return (T) s;
         }
-        return (T) mutateAlong(target, op, value);
+        return (T) mutateAlong(target, op, value, replaced);
     }
 
     /** The number of reference tokens: the level, below the root, of the value this pointer names. */
@@ -235,11 +255,13 @@ public final class ChampollionJsonPointer implements JsonPointer {
     /**
      * Walks down to the parent of the last token, mutates it, then builds each container on the way back up with its
      * new child. The walk keeps the containers in a list, not in stack frames: a pointer of thousands of tokens into
-     * a document built in memory recursed once per token and overflowed the stack (BUG-20261210-63).
+     * a document built in memory recursed once per token and overflowed the stack (BUG-20261210-63). Once the new
+     * document is built, each container it replaces, from the root down to the one the last token changed, is handed
+     * to {@code replaced}.
      */
-    private JsonValue mutateAlong(JsonValue target, Op op, JsonValue value) {
+    private JsonValue mutateAlong(JsonValue target, Op op, JsonValue value, Consumer<JsonValue> replaced) {
         int last = tokens.size() - 1;
-        List<JsonValue> parents = new ArrayList<>(last);
+        List<JsonValue> parents = new ArrayList<>(last + 1);
         JsonValue current = target;
         for (int i = 0; i < last; i++) {
             parents.add(current);
@@ -249,6 +271,8 @@ public final class ChampollionJsonPointer implements JsonPointer {
         for (int i = last - 1; i >= 0; i--) {
             result = withChild(parents.get(i), tokens.get(i), result);
         }
+        parents.add(current);
+        parents.forEach(replaced);
         return result;
     }
 
