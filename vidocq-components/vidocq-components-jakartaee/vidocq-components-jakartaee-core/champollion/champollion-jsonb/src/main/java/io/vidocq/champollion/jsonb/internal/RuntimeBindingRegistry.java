@@ -464,14 +464,19 @@ final class RuntimeBindingRegistry {
         if (type.isRecord()) {
             for (RecordComponent component : type.getRecordComponents()) todo.add(component.getGenericType());
         } else if (holdsMembers(type)) {
-            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
-                for (Field field : c.getDeclaredFields()) {
-                    if (!Modifier.isStatic(field.getModifiers())) todo.add(field.getGenericType());
-                }
+            addBeanMembers(type, todo);
+        }
+    }
+
+    /** Queues the types of the instance fields of a bean and its superclasses, then of its public getters. */
+    private static void addBeanMembers(Class<?> type, java.util.Deque<Type> todo) {
+        for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+            for (Field field : c.getDeclaredFields()) {
+                if (!Modifier.isStatic(field.getModifiers())) todo.add(field.getGenericType());
             }
-            for (Method method : type.getMethods()) {
-                if (isGetter(method)) todo.add(method.getGenericReturnType());
-            }
+        }
+        for (Method method : type.getMethods()) {
+            if (isGetter(method)) todo.add(method.getGenericReturnType());
         }
     }
 
@@ -588,7 +593,7 @@ final class RuntimeBindingRegistry {
          */
         private void writeHandedBack(JsonGenerator g, Object value) {
             Class<?> type = value.getClass();
-            BindingWriter writer = BELOW_TYPE_INFO.get(type) ? subtypeWriters.get(type) : writerFor(type);
+            BindingWriter writer = Boolean.TRUE.equals(BELOW_TYPE_INFO.get(type)) ? subtypeWriters.get(type) : writerFor(type);
             if (writer instanceof SerializerCodec codec && codec.bearer.equals(bearer)) {
                 codec.own.write(g, value);
             } else {

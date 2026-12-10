@@ -686,15 +686,16 @@ class InheritedTypeCodecsTest {
                 assertTrue(e.getMessage().contains(Veiled.class.getName()), e.getMessage());
                 assertTrue(e.getMessage().contains(Masked.class.getName()), e.getMessage());
             }
-            assertThrows(JsonbException.class,
-                    () -> jsonb.toJson(new TwoCodecs(), Veiled.class));
+            TwoCodecs two = new TwoCodecs();
+            assertThrows(JsonbException.class, () -> jsonb.toJson(two, Veiled.class));
             assertEquals("\"hidden\"", jsonb.toJson(new Closer()));
             assertEquals("{\"wrapped\":\"hidden\"}", jsonb.toJson(new Closer(), Veiled.class));
         }
         ChampollionJsonb withBinding = new ChampollionJsonbBuilder().withStaticBindings(List.of(
                 new FixedBinding<>(TwoCodecs.class, "two"))).buildChampollion();
-        assertThrows(JsonbException.class,
-                () -> withBinding.toJson(new TwoCodecs()), "a generated binding does not write it either");
+        TwoCodecs two = new TwoCodecs();
+        assertThrows(JsonbException.class, () -> withBinding.toJson(two),
+                "a generated binding does not write it either");
     }
 
     @Test
