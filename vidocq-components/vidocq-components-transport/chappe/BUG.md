@@ -167,6 +167,9 @@ cause hypothesis, and status.
   `tryLock` bounded by its deadline (past it, `DEADLINE_EXCEEDED`; interruptible), and `close()` takes only the
   state lock: a connection that opens after `close()` is closed by its call, which gets the `IllegalStateException`
   of a closed client. No public API change.
+- **Still open**: the host name of the target is resolved (`new InetSocketAddress(host, port)`) before the watchdog
+  starts: a slow DNS resolution is bounded by the resolver's own timeouts, not by `connectTimeout`, and still runs
+  under the opening lock (other calls wait at most to their deadline).
 
 ## BUG-20261210-3 — gRPC: the message of a handler's exception was sent to the client
 
