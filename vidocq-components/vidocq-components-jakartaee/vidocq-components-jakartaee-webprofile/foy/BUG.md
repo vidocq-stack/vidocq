@@ -1,5 +1,30 @@
 # BUG.md — foy
 
+## BUG-20261210-52 — WebSocket: an idle timeout the application sets is bounded by Chappe's own 60 seconds
+
+- Date: 2026-12-10.
+- Symptom: Chappe's WebSocket connection has its own idle bound (`WebSocket.idleTimeout`, 60 s by default, a peer
+  that answers its pings kept open), and Foy's session timer is independent of it. `Session.setMaxIdleTimeout` and
+  `setDefaultMaxSessionIdleTimeout` changed only Foy's timer: a peer that answers no ping was cut by Chappe after
+  60 s even under a ten-minute timeout, and `setMaxIdleTimeout(0)` (no timeout, Jakarta WebSocket API) still left
+  Chappe's 60 s in force.
+- Repro: `TransportIdleTimeoutTest` (`foy-websocket`): the transport never received the timeout the application set,
+  before or after the open, on the session or on the container; `WebSocketTakeoverCallbackErrorTest`
+  (`foy-core`): `anIdleTimeoutGivenToThePeerReachesTheTransport` holds the bridge to Chappe's socket.
+- Cause: the SPI had no way to give the transport an idle bound (`WebSocketPeer` had `maxMessageSize` only).
+- Status: FIXED on `fix/foy-servlet-limits`. New `WebSocketPeer.idleTimeout(Duration)`, a default method that does
+  nothing (no SPI break); Foy's takeover forwards it to Chappe's `WebSocket.idleTimeout`, ignoring a socket without
+  one. A timeout the application sets, on the session or as the container's default, goes to the transport at the
+  open and at each change, under the lock of the message limits, as twice the timeout and 10 s
+  (`FoySession.transportIdleTimeout`; `Duration.ZERO`, no bound, for `0` or less). Chappe counts as activity all that
+  Foy's timer counts and more, and pings at half its bound: its ping comes 5 s after Foy's timer closed the session,
+  so a timeout the application sets still sends no ping (`SessionEndToEndTest.aVanishedPeerIsCutByTheIdleTimeout`
+  saw Chappe's ping before Foy's Close when the bound was the timeout itself), and Chappe's bound is a backstop. The
+  container's own default (two minutes, or the context parameter `io.vidocq.foy.websocket.idle-timeout`, `0`
+  included) leaves Chappe its 60 s, within which Chappe's pings keep a live peer open.
+- Open: a peer that answers pings still holds its connection for as long as it likes under the container's default
+  (BUG-20261210-11): that needs a connection cap in Chappe, not part of this fix.
+
 ## BUG-20261210-51 — `getContentLengthLong()` throws on a Content-Length that is not one number
 
 - Date: 2026-12-10.

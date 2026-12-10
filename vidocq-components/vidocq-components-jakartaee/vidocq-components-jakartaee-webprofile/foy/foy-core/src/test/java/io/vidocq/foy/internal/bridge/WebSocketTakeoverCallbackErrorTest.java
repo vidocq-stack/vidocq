@@ -114,6 +114,29 @@ class WebSocketTakeoverCallbackErrorTest {
         assertEquals(0, closes.get(), "the session was not closed");
     }
 
+    /** The idle timeout a listener gives its peer reaches Chappe's socket (BUG-20261210-52). */
+    @Test
+    void anIdleTimeoutGivenToThePeerReachesTheTransport() throws IOException {
+        var socket = new TimedWebSocket();
+        var takeover = new WebSocketTakeover(new Handler(new TimingListener(Duration.ofMinutes(10))), context,
+                getClass().getClassLoader(), NO_BOUND_REACHED);
+
+        takeover.onOpen(socket, null);
+
+        assertEquals(Duration.ofMinutes(10), socket.idle);
+    }
+
+    /** A transport whose {@code WebSocket} has no settable idle timeout keeps its own: the listener is not failed. */
+    @Test
+    void anIdleTimeoutGivenToATransportWithoutOneIsIgnored() {
+        var takeover = new WebSocketTakeover(new Handler(new TimingListener(Duration.ZERO)), context,
+                getClass().getClassLoader(), NO_BOUND_REACHED);
+
+        assertDoesNotThrow(() -> takeover.onOpen(new StubWebSocket(), null));
+
+        assertEquals(0, closes.get(), "the session was not closed");
+    }
+
     private WebSocketTakeover openTakeover(FailingListener listener) throws IOException {
         var takeover = new WebSocketTakeover(new Handler(listener), context, getClass().getClassLoader(),
                 NO_BOUND_REACHED);
@@ -168,8 +191,34 @@ class WebSocketTakeoverCallbackErrorTest {
         }
     }
 
+    /** A listener that gives its peer an idle timeout at its open. */
+    private final class TimingListener implements WebSocketListener {
+        private final Duration timeout;
+
+        TimingListener(Duration timeout) {
+            this.timeout = timeout;
+        }
+
+        @Override
+        public void onOpen(io.vidocq.foy.spi.websocket.WebSocketPeer peer) {
+            peer.idleTimeout(timeout);
+        }
+
+        @Override
+        public void onClose(int code, String reason) {
+            closes.incrementAndGet();
+        }
+    }
+
+    /** A connection whose idle timeout can be set, from the thread of the open. */
+    private static final class TimedWebSocket extends StubWebSocket {
+        private Duration idle;
+
+        @Override public void idleTimeout(Duration timeout) { idle = timeout; }
+    }
+
     /** A connection that accepts every Close. */
-    private static final class StubWebSocket implements WebSocket {
+    private static class StubWebSocket implements WebSocket {
         @Override public void close(int code, String reason) { /* accepted */ }
         @Override public boolean sendClose(int code, String reason) { return true; }
         @Override public void abort() { /* nothing to cut */ }

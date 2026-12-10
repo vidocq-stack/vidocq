@@ -737,6 +737,13 @@ final class WebSocketTakeover implements WebSocketHandler {
                 // A WebSocket without a settable limit (one written before it) keeps its own bound.
             }
         }
+        @Override public void idleTimeout(Duration timeout) {
+            try {
+                ws.idleTimeout(timeout);
+            } catch (UnsupportedOperationException _) {
+                // A WebSocket without a settable idle timeout (one written before it) keeps its own bound.
+            }
+        }
 
         private void send(Send send) throws IOException {
             try {

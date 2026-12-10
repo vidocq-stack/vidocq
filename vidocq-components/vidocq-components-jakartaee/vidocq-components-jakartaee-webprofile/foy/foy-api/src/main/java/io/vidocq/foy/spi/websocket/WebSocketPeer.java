@@ -22,6 +22,7 @@ package io.vidocq.foy.spi.websocket;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 
 /**
  * The sending side of one open WebSocket connection, handed to
@@ -124,6 +125,21 @@ public interface WebSocketPeer {
      * @param bytes the longest message, in bytes, at least {@code 0}
      */
     default void maxMessageSize(int bytes) {
+        // a transport without a settable bound keeps its own
+    }
+
+    /**
+     * Sets how long the transport keeps the connection without activity before it ends it, counted from the last
+     * activity; {@link Duration#ZERO} or a negative duration for no bound. A listener whose idle timeout the
+     * application set calls it, so that the transport's own bound neither ends the connection before that timeout
+     * nor outlives one the application removed. With Chappe the bound starts at 60 seconds, within which pings keep
+     * a live peer open.
+     *
+     * <p>By default it does nothing: a transport that sets no such bound keeps its own.
+     *
+     * @param timeout the idle timeout, not {@code null}
+     */
+    default void idleTimeout(Duration timeout) {
         // a transport without a settable bound keeps its own
     }
 }

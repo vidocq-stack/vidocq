@@ -26,6 +26,7 @@ import java.io.InterruptedIOException;
 import java.net.InetSocketAddress;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -33,6 +34,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * A transport that records what the session writes. Like Chappe's peer, it is thread-safe, each
@@ -75,6 +77,8 @@ final class FakePeer implements WebSocketPeer {
     private volatile boolean holdBeforeTheFrame;
     private volatile boolean closesFail;
     private volatile int maxMessageSize = -1;
+    /** The last idle timeout the session gave the transport, {@code null} before any. */
+    private final AtomicReference<Duration> idleTimeout = new AtomicReference<>();
     /** Armed by {@link #holdNextLimit()}: the next limit waits on it. */
     private volatile CountDownLatch limitGate;
     private volatile CountDownLatch heldLimit;
@@ -271,6 +275,16 @@ final class FakePeer implements WebSocketPeer {
     /** The last limit of a message the session gave the transport, {@code -1} before any. */
     int maxMessageSize() {
         return maxMessageSize;
+    }
+
+    @Override
+    public void idleTimeout(Duration timeout) {
+        idleTimeout.set(timeout);
+    }
+
+    /** The last idle timeout the session gave the transport, {@code null} when it kept the transport's own. */
+    Duration idleTimeout() {
+        return idleTimeout.get();
     }
 
     private void control(String kind, ByteBuffer data) throws IOException {

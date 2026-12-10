@@ -100,6 +100,13 @@ final class FoySession implements Session, WebSocketListener {
      */
     static final Duration CLOSE_ANSWER_WAIT = Duration.ofMillis(250);
 
+    /**
+     * What the transport's idle bound adds to twice a timeout the application sets: its ping, at half that bound, then
+     * comes 5 seconds after this session's timer expired, however short the timeout, even on a loaded machine
+     * ({@link #transportIdleTimeout(long)}).
+     */
+    static final Duration TRANSPORT_IDLE_MARGIN = Duration.ofSeconds(10);
+
     private final FoyServerContainer container;
     /** This connection's config: the registered one with this connection's own user properties. */
     private final ConnectionConfig config;
@@ -147,13 +154,16 @@ final class FoySession implements Session, WebSocketListener {
     private volatile long maxIdleTimeout;
     /** The idle timeout is the container's default: a quiet session is pinged before it expires. */
     private volatile boolean keepAlive;
+    /** The application set the idle timeout: the transport's idle bound follows it (BUG-20261210-52). */
+    private volatile boolean idleTimeoutSetByApplication;
     /** A keep-alive ping went out and the peer sent nothing since. */
     private volatile boolean pingUnanswered;
     private volatile int maxTextMessageBufferSize;
     private volatile int maxBinaryMessageBufferSize;
     /**
      * Orders the changes of the two message limits with what they give the transport: two setters on two threads
-     * cannot leave it the bound one of them computed before the other changed its limit.
+     * cannot leave it the bound one of them computed before the other changed its limit. It orders the idle timeout
+     * the same way.
      */
     private final ReentrantLock limitLock = new ReentrantLock();
 
@@ -188,6 +198,7 @@ final class FoySession implements Session, WebSocketListener {
         this.localAddress = request.localAddress();
         this.maxIdleTimeout = container.getDefaultMaxSessionIdleTimeout();
         this.keepAlive = container.keepsAlive() && maxIdleTimeout > 0;
+        this.idleTimeoutSetByApplication = container.idleTimeoutSetByApplication();
         this.maxTextMessageBufferSize = container.getDefaultMaxTextMessageBufferSize();
         this.maxBinaryMessageBufferSize = container.getDefaultMaxBinaryMessageBufferSize();
         this.timer = new SessionTimer(this::idleTimedOut, task -> applicationThread("foy-websocket-timer-", task));
@@ -216,6 +227,7 @@ final class FoySession implements Session, WebSocketListener {
         applicationLoader = Thread.currentThread().getContextClassLoader();
         peer.set(opened);
         changeLimits(() -> { });
+        changeIdleTimeout(() -> { });
         Map<String, Object> properties = config.getUserProperties();
         if (opened.remoteAddress() != null) {
             properties.put(REMOTE_ADDRESS, opened.remoteAddress());
@@ -437,15 +449,52 @@ final class FoySession implements Session, WebSocketListener {
     /**
      * No frame in or out for {@code milliseconds} closes the session with 1001, which {@code Endpoint.onClose}
      * hears as 1006, {@code "idle timeout"}; {@code 0} or less for none. The container sends no keep-alive ping
-     * within a timeout the application sets.
+     * within a timeout the application sets. The transport's own idle bound follows it, none included, so that it
+     * neither ends the session first nor outlives the application's choice (BUG-20261210-52,
+     * {@link #transportIdleTimeout(long)}).
      */
     @Override
     public void setMaxIdleTimeout(long milliseconds) {
-        keepAlive = false;
-        maxIdleTimeout = milliseconds;
+        changeIdleTimeout(() -> {
+            keepAlive = false;
+            idleTimeoutSetByApplication = true;
+            maxIdleTimeout = milliseconds;
+        });
         if (open) {
             timer.idle(milliseconds);
         }
+    }
+
+    /**
+     * Runs {@code change} on the idle timeout, then gives the transport, once it is set, the idle bound of a timeout
+     * the application set ({@link #transportIdleTimeout(long)}). The container's own default leaves the transport its
+     * bound, within which the transport's pings keep a live peer open. Under {@link #limitLock}: the timeout set last
+     * is the one the transport keeps.
+     */
+    private void changeIdleTimeout(Runnable change) {
+        limitLock.lock();
+        try {
+            change.run();
+            WebSocketPeer transport = peer.get();
+            if (transport != null && idleTimeoutSetByApplication) {
+                transport.idleTimeout(transportIdleTimeout(maxIdleTimeout));
+            }
+        } finally {
+            limitLock.unlock();
+        }
+    }
+
+    /**
+     * The transport's idle bound under the session's idle timeout of {@code milliseconds}: {@link Duration#ZERO}, no
+     * bound, for none; otherwise twice the timeout and {@link #TRANSPORT_IDLE_MARGIN}. The transport counts as activity
+     * all that the session's timer counts, and more; it pings a quiet peer at half its bound, so its ping would come
+     * only after this session's timer closed the session: a timeout the application sets stays the plain one of the
+     * API, with no ping, and the transport's bound is left as a backstop.
+     */
+    static Duration transportIdleTimeout(long milliseconds) {
+        return milliseconds > 0
+                ? Duration.ofMillis(milliseconds).multipliedBy(2).plus(TRANSPORT_IDLE_MARGIN)
+                : Duration.ZERO;
     }
 
     @Override

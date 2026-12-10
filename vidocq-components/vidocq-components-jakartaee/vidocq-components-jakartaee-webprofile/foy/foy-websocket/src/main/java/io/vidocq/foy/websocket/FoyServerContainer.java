@@ -71,6 +71,8 @@ final class FoyServerContainer implements ServerContainer {
     private volatile long maxSessionIdleTimeout;
     /** Whether {@link #maxSessionIdleTimeout} is the container's own, which pings keep live peers within. */
     private volatile boolean keepAlive;
+    /** Whether the application set {@link #maxSessionIdleTimeout}: the transport then takes it as its own bound. */
+    private volatile boolean idleTimeoutSetByApplication;
     private final SessionLimits limits;
     private volatile int maxTextMessageBufferSize = DEFAULT_MAX_MESSAGE_SIZE;
     private volatile int maxBinaryMessageBufferSize = DEFAULT_MAX_MESSAGE_SIZE;
@@ -306,17 +308,27 @@ final class FoyServerContainer implements ServerContainer {
     /**
      * Replaces the idle timeout of the sessions opened from now on; {@code 0} or less for none. A timeout the
      * application sets is the plain one of the API: no frame in or out for that long closes the session, and the
-     * container sends no ping.
+     * container sends no ping. The transport's own idle bound of those sessions becomes this timeout too
+     * (BUG-20261210-52).
      */
     @Override
     public void setDefaultMaxSessionIdleTimeout(long timeout) {
         keepAlive = false;
+        idleTimeoutSetByApplication = true;
         maxSessionIdleTimeout = timeout;
     }
 
     /** Whether the sessions opened now keep their peer alive with pings within the default idle timeout. */
     boolean keepsAlive() {
         return keepAlive;
+    }
+
+    /**
+     * Whether the application set the idle timeout of the sessions opened now: the transport's idle bound then
+     * follows it, where the container's own default leaves the transport its bound.
+     */
+    boolean idleTimeoutSetByApplication() {
+        return idleTimeoutSetByApplication;
     }
 
     /** The bounds of the sessions. */
