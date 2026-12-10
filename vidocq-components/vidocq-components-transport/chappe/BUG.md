@@ -102,6 +102,28 @@ cause hypothesis, and status.
   PRIORITY on HEADERS) and throw `FRAME_SIZE_ERROR`. A pad length of the whole payload or more stays a
   `PROTOCOL_ERROR` (§6.1). No public API change.
 
+## BUG-20261210-3 — gRPC: the message of a handler's exception was sent to the client
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-websocket-static-grpc`
+- **Module**: `chappe-http` (`GrpcCallRunner`), `chappe-api` (`DefaultRouterBuilder`, `GrpcWebBufferedCall`)
+- **Origin**: security review; read, then reproduced with unit tests
+- **Symptom**: a gRPC or gRPC-Web handler that threw ended its call `INTERNAL` with `grpc-message` set to the
+  exception's message, whatever it held: a JDBC URL, a file path, a class name (CWE-209). The gRPC-Web path over
+  HTTP/1.1 did not log the failure at all.
+- **Minimal repro**: `GrpcCallRunnerFailureTest.theMessageOfAnExceptionOfTheHandlerIsNotSent` (HTTP/2 and gRPC-Web
+  over HTTP/2) and `GrpcWebFailureMessageTest.theMessageOfAnExceptionOfTheHandlerIsNotSent` (gRPC-Web over
+  HTTP/1.1): a handler throws `IllegalStateException("jdbc:postgresql://... password=s3cret")`, the client got it
+  as `grpc-message`.
+- **Cause**: both catch blocks completed the call with `String.valueOf(e.getMessage())`.
+- **Fix**: the call ends `INTERNAL` with `internal error`, and the failure is logged at `WARNING` with its stack
+  trace. A request Chappe could not read keeps its message, written by Chappe (`GrpcFrameException` over HTTP/2, a
+  new package-private `GrpcWebBufferedCall.FrameException` over HTTP/1.1), logged at `DEBUG`; a failure past the
+  deadline still ends `DEADLINE_EXCEEDED`, logged at `DEBUG`. The status code does not change (grpc-java answers
+  `UNKNOWN`); a handler that wants another message completes the call itself. Visible change: `grpc-message` of a
+  failed call; `Http2GrpcTransportTest.assertHandlerFailureEndsTheCallInternal` now expects `internal error`. No
+  public API change.
+
 ## BUG-20261210-4 — `Filter.gzip` compressed the whole response body into memory before sending it
 
 - **Date**: 2026-12-10

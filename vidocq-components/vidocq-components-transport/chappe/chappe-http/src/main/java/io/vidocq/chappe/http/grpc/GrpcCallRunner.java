@@ -43,6 +43,16 @@ final class GrpcCallRunner {
     /** Codecs advertised by the server in {@code grpc-accept-encoding}. */
     static final String SERVER_ACCEPT_ENCODING = "identity, gzip";
 
+    /**
+     * The message of the INTERNAL status of a call whose handler threw: the exception's own message, which may name a
+     * driver, a file or a class, stays in the server's log (BUG-20261210-3).
+     */
+    static final String INTERNAL_ERROR_MESSAGE = "internal error";
+
+    private static final String DEADLINE_EXCEEDED_MESSAGE = "deadline exceeded";
+
+    private static final System.Logger LOG = System.getLogger(GrpcCallRunner.class.getName());
+
     private GrpcCallRunner() {}
 
     /** The message of the UNIMPLEMENTED status sent for a request codec the server cannot read. */
@@ -78,7 +88,9 @@ final class GrpcCallRunner {
 
     /**
      * Runs {@code handler} on {@code call}. A handler that returns without completing the call
-     * completes it with OK; one that throws completes it with INTERNAL and the exception message.
+     * completes it with OK; one that throws completes it with INTERNAL and {@link #INTERNAL_ERROR_MESSAGE}, the
+     * exception logged at WARNING, unless it is a {@link GrpcFrameException}: Chappe could not read the request,
+     * and says why.
      * <p>
      * With a deadline ({@code deadlineNanoTime >= 0}), a watchdog virtual thread runs in parallel:
      * on expiry it cancels the stream (unblocking {@link GrpcCall#receive()}) and then attempts
@@ -107,18 +119,34 @@ final class GrpcCallRunner {
             }
         } catch (Exception | LinkageError | AssertionError | StackOverflowError e) {
             // A class that does not link fails the call as an exception does, never leaves it open (CHAPPE-054).
+            // Past the deadline, the failure is most likely the watchdog's cancel (a send it woke
+            // fails): the call ended for its deadline, whichever thread completes it first.
+            boolean pastDeadline = deadlineNanoTime >= 0L && System.nanoTime() - deadlineNanoTime >= 0L;
+            String message = failureMessage(e, pastDeadline);
             if (!completed.get()) {
-                // Past the deadline, the failure is most likely the watchdog's cancel (a send it woke
-                // fails): the call ended for its deadline, whichever thread completes it first.
-                if (deadlineNanoTime >= 0L && System.nanoTime() - deadlineNanoTime >= 0L) {
-                    completeQuietly(call, GrpcStatus.DEADLINE_EXCEEDED, "deadline exceeded");
-                } else {
-                    completeQuietly(call, GrpcStatus.INTERNAL, String.valueOf(e.getMessage()));
-                }
+                completeQuietly(call, pastDeadline ? GrpcStatus.DEADLINE_EXCEEDED : GrpcStatus.INTERNAL, message);
             }
         } finally {
             if (watchdog != null) watchdog.interrupt();
         }
+    }
+
+    /**
+     * The status message of a call whose handler threw {@code failure}, which this logs: a request Chappe could not
+     * read keeps its message, written by Chappe, and is logged at DEBUG, as a failure past the deadline is; any other
+     * failure is the application's, logged at WARNING, and the client gets {@link #INTERNAL_ERROR_MESSAGE}.
+     */
+    private static String failureMessage(Throwable failure, boolean pastDeadline) {
+        if (pastDeadline) {
+            LOG.log(System.Logger.Level.DEBUG, "gRPC handler failed past its deadline", failure);
+            return DEADLINE_EXCEEDED_MESSAGE;
+        }
+        if (failure instanceof GrpcFrameException) {
+            LOG.log(System.Logger.Level.DEBUG, "gRPC request refused: {0}", failure.getMessage());
+            return failure.getMessage();
+        }
+        LOG.log(System.Logger.Level.WARNING, "gRPC handler failed", failure);
+        return INTERNAL_ERROR_MESSAGE;
     }
 
     /**
@@ -159,6 +187,6 @@ final class GrpcCallRunner {
         // Cancel the stream first: it unblocks a handler stuck in receive() and toggles
         // isCancelled() for polling loops.
         stream.cancel();
-        completeQuietly(call, GrpcStatus.DEADLINE_EXCEEDED, "deadline exceeded");
+        completeQuietly(call, GrpcStatus.DEADLINE_EXCEEDED, DEADLINE_EXCEEDED_MESSAGE);
     }
 }

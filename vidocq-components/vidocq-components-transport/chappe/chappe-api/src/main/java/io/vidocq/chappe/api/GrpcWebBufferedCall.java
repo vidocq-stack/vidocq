@@ -23,6 +23,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Serial;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.Locale;
@@ -102,17 +103,31 @@ final class GrpcWebBufferedCall implements GrpcCall {
         if (compressed != 0) {
             // Buffered V1: inbound compression not implemented (H1 is only a fallback
             // for browsers, which almost never send gzip payloads).
-            throw new IOException("compressed inbound message not supported in HTTP/1.1 gRPC-Web fallback");
+            throw new FrameException("compressed inbound message not supported in HTTP/1.1 gRPC-Web fallback");
         }
         int b1 = bodyStream.read();
         int b2 = bodyStream.read();
         int b3 = bodyStream.read();
         int b4 = bodyStream.read();
-        if ((b1 | b2 | b3 | b4) < 0) throw new IOException("truncated gRPC frame header");
+        if ((b1 | b2 | b3 | b4) < 0) throw new FrameException("truncated gRPC frame header");
         int len = ((b1 & 0xFF) << 24) | ((b2 & 0xFF) << 16) | ((b3 & 0xFF) << 8) | (b4 & 0xFF);
         byte[] payload = bodyStream.readNBytes(len);
-        if (payload.length != len) throw new IOException("truncated gRPC payload");
+        if (payload.length != len) throw new FrameException("truncated gRPC payload");
         return payload;
+    }
+
+    /**
+     * A request this call cannot read. Its message, written by Chappe, is the status message the client gets when the
+     * handler lets it through; any other exception of a handler is answered with a fixed message (BUG-20261210-3).
+     */
+    static final class FrameException extends IOException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        FrameException(String message) {
+            super(message);
+        }
     }
 
     @Override

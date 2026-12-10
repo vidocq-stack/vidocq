@@ -319,7 +319,8 @@ class Http2GrpcTransportTest {
             var seq = readUntilEndStream(in, 1);
 
             assertEquals("13", seq.trailers().get("grpc-status"));
-            assertEquals(failure.getMessage(), seq.trailers().get("grpc-message"));
+            // The exception's own message stays on the server (BUG-20261210-3).
+            assertEquals("internal error", seq.trailers().get("grpc-message"));
         }
     }
 

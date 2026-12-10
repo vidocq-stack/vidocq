@@ -71,6 +71,9 @@ final class DefaultRouterBuilder implements Router.Builder {
 
     private static final System.Logger LOG = System.getLogger(DefaultRouterBuilder.class.getName());
 
+    /** The status message of a gRPC-Web call over HTTP/1.1 whose handler threw (BUG-20261210-3). */
+    static final String GRPC_INTERNAL_ERROR_MESSAGE = "internal error";
+
     private final List<Route> routes = new ArrayList<>();
     private final List<Mount> mounts = new ArrayList<>();
     private final List<Filter> filters = new ArrayList<>();
@@ -332,14 +335,30 @@ final class DefaultRouterBuilder implements Router.Builder {
             }
         } catch (Exception | LinkageError | AssertionError | StackOverflowError e) {
             // A class that does not link fails the call as an exception does, never leaves it open (CHAPPE-054).
+            String message = grpcWebFailureMessage(e);
             if (!call.isCompleted()) {
                 try {
-                    call.complete(GrpcStatus.INTERNAL, String.valueOf(e.getMessage()));
+                    call.complete(GrpcStatus.INTERNAL, message);
                 } catch (IOException _) {
                     // lost connection
                 }
             }
         }
+    }
+
+    /**
+     * The status message of a gRPC-Web call over HTTP/1.1 whose handler threw {@code failure}, which this logs: a
+     * request the call could not read keeps its message, written by Chappe, logged at DEBUG; any other failure is the
+     * application's, logged at WARNING, and the client gets {@link #GRPC_INTERNAL_ERROR_MESSAGE}, not the exception's
+     * message, which may name a driver, a file or a class (BUG-20261210-3).
+     */
+    static String grpcWebFailureMessage(Throwable failure) {
+        if (failure instanceof GrpcWebBufferedCall.FrameException) {
+            LOG.log(System.Logger.Level.DEBUG, "gRPC-Web request refused: {0}", failure.getMessage());
+            return failure.getMessage();
+        }
+        LOG.log(System.Logger.Level.WARNING, "gRPC-Web handler failed", failure);
+        return GRPC_INTERNAL_ERROR_MESSAGE;
     }
 
     private static boolean isGrpcContentType(String ct) {
