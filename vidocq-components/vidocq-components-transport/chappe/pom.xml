@@ -222,5 +222,42 @@
                 </plugins>
             </build>
         </profile>
+        <profile>
+            <!--
+                palantir-java-format, up to 2.103.0, fails on JDK 27 (NoSuchFieldError on
+                JCCompilationUnit.endPositions, which JDK-8372948 removed; palantir-java-format#1785,
+                fix pending in #1786). On JDK 27 and later the format check is skipped, with a warning:
+                CI builds on JDK 25 and still enforces it. Format with `spotless:apply` on JDK 25.
+                Remove this profile once a palantir-java-format release runs on JDK 27 (Vidocq/vidocq#1012).
+            -->
+            <id>spotless-off-on-jdk27</id>
+            <activation>
+                <jdk>[27,)</jdk>
+            </activation>
+            <properties>
+                <spotless.check.skip>true</spotless.check.skip>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.apache.maven.plugins</groupId>
+                        <artifactId>maven-antrun-plugin</artifactId>
+                        <inherited>false</inherited>
+                        <executions>
+                            <execution>
+                                <id>spotless-off-on-jdk27</id>
+                                <phase>validate</phase>
+                                <goals><goal>run</goal></goals>
+                                <configuration>
+                                    <target>
+                                        <echo level="warning">JDK ${java.version}: the Spotless format check of Chappe is skipped (palantir-java-format does not run on JDK 27 yet, Vidocq/vidocq#1012). Run spotless:apply on JDK 25 before you push.</echo>
+                                    </target>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
     </profiles>
 </project>
