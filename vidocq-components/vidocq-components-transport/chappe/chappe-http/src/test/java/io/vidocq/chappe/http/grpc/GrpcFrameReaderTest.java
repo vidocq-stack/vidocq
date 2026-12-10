@@ -92,6 +92,11 @@ class GrpcFrameReaderTest {
             public int read() throws IOException {
                 throw new IOException("connection reset");
             }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                throw new IOException("connection reset");
+            }
         };
 
         var first = assertThrows(IOException.class, () -> reader.readMessage(broken));

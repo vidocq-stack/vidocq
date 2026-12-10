@@ -23,6 +23,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.time.Duration;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -144,6 +145,14 @@ public final class GrpcWebCallImpl implements GrpcCall {
             return new InputStream() {
                 @Override
                 public int read() throws IOException {
+                    throw new GrpcFrameException(why);
+                }
+
+                // As InputStream.read(byte[], int, int): no byte asked, none read; otherwise the refusal.
+                @Override
+                public int read(byte[] b, int off, int len) throws IOException {
+                    Objects.checkFromIndexSize(off, len, b.length);
+                    if (len == 0) return 0;
                     throw new GrpcFrameException(why);
                 }
             };
