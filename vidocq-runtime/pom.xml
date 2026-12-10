@@ -90,10 +90,12 @@
               * vidocq-runtime-tck-heisenberg-faulttolerance (183 s) — fault tolerance IS durations:
                 testTimeout, testRetryWithDelay, testBulkheadPressure. Incompressible by nature.
               * vidocq-runtime-tck-cyrano-restclient   (183 s) — green, simply long.
-              * vidocq-runtime-tck-coreprofile — RED on JDK 25: the TCK's own
-                ee.jakarta.tck.core.common.Utils throws "No access to RETAIN_CLASS_REFERENCE".
-                Deterministic, not environmental. Left out until that is settled upstream — a
-                permanently red gate teaches people to ignore red.
+              * vidocq-runtime-tck-coreprofile — its TCK, core-profile-tck-impl:11.0.1, is NOT on
+                Maven Central (its install-tck.sh installs it from the Eclipse bundle), so it
+                cannot gate a pull request, like the annotations one above. With 11.0.0, the one on Central, it was red on
+                JDK 25 in the TCK's own ee.jakarta.tck.core.common.Utils ("No access to
+                RETAIN_CLASS_REFERENCE", jakartaee/platform-tck#2730); 11.0.1 fixes that and the
+                runner is green, 13/13 (2026-12-10).
 
             The three slow ones belong in a nightly or main-branch job: their duration is imposed
             from outside and will not say anything new about one pull request.

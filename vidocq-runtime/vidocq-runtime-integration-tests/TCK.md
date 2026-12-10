@@ -128,16 +128,27 @@ uses the EFTL-signed binaries.
 
 **Profile composite TCK** — `vidocq-runtime-tck-coreprofile` runs the
 `jakarta.tck.coreprofile:core-profile-tck-impl` composite tests on the assembled
-runtime (Cassini + Champollion + Vauban over real HTTP). **10/13** — every test
-that can pass on JDK 25 passes:
+runtime (Cassini + Champollion + Vauban over real HTTP). **13/13** on JDK 25 with
+the corrected TCK **11.0.1** (2026-12-10: 13 run, 0 failures, 0 errors, 0 skipped).
 
-- **3** fail on a JDK 25 vs TCK-helper incompatibility — `Utils.getDescriptor()`
-  needs `RETAIN_CLASS_REFERENCE` on JDK 25 (a documented contract JDK ≤ 21
-  enforced leniently). Not a Vidocq defect; challenge **filed and accepted** as
-  [`jakartaee/platform-tck#2730`](https://github.com/jakartaee/platform-tck/issues/2730)
-  (`CERTIFICATION.md` §6) — open pending an official corrected TCK release (the
-  fix already exists upstream, merged pre-existing commit `9597841`).
-  Unreachable on JDK 25 regardless of conformance.
+11.0.1 is not on Maven Central: install it first, into the local repository the
+build uses (`TCK_LOCAL_REPOSITORY`, default `~/.m2/repository`; the script checks
+the bundle's SHA-256):
+
+```bash
+TCK_LOCAL_REPOSITORY=<repository> \
+  vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-coreprofile/install-tck.sh
+./mvnw -B -ntp -Dgib.disable=true -Ptck -am verify \
+  -pl vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-coreprofile
+```
+
+With TCK 11.0.0 (on Maven Central, used for the 0.3.0 certifying run) it was
+**10/13**: 3 tests failed on a JDK 25 vs TCK-helper incompatibility —
+`Utils.getDescriptor()` needs `RETAIN_CLASS_REFERENCE` on JDK 25 (a documented
+contract JDK ≤ 21 enforced leniently). Not a Vidocq defect; challenge **filed and
+accepted** as
+[`jakartaee/platform-tck#2730`](https://github.com/jakartaee/platform-tck/issues/2730)
+(`CERTIFICATION.md` §6), and fixed in 11.0.1.
 
 The former Cassini gaps are closed: the JAX-RS client now serialises/deserialises
 POJO entities through JSON-B (honouring a `ContextResolver<Jsonb>`) and emits a

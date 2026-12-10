@@ -24,7 +24,7 @@
     </description>
 
     <properties>
-        <core.profile.tck.version>11.0.0</core.profile.tck.version>
+        <core.profile.tck.version>11.0.1</core.profile.tck.version>
     </properties>
 
     <!--
@@ -104,7 +104,11 @@
             <version>4.0.2</version>
         </dependency>
 
-        <!-- Core Profile 11 composite TCK tests (installed from the EFTL bundle). -->
+        <!--
+            Core Profile 11 composite TCK tests, installed from the EFTL bundle by install-tck.sh
+            (11.0.1 is not on Maven Central; 11.0.0, which is, fails three tests on JDK 24+ in its
+            own Utils helper, jakartaee/platform-tck#2730).
+        -->
         <dependency>
             <groupId>jakarta.tck.coreprofile</groupId>
             <artifactId>core-profile-tck-impl</artifactId>

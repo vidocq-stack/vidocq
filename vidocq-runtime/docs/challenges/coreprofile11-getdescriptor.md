@@ -1,5 +1,12 @@
 # TCK Challenge — Core Profile 11 composite tests fail on JDK 24+ (`Utils.getDescriptor()`)
 
+> **Resolved by Core Profile TCK 11.0.1** (`jakarta-core-profile-tck-11.0.1`, promoted on 2026-12-10,
+> SHA-256 `60ad372bf6d808ff09cf727387d6f1917e6265303849da72b9d275c95a9d24f3`). Its `Utils` builds the walker
+> with `StackWalker.Option.RETAIN_CLASS_REFERENCE`, the fix proposed below, and the three affected tests pass on
+> JDK 25: the composite TCK is 13/13 (`CERTIFICATION.md` §6). The challenge was filed and accepted as
+> [`jakartaee/platform-tck#2730`](https://github.com/jakartaee/platform-tck/issues/2730) and can be closed. The
+> text below is kept as the record of what was filed.
+
 > Ready-to-file Jakarta EE TCK challenge. Submit as a **new issue** on
 > <https://github.com/eclipse-ee4j/jakartaee-platform/issues> with the label
 > **`challenge`**. Everything below the line is the issue body.

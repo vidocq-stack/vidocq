@@ -9,10 +9,12 @@
 # A component's TCK is what its root pom declares (ci.tck.modules, each run with -Ptck; ci.tck.command, run in
 # its folder). The runtime adds four slow runners (humboldt-telemetry ~256 s, heisenberg-faulttolerance and
 # cyrano-restclient ~183 s each, foy-servlet ~15 min). Left out, as before the monorepo: vidocq-runtime-tck-annotations
-# (its TCK is not on Maven Central) and vidocq-runtime-tck-coreprofile (red on JDK 25 in the TCK's own code,
-# GestionProjet#9). vidocq-runtime-tck-foy-servlet runs the Servlet 6.1 TCK on the assembled runtime; its TCK jars
-# are not on Maven Central, so the job's prepare step (PREPARE below) runs Foy's install-tck.sh into the runner's
-# repository before the install, which resolves them for that module of the tck profile. One of its tests is
+# (its TCK is not on Maven Central) and vidocq-runtime-tck-coreprofile (red on JDK 25 in the TCK's own code with
+# TCK 11.0.0, GestionProjet#9; green with 11.0.1). vidocq-runtime-tck-foy-servlet runs the Servlet 6.1 TCK on the
+# assembled runtime; its TCK jars are not on Maven Central, so the job's prepare step (PREPARE below) runs Foy's
+# install-tck.sh into the runner's repository before the install, which resolves them for that module of the tck
+# profile. The Core Profile TCK 11.0.1 is not on Maven Central either: the same step runs the install-tck.sh of
+# vidocq-runtime-tck-coreprofile, which the install builds even though it does not run. One of the Servlet tests is
 # excluded in its pom until the runtime can pass it (BUG-20261123-65): HttpSessionxTests.expireHttpSessionxTest (one
 # Servlet application per runtime; the test needs two WARs on one server).
 #
@@ -69,9 +71,11 @@ jobs:
           LEFT_OUT = {"vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-annotations"}
           # Run from the root before the install (header): tag -> the command that puts into the runner's repository
           # the TCK artifacts a module of the component's tck profile needs and Maven Central lacks.
-          PREPARE = {"RUNTIME": 'TCK_LOCAL_REPOSITORY="$HOME/.m2/repository" '
+          PREPARE = {"RUNTIME": 'export TCK_LOCAL_REPOSITORY="$HOME/.m2/repository" && '
                                 "vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/"
-                                "foy/install-tck.sh"}
+                                "foy/install-tck.sh && "
+                                "vidocq-runtime/vidocq-runtime-integration-tests/vidocq-runtime-tck-coreprofile/"
+                                "install-tck.sh"}
           # Report mode (header): tag -> the command, run in the component's folder, and the report it writes there.
           # The command gets JDBC_URL, JDBC_USER and JDBC_PASSWORD of the job's PostgreSQL service.
           REPORT_MODE = {"NOETHER": {
