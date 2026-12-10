@@ -23,6 +23,7 @@ import io.vidocq.champollion.jsonb.spi.JsonbBinding;
 import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.JsonbBuilder;
 import jakarta.json.bind.JsonbConfig;
+import jakarta.json.bind.JsonbException;
 import jakarta.json.bind.adapter.JsonbAdapter;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
 import jakarta.json.bind.annotation.JsonbTypeSerializer;
@@ -40,14 +41,17 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * BUG-20261210-104: the adapter or serializer a superclass or an interface declares writes a value of a class that
  * declares none, whatever the type it is written as. BUG-20261210-103: a type-level serializer that hands its value
  * back to the context gets it written by the mapping of its class. BUG-20261210-105: a codec a type declares, or
- * inherits, wins over one the configuration registers for a supertype of it.
+ * inherits, wins over one the configuration registers for a supertype of it. BUG-20261210-117: one the configuration
+ * registers for a class writes it wherever it appears. BUG-20261210-118: two unrelated interface codecs are refused.
  */
-@DisplayName("JSON-B — type-level codecs of a supertype, and their precedence (BUG-20261210-103 to -105)")
+@DisplayName("JSON-B — type-level codecs of a supertype, and their precedence (BUG-20261210-103 to -105, -117, -118)")
 class InheritedTypeCodecsTest {
 
     @JsonbTypeSerializer(Hidden.class)
@@ -294,6 +298,125 @@ class InheritedTypeCodecsTest {
         public VeiledConcrete sub = new ConcreteSub();
     }
 
+    /** A polymorphic interface whose serializer wraps the value of a subtype and hands it back. */
+    @jakarta.json.bind.annotation.JsonbTypeInfo({
+            @jakarta.json.bind.annotation.JsonbSubtype(alias = "cat", type = WrappedCat.class)})
+    @JsonbTypeSerializer(Wrap.class)
+    public interface WrappedAnimal {}
+
+    public static class WrappedCat implements WrappedAnimal {
+        public String password = "pa55";
+    }
+
+    /** The same, on an abstract class. */
+    @jakarta.json.bind.annotation.JsonbTypeInfo({
+            @jakarta.json.bind.annotation.JsonbSubtype(alias = "pet", type = KeptPet.class)})
+    @JsonbTypeSerializer(Wrap.class)
+    public abstract static class WrappedPet {}
+
+    public static class KeptPet extends WrappedPet {
+        public String password = "pa55";
+    }
+
+    /** A polymorphic interface without a codec. */
+    @jakarta.json.bind.annotation.JsonbTypeInfo({
+            @jakarta.json.bind.annotation.JsonbSubtype(alias = "cat", type = PlainCat.class)})
+    public interface PlainAnimal {}
+
+    public static class PlainCat implements PlainAnimal {
+        public String password = "pa55";
+    }
+
+    public static class Pets {
+        public WrappedAnimal animal = new WrappedCat();
+        public List<WrappedAnimal> animals = List.of(new WrappedCat());
+        public WrappedPet pet = new KeptPet();
+        public PlainAnimal plain = new PlainCat();
+    }
+
+    /** Registered in the configuration for a subtype: never writes it. */
+    public static final class HidesCat implements JsonbSerializer<WrappedCat> {
+        @Override
+        public void serialize(WrappedCat cat, JsonGenerator generator, SerializationContext ctx) {
+            generator.write("cfg");
+        }
+    }
+
+    public static final class HidesPet implements JsonbSerializer<KeptPet> {
+        @Override
+        public void serialize(KeptPet pet, JsonGenerator generator, SerializationContext ctx) {
+            generator.write("cfg");
+        }
+    }
+
+    public static final class HidesPlainCat implements JsonbSerializer<PlainCat> {
+        @Override
+        public void serialize(PlainCat cat, JsonGenerator generator, SerializationContext ctx) {
+            generator.write("cfg");
+        }
+    }
+
+    public static final class AdaptsCat implements JsonbAdapter<WrappedCat, String> {
+        @Override public String adaptToJson(WrappedCat cat) { return "cfg"; }
+        @Override public WrappedCat adaptFromJson(String json) { return new WrappedCat(); }
+    }
+
+    /** An interface whose serializer wraps; a class below it is below a {@code @JsonbTypeInfo} of its superclass. */
+    @JsonbTypeSerializer(Wrap.class)
+    public interface Enveloped {}
+
+    @jakarta.json.bind.annotation.JsonbTypeInfo({
+            @jakarta.json.bind.annotation.JsonbSubtype(alias = "acc", type = Acc.class)})
+    public abstract static class Account implements Enveloped {}
+
+    public static class Acc extends Account {
+        public String v = "acc";
+    }
+
+    public static class Accounts {
+        public Enveloped one = new Acc();
+        public List<Enveloped> all = List.of(new Acc());
+    }
+
+    /** Masks, on an interface unrelated to {@link Veiled}. */
+    @JsonbTypeSerializer(Mask.class)
+    public interface Masked {}
+
+    /** Inherits a serializer from each of two unrelated interfaces. */
+    public static class TwoCodecs implements Veiled, Masked {
+        public String password = "pa55";
+    }
+
+    public static class TwoCodecsHolder {
+        public Veiled veiled = new TwoCodecs();
+    }
+
+    /** Masks, on an interface that extends the wrapping {@link Veiled}. */
+    @JsonbTypeSerializer(Mask.class)
+    public interface CloserVeil extends Veiled {}
+
+    /** Lists the wrapping interface first: the closer one, which extends it, still writes it. */
+    public static class Closer implements Veiled, CloserVeil {
+        public String password = "pa55";
+    }
+
+    /** A bean holding a record that inherits a codec, and one holding that bean through a getter. */
+    public static class Visit {
+        public Session session = new Session("eve", new Login("eve", "pa55"));
+    }
+
+    public static class Lobby {
+        private final List<Visit> visits = List.of(new Visit());
+
+        public List<Visit> getVisits() {
+            return visits;
+        }
+    }
+
+    public static class Guest {
+        public String who = "eve";
+    }
+
     /** Registered in the configuration for every object: reads whatever it is given as an empty bean. */
     public static final class ReadsNothing implements JsonbDeserializer<Object> {
         @Override
@@ -473,6 +596,105 @@ class InheritedTypeCodecsTest {
         assertEquals("{\"teams\":{\"a\":[{\"who\":\"eve\",\"login\":\"hidden\"}]}}",
                 jsonb.toJson(new Roster(java.util.Map.of("a", List.of(session)))));
         assertEquals("{\"binding\":\"plain\"}", jsonb.toJson(new Plain("eve")));
+    }
+
+    /**
+     * A generated binding of a bean that holds, through its fields or getters, a record that takes a codec is not used
+     * either: a REST binding calls the binding of what it holds directly (BUG-20261210-109).
+     */
+    @Test
+    void aGeneratedBindingOfABeanHoldingATypeThatTakesACodecIsNotUsed() {
+        ChampollionJsonb jsonb = new ChampollionJsonbBuilder().withStaticBindings(List.of(
+                new FixedBinding<>(Visit.class, "visit"), new FixedBinding<>(Lobby.class, "lobby"),
+                new FixedBinding<>(Guest.class, "guest"))).buildChampollion();
+        String visit = "{\"session\":{\"who\":\"eve\",\"login\":\"hidden\"}}";
+        assertEquals(visit, jsonb.toJson(new Visit()));
+        assertEquals("{\"visits\":[" + visit + "]}", jsonb.toJson(new Lobby()));
+        assertEquals("{\"binding\":\"guest\"}", jsonb.toJson(new Guest()));
+    }
+
+    /**
+     * A serializer or an adapter the configuration registers for a subtype below a {@code @JsonbTypeInfo} writes it
+     * when it is written as its supertype, and when the serializer of the supertype hands it back
+     * (BUG-20261210-104, BUG-20261210-117).
+     */
+    @Test
+    void aCodecTheConfigurationRegistersForASubtypeWritesItAsItsPolymorphicSupertype() throws Exception {
+        String wrapped = "{\"wrapped\":\"cfg\"}";
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(new HidesCat(), new HidesPet(),
+                new HidesPlainCat()))) {
+            assertEquals(wrapped, jsonb.toJson(new WrappedCat(), WrappedAnimal.class));
+            assertEquals(wrapped, jsonb.toJson(new KeptPet(), WrappedPet.class));
+            assertEquals("\"cfg\"", jsonb.toJson(new PlainCat(), PlainAnimal.class));
+            assertEquals("\"cfg\"", jsonb.toJson(new WrappedCat()));
+            assertEquals("{\"animal\":" + wrapped + ",\"animals\":[" + wrapped + "],\"pet\":" + wrapped
+                    + ",\"plain\":\"cfg\"}", jsonb.toJson(new Pets()));
+            assertEquals("[" + wrapped + "]", jsonb.toJson(List.of(new WrappedCat()),
+                    TypeTokens.parameterized(List.class, WrappedAnimal.class)));
+        }
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withAdapters(new AdaptsCat()))) {
+            assertEquals(wrapped, jsonb.toJson(new WrappedCat(), WrappedAnimal.class));
+        }
+    }
+
+    public static final class HidesGuest implements JsonbSerializer<Guest> {
+        @Override
+        public void serialize(Guest guest, JsonGenerator generator, SerializationContext ctx) {
+            generator.write("cfg");
+        }
+    }
+
+    public static class Anything {
+        public Object any = new Guest();
+        public List<Object> all = List.of(new Guest());
+    }
+
+    /**
+     * A serializer the configuration registers for a class writes a value of it written as {@code Object}: the runtime
+     * took the writer of the class, past the configuration (BUG-20261210-117).
+     */
+    @Test
+    void aSerializerTheConfigurationRegistersForAClassWritesAValueWrittenAsObject() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(new HidesGuest()))) {
+            assertEquals("{\"all\":[\"cfg\"],\"any\":\"cfg\"}", jsonb.toJson(new Anything()));
+        }
+    }
+
+    /** A value whose class is below a {@code @JsonbTypeInfo} goes through the serializer it inherits once. */
+    @Test
+    void aSerializerHandsBackAValueBelowATypeInfoOfItsClassOnce() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            String acc = "{\"wrapped\":{\"@type\":\"acc\",\"v\":\"acc\"}}";
+            assertEquals(acc, jsonb.toJson(new Acc()));
+            assertEquals(acc, jsonb.toJson(new Acc(), Enveloped.class));
+            assertEquals(acc, jsonb.toJson(new Acc(), Account.class));
+            assertEquals("{\"all\":[" + acc + "],\"one\":" + acc + "}", jsonb.toJson(new Accounts()));
+        }
+    }
+
+    /**
+     * A class that inherits a type-level codec from two unrelated interfaces is refused: the first one listed wrote
+     * it, and the other was ignored, the one that masks it among them (BUG-20261210-118). An interface that extends
+     * another is closer to the class: its codec wins.
+     */
+    @Test
+    void aClassInheritingCodecsFromTwoUnrelatedInterfacesIsRefused() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            for (Object value : List.<Object>of(new TwoCodecs(), new TwoCodecsHolder())) {
+                var e = assertThrows(JsonbException.class,
+                        () -> jsonb.toJson(value));
+                assertTrue(e.getMessage().contains(Veiled.class.getName()), e.getMessage());
+                assertTrue(e.getMessage().contains(Masked.class.getName()), e.getMessage());
+            }
+            assertThrows(JsonbException.class,
+                    () -> jsonb.toJson(new TwoCodecs(), Veiled.class));
+            assertEquals("\"hidden\"", jsonb.toJson(new Closer()));
+            assertEquals("{\"wrapped\":\"hidden\"}", jsonb.toJson(new Closer(), Veiled.class));
+        }
+        ChampollionJsonb withBinding = new ChampollionJsonbBuilder().withStaticBindings(List.of(
+                new FixedBinding<>(TwoCodecs.class, "two"))).buildChampollion();
+        assertThrows(JsonbException.class,
+                () -> withBinding.toJson(new TwoCodecs()), "a generated binding does not write it either");
     }
 
     @Test

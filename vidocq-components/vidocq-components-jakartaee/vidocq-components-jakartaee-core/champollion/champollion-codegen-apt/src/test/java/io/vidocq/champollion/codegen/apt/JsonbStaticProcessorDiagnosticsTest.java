@@ -218,6 +218,38 @@ class JsonbStaticProcessorDiagnosticsTest {
                 result.errors()::toString);
     }
 
+    /**
+     * A record that inherits a serializer from each of two unrelated interfaces is a compile error too: the runtime
+     * refuses to write it (BUG-20261210-118).
+     */
+    @Test
+    void a_record_whose_two_unrelated_interfaces_declare_a_serializer_is_a_compile_error(@TempDir Path tmp)
+            throws IOException {
+        String serializer = """
+                package demo;
+                @jakarta.json.bind.annotation.JsonbTypeSerializer(demo.%1$s.Mask.class)
+                public interface %1$s {
+                    final class Mask implements jakarta.json.bind.serializer.JsonbSerializer<Object> {
+                        @Override
+                        public void serialize(Object o, jakarta.json.stream.JsonGenerator g,
+                                              jakarta.json.bind.serializer.SerializationContext ctx) {
+                            g.write("%1$s");
+                        }
+                    }
+                }
+                """;
+        Compilation result = compile(tmp.resolve("out"), "demo.Wrapping", serializer.formatted("Wrapping"),
+                "demo.Masking", serializer.formatted("Masking"), "demo.Login", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Login(String password) implements Wrapping, Masking {}
+                """);
+
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("demo.Login") && e.contains("only the runtime")),
+                result.errors()::toString);
+    }
+
     /** A deserializer of an interface does not read a record named as itself: the record keeps its binding. */
     @Test
     void a_record_whose_interface_declares_a_deserializer_only_compiles(@TempDir Path tmp) throws IOException {

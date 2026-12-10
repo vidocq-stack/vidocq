@@ -108,6 +108,39 @@ public final class JsonbLeaf {
         throw new JsonbException("Expected a boolean, got " + event);
     }
 
+    /**
+     * The text a parser whose last event is {@code event} is on, for a generated binding: a string, or a number as
+     * written.
+     *
+     * @throws JsonbException when {@code event} is neither: the accessor of the parser would throw an
+     *                        {@code IllegalStateException} (BUG-20261210-110)
+     */
+    public static String stringAt(JsonParser parser, JsonParser.Event event) {
+        if (event != JsonParser.Event.VALUE_STRING && event != JsonParser.Event.VALUE_NUMBER) {
+            throw new JsonbException("Expected a string, got " + event);
+        }
+        return parser.getString();
+    }
+
+    /**
+     * The constant of {@code type} a parser whose last event is {@code event} names, for a generated binding.
+     *
+     * @throws JsonbException when {@code event} is not a string, or the string names no constant of {@code type}: the
+     *                        parser or {@code Enum.valueOf} would throw an {@code IllegalStateException} or an
+     *                        {@code IllegalArgumentException} (BUG-20261210-110)
+     */
+    public static <E extends Enum<E>> E enumAt(Class<E> type, JsonParser parser, JsonParser.Event event) {
+        if (event != JsonParser.Event.VALUE_STRING) {
+            throw new JsonbException("Expected a string for enum " + type.getName() + ", got " + event);
+        }
+        String name = parser.getString();
+        try {
+            return Enum.valueOf(type, name);
+        } catch (IllegalArgumentException e) {
+            throw new JsonbException("No constant " + name + " in enum " + type.getName(), e);
+        }
+    }
+
     /** Writes {@code value}, not {@code null}, as the runtime does. */
     public void write(JsonGenerator generator, Object value) {
         writer.accept(generator, value);

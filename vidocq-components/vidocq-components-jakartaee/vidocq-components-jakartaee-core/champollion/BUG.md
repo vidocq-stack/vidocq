@@ -6,6 +6,45 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-118 — JSON-B: a class inheriting the codecs of two unrelated interfaces takes the first one listed
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry.codecBearer`).
+- **Symptom**: present on `main`, found in review: `class L implements I, Secret`, where `I` carries a wrapping
+  `@JsonbTypeSerializer` and `Secret` a masking one, neither extending the other: `L` was written by the serializer of
+  `I`, listed first, and its members came out, `{"wrapped":{"password":"pa55"}}`; listed the other way round, it was
+  masked. `class L implements I, Secret` where `Secret extends I` also took `I`, the farther one.
+- **Minimal reproduction**: `InheritedTypeCodecsTest.aClassInheritingCodecsFromTwoUnrelatedInterfacesIsRefused`.
+- **Cause**: `codecBearer` took the first interface, breadth first, that declares a codec.
+- **Fix**: the interfaces of the class and of its superclasses that declare an adapter or a serializer are gathered,
+  at any depth, and those another of them extends are set aside: the closest one writes the class. When two remain,
+  writing the class throws a `JsonbException` naming both; the generated binding of such a class is not used either.
+  The class itself or a superclass that declares a codec still wins over the interfaces. A `@JsonbStatic` record of
+  such interfaces was already a compile error (BUG-20261210-109).
+- **Change of behaviour**: such a class is no longer written; declare its codec on the class, or on an interface that
+  extends the two.
+
+## BUG-20261210-117 — JSON-B: a codec the configuration registers for a class is skipped when the runtime writes it by its value's class
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`).
+- **Symptom**: present on `main`, found in review: with `withSerializers(new MaskCat())`, where `Cat` is a subtype of
+  a `@JsonbTypeInfo` interface `Animal`, `toJson(cat, Animal.class)`, a property `Animal` and a `List<Animal>` element
+  wrote `{"@type":"cat","password":"pa55"}`; `toJson(cat)` wrote the masked value. So did a value written as `Object`
+  (`List<Object>`, an `Object` property) or as an interface without a codec. An adapter registered the same way was
+  skipped alike.
+- **Minimal reproduction**: `InheritedTypeCodecsTest.aCodecTheConfigurationRegistersForASubtypeWritesItAsItsPolymorphicSupertype`,
+  `aSerializerTheConfigurationRegistersForAClassWritesAValueWrittenAsObject`.
+- **Cause**: the registrations of the configuration were looked up by the type a value is written as; the writer of a
+  subtype below a `@JsonbTypeInfo`, and the writer that resolves a value by its class, took the writer of the class
+  straight from the cache.
+- **Fix**: both look up the configuration for the class of the value first, as `writerFor` does for a type, through a
+  per-class cache used when the configuration registers an adapter or a serializer.
+- **Change of behaviour**: a value is written by the adapter or serializer the configuration registers for its class
+  wherever it appears.
+
 ## BUG-20261210-116 — JSON-B: a `boolean[]` or a `char[]` holding another value
 
 - **Date**: 2026-12-10
@@ -33,6 +72,15 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Fix**: the generated readers go through `JsonbLeaf.numberAt(parser, event)` and `JsonbLeaf.booleanAt(event)`,
   new in the SPI, which refuse any other event with a `JsonbException`, and throw a `JsonbException` where a
   structure is not the one expected. Bindings compiled by an earlier release keep the old behaviour until recompiled.
+- **Strings and enums** (third review): a `String`, an `Optional<String>`, a `String[]` element or an enum component
+  of the wrong shape (`{"s":{}}`, `{"inner":{"s":{}}}`, `{"c":{}}`) still threw the parser's `IllegalStateException`,
+  and an unknown constant (`{"c":"NOPE"}`) the `IllegalArgumentException` of `Enum.valueOf`. The generated readers now
+  go through `JsonbLeaf.stringAt(parser, event)`, which takes a string or a number, and
+  `JsonbLeaf.enumAt(type, parser, event)`, which takes a string naming a constant and names the constant and the enum
+  in its `JsonbException`. Test: `StaticBindingMalformedInputTest`.
+- **Compatibility**: the generated readers call these methods, new in the SPI: a binding compiled by this processor
+  needs a runtime of the same release or later, and throws `NoSuchMethodError` on an earlier one. A binding compiled by
+  an earlier release runs on this runtime.
 
 ## BUG-20261210-109 — JSON-B codegen: a `@JsonbStatic` record skips the codec of its interface
 
@@ -63,6 +111,17 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   where it called its binding. Tests:
   `InheritedTypeCodecsTest.aGeneratedBindingOfARecordHoldingATypeThatTakesACodecIsNotUsed`,
   `TypeLevelCodecBindingsTest.a_static_record_compiled_before_its_interface_took_a_codec_keeps_the_runtime`.
+- **Holders out of step** (third review): `class Visit { lib.Pair pair; List<lib.Pair> pairs; }`, a type a REST
+  resource exchanges, where `lib.Pair` holds `lib.Pass`, both `@JsonbStatic` and compiled before `lib.Secret`, an
+  interface of `Pass`, took a masking codec: `Visit` wrote `{"pair":{"who":"eve","pass":{"password":"pa55"}}}`.
+  `RestBindings` checked the codecs of the `@JsonbStatic` record and of its interfaces, not of what it holds, and
+  `StaticBindings` walked records only. `RestBindings` now walks the components of a `@JsonbStatic` record, through
+  containers and records, at any depth, and leaves it to the runtime when one of them is an enum or a record that takes
+  a codec; it also leaves to the runtime an enum property whose interface declares a codec (it wrote the constant's
+  name). `StaticBindings` walks the fields and getters of a bean, and of the beans it holds, as it walks the
+  components of a record, once per class. Tests:
+  `TypeLevelCodecBindingsTest.a_type_holding_a_static_record_that_holds_one_compiled_before_its_codec_keeps_the_runtime`,
+  `InheritedTypeCodecsTest.aGeneratedBindingOfABeanHoldingATypeThatTakesACodecIsNotUsed`.
 - **Change of behaviour**: such a record no longer compiles; remove `@JsonbStatic` to keep the runtime mapping.
 
 ## BUG-20261210-108 — JSON-B: what is no number, read as a number, escapes as a raw runtime exception
@@ -122,7 +181,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Cause**: `ComputedClassValue` (BUG-20261102-02) stores the value of such a class in the class, keyed weakly by the
   `ClassValue`; the values are lambdas over the registry, and the registry held the `ClassValue`: the weak key was
   reachable from its own value.
-- **Fix**: `OwnedClassCache` reaches its `ComputedClassValue` weakly; `ChampollionJsonb` holds the four caches of its
+- **Fix**: `OwnedClassCache` reaches its `ComputedClassValue` weakly; `ChampollionJsonb` holds the caches of its
   registries (`classCaches()`). Once the `Jsonb` is dropped, the `ClassValue` is collected, and the class drops the
   stale values when it next stores one (the next `Jsonb` that touches it). A registry used after its `Jsonb` is gone
   (a context kept by a serializer) makes its cache again. Values of the JDK's and the application's classes stay in a
@@ -162,7 +221,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   `TypeLevelCodecBindingsTest.a_class_that_implements_an_interface_declaring_a_codec_keeps_the_runtime`.
 - **Cause**: only the annotations of the class itself were read.
 - **Fix**: `codecBearer` finds, once per class, the type whose `@JsonbTypeAdapter` or `@JsonbTypeSerializer` writes a
-  concrete class: itself, its nearest superclass, then its interfaces breadth first. An interface or an abstract class
+  concrete class: itself, its nearest superclass, then the closest of its interfaces (BUG-20261210-118). An interface or an abstract class
   takes its own only: the class of its value may declare a closer one. On read, nothing changes: a deserializer or an
   adapter of a supertype would build the supertype. The codec hands the value it writes back to the context without
   calling itself again (BUG-20261210-103). `StaticBindings` drops a generated binding of a type that declares or
@@ -181,6 +240,14 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   (`SerializerCodec.writeHandedBack`). Tests in `InheritedTypeCodecsTest`:
   `aValueHandedBackByTheSerializerOfASupertypeGoesThroughTheSerializerOfItsClass`,
   `aSubclassHandedBackByTheSerializerOfItsSuperclassWritesItsOwnMembers`.
+- **Third review** (two defects of the hand-back above, never on `main`): a `@JsonbTypeInfo` base with a wrapping
+  serializer, and a serializer the configuration registers for a subtype: the hand-back went to the writer of the
+  subtype below the `@JsonbTypeInfo`, which skipped the configuration, `{"wrapped":{"@type":"cat","password":"pa55"}}`
+  where `main` writes `{"wrapped":"cfg-hidden"}` (fixed with BUG-20261210-117). And an interface with a wrapping
+  serializer, implemented by `Account`, which carries its own `@JsonbTypeInfo`: an `Acc extends Account` written as the
+  interface was wrapped twice, `{"wrapped":{"wrapped":{"@type":"acc",...}}}`. The hand-back now picks the writer by the
+  class of the value: below a `@JsonbTypeInfo`, that of the subtype, else `writerFor`. Test:
+  `aSerializerHandsBackAValueBelowATypeInfoOfItsClassOnce`.
 
 ## BUG-20261210-103 — JSON-B: a type-level serializer that hands its value back to the context calls itself
 

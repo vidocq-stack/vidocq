@@ -140,7 +140,7 @@ final class RuntimeBindingRegistry {
      * (BUG-20261210-106).
      */
     List<Object> classCaches() {
-        return List.of(cache.owned(), subtypeWriters.owned());
+        return List.of(cache.owned(), subtypeWriters.owned(), classWriters.owned());
     }
 
     /**
@@ -183,7 +183,7 @@ final class RuntimeBindingRegistry {
             return (g, value) -> staticBinding.write(g, value, serContext);
         }
         Class<?> bearer = codecBearer(type);
-        if (bearer != null) return guardedCodec(type, bearer, () -> mappingWriter(type));
+        if (bearer != null) return guardedCodec(bearer, () -> mappingWriter(type));
         return mappingWriter(type);
     }
 
@@ -222,11 +222,8 @@ final class RuntimeBindingRegistry {
     BindingWriter writerFor(Type t) {
         if (t == null) return dynamicWriter();
         // Registered global adapter or serializer for this type: short-circuit.
-        Class<?> raw = rawOf(t);
-        var adapterWriter = adapterWriterFor(raw);
-        if (adapterWriter != null) return adapterWriter;
-        var serializerWriter = serializerWriterFor(raw);
-        if (serializerWriter != null) return serializerWriter;
+        var configured = configuredWriterFor(rawOf(t));
+        if (configured != null) return configured;
         if (t instanceof Class<?> c) {
             if (c.isArray()) return arrayWriter(c.getComponentType());
             if (c == Object.class) return dynamicWriter();
@@ -245,6 +242,15 @@ final class RuntimeBindingRegistry {
             return dynamicWriter();
         }
         return cache.get(rawOf(t));
+    }
+
+    /**
+     * The writer of the adapter, else of the serializer, the configuration registers for {@code raw}; {@code null}
+     * when it registers neither.
+     */
+    private BindingWriter configuredWriterFor(Class<?> raw) {
+        var adapterWriter = adapterWriterFor(raw);
+        return adapterWriter != null ? adapterWriter : serializerWriterFor(raw);
     }
 
     /**
@@ -356,105 +362,191 @@ final class RuntimeBindingRegistry {
                 || type.isAnnotationPresent(codec);
     }
 
+    /**
+     * The type that writes a value of a class by the codec it declares, or why none can: {@code type} is
+     * {@code null} when the class takes no codec, or when {@code ambiguity} says it inherits two.
+     */
+    private record Bearer(Class<?> type, String ambiguity) {
+        static final Bearer NONE = new Bearer(null, null);
+    }
+
     /** {@link #findCodecBearer} of each class, computed once: the values are supertypes of the class, nothing more. */
-    private static final ClassValue<java.util.Optional<Class<?>>> CODEC_BEARERS = new ClassValue<>() {
+    private static final ClassValue<Bearer> CODEC_BEARERS = new ClassValue<>() {
         @Override
-        protected java.util.Optional<Class<?>> computeValue(Class<?> type) {
-            return java.util.Optional.ofNullable(findCodecBearer(type));
+        protected Bearer computeValue(Class<?> type) {
+            return findCodecBearer(type);
         }
     };
 
     /**
      * The type whose {@code @JsonbTypeAdapter} or {@code @JsonbTypeSerializer} writes a value of class {@code type}, or
      * {@code null}: the class itself when it declares one; for a concrete class, else, the nearest superclass, then
-     * the first interface, breadth first, that declares one (BUG-20261210-104). An interface or an abstract class takes
-     * only its own: the class of the value it holds may declare a closer one.
+     * the closest interface, at any depth, that declares one (BUG-20261210-104). An interface or an abstract class
+     * takes only its own: the class of the value it holds may declare a closer one.
+     *
+     * @throws JsonbException when the class inherits a codec from two interfaces neither of which extends the other:
+     *                        the first one listed won, and the other, which may hide what the first writes, was ignored
+     *                        (BUG-20261210-118)
      */
     static Class<?> codecBearer(Class<?> type) {
-        return CODEC_BEARERS.get(type).orElse(null);
-    }
-
-    /** Whether {@code type} is written by a codec it declares or inherits, or read by a deserializer it declares. */
-    static boolean takesTypeCodec(Class<?> type) {
-        return codecBearer(type) != null
-                || declaresCustomisation(type, jakarta.json.bind.annotation.JsonbTypeDeserializer.class);
+        Bearer bearer = CODEC_BEARERS.get(type);
+        if (bearer.ambiguity() != null) throw new JsonbException(bearer.ambiguity());
+        return bearer.type();
     }
 
     /**
-     * Whether the record {@code type} holds, through its components and the containers and records they name, an enum
-     * or a record that takes a codec: its generated binding writes such an enum by its name and calls the binding of
-     * such a record directly, past the codec. A binding compiled while the codec did not exist yet, a jar out of step,
-     * would write what the codec hides (BUG-20261210-109).
+     * Whether {@code type} is written by a codec it declares or inherits, or read by a deserializer it declares. A class
+     * that inherits two codecs takes one too: the runtime refuses to write it, a generated binding must not either.
+     */
+    static boolean takesTypeCodec(Class<?> type) {
+        Bearer bearer = CODEC_BEARERS.get(type);
+        return bearer.type() != null || bearer.ambiguity() != null
+                || declaresCustomisation(type, jakarta.json.bind.annotation.JsonbTypeDeserializer.class);
+    }
+
+    /** {@link #findHeldTypeCodec} of each class, computed once. */
+    private static final ClassValue<Boolean> HOLDS_TYPE_CODEC = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return findHeldTypeCodec(type);
+        }
+    };
+
+    /**
+     * Whether the record or the bean {@code type} holds, through its components, fields and getters and the containers,
+     * records and beans they name, an enum, a record or a bean that takes a codec: its generated binding writes such an
+     * enum by its name and calls the binding of such a record or bean directly, past the codec. A binding compiled
+     * while the codec did not exist yet, a jar out of step, would write what the codec hides (BUG-20261210-109).
      */
     static boolean holdsTypeCodec(Class<?> type) {
-        if (!type.isRecord()) return false;
+        return HOLDS_TYPE_CODEC.get(type);
+    }
+
+    private static boolean findHeldTypeCodec(Class<?> type) {
+        if (!holdsMembers(type)) return false;
         var seen = new java.util.HashSet<Class<?>>();
         seen.add(type);
         var todo = new java.util.ArrayDeque<Type>();
-        addComponents(type, todo);
+        addMembers(type, todo);
         while (!todo.isEmpty()) {
             Type t = todo.poll();
             if (t instanceof java.lang.reflect.ParameterizedType p) {
+                todo.add(p.getRawType());
                 todo.addAll(List.of(p.getActualTypeArguments()));
             } else if (t instanceof java.lang.reflect.GenericArrayType a) {
                 todo.add(a.getGenericComponentType());
+            } else if (t instanceof java.lang.reflect.WildcardType w) {
+                todo.addAll(List.of(w.getUpperBounds()));
             } else if (t instanceof Class<?> c && c.isArray()) {
                 todo.add(c.getComponentType());
-            } else if (t instanceof Class<?> c && (c.isEnum() || c.isRecord()) && seen.add(c)) {
+            } else if (t instanceof Class<?> c && (c.isEnum() || holdsMembers(c)) && seen.add(c)) {
                 if (takesTypeCodec(c)) return true;
-                addComponents(c, todo);
+                addMembers(c, todo);
             }
         }
         return false;
     }
 
-    private static void addComponents(Class<?> type, java.util.Deque<Type> todo) {
-        if (!type.isRecord()) return;
-        for (RecordComponent component : type.getRecordComponents()) todo.add(component.getGenericType());
+    /**
+     * Whether a generated binding may map {@code type} by its members: a record, or a concrete class of the
+     * application. The platform's types are leaves or containers; an interface or an abstract class is written by the
+     * class of its value, through the runtime.
+     */
+    private static boolean holdsMembers(Class<?> type) {
+        if (type.isRecord()) return true;
+        String pkg = type.getPackageName();
+        return !type.isInterface() && !type.isPrimitive() && !type.isEnum() && !Modifier.isAbstract(type.getModifiers())
+                && !pkg.startsWith("java.") && !pkg.startsWith("javax.") && !pkg.startsWith("jakarta.");
+    }
+
+    /** Queues the types of the components of a record, or of the fields and getters of a bean and its superclasses. */
+    private static void addMembers(Class<?> type, java.util.Deque<Type> todo) {
+        if (type.isRecord()) {
+            for (RecordComponent component : type.getRecordComponents()) todo.add(component.getGenericType());
+        } else if (holdsMembers(type)) {
+            for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+                for (Field field : c.getDeclaredFields()) {
+                    if (!Modifier.isStatic(field.getModifiers())) todo.add(field.getGenericType());
+                }
+            }
+            for (Method method : type.getMethods()) {
+                if (isGetter(method)) todo.add(method.getGenericReturnType());
+            }
+        }
+    }
+
+    private static boolean isGetter(Method method) {
+        String name = method.getName();
+        return method.getParameterCount() == 0 && method.getReturnType() != void.class
+                && !Modifier.isStatic(method.getModifiers()) && method.getDeclaringClass() != Object.class
+                && (name.startsWith("get") || name.startsWith("is"));
     }
 
     private static boolean writesWithCodec(Class<?> type) {
         return declaresCustomisation(type, jakarta.json.bind.annotation.JsonbTypeSerializer.class);
     }
 
-    private static Class<?> findCodecBearer(Class<?> type) {
-        if (writesWithCodec(type)) return type;
+    private static Bearer findCodecBearer(Class<?> type) {
+        if (writesWithCodec(type)) return new Bearer(type, null);
         if (type.isInterface() || type.isPrimitive() || type.isArray() || Modifier.isAbstract(type.getModifiers())) {
-            return null;
+            return Bearer.NONE;
         }
         for (Class<?> c = type.getSuperclass(); c != null && c != Object.class; c = c.getSuperclass()) {
-            if (writesWithCodec(c)) return c;
+            if (writesWithCodec(c)) return new Bearer(c, null);
         }
-        var pending = new java.util.ArrayDeque<Class<?>>();
-        for (Class<?> c = type; c != null; c = c.getSuperclass()) pending.addAll(List.of(c.getInterfaces()));
-        var seen = new java.util.HashSet<Class<?>>();
-        while (!pending.isEmpty()) {
-            Class<?> next = pending.poll();
-            if (seen.add(next)) {
-                if (writesWithCodec(next)) return next;
-                pending.addAll(List.of(next.getInterfaces()));
-            }
-        }
-        return null;
+        List<Class<?>> closest = closestInterfaceCodecs(type);
+        if (closest.isEmpty()) return Bearer.NONE;
+        if (closest.size() == 1) return new Bearer(closest.getFirst(), null);
+        return new Bearer(null, type.getName() + " inherits a type-level adapter or serializer from each of the"
+                + " interfaces " + closest.stream().map(Class::getName).sorted().toList()
+                + ", none of which extends another: declare the one that writes it on the class, or on an interface"
+                + " that extends them");
     }
 
     /**
-     * The writer of {@code type} by the codec {@code bearer} declares. A serializer is given a context of its own call,
+     * The interfaces of {@code type} and of its superclasses, at any depth, that declare an adapter or a serializer,
+     * less those another of them extends: a closer interface hides what a farther one would write.
+     */
+    private static List<Class<?>> closestInterfaceCodecs(Class<?> type) {
+        var pending = new java.util.ArrayDeque<Class<?>>();
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) pending.addAll(List.of(c.getInterfaces()));
+        var seen = new java.util.HashSet<Class<?>>();
+        var carriers = new ArrayList<Class<?>>();
+        while (!pending.isEmpty()) {
+            Class<?> next = pending.poll();
+            if (seen.add(next)) {
+                if (writesWithCodec(next)) carriers.add(next);
+                pending.addAll(List.of(next.getInterfaces()));
+            }
+        }
+        return carriers.stream()
+                .filter(c -> carriers.stream().noneMatch(other -> !other.equals(c) && c.isAssignableFrom(other)))
+                .toList();
+    }
+
+    /**
+     * The writer of a type by the codec {@code bearer} declares. A serializer is given a context of its own call,
      * which writes the very instance the serializer hands back to it by the writer of the class of that instance: the
      * common serializer that wraps a value, or that writes a subclass of its type through {@code ctx.serialize}, called
      * itself until the stack overflowed (BUG-20261210-103, BUG-20261210-104). The context is a marker the call
-     * carries, so the guard costs no stack frame per level. {@code mapping} writes a value of {@code type} without the
+     * carries, so the guard costs no stack frame per level. {@code mapping} writes a value of that type without the
      * codec.
      */
-    private BindingWriter guardedCodec(Class<?> type, Class<?> bearer,
-                                       java.util.function.Supplier<BindingWriter> mapping) {
+    private BindingWriter guardedCodec(Class<?> bearer, java.util.function.Supplier<BindingWriter> mapping) {
         var serializer = bearer.getAnnotation(jakarta.json.bind.annotation.JsonbTypeSerializer.class);
         if (serializer == null || bearer.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTypeAdapter.class)) {
             return declaredWriter(bearer);
         }
-        return new SerializerCodec(bearer, serializerOf(serializer.value()), lazily(mapping),
-                findTypeInfo(type) != null);
+        return new SerializerCodec(bearer, serializerOf(serializer.value()), lazily(mapping));
     }
+
+    /** Whether a class is below a {@code @JsonbTypeInfo}: its values are written with their discriminators. */
+    private static final ClassValue<Boolean> BELOW_TYPE_INFO = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            return findTypeInfo(type) != null;
+        }
+    };
 
     /** The type-level serializer {@code bearer} declares, for one type it writes. */
     private final class SerializerCodec implements BindingWriter {
@@ -463,19 +555,16 @@ final class RuntimeBindingRegistry {
         private final java.util.function.Supplier<? extends jakarta.json.bind.serializer.JsonbSerializer> serializer;
         /** The mapping of the type without the serializer. */
         private final BindingWriter own;
-        /** Whether the type is below a {@code @JsonbTypeInfo}: its values are written with their discriminators. */
-        private final boolean polymorphic;
         /** What the context of a call writes the instance handed back by. */
         private final BindingWriter handBack = this::writeHandedBack;
 
         @SuppressWarnings("rawtypes")
         SerializerCodec(Class<?> bearer,
                         java.util.function.Supplier<? extends jakarta.json.bind.serializer.JsonbSerializer> serializer,
-                        BindingWriter own, boolean polymorphic) {
+                        BindingWriter own) {
             this.bearer = bearer;
             this.serializer = serializer;
             this.own = own;
-            this.polymorphic = polymorphic;
         }
 
         @Override
@@ -492,11 +581,14 @@ final class RuntimeBindingRegistry {
          * Writes {@code value}, which this serializer handed back, by the writer of its class: its mapping when that
          * writer is this same serializer, else the closer codec its class declares or inherits, which hides what it
          * hides, then the mapping of the class (BUG-20261210-104). A subclass written as a concrete class keeps its
-         * own members.
+         * own members. The writer is chosen by the class of the value, not by the type the serializer writes: a class
+         * below a {@code @JsonbTypeInfo} takes the writer of a subtype, which applies the codecs the configuration
+         * registers for it, and, when it is this same serializer, writes the discriminators and the members without
+         * running the serializer a second time.
          */
         private void writeHandedBack(JsonGenerator g, Object value) {
             Class<?> type = value.getClass();
-            BindingWriter writer = polymorphic ? subtypeWriters.get(type) : writerFor(type);
+            BindingWriter writer = BELOW_TYPE_INFO.get(type) ? subtypeWriters.get(type) : writerFor(type);
             if (writer instanceof SerializerCodec codec && codec.bearer.equals(bearer)) {
                 codec.own.write(g, value);
             } else {
@@ -523,8 +615,22 @@ final class RuntimeBindingRegistry {
     private BindingWriter dynamicWriter() {
         return (g, value) -> {
             if (value == null) { g.writeNull(); return; }
-            cache.get(value.getClass()).write(g, value);
+            OwnedClassCache<BindingWriter> writers =
+                    globalAdapters.isEmpty() && globalSerializers.isEmpty() ? cache : classWriters;
+            writers.get(value.getClass()).write(g, value);
         };
+    }
+
+    /**
+     * The writer of each class a value is written by, when the configuration registers adapters or serializers: the
+     * one it registers for the class, which a value written as {@code Object} or as an interface passed by
+     * (BUG-20261210-117), else the writer of the class.
+     */
+    private final OwnedClassCache<BindingWriter> classWriters = new OwnedClassCache<>(this::classWriter);
+
+    private BindingWriter classWriter(Class<?> type) {
+        var configured = configuredWriterFor(type);
+        return configured != null ? configured : cache.get(type);
     }
 
     private static Class<?> rawOf(Type t) {
@@ -1815,11 +1921,14 @@ final class RuntimeBindingRegistry {
     /**
      * The writer of {@code concrete} below a {@code @JsonbTypeInfo}: the adapter or serializer the class declares,
      * which writes the whole value (BUG-20261210-27), else its discriminators then the properties of the same record or
-     * bean written on its own (BUG-20261210-22).
+     * bean written on its own (BUG-20261210-22). The adapter or serializer the configuration registers for the class
+     * comes first, as where the class is written as itself (BUG-20261210-117).
      */
     private BindingWriter subtypeWriter(Class<?> concrete) {
+        var configured = configuredWriterFor(concrete);
+        if (configured != null) return configured;
         Class<?> bearer = codecBearer(concrete);
-        if (bearer != null) return guardedCodec(concrete, bearer, () -> subtypeMembersWriter(concrete));
+        if (bearer != null) return guardedCodec(bearer, () -> subtypeMembersWriter(concrete));
         return subtypeMembersWriter(concrete);
     }
 

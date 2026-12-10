@@ -198,37 +198,9 @@ class TypeLevelCodecBindingsTest {
     @Test
     void a_static_record_compiled_before_its_interface_took_a_codec_keeps_the_runtime(@TempDir Path tmp)
             throws Exception {
-        String login = """
-                package lib;
-                @io.vidocq.champollion.jsonb.spi.JsonbStatic
-                public record Pass(String password) implements Secret {}
-                """;
-        String pair = """
-                package lib;
-                @io.vidocq.champollion.jsonb.spi.JsonbStatic
-                public record Pair(String who, Pass pass) {}
-                """;
-        Path lib;
-        try (GeneratedBindings before = GeneratedBindings.compile(tmp.resolve("lib"), Map.of(
-                "lib.Secret", "package lib; public interface Secret {}", "lib.Pass", login, "lib.Pair", pair))) {
-            lib = before.out();
-            assertTrue(before.hasBinding("lib.Pass"));
-            assertTrue(before.hasBinding("lib.Pair"));
-        }
+        Path lib = compileLibraryWithoutCodec(tmp);
         try (GeneratedBindings b = GeneratedBindings.compile(tmp.resolve("app"), Map.of(
-                "lib.Secret", """
-                        package lib;
-                        @jakarta.json.bind.annotation.JsonbTypeSerializer(lib.Secret.Mask.class)
-                        public interface Secret {
-                            final class Mask implements jakarta.json.bind.serializer.JsonbSerializer<Secret> {
-                                @Override
-                                public void serialize(Secret s, jakarta.json.stream.JsonGenerator g,
-                                                      jakarta.json.bind.serializer.SerializationContext ctx) {
-                                    g.write("hidden");
-                                }
-                            }
-                        }
-                        """,
+                "lib.Secret", MASKED_SECRET,
                 "app.Visit", """
                         package app;
                         public record Visit(String where, lib.Pass pass) {}
@@ -251,6 +223,104 @@ class TypeLevelCodecBindingsTest {
             }
             assertTrue(b.notes().stream().anyMatch(n -> n.contains("lib.Pass") && n.contains("@JsonbTypeSerializer")),
                     b.notes()::toString);
+        }
+    }
+
+    /**
+     * The same library: a bean or a record of the application holds the record that holds the masked one. Their
+     * bindings would call the binding of the holding record, which calls the masked record's (BUG-20261210-109). An
+     * enum that implements the masked interface is written by its codec too, not by its name.
+     */
+    @Test
+    void a_type_holding_a_static_record_that_holds_one_compiled_before_its_codec_keeps_the_runtime(
+            @TempDir Path tmp) throws Exception {
+        Path lib = compileLibraryWithoutCodec(tmp);
+        try (GeneratedBindings b = GeneratedBindings.compile(tmp.resolve("app"), Map.of(
+                "lib.Secret", MASKED_SECRET,
+                "app.Visit", """
+                        package app;
+                        public class Visit {
+                            private lib.Pair pair;
+                            private java.util.List<lib.Pair> pairs;
+                            public Visit() {}
+                            public Visit(lib.Pair pair) { this.pair = pair; this.pairs = java.util.List.of(pair); }
+                            public lib.Pair getPair() { return pair; }
+                            public void setPair(lib.Pair p) { pair = p; }
+                            public java.util.List<lib.Pair> getPairs() { return pairs; }
+                            public void setPairs(java.util.List<lib.Pair> p) { pairs = p; }
+                        }
+                        """,
+                "app.RVisit", """
+                        package app;
+                        public record RVisit(String where, lib.Pair pair) {}
+                        """,
+                "app.Grade", """
+                        package app;
+                        public enum Grade implements lib.Secret { GOLD }
+                        """,
+                "app.Card", """
+                        package app;
+                        public record Card(String who, Grade grade) {}
+                        """,
+                "app.Resource", """
+                        package app;
+                        import jakarta.ws.rs.*;
+                        @Path("/visit")
+                        public class Resource {
+                            @GET public Visit visit() { return null; }
+                            @GET @Path("r") public RVisit rvisit() { return null; }
+                            @GET @Path("c") public Card card() { return null; }
+                        }
+                        """), List.of(), lib)) {
+            Object pair = b.newInstance("lib.Pair", "eve", b.newInstance("lib.Pass", "pa55"));
+            String pairJson = "{\"who\":\"eve\",\"pass\":\"hidden\"}";
+            try (var jsonb = b.jsonbWithBindings()) {
+                assertEquals("{\"pair\":" + pairJson + ",\"pairs\":[" + pairJson + "]}",
+                        jsonb.toJson(b.newInstance("app.Visit", pair)));
+                assertEquals("{\"where\":\"home\",\"pair\":" + pairJson + "}",
+                        jsonb.toJson(b.newInstance("app.RVisit", "home", pair)));
+                Object gold = b.type("app.Grade").getEnumConstants()[0];
+                assertEquals("{\"who\":\"eve\",\"grade\":\"hidden\"}", jsonb.toJson(b.newInstance("app.Card", "eve", gold)));
+            }
+            for (String type : List.of("app.Visit", "app.RVisit", "app.Card")) {
+                assertFalse(b.hasBinding(type), type);
+            }
+            assertTrue(b.notes().stream().anyMatch(n -> n.contains("lib.Pair") && n.contains("it holds lib.Pass")),
+                    b.notes()::toString);
+        }
+    }
+
+    private static final String MASKED_SECRET = """
+            package lib;
+            @jakarta.json.bind.annotation.JsonbTypeSerializer(lib.Secret.Mask.class)
+            public interface Secret {
+                final class Mask implements jakarta.json.bind.serializer.JsonbSerializer<Secret> {
+                    @Override
+                    public void serialize(Secret s, jakarta.json.stream.JsonGenerator g,
+                                          jakarta.json.bind.serializer.SerializationContext ctx) {
+                        g.write("hidden");
+                    }
+                }
+            }
+            """;
+
+    /** {@code lib.Pass}, a {@code @JsonbStatic} record of {@code lib.Secret}, and {@code lib.Pair}, which holds it. */
+    private static Path compileLibraryWithoutCodec(Path tmp) throws Exception {
+        try (GeneratedBindings before = GeneratedBindings.compile(tmp.resolve("lib"), Map.of(
+                "lib.Secret", "package lib; public interface Secret {}",
+                "lib.Pass", """
+                        package lib;
+                        @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                        public record Pass(String password) implements Secret {}
+                        """,
+                "lib.Pair", """
+                        package lib;
+                        @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                        public record Pair(String who, Pass pass) {}
+                        """))) {
+            assertTrue(before.hasBinding("lib.Pass"));
+            assertTrue(before.hasBinding("lib.Pair"));
+            return before.out();
         }
     }
 

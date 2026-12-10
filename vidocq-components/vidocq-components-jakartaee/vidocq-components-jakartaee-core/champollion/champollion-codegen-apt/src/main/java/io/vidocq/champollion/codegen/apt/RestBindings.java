@@ -447,10 +447,9 @@ final class RestBindings {
     /** Models {@code type}, or says why its mapping is left to the runtime. */
     private String model(TypeElement type) {
         if (hasAnnotation(type, JSONB_STATIC)) {
-            // A @JsonbStatic record compiled apart, before it or one of its interfaces took a codec: its binding
-            // writes the components, past the codec the runtime applies (BUG-20261210-109).
-            String codec = declaredCodec(type, type.getQualifiedName().toString());
-            if (codec == null) codec = interfaceCodec(type);
+            // A @JsonbStatic record compiled apart, before it, one of its interfaces, or a record or an enum it holds
+            // took a codec: its binding writes the components, past the codec the runtime applies (BUG-20261210-109).
+            String codec = staticCodec(type);
             if (codec != null) return codec;
             staticBound.put(type, type.getQualifiedName() + "$$Binding");
             return null;
@@ -470,6 +469,47 @@ final class RestBindings {
         if (reason == null) reason = unsupportedProperty(properties);
         if (reason != null) return reason;
         return addModel(type, properties);
+    }
+
+    /**
+     * Why the binding of the {@code @JsonbStatic} record {@code type} cannot serve, or {@code null}: the record, an
+     * interface of it, or an enum or a record it holds through its components and the containers they name, at any
+     * depth, takes a codec. The binding of a record calls the binding of the records it holds directly, and writes an
+     * enum by its name.
+     */
+    private String staticCodec(TypeElement type) {
+        Deque<TypeMirror> todo = new ArrayDeque<>(List.of(type.asType()));
+        Set<TypeElement> seen = new java.util.HashSet<>();
+        while (!todo.isEmpty()) {
+            TypeMirror next = todo.poll();
+            if (next.getKind() == TypeKind.ARRAY) {
+                todo.add(((javax.lang.model.type.ArrayType) next).getComponentType());
+            } else if (next.getKind() == TypeKind.DECLARED) {
+                DeclaredType declared = (DeclaredType) next;
+                todo.addAll(declared.getTypeArguments());
+                TypeElement element = (TypeElement) declared.asElement();
+                String codec = heldCodec(element, seen, todo);
+                if (codec != null) {
+                    return element.equals(type) ? codec : "it holds " + element.getQualifiedName() + ": " + codec;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The codec the enum or the record {@code element} takes, if it is met for the first time; queues the types of the
+     * components of a record.
+     */
+    private String heldCodec(TypeElement element, Set<TypeElement> seen, Deque<TypeMirror> todo) {
+        boolean isRecord = element.getKind() == ElementKind.RECORD;
+        if ((!isRecord && element.getKind() != ElementKind.ENUM) || !seen.add(element)) return null;
+        String codec = declaredCodec(element, element.getQualifiedName().toString());
+        if (codec == null) codec = interfaceCodec(element);
+        if (codec == null && isRecord) {
+            for (var component : element.getRecordComponents()) todo.add(component.asType());
+        }
+        return codec;
     }
 
     /** Records the model of {@code type}, whose {@code properties} are mapped; {@code null}, or why it cannot be. */
@@ -1463,10 +1503,14 @@ final class RestBindings {
         return null;
     }
 
-    /** Why the generated code cannot map an enum, or {@code null}: it writes and reads the constants' names. */
-    private static String enumReason(TypeElement element, String name) {
+    /**
+     * Why the generated code cannot map an enum, or {@code null}: it writes and reads the constants' names, past the
+     * codec the enum declares or inherits from an interface (BUG-20261210-104).
+     */
+    private String enumReason(TypeElement element, String name) {
         if (element.getModifiers().contains(Modifier.PRIVATE)) return "private enum " + name;
         String declaredCodec = declaredCodec(element, name);
+        if (declaredCodec == null) declaredCodec = interfaceCodec(element);
         if (declaredCodec != null) return declaredCodec;
         boolean customised = element.getEnclosedElements().stream().flatMap(c -> c.getAnnotationMirrors().stream())
                 .anyMatch(a -> nameOf(a).startsWith(JSONB_ANNOTATIONS));

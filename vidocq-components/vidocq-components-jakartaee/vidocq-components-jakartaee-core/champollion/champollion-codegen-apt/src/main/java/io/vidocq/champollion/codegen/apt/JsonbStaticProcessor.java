@@ -115,6 +115,10 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     private static final String BOOLEAN_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.booleanAt(";
     private static final String NUMBER_AT_EV = NUMBER_AT + "p, __ev)";
     private static final String NUMBER_AT_AEV = NUMBER_AT + "p, __aev)";
+    /** The current value as text, refused with a {@code JsonbException} unless a string or a number (BUG-20261210-110). */
+    private static final String STRING_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.stringAt(";
+    /** The enum constant the current value names, refused with a {@code JsonbException} otherwise (BUG-20261210-110). */
+    private static final String ENUM_AT = "io.vidocq.champollion.jsonb.spi.JsonbLeaf.enumAt(";
     /** The exception a generated reader refuses a value of the wrong shape with. */
     private static final String THROW_JSONB = "throw new jakarta.json.bind.JsonbException(";
 
@@ -872,10 +876,10 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                 DeclaredType dt = (DeclaredType) tm;
                 String fqn = dt.asElement().toString();
                 if (JAVA_LANG_STRING.equals(fqn)) {
-                    pw.println(IF_VALUE_NOT_NULL_20 + target + " = p.getString();");
+                    pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + STRING_AT + "p, __ev);");
                 } else if (isEnum(dt)) {
                     String f = ((TypeElement) dt.asElement()).getQualifiedName().toString();
-                    pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + f + ".valueOf(p.getString());");
+                    pw.println(IF_VALUE_NOT_NULL_20 + target + " = " + ENUM_AT + f + ".class, p, __ev);");
                 } else if (isStaticRecord(dt)) {
                     // Delegation to <X>$$Binding. The binding may be bytecode (read
                     // returns Object) or parameterized source (read returns T). Cast
@@ -964,7 +968,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                         pw.println("                    java.util.ArrayList<String> __ss = new java.util.ArrayList<>();");
                         pw.println(DECLARE_AEV_20);
                         pw.println("                    while ((__aev = p.next()) != JsonParser.Event.END_ARRAY) {");
-                        pw.println("                        __ss.add(__aev == JsonParser.Event.VALUE_NULL ? null : p.getString());");
+                        pw.println("                        __ss.add(__aev == JsonParser.Event.VALUE_NULL ? null : " + STRING_AT + "p, __aev));");
                         pw.println(CLOSE_20);
                         pw.println(INDENT_20 + target + " = __ss.toArray(new String[0]);");
                     }
@@ -992,7 +996,6 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     /** Reads the current value as a leaf type. {@code ev} = event already consumed for this value. */
     private static String readLeaf(String ev, String p, String fqn) {
         return switch (fqn) {
-            case JAVA_LANG_STRING -> p + ".getString()";
             case JAVA_LANG_INTEGER -> NUMBER_AT + p + ", " + ev + ")" + GET_INT;
             case JAVA_LANG_LONG -> NUMBER_AT + p + ", " + ev + ").getLong()";
             case JAVA_LANG_DOUBLE -> NUMBER_AT + p + ", " + ev + ").getBigDecimal().doubleValue()";
@@ -1000,7 +1003,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             case JAVA_LANG_SHORT -> "(short) " + NUMBER_AT + p + ", " + ev + ")" + GET_INT;
             case JAVA_LANG_BYTE -> "(byte) " + NUMBER_AT + p + ", " + ev + ")" + GET_INT;
             case JAVA_LANG_BOOLEAN -> BOOLEAN_AT + ev + ")";
-            default -> p + ".getString()";
+            default -> STRING_AT + p + ", " + ev + ")";
         };
     }
 
@@ -1024,7 +1027,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         }
         if (isEnum(dt)) {
             String f = ((TypeElement) dt.asElement()).getQualifiedName().toString();
-            return f + ".valueOf(" + p + ".getString())";
+            return ENUM_AT + f + ".class, " + p + ", " + ev + ")";
         }
         return readLeaf(ev, p, dt.asElement().toString());
     }
