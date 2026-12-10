@@ -311,7 +311,7 @@ final class RuntimeBindingRegistry {
      * class that inherits two codecs, which {@code codecBearer} refuses (BUG-20261210-118).
      */
     static <V> V registeredFor(java.util.Map<Class<?>, V> registry, Class<?> raw,
-                               java.util.function.Function<Class<?>, Class<?>> bearerOf) {
+                               java.util.function.UnaryOperator<Class<?>> bearerOf) {
         V direct = registry.get(raw);
         if (direct != null) return direct;
         for (var entry : registry.entrySet()) {
