@@ -44,30 +44,33 @@ import java.util.regex.Pattern;
  *   <li>{@link #totalCaptures()} — total number of capturing groups</li>
  *   <li>{@link #defaultCaptures()} — capturing groups using the default regex</li>
  * </ol>
+ *
+ * <p>A template whose parameters all take the default expression is matched without the regex, segment by segment
+ * and in linear time, with the result the regex gives (§3.7.3: greedy groups). The regex backtracked cubically on a
+ * path that does not match when a segment holds several parameters ({@code {year}-{month}-{day}}): minutes of CPU
+ * for one request (vidocq-security-scans#135, scan finding {@code 20261203-F24}). A template with an expression of
+ * its own keeps the regex, which may read the path only so many times ({@link BoundedPath}).</p>
  */
 public final class UriTemplate {
 
     private static final String DEFAULT_REGEX = "[^/]+";
 
     private final String template;
-    private final Pattern pattern;
+    /** Reads the values of the parameters from a path: segment by segment, or with the regex. */
+    private final Values values;
     /** Logical parameter names (in order, with duplicates). */
     private final List<String> paramNames;
-    /** Capturing group names in the regex (unique, parallel to paramNames). */
-    private final List<String> groupNames;
     /** Deduplicated logical names (order of first appearance). */
     private final List<String> uniqParamNames;
     private final int literalChars;
     private final int totalCaptures;
     private final int defaultCaptures;
 
-    private UriTemplate(String template, Pattern pattern, List<String> paramNames,
-                        List<String> groupNames, List<String> uniqParamNames,
+    private UriTemplate(String template, Values values, List<String> paramNames, List<String> uniqParamNames,
                         int literalChars, int totalCaptures, int defaultCaptures) {
         this.template = template;
-        this.pattern = pattern;
+        this.values = values;
         this.paramNames = paramNames;
-        this.groupNames = groupNames;
         this.uniqParamNames = uniqParamNames;
         this.literalChars = literalChars;
         this.totalCaptures = totalCaptures;
@@ -79,6 +82,9 @@ public final class UriTemplate {
         StringBuilder regex = new StringBuilder("^");
         List<String> names = new ArrayList<>();   // logical, with duplicates
         List<String> groups = new ArrayList<>();  // regex group names, unique
+        // The template as literal pieces and parameters (null), for the matcher without regex.
+        List<String> pieces = new ArrayList<>();
+        StringBuilder literal = new StringBuilder();
         // §3.7: the same parameter may appear several times (e.g. /{id}/{id}/{id}).
         // Each occurrence captures independently to feed List<String> @PathParam.
         java.util.Map<String, Integer> seen = new java.util.HashMap<>();
@@ -112,18 +118,23 @@ public final class UriTemplate {
                 groups.add(groupName);
                 total++;
                 regex.append("(?<").append(groupName).append(">").append(paramRegex).append(")");
+                pieces.add(literal.toString());
+                pieces.add(null);
+                literal.setLength(0);
                 i = end + 1;
             } else {
                 regex.append(Pattern.quote(String.valueOf(c)));
+                literal.append(c);
                 literals++;
                 i++;
             }
         }
         regex.append("$");
+        pieces.add(literal.toString());
         List<String> uniq = new ArrayList<>(new java.util.LinkedHashSet<>(names));
-        return new UriTemplate(t, Pattern.compile(regex.toString()),
-                List.copyOf(names), List.copyOf(groups), List.copyOf(uniq),
-                literals, total, defaults);
+        Values values = defaults == total ? new SegmentValues(Segment.of(pieces))
+                : new RegexValues(Pattern.compile(regex.toString()), List.copyOf(groups));
+        return new UriTemplate(t, values, List.copyOf(names), List.copyOf(uniq), literals, total, defaults);
     }
 
     /** Returns multi-valued path params (multiple occurrences of the same name → List). */
@@ -133,16 +144,59 @@ public final class UriTemplate {
             // the regex: a string comparison decides, without a Matcher per request.
             return template.equals(path) ? Optional.of(Map.of()) : Optional.empty();
         }
-        Matcher m = pattern.matcher(path);
-        if (!m.matches()) return Optional.empty();
-        Map<String, List<String>> params = new LinkedHashMap<>();
-        for (int i = 0; i < paramNames.size(); i++) {
-            String logicalName = paramNames.get(i);
-            String groupName = groupNames.get(i);
-            String val = m.group(groupName);
-            params.computeIfAbsent(logicalName, k -> new ArrayList<>()).add(val);
+        return values.of(path).map(found -> {
+            Map<String, List<String>> params = new LinkedHashMap<>();
+            for (int i = 0; i < paramNames.size(); i++) {
+                params.computeIfAbsent(paramNames.get(i), k -> new ArrayList<>()).add(found.get(i));
+            }
+            return params;
+        });
+    }
+
+    /** Reads the values of the parameters of a template from a path. */
+    private sealed interface Values permits SegmentValues, RegexValues {
+        /** The values of the parameters, in order; empty when {@code path} does not match. */
+        Optional<List<String>> of(String path);
+    }
+
+    /** The parameters all take the default expression: segment by segment, in linear time ({@link Segment}). */
+    private static final class SegmentValues implements Values {
+        private final Segment[] segments;
+
+        SegmentValues(Segment[] segments) {
+            this.segments = segments;
         }
-        return Optional.of(params);
+
+        @Override
+        public Optional<List<String>> of(String path) {
+            return Segment.match(segments, path);
+        }
+    }
+
+    /** A parameter has an expression of its own: the regex, over a path it may read only so many times. */
+    private static final class RegexValues implements Values {
+        private final Pattern pattern;
+        /** Capturing group names in the regex (unique, parallel to the parameter names). */
+        private final List<String> groupNames;
+
+        RegexValues(Pattern pattern, List<String> groupNames) {
+            this.pattern = pattern;
+            this.groupNames = groupNames;
+        }
+
+        @Override
+        public Optional<List<String>> of(String path) {
+            Matcher m = pattern.matcher(new BoundedPath(path));
+            try {
+                if (!m.matches()) return Optional.empty();
+            } catch (BoundedPath.Exhausted _) {
+                // An expression that reads the path that many times only backtracks over a path it does not match.
+                return Optional.empty();
+            }
+            List<String> found = new ArrayList<>(groupNames.size());
+            for (String group : groupNames) found.add(m.group(group));
+            return Optional.of(found);
+        }
     }
 
     public String template() { return template; }
@@ -169,5 +223,157 @@ public final class UriTemplate {
         String s = raw.startsWith("/") ? raw : "/" + raw;
         if (s.length() > 1 && s.endsWith("/")) s = s.substring(0, s.length() - 1);
         return s;
+    }
+
+    /**
+     * One segment of a template whose parameters all take the default expression {@code [^/]+}: its literal pieces
+     * and its parameters ({@code null}), in order. A parameter never spans a {@code /}, so a path matches when it has
+     * as many segments and each of them matches its own; the greedy choice in one segment is the regex's, whatever
+     * the others hold.
+     */
+    private static final class Segment {
+
+        private final String[] pieces;
+
+        private Segment(String[] pieces) {
+            this.pieces = pieces;
+        }
+
+        /** The segments of the pieces of a template, cut at each {@code /} of its literals. */
+        static Segment[] of(List<String> templatePieces) {
+            List<Segment> out = new ArrayList<>();
+            List<String> current = new ArrayList<>();
+            for (String piece : templatePieces) {
+                if (piece == null) {
+                    current.add(null);
+                    continue;
+                }
+                int from = 0;
+                int slash = piece.indexOf('/');
+                while (slash >= 0) {
+                    addLiteral(current, piece.substring(from, slash));
+                    out.add(new Segment(current.toArray(String[]::new)));
+                    current = new ArrayList<>();
+                    from = slash + 1;
+                    slash = piece.indexOf('/', from);
+                }
+                addLiteral(current, piece.substring(from));
+            }
+            out.add(new Segment(current.toArray(String[]::new)));
+            return out.toArray(Segment[]::new);
+        }
+
+        private static void addLiteral(List<String> pieces, String literal) {
+            if (!literal.isEmpty()) pieces.add(literal);
+        }
+
+        /** The values of the parameters, in order; empty when {@code path} does not match. */
+        static Optional<List<String>> match(Segment[] segments, String path) {
+            List<String> values = new ArrayList<>();
+            int from = 0;
+            for (int s = 0; s < segments.length; s++) {
+                int end = path.indexOf('/', from);
+                boolean lastOfPath = end < 0;
+                if (lastOfPath) end = path.length();
+                if (lastOfPath != (s == segments.length - 1) || !segments[s].match(path, from, end, values)) {
+                    return Optional.empty();
+                }
+                from = end + 1;
+            }
+            return Optional.of(values);
+        }
+
+        /** Matches {@code path[from, to)}, adding the values of its parameters; false when it does not match. */
+        private boolean match(String path, int from, int to, List<String> values) {
+            int length = to - from;
+            if (pieces.length == 0) return length == 0;
+            if (pieces.length == 1) {
+                String only = pieces[0];
+                if (only != null) return length == only.length() && path.startsWith(only, from);
+                if (length == 0) return false;
+                values.add(path.substring(from, to));
+                return true;
+            }
+            boolean[][] matches = suffixes(path, from, length);
+            if (!matches[0][0]) return false;
+            int at = 0;
+            for (int p = 0; p < pieces.length; p++) {
+                if (pieces[p] != null) {
+                    at += pieces[p].length();
+                    continue;
+                }
+                // §3.7.3: greedy, the longest value that lets the rest of the segment match.
+                int end = length;
+                while (!matches[p + 1][end]) end--;
+                values.add(path.substring(from + at, from + end));
+                at = end;
+            }
+            return true;
+        }
+
+        /**
+         * {@code matches[p][o]}: the pieces from {@code p} match the segment from offset {@code o} to its end. One pass
+         * per piece, from the last: a parameter matches from {@code o} when the rest matches somewhere after it.
+         */
+        private boolean[][] suffixes(String path, int from, int length) {
+            boolean[][] matches = new boolean[pieces.length + 1][length + 1];
+            matches[pieces.length][length] = true;
+            for (int p = pieces.length - 1; p >= 0; p--) {
+                String literal = pieces[p];
+                boolean[] rest = matches[p + 1];
+                boolean[] here = matches[p];
+                if (literal == null) {
+                    boolean restAfter = false;
+                    for (int o = length; o >= 0; o--) {
+                        here[o] = restAfter;
+                        restAfter |= rest[o];
+                    }
+                } else {
+                    for (int o = 0; o + literal.length() <= length; o++) {
+                        here[o] = rest[o + literal.length()] && path.startsWith(literal, from + o);
+                    }
+                }
+            }
+            return matches;
+        }
+    }
+
+    /**
+     * The path as the regex of a template with expressions of its own reads it: at most {@link #READS_PER_CHAR}
+     * reads per character, past which the regex is only backtracking over a path it does not match. A match reads
+     * each character a few times; a cubic backtracking reads it millions of times.
+     */
+    static final class BoundedPath implements CharSequence {
+
+        static final int READS_PER_CHAR = 64;
+        private static final int READS_FLOOR = 4096;
+
+        /** Thrown, without a stack trace, once the reads are spent. */
+        static final class Exhausted extends RuntimeException {
+            private static final Exhausted INSTANCE = new Exhausted();
+
+            private Exhausted() {
+                super("The path was read too many times", null, false, false);
+            }
+        }
+
+        private final String path;
+        private long reads;
+
+        BoundedPath(String path) {
+            this.path = path;
+            this.reads = (long) READS_PER_CHAR * path.length() + READS_FLOOR;
+        }
+
+        @Override public int length() { return path.length(); }
+
+        @Override public char charAt(int index) {
+            if (--reads < 0) throw Exhausted.INSTANCE;
+            return path.charAt(index);
+        }
+
+        @Override public CharSequence subSequence(int start, int end) { return path.subSequence(start, end); }
+
+        @Override public String toString() { return path; }
     }
 }

@@ -144,6 +144,11 @@ sequenceDiagram
   T-->>C: 200 OK
 ....
 
+[#template-matching]
+=== Matching a template [.tag-new]#NEW#
+
+A template variable is a greedy `[^/]+` group (Jakarta REST §3.7.3), and the router tries every template of the request's method. A template whose variables all take that default expression is matched without a regex: a variable never spans a `/`, so the path must have as many segments as the template, and each segment is matched on its own, in one pass per piece of it, with the value the regex would capture. With the regex, several variables in one segment (`/reports/{year}-{month}-{day}`) backtracked cubically over a path that does not match: about 300 s of CPU for an 8 KiB path of dashes. A template with an expression of its own (`{id:[0-9]+}`, `{path:.*}`) keeps the regex, which reads the path at most 64 times per character: past that, it is only backtracking over a path it does not match, and the template does not match (BUG-20261210-36).
+
 == Transport decoupling — golden rule
 
 `cassini-core` contains **no `io.vidocq.chappe` import**. The transport is consumed via `cassini-api` (`CassiniHttpExchange`, `CassiniHttpAdapter`). This is a foundational constraint: a new transport (Netty, Helidon, Vert.x...) can be added without touching the engine.

@@ -1631,3 +1631,25 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   cuts it, as some proxies decode them (`DotSegments`, one pass over the path). A segment that only holds dots among
   other characters (`..a`, `...`) and an encoded slash elsewhere are still served. Jakarta REST 4.0 §3.7.1 asks to
   normalise rather than refuse; refusing keeps Cassini from routing to a resource another component did not see.
+
+## BUG-20261210-36 — A route template with several variables in one segment backtracked for minutes
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (fix/cassini-route-backtracking)
+- **Severity**: medium (denial of service before any filter or authentication; vidocq-security-scans#135, scan
+  finding `20261203-F24`)
+- **Symptom**: `UriTemplate` compiled every variable into a greedy `[^/]+` group of one `java.util.regex` pattern,
+  and the router tries every template of the request's method. With several variables in one segment, a path that
+  does not match made the regex backtrack cubically: `/reports/{year}-{month}-{day}` against `/reports/` followed by
+  dashes took 65 ms at 500 characters, 531 ms at 1,000 and about 300 s at 8,150, the HTTP/1.1 bound of Chappe. A
+  handful of unauthenticated requests kept every carrier thread busy. A template with expressions of its own
+  (`{a:.+}-{b:.+}`) did the same.
+- **Minimal repro**: `UriTemplateBacktrackingTest`.
+- **Cause**: the regex engine backtracks over every split of the segment between the variables before it gives up.
+- **Fix**: a template whose variables all take the default expression is matched without the regex. A variable
+  never spans a `/`: the path must have as many segments as the template, and each segment is matched on its own by
+  one pass per piece, from the last, which records where the rest of the segment matches; the values are then taken
+  from the left, each the longest that lets the rest match, as the greedy regex does. A differential test checks the
+  result against the former regex on 240,000 paths. A template with an expression of its own keeps the regex, over a
+  `CharSequence` that allows 64 reads per character (plus 4,096): past that, the template does not match. A match
+  reads each character a few times.
