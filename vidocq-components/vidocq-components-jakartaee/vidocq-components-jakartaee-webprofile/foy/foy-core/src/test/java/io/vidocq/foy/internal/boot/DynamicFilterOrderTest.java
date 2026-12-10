@@ -145,4 +145,49 @@ class DynamicFilterOrderTest {
                 .filterMapping(new FilterMappingDecl("m", "/*", null, Set.of(DispatcherType.REQUEST)));
         assertEquals("M", get(model));
     }
+
+    /** What {@link LateMapper#init()} saw of each change it tried, by change. */
+    static final Map<String, String> LATE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * A load-on-startup servlet that, in its {@code init()}, tries to change the configuration the deployer already
+     * read: each change is recorded as {@code ISE} when refused, {@code accepted} otherwise.
+     */
+    public static class LateMapper extends HttpServlet {
+        @Override public void init() {
+            var ctx = getServletContext();
+            attempt("filter url", () -> ctx.getFilterRegistration("m").addMappingForUrlPatterns(null, true, "/t"));
+            attempt("filter name", () -> ctx.getFilterRegistration("m").addMappingForServletNames(null, true, "t"));
+            attempt("servlet", () -> ctx.getServletRegistration("t").addMapping("/late"));
+            attempt("add filter", () -> ctx.addFilter("late", new Tracing("L")));
+            attempt("add servlet", () -> ctx.addServlet("late", new Target()));
+            LATE.put("reported", String.valueOf(ctx.getFilterRegistration("m").getUrlPatternMappings()));
+        }
+
+        private static void attempt(String change, Runnable action) {
+            try {
+                action.run();
+                LATE.put(change, "accepted");
+            } catch (IllegalStateException _) {
+                LATE.put(change, "ISE");
+            }
+        }
+    }
+
+    /**
+     * BUG-20261210-16: once the deployer read the registrations, a change to them would be reported and never routed:
+     * it is refused with {@code IllegalStateException}, as after the initialization of the context.
+     */
+    @Test
+    void aChangeAfterTheDeployerReadTheRegistrationsIsRefused() throws Exception {
+        LATE.clear();
+        var model = base((classes, ctx) -> { })
+                .servlet(new ServletDecl("mapper", LateMapper.class, LateMapper::new, List.of("/mapper"), Map.of(),
+                        1, true));
+
+        assertEquals("", get(model));
+
+        assertEquals(Map.of("filter url", "ISE", "filter name", "ISE", "servlet", "ISE", "add filter", "ISE",
+                "add servlet", "ISE", "reported", "[]"), LATE);
+    }
 }

@@ -173,6 +173,8 @@ public final class WebAppDeployer {
             // Materialise the dynamic registrations (SCI + listener-initialized) before init().
             var dynamicMappings = new DynamicMappings();
             materializeDynamic(model, ctx, factory, servlets, filters, dynamicMappings);
+            // What the servlets' init() would add from here on would never be routed: refused (BUG-20261210-16).
+            ctx.freezeRegistrations();
             List<FilterMapping> filterMappings = buildFilterMappings(model, filters, dynamicMappings);
 
             ServletDispatcher liveServlets = initServlets(ctx, servlets, rollback.initializedServlets);

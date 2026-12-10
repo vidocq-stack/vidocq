@@ -47,6 +47,8 @@ public final class DynamicFilterRegistration implements FilterRegistration.Dynam
     private final Map<String, String> initParams = new LinkedHashMap<>();
     private final List<Mapping> mappings = new java.util.ArrayList<>();
     private int declaredMappings;
+    /** The deployer read this registration: its mappings no longer change. */
+    private volatile boolean frozen;
     private boolean asyncSupported;
 
     public DynamicFilterRegistration(String name, Filter instance) {
@@ -87,6 +89,7 @@ public final class DynamicFilterRegistration implements FilterRegistration.Dynam
 
     @Override public void addMappingForServletNames(EnumSet<DispatcherType> dispatcherTypes,
                                                     boolean isMatchAfter, String... servletNames) {
+        requireUnfrozen();
         mappings.add(new Mapping(
                 dispatcherTypes == null ? EnumSet.of(DispatcherType.REQUEST) : EnumSet.copyOf(dispatcherTypes),
                 isMatchAfter, List.of(servletNames), List.of()));
@@ -98,6 +101,7 @@ public final class DynamicFilterRegistration implements FilterRegistration.Dynam
     }
     @Override public void addMappingForUrlPatterns(EnumSet<DispatcherType> dispatcherTypes,
                                                    boolean isMatchAfter, String... urlPatterns) {
+        requireUnfrozen();
         mappings.add(new Mapping(
                 dispatcherTypes == null ? EnumSet.of(DispatcherType.REQUEST) : EnumSet.copyOf(dispatcherTypes),
                 isMatchAfter, List.of(), List.of(urlPatterns)));
@@ -107,6 +111,16 @@ public final class DynamicFilterRegistration implements FilterRegistration.Dynam
         for (Mapping m : mappings) out.addAll(m.urlPatterns());
         return Collections.unmodifiableCollection(out);
     }
+    /** The deployer read this registration: a mapping added afterwards would never be routed, so it is refused. */
+    public void freeze() { frozen = true; }
+
+    private void requireUnfrozen() {
+        if (frozen) {
+            throw new IllegalStateException("The mappings of filter '" + name
+                    + "' can no longer change: the ServletContext is initialized");
+        }
+    }
+
     public List<Mapping> allMappings() { return Collections.unmodifiableList(mappings); }
 
     /**

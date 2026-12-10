@@ -52,6 +52,8 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
     private String runAsRole;
     private ServletSecurityElement security;
     private VidocqServletContext owner;
+    /** The deployer read this registration: its mappings no longer change. */
+    private volatile boolean frozen;
 
     public DynamicServletRegistration(String name, Servlet instance) {
         this.name = name; this.instance = instance;
@@ -66,6 +68,9 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
     /** Links this registration to its context so addMapping can inspect
      *  other registrations / reserved url-patterns to detect conflicts. */
     void attach(VidocqServletContext ctx) { this.owner = ctx; }
+
+    /** The deployer read this registration: a mapping added afterwards would never be routed, so it is refused. */
+    void freeze() { frozen = true; }
 
     @Override public String getName() { return name; }
     @Override public String getClassName() {
@@ -94,6 +99,10 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
     }
 
     @Override public Set<String> addMapping(String... urlPatterns) {
+        if (frozen) {
+            throw new IllegalStateException("The mappings of servlet '" + name
+                    + "' can no longer change: the ServletContext is initialized");
+        }
         // Servlet 6.1 §4.4 / ServletRegistration.addMapping: if *one* pattern is already
         // mapped to another servlet (web.xml or another dynamic one), NO update is made
         // and the method returns the set of conflicting patterns.

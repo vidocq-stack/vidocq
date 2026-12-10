@@ -79,6 +79,8 @@ public final class VidocqServletContext implements ServletContext {
     private volatile io.vidocq.foy.internal.http.RequestLimits requestLimits =
             io.vidocq.foy.internal.http.RequestLimits.DEFAULTS;
     private boolean initialized;
+    /** {@link #freezeRegistrations()} ran: no servlet, filter or mapping can be added any more. */
+    private boolean registrationsFrozen;
     private volatile Map<String, jakarta.servlet.MultipartConfigElement> multipartConfigs;
     private boolean programmaticListenerActive;
     private Map<String, String> localeEncodingMappings = Map.of();
@@ -258,6 +260,19 @@ public final class VidocqServletContext implements ServletContext {
     /** End-of-initialization marker (Servlet 6.1 §4.4); after this call,
      *  dynamic configuration methods must throw {@link IllegalStateException}. The multipart
      *  configuration of every servlet is frozen here for the request threads. */
+    /**
+     * The deployer read the registrations: from now on a servlet or a filter added, or a mapping added to a
+     * registration, would be reported and never routed, so it is refused with {@code IllegalStateException}, as after
+     * the initialization (BUG-20261210-16). The servlets' {@code init()} run after this point.
+     */
+    public void freezeRegistrations() {
+        registrationsFrozen = true;
+        staticServlets.values().forEach(DynamicServletRegistration::freeze);
+        dynamicServlets.values().forEach(DynamicServletRegistration::freeze);
+        staticFilters.values().forEach(DynamicFilterRegistration::freeze);
+        dynamicFilters.values().forEach(DynamicFilterRegistration::freeze);
+    }
+
     public void markInitialized() {
         this.initialized = true;
         var frozen = new HashMap<String, jakarta.servlet.MultipartConfigElement>();
@@ -849,7 +864,7 @@ public final class VidocqServletContext implements ServletContext {
 
     @Override public ServletRegistration.Dynamic addServlet(String name, String className) {
         if (programmaticListenerActive) throw programmaticForbidden();
-        if (initialized) throw alreadyInitialized();
+        if (initialized || registrationsFrozen) throw alreadyInitialized();
         requireNonEmptyName(name, SERVLET_NAME);
         if (dynamicServlets.containsKey(name) || reservedServletNames.contains(name)) return null;
         var r = new DynamicServletRegistration(name, className);
@@ -859,7 +874,7 @@ public final class VidocqServletContext implements ServletContext {
     }
     @Override public ServletRegistration.Dynamic addServlet(String name, Servlet servlet) {
         if (programmaticListenerActive) throw programmaticForbidden();
-        if (initialized) throw alreadyInitialized();
+        if (initialized || registrationsFrozen) throw alreadyInitialized();
         requireNonEmptyName(name, SERVLET_NAME);
         if (dynamicServlets.containsKey(name) || reservedServletNames.contains(name)) return null;
         var r = new DynamicServletRegistration(name, servlet);
@@ -869,7 +884,7 @@ public final class VidocqServletContext implements ServletContext {
     }
     @Override public ServletRegistration.Dynamic addServlet(String name, Class<? extends Servlet> c) {
         if (programmaticListenerActive) throw programmaticForbidden();
-        if (initialized) throw alreadyInitialized();
+        if (initialized || registrationsFrozen) throw alreadyInitialized();
         requireNonEmptyName(name, SERVLET_NAME);
         if (dynamicServlets.containsKey(name) || reservedServletNames.contains(name)) return null;
         var r = new DynamicServletRegistration(name, c);
@@ -879,7 +894,7 @@ public final class VidocqServletContext implements ServletContext {
     }
     @Override public ServletRegistration.Dynamic addJspFile(String name, String jspFile) {
         if (programmaticListenerActive) throw programmaticForbidden();
-        if (initialized) throw alreadyInitialized();
+        if (initialized || registrationsFrozen) throw alreadyInitialized();
         // §4.4 addJspFile: IllegalArgumentException if servletName is null or empty.
         requireNonEmptyName(name, SERVLET_NAME);
         if (dynamicServlets.containsKey(name) || reservedServletNames.contains(name)) return null;
@@ -916,7 +931,7 @@ public final class VidocqServletContext implements ServletContext {
     }
     @Override public FilterRegistration.Dynamic addFilter(String name, String className) {
         if (programmaticListenerActive) throw programmaticForbidden();
-        if (initialized) throw alreadyInitialized();
+        if (initialized || registrationsFrozen) throw alreadyInitialized();
         requireNonEmptyName(name, FILTER_NAME);
         if (dynamicFilters.containsKey(name) || reservedFilterNames.contains(name)) return null;
         var r = new DynamicFilterRegistration(name, className);
@@ -925,7 +940,7 @@ public final class VidocqServletContext implements ServletContext {
     }
     @Override public FilterRegistration.Dynamic addFilter(String name, Filter f) {
         if (programmaticListenerActive) throw programmaticForbidden();
-        if (initialized) throw alreadyInitialized();
+        if (initialized || registrationsFrozen) throw alreadyInitialized();
         requireNonEmptyName(name, FILTER_NAME);
         if (dynamicFilters.containsKey(name) || reservedFilterNames.contains(name)) return null;
         var r = new DynamicFilterRegistration(name, f);
@@ -934,7 +949,7 @@ public final class VidocqServletContext implements ServletContext {
     }
     @Override public FilterRegistration.Dynamic addFilter(String name, Class<? extends Filter> c) {
         if (programmaticListenerActive) throw programmaticForbidden();
-        if (initialized) throw alreadyInitialized();
+        if (initialized || registrationsFrozen) throw alreadyInitialized();
         requireNonEmptyName(name, FILTER_NAME);
         if (dynamicFilters.containsKey(name) || reservedFilterNames.contains(name)) return null;
         var r = new DynamicFilterRegistration(name, c);
