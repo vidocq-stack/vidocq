@@ -6,7 +6,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
-## BUG-20261210-111 — JSON-B: a `boolean[]` or a `char[]` holding another value
+## BUG-20261210-116 — JSON-B: a `boolean[]` or a `char[]` holding another value
 
 - **Date**: 2026-12-10
 - **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).

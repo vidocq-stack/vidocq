@@ -115,7 +115,7 @@ class MalformedNumbersTest {
         assertEquals(2, java.lang.reflect.Array.getLength(jsonb.fromJson("[1,2]", type)));
     }
 
-    /** BUG-20261210-111: an element of the wrong shape in a {@code boolean[]} or a {@code char[]}. */
+    /** BUG-20261210-116: an element of the wrong shape in a {@code boolean[]} or a {@code char[]}. */
     @ParameterizedTest
     @ValueSource(strings = {"[\"x\"]", "[null]", "[{}]", "[1]", "[[true]]"})
     void anArrayOfBooleansHoldingAnotherValue(String json) {

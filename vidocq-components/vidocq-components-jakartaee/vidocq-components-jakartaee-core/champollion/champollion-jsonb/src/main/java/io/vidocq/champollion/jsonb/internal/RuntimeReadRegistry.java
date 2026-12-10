@@ -1696,7 +1696,7 @@ final class RuntimeReadRegistry {
     /**
      * The next element of a {@code boolean[]}: anything but {@code true} or {@code false} is refused with a
      * {@code JsonbException}; it was read as {@code false}, and an object as two elements, the reader then out of step
-     * with the document (BUG-20261210-111).
+     * with the document (BUG-20261210-116).
      */
     private static Object readArrayBoolean(JsonParser q) {
         JsonParser.Event e = q.next();
@@ -1707,7 +1707,7 @@ final class RuntimeReadRegistry {
 
     /**
      * The next element of a {@code char[]}: anything but a string or a number, whose text the parser gives, is refused
-     * with a {@code JsonbException}, where the parser threw an {@code IllegalStateException} (BUG-20261210-111).
+     * with a {@code JsonbException}, where the parser threw an {@code IllegalStateException} (BUG-20261210-116).
      */
     private static Object readArrayChar(JsonParser q) {
         JsonParser.Event e = q.next();
