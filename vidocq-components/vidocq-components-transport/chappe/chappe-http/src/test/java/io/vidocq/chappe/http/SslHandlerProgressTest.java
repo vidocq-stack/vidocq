@@ -266,11 +266,11 @@ class SslHandlerProgressTest {
 
     /** A handshake record of 64 KiB that asks for another wrap: the engine of a peer that keeps asking. */
     private SSLEngineResult wrapLargeHandshakeRecord(ByteBuffer dst) {
-        int record = 64 * 1024;
-        engine.session.packetSize = record;
-        if (dst.remaining() < record) return result(Status.BUFFER_OVERFLOW, HandshakeStatus.NEED_WRAP, 0, 0);
-        dst.put(new byte[record]);
-        return result(Status.OK, HandshakeStatus.NEED_WRAP, 0, record);
+        int recordSize = 64 * 1024;
+        engine.session.packetSize = recordSize;
+        if (dst.remaining() < recordSize) return result(Status.BUFFER_OVERFLOW, HandshakeStatus.NEED_WRAP, 0, 0);
+        dst.put(new byte[recordSize]);
+        return result(Status.OK, HandshakeStatus.NEED_WRAP, 0, recordSize);
     }
 
     // -------------------------------------------------------------------------
