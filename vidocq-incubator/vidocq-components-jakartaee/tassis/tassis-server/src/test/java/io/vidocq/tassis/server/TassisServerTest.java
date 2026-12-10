@@ -68,6 +68,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -1213,10 +1214,21 @@ class TassisServerTest {
         return ((Disposition) answer.body()).state();
     }
 
+    /**
+     * How long the test of the transaction limit waits for each answer. After the last frame of a
+     * message, the server still reads what the socket buffers hold, puts the 15 MiB back together
+     * and decodes them: some 100 ms on an idle machine, under 400 ms with every CPU busy. In a
+     * full {@code -T 1C} build on 16 CPUs the whole machine stalled for 38 s (no module wrote a
+     * line of the build log from 12:39:26 to 12:40:04, 2026-12-10; two tests of other modules hit
+     * their 30 s bounds in the same window) and the 5 s of {@link Wire} expired. The bound covers
+     * such a stall with room to spare, and still fails a server that never answers.
+     */
+    private static final Duration TRANSACTION_LIMIT_PATIENCE = Duration.ofSeconds(60);
+
     @Test
     void aTransactionHoldsNoMoreThanItsLimitOfMessages() throws Exception {
         byte[] encoded = AmqpMessage.ofBody(new Data(new Binary(new byte[15 * 1024 * 1024]))).encode();
-        try (Wire wire = connect().ready()) {
+        try (Wire wire = connect().patient(TRANSACTION_LIMIT_PATIENCE).ready()) {
             wire.send(new Attach("coordinator", 0L, false, null, null, NOTHING, new Coordinator(null), null, null, 0L,
                     null, null, null, null));
             wire.expect(Attach.class);

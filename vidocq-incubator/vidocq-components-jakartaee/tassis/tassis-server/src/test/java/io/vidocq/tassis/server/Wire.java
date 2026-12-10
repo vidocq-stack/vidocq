@@ -48,6 +48,7 @@ import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 
 /**
@@ -58,10 +59,14 @@ final class Wire implements AutoCloseable {
 
     static final long MAX_FRAME_SIZE = 65_536;
 
+    /** How long a read waits for the server, in milliseconds, unless a test is more patient. */
+    private static final int READ_TIME_OUT = 5_000;
+
     private final Socket socket;
     private final InputStream in;
     private final OutputStream out;
     long maxFrameSize = MAX_FRAME_SIZE;
+    private int readTimeOut = READ_TIME_OUT;
 
     Wire(int port) throws IOException {
         this(new Socket("127.0.0.1", port));
@@ -70,7 +75,7 @@ final class Wire implements AutoCloseable {
     /** On a socket the test made itself: an encrypted one, for instance. */
     Wire(Socket connected) throws IOException {
         socket = connected;
-        socket.setSoTimeout(5_000);
+        socket.setSoTimeout(READ_TIME_OUT);
         in = socket.getInputStream();
         out = socket.getOutputStream();
     }
@@ -133,8 +138,19 @@ final class Wire implements AutoCloseable {
         } catch (SocketTimeoutException _) {
             return true;
         } finally {
-            socket.setSoTimeout(5_000);
+            socket.setSoTimeout(readTimeOut);
         }
+    }
+
+    /**
+     * Waits that long for each answer of the server: for a test whose server has much to do
+     * between what the test sends and what it answers. A read only fails if the server does not
+     * answer at all, so a larger bound costs nothing while the server answers.
+     */
+    Wire patient(Duration readTimeOut) throws IOException {
+        this.readTimeOut = Math.toIntExact(readTimeOut.toMillis());
+        socket.setSoTimeout(this.readTimeOut);
+        return this;
     }
 
     /** Whether the server has closed its end: nothing more to read. */
