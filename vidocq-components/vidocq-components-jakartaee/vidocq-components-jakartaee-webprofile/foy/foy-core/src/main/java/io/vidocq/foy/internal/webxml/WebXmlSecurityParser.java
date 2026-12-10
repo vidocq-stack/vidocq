@@ -74,6 +74,11 @@ final class WebXmlSecurityParser {
         return modes;
     }
 
+    /**
+     * A {@code <security-constraint>}. The schema requires at least one {@code <web-resource-collection>}, each with at
+     * least one {@code <url-pattern>}: a constraint without them would protect nothing, so it fails the descriptor
+     * rather than being kept empty.
+     */
     static SecurityDefs.SecurityConstraintDef parseSecurityConstraint(Element e, boolean legacy) {
         var collections = new ArrayList<SecurityDefs.WebResourceCollectionDef>();
         for (Element c : childrenByTag(e, "web-resource-collection")) {
@@ -81,11 +86,18 @@ final class WebXmlSecurityParser {
                     firstText(c, "web-resource-name"), texts(c, "url-pattern").stream()
                             .map(u -> WebXmlParser.lenientPattern(u, legacy)).toList(),
                     texts(c, "http-method"), texts(c, "http-method-omission"));
+            if (col.urlPatterns().isEmpty()) {
+                throw new IllegalArgumentException("<web-resource-collection> '" + col.name()
+                        + "' of a <security-constraint> has no <url-pattern>");
+            }
             if (!col.httpMethods().isEmpty() && !col.httpMethodOmissions().isEmpty()) {
                 LOG.log(System.Logger.Level.WARNING, "<web-resource-collection> '" + col.name()
                         + "' mixes <http-method> and <http-method-omission>; both are kept");
             }
             collections.add(col);
+        }
+        if (collections.isEmpty()) {
+            throw new IllegalArgumentException("a <security-constraint> has no <web-resource-collection>");
         }
         List<String> roles = null;
         for (Element ac : childrenByTag(e, "auth-constraint")) {

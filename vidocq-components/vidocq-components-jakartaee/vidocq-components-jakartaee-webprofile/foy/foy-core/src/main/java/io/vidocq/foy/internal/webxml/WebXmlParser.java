@@ -562,10 +562,14 @@ public final class WebXmlParser {
         return out;
     }
 
+    /**
+     * The child elements of {@code parent} whose local name is {@code tag}: the parser is not namespace aware, so a
+     * prefixed {@code <j:url-pattern>} matches {@code url-pattern} as the top-level elements do.
+     */
     static List<Element> childrenByTag(Element parent, String tag) {
         var out = new ArrayList<Element>();
         for (Element e : children(parent)) {
-            if (e.getTagName().equals(tag)) out.add(e);
+            if (localName(e).equals(tag)) out.add(e);
         }
         return out;
     }

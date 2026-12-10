@@ -1,5 +1,22 @@
 # BUG.md — foy
 
+## BUG-20261210-14 — A namespace-prefixed `web.xml` loses its security constraints without an error
+
+- Date: 2026-12-10.
+- Symptom: `WebXmlParser` parses without namespace awareness and matched the top-level elements by local name, but
+  the nested lookups (`childrenByTag`, `firstChild`, `firstText`) compared the qualified tag name. In a descriptor
+  whose elements carry a prefix (`<j:web-app xmlns:j="https://jakarta.ee/xml/ns/jakartaee">`), a
+  `<j:security-constraint>` on `/admin/*` (role `admin`) was kept with no collection and no role, so it protected
+  nothing, and nothing was logged; servlet names, classes, mappings and parameters were lost the same way.
+- Repro: `WebXmlParserPrefixTest` (`foy-core`): `aPrefixedSecurityConstraintKeepsItsCollectionAndRoles` gave
+  `collections=[]`, `prefixedServletsMappingsAndParametersAreRead` an empty context parameter map.
+- Cause: `childrenByTag` compared `getTagName()`, the qualified name, where the top level compared `localName`.
+- Status: FIXED on `fix/foy-servlet-misc`. Every nested lookup matches the local name. A `<security-constraint>` with
+  no `<web-resource-collection>`, or a collection with no `<url-pattern>`, now fails the descriptor (`invalid web.xml:
+  ...`): the schema requires both, and such a constraint protects nothing
+  (`aSecurityConstraintWithoutACollectionFailsTheDescriptor`, `aCollectionWithoutAUrlPatternFailsTheDescriptor`).
+  Before, it was accepted and ignored.
+
 ## BUG-20261209-128 — `OPTIONS *` reaches the application's `/` servlet past security constraints and filters
 
 - Date: 2026-12-09.
