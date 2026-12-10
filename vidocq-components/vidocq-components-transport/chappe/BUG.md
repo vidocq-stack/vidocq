@@ -102,6 +102,34 @@ cause hypothesis, and status.
   PRIORITY on HEADERS) and throw `FRAME_SIZE_ERROR`. A pad length of the whole payload or more stays a
   `PROTOCOL_ERROR` (§6.1). No public API change.
 
+## BUG-20261210-1 — WebSocket: a silent upgraded connection was held for ever
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-websocket-static-grpc` (the connection cap of the accept loop stays open)
+- **Module**: `chappe-api` (`WebSocket`), `chappe-http` (`WebSocketConnection`)
+- **Origin**: security review; read, then shown by unit tests of the new bound
+- **Symptom**: since BUG-20261203-20 a frame once begun, and a fragmented message, are bounded by `readTimeout`,
+  but the wait for the next message read the raw channel with no deadline. Chappe's WebSocket sent no ping and had
+  no idle timeout, and the accept loop has no connection cap: a client that completed a handshake and stayed silent
+  held a descriptor, a virtual thread and two pooled 16 KiB buffers for ever. Foy's `Session.setMaxIdleTimeout`
+  defaults to 0.
+- **Minimal repro**: `WebSocketIdleTimeoutTest.aSilentPeerIsPingedThenClosedWithGoingAway`: a session whose peer
+  sends nothing; before the fix nothing ever came from the server, and the session never ended.
+- **Cause**: no bound on the wait between two messages (the `readChannel` of `WebSocketChannels` is the raw one).
+- **Fix**: `WebSocket` gains `DEFAULT_IDLE_TIMEOUT` (60 s, the default `idleTimeout` of the server), `idleTimeout()`
+  and `idleTimeout(Duration)`, the methods with defaults (binary compatible; the setter of another implementation
+  throws `UnsupportedOperationException`, as `maxMessageSize(int)` does). `WebSocketConnection` records the time of
+  each byte read from the peer, and a virtual thread per session, started once `onOpen` returned, sends a Ping with
+  an empty payload after half the timeout without a byte, then, after the whole timeout, a Close frame with `1001`
+  (`idle timeout`) through `sendClose`, so the close handshake is bounded by `readTimeout` as for any close of this
+  side; if the session has not ended one more timeout later, it aborts the connection. A live peer answers the
+  Ping (RFC 6455 §5.5.2), which starts the timeout again, so a session that is only quiet is kept; the handler's
+  `onPong` sees that Pong. `Duration.ZERO` or a negative value disables the bound. `HttpConnection` is not changed:
+  the bound lives in the session and does not use the connection's watchdog, which the close hook arms
+  (CHAPPE-056).
+- **Open**: Foy does not map `Session.setMaxIdleTimeout` onto `idleTimeout(Duration)` yet (its sessions get the
+  default); `ChappeServer` still has no global connection cap.
+
 ## BUG-20261210-5 — gRPC client: the setup of a connection held the client's lock, bounded per read only
 
 - **Date**: 2026-12-10
