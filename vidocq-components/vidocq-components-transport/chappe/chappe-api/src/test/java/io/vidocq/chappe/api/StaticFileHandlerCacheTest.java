@@ -26,10 +26,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -105,6 +109,35 @@ class StaticFileHandlerCacheTest {
         assertFalse(past.headers().contains("ETag"), "a file past the size is served from its source");
     }
 
+    /**
+     * An alias resolves as its canonical path does: a class path source does not find {@code ./x.txt} where the file
+     * system does, so resolving the alias as it came would fill the entry of {@code /x.txt} from the file system,
+     * which comes second.
+     */
+    @Test
+    void anAliasKeepsThePriorityOfTheSources() throws Exception {
+        Path jar = root.resolve("app.jar");
+        try (var out = new JarOutputStream(Files.newOutputStream(jar))) {
+            out.putNextEntry(new JarEntry("static/x.txt"));
+            out.write("from-classpath".getBytes(StandardCharsets.UTF_8));
+            out.closeEntry();
+        }
+        Path folder = Files.createDirectory(root.resolve("public"));
+        Files.writeString(folder.resolve("x.txt"), "from-filesystem");
+        try (var loader = new URLClassLoader(new URL[] {jar.toUri().toURL()}, null)) {
+            for (boolean cached : new boolean[] {false, true}) {
+                Handler handler = StaticFileHandler.builder()
+                        .addClasspath(loader, "static")
+                        .addPath(folder)
+                        .cacheInMemory(cached)
+                        .build();
+
+                assertEquals("from-classpath", text(handler.handle(get("/./x.txt"))), "alias, cached=" + cached);
+                assertEquals("from-classpath", text(handler.handle(get("/x.txt"))), "path, cached=" + cached);
+            }
+        }
+    }
+
     @ParameterizedTest
     @CsvSource(
             delimiter = '|',
@@ -124,8 +157,8 @@ class StaticFileHandlerCacheTest {
                 ".well-known/x|.well-known/x",
                 "a/.b|a/.b"
             })
-    void theKeyDropsEmptyAndDotSegments(String relative, String key) {
-        assertEquals(key, StaticFileHandler.cacheKey(relative));
+    void theCanonicalPathDropsEmptyAndDotSegments(String relative, String key) {
+        assertEquals(key, StaticFileHandler.canonicalPath(relative));
     }
 
     private Handler cachingHandler() {

@@ -221,11 +221,17 @@ cause hypothesis, and status.
   the new content from a new entry; red before the fix.
 - **Cause**: the cache was a `ConcurrentHashMap` keyed by the raw relative path, filled without a check.
 - **Fix**: the key drops the empty and `.` segments of the path (a trailing slash kept for a folder), so the aliases
-  find one entry; the requests are still resolved from the path as sent. The cache holds at most 1024 entries
+  find one entry. The cache holds at most 1024 entries
   (`MAX_CACHE_ENTRIES`) and 16 MiB (`MAX_CACHE_BYTES`): past either, a file is served from its source, with
   `Last-Modified` and no `ETag`, and is not read into memory. Additions take a lock; a lookup takes none. No public
   API change; the bounds are not configurable. Aliases the key does not see (a different case on a case-insensitive
   file system, a symbolic link) still take entries of their own, within the bounds.
+- **Follow-up on review**: the key was canonical, but the request was resolved from the path as sent; a jar or a
+  named module refuses `./x.txt` where the file system finds it, so with the class path first and a folder second
+  (the runtime's order), `/./x.txt` filled the entry of `/x.txt` from the folder, and every later `/x.txt` got the
+  file of the source that comes second (`StaticFileHandlerCacheTest.anAliasKeepsThePriorityOfTheSources`, red,
+  cached and uncached alike). `handle` now resolves the canonical path (`canonicalPath`, formerly `cacheKey`) in
+  every source: an alias finds what its path finds.
 
 ## BUG-20261209-118 — HTTP/2: forbidden characters in field names and values reached the handler
 

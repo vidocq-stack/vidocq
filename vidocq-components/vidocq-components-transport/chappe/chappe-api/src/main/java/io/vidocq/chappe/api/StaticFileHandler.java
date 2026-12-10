@@ -152,7 +152,9 @@ public final class StaticFileHandler implements Handler {
             return Response.of(StatusCode.FORBIDDEN);
         }
 
-        String relative = requestPath.startsWith("/") ? requestPath.substring(1) : requestPath;
+        // Every source resolves the canonical path: an alias (/./a.js, //a.js) finds the file the path finds, in the
+        // same source, and the cache entry of the path (BUG-20261210-2).
+        String relative = canonicalPath(requestPath);
 
         Response response = servePrecompressed(request, relative);
         if (response == null) response = serveFromSources(request, relative);
@@ -178,30 +180,30 @@ public final class StaticFileHandler implements Handler {
 
     /**
      * The in-memory cache, then the sources in order (fallback chain); {@code null} when nothing matches. The cache
-     * is keyed by the path without its empty and {@code .} segments, which name the same file: {@code /./a.js} and
-     * {@code //a.js} find the entry of {@code /a.js} (BUG-20261210-2).
+     * is keyed by the canonical path, which {@link #handle} resolves: {@code /./a.js} and {@code //a.js} find the
+     * entry of {@code /a.js} (BUG-20261210-2).
      */
     private Response serveFromSources(Request request, String relative) throws IOException {
-        String key = cache != null ? cacheKey(relative) : null;
-        if (key != null) {
-            var cached = cache.get(key);
+        if (cache != null) {
+            var cached = cache.get(relative);
             if (cached != null) {
                 return serveCached(request, cached, StatusCode.OK);
             }
         }
         var resource = resolveFirst(relative);
         if (resource == null) return null;
-        var cached = key != null ? cacheResource(key, resource) : null;
+        var cached = cache != null ? cacheResource(relative, resource) : null;
         return cached != null
                 ? serveCached(request, cached, StatusCode.OK)
                 : serveResource(request, resource, StatusCode.OK);
     }
 
     /**
-     * The cache key of a relative path: its segments but the empty ones and {@code .}, a trailing slash kept for a
-     * folder. {@code ..} never gets here: {@link #handle} refuses it.
+     * A request path relative to the sources, without its empty and {@code .} segments, a trailing slash kept for a
+     * folder: {@code /./a.js}, {@code //a.js} and {@code /a.js} all give {@code a.js}. {@code ..} never gets here:
+     * {@link #handle} refuses it.
      */
-    static String cacheKey(String relative) {
+    static String canonicalPath(String relative) {
         if (isCanonical(relative)) return relative;
         var key = new StringBuilder(relative.length());
         int start = 0;
