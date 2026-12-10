@@ -137,6 +137,114 @@ class JsonbStaticProcessorDiagnosticsTest {
         assertTrue(result.errors().stream().anyMatch(e -> e.contains("@JsonbTypeAdapter")), result.errors()::toString);
     }
 
+    /**
+     * The runtime writes a record by the adapter or serializer one of its interfaces declares, at any depth; a binding
+     * would write it by its components, also where the binding of another record calls it (BUG-20261210-109).
+     */
+    @Test
+    void a_record_whose_interface_declares_a_serializer_or_an_adapter_is_a_compile_error(@TempDir Path tmp)
+            throws IOException {
+        Compilation result = compile(tmp.resolve("out"), "demo.Credential", """
+                package demo;
+                import jakarta.json.bind.annotation.JsonbTypeSerializer;
+                @JsonbTypeSerializer(demo.Credential.Mask.class)
+                public interface Credential {
+                    final class Mask implements jakarta.json.bind.serializer.JsonbSerializer<Object> {
+                        @Override
+                        public void serialize(Object o, jakarta.json.stream.JsonGenerator g,
+                                              jakarta.json.bind.serializer.SerializationContext ctx) {
+                            g.write("hidden");
+                        }
+                    }
+                }
+                """, "demo.Secret", """
+                package demo;
+                public interface Secret extends Credential {}
+                """, "demo.Login", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                @JsonbStatic
+                public record Login(String password) implements Secret {}
+                """, "demo.Ticketed", """
+                package demo;
+                import jakarta.json.bind.annotation.JsonbTypeAdapter;
+                @JsonbTypeAdapter(demo.Ticketed.ToText.class)
+                public interface Ticketed {
+                    final class ToText implements jakarta.json.bind.adapter.JsonbAdapter<Ticketed, String> {
+                        @Override public String adaptToJson(Ticketed t) { return "ticket"; }
+                        @Override public Ticketed adaptFromJson(String s) { return null; }
+                    }
+                }
+                """, "demo.Ticket", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                @JsonbStatic
+                public record Ticket(String code) implements Ticketed {}
+                """, "demo.Session", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                @JsonbStatic
+                public record Session(String who, Login login) {}
+                """, "demo.Roster", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                @JsonbStatic
+                public record Roster(java.util.List<Login> logins) {}
+                """, "demo.Booking", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                @JsonbStatic
+                public record Booking(java.util.Optional<Ticket> ticket) {}
+                """, "demo.Grade", """
+                package demo;
+                public enum Grade implements Ticketed { GOLD }
+                """, "demo.Seat", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                @JsonbStatic
+                public record Seat(java.util.Map<String, Grade> grades) {}
+                """);
+
+        assertFalse(result.success());
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("demo.Login")
+                && e.contains("interface demo.Credential carries @JsonbTypeSerializer")), result.errors()::toString);
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("demo.Ticket")
+                && e.contains("interface demo.Ticketed carries @JsonbTypeAdapter")), result.errors()::toString);
+        for (String component : List.of("component login: record demo.Login implements",
+                "component logins: record demo.Login implements", "component ticket: record demo.Ticket implements")) {
+            assertTrue(result.errors().stream().anyMatch(e -> e.contains(component)), result.errors()::toString);
+        }
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("component grades: enum demo.Grade implements")),
+                result.errors()::toString);
+    }
+
+    /** A deserializer of an interface does not read a record named as itself: the record keeps its binding. */
+    @Test
+    void a_record_whose_interface_declares_a_deserializer_only_compiles(@TempDir Path tmp) throws IOException {
+        Compilation result = compile(tmp.resolve("out"), "demo.Readable", """
+                package demo;
+                import jakarta.json.bind.annotation.JsonbTypeDeserializer;
+                @JsonbTypeDeserializer(demo.Readable.Reader.class)
+                public interface Readable {
+                    final class Reader implements jakarta.json.bind.serializer.JsonbDeserializer<Readable> {
+                        @Override
+                        public Readable deserialize(jakarta.json.stream.JsonParser p,
+                                                    jakarta.json.bind.serializer.DeserializationContext ctx,
+                                                    java.lang.reflect.Type t) {
+                            return null;
+                        }
+                    }
+                }
+                """, "demo.Note", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                @JsonbStatic
+                public record Note(String text) implements Readable {}
+                """);
+
+        assertTrue(result.success(), result.errors()::toString);
+    }
+
     @Test
     void a_property_name_with_a_quote_is_escaped(@TempDir Path tmp) throws IOException {
         Compilation result = compile(tmp.resolve("out"), "demo.Quoted", """

@@ -6,6 +6,28 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-109 — JSON-B codegen: a `@JsonbStatic` record skips the codec of its interface
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-leftovers`).
+- **Module**: `champollion-codegen-apt` (`JsonbStaticProcessor`).
+- **Symptom**: found in review of BUG-20261210-104: `@JsonbStatic record Login(String password) implements
+  Credential`, where `Credential` carries a masking `@JsonbTypeSerializer`, and `@JsonbStatic record Session(String
+  who, Login login)`: `toJson(login)` wrote `"hidden"`, `toJson(session)` wrote `{"who":"eve","login":{"password":
+  "pa55"}}`. The same through `List<Login>`, `Optional<Login>`, `Map<String, Login>`, and for an enum implementing
+  such an interface held by a `@JsonbStatic` record.
+- **Minimal reproduction**:
+  `JsonbStaticProcessorDiagnosticsTest.a_record_whose_interface_declares_a_serializer_or_an_adapter_is_a_compile_error`.
+- **Cause**: the processor checked the record's own annotations only (BUG-20261210-26), so `Login$$Binding` compiled
+  and `Session$$Binding` called it directly; `StaticBindings` drops a binding of a type that inherits a codec, but a
+  binding calls the binding of a nested record without the registry.
+- **Fix**: a `@JsonbStatic` record one of whose interfaces, at any depth, declares a `@JsonbTypeAdapter` or a
+  `@JsonbTypeSerializer` is a compile error naming the interface and the annotation; so is a `@JsonbStatic` record
+  holding, directly or through a container, an enum or a `@JsonbStatic` record (one compiled apart included) that
+  declares a codec or implements such an interface. An interface declaring only a `@JsonbTypeDeserializer` does not
+  count: the runtime reads a type by its own deserializer only.
+- **Change of behaviour**: such a record no longer compiles; remove `@JsonbStatic` to keep the runtime mapping.
+
 ## BUG-20261210-108 — JSON-B: what is no number, read as a number, escapes as a raw runtime exception
 
 - **Date**: 2026-12-10
@@ -15,13 +37,17 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   `Integer`, `Long`, `Double`, `BigDecimal`, `BigInteger`... at the root or as an element threw the
   `IllegalStateException` of the parser's number accessor. As a property, both were wrapped in a `JsonbException`.
   `@JsonbNumberFormat` on a `BigInteger` or `BigDecimal` let a `NumberFormatException` out of the conversion of a
-  fraction or an infinity.
-- **Minimal reproduction**: `MalformedNumbersTest` (`aStringThatIsNoNumber`, `aNumberOfAnExponentBigDecimalCannotHold`).
+  fraction or an infinity. `OptionalInt`, `OptionalLong`, `OptionalDouble` and the arrays `int[]`, `long[]`,
+  `double[]`, `short[]`, `float[]`, `byte[]` threw the `IllegalStateException` on a string, an object, an array or,
+  for an element of an array of primitives, `null` (found in review).
+- **Minimal reproduction**: `MalformedNumbersTest` (`aStringThatIsNoNumber`, `aNumberOfAnExponentBigDecimalCannotHold`,
+  `anOptionalNumberOfAStringOrAnObject`, `anArrayOfPrimitiveNumbersHoldingNoNumber`).
 - **Cause**: `readNumber` called `new BigDecimal` on the string unguarded; the builtin number readers called
   `getInt`/`getBigDecimal` whatever the event.
-- **Fix**: `readNumber` turns the `NumberFormatException` into a `JsonbException`; the builtin number readers refuse
-  an event other than a number or `null` with a `JsonbException` naming it; the reader of `@JsonbNumberFormat` wraps the
-  `NumberFormatException` of the conversion as it wraps a `ParseException`.
+- **Fix**: `readNumber` turns the `NumberFormatException` into a `JsonbException`; the builtin number readers, the
+  readers of the three optional numbers included, refuse an event other than a number or `null` with a
+  `JsonbException` naming it, and the readers of arrays of primitive numbers refuse an element other than a number; the
+  reader of `@JsonbNumberFormat` wraps the `NumberFormatException` of the conversion as it wraps a `ParseException`.
 - **Change of behaviour**: the exception type only.
 
 ## BUG-20261210-107 — JSON-P: a number out of the range of `BigDecimal` escapes as a raw runtime exception
@@ -122,10 +148,22 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Minimal reproduction**: `InheritedTypeCodecsTest.aSerializerOfTheClassThatHandsTheValueBackWritesItsMembers`,
   `aSerializerThatHandsTheValueBackWritesItsMembersOnce`.
 - **Cause**: the context writes a value by the writer of its class, which is the codec.
-- **Fix**: a type-level codec runs with the instance it writes bound to a `ScopedValue`; the writer of a codec given
-  that very instance (by identity) writes it by the mapping of its class without the codec (for a subtype below a
-  `@JsonbTypeInfo`, its discriminators and members). Another instance, a member of the same class included, still goes
-  through the codec. Deserializers are unchanged: a deserializer that hands its value back still recurses.
+- **Fix**: each call of a type-level serializer is given a context of its own (`CodecSerializationContext`), which
+  holds the instance being written: that very instance (by identity), handed back to it, is written by the mapping of
+  its class without the serializer (for a subtype below a `@JsonbTypeInfo`, its discriminators and members; for an
+  interface or an abstract class, the mapping of the class of the value). Another instance, a member of the same class
+  included, still goes through the serializer. Deserializers are unchanged: a deserializer that hands its value back
+  still recurses. An adapter that returns the instance it adapts still recurses, as does a serializer that hands the
+  value back inside another value (`ctx.serialize(List.of(value), g)`): both end in the `JsonbException` of
+  BUG-20261206-109.
+- **Stack**: a first version bound the instance to a `ScopedValue` around each call of the serializer; the frames of
+  `ScopedValue.where(...).run(...)` cut the deepest chain of such serializers (a `Box` written by a wrapping serializer,
+  holding a `Box`...) to about 1,600 levels on a platform thread and 7,800 on a virtual thread, against 3,859 and 28,126
+  without the guard (figures of the review). The context carries the marker with no frame of its own: a probe of the
+  same chain, after warm-up, wrote 7,200 to 8,500 levels on a platform thread and on a virtual thread with the
+  per-call context, against 3,200 to 5,100 with the `ScopedValue` (macOS, Temurin 25, default stack sizes, the
+  surefire JVM of `champollion-jsonb`; the figures move with JIT state). Past that, the `JsonbException` of
+  BUG-20261206-109.
 
 ## BUG-20261210-102 — JSON-B: a member deserializer that recurses through its context costs depth x tokens
 

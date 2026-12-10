@@ -32,6 +32,9 @@ import io.vidocq.champollion.jsonb.spi.JsonbStatic;
 import jakarta.json.bind.annotation.JsonbNillable;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbTransient;
+import jakarta.json.bind.annotation.JsonbTypeAdapter;
+import jakarta.json.bind.annotation.JsonbTypeDeserializer;
+import jakarta.json.bind.annotation.JsonbTypeSerializer;
 
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.RecordComponentElement;
@@ -283,6 +286,12 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
                     + " remove @JsonbStatic to keep the runtime mapping");
             return;
         }
+        String inherited = inheritedWriteCodec(recordType);
+        if (inherited != null) {
+            error(recordType, "@JsonbStatic record " + recordType.getQualifiedName() + " implements " + inherited
+                    + ", which only the runtime applies to it; remove @JsonbStatic to keep the runtime mapping");
+            return;
+        }
         String pkgName = pkg.getQualifiedName().toString();
         String bindingSimple = simpleName + BINDING_SUFFIX;
         String bindingFqn = pkgName.isEmpty() ? bindingSimple : pkgName + "." + bindingSimple;
@@ -398,16 +407,22 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     }
 
     /**
-     * The enum {@code tm} is or holds (as the argument of a container) that declares an adapter, a serializer or a
-     * deserializer, described, or {@code null}: the binding would write and read its constants' names
-     * (BUG-20261210-28).
+     * The enum or the {@code @JsonbStatic} record {@code tm} is or holds (as the argument of a container) that declares
+     * an adapter, a serializer or a deserializer, or implements an interface declaring an adapter or a serializer,
+     * described, or {@code null}: the binding would write and read the enum's constants' names (BUG-20261210-28), or
+     * call the binding of the record, compiled apart, that writes its components (BUG-20261210-109).
      */
     private static String enumWithDeclaredCodec(TypeMirror tm) {
         if (tm.getKind() != javax.lang.model.type.TypeKind.DECLARED) return null;
         DeclaredType dt = (DeclaredType) tm;
         TypeElement element = (TypeElement) dt.asElement();
-        String declared = isEnum(dt) ? declaredCodec(element) : null;
-        if (declared != null) return "enum " + element.getQualifiedName() + " carries @" + declared;
+        if (isEnum(dt) || isStaticRecord(dt)) {
+            String kind = isEnum(dt) ? "enum " : "record ";
+            String declared = declaredCodec(element);
+            if (declared != null) return kind + element.getQualifiedName() + " carries @" + declared;
+            String inherited = inheritedWriteCodec(element);
+            if (inherited != null) return kind + element.getQualifiedName() + " implements " + inherited;
+        }
         for (TypeMirror argument : dt.getTypeArguments()) {
             String inArgument = enumWithDeclaredCodec(argument);
             if (inArgument != null) return inArgument;
@@ -458,17 +473,48 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
      * constants' names, past what the type declares (BUG-20261210-26).
      */
     private static String declaredCodec(TypeElement type) {
-        for (var annotation : type.getAnnotationMirrors()) {
-            String name = ((TypeElement) annotation.getAnnotationType().asElement()).getQualifiedName().toString();
-            if (DECLARED_CODECS.contains(name)) return name.substring(name.lastIndexOf('.') + 1);
+        return declaredCodec(type, DECLARED_CODECS);
+    }
+
+    /**
+     * The first interface of {@code type}, breadth first at any depth, that declares a {@code @JsonbTypeAdapter} or a
+     * {@code @JsonbTypeSerializer}, described ({@code interface demo.Credential carries @JsonbTypeSerializer}), or
+     * {@code null}. The runtime writes the record by that codec wherever it appears; its binding, which the binding of
+     * another record calls directly, would write its components (BUG-20261210-109). A deserializer does not count: the
+     * runtime reads a type by its own only.
+     */
+    private static String inheritedWriteCodec(TypeElement type) {
+        java.util.Deque<TypeElement> todo = new java.util.ArrayDeque<>();
+        for (TypeMirror i : type.getInterfaces()) todo.add((TypeElement) ((DeclaredType) i).asElement());
+        java.util.Set<TypeElement> seen = new java.util.HashSet<>();
+        while (!todo.isEmpty()) {
+            TypeElement itf = todo.poll();
+            if (seen.add(itf)) {
+                String declared = declaredCodec(itf, WRITE_CODECS);
+                if (declared != null) return "interface " + itf.getQualifiedName() + " carries @" + declared;
+                for (TypeMirror i : itf.getInterfaces()) todo.add((TypeElement) ((DeclaredType) i).asElement());
+            }
         }
         return null;
     }
 
+    /** The simple name of the first of {@code codecs} {@code type} carries, or {@code null}. */
+    private static String declaredCodec(TypeElement type, java.util.Set<String> codecs) {
+        for (var annotation : type.getAnnotationMirrors()) {
+            String name = ((TypeElement) annotation.getAnnotationType().asElement()).getQualifiedName().toString();
+            if (codecs.contains(name)) return name.substring(name.lastIndexOf('.') + 1);
+        }
+        return null;
+    }
+
+    /** The annotations by which a type declares how it is written (JSON-B 3.0 §4.7.1, §4.7.2). */
+    private static final java.util.Set<String> WRITE_CODECS = java.util.Set.of(
+            JsonbTypeAdapter.class.getName(), JsonbTypeSerializer.class.getName());
+
     /** The annotations by which a class declares how it is written or read (JSON-B 3.0 §4.7.1, §4.7.2). */
     private static final java.util.Set<String> DECLARED_CODECS = java.util.Set.of(
-            "jakarta.json.bind.annotation.JsonbTypeAdapter", "jakarta.json.bind.annotation.JsonbTypeSerializer",
-            "jakarta.json.bind.annotation.JsonbTypeDeserializer");
+            JsonbTypeAdapter.class.getName(), JsonbTypeSerializer.class.getName(),
+            JsonbTypeDeserializer.class.getName());
 
     /**
      * True if the component or its accessor carry {@code @JsonbTransient}, or the accessor implements an interface

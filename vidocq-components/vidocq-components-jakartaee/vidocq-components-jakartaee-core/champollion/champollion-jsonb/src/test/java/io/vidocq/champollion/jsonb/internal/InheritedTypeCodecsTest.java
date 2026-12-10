@@ -143,6 +143,75 @@ class InheritedTypeCodecsTest {
         }
     }
 
+    /** A serializer that hands its value back without a key, beside other values with and without one. */
+    @JsonbTypeSerializer(Listing.class)
+    public static class Entry {
+        public int id = 7;
+        public Entry next;
+    }
+
+    public static final class Listing implements JsonbSerializer<Entry> {
+        @Override
+        public void serialize(Entry entry, JsonGenerator generator, SerializationContext ctx) {
+            generator.writeStartArray();
+            ctx.serialize(entry, generator);
+            ctx.serialize("label", generator);
+            generator.writeStartObject();
+            ctx.serialize("next", entry.next, generator);
+            generator.writeEnd();
+            generator.writeEnd();
+        }
+    }
+
+    /** An abstract class whose serializer wraps the value of a subclass and hands it back. */
+    @JsonbTypeSerializer(Labelling.class)
+    public abstract static class Shape {
+        public String name = "shape";
+    }
+
+    public static class Circle extends Shape {
+        public int radius = 2;
+    }
+
+    public static final class Labelling implements JsonbSerializer<Shape> {
+        @Override
+        public void serialize(Shape shape, JsonGenerator generator, SerializationContext ctx) {
+            generator.writeStartObject();
+            ctx.serialize("shape", shape, generator);
+            generator.writeEnd();
+        }
+    }
+
+    public static class Drawing {
+        public Shape main = new Circle();
+        public Circle other = new Circle();
+    }
+
+    /** A polymorphic type whose subtype declares a serializer that hands the value back. */
+    @jakarta.json.bind.annotation.JsonbTypeInfo({
+            @jakarta.json.bind.annotation.JsonbSubtype(alias = "cat", type = Cat.class)})
+    public interface Animal {}
+
+    @JsonbTypeSerializer(Tagging.class)
+    public static class Cat implements Animal {
+        public String name = "tom";
+    }
+
+    public static final class Tagging implements JsonbSerializer<Cat> {
+        @Override
+        public void serialize(Cat cat, JsonGenerator generator, SerializationContext ctx) {
+            generator.writeStartObject();
+            generator.write("tag", 1);
+            ctx.serialize("cat", cat, generator);
+            generator.writeEnd();
+        }
+    }
+
+    public static class Zoo {
+        public Animal animal = new Cat();
+        public Cat cat = new Cat();
+    }
+
     /** Registered in the configuration for every object: writes the members it is given, as most do. */
     public static final class Everything implements JsonbSerializer<Object> {
         @Override
@@ -208,6 +277,37 @@ class InheritedTypeCodecsTest {
     void aSerializerOfTheClassThatHandsTheValueBackWritesItsMembers() throws Exception {
         try (Jsonb jsonb = JsonbBuilder.create()) {
             assertEquals("{\"letter\":{\"to\":\"bob\"}}", jsonb.toJson(new Letter()));
+        }
+    }
+
+    @Test
+    void aSerializerThatHandsTheValueBackWithoutAKeyWritesItsMembersAndOtherValuesThroughTheContext()
+            throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            Entry entry = new Entry();
+            entry.next = new Entry();
+            assertEquals("[{\"id\":7,\"next\":[{\"id\":7},\"label\",{\"next\":null}]},\"label\",{\"next\":"
+                    + "[{\"id\":7},\"label\",{\"next\":null}]}]", jsonb.toJson(entry));
+        }
+    }
+
+    @Test
+    void anAbstractClassSerializerThatHandsTheValueBackWritesTheMembersOfItsClassOnce() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            String circle = "{\"shape\":{\"name\":\"shape\",\"radius\":2}}";
+            assertEquals(circle, jsonb.toJson(new Circle()));
+            assertEquals(circle, jsonb.toJson(new Circle(), Shape.class));
+            assertEquals("{\"main\":" + circle + ",\"other\":" + circle + "}", jsonb.toJson(new Drawing()));
+        }
+    }
+
+    @Test
+    void aSubtypeSerializerThatHandsTheValueBackWritesItsDiscriminatorsAndMembersOnce() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            String cat = "{\"tag\":1,\"cat\":{\"@type\":\"cat\",\"name\":\"tom\"}}";
+            assertEquals(cat, jsonb.toJson(new Cat()));
+            assertEquals(cat, jsonb.toJson(new Cat(), Animal.class));
+            assertEquals("{\"animal\":" + cat + ",\"cat\":" + cat + "}", jsonb.toJson(new Zoo()));
         }
     }
 

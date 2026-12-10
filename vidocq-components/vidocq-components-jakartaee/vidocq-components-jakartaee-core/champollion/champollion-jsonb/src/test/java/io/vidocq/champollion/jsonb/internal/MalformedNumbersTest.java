@@ -99,6 +99,29 @@ class MalformedNumbersTest {
         assertJsonFailure("[\"abc\"]", TypeTokens.parameterized(List.class, type));
     }
 
+    @ParameterizedTest
+    @ValueSource(classes = {java.util.OptionalInt.class, java.util.OptionalLong.class, java.util.OptionalDouble.class})
+    void anOptionalNumberOfAStringOrAnObject(Class<?> type) {
+        assertThrows(JsonbException.class, () -> jsonb.fromJson("\"abc\"", type));
+        assertThrows(JsonbException.class, () -> jsonb.fromJson("{}", type));
+    }
+
+    @ParameterizedTest
+    @ValueSource(classes = {int[].class, long[].class, double[].class, short[].class, float[].class, byte[].class})
+    void anArrayOfPrimitiveNumbersHoldingNoNumber(Class<?> type) {
+        assertThrows(JsonbException.class, () -> jsonb.fromJson("[1,\"abc\"]", type));
+        assertThrows(JsonbException.class, () -> jsonb.fromJson("[1,null]", type));
+        assertThrows(JsonbException.class, () -> jsonb.fromJson("[[1]]", type));
+        assertEquals(2, java.lang.reflect.Array.getLength(jsonb.fromJson("[1,2]", type)));
+    }
+
+    @Test
+    void anOptionalNumberIsStillRead() {
+        assertEquals(java.util.OptionalInt.of(7), jsonb.fromJson("7", java.util.OptionalInt.class));
+        assertEquals(java.util.OptionalLong.empty(), jsonb.fromJson("null", java.util.OptionalLong.class));
+        assertEquals(java.util.OptionalDouble.of(1.5), jsonb.fromJson("1.5", java.util.OptionalDouble.class));
+    }
+
     @Test
     void aMemberStringThatIsNoNumber() {
         assertJsonFailure("{\"number\":\"abc\"}", Holder.class);

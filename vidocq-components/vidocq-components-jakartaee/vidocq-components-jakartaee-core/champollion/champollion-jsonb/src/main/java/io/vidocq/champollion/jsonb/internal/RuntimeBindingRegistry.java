@@ -183,13 +183,21 @@ final class RuntimeBindingRegistry {
             return (g, value) -> staticBinding.write(g, value, serContext);
         }
         Class<?> bearer = codecBearer(type);
-        if (bearer != null) return guardedCodec(declaredWriter(bearer), () -> ownMapping(type));
+        if (bearer != null) return guardedCodec(bearer, () -> ownMapping(type));
         return mappingWriter(type);
     }
 
-    /** The mapping of {@code type} without the codec it declares or inherits: what its codec hands back is written by. */
+    /**
+     * The mapping of {@code type} without the codec it declares or inherits: what its codec hands back is written by.
+     * Below a {@code @JsonbTypeInfo}, the discriminators then the members of the class; for an interface or an
+     * abstract class, the mapping of the class of the value.
+     */
     private BindingWriter ownMapping(Class<?> type) {
-        return type.isInterface() ? dynamicWriter() : mappingWriter(type);
+        if (type.isInterface() || Modifier.isAbstract(type.getModifiers())) {
+            return (g, value) -> writeOwn(writerFor(value.getClass()), g, value);
+        }
+        if (findTypeInfo(type) != null) return (g, value) -> writeOwn(subtypeWriters.get(value.getClass()), g, value);
+        return mappingWriter(type);
     }
 
     /** The mapping of {@code type} when it has neither a generated binding nor a type-level codec. */
@@ -326,18 +334,22 @@ final class RuntimeBindingRegistry {
             ann = underlying.getAnnotation(jakarta.json.bind.annotation.JsonbTypeSerializer.class);
         }
         if (ann == null) return java.util.Optional.empty();
-        Class<? extends jakarta.json.bind.serializer.JsonbSerializer> serClass = ann.value();
-        java.util.function.Supplier<? extends jakarta.json.bind.serializer.JsonbSerializer> ser;
-        try {
-            // §5 — CDI resolution if a container is available, otherwise newInstance.
-            ser = CdiResolver.supplier(serClass, cdiHandles);
-        } catch (ReflectiveOperationException e) {
-            throw new JsonbException("Cannot instantiate JsonbSerializer " + serClass, e);
-        }
+        var ser = serializerOf(ann.value());
         return java.util.Optional.of((g, value) -> {
             if (value == null) { g.writeNull(); return; }
             ser.get().serialize(value, g, serContext);
         });
+    }
+
+    /** The instances of {@code serClass}: §5, the container's when one is available, otherwise one created. */
+    @SuppressWarnings("rawtypes")
+    private java.util.function.Supplier<? extends jakarta.json.bind.serializer.JsonbSerializer> serializerOf(
+            Class<? extends jakarta.json.bind.serializer.JsonbSerializer> serClass) {
+        try {
+            return CdiResolver.supplier(serClass, cdiHandles);
+        } catch (ReflectiveOperationException e) {
+            throw new JsonbException("Cannot instantiate JsonbSerializer " + serClass, e);
+        }
     }
 
     /**
@@ -401,39 +413,69 @@ final class RuntimeBindingRegistry {
     }
 
     /**
-     * The value a type-level codec is writing on this thread. Handed back to the context, the same instance is written
-     * by the mapping of its class, not by the codec again: the common serializer that wraps a value, or that writes a
-     * subclass of its type through {@code ctx.serialize}, would otherwise call itself until the stack overflows.
+     * The writer of the codec {@code bearer} declares. A serializer is given a context of its own call, which writes by
+     * {@code mapping} the very instance the serializer hands back to it, not by the serializer again: the common
+     * serializer that wraps a value, or that writes a subclass of its type through {@code ctx.serialize}, called itself
+     * until the stack overflowed (BUG-20261210-103, BUG-20261210-104). The context is a marker the call carries, so
+     * the guard costs no stack frame per level.
      */
-    private static final ScopedValue<Object> CODEC_VALUE = ScopedValue.newInstance();
-
-    /**
-     * {@code codec}, which writes by {@code mapping} the value it hands back to the context (BUG-20261210-103,
-     * BUG-20261210-104).
-     */
-    private static BindingWriter guardedCodec(BindingWriter codec, java.util.function.Supplier<BindingWriter> mapping) {
-        var resolved = new java.util.concurrent.atomic.AtomicReference<BindingWriter>();
-        return (g, value) -> {
-            if (value == null) {
-                codec.write(g, null);
-            } else if (isWrittenByCodec(value)) {
-                BindingWriter own = resolved.get();
-                if (own == null) {
-                    own = mapping.get();
-                    resolved.set(own);
-                }
-                own.write(g, value);
-            } else {
-                ScopedValue.where(CODEC_VALUE, value).run(() -> codec.write(g, value));
-            }
-        };
+    private BindingWriter guardedCodec(Class<?> bearer, java.util.function.Supplier<BindingWriter> mapping) {
+        var serializer = bearer.getAnnotation(jakarta.json.bind.annotation.JsonbTypeSerializer.class);
+        if (serializer == null || bearer.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTypeAdapter.class)) {
+            return declaredWriter(bearer);
+        }
+        return new SerializerCodec(serializerOf(serializer.value()), serContext, lazily(mapping));
     }
 
-    /** Whether a type-level codec is writing this very instance. */
-    // Identity on purpose: the instance handed back, not an equal one.
-    @SuppressWarnings("ReferenceEquality")
-    private static boolean isWrittenByCodec(Object value) {
-        return CODEC_VALUE.isBound() && CODEC_VALUE.get() == value;
+    /** A type-level serializer, and the mapping of the type it writes what the serializer hands back by. */
+    private static final class SerializerCodec implements BindingWriter {
+        @SuppressWarnings("rawtypes")
+        private final java.util.function.Supplier<? extends jakarta.json.bind.serializer.JsonbSerializer> serializer;
+        private final jakarta.json.bind.serializer.SerializationContext context;
+        private final BindingWriter own;
+
+        @SuppressWarnings("rawtypes")
+        SerializerCodec(java.util.function.Supplier<? extends jakarta.json.bind.serializer.JsonbSerializer> serializer,
+                        jakarta.json.bind.serializer.SerializationContext context, BindingWriter own) {
+            this.serializer = serializer;
+            this.context = context;
+            this.own = own;
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        public void write(JsonGenerator g, Object value) {
+            if (value == null) {
+                g.writeNull();
+            } else {
+                serializer.get().serialize(value, g, new CodecSerializationContext(context, value, own));
+            }
+        }
+    }
+
+    /**
+     * Writes {@code value}, handed back by the serializer of the type it is written as, by {@code writer}, the writer of
+     * its class, without its serializer: that serializer, or a closer one, is the one the value already went through.
+     */
+    private static void writeOwn(BindingWriter writer, JsonGenerator g, Object value) {
+        if (writer instanceof SerializerCodec codec) {
+            codec.own.write(g, value);
+        } else {
+            writer.write(g, value);
+        }
+    }
+
+    /** {@code mapping}'s writer, resolved at its first write: the mapping of a class may hold the class itself. */
+    private static BindingWriter lazily(java.util.function.Supplier<BindingWriter> mapping) {
+        var resolved = new java.util.concurrent.atomic.AtomicReference<BindingWriter>();
+        return (g, value) -> {
+            BindingWriter writer = resolved.get();
+            if (writer == null) {
+                writer = mapping.get();
+                resolved.set(writer);
+            }
+            writer.write(g, value);
+        };
     }
 
     /** Writer that resolves at runtime via {@code value.getClass()}: needed for
@@ -1737,7 +1779,7 @@ final class RuntimeBindingRegistry {
      */
     private BindingWriter subtypeWriter(Class<?> concrete) {
         Class<?> bearer = codecBearer(concrete);
-        if (bearer != null) return guardedCodec(declaredWriter(bearer), () -> subtypeMembersWriter(concrete));
+        if (bearer != null) return guardedCodec(bearer, () -> subtypeMembersWriter(concrete));
         return subtypeMembersWriter(concrete);
     }
 

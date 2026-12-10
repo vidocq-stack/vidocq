@@ -1652,32 +1652,45 @@ final class RuntimeReadRegistry {
     }
 
     private static final BindingReader BYTE_ARRAY =
-            parser -> toByteArray(collectArray(parser, q -> { q.next(); return (byte) q.getInt(); }));
+            parser -> toByteArray(collectArray(parser, q -> (byte) arrayNumber(q, byte.class).getInt()));
 
     /** The reader of an array of a primitive type other than {@code byte}, null for any other component type. */
     private static BindingReader primitiveArrayReader(Class<?> componentType) {
         if (componentType == int.class) {
-            return parser -> toIntArray(collectArray(parser, q -> { q.next(); return q.getInt(); }));
+            return parser -> toIntArray(collectArray(parser, q -> arrayNumber(q, int.class).getInt()));
         }
         if (componentType == long.class) {
-            return parser -> toLongArray(collectArray(parser, q -> { q.next(); return q.getLong(); }));
+            return parser -> toLongArray(collectArray(parser, q -> arrayNumber(q, long.class).getLong()));
         }
         if (componentType == double.class) {
-            return parser -> toDoubleArray(collectArray(parser, q -> { q.next(); return q.getBigDecimal().doubleValue(); }));
+            return parser -> toDoubleArray(collectArray(parser, q -> arrayNumber(q, double.class).getBigDecimal().doubleValue()));
         }
         if (componentType == boolean.class) {
             return parser -> toBooleanArray(collectArray(parser, q -> q.next() == JsonParser.Event.VALUE_TRUE));
         }
         if (componentType == short.class) {
-            return parser -> toShortArray(collectArray(parser, q -> { q.next(); return (short) q.getInt(); }));
+            return parser -> toShortArray(collectArray(parser, q -> (short) arrayNumber(q, short.class).getInt()));
         }
         if (componentType == float.class) {
-            return parser -> toFloatArray(collectArray(parser, q -> { q.next(); return q.getBigDecimal().floatValue(); }));
+            return parser -> toFloatArray(collectArray(parser, q -> arrayNumber(q, float.class).getBigDecimal().floatValue()));
         }
         if (componentType == char.class) {
             return parser -> toCharArray(collectArray(parser, RuntimeReadRegistry::readArrayChar));
         }
         return null;
+    }
+
+    /**
+     * {@code q} on the next element of an array of {@code component}, a number: anything else, {@code null} included,
+     * is refused with a {@code JsonbException}, where the accessor of the parser threw an
+     * {@code IllegalStateException} (BUG-20261210-108).
+     */
+    private static JsonParser arrayNumber(JsonParser q, Class<?> component) {
+        JsonParser.Event e = q.next();
+        if (e != JsonParser.Event.VALUE_NUMBER) {
+            throw new JsonbException("Cannot deserialize an element of " + component.getName() + "[] from " + e);
+        }
+        return q;
     }
 
     private static Object readArrayChar(JsonParser q) {
@@ -2295,15 +2308,17 @@ final class RuntimeReadRegistry {
         }
 
         private static Object readOptionalInt(JsonParser p) {
-            return nextIsNull(p) ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(p.getInt());
+            return nextIsNullNumber(p, java.util.OptionalInt.class) ? java.util.OptionalInt.empty()
+                    : java.util.OptionalInt.of(p.getInt());
         }
 
         private static Object readOptionalLong(JsonParser p) {
-            return nextIsNull(p) ? java.util.OptionalLong.empty() : java.util.OptionalLong.of(p.getLong());
+            return nextIsNullNumber(p, java.util.OptionalLong.class) ? java.util.OptionalLong.empty()
+                    : java.util.OptionalLong.of(p.getLong());
         }
 
         private static Object readOptionalDouble(JsonParser p) {
-            return nextIsNull(p) ? java.util.OptionalDouble.empty()
+            return nextIsNullNumber(p, java.util.OptionalDouble.class) ? java.util.OptionalDouble.empty()
                     : java.util.OptionalDouble.of(p.getBigDecimal().doubleValue());
         }
 
