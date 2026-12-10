@@ -220,6 +220,61 @@ class GzipBodyTest {
         assertEquals(big, new String(gunzip(response.body().asInputStream()), StandardCharsets.UTF_8));
     }
 
+    /**
+     * A strong ETag names the bytes of the uncompressed body: the compressed answer carries it weak, so a cache cannot
+     * take one for the other (BUG-20261210-71). A weak one is kept as it is.
+     */
+    @Test
+    void aStrongETagOfACompressedAnswerIsMadeWeak() throws Exception {
+        String big = "hello world ".repeat(400);
+
+        Response strong =
+                Filter.gzip().apply(_ -> withHeader(big, "ETag", "\"abc\"")).handle(acceptingGzip());
+        Response weak =
+                Filter.gzip().apply(_ -> withHeader(big, "ETag", "W/\"abc\"")).handle(acceptingGzip());
+
+        assertEquals("gzip", strong.headers().firstOrNull("Content-Encoding"));
+        assertEquals(java.util.List.of("W/\"abc\""), strong.headers().all("ETag"));
+        assertEquals(java.util.List.of("W/\"abc\""), weak.headers().all("ETag"));
+    }
+
+    /** {@code Vary: Accept-Encoding} once, whatever the response already said (BUG-20261210-71). */
+    @Test
+    void varyNamesAcceptEncodingOnce() throws Exception {
+        String big = "hello world ".repeat(400);
+
+        Response named = Filter.gzip()
+                .apply(_ -> withHeader(big, "Vary", "Origin, accept-encoding"))
+                .handle(acceptingGzip());
+        Response star = Filter.gzip().apply(_ -> withHeader(big, "Vary", "*")).handle(acceptingGzip());
+        Response other =
+                Filter.gzip().apply(_ -> withHeader(big, "Vary", "Origin")).handle(acceptingGzip());
+
+        assertEquals(
+                java.util.List.of("Origin, accept-encoding"), named.headers().all("Vary"));
+        assertEquals(java.util.List.of("*"), star.headers().all("Vary"));
+        assertEquals(
+                java.util.List.of("Origin", "Accept-Encoding"), other.headers().all("Vary"));
+    }
+
+    /** If-None-Match compares weakly: the weak tag a client got through the gzip filter revalidates the file. */
+    @Test
+    void ifNoneMatchComparesWeakly() {
+        assertTrue(StaticFileHandler.noneMatchHolds("W/\"abc\"", "\"abc\""));
+        assertTrue(StaticFileHandler.noneMatchHolds("\"x\", W/\"abc\"", "\"abc\""));
+        assertTrue(StaticFileHandler.noneMatchHolds("*", "\"abc\""));
+        assertFalse(StaticFileHandler.noneMatchHolds("\"abd\", W/\"ab\"", "\"abc\""));
+    }
+
+    private static Response withHeader(String body, String name, String value) {
+        return Response.builder()
+                .status(StatusCode.OK)
+                .header("Content-Type", "text/plain")
+                .header(name, value)
+                .body(Body.of(body))
+                .build();
+    }
+
     private static Response text(Body body) {
         return Response.builder()
                 .status(StatusCode.OK)

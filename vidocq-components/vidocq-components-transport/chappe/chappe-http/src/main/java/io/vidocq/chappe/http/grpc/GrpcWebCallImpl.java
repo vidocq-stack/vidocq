@@ -122,12 +122,31 @@ public final class GrpcWebCallImpl implements GrpcCall {
             }
             this.requestBodyTooLarge = tooLargeLimit >= 0;
             this.bodyLimit = tooLargeLimit;
-            byte[] decoded = raw.length == 0 ? raw : GrpcWebFraming.base64Decode(raw);
-            this.bodyStream = new ByteArrayInputStream(decoded);
+            this.bodyStream = decodedText(raw);
         } else {
             this.requestBodyTooLarge = false;
             this.bodyLimit = -1;
             this.bodyStream = stream.createBody().asInputStream();
+        }
+    }
+
+    /**
+     * The messages of a text-mode body, decoded from base64. A body that is not base64 used to throw {@link
+     * IllegalArgumentException} out of the constructor, which reset the stream: it now reads as a framing error, so
+     * the call ends {@code INTERNAL} with a message that says why, at every read (BUG-20261210-76).
+     */
+    private static InputStream decodedText(byte[] raw) {
+        if (raw.length == 0) return new ByteArrayInputStream(raw);
+        try {
+            return new ByteArrayInputStream(GrpcWebFraming.base64Decode(raw));
+        } catch (IllegalArgumentException e) {
+            String why = "gRPC-Web text body is not valid base64: " + e.getMessage();
+            return new InputStream() {
+                @Override
+                public int read() throws IOException {
+                    throw new GrpcFrameException(why);
+                }
+            };
         }
     }
 

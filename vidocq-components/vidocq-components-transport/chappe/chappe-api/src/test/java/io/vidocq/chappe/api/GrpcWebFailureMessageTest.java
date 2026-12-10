@@ -22,9 +22,11 @@ package io.vidocq.chappe.api;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Base64;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -67,6 +69,52 @@ class GrpcWebFailureMessageTest {
         assertTrue(trailers.contains("compressed inbound message not supported"), trailers);
     }
 
+    /**
+     * A handler that catches the refusal of a frame and reads again gets the same refusal: the read past the refused
+     * prefix took the next bytes for one (BUG-20261210-76).
+     */
+    @Test
+    void aReadAfterARefusedFrameIsRefusedTheSameWay() throws Exception {
+        byte[] compressedFrame = {1, 0, 0, 0, 0};
+
+        String trailers = callAndReadTrailers(compressedFrame, call -> {
+            try {
+                call.receive();
+            } catch (IOException _) {
+                // the handler goes on, and reads again
+            }
+            call.receive();
+        });
+
+        assertTrue(trailers.contains("compressed inbound message not supported"), trailers);
+    }
+
+    /** A length of 2^31 or more is a truncated frame, not an exception of the call (BUG-20261210-75). */
+    @Test
+    void aLengthPastTheBodyIsATruncatedFrame() throws Exception {
+        byte[] hugeLength = {0, (byte) 0x80, 0, 0, 0};
+
+        String trailers = callAndReadTrailers(hugeLength, GrpcCall::receive);
+
+        assertTrue(trailers.contains("grpc-message:truncated gRPC payload"), trailers);
+    }
+
+    /** A text body that is not base64 ends the call saying so; it threw out of the call's constructor. */
+    @Test
+    void aTextBodyThatIsNotBase64IsRefused() throws Exception {
+        Router router =
+                Router.builder().grpcWeb("/svc/Method", GrpcCall::receive).build();
+        Response response = router.handle(new GrpcWebRequest(
+                Body.of("not base64 !".getBytes(StandardCharsets.US_ASCII)), "application/grpc-web-text"));
+
+        String trailers;
+        try (InputStream in = response.body().asInputStream()) {
+            trailers = new String(Base64.getDecoder().decode(in.readAllBytes()), StandardCharsets.ISO_8859_1)
+                    .replace(": ", ":");
+        }
+        assertTrue(trailers.contains("grpc-message:gRPC-Web text body is not valid base64"), trailers);
+    }
+
     private static String callAndReadTrailers(byte[] body, GrpcHandler handler) throws Exception {
         Router router = Router.builder().grpcWeb("/svc/Method", handler).build();
         Response response = router.handle(new GrpcWebRequest(body));
@@ -75,11 +123,12 @@ class GrpcWebFailureMessageTest {
         }
     }
 
-    /** A gRPC-Web {@code POST} over HTTP/1.1, binary mode. */
-    private record GrpcWebRequest(Body body) implements Request {
+    /** A gRPC-Web {@code POST} over HTTP/1.1. */
+    private record GrpcWebRequest(Body body, String contentType) implements Request {
 
+        /** Binary mode. */
         GrpcWebRequest(byte[] content) {
-            this(Body.of(content));
+            this(Body.of(content), "application/grpc-web");
         }
 
         @Override
@@ -109,7 +158,7 @@ class GrpcWebFailureMessageTest {
 
         @Override
         public Headers headers() {
-            return Headers.of("Content-Type", "application/grpc-web");
+            return Headers.of("Content-Type", contentType);
         }
 
         @Override

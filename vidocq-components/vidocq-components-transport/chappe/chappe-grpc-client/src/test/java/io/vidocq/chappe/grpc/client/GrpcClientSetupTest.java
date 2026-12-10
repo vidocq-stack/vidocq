@@ -29,7 +29,9 @@ import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
@@ -83,6 +85,52 @@ class GrpcClientSetupTest {
             GrpcResponse first = opening.get(10, TimeUnit.SECONDS);
             assertNotEquals(GrpcStatus.OK, first.status(), first.toString());
         }
+    }
+
+    /**
+     * A resolver that does not answer holds the caller up to the connect timeout only: the system resolver has no
+     * timeout of the caller's, and closing the socket does not end it (BUG-20261210-77).
+     */
+    @Test
+    void aResolutionThatDoesNotEndIsCutAtTheConnectTimeout() {
+        var release = new CountDownLatch(1);
+        ClientConnection.Resolver stuck = _ -> {
+            try {
+                release.await();
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+            throw new UnknownHostException("released");
+        };
+        try {
+            long start = System.nanoTime();
+            var timeout = assertThrows(
+                    SocketTimeoutException.class,
+                    () -> ClientConnection.open(URI.create("http://slow.invalid:50051"), null, 300, stuck));
+            long elapsed = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+            assertTrue(timeout.getMessage().contains("slow.invalid"), timeout.getMessage());
+            assertTrue(elapsed < 10_000, "returned after " + elapsed + " ms");
+        } finally {
+            release.countDown();
+        }
+    }
+
+    /** What the resolver throws reaches the caller as it is. */
+    @Test
+    void anUnknownHostFailsTheSetupWithTheResolversException() {
+        ClientConnection.Resolver unknown = host -> {
+            throw new UnknownHostException(host);
+        };
+        ClientConnection.Resolver broken = _ -> {
+            throw new IllegalStateException("broken resolver");
+        };
+        var target = URI.create("http://nowhere.invalid:50051");
+
+        var failure =
+                assertThrows(UnknownHostException.class, () -> ClientConnection.open(target, null, 5_000, unknown));
+        assertEquals("nowhere.invalid", failure.getMessage());
+        assertThrows(IllegalStateException.class, () -> ClientConnection.open(target, null, 5_000, broken));
     }
 
     private static GrpcResponse call(GrpcClient client, Duration deadline) {

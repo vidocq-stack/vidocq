@@ -69,6 +69,15 @@ public final class WebSocketConnection implements WebSocket {
      */
     private static final byte[] IDLE_PING_PAYLOAD = "chappe-idle-ping".getBytes(StandardCharsets.US_ASCII);
 
+    /** The pings a peer may send at once, each answered with a Pong (BUG-20261210-73). */
+    static final int PING_BURST = 1_000;
+
+    /** The pace at which the peer's allowance of pings comes back, up to {@link #PING_BURST}. */
+    static final int PINGS_PER_SECOND = 100;
+
+    private static final long PING_INTERVAL_NANOS = 1_000_000_000L / PINGS_PER_SECOND;
+    private static final long PING_TOLERANCE_NANOS = (PING_BURST - 1) * PING_INTERVAL_NANOS;
+
     /** Where the peer's frames are read from: between two frames, and inside one. */
     private final WebSocketFrameReader.FrameChannels frameChannels;
 
@@ -115,8 +124,20 @@ public final class WebSocketConnection implements WebSocket {
     /** The thread that bounds the idle time of the session (BUG-20261210-1), once {@code onOpen} returned. */
     private final AtomicReference<Thread> idleKeeper = new AtomicReference<>();
 
+    /**
+     * The code and reason {@code onClose} reports: those of the peer's Close, or of the Close this side sent to refuse
+     * what the peer sent (BUG-20261210-74).
+     */
     private int receivedCloseCode = CloseCodes.NO_STATUS_RCVD;
+
     private String receivedCloseReason = "";
+
+    /**
+     * When the peer's next Ping is due, in {@link System#nanoTime()}: each Ping moves it {@link #PING_INTERVAL_NANOS}
+     * on, and one that would take it past {@link #PING_TOLERANCE_NANOS} ahead of now is refused (a generic cell rate
+     * algorithm, the token bucket of {@link #PING_BURST} refilled at {@link #PINGS_PER_SECOND}). Reading thread only.
+     */
+    private long pingDueNanos = System.nanoTime();
 
     // Data message being assembled, read by the reading thread only.
     private int currentDataOpcode = -1;
@@ -204,7 +225,7 @@ public final class WebSocketConnection implements WebSocket {
             readLoop();
         } catch (WebSocketProtocolException pe) {
             safeError(pe);
-            sendCloseSilent(pe.closeCode(), pe.getMessage());
+            refuse(pe.closeCode(), pe.getMessage());
         } catch (IOException ioe) {
             // The read an abort cut is the abort itself, not an error of the session (CHAPPE-060).
             if (!aborted) safeError(ioe);
@@ -213,7 +234,7 @@ public final class WebSocketConnection implements WebSocket {
             // Intentional boundary: an Error from the application's handler must still close the
             // WebSocket with 1011 (RFC 6455 §7.4.1) and report onError.
             safeError(t);
-            sendCloseSilent(CloseCodes.INTERNAL_ERROR, "handler error");
+            refuse(CloseCodes.INTERNAL_ERROR, "handler error");
         } finally {
             // An abort ends the session abnormally, unless the peer's Close frame had already arrived; the
             // loop may also have stopped on the abort without a read failing (a handler call that returned).
@@ -224,12 +245,35 @@ public final class WebSocketConnection implements WebSocket {
         }
     }
 
+    /**
+     * Ends the session with a Close frame of this side, for what the peer sent or the handler did. {@code onClose} then
+     * reports that code and reason: the session ended on this side's refusal, which reporting 1005 hid
+     * (BUG-20261210-74). A Close that cannot be written reports 1006; one that was not sent, because a Close went out
+     * before it or the connection was aborted, leaves the code as it is.
+     */
+    private void refuse(int code, String reason) {
+        try {
+            if (sendCloseFrame(code, reason, false)) {
+                receivedCloseCode = code;
+                receivedCloseReason = reason;
+            }
+        } catch (IOException _) {
+            receivedCloseCode = CloseCodes.ABNORMAL_CLOSURE;
+        }
+    }
+
     // -- Idle bound (BUG-20261210-1) --
 
-    /** Starts the thread that bounds the idle time of the session, once {@code onOpen} returned. */
+    /**
+     * Starts the thread that bounds the idle time of the session, once {@code onOpen} returned. The thread is published
+     * before it starts: published after, a timeout set in between found no thread to wake, and a keeper parked on a
+     * zero timeout never saw the new one (BUG-20261210-1, a flake of {@code WebSocketIdleTimeoutTest}).
+     */
     private void startIdleKeeper() {
         lastActivityNanos = System.nanoTime();
-        idleKeeper.set(Thread.ofVirtual().name("chappe-ws-idle").start(this::keepIdleBound));
+        Thread keeper = Thread.ofVirtual().name("chappe-ws-idle").unstarted(this::keepIdleBound);
+        idleKeeper.set(keeper);
+        keeper.start();
     }
 
     private void stopIdleKeeper() {
@@ -467,6 +511,7 @@ public final class WebSocketConnection implements WebSocket {
     private void handleControl(WebSocketFrame frame) throws Exception {
         switch (frame.opcode()) {
             case WebSocketFrame.OP_PING -> {
+                takePing();
                 // RFC §5.5.2: reply with PONG using exactly the same payload, also once this side's Close went out:
                 // the RFC asks for one until the peer's Close is received, and that Close ends this loop.
                 var pongPayload = frame.payload().duplicate();
@@ -480,6 +525,20 @@ public final class WebSocketConnection implements WebSocket {
                         CloseCodes.PROTOCOL_ERROR,
                         "Unexpected control opcode 0x" + Integer.toHexString(frame.opcode()));
         }
+    }
+
+    /**
+     * Takes one Ping of the peer from its allowance: {@link #PING_BURST} at once, refilled at {@link #PINGS_PER_SECOND}.
+     * Each Ping costs this side a Pong and a call of {@code onPing}, and the peer next to nothing: past its allowance,
+     * the session ends with 1008, as an HTTP/2 connection ends with ENHANCE_YOUR_CALM (BUG-20261210-73).
+     */
+    private void takePing() throws WebSocketProtocolException {
+        long now = System.nanoTime();
+        long due = pingDueNanos - now < 0L ? now : pingDueNanos;
+        if (due - now > PING_TOLERANCE_NANOS) {
+            throw new WebSocketProtocolException(CloseCodes.POLICY_VIOLATION, "Too many pings");
+        }
+        pingDueNanos = due + PING_INTERVAL_NANOS;
     }
 
     /**

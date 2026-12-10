@@ -45,6 +45,8 @@ import io.vidocq.chappe.http.h2.Http2Settings;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The client against a scripted HTTP/2 server: what it writes on the wire, and how it reads the answers a real
@@ -243,6 +245,37 @@ class GrpcClientProtocolTest {
             assertTrue(elapsed >= 250 && elapsed < 3_000, "returned after " + elapsed + " ms");
             var frame = assertInstanceOf(Http2Frame.RstStreamFrame.class, reset.get(5, TimeUnit.SECONDS));
             assertEquals(Http2ErrorCode.CANCEL.code(), frame.errorCode());
+        }
+    }
+
+    /**
+     * A stream WINDOW_UPDATE of 0 is a stream error PROTOCOL_ERROR, one that takes the window past 2^31-1 a stream
+     * error FLOW_CONTROL_ERROR (RFC 9113 §6.9, §6.9.1): the call ends INTERNAL and its stream is reset with that code
+     * (BUG-20261210-78).
+     */
+    @ParameterizedTest
+    @CsvSource({"0, PROTOCOL_ERROR", "2147483647, FLOW_CONTROL_ERROR"})
+    void an_invalid_stream_window_update_resets_the_stream(int increment, Http2ErrorCode expected) throws Exception {
+        var reset = new CompletableFuture<Http2Frame>();
+        try (var server = new FakeH2Server(conn -> {
+                    int id = conn.request().streamId();
+                    conn.writer.writeWindowUpdate(id, increment);
+                    reset.complete(conn.await(Http2Frame.RstStreamFrame.class, id, 5));
+                    conn.drain();
+                });
+                var client = client(server)) {
+            GrpcResponse response = client.unary(GrpcRequest.builder("s.S", "M")
+                    .message(PING)
+                    .deadline(Duration.ofSeconds(3))
+                    .build());
+
+            assertEquals(GrpcStatus.INTERNAL, response.status(), response.toString());
+            assertTrue(
+                    response.statusMessage().contains("WINDOW_UPDATE")
+                            || response.statusMessage().contains("window"),
+                    response.statusMessage());
+            var frame = assertInstanceOf(Http2Frame.RstStreamFrame.class, reset.get(5, TimeUnit.SECONDS));
+            assertEquals(expected.code(), frame.errorCode());
         }
     }
 

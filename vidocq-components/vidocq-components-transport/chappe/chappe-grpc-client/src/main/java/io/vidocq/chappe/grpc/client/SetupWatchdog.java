@@ -20,16 +20,23 @@
 package io.vidocq.chappe.grpc.client;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Bounds the setup of a connection as a whole: a virtual thread closes its socket once {@code timeoutMillis} has
  * passed, which ends the connect, the TLS handshake or the read of the server's preface in progress. The socket's
  * read timeout bounds each read only: a server that sends one byte just within it, again and again, would hold the
- * caller for as long as it likes (BUG-20261210-5).
+ * caller for as long as it likes (BUG-20261210-5). The resolution of the host name, which closing the socket does not
+ * end, is waited for until the same deadline at most (BUG-20261210-77).
  * <p>
  * The setup and the watchdog race on one state: the setup either ends before the deadline, and the watchdog leaves
  * the socket alone, or fails with a {@link SocketTimeoutException}, never both.
@@ -43,11 +50,13 @@ final class SetupWatchdog {
     private final AtomicInteger state = new AtomicInteger(RUNNING);
     private final int timeoutMillis;
     private final String authority;
+    private final long deadlineNanos;
     private Thread thread;
 
     private SetupWatchdog(int timeoutMillis, String authority) {
         this.timeoutMillis = timeoutMillis;
         this.authority = authority;
+        this.deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis);
     }
 
     /** Starts the watchdog of the setup of {@code socket}. */
@@ -72,6 +81,39 @@ final class SetupWatchdog {
             } catch (IOException _) {
                 // closed already: the setup fails either way
             }
+        }
+    }
+
+    /**
+     * Resolves {@code host} with {@code resolver} on a virtual thread of its own, and waits for it until the deadline
+     * of the setup at most. The system resolver cannot be cut: past the deadline, the caller is released and the
+     * resolution ends on its own, bounded by the resolver's timeouts (BUG-20261210-77).
+     *
+     * @throws SocketTimeoutException if the deadline passes first
+     * @throws IOException what the resolver threw, an {@link java.net.UnknownHostException} for a name it does not
+     *     know; an {@link InterruptedIOException} if the caller is interrupted while it waits
+     */
+    InetAddress resolve(String host, ClientConnection.Resolver resolver) throws IOException {
+        var lookup = new CompletableFuture<InetAddress>();
+        Thread.ofVirtual().name("chappe-grpc-client-resolve-" + authority).start(() -> {
+            try {
+                lookup.complete(resolver.resolve(host));
+            } catch (IOException | RuntimeException e) {
+                lookup.completeExceptionally(e);
+            }
+        });
+        try {
+            return lookup.get(Math.max(0L, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException _) {
+            throw new SocketTimeoutException(
+                    "The resolution of " + host + " took longer than the " + timeoutMillis + " ms of the setup");
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            throw new InterruptedIOException("Interrupted while resolving " + host);
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException runtime) throw runtime;
+            throw cause instanceof IOException io ? io : new IOException(cause);
         }
     }
 

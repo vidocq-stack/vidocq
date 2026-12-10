@@ -23,6 +23,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
@@ -134,13 +135,32 @@ final class ClientConnection implements Closeable {
      *
      * @param target an {@code http} URI for cleartext HTTP/2 with prior knowledge, {@code https} for TLS with ALPN
      * @param sslContext the TLS context of an {@code https} target
-     * @param timeoutMillis bounds the TCP connect, the TLS handshake and the wait for the server's SETTINGS, all
-     *     together: each read is bounded by it, and a watchdog closes the socket once it has passed since the
-     *     connect started, so a server that trickles its bytes does not hold the caller (BUG-20261210-5)
+     * @param timeoutMillis bounds the resolution of the host name, the TCP connect, the TLS handshake and the wait for
+     *     the server's SETTINGS, all together: each read is bounded by it, and a watchdog closes the socket once it
+     *     has passed since the setup started, so a server that trickles its bytes does not hold the caller
+     *     (BUG-20261210-5), nor does a slow resolver (BUG-20261210-77)
      * @throws IOException if the server cannot be reached or does not speak HTTP/2; a {@link java.net.SocketTimeoutException}
      *     if the setup took longer than {@code timeoutMillis}
      */
     static ClientConnection open(URI target, SSLContext sslContext, int timeoutMillis) throws IOException {
+        return open(target, sslContext, timeoutMillis, InetAddress::getByName);
+    }
+
+    /**
+     * Resolves the host name of a target: {@link InetAddress#getByName}, or a stand-in of a test. It may block for as
+     * long as the system resolver likes; {@link SetupWatchdog#resolve} bounds the wait for it.
+     */
+    @FunctionalInterface
+    interface Resolver {
+        InetAddress resolve(String host) throws IOException;
+    }
+
+    /**
+     * {@link #open(URI, SSLContext, int)} with the host name of {@code target} resolved by {@code resolver}, its wait
+     * bounded by {@code timeoutMillis} with the rest of the setup (BUG-20261210-77).
+     */
+    static ClientConnection open(URI target, SSLContext sslContext, int timeoutMillis, Resolver resolver)
+            throws IOException {
         boolean tls = HTTPS.equalsIgnoreCase(target.getScheme());
         String host = target.getHost();
         int defaultPort = tls ? 443 : 80;
@@ -154,7 +174,9 @@ final class ClientConnection implements Closeable {
         try {
             raw.setTcpNoDelay(true);
             raw.setKeepAlive(true);
-            raw.connect(new InetSocketAddress(host, port), timeoutMillis);
+            // The name is resolved on a thread of its own: the system resolver has no timeout of the caller's, and
+            // the watchdog cannot cut it by closing the socket.
+            raw.connect(new InetSocketAddress(setup.resolve(host, resolver), port), timeoutMillis);
             Socket socket = tls ? handshake(sslContext, raw, host, port, timeoutMillis) : raw;
             connection = new ClientConnection(socket, tls ? HTTPS : "http", authority);
             connection.start(target, timeoutMillis);
@@ -571,27 +593,62 @@ final class ClientConnection implements Closeable {
     }
 
     private void onWindowUpdate(Http2Frame.WindowUpdateFrame frame) throws IOException {
-        int increment = frame.windowIncrement();
+        if (frame.streamId() == 0) {
+            onConnectionWindowUpdate(frame.windowIncrement());
+        } else {
+            onStreamWindowUpdate(frame.streamId(), frame.windowIncrement());
+        }
+    }
+
+    private void onConnectionWindowUpdate(int increment) throws Http2ConnectionException {
         lock.lock();
         try {
-            if (frame.streamId() == 0) {
-                if (increment == 0) {
-                    throw new Http2ConnectionException(
-                            Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE of 0 on the connection");
-                }
-                connectionSendWindow += increment;
-                if (connectionSendWindow > MAX_WINDOW) {
-                    throw new Http2ConnectionException(
-                            Http2ErrorCode.FLOW_CONTROL_ERROR, "The connection window passed 2^31-1");
-                }
-            } else {
-                ClientStream stream = streams.get(frame.streamId());
-                if (stream != null) stream.sendWindow += increment;
+            if (increment == 0) {
+                throw new Http2ConnectionException(
+                        Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE of 0 on the connection");
+            }
+            connectionSendWindow += increment;
+            if (connectionSendWindow > MAX_WINDOW) {
+                throw new Http2ConnectionException(
+                        Http2ErrorCode.FLOW_CONTROL_ERROR, "The connection window passed 2^31-1");
             }
             changed.signalAll();
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * A WINDOW_UPDATE of a stream: one of 0 is a stream error PROTOCOL_ERROR, one that takes the window past 2^31-1 a
+     * stream error FLOW_CONTROL_ERROR (RFC 9113 §6.9, §6.9.1). Either ends the call, {@code INTERNAL}, and resets its
+     * stream with that code (BUG-20261210-78).
+     */
+    private void onStreamWindowUpdate(int id, int increment) throws IOException {
+        ClientStream stream;
+        Http2ErrorCode error;
+        lock.lock();
+        try {
+            stream = streams.get(id);
+            if (stream == null) return;
+            error = windowUpdateError(stream.sendWindow, increment);
+            if (error == null) {
+                stream.sendWindow += increment;
+                changed.signalAll();
+            }
+        } finally {
+            lock.unlock();
+        }
+        if (error == Http2ErrorCode.PROTOCOL_ERROR) {
+            resetStream(stream, error, "The server sent a WINDOW_UPDATE of 0 on the call's stream");
+        } else if (error != null) {
+            resetStream(stream, error, "The server took the call's stream window past 2^31-1");
+        }
+    }
+
+    /** The stream error a WINDOW_UPDATE of {@code increment} is on a window of {@code window}, {@code null} if none. */
+    private static Http2ErrorCode windowUpdateError(long window, int increment) {
+        if (increment == 0) return Http2ErrorCode.PROTOCOL_ERROR;
+        return window + increment > MAX_WINDOW ? Http2ErrorCode.FLOW_CONTROL_ERROR : null;
     }
 
     private ClientStream stream(int id) {

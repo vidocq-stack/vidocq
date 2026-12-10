@@ -20,8 +20,10 @@
 package io.vidocq.chappe.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -30,6 +32,7 @@ import java.nio.channels.ServerSocketChannel;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
+import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.ServerConfig;
@@ -49,6 +52,12 @@ class HttpConnectionFramingTest {
     /** Answers the {@code Host} the handler reads, then {@code path()}. */
     private static final Handler HOST_AND_PATH =
             request -> Response.ok(request.headers().firstOrNull("Host") + "|" + request.path());
+
+    /** Answers a body of unknown length. */
+    private static final Handler UNKNOWN_LENGTH = _ -> Response.builder()
+            .header("Content-Type", "text/plain")
+            .body(Body.of(new ByteArrayInputStream("streamed".getBytes(StandardCharsets.US_ASCII))))
+            .build();
 
     /** Answers the body it read whole. */
     private static final Handler ECHO = request ->
@@ -138,6 +147,37 @@ class HttpConnectionFramingTest {
                 exchange(caughtThenFailed, "POST /e HTTP/1.1\r\nHost: h\r\nContent-Length: 10\r\n\r\nhello", true);
 
         assertTrue(response.startsWith("HTTP/1.1 500 "), response);
+    }
+
+    /**
+     * HTTP/1.0 has no chunked encoding (BUG-20261210-72): a body of unknown length to an HTTP/1.0 request that keeps
+     * its connection is sent as it is and ends the connection; the request pipelined after it is not served.
+     */
+    @Test
+    void aBodyOfUnknownLengthEndsAnHttp10KeptAliveConnection() throws IOException {
+        String response = exchange(
+                UNKNOWN_LENGTH,
+                "GET /a HTTP/1.0\r\nHost: h\r\nConnection: keep-alive\r\n\r\n"
+                        + "GET /b HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
+                false);
+        String lower = response.toLowerCase(Locale.ROOT);
+
+        assertEquals(1, response.split("HTTP/1\\.1 ", -1).length - 1, response);
+        assertFalse(lower.contains("transfer-encoding"), response);
+        assertTrue(lower.contains("\r\nconnection: close\r\n"), response);
+        assertTrue(response.endsWith("\r\n\r\nstreamed"), response);
+    }
+
+    /** A HEAD answer has no body to delimit: the HTTP/1.0 connection stays open for the next request. */
+    @Test
+    void aHeadAnswerKeepsAnHttp10KeptAliveConnection() throws IOException {
+        String response = exchange(
+                UNKNOWN_LENGTH,
+                "HEAD /a HTTP/1.0\r\nHost: h\r\nConnection: keep-alive\r\n\r\n"
+                        + "GET /b HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
+                false);
+
+        assertEquals(2, response.split("HTTP/1\\.1 ", -1).length - 1, response);
     }
 
     /** {@code a|b} as the field lines {@code a CRLF b CRLF}. */

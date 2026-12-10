@@ -61,7 +61,7 @@ A call does not throw because of the network: it returns a `GrpcResponse` whose 
 | `RESOURCE_EXHAUSTED`
 | the response message is larger than `maxResponseMessageSize` (4 MiB by default); the stream is reset with `RST_STREAM(CANCEL)`. Also `RST_STREAM(ENHANCE_YOUR_CALM)`
 | `INTERNAL`
-| a compressed response message (the status message names its `grpc-encoding`), an OK response without exactly one message, a truncated message, an HTTP/2 protocol error, or HTTP status 400
+| a compressed response message (the status message names its `grpc-encoding`), an OK response without exactly one message, a truncated message, an HTTP/2 protocol error, or HTTP status 400. A `WINDOW_UPDATE` of 0 on the call's stream, or one that takes its window past 2^31-1, is a stream error: the stream is reset with `RST_STREAM(PROTOCOL_ERROR)` or `RST_STREAM(FLOW_CONTROL_ERROR)` [.tag-new]#NEW# (BUG-20261210-78)
 | `UNKNOWN`
 | a response that is not `application/grpc`, a missing or unknown `grpc-status`, an HTTP status the gRPC mapping does not name
 | `UNIMPLEMENTED`, `UNAUTHENTICATED`, `PERMISSION_DENIED`
@@ -89,7 +89,7 @@ The client opens one HTTP/2 connection on its first call and runs every call on 
 | Builder | Default | Role
 
 | `sslContext(SSLContext)` | the JVM's default | trust and keys of an `https://` target; the host name is checked against the certificate, and sent as SNI unless it is an IP address
-| `connectTimeout(Duration)` | 10 s | bounds the TCP connect, the TLS handshake and the wait for the server's `SETTINGS`, all together [.tag-new]#NEW#, and never passes the deadline of the call: a server that sends its bytes one at a time is cut when it has passed. One call opens a connection at a time; another call that needs it waits for it within its own deadline, and `close()` does not wait for it
+| `connectTimeout(Duration)` | 10 s | bounds the resolution of the host name, the TCP connect, the TLS handshake and the wait for the server's `SETTINGS`, all together [.tag-new]#NEW#, and never passes the deadline of the call: a server that sends its bytes one at a time is cut when it has passed, and so is a DNS resolution that does not answer (the resolution itself runs on to the system resolver's own timeout, on a virtual thread of its own; BUG-20261210-77). One call opens a connection at a time; another call that needs it waits for it within its own deadline, and `close()` does not wait for it
 | `deadline(Duration)` | none | the deadline of a call whose `GrpcRequest` names none
 | `maxResponseMessageSize(int)` | 4 MiB | the largest response message accepted
 |===

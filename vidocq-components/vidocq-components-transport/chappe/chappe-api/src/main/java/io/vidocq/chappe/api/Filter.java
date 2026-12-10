@@ -159,6 +159,9 @@ public interface Filter {
      * What the body has produced so far is flushed when it has nothing more to give at once, so a slow stream
      * reaches the client as it comes. A {@code text/event-stream} is still never compressed: its events reach
      * the client as they are written, byte for byte.
+     * <p>
+     * A strong {@code ETag} of a compressed response is made weak ({@code W/"…"}): it named the uncompressed bytes.
+     * {@code Vary: Accept-Encoding} is added unless the response already varies on it.
      */
     static Filter gzip() {
         return gzip(GZIP_DEFAULT_THRESHOLD);
@@ -183,10 +186,14 @@ public interface Filter {
      * Without keep-alive, the end of the connection delimits the compressed body.
      */
     private static boolean keepsAnHttp10Connection(Request request) {
-        if (request.version() != HttpVersion.HTTP_1_0) return false;
-        String connection = request.header("Connection").orElse("");
-        for (String token : connection.split(",", -1)) {
-            if (token.strip().equalsIgnoreCase("keep-alive")) return true;
+        return request.version() == HttpVersion.HTTP_1_0
+                && listHolds(request.header("Connection").orElse(""), "keep-alive");
+    }
+
+    /** Whether an element of the comma-separated list {@code value} is {@code token}, ignoring case and spaces. */
+    private static boolean listHolds(String value, String token) {
+        for (String element : value.split(",", -1)) {
+            if (element.strip().equalsIgnoreCase(token)) return true;
         }
         return false;
     }
@@ -210,17 +217,38 @@ public interface Filter {
      * The response with its body gzipped as the server sends it, without {@code Content-Length}, with {@code
      * Content-Encoding} and {@code Vary}. Nothing of the body is read here: a large or endless body is compressed a
      * buffer at a time, never held whole (BUG-20261210-4).
+     * <p>
+     * A strong {@code ETag} is made weak: it names the bytes of the uncompressed body, and the compressed ones differ
+     * (RFC 9110 §8.8.1). {@code Vary: Accept-Encoding} is added unless a {@code Vary} of the response already names it,
+     * or {@code *} (BUG-20261210-71).
      */
     private static Response gzipped(Response r) {
         Headers.Builder hb = Headers.builder();
+        boolean varies = false;
         for (Headers.Entry e : r.headers()) {
-            if (!e.name().equalsIgnoreCase("Content-Length")) {
-                hb.add(e.name(), e.value());
-            }
+            varies |= copyForGzip(e, hb);
         }
         hb.add("Content-Encoding", "gzip");
-        hb.add("Vary", "Accept-Encoding");
+        if (!varies) hb.add("Vary", "Accept-Encoding");
         return withHeaders(r, hb.build(), new GzipBody(r.body()));
+    }
+
+    /**
+     * Copies a header of a response that is compressed into {@code hb}: {@code Content-Length} is dropped, a strong
+     * {@code ETag} made weak.
+     *
+     * @return whether it is a {@code Vary} that names {@code Accept-Encoding} or {@code *}
+     */
+    private static boolean copyForGzip(Headers.Entry e, Headers.Builder hb) {
+        String name = e.name();
+        String value = e.value();
+        if (name.equalsIgnoreCase("Content-Length")) return false;
+        if (name.equalsIgnoreCase("ETag") && !value.startsWith("W/")) {
+            hb.add(name, "W/" + value);
+            return false;
+        }
+        hb.add(name, value);
+        return name.equalsIgnoreCase("Vary") && (listHolds(value, "accept-encoding") || listHolds(value, "*"));
     }
 
     /** Apache date format: {@code [day/Mon/yyyy:HH:mm:ss +0000]}. */

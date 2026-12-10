@@ -186,7 +186,7 @@ public final class HttpResponseWriter {
         buffer.clear();
 
         int statusCode = response.status().code();
-        boolean suppressBody = (method == HttpMethod.HEAD) || statusCode == 204 || statusCode == 304;
+        boolean suppressBody = suppressesBody(method, statusCode);
 
         // ═══ FAST PATH: 200 OK, keep-alive, known body, text/plain Content-Type ═══
         // The pre-encoded prefix includes Content-Type: text/plain; charset=utf-8 — enable it
@@ -276,6 +276,22 @@ public final class HttpResponseWriter {
         if (buildLine != null && !headers.contains("X-Chappe-Build")) {
             putBytes(buildLine, buffer, channel);
         }
+    }
+
+    /** Whether a response to {@code method} with {@code statusCode} has no body on the wire. */
+    private static boolean suppressesBody(HttpMethod method, int statusCode) {
+        return method == HttpMethod.HEAD || statusCode == 204 || statusCode == 304;
+    }
+
+    /**
+     * Whether {@link #write} would send the body of {@code response} chunked on a kept-alive connection: a body of
+     * unknown length that is sent, the application setting no {@code Transfer-Encoding}. HTTP/1.0 has no chunked
+     * encoding: such a response to an HTTP/1.0 request ends its connection instead (BUG-20261210-72).
+     */
+    static boolean needsChunking(Response response, HttpMethod method) {
+        return response.body().contentLength() < 0
+                && !suppressesBody(method, response.status().code())
+                && !response.headers().contains("Transfer-Encoding");
     }
 
     /**

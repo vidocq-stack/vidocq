@@ -204,7 +204,7 @@ Router.builder()
 
 `WebSocket.maxMessageSize()` is the largest data message, text or binary, a connection accepts from the peer: the bytes of its payload, all fragments together. It is 1 MiB (`WebSocket.DEFAULT_MAX_MESSAGE_SIZE`) on a new connection; control frames are not counted (125 bytes each at most).
 
-* A frame that would take its message past the limit is refused from its header, before any of its payload is read: Chappe sends a Close frame with `1009` (message too big) and ends the connection; the handler sees `onError` with a `WebSocketProtocolException`, then `onClose`.
+* A frame that would take its message past the limit is refused from its header, before any of its payload is read: Chappe sends a Close frame with `1009` (message too big) and ends the connection; the handler sees `onError` with a `WebSocketProtocolException`, then `onClose` with `1009` and the reason of that Close frame [.tag-new]#NEW#. It used to get `1005` (no status), as if the peer had closed without a code (BUG-20261210-74). The same holds for every Close Chappe sends to refuse the peer or end a failed handler: `1002`, `1007`, `1008` and `1011` reach `onClose` as sent, and `1006` when the Close frame could not be written.
 * A message is held in memory as its bytes arrive, never ahead of them: whatever length a frame header declares, a header alone costs at most 16 KiB, and what the server holds grows with what the peer actually sent (BUG-20261203-20). The array that receives a frame doubles each time it is full, so it holds up to about twice the bytes received, and three times for the moment of the copy into the larger one; a message of several fragments is assembled the same way. Size the limit, and the number of connections, with that factor in mind.
 * While a message is partly received (a fragment without FIN arrived), the wait for its next frame is bounded by `readTimeout` too: a peer that stops in the middle of a message is disconnected, and the handler sees `onError` with a `SocketTimeoutException` (`WebSocket message read timed out after …`), then `onClose` with `1006`. Between two messages the wait is bounded by the <<websocket-idle-timeout,idle timeout>>.
 * `WebSocket.maxMessageSize(int bytes)` changes the limit, from any thread. A change applies to the next frame whose header has not arrived yet, including the frame the connection is waiting for while the session is idle. Raise it in `onOpen` for the first message: the peer's first frame is read once `onOpen` returns. A negative value throws `IllegalArgumentException`; a value past what one array holds (`Integer.MAX_VALUE - 8`) is lowered to it.
@@ -239,6 +239,13 @@ public void onOpen(WebSocket ws, Request handshake) {
 ----
 
 Behaviour change:: Up to 0.5.0 the wait between two messages had no bound, and Chappe sent no ping: a client that completed the handshake and sent nothing more held its connection for ever (BUG-20261210-1).
+
+[#websocket-ping-limit]
+==== WebSocket pings of the peer [.tag-new]#NEW#
+
+Each Ping of the peer is answered with a Pong carrying its payload, then handed to `onPing`, within an allowance: 1,000 pings at once, refilled at 100 per second, the budget an HTTP/2 connection gives the peer's control frames. A peer past it is sent a Close frame with `1008` (policy violation) and reason `Too many pings`, and the connection ends; the handler sees `onError` with a `WebSocketProtocolException`, then `onClose` with `1008`. A client that pings to keep its connection alive, or to measure its latency several times a second, stays well within it. The allowance is fixed; it is not a setting (BUG-20261210-73).
+
+Behaviour change:: Up to 0.5.0 every Ping was answered, without limit.
 
 [#websocket-close-result]
 ==== Which side closed first: `sendClose()`

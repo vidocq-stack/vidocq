@@ -265,7 +265,8 @@ public final class HttpConnection {
         Response handled = dispatch(bodyStream);
         // A failed body read closes the connection after the response (step 7): the response says so,
         // whatever answered, the handler or a 400 or 413 for a body it let escape.
-        boolean keepAlive = requestKeepAlive && (bodyStream == null || !bodyReadFailed(bodyStream));
+        boolean keepAlive =
+                requestKeepAlive && (bodyStream == null || !bodyReadFailed(bodyStream)) && !closeDelimits(handled);
 
         // From here on, the handler's response body is released on every exit: written,
         // failed while writing the head or the body, never read (HEAD, 204, 304), or
@@ -563,6 +564,16 @@ public final class HttpConnection {
     private void boundCloseHandshake() {
         long timeout = ConnectionWatchdog.nanos(config.readTimeout());
         if (timeout > 0) watchdog.armRead(timeout);
+    }
+
+    /**
+     * Whether only the end of the connection can delimit the body of {@code response}: HTTP/1.0 has no chunked
+     * encoding, so a body of unknown length to an HTTP/1.0 request that asked to keep its connection is sent with
+     * {@code Connection: close} and ends it (RFC 9112 §6.3, BUG-20261210-72).
+     */
+    private boolean closeDelimits(Response response) {
+        return request.version() == HttpVersion.HTTP_1_0
+                && HttpResponseWriter.needsChunking(response, request.method());
     }
 
     /**

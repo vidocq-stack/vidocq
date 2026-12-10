@@ -143,6 +143,139 @@ cause hypothesis, and status.
 - **Fix**: the reader throws `Http2ConnectionException(PROTOCOL_ERROR)`: the server answers `GOAWAY(PROTOCOL_ERROR)`,
   and the gRPC client, which reads with the same reader, ends its connection too. No public API change.
 
+## BUG-20261210-78 — gRPC client: a stream WINDOW_UPDATE was not checked for a zero increment or an overflow
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-misc-limits`
+- **Module**: `chappe-grpc-client` (`ClientConnection`)
+- **Origin**: review; reproduced
+- **Symptom**: `ClientConnection.onWindowUpdate` added a stream's increment to its send window with no check. A
+  WINDOW_UPDATE of 0 on a stream (RFC 9113 §6.9: stream error `PROTOCOL_ERROR`) and one that takes the window past
+  2^31-1 (§6.9.1: stream error `FLOW_CONTROL_ERROR`) were accepted; the call went on until its deadline. The
+  connection-level checks were in place.
+- **Minimal repro**: `GrpcClientProtocolTest.an_invalid_stream_window_update_resets_the_stream`: the server answers
+  the request's HEADERS with `WINDOW_UPDATE(id, 0)` or `WINDOW_UPDATE(id, 2^31-1)`. Before the fix the call ended
+  `DEADLINE_EXCEEDED` and the stream was reset with `CANCEL`.
+- **Fix**: the call ends `INTERNAL`, and its stream is reset with `PROTOCOL_ERROR` or `FLOW_CONTROL_ERROR`. The window
+  is a `long`, so the overflow did not wrap. No public API change.
+
+## BUG-20261210-77 — gRPC client: the resolution of the host name was not bounded by `connectTimeout`
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-misc-limits`
+- **Module**: `chappe-grpc-client` (`ClientConnection`, `SetupWatchdog`)
+- **Origin**: review of BUG-20261210-5, where it was left open; reproduced with a resolver that does not answer
+- **Symptom**: `ClientConnection.open` resolved the target's host name with `new InetSocketAddress(host, port)` on the
+  caller's thread, under the client's opening lock. The setup watchdog closes the socket at the deadline, which does
+  not end a resolution: a slow or unanswering DNS server held the caller, and the other calls up to their deadline,
+  for as long as the system resolver's own timeouts.
+- **Minimal repro**: `GrpcClientSetupTest.aResolutionThatDoesNotEndIsCutAtTheConnectTimeout`: `open` with a 300 ms
+  timeout and a resolver that blocks hung until the test's 30 s timeout before the fix.
+- **Fix**: the name is resolved on a virtual thread of its own; the caller waits for it until the deadline of the
+  setup at most, then fails with `SocketTimeoutException` ("The resolution of ... took longer than the ... ms of the
+  setup"), reported as `UNAVAILABLE` like any setup timeout. The resolution itself cannot be cut and ends on its own,
+  bounded by the system resolver: a client whose DNS never answers keeps one parked virtual thread per attempt
+  until then. A package-private `ClientConnection.Resolver` lets the tests stand in for the resolver. No public API
+  change.
+
+## BUG-20261210-76 — gRPC: reading went on after a framing error that was not a size refusal
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-misc-limits`
+- **Module**: `chappe-http` (`GrpcFrameReader`, `GrpcWebCallImpl`), `chappe-api` (`GrpcWebBufferedCall`)
+- **Origin**: review; the first part reproduced, the second read then reproduced
+- **Symptom**: only a message refused for its size made every later `receive()` fail. An invalid compression flag
+  consumed one byte and threw `GrpcFrameException`: a handler that caught it and read again parsed the next bytes as
+  a prefix, out of alignment. A truncated frame was followed by `null`, a clean end of stream. A gRPC-Web text body
+  that is not base64 threw `IllegalArgumentException` from the constructor of `GrpcWebCallImpl`, which reset the
+  stream instead of ending the call with a status. The HTTP/1.1 gRPC-Web call (`GrpcWebBufferedCall`) had the same
+  two flaws.
+- **Minimal repro**: `GrpcFrameReaderTest` (chappe-http): the body `02 00 00 00 00 00 ...` gave a `GrpcFrameException`,
+  then an empty message; a text body `not base64 !` threw `IllegalArgumentException` from the constructor.
+  `GrpcWebFailureMessageTest` (chappe-api): a handler that catches the refusal of a compressed frame and reads again,
+  and a text body that is not base64.
+- **Fix**: the first failure of a read, whatever it is, is kept, and every later read throws an exception of the same
+  kind with the same message (a plain I/O failure is wrapped as the cause of a new `IOException`). A text body that
+  is not base64 reads as a `GrpcFrameException` ("gRPC-Web text body is not valid base64: ..."), so the call ends
+  `INTERNAL` with that message, over HTTP/2 and HTTP/1.1. No public API change.
+
+## BUG-20261210-75 — gRPC-Web over HTTP/1.1: a message length of 2^31 or more threw `IllegalArgumentException`
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-misc-limits`
+- **Module**: `chappe-api` (`GrpcWebBufferedCall`)
+- **Origin**: found while fixing BUG-20261210-76; reproduced
+- **Symptom**: `GrpcWebBufferedCall.receive` read the four length bytes into an `int`: a length with its high bit set
+  was negative, and `readNBytes` threw `IllegalArgumentException`, which the call reported as a failure of the
+  application (`internal error`, logged at `WARNING`) instead of a request it could not read.
+- **Minimal repro**: `GrpcWebFailureMessageTest.aLengthPastTheBodyIsATruncatedFrame`: the body `00 80 00 00 00`.
+- **Fix**: the length is read as a `long`; one past what the in-memory body holds is a truncated frame (`truncated
+  gRPC payload`). No public API change.
+
+## BUG-20261210-74 — WebSocket: `onClose` reported 1005 after the server itself refused the peer
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-misc-limits`
+- **Module**: `chappe-http` (`WebSocketConnection`)
+- **Origin**: review; reproduced
+- **Symptom**: when the connection refused what the peer sent (a message too big, `1009`; a protocol error, `1002`;
+  invalid UTF-8, `1007`) or a handler failed (`1011`), it sent a Close frame with that code, then ended the session
+  without waiting for the peer's Close, and the handler's `onClose` got `1005` (no status), as if the peer had closed
+  without a code: an application could not tell the refusal from a close of the peer.
+- **Minimal repro**: `WebSocketRefusalTest` (chappe-http): a frame header announcing 1 MiB + 1 byte gave `onClose`
+  `1005`; a handler whose `onText` throws, `1005`.
+- **Fix**: `onClose` reports the code and reason of the Close frame this side sent to refuse; `1006` when that frame
+  could not be written. A Close of the peer that came first is still reported as it was. Foy passes the code on to
+  `@OnClose` (Jakarta WebSocket asks for the reason of the side that closed first). No public API change.
+
+## BUG-20261210-73 — WebSocket: the peer's pings were not rate limited
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-misc-limits`
+- **Module**: `chappe-http` (`WebSocketConnection`)
+- **Origin**: review; read, then reproduced
+- **Symptom**: each Ping of the peer was answered with a Pong and a call of `onPing`, without limit: a peer could keep
+  the connection's thread writing pongs, a few bytes of its own per Pong and handler call of the server.
+- **Minimal repro**: `WebSocketRefusalTest.aPingFloodEndsTheSessionWith1008`: 20,000 empty pings in a row were all
+  answered, and the session ended `1006` on the peer's end of stream.
+- **Fix**: an allowance of 1,000 pings, refilled at 100 per second (the budget of HTTP/2 control frames); past it the
+  session ends with a Close frame `1008` (`Too many pings`), `onError` gets the `WebSocketProtocolException` and
+  `onClose` reports `1008`. A peer that pings within it, as browsers and keep-alive clients do, sees no change. No
+  public API change.
+
+## BUG-20261210-72 — HTTP/1.0 keep-alive requests got chunked bodies of unknown length
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-misc-limits`
+- **Module**: `chappe-http` (`HttpConnection`, `HttpResponseWriter`)
+- **Origin**: review of BUG-20261210-4, which fixed the gzip filter alone; reproduced
+- **Symptom**: `HttpResponseWriter.putFraming` chunked every body of unknown length on a kept-alive connection,
+  whatever the version of the request. HTTP/1.0 has no chunked encoding: an HTTP/1.0 client with `Connection:
+  keep-alive` got `Transfer-Encoding: chunked`, read the chunk framing as body bytes, and the connection stayed open
+  for a next request whose start it could not find.
+- **Minimal repro**: `HttpConnectionFramingTest.aBodyOfUnknownLengthEndsAnHttp10KeptAliveConnection`: a handler
+  answering `Body.of(InputStream)` to `GET / HTTP/1.0` with `Connection: keep-alive`, a second request pipelined
+  after it. Before the fix: a chunked body and two responses.
+- **Fix**: such a response is sent as it is, with `Connection: close`, and the end of the connection delimits it
+  (RFC 9112 §6.3). A response without a body (HEAD, 204, 304) or with a length keeps the connection. No public API
+  change.
+
+## BUG-20261210-71 — `Filter.gzip()` kept a strong `ETag` and could add `Vary: Accept-Encoding` twice
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-misc-limits`
+- **Module**: `chappe-api` (`Filter`, `StaticFileHandler`)
+- **Origin**: review of BUG-20261210-4; reproduced
+- **Symptom**: a compressed response kept the strong `ETag` of its uncompressed body: a cache could serve one
+  representation for the other, or a range of one against the other's bytes (RFC 9110 §8.8.1). The filter added
+  `Vary: Accept-Encoding` whatever the response already said, so a `Vary: Origin, Accept-Encoding` got a second
+  `Accept-Encoding`.
+- **Minimal repro**: `GzipBodyTest.aStrongETagOfACompressedAnswerIsMadeWeak` and `varyNamesAcceptEncodingOnce`.
+- **Fix**: a strong `ETag` becomes weak (`W/"…"`), as nginx does; `Vary: Accept-Encoding` is added unless a `Vary` of
+  the response names `Accept-Encoding` or `*`. `StaticFileHandler` now compares `If-None-Match` weakly, as RFC 9110
+  §13.1.2 asks, so the weak tag a client got through the filter still revalidates a cached file (`304`), and so does
+  a list of tags or `*`. No public API change.
+
 ## BUG-20261210-35 — `Host` accepted an empty host before a port, and sub-delims in a host name
 
 - **Date**: 2026-12-10
@@ -277,6 +410,10 @@ cause hypothesis, and status.
   - `aPeerThatAnswersThePingKeepsTheSession` gave the peer 200 ms to answer; it now runs with a 4 s timeout.
   - the Javadoc of `idleTimeout(Duration)` said a new timeout applies "at most half the former timeout later"; the
     setter wakes the idle keeper, so it applies at once.
+  - on `fix/chappe-misc-limits`: `WebSocketIdleTimeoutTest.aTimeoutSetOnceTheSessionRunsApplies` timed out once
+    under load. The keeper thread was started before it was published: a timeout set in between, by a thread that
+    `onOpen` released, found no keeper to wake, and a keeper already parked on a zero timeout never saw it. The keeper
+    is now published, then started.
 - **Open**: Foy does not map `Session.setMaxIdleTimeout` onto `idleTimeout(Duration)` yet (its sessions get the
   default); `ChappeServer` still has no global connection cap.
 
@@ -307,7 +444,7 @@ cause hypothesis, and status.
   of a closed client. No public API change.
 - **Still open**: the host name of the target is resolved (`new InetSocketAddress(host, port)`) before the watchdog
   starts: a slow DNS resolution is bounded by the resolver's own timeouts, not by `connectTimeout`, and still runs
-  under the opening lock (other calls wait at most to their deadline).
+  under the opening lock (other calls wait at most to their deadline). Fixed as BUG-20261210-77.
 
 ## BUG-20261210-3 — gRPC: the message of a handler's exception was sent to the client
 

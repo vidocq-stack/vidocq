@@ -334,11 +334,29 @@ public final class StaticFileHandler implements Handler {
         return builder.build();
     }
 
+    /**
+     * Whether {@code If-None-Match} names {@code etag}, by the weak comparison RFC 9110 §13.1.2 asks for: {@code *}, or
+     * an element equal to it once a {@code W/} prefix is set aside. {@link Filter#gzip()} sends the tag weak, and a
+     * client gives back that weak tag (BUG-20261210-71). Chappe's tags hold no comma.
+     */
+    static boolean noneMatchHolds(String ifNoneMatch, String etag) {
+        String opaque = withoutWeakPrefix(etag);
+        for (String element : ifNoneMatch.split(",", -1)) {
+            String tag = element.strip();
+            if (tag.equals("*") || withoutWeakPrefix(tag).equals(opaque)) return true;
+        }
+        return false;
+    }
+
+    private static String withoutWeakPrefix(String tag) {
+        return tag.startsWith("W/") ? tag.substring(2) : tag;
+    }
+
     private Response serveCached(Request request, CachedResource cached, StatusCode status) {
         // ETag / If-None-Match (only for OK responses)
         if (StatusCode.OK.equals(status)) {
             String inm = request.header("If-None-Match").orElse(null);
-            if (inm != null && inm.equals(cached.etag)) {
+            if (inm != null && noneMatchHolds(inm, cached.etag)) {
                 return Response.of(StatusCode.NOT_MODIFIED);
             }
         }

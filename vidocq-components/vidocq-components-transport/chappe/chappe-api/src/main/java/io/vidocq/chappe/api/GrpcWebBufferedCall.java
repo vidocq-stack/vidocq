@@ -21,7 +21,6 @@ package io.vidocq.chappe.api;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.Serial;
 import java.time.Duration;
@@ -58,8 +57,12 @@ final class GrpcWebBufferedCall implements GrpcCall {
     private final Request request;
     private final OutputStream out;
     private final GrpcWebDispatch.Mode mode;
-    private final InputStream bodyStream;
+    private final ByteArrayInputStream bodyStream;
     private final String contentType;
+
+    /** Why the body cannot be read, once a read failed or the text body is not base64. */
+    private String frameFailure;
+
     private final long deadlineNanoTime;
 
     private final Headers.Builder responseTrailersBuilder = Headers.builder();
@@ -84,9 +87,16 @@ final class GrpcWebBufferedCall implements GrpcCall {
 
         // Read entire body (browser POST: everything arrives at once).
         byte[] raw = request.body() != null ? request.body().asInputStream().readAllBytes() : new byte[0];
-        byte[] decoded = (mode == GrpcWebDispatch.Mode.TEXT && raw.length > 0)
-                ? Base64.getDecoder().decode(raw)
-                : raw;
+        byte[] decoded = raw;
+        if (mode == GrpcWebDispatch.Mode.TEXT && raw.length > 0) {
+            try {
+                decoded = Base64.getDecoder().decode(raw);
+            } catch (IllegalArgumentException e) {
+                // Not base64: every read fails, and the call ends INTERNAL saying why (BUG-20261210-76).
+                frameFailure = "gRPC-Web text body is not valid base64: " + e.getMessage();
+                decoded = new byte[0];
+            }
+        }
         this.bodyStream = new ByteArrayInputStream(decoded);
     }
 
@@ -95,8 +105,22 @@ final class GrpcWebBufferedCall implements GrpcCall {
         return mode == GrpcWebDispatch.Mode.TEXT ? "application/grpc-web-text" : "application/grpc-web";
     }
 
+    /**
+     * The next message. Once a read failed, every later one fails with the same message: what is left of the body is
+     * not a sequence of frames, and a read past a refused prefix would take the next bytes for one (BUG-20261210-76).
+     */
     @Override
     public byte[] receive() throws IOException {
+        if (frameFailure != null) throw new FrameException(frameFailure);
+        try {
+            return readFrame();
+        } catch (FrameException e) {
+            frameFailure = e.getMessage();
+            throw e;
+        }
+    }
+
+    private byte[] readFrame() throws IOException {
         int b0 = bodyStream.read();
         if (b0 == -1) return null;
         int compressed = b0 & 0xFF;
@@ -110,10 +134,11 @@ final class GrpcWebBufferedCall implements GrpcCall {
         int b3 = bodyStream.read();
         int b4 = bodyStream.read();
         if ((b1 | b2 | b3 | b4) < 0) throw new FrameException("truncated gRPC frame header");
-        int len = ((b1 & 0xFF) << 24) | ((b2 & 0xFF) << 16) | ((b3 & 0xFF) << 8) | (b4 & 0xFF);
-        byte[] payload = bodyStream.readNBytes(len);
-        if (payload.length != len) throw new FrameException("truncated gRPC payload");
-        return payload;
+        long len = ((long) (b1 & 0xFF) << 24) | ((b2 & 0xFF) << 16) | ((b3 & 0xFF) << 8) | (b4 & 0xFF);
+        // The body is in memory: a length past what it holds is a truncated frame, whatever its value. One of 2^31 or
+        // more was read as a negative int, and readNBytes threw IllegalArgumentException (BUG-20261210-75).
+        if (len > bodyStream.available()) throw new FrameException("truncated gRPC payload");
+        return bodyStream.readNBytes((int) len);
     }
 
     /**

@@ -60,10 +60,12 @@ public final class GrpcFrameReader {
     private final int maxMessageSize;
     private final Decompressor decompressor;
     /**
-     * Why a message was refused for its size, or for the inflate budget of its connection; once set, the stream
-     * cannot be read past it, and every later read gives the same reason.
+     * The failure of an earlier read: a message refused for its size or for the inflate budget of its connection, a
+     * prefix that is not one, a truncated frame, a failure of the stream. Once set, the stream cannot be read past it,
+     * and every later read gives the same reason: a read past an invalid flag would take the next bytes for a prefix
+     * (BUG-20261210-76).
      */
-    private String refusal;
+    private IOException failure;
 
     public GrpcFrameReader() {
         this(DEFAULT_MAX_MESSAGE_SIZE, null);
@@ -92,21 +94,33 @@ public final class GrpcFrameReader {
      * @throws GrpcFrameException if the declared length or the decompressed
      *                            message exceeds {@code maxMessageSize}, or if a
      *                            compressed message arrives without a
-     *                            configured decompressor. Once a message has been
-     *                            refused for its size, every later call throws too,
-     *                            with the same message: the unread payload is not a
-     *                            sequence of frames
+     *                            configured decompressor. Once a read has failed, for
+     *                            a message refused for its size, an invalid prefix, a
+     *                            truncated frame or a failure of the stream, every
+     *                            later call throws too, with the same message and of
+     *                            the same kind: what is left of the stream is not a
+     *                            sequence of frames (BUG-20261210-76)
      */
     public byte[] readMessage(InputStream in) throws IOException {
-        if (refusal != null) {
-            throw new GrpcMessageTooLargeException(refusal);
+        if (failure != null) {
+            throw again(failure);
         }
         try {
             return readFrame(in);
-        } catch (GrpcMessageTooLargeException e) {
-            refusal = e.getMessage();
+        } catch (IOException e) {
+            failure = e;
             throw e;
         }
+    }
+
+    /** A new exception of the kind of {@code earlier}, with its message, for a read after it. */
+    private static IOException again(IOException earlier) {
+        String message = earlier.getMessage();
+        return switch (earlier) {
+            case GrpcMessageTooLargeException _ -> new GrpcMessageTooLargeException(message);
+            case GrpcFrameException _ -> new GrpcFrameException(message);
+            default -> new IOException("The gRPC message stream failed earlier: " + message, earlier);
+        };
     }
 
     private byte[] readFrame(InputStream in) throws IOException {
