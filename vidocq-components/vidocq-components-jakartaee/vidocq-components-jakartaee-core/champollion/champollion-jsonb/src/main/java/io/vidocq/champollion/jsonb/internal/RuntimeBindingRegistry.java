@@ -468,15 +468,18 @@ final class RuntimeBindingRegistry {
         }
     }
 
-    /** Queues the types of the instance fields of a bean and its superclasses, then of its public getters. */
+    /**
+     * Queues the types of the public getters of a bean, then of the instance fields of the bean and its superclasses.
+     * {@code type} is a concrete class, never {@code null}: its superclasses end at {@code Object}.
+     */
     private static void addBeanMembers(Class<?> type, java.util.Deque<Type> todo) {
+        for (Method method : type.getMethods()) {
+            if (isGetter(method)) todo.add(method.getGenericReturnType());
+        }
         for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
             for (Field field : c.getDeclaredFields()) {
                 if (!Modifier.isStatic(field.getModifiers())) todo.add(field.getGenericType());
             }
-        }
-        for (Method method : type.getMethods()) {
-            if (isGetter(method)) todo.add(method.getGenericReturnType());
         }
     }
 
