@@ -1,5 +1,24 @@
 # BUG.md — foy
 
+## BUG-20261210-13 — `encodeURL` appends the session id to URLs that a browser resolves elsewhere
+
+- Date: 2026-12-10.
+- Symptom: `HttpServletResponseImpl.targetsThisApplication` treated any string that does not start with `//`, `/` or
+  a strict scheme as relative to the application, without parsing it, and compared an absolute path with the context
+  path before removing its dot segments. With URL tracking (the default) and no session cookie,
+  `encodeURL`/`encodeRedirectURL` gave `;jsessionid=<id>` to `" https://evil.example/"`, `"\\evil.example/"`,
+  `"ht\ttps://evil.example/"` (a browser strips the space and the tab and reads `\` as `/`), `"../../other-app/x"`,
+  `"/ctx/../other-app/x"` and `"/ctx/%2E%2e/other-app/x"`. Reach: an application that passes a URL an attacker
+  influences to `encodeURL` and writes the result itself (the container's `sendRedirect` percent-encodes the space,
+  tab and backslash).
+- Repro: `SessionCoreTest.encodeUrlLeavesAUrlThatResolvesOutsideTheApplicationUnchanged` (`foy-core`) failed on the
+  first of these URLs.
+- Cause: a relative reference was never resolved, and no path was normalised.
+- Status: FIXED on `fix/foy-servlet-misc`. A URL with whitespace, a control character or a backslash, or that does
+  not parse as a `URI`, is returned unchanged. A relative reference is resolved against the request URI; the path,
+  without its path parameters and its dot segments (plain or `%2e`), must lie under the context path, and must not
+  climb above the root. An absolute URL still needs the request's scheme, host and port (Tomcat's `isEncodeable`).
+
 ## BUG-20261210-14 — A namespace-prefixed `web.xml` loses its security constraints without an error
 
 - Date: 2026-12-10.

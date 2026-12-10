@@ -37,6 +37,7 @@ import java.net.URISyntaxException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -756,20 +757,75 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
     /** An RFC 3986 scheme followed by ':' at the start of a URL. */
     private static final Pattern SCHEME = Pattern.compile("[A-Za-z][A-Za-z0-9+.-]*:");
 
+    /**
+     * Whether a browser resolves {@code url} to this application: it must read as written (see
+     * {@link #readsAsWritten}), parse as a URI, and its path, resolved against the request URI and without dot
+     * segments, must lie under the context path (BUG-20261210-13).
+     */
     private boolean targetsThisApplication(String url) {
-        if (url.isEmpty() || url.startsWith("#") || url.contains(";jsessionid=")) return false;
-        String path;
-        if (url.startsWith("//") || SCHEME.matcher(url).lookingAt()) {
-            path = pathOnThisServer(url);
-            if (path == null) return false;
-        } else if (url.startsWith("/")) {
-            path = url;
-        } else {
-            return true; // relative to the current request: same application
+        if (url.isEmpty() || url.startsWith("#") || url.contains(";jsessionid=") || !readsAsWritten(url)) {
+            return false;
         }
-        String bare = beforeQueryOrParameters(path);
+        String path = url.startsWith("//") || SCHEME.matcher(url).lookingAt()
+                ? pathOnThisServer(url) : pathAgainstTheRequest(url);
+        String resolved = path == null ? null : withoutDotSegments(path);
+        if (resolved == null) return false;
         String cp = boundRequest.getContextPath();
-        return cp == null || cp.isEmpty() || bare.equals(cp) || bare.startsWith(cp + "/");
+        return cp == null || cp.isEmpty() || resolved.equals(cp) || resolved.startsWith(cp + "/");
+    }
+
+    /**
+     * Whether {@code url} holds no whitespace, control character or backslash: a browser strips the first two from a
+     * URL and reads a backslash as a slash, so {@code " https://evil.example/"} or {@code "\\evil.example/"} lead to
+     * another server whatever they look like here.
+     */
+    private static boolean readsAsWritten(String url) {
+        for (int i = 0; i < url.length(); i++) {
+            char c = url.charAt(i);
+            if (c <= ' ' || c == 0x7f || c == '\\') return false;
+        }
+        return true;
+    }
+
+    /**
+     * The raw path the relative reference {@code url} names, resolved against the request URI; {@code null} when it
+     * does not parse as a URI reference.
+     */
+    private String pathAgainstTheRequest(String url) {
+        String ref;
+        try {
+            ref = new URI(url).getRawPath();
+        } catch (URISyntaxException _) {
+            return null;
+        }
+        if (ref.startsWith("/")) return ref;
+        String base = boundRequest.getRequestURI();
+        if (ref.isEmpty()) return base;
+        return base.substring(0, base.lastIndexOf('/') + 1) + ref;
+    }
+
+    /**
+     * The absolute {@code rawPath} without its path parameters and its dot segments, plain or percent-encoded, as a
+     * browser and then the server resolve them; {@code null} when it climbs above the root.
+     */
+    private static String withoutDotSegments(String rawPath) {
+        var kept = new ArrayDeque<String>();
+        int start = rawPath.startsWith("/") ? 1 : 0;
+        while (start <= rawPath.length()) {
+            int slash = rawPath.indexOf('/', start);
+            int end = slash < 0 ? rawPath.length() : slash;
+            String segment = rawPath.substring(start, end);
+            int semicolon = segment.indexOf(';');
+            String name = (semicolon < 0 ? segment : segment.substring(0, semicolon))
+                    .replace("%2e", ".").replace("%2E", ".");
+            if (name.equals("..")) {
+                if (kept.pollLast() == null) return null;
+            } else if (!name.equals(".")) {
+                kept.addLast(name);
+            }
+            start = end + 1;
+        }
+        return "/" + String.join("/", kept);
     }
 
     /**
@@ -797,16 +853,6 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
         String scheme = uri.getScheme();
         if ("https".equalsIgnoreCase(scheme)) return 443;
         return "http".equalsIgnoreCase(scheme) ? 80 : -1;
-    }
-
-    /** {@code path} up to its first {@code '?'}, {@code '#'} or {@code ';'}. */
-    private static String beforeQueryOrParameters(String path) {
-        int end = path.length();
-        for (char c : new char[] {'?', '#', ';'}) {
-            int i = path.indexOf(c);
-            if (i >= 0 && i < end) end = i;
-        }
-        return path.substring(0, end);
     }
 
     // ---- Internal access for the Chappe bridge ----

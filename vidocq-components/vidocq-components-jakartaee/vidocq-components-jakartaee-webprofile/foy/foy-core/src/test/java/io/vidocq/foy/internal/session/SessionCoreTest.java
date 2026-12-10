@@ -118,6 +118,21 @@ class SessionCoreTest {
                             + "|OUT=" + resp.encodeURL("/other/b")
                             + "|ABS=" + resp.encodeURL("http://localhost:" + port + "/ctx/z#q"));
                 }
+                case "elsewhere" -> {
+                    HttpSession s = req.getSession(true);
+                    out.write("ID=" + s.getId()
+                            + "|SPACE=" + resp.encodeURL(" https://evil.example/")
+                            + "|BACKSLASH=" + resp.encodeURL("\\\\evil.example/")
+                            + "|TAB=" + resp.encodeURL("ht\ttps://evil.example/")
+                            + "|UP=" + resp.encodeURL("../../other-app/x")
+                            + "|DOTS=" + resp.encodeURL("/ctx/../other-app/x")
+                            + "|ENCODED_DOTS=" + resp.encodeURL("/ctx/%2E%2e/other-app/x")
+                            + "|ABS_DOTS=" + resp.encodeRedirectURL("http://localhost:" + req.getServerPort()
+                                    + "/ctx/../other-app/x")
+                            + "|ABOVE_ROOT=" + resp.encodeURL("/../../ctx/x")
+                            + "|UNPARSABLE=" + resp.encodeURL("page{x}")
+                            + "|SIBLING=" + resp.encodeURL("../t"));
+                }
                 case "peek" -> {
                     HttpSession s = req.getSession(false);
                     out.write("REQ=" + req.getRequestedSessionId() + "|S=" + (s == null ? null : s.getId()));
@@ -692,6 +707,24 @@ class SessionCoreTest {
         var viaUrl = get("/ctx/s/encode;jsessionid=" + id, null);
         assertEquals(id, viaUrl.value("ID"));
         assertEquals("page;jsessionid=" + id + "?x=1#f", viaUrl.value("REL"));
+    }
+
+    /** BUG-20261210-13: a URL a browser resolves outside the application never carries the session id. */
+    @Test
+    void encodeUrlLeavesAUrlThatResolvesOutsideTheApplicationUnchanged() throws Exception {
+        deploy(WebAppModel.builder("/ctx").servlet(ops()).trackingModes(EnumSet.of(SessionTrackingMode.URL)));
+        var r = get("/ctx/s/elsewhere", null);
+        String id = r.value("ID");
+        assertEquals(" https://evil.example/", r.value("SPACE"));
+        assertEquals("\\\\evil.example/", r.value("BACKSLASH"));
+        assertEquals("ht\ttps://evil.example/", r.value("TAB"));
+        assertEquals("../../other-app/x", r.value("UP"));
+        assertEquals("/ctx/../other-app/x", r.value("DOTS"));
+        assertEquals("/ctx/%2E%2e/other-app/x", r.value("ENCODED_DOTS"));
+        assertEquals("http://localhost:" + port + "/ctx/../other-app/x", r.value("ABS_DOTS"));
+        assertEquals("/../../ctx/x", r.value("ABOVE_ROOT"));
+        assertEquals("page{x}", r.value("UNPARSABLE"));
+        assertEquals("../t;jsessionid=" + id, r.value("SIBLING"));
     }
 
     @Test
