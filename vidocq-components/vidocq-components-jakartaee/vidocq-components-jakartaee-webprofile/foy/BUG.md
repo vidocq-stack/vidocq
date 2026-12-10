@@ -1,5 +1,25 @@
 # BUG.md — foy
 
+## BUG-20261210-16 — A mapping added in code to a declared filter is recorded but never routed
+
+- Date: 2026-12-10.
+- Symptom: `getFilterRegistration(name)` returns the registration of a filter declared in `web.xml` or by
+  `@WebFilter`; it accepts `addMappingForUrlPatterns` / `addMappingForServletNames` and reports the mapping, but
+  `WebAppDeployer` built the chain from the model's mappings only and skipped the declared names among the dynamic
+  registrations. A security filter mapped that way never ran, with no warning.
+- Repro: `DynamicFilterOrderTest` (`foy-core`): `aUrlMappingAddedInCodeToADeclaredFilterIsRouted` (an initializer maps
+  the declared filter to `/t`) gave an empty trace, the filter never ran;
+  `mappingsAddedInCodeToADeclaredFilterHonourIsMatchAfter` likewise.
+- Cause: `buildFilterMappings` reads the model only; the static registration was exposed for the API, not for routing.
+- Status: FIXED on `fix/foy-servlet-misc`. `DynamicFilterRegistration.markDeclaredMappings` marks the model's
+  mappings once the deployer copied them into the registration; what is added after (`addedMappings`) joins the
+  dynamic mappings with the declared filter's instance, before or after the declared ones as `isMatchAfter` says
+  (`aDeclaredMappingIsRoutedOnceWhenCodeAddsAnother` keeps the declared mapping routed once).
+- Open (read, not run): a mapping added in code to a declared servlet
+  (`getServletRegistration(name).addMapping`) is reported the same way, while the dispatcher routes the model's
+  patterns only (`WebAppDeployer.ServletUnit.patterns`): those URLs answer as if the mapping did not exist (another
+  servlet, or 404). Not changed here.
+
 ## BUG-20261210-13 — `encodeURL` appends the session id to URLs that a browser resolves elsewhere
 
 - Date: 2026-12-10.

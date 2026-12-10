@@ -165,6 +165,10 @@ public final class VidocqServletContext implements ServletContext {
     public Map<String, DynamicFilterRegistration> dynamicFilterRegistrations() {
         return java.util.Collections.unmodifiableMap(dynamicFilters);
     }
+    /** The registrations of the filters the descriptor or the annotations declared, by name. */
+    public Map<String, DynamicFilterRegistration> staticFilterRegistrations() {
+        return java.util.Collections.unmodifiableMap(staticFilters);
+    }
 
     /** Enables/disables the "programmatic listener init" phase, during which
      *  dynamic configuration methods must throw UOE (§4.4.3). */

@@ -46,6 +46,7 @@ public final class DynamicFilterRegistration implements FilterRegistration.Dynam
     private String className;
     private final Map<String, String> initParams = new LinkedHashMap<>();
     private final List<Mapping> mappings = new java.util.ArrayList<>();
+    private int declaredMappings;
     private boolean asyncSupported;
 
     public DynamicFilterRegistration(String name, Filter instance) {
@@ -107,6 +108,17 @@ public final class DynamicFilterRegistration implements FilterRegistration.Dynam
         return Collections.unmodifiableCollection(out);
     }
     public List<Mapping> allMappings() { return Collections.unmodifiableList(mappings); }
+
+    /**
+     * Marks the mappings added so far as those of the descriptor or the annotations, which the deployer routes from
+     * its model: {@link #addedMappings()} then holds only those added in code after this call.
+     */
+    public void markDeclaredMappings() { declaredMappings = mappings.size(); }
+
+    /** The mappings added after {@link #markDeclaredMappings()}, in call order: all of them when it was not called. */
+    public List<Mapping> addedMappings() {
+        return Collections.unmodifiableList(mappings.subList(declaredMappings, mappings.size()));
+    }
     @Override public void setAsyncSupported(boolean isAsyncSupported) {
         this.asyncSupported = isAsyncSupported;
     }

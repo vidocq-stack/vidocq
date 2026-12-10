@@ -401,7 +401,8 @@ public final class WebAppDeployer {
     /**
      * Static registrations also reserve their URL patterns, so a dynamic addMapping cannot override them.
      * A filter registration exposes its model mappings ({@code getUrlPatternMappings},
-     * {@code getServletNameMappings}); routing still comes from the model ({@link #buildFilterMappings}).
+     * {@code getServletNameMappings}), which are routed from the model ({@link #buildFilterMappings}); those added
+     * in code afterwards are routed as dynamic mappings ({@link #materializeDynamic}).
      */
     private static void registerStatic(VidocqServletContext ctx, WebAppModel model, List<ServletUnit> servlets,
                                        List<FilterUnit> filters) {
@@ -428,6 +429,7 @@ public final class WebAppDeployer {
             if (m.urlPattern() != null) registration.addMappingForUrlPatterns(types, true, m.urlPattern());
             else registration.addMappingForServletNames(types, true, m.servletName());
         }
+        registration.markDeclaredMappings();
     }
 
     /**
@@ -451,7 +453,9 @@ public final class WebAppDeployer {
     /**
      * Transfers ServletRegistration.Dynamic / FilterRegistration.Dynamic from the context to
      * the servlet/filter lists, without overriding names declared statically (web.xml has
-     * precedence on duplicates).
+     * precedence on duplicates). The mappings added in code to a declared filter
+     * ({@code getFilterRegistration(name).addMappingFor...}) join the dynamic mappings, with that filter's
+     * instance: they used to be reported by the registration but never routed (BUG-20261210-16).
      */
     private static void materializeDynamic(WebAppModel model, VidocqServletContext ctx, ComponentFactory factory,
                                            List<ServletUnit> servlets, List<FilterUnit> filters,
@@ -462,6 +466,14 @@ public final class WebAppDeployer {
             if (staticServletNames.contains(e.getKey())) continue;
             ServletUnit unit = dynamicServlet(ctx, factory, e.getKey(), e.getValue());
             if (unit != null) servlets.add(unit);
+        }
+
+        for (FilterUnit declared : filters) {
+            var registration = ctx.staticFilterRegistrations().get(declared.name());
+            if (registration != null) {
+                addMappings(registration.addedMappings(), declared.instance(), declared.name(),
+                        declared.asyncSupported(), dynamicMappings);
+            }
         }
 
         var staticFilterNames = new HashSet<String>();
@@ -578,7 +590,18 @@ public final class WebAppDeployer {
         Filter instance = instantiateFilter(factory, name, reg);
         if (instance == null) return null;
         boolean async = reg.isAsyncSupported();
-        for (var mapping : reg.allMappings()) {
+        addMappings(reg.allMappings(), instance, name, async, dynamicMappings);
+        // Like a declared filter, an unmapped dynamic filter is initialised (and destroyed) but
+        // never invoked. The spec leaves this open; initialising every registered filter is
+        // container practice (Tomcat filterStart, Jetty FilterHolder start).
+        return new FilterUnit(name, instance.getClass(), instance, Map.copyOf(reg.getInitParameters()),
+                async);
+    }
+
+    /** Adds the {@code mappings} of the filter {@code name} to {@code dynamicMappings}, in order. */
+    private static void addMappings(List<DynamicFilterRegistration.Mapping> mappings, Filter instance, String name,
+                                    boolean async, DynamicMappings dynamicMappings) {
+        for (var mapping : mappings) {
             for (String pattern : mapping.urlPatterns()) {
                 dynamicMappings.add(mapping.isMatchAfter(),
                         filterMapping(pattern, instance, name, mapping.dispatchers(), async));
@@ -589,11 +612,6 @@ public final class WebAppDeployer {
                         name, dispatcherTypes(mapping.dispatchers()), async));
             }
         }
-        // Like a declared filter, an unmapped dynamic filter is initialised (and destroyed) but
-        // never invoked. The spec leaves this open; initialising every registered filter is
-        // container practice (Tomcat filterStart, Jetty FilterHolder start).
-        return new FilterUnit(name, instance.getClass(), instance, Map.copyOf(reg.getInitParameters()),
-                async);
     }
 
     /**

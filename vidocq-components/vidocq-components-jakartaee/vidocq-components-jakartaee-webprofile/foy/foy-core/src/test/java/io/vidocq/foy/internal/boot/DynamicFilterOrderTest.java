@@ -116,4 +116,33 @@ class DynamicFilterOrderTest {
                 .filterMapping(new FilterMappingDecl("m", null, "t", Set.of(DispatcherType.REQUEST)));
         assertEquals("B,M,A", get(model));
     }
+
+    /** BUG-20261210-16: a mapping added in code to a declared filter is routed, not only reported. */
+    @Test
+    void aUrlMappingAddedInCodeToADeclaredFilterIsRouted() throws Exception {
+        ServletContainerInitializer sci = (classes, ctx) ->
+                ctx.getFilterRegistration("m").addMappingForUrlPatterns(null, true, "/t");
+        assertEquals("M", get(base(sci)));
+    }
+
+    @Test
+    void mappingsAddedInCodeToADeclaredFilterHonourIsMatchAfter() throws Exception {
+        ServletContainerInitializer sci = (classes, ctx) -> {
+            ctx.addFilter("a", new Tracing("A")).addMappingForUrlPatterns(null, true, "/*");
+            ctx.getFilterRegistration("m").addMappingForUrlPatterns(null, false, "/t");
+        };
+        var model = base(sci)
+                .filter(new FilterDecl("d", Tracing.class, () -> new Tracing("D"), Map.of(), false))
+                .filterMapping(new FilterMappingDecl("d", "/*", null, Set.of(DispatcherType.REQUEST)));
+        assertEquals("M,D,A", get(model));
+    }
+
+    @Test
+    void aDeclaredMappingIsRoutedOnceWhenCodeAddsAnother() throws Exception {
+        ServletContainerInitializer sci = (classes, ctx) ->
+                ctx.getFilterRegistration("m").addMappingForUrlPatterns(null, true, "/elsewhere");
+        var model = base(sci)
+                .filterMapping(new FilterMappingDecl("m", "/*", null, Set.of(DispatcherType.REQUEST)));
+        assertEquals("M", get(model));
+    }
 }
