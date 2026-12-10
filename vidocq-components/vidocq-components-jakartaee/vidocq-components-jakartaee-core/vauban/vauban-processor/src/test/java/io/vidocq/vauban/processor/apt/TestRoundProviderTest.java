@@ -288,6 +288,41 @@ class TestRoundProviderTest {
         assertFalse(messages.stream().anyMatch(m -> m.contains(NOT_MERGED)), messages::toString);
     }
 
+    // ---- in-process @VidocqTest: a stereotype of another module makes a test class a bean ----
+
+    /**
+     * The in-process {@code @VidocqTest} is a {@code @Stereotype} carrying {@code @Dependent}, declared in the
+     * Vidocq JUnit module: the test round must take a class it annotates as a bean, read from a class file.
+     */
+    @Test
+    @DisplayName("a stereotype declared in another module makes a test class a bean of the test round")
+    void aStereotypeFromAnotherModuleMakesATestClassABean() throws IOException {
+        Path lib = tmp.resolve("lib-classes");
+        compileRound("lib", lib, List.of(), List.of(), """
+                package com.acme.lib;
+                @jakarta.enterprise.inject.Stereotype
+                @jakarta.enterprise.context.Dependent
+                @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                @java.lang.annotation.Target(java.lang.annotation.ElementType.TYPE)
+                public @interface InProcess {}
+                """);
+        Path main = tmp.resolve("classes");
+        compileRound("main", main, List.of(lib), List.of(), MAIN_BEAN);
+        Path test = tmp.resolve("test-classes");
+
+        compileRound("test", test, List.of(main, lib), List.of(), """
+                package com.acme.app;
+                @com.acme.lib.InProcess
+                public class GreeterTest {
+                    @jakarta.inject.Inject Greeter greeter;
+                }
+                """);
+
+        String list = Files.readString(test.resolve("META-INF/vauban-beans.list"));
+        assertTrue(list.lines().anyMatch("com.acme.app.GreeterTest"::equals), list);
+        assertTrue(Files.exists(test.resolve("com/acme/app/_VaubanComponentsTests.class")), () -> listing(test).toString());
+    }
+
     /** The files under {@code output}, relative to it, for a failure message. */
     private static List<String> listing(Path output) {
         try (var files = Files.walk(output)) {
