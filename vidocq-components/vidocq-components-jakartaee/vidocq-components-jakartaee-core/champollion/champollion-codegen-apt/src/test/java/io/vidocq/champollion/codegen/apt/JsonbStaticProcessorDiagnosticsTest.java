@@ -97,6 +97,46 @@ class JsonbStaticProcessorDiagnosticsTest {
         assertTrue(result.errors().stream().anyMatch(e -> e.contains("top-level")), result.errors()::toString);
     }
 
+    /** A binding would write and read the record by its components, past what the class declares (BUG-20261210-26). */
+    @Test
+    void a_record_that_declares_its_serializer_adapter_or_deserializer_is_a_compile_error(@TempDir Path tmp)
+            throws IOException {
+        Compilation result = compile(tmp.resolve("out"), "demo.Masked", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                import jakarta.json.bind.annotation.JsonbTypeSerializer;
+                @JsonbStatic
+                @JsonbTypeSerializer(demo.Masked.Mask.class)
+                public record Masked(String number) {
+                    public static final class Mask implements jakarta.json.bind.serializer.JsonbSerializer<Masked> {
+                        @Override
+                        public void serialize(Masked m, jakarta.json.stream.JsonGenerator g,
+                                              jakarta.json.bind.serializer.SerializationContext ctx) {
+                            g.write("****");
+                        }
+                    }
+                }
+                """, "demo.Adapted", """
+                package demo;
+                import io.vidocq.champollion.jsonb.spi.JsonbStatic;
+                import jakarta.json.bind.annotation.JsonbTypeAdapter;
+                @JsonbStatic
+                @JsonbTypeAdapter(demo.Adapted.ToText.class)
+                public record Adapted(String value) {
+                    public static final class ToText implements jakarta.json.bind.adapter.JsonbAdapter<Adapted, String> {
+                        @Override public String adaptToJson(Adapted a) { return "redacted"; }
+                        @Override public Adapted adaptFromJson(String s) { return new Adapted(s); }
+                    }
+                }
+                """);
+
+        assertFalse(result.success());
+        assertEquals(2, result.errors().stream().filter(e -> e.contains("only the runtime applies")).count(),
+                result.errors()::toString);
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("@JsonbTypeSerializer")), result.errors()::toString);
+        assertTrue(result.errors().stream().anyMatch(e -> e.contains("@JsonbTypeAdapter")), result.errors()::toString);
+    }
+
     @Test
     void a_property_name_with_a_quote_is_escaped(@TempDir Path tmp) throws IOException {
         Compilation result = compile(tmp.resolve("out"), "demo.Quoted", """

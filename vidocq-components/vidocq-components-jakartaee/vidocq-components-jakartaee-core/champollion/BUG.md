@@ -6,6 +6,108 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-26 — Codegen: a `@JsonbStatic` record ignores the adapter, serializer or deserializer it declares
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-typeinfo`).
+- **Module**: `champollion-codegen-apt` (`JsonbStaticProcessor`).
+- **Symptom**: a record annotated `@JsonbStatic` and `@JsonbTypeAdapter`, `@JsonbTypeSerializer` or
+  `@JsonbTypeDeserializer` got a binding that wrote and read its components; the root path of `Jsonb` uses a
+  generated binding before the runtime, so the annotation was never applied (a masking serializer leaked the value).
+  The bindings of the types REST resources exchange were not affected: `RestBindings` leaves a class carrying one of
+  these annotations to the runtime.
+- **Minimal reproduction**:
+  `JsonbStaticProcessorDiagnosticsTest.a_record_that_declares_its_serializer_adapter_or_deserializer_is_a_compile_error`.
+- **Cause**: `processRecord` checked the components only, not the annotations of the record.
+- **Fix**: such a record is a compile error that names the annotation and says to remove `@JsonbStatic`.
+- **Change of behaviour**: a build that had both annotations on a record now fails, where it generated a binding that
+  ignored the declared one.
+
+## BUG-20261210-25 — JSON-B: `@JsonbTypeDeserializer` on a class is ignored
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-typeinfo`).
+- **Module**: `champollion-jsonb` (`RuntimeReadRegistry`).
+- **Symptom**: a deserializer declared on the class itself was never called; the class was read by the default
+  mapping, through every public setter and field. A deserializer meant to validate a value or to restrict the members
+  a client sets was bypassed: `@JsonbTypeDeserializer(StrictOrder.class) class Order`, which refuses `qty < 0` and
+  never sets `approved`, bound `{"qty":-5,"approved":true}` as `qty=-5, approved=true`.
+- **Minimal reproduction**: `ClassLevelCustomisationsTest.a_class_deserializer_reads_the_class_as_the_root_and_as_a_member`.
+- **Cause**: the annotation was looked up on members only (setters, fields, creator parameters), never on the type
+  in `resolveClassNow`.
+- **Fix**: `resolveClassNow` builds the reader of a type from its `@JsonbTypeAdapter` or `@JsonbTypeDeserializer`
+  before any default mapping, polymorphism included; the deserializer gets the parser before the value, as one
+  registered in `JsonbConfig`. A member's own annotation and a `JsonbConfig` registration still win.
+
+## BUG-20261210-24 — JSON-B: `@JsonbTypeAdapter` on a class is ignored
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-typeinfo`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`, `RuntimeReadRegistry`).
+- **Symptom**: `@JsonbTypeAdapter(TokenAdapter.class) class Token` was written `{"value":"secret-token"}` instead of
+  the adapter's `"redacted"`, as the root and as a member, and read by its members without the adapter. The reference
+  page promised "Adapter on a property or class".
+- **Minimal reproduction**: `ClassLevelCustomisationsTest.a_class_adapter_writes_and_reads_the_class_wherever_it_appears`.
+- **Cause**: the annotation was looked up on members only.
+- **Fix**: `resolveClassNow` of both registries builds the adapter's writer and reader for a type that declares one,
+  as for a member.
+
+## BUG-20261210-23 — JSON-B: `@JsonbTypeSerializer` on a class or an interface is ignored
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-typeinfo`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`).
+- **Symptom**: `@JsonbTypeSerializer(MaskCard.class) class Card` was written `{"number":"4111111111111111"}` as the
+  root, as a member and as an element of a list, instead of the masked value; a serializer meant to hide a value
+  leaked it.
+- **Minimal reproduction**:
+  `ClassLevelCustomisationsTest.a_class_serializer_writes_the_class_as_the_root_as_a_member_and_as_an_element`,
+  `an_interface_serializer_writes_the_members_the_interface_types`.
+- **Cause**: the annotation was looked up on members only; a member typed by an interface was always written by the
+  class of its value.
+- **Fix**: `resolveClassNow` builds the serializer's writer for a type that declares one; a member typed by an
+  interface that declares an adapter or a serializer is written by it.
+- **Still open**: the annotation of a superclass or an interface does not apply to a value written by its own class
+  (`toJson(subCard)`, a member typed `Object`); the specification names the type, and a deserializer of a supertype
+  cannot build the subclass. A serializer of a type that hands a value of that type to its context recurses until
+  the stack overflows (a `JsonbException`).
+
+## BUG-20261210-22 — JSON-B: a `@JsonbTypeInfo` subtype is written past the visibility strategy and without the customisations of its properties
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-typeinfo`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`).
+- **Symptom**: a class below a `@JsonbTypeInfo` type was written by its own code path: the visibility strategy
+  (`JsonbConfig` or `@JsonbVisibility`) did not hide its members, and the `@JsonbTypeAdapter`, `@JsonbTypeSerializer`,
+  `@JsonbDateFormat`, `@JsonbNumberFormat` and inherited `@JsonbNillable` of its properties were not applied: a
+  property behind a masking serializer was written in clear. The same class without the `@JsonbTypeInfo` parent was
+  written correctly. The properties were rebuilt at every write.
+- **Minimal reproduction**:
+  `PolymorphicSubtypeMembersTest.a_subtype_writes_the_members_of_the_same_bean_without_a_type_info`,
+  `a_visibility_strategy_hides_the_members_of_a_subtype_too`.
+- **Cause**: `polymorphicWriter` used `propertiesFromPojo`, a reduced copy of `resolvePojo` that only skipped hidden
+  getters and transient fields.
+- **Fix**: the properties of a subtype bean are those `resolvePojo` builds (`pojoProperties`), computed once per class
+  in a `ClassValue`; the polymorphic writer writes them after its discriminators. Records were not affected.
+
+## BUG-20261210-21 — JSON-B: a `@JsonbTypeInfo` subtype is read through hidden setters and fields (mass assignment)
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (branch `fix/champollion-jsonb-typeinfo`).
+- **Module**: `champollion-jsonb` (`RuntimeReadRegistry`).
+- **Symptom**: a bean below a `@JsonbTypeInfo` type was read through every public setter and every public field:
+  `{"@type":"user","name":"eve","admin":true,"role":"root","pin":"9999"}` read as the base or as the subtype set a
+  property whose getter and setter are `@JsonbTransient` (`admin`), one whose field is `@JsonbTransient` (`role`) and
+  one whose field is `transient` (`pin`), and a visibility strategy hid nothing. The same class without the
+  `@JsonbTypeInfo` parent set none of them. The setters were looked up again at every read.
+- **Minimal reproduction**: `PolymorphicSubtypeMembersTest.a_subtype_reads_only_the_members_the_same_bean_reads`,
+  `a_visibility_strategy_hides_the_members_of_a_subtype_too`.
+- **Cause**: `readMembersOnly` used `subtypeWriters`, which took every public one-argument setter and public field
+  without the checks of `resolvePojo` (`isHiddenSetter`, transient getters, visibility, member adapters and formats).
+- **Fix**: the members of a subtype bean are those `resolvePojo` reads (`beanWriters`); the reader of each subtype
+  (bean, creator or record) is built once per class in a `ClassValue` and reads the members after the
+  discriminators.
+
 ## BUG-20261209-127 — Protobuf: a failed nested parse keeps its depth and limit, map entries ignore wire types
 
 - **Date**: 2026-12-09

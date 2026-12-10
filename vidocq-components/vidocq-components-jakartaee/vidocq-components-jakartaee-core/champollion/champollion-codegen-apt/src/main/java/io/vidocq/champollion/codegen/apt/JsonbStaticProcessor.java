@@ -277,6 +277,12 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             error(recordType, "@JsonbStatic only supported on top-level records in M5.2");
             return;
         }
+        String declared = declaredCodec(recordType);
+        if (declared != null) {
+            error(recordType, "@JsonbStatic record carries @" + declared + ", which only the runtime applies;"
+                    + " remove @JsonbStatic to keep the runtime mapping");
+            return;
+        }
         String pkgName = pkg.getQualifiedName().toString();
         String bindingSimple = simpleName + BINDING_SUFFIX;
         String bindingFqn = pkgName.isEmpty() ? bindingSimple : pkgName + "." + bindingSimple;
@@ -421,6 +427,24 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         }
         return c.getSimpleName().toString();
     }
+
+    /**
+     * The simple name of the {@code @JsonbTypeAdapter}, {@code @JsonbTypeSerializer} or {@code @JsonbTypeDeserializer}
+     * the record declares, or {@code null}: a binding would map the record by its components, past what the class
+     * declares (BUG-20261210-26).
+     */
+    private static String declaredCodec(TypeElement recordType) {
+        for (var annotation : recordType.getAnnotationMirrors()) {
+            String name = ((TypeElement) annotation.getAnnotationType().asElement()).getQualifiedName().toString();
+            if (DECLARED_CODECS.contains(name)) return name.substring(name.lastIndexOf('.') + 1);
+        }
+        return null;
+    }
+
+    /** The annotations by which a class declares how it is written or read (JSON-B 3.0 §4.7.1, §4.7.2). */
+    private static final java.util.Set<String> DECLARED_CODECS = java.util.Set.of(
+            "jakarta.json.bind.annotation.JsonbTypeAdapter", "jakarta.json.bind.annotation.JsonbTypeSerializer",
+            "jakarta.json.bind.annotation.JsonbTypeDeserializer");
 
     /**
      * True if the component or its accessor carry {@code @JsonbTransient}, or the accessor implements an interface

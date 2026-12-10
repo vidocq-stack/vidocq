@@ -188,6 +188,8 @@ final class RuntimeReadRegistry {
         // reader of its type. Both consume the value's leading event themselves.
         io.vidocq.champollion.jsonb.spi.JsonbBinding<?> staticBinding = staticBindings.get(type);
         if (staticBinding != null) return p -> staticBinding.read(p, deserContext);
+        BindingReader declared = declaredReader(type);
+        if (declared != null) return declared;
         BindingReader b = Builtins.lookup(type);
         if (b != null) return b;
         if (type.isEnum()) return enumReader(type);
@@ -210,6 +212,18 @@ final class RuntimeReadRegistry {
             return this::dynamicValue;
         }
         return resolvePojo(type);
+    }
+
+    /**
+     * The reader {@code type} declares itself with {@code @JsonbTypeAdapter} or {@code @JsonbTypeDeserializer} (JSON-B
+     * 3.0 §4.7.1, §4.7.2), or {@code null} when it declares none: it reads the type wherever it appears, as the root, a
+     * member or an element, unless the member carries its own (BUG-20261210-24, BUG-20261210-25). The deserializer gets
+     * the parser as a registered one does, before the value.
+     */
+    private BindingReader declaredReader(Class<?> type) {
+        return adapterReaderFromAnnotation(type.getAnnotation(jakarta.json.bind.annotation.JsonbTypeAdapter.class))
+                .or(() -> customDeserializerReader(type, null, type, false))
+                .orElse(null);
     }
 
     /**
@@ -236,7 +250,7 @@ final class RuntimeReadRegistry {
             if (e != JsonParser.Event.START_OBJECT) {
                 throw new JsonbException("Expected START_OBJECT for polymorphic value, got " + e);
             }
-            return readMembersOnly(parser, concreteType(parser, info));
+            return subtypeReaders.get(concreteType(parser, info)).read(parser);
         };
     }
 
@@ -580,6 +594,17 @@ final class RuntimeReadRegistry {
         java.lang.invoke.MethodHandle ctorMh = publicNoArgConstructor(type, ctor);
         if (ctorMh == null) makeAccessible(ctor);
 
+        Map<String, BeanWriter> writers = beanWriters(type);
+        return parser -> readObjectAndApply(parser, ctor, ctorMh, type, writers);
+    }
+
+    /**
+     * The members a bean reads, by JSON name: its setters and public fields, less what it hides
+     * ({@code @JsonbTransient}, transient or static fields, non-public setters, the visibility strategy), each with
+     * its customisations. A class below a {@code @JsonbTypeInfo} reads the same ones after its discriminators
+     * (BUG-20261210-21).
+     */
+    private Map<String, BeanWriter> beanWriters(Class<?> type) {
         // Pre-detect duplicate names (same logic as on the writer side).
         validateNoDuplicateNames(type);
 
@@ -592,9 +617,7 @@ final class RuntimeReadRegistry {
         addFieldWriters(type, hiddenProps, writersByName);
         // Apply PropertyVisibilityStrategy (config / @JsonbVisibility / package).
         applyVisibility(type, hiddenProps, writersByName);
-
-        Map<String, BeanWriter> writers = propertyNames.lookup(writersByName);
-        return parser -> readObjectAndApply(parser, ctor, ctorMh, type, writers);
+        return propertyNames.lookup(writersByName);
     }
 
     /** The no-arg constructor of a bean, which JSON-B 3.0 §3.7.1 wants public or protected without {@code @JsonbCreator}. */
@@ -1216,19 +1239,27 @@ final class RuntimeReadRegistry {
                                       java.lang.invoke.MethodHandle ctorMh, Class<?> type,
                                       Map<String, BeanWriter> writers) {
         if (!enterObject(p)) return null;
-        Object inst;
+        return applyMembers(p, newBean(ctor, ctorMh, type), type, writers);
+    }
+
+    /** A new instance of the bean {@code type} through its no-arg constructor. */
+    private static Object newBean(Constructor<?> ctor, java.lang.invoke.MethodHandle ctorMh, Class<?> type) {
         try {
             // §R-2 — prefer MethodHandle (publicLookup) for public POJOs.
-            if (ctorMh != null) inst = ctorMh.invoke();
-            else inst = ctor.newInstance();
+            if (ctorMh != null) return ctorMh.invoke();
+            return ctor.newInstance();
         } catch (Throwable ex) {
             throw AccessFailures.wrap(CTOR_FAILED + type, type, ex);
         }
+    }
+
+    /** Reads the members of an object up to its {@code END_OBJECT} into the bean {@code inst}, and returns it. */
+    private Object applyMembers(JsonParser p, Object inst, Class<?> type, Map<String, BeanWriter> writers) {
         JsonParser.Event e;
         while ((e = p.next()) != JsonParser.Event.END_OBJECT) {
             String key = keyName(p, e);
             BeanWriter w = writers.get(key);
-            if (w == null) skipUnknown(p, key, ctor.getDeclaringClass());
+            if (w == null) skipUnknown(p, key, type);
             else w.apply(inst, p);
         }
         return inst;
@@ -1846,37 +1877,31 @@ final class RuntimeReadRegistry {
         throw new JsonbException("Unknown @JsonbSubtype alias: " + alias);
     }
 
+    /** The reader of the members of each concrete class below a {@code @JsonbTypeInfo}, built once per class. */
+    private final ClassValue<BindingReader> subtypeReaders = new ComputedClassValue<>(this::subtypeReader);
+
     /**
-     * Lit les membres restants d'un objet (sans START_OBJECT initial) et construit
-     * an instance of the concrete type. Used for the second phase of reading
-     * polymorphe.
+     * The reader of the members of {@code concrete} once its discriminators are read, its {@code START_OBJECT}
+     * consumed: it reads the members the same record or bean reads on its own (BUG-20261210-21).
      */
-    private Object readMembersOnly(JsonParser parser, Class<?> concrete) {
-        if (concrete.isRecord()) return readRecordMembers(parser, concrete);
-        // Non-record POJO: if @JsonbCreator is present, delegate to the creator-based reader
-        // (members already advanced past the discriminator are absorbed by rereading
-        // the object through a PrimedJsonParser that replays START_OBJECT). Otherwise the no-arg ctor.
+    private BindingReader subtypeReader(Class<?> concrete) {
+        if (concrete.isRecord()) return recordMembersReader(concrete);
         var creator = findJsonbCreatorPolymorphic(concrete);
         if (creator != null) {
-            // Build a creator-based BindingReader then call it with a primed parser
-            // that re-injects START_OBJECT at the beginning.
+            // The creator's reader reads a whole object: replay the START_OBJECT the discriminators came after.
             BindingReader r = resolveCreator(creator);
-            JsonParser primed = new PrimedJsonParser(JsonParser.Event.START_OBJECT, parser);
-            return r.read(primed);
+            return parser -> r.read(new PrimedJsonParser(JsonParser.Event.START_OBJECT, parser));
         }
-        Object inst = newSubtypeInstance(concrete);
-        Map<String, BeanWriter> writers = subtypeWriters(concrete);
-        JsonParser.Event ev;
-        while ((ev = parser.next()) != JsonParser.Event.END_OBJECT) {
-            String key = keyName(parser, ev);
-            BeanWriter w = writers.get(key);
-            if (w == null) skipUnknown(parser, key, concrete);
-            else w.apply(inst, parser);
-        }
-        return inst;
+        RuntimeBindingRegistry.validateTransientCombinations(concrete);
+        Constructor<?> ctor = noArgConstructor(concrete);
+        java.lang.invoke.MethodHandle ctorMh = publicNoArgConstructor(concrete, ctor);
+        if (ctorMh == null) makeAccessible(ctor);
+        Map<String, BeanWriter> writers = beanWriters(concrete);
+        return parser -> applyMembers(parser, newBean(ctor, ctorMh, concrete), concrete, writers);
     }
 
-    private Object readRecordMembers(JsonParser parser, Class<?> concrete) {
+    /** The reader of the components of the record {@code concrete}, its {@code START_OBJECT} consumed. */
+    private BindingReader recordMembersReader(Class<?> concrete) {
         RecordComponent[] comps = concrete.getRecordComponents();
         Class<?>[] paramTypes = new Class<?>[comps.length];
         BindingReader[] readers = new BindingReader[comps.length];
@@ -1887,50 +1912,13 @@ final class RuntimeReadRegistry {
             throw new JsonbException("Canonical record constructor not found for " + concrete, e);
         }
         makeAccessible(ctor);
-        Object[] args = readArguments(parser, concrete, paramTypes, readers, indexByName);
-        try { return ctor.newInstance(args); }
-        catch (ReflectiveOperationException ex) {
-            throw AccessFailures.wrap(CTOR_FAILED + concrete, concrete, ex);
-        }
-    }
-
-    /** A new instance of a polymorphic subtype through its public or protected no-arg constructor. */
-    private static Object newSubtypeInstance(Class<?> concrete) {
-        Constructor<?> ctor;
-        try { ctor = concrete.getDeclaredConstructor(); }
-        catch (NoSuchMethodException nse) {
-            throw new JsonbException("No no-arg constructor for " + concrete, nse);
-        }
-        int cMods = ctor.getModifiers();
-        if (!Modifier.isPublic(cMods) && !Modifier.isProtected(cMods)) {
-            throw new JsonbException("No accessible no-arg constructor for " + concrete);
-        }
-        makeAccessible(ctor);
-        try { return ctor.newInstance(); }
-        catch (ReflectiveOperationException ex) { throw AccessFailures.wrap(CTOR_FAILED + concrete, concrete, ex); }
-    }
-
-    /** The public one-argument setters of a polymorphic subtype, then its public fields not covered by a setter. */
-    private Map<String, BeanWriter> subtypeWriters(Class<?> concrete) {
-        Map<String, BeanWriter> writers = new HashMap<>();
-        for (Method sm : concrete.getMethods()) {
-            String prop = sm.getParameterCount() == 1 ? setterProperty(sm) : null;
-            if (prop != null) {
-                makeAccessible(sm);
-                writers.put(methodJsonbName(sm, findGetter(concrete, prop), prop), new MethodSetter(sm,
-                        memberReader(GenericTypes.resolve(sm.getGenericParameterTypes()[0], concrete))));
+        return parser -> {
+            Object[] args = readArguments(parser, concrete, paramTypes, readers, indexByName);
+            try { return ctor.newInstance(args); }
+            catch (ReflectiveOperationException ex) {
+                throw AccessFailures.wrap(CTOR_FAILED + concrete, concrete, ex);
             }
-        }
-        // Public fields not covered by a setter (case Dog.isDog).
-        for (Field f : concrete.getFields()) {
-            if (isBindableField(f)) {
-                writers.computeIfAbsent(jsonbName(f), _ -> {
-                    makeAccessible(f);
-                    return new FieldSetter(f, memberReader(GenericTypes.resolve(f.getGenericType(), concrete)));
-                });
-            }
-        }
-        return propertyNames.lookup(writers);
+        };
     }
 
     /**

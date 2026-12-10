@@ -174,6 +174,8 @@ final class RuntimeBindingRegistry {
         if (staticBinding != null) {
             return (g, value) -> staticBinding.write(g, value, serContext);
         }
+        BindingWriter declared = declaredWriter(type);
+        if (declared != null) return declared;
         BindingWriter built = Builtins.lookup(type);
         if (built != null) return built;
         if (type.isEnum()) return Builtins.ENUM;
@@ -216,7 +218,7 @@ final class RuntimeBindingRegistry {
             if (c.isArray()) return arrayWriter(c.getComponentType());
             if (c == Object.class) return dynamicWriter();
             if (c.isInterface() && !java.util.Map.class.isAssignableFrom(c)
-                    && !java.util.Collection.class.isAssignableFrom(c)) {
+                    && !java.util.Collection.class.isAssignableFrom(c) && !declaresCustomisation(c, jakarta.json.bind.annotation.JsonbTypeSerializer.class)) {
                 // Generic interface (e.g. TypeContainer<T>): defer to runtime via the concrete class.
                 return dynamicWriter();
             }
@@ -309,6 +311,23 @@ final class RuntimeBindingRegistry {
             if (value == null) { g.writeNull(); return; }
             ser.get().serialize(value, g, serContext);
         });
+    }
+
+    /**
+     * The writer {@code type} declares itself with {@code @JsonbTypeAdapter} or {@code @JsonbTypeSerializer} (JSON-B
+     * 3.0 §4.7.1, §4.7.2), or {@code null} when it declares none: it writes the type wherever it appears, as the root,
+     * a member or an element, unless the member carries its own (BUG-20261210-23, BUG-20261210-24).
+     */
+    private BindingWriter declaredWriter(Class<?> type) {
+        return adapterWriterFromAnnotation(type.getAnnotation(jakarta.json.bind.annotation.JsonbTypeAdapter.class))
+                .or(() -> customSerializerWriter(type, null))
+                .orElse(null);
+    }
+
+    /** Whether {@code type} carries {@code @JsonbTypeAdapter} or {@code codec}, its serializer or deserializer. */
+    static boolean declaresCustomisation(Class<?> type, Class<? extends java.lang.annotation.Annotation> codec) {
+        return type.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTypeAdapter.class)
+                || type.isAnnotationPresent(codec);
     }
 
     /** Writer that resolves at runtime via {@code value.getClass()}: needed for
@@ -904,6 +923,24 @@ final class RuntimeBindingRegistry {
     }
 
     private BindingWriter resolvePojo(Class<?> type) {
+        List<Property> props = pojoProperties(type);
+        if (props.isEmpty()) {
+            // JSON-B 3.0 §3.7: object with no visible property → empty JSON object {}.
+            return (g, value) -> {
+                if (value == null) g.writeNull();
+                else { g.writeStartObject(); g.writeEnd(); }
+            };
+        }
+        return (g, value) -> writeObject(g, value, props);
+    }
+
+    /**
+     * The properties a bean writes, in their order: those of its getters and public fields, less what it hides
+     * ({@code @JsonbTransient}, transient or static fields, non-public accessors, the visibility strategy), each with
+     * its name, its nillability and its customisations. A class below a {@code @JsonbTypeInfo} writes the same ones
+     * after its discriminators (BUG-20261210-22).
+     */
+    private List<Property> pojoProperties(Class<?> type) {
         validateTransientCombinations(type);
         // 1) Getters of the hierarchy; 2) public fields not covered by a getter and not hidden.
         var hiddenProps = new java.util.HashSet<String>();
@@ -921,15 +958,7 @@ final class RuntimeBindingRegistry {
 
         // Tri selon @JsonbPropertyOrder + JsonbConfig.PROPERTY_ORDER_STRATEGY.
         applyPropertyOrder(type, props);
-
-        if (props.isEmpty()) {
-            // JSON-B 3.0 §3.7: object with no visible property → empty JSON object {}.
-            return (g, value) -> {
-                if (value == null) g.writeNull();
-                else { g.writeStartObject(); g.writeEnd(); }
-            };
-        }
-        return (g, value) -> writeObject(g, value, props);
+        return props;
     }
 
     /**
@@ -1596,17 +1625,22 @@ final class RuntimeBindingRegistry {
                 String alias = aliasFor(ann, concrete);
                 if (alias != null) g.write(ann.key(), alias);
             }
-            for (Property p : concretePropertiesOf(concrete)) {
-                Object v = readProperty(p, value, "Failed property ");
-                writeMember(g, p, v, v == null || (v instanceof java.util.Optional<?> opt && opt.isEmpty()));
+            for (Property p : subtypeProperties.get(concrete)) {
+                writeProperty(g, p, value);
             }
             g.writeEnd();
         };
     }
 
+    /**
+     * The properties of each concrete class written below a {@code @JsonbTypeInfo}, computed once per class: those of
+     * the same record or bean written on its own (BUG-20261210-22).
+     */
+    private final ClassValue<List<Property>> subtypeProperties = new ComputedClassValue<>(this::concretePropertiesOf);
+
     private List<Property> concretePropertiesOf(Class<?> concrete) {
         if (concrete.isRecord()) return propertiesFromRecord(concrete);
-        return propertiesFromPojo(concrete);
+        return List.copyOf(pojoProperties(concrete));
     }
 
     private List<Property> propertiesFromRecord(Class<?> type) {
@@ -1640,46 +1674,6 @@ final class RuntimeBindingRegistry {
         }
         applyRecordPropertyOrder(type, props);
         return props;
-    }
-
-    private List<Property> propertiesFromPojo(Class<?> type) {
-        var props = new ArrayList<Property>();
-        var seen = new java.util.HashSet<String>();
-        var hidden = new java.util.HashSet<String>();
-        for (Method m : type.getMethods()) {
-            boolean candidate = !Modifier.isStatic(m.getModifiers()) && m.getDeclaringClass() != Object.class
-                    && m.getParameterCount() == 0 && m.getReturnType() != void.class;
-            String propName = candidate ? beanPropertyOf(m) : null;
-            if (propName != null && hidesProperty(type, m, propName)) {
-                hidden.add(propName);
-            } else if (propName != null) {
-                seen.add(propName);
-                props.add(polymorphicGetterProperty(m, propName));
-            }
-        }
-        for (Field f : type.getFields()) {
-            if (isFieldCandidate(f, seen, hidden)) props.add(polymorphicFieldProperty(f));
-        }
-        // Apply parent → child + lex ordering (hierarchical case with
-        // @JsonbTypeInfo, MultipleTypeInfoTest.testSerializeMultipleTypeInfoInSingleChain).
-        applyPropertyOrder(type, props);
-        return props;
-    }
-
-    private Property polymorphicGetterProperty(Method m, String propName) {
-        m.trySetAccessible();
-        String name = jsonbNameFromMethod(m, propName);
-        boolean nillable = m.isAnnotationPresent(jakarta.json.bind.annotation.JsonbNillable.class) || writeNullValues;
-        BindingWriter w = globalDateWriter(m.getReturnType()).orElseGet(() -> memberWriter(m.getGenericReturnType()));
-        return new Property(name, getterAccessor(m), w, nillable);
-    }
-
-    private Property polymorphicFieldProperty(Field f) {
-        f.trySetAccessible();
-        String name = jsonbName(f, f.getName());
-        boolean nillable = f.isAnnotationPresent(jakarta.json.bind.annotation.JsonbNillable.class) || writeNullValues;
-        BindingWriter w = globalDateWriter(f.getType()).orElseGet(() -> memberWriter(f.getGenericType()));
-        return new Property(name, new FieldAccessor(f), w, nillable);
     }
 
     /**
@@ -1768,13 +1762,18 @@ final class RuntimeBindingRegistry {
         if (value == null) { g.writeNull(); return; }
         g.writeStartObject();
         for (Property p : props) {
-            if (!writePrimitive(g, p, value)) {
-                Object v = readProperty(p, value, "Failed to read property ");
-                // Spec §3.14.2: null members omitted by default; Optional.empty() = semantic absence.
-                writeMember(g, p, v, isAbsent(v));
-            }
+            writeProperty(g, p, value);
         }
         g.writeEnd();
+    }
+
+    /** Writes the property {@code p} of {@code value}. */
+    private static void writeProperty(JsonGenerator g, Property p, Object value) {
+        if (!writePrimitive(g, p, value)) {
+            Object v = readProperty(p, value, "Failed to read property ");
+            // Spec §3.14.2: null members omitted by default; Optional.empty() = semantic absence.
+            writeMember(g, p, v, isAbsent(v));
+        }
     }
 
     /**

@@ -104,6 +104,7 @@ Measured binding figures (runtime mode and static codegen mode) are recorded in 
 
 * No `synchronized`, no application-visible thread-local state — better behavior under virtual threads (no `ThreadLocal`: the parser a `Jsonb` keeps between calls sits in an atomic slot).
 * The error on a missing key in `JsonObject.getString(key)` is stricter (NPE per spec §2.1.4) — Yasson tolerated silently.
+* A `@JsonbTypeAdapter`, `@JsonbTypeSerializer` or `@JsonbTypeDeserializer` on a type applies to the type named where the value appears, not to its subclasses written by their own class. Earlier Champollion versions ignored these annotations on a type: a type written by its members until now is written by its serializer or adapter.
 
 == From Jackson
 
