@@ -239,6 +239,32 @@ class TestRoundProviderTest {
         assertFalse(messages.stream().anyMatch(m -> m.contains(NOT_MERGED)), messages::toString);
     }
 
+    /** Registers a synthetic {@code String} bean with a parameter that is not ASCII. */
+    public static class AccentedSynthesis implements BuildCompatibleExtension {
+        @Synthesis
+        public void synthesise(SyntheticComponents components) {
+            components.addBean(String.class).createWith(StringCreator.class).scope(ApplicationScoped.class)
+                    .withParam("greeting", "caf\u00e9");
+        }
+    }
+
+    @Test
+    @DisplayName("a parameter that is not ASCII survives the merge of the synthetic metadata")
+    void aNonAsciiParameterSurvivesTheMerge() throws IOException {
+        Path main = tmp.resolve("classes");
+        compileRound("main", main, List.of(), List.of(AccentedSynthesis.class), MAIN_BEAN);
+        Path test = tmp.resolve("test-classes");
+
+        compileRound("test", test, List.of(main), List.of(TestSynthesis.class), TEST_BEAN);
+
+        var props = new Properties();
+        try (var in = new java.io.InputStreamReader(Files.newInputStream(test.resolve(SYNTHETIC)),
+                StandardCharsets.UTF_8)) {
+            props.load(in);
+        }
+        assertTrue(props.values().stream().anyMatch(v -> v.toString().endsWith("caf\u00e9")), props::toString);
+    }
+
     @Test
     @DisplayName("a test round alone with synthetic beans keeps its own metadata")
     void aTestRoundAloneKeepsItsSyntheticMetadata() throws IOException {

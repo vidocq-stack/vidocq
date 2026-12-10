@@ -22,6 +22,7 @@ package io.vidocq.vauban.processor;
 import io.vidocq.vauban.indexer.model.AnnotationInfo;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -46,7 +47,7 @@ final class TestRoundIndexMerge {
 
     /**
      * The synthetic metadata of the module: the main entries at their indexes, then each bean and observer of
-     * {@code round} that the main ones do not already hold, renumbered after them; the {@code startExtension.*} sets
+     * {@code round} that the main ones do not already hold as many times, renumbered after them; the {@code startExtension.*} sets
      * are united, and {@code bean.count} and {@code observer.count} give the merged numbers. Merging the result again
      * with the same main metadata changes nothing.
      */
@@ -56,17 +57,21 @@ final class TestRoundIndexMerge {
         for (String prefix : NUMBERED) {
             var present = entries(main, prefix);
             int next = present.isEmpty() ? 0 : present.lastKey() + 1;
-            var known = new ArrayList<>(present.values());
+            int total = present.size();
+            // Identical entries are kept as many times as the round with the most has them (BUG-20261205-73).
+            var copiesInMain = new HashMap<Map<String, String>, Integer>();
+            present.values().forEach(entry -> copiesInMain.merge(entry, 1, Integer::sum));
+            var copiesInRound = new HashMap<Map<String, String>, Integer>();
             for (var entry : entries(round, prefix).values()) {
-                if (!known.contains(entry)) {
-                    known.add(entry);
+                if (copiesInRound.merge(entry, 1, Integer::sum) > copiesInMain.getOrDefault(entry, 0)) {
                     int index = next++;
+                    total++;
                     entry.forEach((sub, value) -> merged.setProperty(prefix + index + "." + sub, value));
                 }
             }
             String count = prefix + "count";
             if (main.containsKey(count) || round.containsKey(count)) {
-                merged.setProperty(count, String.valueOf(known.size()));
+                merged.setProperty(count, String.valueOf(total));
             }
         }
         for (String key : round.stringPropertyNames()) {

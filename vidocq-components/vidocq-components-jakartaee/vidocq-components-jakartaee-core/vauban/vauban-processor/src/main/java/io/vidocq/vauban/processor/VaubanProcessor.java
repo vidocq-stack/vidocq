@@ -1330,7 +1330,8 @@ public class VaubanProcessor extends AbstractProcessor {
 
     private static java.util.Properties load(java.nio.file.Path file) throws IOException {
         var props = new java.util.Properties();
-        try (var in = java.nio.file.Files.newInputStream(file)) {
+        // UTF-8, as the processor writes it and the container reads it: a parameter that is not ASCII stays whole.
+        try (var in = java.nio.file.Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             props.load(in);
         }
         return props;

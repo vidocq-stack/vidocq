@@ -100,6 +100,19 @@ class TestRoundIndexMergeTest {
     }
 
     @Test
+    @DisplayName("identical observers a round registers on purpose are kept, as many as the round with the most")
+    void identicalObserversOfARoundAreKept() {
+        var main = props("observer.count", "1", "observer.0.eventType", "a.E");
+        var round = props("observer.count", "2", "observer.0.eventType", "a.E", "observer.1.eventType", "a.E");
+
+        var merged = TestRoundIndexMerge.mergeSynthetic(main, round);
+
+        assertEquals("2", merged.getProperty("observer.count"));
+        assertEquals("a.E", merged.getProperty("observer.1.eventType"));
+        assertEquals(merged, TestRoundIndexMerge.mergeSynthetic(main, merged));
+    }
+
+    @Test
     @DisplayName("a round without synthetic metadata of its own gets the main one's")
     void anEmptyRoundGetsTheMainOnes() {
         var main = props("bean.0.beanClass", "a.Main0");
