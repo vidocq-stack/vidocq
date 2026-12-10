@@ -21,6 +21,7 @@ package io.vidocq.chappe.grpc.client;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -131,6 +132,28 @@ class GrpcClientSetupTest {
                 assertThrows(UnknownHostException.class, () -> ClientConnection.open(target, null, 5_000, unknown));
         assertEquals("nowhere.invalid", failure.getMessage());
         assertThrows(IllegalStateException.class, () -> ClientConnection.open(target, null, 5_000, broken));
+    }
+
+    /**
+     * An {@link Error} of the resolver reaches the caller at once, as the cause of an {@code IOException}: it used
+     * to end the resolving thread without completing the lookup, and the caller got a {@code
+     * SocketTimeoutException} at the deadline, which hid it.
+     */
+    @Test
+    void anErrorOfTheResolverReachesTheCallerAtOnce() {
+        var thrown = new NoClassDefFoundError("a resolver that does not link");
+        ClientConnection.Resolver failing = _ -> {
+            throw thrown;
+        };
+        var target = URI.create("http://nowhere.invalid:50051");
+
+        long start = System.nanoTime();
+        var failure = assertThrows(IOException.class, () -> ClientConnection.open(target, null, 60_000, failing));
+        long elapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+
+        assertEquals(IOException.class, failure.getClass(), "not a timeout: " + failure);
+        assertSame(thrown, failure.getCause());
+        assertTrue(elapsedMillis < 30_000, "failed after " + elapsedMillis + " ms, the deadline was 60 s");
     }
 
     private static GrpcResponse call(GrpcClient client, Duration deadline) {

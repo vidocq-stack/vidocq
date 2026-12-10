@@ -174,9 +174,14 @@ cause hypothesis, and status.
 - **Fix**: the name is resolved on a virtual thread of its own; the caller waits for it until the deadline of the
   setup at most, then fails with `SocketTimeoutException` ("The resolution of ... took longer than the ... ms of the
   setup"), reported as `UNAVAILABLE` like any setup timeout. The resolution itself cannot be cut and ends on its own,
-  bounded by the system resolver: a client whose DNS never answers keeps one parked virtual thread per attempt
-  until then. A package-private `ClientConnection.Resolver` lets the tests stand in for the resolver. No public API
-  change.
+  bounded by the system resolver's own timeout. JDK 25 runs the native lookup under `Blocker`, and serialises the
+  lookups of one host on a per-host lock: a resolving thread left behind by an attempt that timed out lasts only as
+  long as that timeout, and the attempts that follow wait on the lock, each released at its own deadline. A
+  failure of the resolver reaches the caller at once (a `RuntimeException` as it is, an `Error` as the cause of an
+  `IOException`, so that the socket is closed as for any failed setup): the lookup is completed by
+  `CompletableFuture.completeAsync`, which completes it with whatever its task throws, so a resolver that fails is
+  never reported as a timeout at the deadline (`anErrorOfTheResolverReachesTheCallerAtOnce`). A package-private
+  `ClientConnection.Resolver` lets the tests stand in for the resolver. No public API change.
 
 ## BUG-20261210-76 — gRPC: reading went on after a framing error that was not a size refusal
 
@@ -194,8 +199,11 @@ cause hypothesis, and status.
   then an empty message; a text body `not base64 !` threw `IllegalArgumentException` from the constructor.
   `GrpcWebFailureMessageTest` (chappe-api): a handler that catches the refusal of a compressed frame and reads again,
   and a text body that is not base64.
-- **Fix**: the first failure of a read, whatever it is, is kept, and every later read throws an exception of the same
-  kind with the same message (a plain I/O failure is wrapped as the cause of a new `IOException`). A text body that
+- **Fix**: the first failure of a read, whatever it is, is kept, and every later read throws without reading: a new
+  `GrpcMessageTooLargeException` or `GrpcFrameException` with the same message for a size refusal or a framing error,
+  and for any other failure (the `EOFException` of a truncated frame, an I/O failure of the stream) a new
+  `IOException` ("The gRPC message stream failed earlier: ...") whose cause is the first. A `GrpcFrameReader` keeps
+  that state, so it serves one stream and is not reused for another. A text body that
   is not base64 reads as a `GrpcFrameException` ("gRPC-Web text body is not valid base64: ..."), so the call ends
   `INTERNAL` with that message, over HTTP/2 and HTTP/1.1. No public API change.
 
@@ -225,8 +233,11 @@ cause hypothesis, and status.
 - **Minimal repro**: `WebSocketRefusalTest` (chappe-http): a frame header announcing 1 MiB + 1 byte gave `onClose`
   `1005`; a handler whose `onText` throws, `1005`.
 - **Fix**: `onClose` reports the code and reason of the Close frame this side sent to refuse; `1006` when that frame
-  could not be written. A Close of the peer that came first is still reported as it was. Foy passes the code on to
-  `@OnClose` (Jakarta WebSocket asks for the reason of the side that closed first). No public API change.
+  could not be written. A Close of the peer that came first is still reported as it was. Foy does not pass that code
+  on: its takeover (`foy-core` `WebSocketTakeover`) records the failure chappe reports to `onError` first, and its
+  `onClose` then ends the session with 1006 and a reason (`protocol error: ...` or `callback failed: ...`), as
+  Jakarta WebSocket 2.2 §2.1.5 asks when this side's container closed the connection; a Foy listener still hears
+  1006 with that reason. No public API change.
 
 ## BUG-20261210-73 — WebSocket: the peer's pings were not rate limited
 

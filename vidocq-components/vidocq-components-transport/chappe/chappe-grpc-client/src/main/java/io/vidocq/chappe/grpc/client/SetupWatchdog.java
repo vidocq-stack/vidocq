@@ -21,6 +21,7 @@ package io.vidocq.chappe.grpc.client;
 
 import java.io.IOException;
 import java.io.InterruptedIOException;
+import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
@@ -91,17 +92,25 @@ final class SetupWatchdog {
      *
      * @throws SocketTimeoutException if the deadline passes first
      * @throws IOException what the resolver threw, an {@link java.net.UnknownHostException} for a name it does not
-     *     know; an {@link InterruptedIOException} if the caller is interrupted while it waits
+     *     know; an {@link InterruptedIOException} if the caller is interrupted while it waits; an {@code IOException}
+     *     whose cause is the {@link Error} the resolver threw, so that the caller closes its socket as for any other
+     *     failure of the setup. A {@link RuntimeException} of the resolver is thrown as it is. Either comes at once:
+     *     {@code completeAsync} completes the lookup with whatever its task throws, so the caller never waits for the
+     *     deadline to get a timeout that hides it
      */
     InetAddress resolve(String host, ClientConnection.Resolver resolver) throws IOException {
-        var lookup = new CompletableFuture<InetAddress>();
-        Thread.ofVirtual().name("chappe-grpc-client-resolve-" + authority).start(() -> {
-            try {
-                lookup.complete(resolver.resolve(host));
-            } catch (IOException | RuntimeException e) {
-                lookup.completeExceptionally(e);
-            }
-        });
+        var lookup = new CompletableFuture<InetAddress>()
+                .completeAsync(
+                        () -> {
+                            try {
+                                return resolver.resolve(host);
+                            } catch (IOException e) {
+                                throw new UncheckedIOException(e);
+                            }
+                        },
+                        task -> Thread.ofVirtual()
+                                .name("chappe-grpc-client-resolve-" + authority)
+                                .start(task));
         try {
             return lookup.get(Math.max(0L, deadlineNanos - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (TimeoutException _) {
@@ -111,10 +120,17 @@ final class SetupWatchdog {
             Thread.currentThread().interrupt();
             throw new InterruptedIOException("Interrupted while resolving " + host);
         } catch (ExecutionException e) {
-            Throwable cause = e.getCause();
-            if (cause instanceof RuntimeException runtime) throw runtime;
-            throw cause instanceof IOException io ? io : new IOException(cause);
+            throw resolverFailure(host, e.getCause());
         }
+    }
+
+    /** What the resolver threw, as the caller of {@link #resolve} gets it. */
+    private static IOException resolverFailure(String host, Throwable cause) {
+        return switch (cause) {
+            case UncheckedIOException unchecked -> unchecked.getCause();
+            case RuntimeException runtime -> throw runtime;
+            default -> new IOException("The resolution of " + host + " failed: " + cause, cause);
+        };
     }
 
     /**

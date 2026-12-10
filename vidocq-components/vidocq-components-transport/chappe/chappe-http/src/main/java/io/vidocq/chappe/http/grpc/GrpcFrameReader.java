@@ -37,6 +37,9 @@ import java.io.InputStream;
  *   <li>{@code compr}: compression flag (0 = identity, 1 = compressed with {@code grpc-encoding})</li>
  *   <li>{@code length}: payload length, big-endian, unsigned</li>
  * </ul>
+ * <p>
+ * A reader serves one stream: once a read failed it refuses every later one (see {@link #readMessage}), so it must
+ * not be reused for another stream.
  */
 public final class GrpcFrameReader {
 
@@ -62,8 +65,8 @@ public final class GrpcFrameReader {
     /**
      * The failure of an earlier read: a message refused for its size or for the inflate budget of its connection, a
      * prefix that is not one, a truncated frame, a failure of the stream. Once set, the stream cannot be read past it,
-     * and every later read gives the same reason: a read past an invalid flag would take the next bytes for a prefix
-     * (BUG-20261210-76).
+     * and every later read fails as {@link #again} says: a read past an invalid flag would take the next bytes for a
+     * prefix (BUG-20261210-76). This state is why a reader serves one stream only.
      */
     private IOException failure;
 
@@ -97,9 +100,18 @@ public final class GrpcFrameReader {
      *                            configured decompressor. Once a read has failed, for
      *                            a message refused for its size, an invalid prefix, a
      *                            truncated frame or a failure of the stream, every
-     *                            later call throws too, with the same message and of
-     *                            the same kind: what is left of the stream is not a
-     *                            sequence of frames (BUG-20261210-76)
+     *                            later call throws too, without reading: what is left
+     *                            of the stream is not a sequence of frames
+     *                            (BUG-20261210-76). A size refusal comes back as a new
+     *                            {@link GrpcMessageTooLargeException} and a framing
+     *                            error as a new {@link GrpcFrameException}, each with
+     *                            the first message; any other failure (the
+     *                            {@link EOFException} of a truncated frame, an I/O
+     *                            failure of the stream) as a new {@code IOException}
+     *                            whose message starts "The gRPC message stream failed
+     *                            earlier: " and whose cause is the first failure. The
+     *                            reader keeps that state: it serves one stream and must
+     *                            not be reused for another
      */
     public byte[] readMessage(InputStream in) throws IOException {
         if (failure != null) {
@@ -113,7 +125,10 @@ public final class GrpcFrameReader {
         }
     }
 
-    /** A new exception of the kind of {@code earlier}, with its message, for a read after it. */
+    /**
+     * The exception of a read after {@code earlier}: a new exception of its kind, with its message, for a size refusal
+     * or a framing error; for any other failure, a new {@code IOException} that names it and has it as its cause.
+     */
     private static IOException again(IOException earlier) {
         String message = earlier.getMessage();
         return switch (earlier) {
