@@ -3,7 +3,8 @@
 Date: 2026-12-10. Status: design, awaiting the maintainer's approval. No code before it.
 Decisions of the maintainer on 2026-12-10: approach B; one layer per configuration (§3); a second freeze of the
 build compatible extensions at `process-test-classes` (§2); a boot-scoped configuration source for
-`@VidocqTest(properties)` (§3); test-side names for every generated artifact (§2).
+`@VidocqTest(properties)` (§3); the test round's outputs follow vauban#101, superset files that shadow the main
+ones, binary indexes merged too (§2, corrected the same day: an earlier draft renamed every file).
 
 ## Intent
 
@@ -101,7 +102,7 @@ unnamed module, as its `pom.xml` and `module-info.java` explain.)* It can:
   module JUnit and the test libraries are in), through the layer's controller;
 - expose the installed layer's loader.
 
-Main and test outputs must never overwrite each other in that module: see "Test-side names" in §2. How the two
+In that module the test output comes before the main output, as `--patch-module` orders them: see §2. How the two
 directories become one module is the builder's call, between: copying them into
 `target/vidocq-test-layer/` (the spike's way, IDE-proof, costs a copy per session, needs a freshness check), or
 teaching `VaubanLayerFactory`/`VaubanClassLoader` a module made of several roots (no copy, but touches
@@ -111,7 +112,7 @@ lookup of `VaubanClassLoader` take several roots without a rewrite.
 The application layer split (`vidocq.app.layer=all|classes`, `vidocq.app.layer.keep`) applies as under `vidocq:run`:
 the test libraries themselves (JUnit, AssertJ, ...) always stay outside the layer.
 
-### 2. Test classes as beans, and test-side build outputs
+### 2. Test classes as beans, and the test round outputs
 
 The test instance comes from the container, as in Quarkus (`runningQuarkusApplication.instance(testClass)` after
 `TestsAsBeansProcessor` made it a bean at build).
@@ -127,25 +128,32 @@ processor treats an annotated class as a bean of the test round: `create()` and 
 `_VaubanComponentsTests`, no reflection. To check first: the processor recognises a stereotype declared in another
 module (`vidocq-runtime-junit`), as CDI Lite requires; if not, that is a `[VAUBAN]` fix with its own test.
 
-**Test-side names.** The test compilation also writes, under the same names as the main one,
-`META-INF/vauban-beans.list`, `META-INF/vauban-synthetic-metadata.properties` and `META-INF/vauban-bce-processed`
-(seen in a `vidocq create` application, 2026-12-10). As two archives that is fine: the runtime merges the
-`vauban-beans.list` of every archive. In the one module of §1, the test file would replace the main one and beans
-would vanish; the spike did it silently, its `test-classes` holding only `vauban-bce-processed`. Every artifact the
-test round generates takes a test-side name (`…-tests`, as `_VaubanComponentsTests` did) and its reader reads it
-after the main one. Files are not merged when the module is assembled: too fragile, and the format of each would
-need its own merge.
+**Test round outputs shadow the main ones (vauban#101).** The test compilation writes its indexes under the main
+names (`META-INF/vauban-beans.list`, the required opens, the runtime BCE list, `FrozenContexts`), and
+`VaubanProcessor.mergeMainRoundIndexes` adds the main lines to each: with `--patch-module`, Surefire and IntelliJ
+put `test-classes` before `classes`, so the test file hides the main one and must hold it. The module of §1 keeps
+that order (test output over main output) and needs nothing more for these files. Only the provider class needs a
+name of its own, `_VaubanComponentsTests`, since two classes cannot be merged. Renaming the files instead would
+contradict vauban#101 and change every reader (`ContainerScanner`, `LoadTimeWeaving`, `VaubanClassLoader`,
+`GenerateStamp`, `ScanSelection`, ...).
+
+**The gap to close.** Two indexes are not merged today, and a test compilation that writes one next to the main one
+only gets a warning: `META-INF/vauban-synthetic-metadata.properties` (`bean.N.*`/`observer.N.*` keys, so a merge
+renumbers) and `META-INF/vauban-enhancements.properties` (class to added annotations, a union). The test round
+merges them like the others. The gap exists today for any patched-module test run with a synthetic bean or an
+enhancement in a test.
 
 **A second freeze for tests** (maintainer's decision). `vidocq:generate` freezes the build compatible extensions at
 `process-classes`, before the test compilation, so no extension phase sees a test bean (Ravel's `ConfigStartCheck`
 would miss a key only a test injects; a synthetic bean a test needs would get no client proxy). A second run at
-`process-test-classes`, over the main and test classes, writes its record under test-side names in
-`target/test-classes`. An in-process start uses that record when it is there; it covers the main classes as well, so
-it replaces the main record for the test, and the main record stays as it is for packaging. Without a test record
+`process-test-classes`, over the deployment path test output first, writes its record under the same names in
+`target/test-classes`. It covers the main classes as well and shadows the main record the same way the indexes do;
+the main record stays as it is for packaging. Without a test record
 (an IDE run before any `process-test-classes`), the start behaves as without a freeze and the startup report says so.
 
-The `[VAUBAN]` part is: the test-side names of the processor outputs and their readers, the frozen record's
-test-side names and the choice of record at start, and the stereotype check if it fails. Own pull request, own test
+The `[VAUBAN]` part is: merging the two binary indexes in the test round, proving that a record frozen over
+`[test output, main output]` into the test output is found and valid for that deployment (and the main record for
+the main one), and the stereotype check, with a fix if it fails. Own pull request, own test
 in `vauban/` without the runtime, CDI TCK green (AGENTS.md).
 
 ### 3. JUnit integration (`vidocq-runtime-junit`)
@@ -192,8 +200,8 @@ Today's `VidocqTest`, `VidocqTestExtension` and `ApplicationLaunch`, renamed (`V
 
 ### 5. Pull requests, in order
 
-1. `[VAUBAN]` Test-side names for the test round's outputs and the frozen record, the record chosen at start,
-   and the stereotype check (§2). Own test, CDI TCK. (If the multi-root module is chosen in §1, it is a second
+1. `[VAUBAN]` The two binary indexes merged in the test round, the test-output freeze proven, and the stereotype
+   check (§2). Own test, CDI TCK. (If the multi-root module is chosen in §1, it is a second
    `[VAUBAN]` pull request.) The runtime part of the second freeze (the `vidocq:generate` execution at
    `process-test-classes`) goes with step 4.
 2. `[RUNTIME]` The test-layer API in `vidocq-runtime-core`, with its tests (a layer of two roots, reads and opens).
@@ -220,7 +228,7 @@ Each pull request runs the SonarQube branch analysis before its first push.
 ## Open points for the builder
 
 - Copy versus multi-root module (§1).
-- The exact test-side file names and which readers change (§2).
+- How the synthetic metadata merge renumbers its entries (§2).
 - `VidocqApplication.log()` in-process (§3).
 - Whether `@VidocqTest` and `@VidocqIntegrationTest` classes may share one Surefire run without the in-process
   application's static state (`Vidocq.CURRENT`, the common pool's thread factory) leaking into the other.
