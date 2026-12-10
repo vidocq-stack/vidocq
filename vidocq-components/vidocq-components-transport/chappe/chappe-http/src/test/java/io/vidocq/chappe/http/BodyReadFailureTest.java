@@ -38,7 +38,7 @@ import org.junit.jupiter.api.Test;
 class BodyReadFailureTest {
 
     @Test
-    void aBodyCutShortKeepsItsFirstReadFailure() throws IOException {
+    void aBodyCutShortKeepsItsFirstReadFailure() {
         RequestBodyInputStream body = HttpBodyReader.fixedLength(
                 ByteBuffer.wrap("he".getBytes(StandardCharsets.US_ASCII)), new SlicedChannel("llo", 2), 10);
         assertNull(body.readFailure(), "no read failed yet");

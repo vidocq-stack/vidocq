@@ -171,7 +171,7 @@ class Http11KeepAliveTest {
             })
     void connectionIsReadAsATokenList(String version, String connection, int responses) {
         var fields = new StringBuilder();
-        for (String line : connection.split("\\|")) {
+        for (String line : connection.split("\\|", -1)) {
             fields.append("Connection: ").append(line).append("\r\n");
         }
         String response = RawHttp.sendAndReceive(

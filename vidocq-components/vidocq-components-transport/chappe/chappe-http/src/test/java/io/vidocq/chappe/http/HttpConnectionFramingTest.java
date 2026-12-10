@@ -142,7 +142,7 @@ class HttpConnectionFramingTest {
 
     /** {@code a|b} as the field lines {@code a CRLF b CRLF}. */
     private static String lines(String fields) {
-        return String.join("\r\n", fields.split("\\|")) + "\r\n";
+        return String.join("\r\n", fields.split("\\|", -1)) + "\r\n";
     }
 
     /**

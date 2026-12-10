@@ -633,7 +633,7 @@ public final class HttpConnection {
         if (cause == null) return false;
         Throwable t = failure;
         for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
-            if (t == cause) return true;
+            if (t.equals(cause)) return true; // Throwable.equals is identity: the same exception, not an equal one
         }
         return false;
     }

@@ -65,7 +65,7 @@ class ExchangeHoldConnectionTokensTest {
     void connectionIsAListOfTokens(HttpVersion version, String connection, boolean reused) {
         var headers = Headers.builder();
         if (!"none".equals(connection)) {
-            for (String line : connection.split("\\|")) {
+            for (String line : connection.split("\\|", -1)) {
                 headers.add("Connection", line);
             }
         }

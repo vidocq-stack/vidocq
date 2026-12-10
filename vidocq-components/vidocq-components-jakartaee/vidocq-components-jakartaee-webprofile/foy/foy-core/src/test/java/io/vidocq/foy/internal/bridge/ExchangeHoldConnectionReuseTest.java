@@ -88,7 +88,7 @@ class ExchangeHoldConnectionReuseTest {
             socket.setSoTimeout(20_000);
             var header = new StringBuilder();
             if (!"none".equals(connection)) {
-                for (String line : connection.split("\\|")) {
+                for (String line : connection.split("\\|", -1)) {
                     header.append("Connection: ").append(line).append("\r\n");
                 }
             }
