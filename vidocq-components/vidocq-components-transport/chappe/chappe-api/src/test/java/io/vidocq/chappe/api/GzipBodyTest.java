@@ -235,14 +235,11 @@ class GzipBodyTest {
     }
 
     private static byte[] inflate(byte[] deflated, int length) throws DataFormatException {
-        var inflater = new Inflater(true);
-        try {
+        try (var inflater = new Inflater(true)) {
             inflater.setInput(deflated, 0, length);
             var out = new byte[1024];
             int n = inflater.inflate(out);
             return java.util.Arrays.copyOf(out, n);
-        } finally {
-            inflater.end();
         }
     }
 

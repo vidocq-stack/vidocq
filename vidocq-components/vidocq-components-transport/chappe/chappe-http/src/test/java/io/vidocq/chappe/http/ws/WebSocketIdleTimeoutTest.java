@@ -214,8 +214,8 @@ class WebSocketIdleTimeoutTest {
     private static final class Session implements AutoCloseable {
         final CompletableFuture<WebSocket> opened = new CompletableFuture<>();
         final CompletableFuture<Integer> closeCode = new CompletableFuture<>();
-        private final Pipe toServer = Pipe.open();
-        private final Pipe toClient = Pipe.open();
+        private final Pipe toServer;
+        private final Pipe toClient;
 
         Session(Duration idleTimeout) throws IOException {
             this(idleTimeout, new WebSocketHandler() {});
@@ -223,6 +223,8 @@ class WebSocketIdleTimeoutTest {
 
         /** @param application gets the messages and the pongs of the peer */
         Session(Duration idleTimeout, WebSocketHandler application) throws IOException {
+            toServer = Pipe.open();
+            toClient = Pipe.open();
             java.io.Closeable close = () -> {
                 toServer.source().close();
                 toClient.sink().close();

@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
 
@@ -112,7 +113,7 @@ public final class WebSocketConnection implements WebSocket {
     private volatile boolean ended;
 
     /** The thread that bounds the idle time of the session (BUG-20261210-1), once {@code onOpen} returned. */
-    private volatile Thread idleKeeper;
+    private final AtomicReference<Thread> idleKeeper = new AtomicReference<>();
 
     private int receivedCloseCode = CloseCodes.NO_STATUS_RCVD;
     private String receivedCloseReason = "";
@@ -228,12 +229,12 @@ public final class WebSocketConnection implements WebSocket {
     /** Starts the thread that bounds the idle time of the session, once {@code onOpen} returned. */
     private void startIdleKeeper() {
         lastActivityNanos = System.nanoTime();
-        idleKeeper = Thread.ofVirtual().name("chappe-ws-idle").start(this::keepIdleBound);
+        idleKeeper.set(Thread.ofVirtual().name("chappe-ws-idle").start(this::keepIdleBound));
     }
 
     private void stopIdleKeeper() {
         ended = true;
-        Thread keeper = idleKeeper;
+        Thread keeper = idleKeeper.get();
         if (keeper != null) LockSupport.unpark(keeper);
     }
 
@@ -308,7 +309,7 @@ public final class WebSocketConnection implements WebSocket {
     public void idleTimeout(Duration timeout) {
         Objects.requireNonNull(timeout, "timeout");
         idleTimeoutNanos = nanos(timeout);
-        Thread keeper = idleKeeper;
+        Thread keeper = idleKeeper.get();
         if (keeper != null) LockSupport.unpark(keeper);
     }
 
@@ -472,18 +473,22 @@ public final class WebSocketConnection implements WebSocket {
                 writeLocked(() -> WebSocketFrameWriter.writeFrame(writeChannel, WebSocketFrame.OP_PONG, pongPayload));
                 handler.onPing(this, frame.payload().duplicate());
             }
-            case WebSocketFrame.OP_PONG -> {
-                // The answer to the keep-alive Ping is Chappe's: its arrival is activity, already counted.
-                if (!frame.payload().equals(ByteBuffer.wrap(IDLE_PING_PAYLOAD))) {
-                    handler.onPong(this, frame.payload());
-                }
-            }
+            case WebSocketFrame.OP_PONG -> handlePong(frame);
             case WebSocketFrame.OP_CLOSE -> handleClose(frame);
             default ->
                 throw new WebSocketProtocolException(
                         CloseCodes.PROTOCOL_ERROR,
                         "Unexpected control opcode 0x" + Integer.toHexString(frame.opcode()));
         }
+    }
+
+    /**
+     * Hands a Pong to the application, unless it answers the keep-alive Ping: that one is Chappe's, and its arrival is
+     * activity, already counted.
+     */
+    private void handlePong(WebSocketFrame frame) throws Exception {
+        if (frame.payload().equals(ByteBuffer.wrap(IDLE_PING_PAYLOAD))) return;
+        handler.onPong(this, frame.payload());
     }
 
     private void handleClose(WebSocketFrame frame) throws IOException {

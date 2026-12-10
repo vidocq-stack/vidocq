@@ -43,7 +43,8 @@ class WebSocketDefaultsTest {
     @Test
     void anImplementationWithoutAnIdleTimeoutOfItsOwnReportsTheDefaultAndRefusesToChangeIt() {
         assertEquals(java.time.Duration.ofSeconds(60), older.idleTimeout());
-        assertThrows(UnsupportedOperationException.class, () -> older.idleTimeout(java.time.Duration.ofSeconds(1)));
+        var oneSecond = java.time.Duration.ofSeconds(1);
+        assertThrows(UnsupportedOperationException.class, () -> older.idleTimeout(oneSecond));
     }
 
     @Test

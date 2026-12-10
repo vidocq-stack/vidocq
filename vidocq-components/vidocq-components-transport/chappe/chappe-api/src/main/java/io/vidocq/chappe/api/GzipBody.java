@@ -25,6 +25,7 @@ import java.nio.ByteBuffer;
 import java.util.Objects;
 import java.util.concurrent.Flow;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
@@ -44,7 +45,7 @@ final class GzipBody implements Body {
     private final AtomicBoolean released = new AtomicBoolean();
 
     /** The stream last handed out, closed by {@link #release()}: its deflater's memory is native. */
-    private volatile InputStream opened;
+    private final AtomicReference<InputStream> opened = new AtomicReference<>();
 
     GzipBody(Body source) {
         this.source = Objects.requireNonNull(source, "source");
@@ -58,7 +59,7 @@ final class GzipBody implements Body {
     @Override
     public InputStream asInputStream() {
         var in = new GzipInputStream(source.asInputStream());
-        opened = in;
+        opened.set(in);
         return in;
     }
 
@@ -71,7 +72,7 @@ final class GzipBody implements Body {
     @Override
     public void release() {
         if (!released.compareAndSet(false, true)) return;
-        InputStream in = opened;
+        InputStream in = opened.get();
         if (in != null) {
             try {
                 in.close();
