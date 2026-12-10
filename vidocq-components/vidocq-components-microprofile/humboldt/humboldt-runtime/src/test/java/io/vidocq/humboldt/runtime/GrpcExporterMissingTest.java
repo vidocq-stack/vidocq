@@ -47,9 +47,7 @@ class GrpcExporterMissingTest {
     void grpc_without_the_grpc_exporter_fails_the_start_naming_the_artifact() throws Exception {
         String modulePath = System.getProperty("jdk.module.path");
         assertNotNull(modulePath, "the tests run on the module path");
-        String withoutGrpc = Arrays.stream(modulePath.split(File.pathSeparator))
-                .filter(entry -> !entry.contains("humboldt-exporter-otlp-grpc") && !entry.contains("chappe"))
-                .collect(Collectors.joining(File.pathSeparator));
+        String withoutGrpc = withoutGrpcExporter(modulePath);
         String testClasses = Path.of("target", "test-classes").toAbsolutePath().toString();
         List<String> command = List.of(
                 Path.of(System.getProperty("java.home"), "bin", "java").toString(),
@@ -65,5 +63,52 @@ class GrpcExporterMissingTest {
         assertTrue(output.contains("GRPC_MODULE false"), output);
         assertTrue(output.contains("REFUSED OTEL_EXPORTER_OTLP_TRACES_PROTOCOL (otel.exporter.otlp.traces.protocol)"
                 + " is grpc") && output.contains("io.vidocq.humboldt:humboldt-exporter-otlp-grpc"), output);
+    }
+
+    /**
+     * BUG-20261210-64: the entries were filtered on their whole path, so in a checkout whose own directory named
+     * Chappe every entry went, and the JVM could not start. They are filtered on the artifact they hold.
+     */
+    @Test
+    void the_module_path_is_filtered_on_the_artifacts_not_on_the_checkout() {
+        String checkout = String.join(File.separator, "", "work", "fix", "chappe-h2-hardening", "humboldt");
+        String repository = String.join(File.separator, "", "m2", "io", "vidocq", "chappe", "chappe-core", "1");
+        String modulePath = String.join(File.pathSeparator,
+                Path.of(checkout, "humboldt-runtime", "target", "classes").toString(),
+                Path.of(checkout, "humboldt-exporter-otlp-grpc", "target", "classes").toString(),
+                Path.of(checkout, "humboldt-exporter-otlp", "target", "classes").toString(),
+                Path.of(repository, "chappe-core-1.jar").toString(),
+                Path.of(checkout, "chappe-http2", "target", "classes").toString(),
+                Path.of("", "m2", "humboldt-exporter-otlp-grpc-1.jar").toString(),
+                Path.of("", "m2", "vauban-core-1.jar").toString());
+        assertEquals(String.join(File.pathSeparator,
+                        Path.of(checkout, "humboldt-runtime", "target", "classes").toString(),
+                        Path.of(checkout, "humboldt-exporter-otlp", "target", "classes").toString(),
+                        Path.of("", "m2", "vauban-core-1.jar").toString()),
+                withoutGrpcExporter(modulePath));
+    }
+
+    /** {@code modulePath} without the gRPC exporter and the Chappe jars, recognised by their artifact. */
+    static String withoutGrpcExporter(String modulePath) {
+        return Arrays.stream(modulePath.split(File.pathSeparator))
+                .filter(entry -> {
+                    String artifact = artifactOf(Path.of(entry));
+                    return !artifact.startsWith("humboldt-exporter-otlp-grpc") && !artifact.contains("chappe");
+                })
+                .collect(Collectors.joining(File.pathSeparator));
+    }
+
+    /**
+     * The artifact a module path entry holds: the name of a jar, or of the module whose {@code target/classes} it
+     * is, as the reactor gives it.
+     */
+    private static String artifactOf(Path entry) {
+        Path name = entry.getFileName();
+        Path parent = entry.getParent();
+        if (name != null && name.toString().equals("classes") && parent != null && parent.getParent() != null
+                && "target".equals(String.valueOf(parent.getFileName()))) {
+            name = parent.getParent().getFileName();
+        }
+        return name == null ? "" : name.toString();
     }
 }

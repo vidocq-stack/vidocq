@@ -825,3 +825,15 @@
   BUG-20261204-13 it names the implementation, as Jersey and RESTEasy do, and the implementation carries no `@Path`.
 - **Fix**: `annotatedMethod` finds the method whose JAX-RS annotations the resource method uses, as Jakarta REST 4.0
   §3.6 says: itself when it has one, else up the superclasses, then in the interfaces.
+
+## BUG-20261210-64 — `GrpcExporterMissingTest` fails in any checkout whose path contains "chappe"
+- **Date**: 2026-12-10 — **Status**: FIXED (`fix/champollion-protobuf-followups`)
+- **Component**: humboldt-runtime (test only: `GrpcExporterMissingTest`)
+- **Symptom**: in a worktree such as `vidocq/fix/chappe-h2-hardening`, the test fails whatever the code does: the
+  JVM it starts finds none of its modules.
+- **Minimal repro**: `GrpcExporterMissingTest.the_module_path_is_filtered_on_the_artifacts_not_on_the_checkout`
+  (a module path under a checkout named `chappe-h2-hardening`: the old filter kept one entry of seven).
+- **Root cause**: to simulate a missing gRPC exporter, the test dropped every module path entry whose whole path
+  contained `chappe` or `humboldt-exporter-otlp-grpc`; under such a checkout every reactor entry matches.
+- **Fix**: the filter looks at the artifact an entry holds: the jar's file name, or the module directory of a
+  `target/classes` entry.
