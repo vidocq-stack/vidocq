@@ -21,6 +21,11 @@
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-spi</artifactId>
         </dependency>
+        <!-- The document the page shows, served at /openapi (BUG-20261210-144). -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+            <artifactId>vidocq-runtime-grimm-openapi-extension</artifactId>
+        </dependency>
         <!-- ChappeMountPoint lives here; provides the shared mount point at onStart. -->
         <dependency>
             <groupId>io.vidocq.runtime.extensions.essentials</groupId>

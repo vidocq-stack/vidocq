@@ -5,6 +5,31 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261210-144 — Swagger UI alone shows no document: `openapi-ui-grimm` does not bring `openapi-grimm` (Vidocq/vidocq#1016)
+
+- **Date**: 2026-12-10
+- **Status**: OPEN, fix in progress
+- **Module**: `vidocq-runtime-grimm-openapi-ui-extension` (its pom and `extension.properties`),
+  `vidocq-runtime-tooling` (`extension-catalog.properties`)
+- **Symptom**: `vidocq create --name lib --group-id com.example -x rest-cassini -x openapi-ui-grimm` writes the UI
+  extension alone in the pom and in `module-info.java`. Under `vidocq dev`, `/openapi/ui/` answers `200` and the
+  startup report lists "Swagger UI", with `anomalies none`, but `/openapi?format=json`, the document the page loads,
+  answers `404`: the page has nothing to show. The same with `vidocq extension add openapi-ui-grimm`.
+- **Minimal reproduction**: `KnownExtensionsTest.swaggerUiComesWithTheOpenApiDocument`, red before the fix
+  (`withRequired(openapi-ui-grimm)` gave `[openapi-ui-grimm]`).
+- **Cause**: the UI extension serves a page that reads the document of `openapi-grimm`, but neither its pom nor its
+  descriptor names that extension: no `requires-extensions`, so `create` and `extension add` do not write it, and
+  no dependency, so a pom that lists the UI alone does not get it.
+- **Fix**: the descriptor names `openapi-grimm` in `requires-extensions` (written with the UI, as `servlet-foy` is
+  with `websocket-foy`) and in `brings-extensions` (its codegen bundle describes the application's resources), and
+  the pom depends on `vidocq-runtime-grimm-openapi-extension`. The application is launched with `ALL-MODULE-PATH`,
+  so the UI module needs no `requires` it would not use.
+- **Investigations**:
+  - 2026-12-10: found after the ParisJUG demo. A sweep of every descriptor against its pom and `module-info.java`
+    found no other missing link: Health and Metrics depend on the REST extension for their own endpoints only
+    (`INTERNAL` of `ExtensionCatalogTest`), the migration extensions read the pool's coordinates and need no
+    `DataSource`, and `jdbc-telemetry` is a companion of the pool and Telemetry.
+
 ## BUG-20261209-140 — `vidocq.properties` written in UTF-8 reads `SÃ©bastien` (Vidocq/vidocq#1005)
 
 - **Date**: 2026-12-09

@@ -35,6 +35,8 @@ A document that cannot be built does not stop the application: the report then h
 
 `vidocq-runtime-grimm-openapi-ui-extension` serves the Swagger UI at `/openapi/ui/`, from its own files: the page asks nothing of another site.
 
+[.tag-new]#NEW# The page shows the document of `vidocq-runtime-grimm-openapi-extension`, so the Swagger UI comes with it: the UI extension depends on it, and `vidocq create` and `vidocq extension add` write `openapi-grimm` with `openapi-ui-grimm`. On 0.5.0, `openapi-ui-grimm` alone served its page, `/openapi` answered `404`, and the startup report said nothing.
+
 [.tag-new]#NEW# `/openapi/ui`, without the last slash, answers `302` towards `/openapi/ui/`, by a relative address that holds behind a proxy which adds a prefix. On 0.5.0 it gave the page without its styles and its scripts, and the page stayed blank. Any other address below `/openapi` is a `404`.
 
 To leave the Swagger UI out of production, do not add the extension: no key turns it off.

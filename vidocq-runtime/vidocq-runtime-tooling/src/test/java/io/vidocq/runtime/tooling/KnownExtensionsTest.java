@@ -140,6 +140,17 @@ class KnownExtensionsTest {
         assertEquals(Set.of(), KnownExtensions.brought(List.of("rest-cassini", "com.acme:acme-extension")));
     }
 
+    /**
+     * BUG-20261210-144: Swagger UI shows the document {@code openapi-grimm} serves at {@code /openapi}. Alone, it
+     * served its page and a 404 for the document, and the startup report said nothing.
+     */
+    @Test
+    void swaggerUiComesWithTheOpenApiDocument() {
+        assertEquals(List.of("config-ravel", "openapi-grimm", "openapi-ui-grimm"),
+                KnownExtensions.withRequired(List.of("openapi-ui-grimm")));
+        assertEquals(Set.of("openapi-grimm"), KnownExtensions.brought(List.of("openapi-ui-grimm")));
+    }
+
     /** vidocq#232: the module compiles its pages into itself, so it requires the Ibarra and Peano APIs directly. */
     @Test
     void ibarraPagesRequiresTheApisItsCompiledPagesUse() {

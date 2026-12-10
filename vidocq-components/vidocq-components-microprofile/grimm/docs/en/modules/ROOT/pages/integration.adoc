@@ -48,7 +48,7 @@ cd my-openapi
 vidocq dev
 ----
 
-The document is at http://localhost:8080/openapi, the Swagger UI at http://localhost:8080/openapi/ui/. Leave `openapi-ui-grimm` out when you only want the document.
+The document is at http://localhost:8080/openapi, the Swagger UI at http://localhost:8080/openapi/ui/. Leave `openapi-ui-grimm` out when you only want the document; `openapi-ui-grimm` alone brings `openapi-grimm` with it.
 
 [#vidocq-add]
 === Add it to an existing Vidocq application
