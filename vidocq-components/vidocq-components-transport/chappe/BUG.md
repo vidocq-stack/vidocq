@@ -87,8 +87,8 @@ cause hypothesis, and status.
 - **Origin**: review of the HTTP/2 malformed request fix (BUG-20261210-32); reproduced in a unit test
 - **Symptom**: RFC 9113 §8.3.1: when `:scheme` has a mandatory authority (`http`, `https`), `:authority` and `host`,
   if present, must not be empty. An empty one was served, and the handler read an empty `Host`.
-- **Minimal repro**: `Http2AuthorityAndConnectUnitTest.anEmptyAuthorityIsRefused` and `anEmptyHostIsRefused`: `200`.
-  Red before the fix.
+- **Minimal repro**: `Http2AuthorityAndConnectUnitTest.anEmptyAuthorityOrHostIsRefused` (8 cases, `http`, `https`,
+  `ftp`, `urn`, `:authority` or `host`): `200`. Red before the fix.
 - **Cause**: `HostSyntax.isHost` accepts an empty value, as HTTP/1.1 needs (RFC 9110 §7.2).
 - **Fix**: an empty `:authority` or `host` gets `400` on its stream. The rule follows the scheme the request is served
   over, the connection's (`http` or `https`, which `uri()` carries), not the declared `:scheme`: a first version

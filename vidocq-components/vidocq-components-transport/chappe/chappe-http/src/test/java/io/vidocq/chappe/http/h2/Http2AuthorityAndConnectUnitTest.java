@@ -22,6 +22,7 @@ package io.vidocq.chappe.http.h2;
 import static io.vidocq.chappe.http.h2.H2Wire.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -33,7 +34,7 @@ import io.vidocq.chappe.api.StatusCode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * The authority of an HTTP/2 request (RFC 9113 §8.3.1, §8.5): an {@code :authority} or a {@code host} that is present
@@ -48,6 +49,8 @@ class Http2AuthorityAndConnectUnitTest {
     private static final String AUTHORITY = ":authority";
     private static final String METHOD = ":method";
     private static final String PATH = ":path";
+    private static final String HOST = "host";
+    private static final String GET = "GET";
     private static final String CONNECT = "CONNECT";
     private static final String TARGET = "example.com:443";
 
@@ -59,67 +62,45 @@ class Http2AuthorityAndConnectUnitTest {
         return request.method() == HttpMethod.CONNECT ? Response.of(StatusCode.METHOD_NOT_ALLOWED) : Response.ok();
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"http", "https", "HTTPS"})
-    void anEmptyAuthorityIsRefused(String scheme) {
-        var frames = exchange(this::handle, 1, headers(1, true, request("GET", scheme, "")));
+    /**
+     * An empty {@code :authority} or {@code host} is refused whatever {@code :scheme} declares: the request is served
+     * over the connection's scheme. {@code none} stands for a field the request does not carry.
+     */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+            nullValues = "none",
+            value = {
+                "empty :authority over http,           http,  '',        none",
+                "empty :authority over https,          https, '',        none",
+                "empty :authority over HTTPS,          HTTPS, '',        none",
+                "empty host without :authority,        https, none,      ''",
+                "empty host beside an :authority,      http,  localhost, ''",
+                "empty :authority of a declared ftp,   ftp,   '',        none",
+                "empty :authority of a declared urn,   urn,   '',        none",
+                "empty host of a declared ftp,         ftp,   none,      ''"
+            })
+    void anEmptyAuthorityOrHostIsRefused(String name, String scheme, String authority, String host) {
+        byte[] head = host == null ? request(GET, scheme, authority) : request(GET, scheme, authority, HOST, host);
+        var frames = exchange(this::handle, 1, headers(1, true, head));
 
-        assertEquals("400", status(frames, 1));
+        assertEquals("400", status(frames, 1), name);
         assertNull(served.get(), "the handler must not run");
     }
 
-    @Test
-    void anEmptyHostIsRefused() {
-        var frames = exchange(this::handle, 1, headers(1, true, request("GET", "https", null, "host", "")));
-
-        assertEquals("400", status(frames, 1));
-        assertNull(served.get());
-    }
-
-    @Test
-    void anEmptyHostBesideAnAuthorityIsRefused() {
-        var frames = exchange(this::handle, 1, headers(1, true, request("GET", "http", "localhost", "host", "")));
-
-        assertEquals("400", status(frames, 1));
-        assertNull(served.get());
-    }
-
-    /** The request is served over the connection's scheme, whatever {@code :scheme} declares. */
-    @ParameterizedTest
-    @ValueSource(strings = {"ftp", "urn"})
-    void anEmptyAuthorityOfAnotherDeclaredSchemeIsRefused(String scheme) {
-        var frames = exchange(this::handle, 1, headers(1, true, request("GET", scheme, "")));
-
-        assertEquals("400", status(frames, 1));
-        assertNull(served.get());
-    }
-
-    @Test
-    void anEmptyHostOfAnotherDeclaredSchemeIsRefused() {
-        var frames = exchange(this::handle, 1, headers(1, true, request("GET", "ftp", null, "host", "")));
-
-        assertEquals("400", status(frames, 1));
-        assertNull(served.get());
-    }
-
-    @Test
-    void aRequestWithoutSchemeIsMalformed() {
-        var frames =
-                exchange(this::handle, 0, headers(1, true, block(METHOD, "GET", AUTHORITY, "localhost", PATH, "/")));
-
-        assertMalformed(frames);
-    }
-
-    @Test
-    void anEmptyAuthorityWithoutSchemeIsMalformed() {
-        var frames = exchange(this::handle, 0, headers(1, true, block(METHOD, "GET", AUTHORITY, "", PATH, "/")));
-
-        assertMalformed(frames);
-    }
-
-    @Test
-    void anEmptyHostWithoutSchemeIsMalformed() {
-        var frames = exchange(this::handle, 0, headers(1, true, block(METHOD, "GET", PATH, "/", "host", "")));
+    /** A request other than a {@code CONNECT} without {@code :scheme} is malformed, its authority empty or not. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+            nullValues = "none",
+            value = {
+                "an :authority,       localhost, none",
+                "an empty :authority, '',        none",
+                "an empty host,       none,      ''"
+            })
+    void aRequestWithoutSchemeIsMalformed(String name, String authority, String host) {
+        var fields = new ArrayList<>(List.of(METHOD, GET, PATH, "/"));
+        if (authority != null) fields.addAll(List.of(AUTHORITY, authority));
+        if (host != null) fields.addAll(List.of(HOST, host));
+        var frames = exchange(this::handle, 0, headers(1, true, block(fields.toArray(String[]::new))));
 
         assertMalformed(frames);
     }
@@ -134,7 +115,7 @@ class Http2AuthorityAndConnectUnitTest {
         assertNotNull(request);
         assertEquals(HttpMethod.CONNECT, request.method());
         assertEquals(TARGET, request.uri().getRawAuthority());
-        assertEquals(TARGET, request.headers().firstOrNull("host"));
+        assertEquals(TARGET, request.headers().firstOrNull(HOST));
     }
 
     @Test
