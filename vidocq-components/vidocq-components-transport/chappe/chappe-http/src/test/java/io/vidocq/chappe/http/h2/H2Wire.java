@@ -56,13 +56,19 @@ final class H2Wire {
 
     private static final byte[] PREFACE = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
 
-    /** A frame the server wrote; {@code headers} is the decoded block of a HEADERS frame, empty otherwise. */
-    record Frame(int type, int flags, int streamId, byte[] payload, Map<String, String> headers) {
+    /**
+     * A frame the server wrote: {@code errorCode} is the error code of a RST_STREAM or GOAWAY frame, 0 otherwise;
+     * {@code headers} is the decoded block of a HEADERS frame, empty otherwise.
+     */
+    record Frame(int type, int flags, int streamId, int errorCode, Map<String, String> headers) {}
 
-        /** The error code of a RST_STREAM frame, or of a GOAWAY frame. */
-        int errorCode() {
-            return ByteBuffer.wrap(payload, type == TYPE_GOAWAY ? 4 : 0, 4).getInt();
-        }
+    /** The error code a RST_STREAM or GOAWAY payload carries, 0 for any other frame. */
+    private static int errorCode(int type, byte[] payload) {
+        return switch (type) {
+            case TYPE_RST_STREAM -> ByteBuffer.wrap(payload, 0, 4).getInt();
+            case TYPE_GOAWAY -> ByteBuffer.wrap(payload, 4, 4).getInt();
+            default -> 0;
+        };
     }
 
     private H2Wire() {}
@@ -226,7 +232,7 @@ final class H2Wire {
                     throw new AssertionError("the server wrote a header block that does not decode", e);
                 }
             }
-            frames.add(new Frame(type, flags, streamId, payload, headers));
+            frames.add(new Frame(type, flags, streamId, errorCode(type, payload), headers));
         }
         return frames;
     }
