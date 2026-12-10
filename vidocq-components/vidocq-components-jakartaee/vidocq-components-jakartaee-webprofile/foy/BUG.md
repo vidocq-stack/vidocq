@@ -1,5 +1,25 @@
 # BUG.md — foy
 
+## BUG-20261210-15 — WebSocket: the session URI is built from the raw request target, not the matched path
+
+- Date: 2026-12-10.
+- Symptom: `HandshakeRequestImpl.requestUriOf` concatenated `request.getRequestURI()` (raw: dot segments, path
+  parameters) into the URI of `HandshakeRequest.getRequestURI()` and `Session.getRequestURI()`, while the endpoint
+  match and the security constraints use the canonical path. `/ctx/push/admin;x=1/../chat` was matched and
+  authorized as `/push/chat`, and its URI path read `/ctx/push/admin;x=1/../chat`. No code of the repository routes or
+  authorizes on that URI; a framework that does (Atmosphere derives its path info from it) would see another path
+  than the one authorized. `RequestPaths.canonicalize` also accepted a raw `#` (Chappe refuses it in a request line,
+  `RequestTargets`, so it was not reachable over the wire).
+- Repro: `HandshakeRequestImplTest.theRequestUriIsBuiltFromTheMatchedPath` and
+  `theMatchedPathIsPercentEncodedForTheUri` (`foy-websocket`) failed with the raw target in the URI;
+  `HandshakeEndToEndTest.theSessionUriCarriesTheMatchedPathNotTheRawTarget` holds it end to end;
+  `RequestPathsTest.rejectsInvalidPaths` (`/a#/../b`, `/a#`) gave `/b` and `/a#`.
+- Cause: the URI used the raw target; the method's own Javadoc required the matched path for `Host` only.
+- Status: FIXED on `fix/foy-servlet-misc`. The URI path is the context path, the servlet path and the path info,
+  percent-encoded as UTF-8 (only the unreserved characters, `/`, `:`, `@` and the sub-delimiters other than `;` stay as
+  they are), then the query string as received. A plain target reads as before; escapes may change form (`%2B` reads
+  `+`). `RequestPaths.canonicalize` refuses a raw `#` (400), as defence in depth.
+
 ## BUG-20261210-16 — A mapping added in code to a declared filter is recorded but never routed
 
 - Date: 2026-12-10.

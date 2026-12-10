@@ -476,6 +476,31 @@ class HandshakeEndToEndTest {
         assertEquals("/ws", nextSession().getRequestURI().getPath());
     }
 
+    /** BUG-20261210-15: the session's URI carries the path matched and authorized, not the raw request target. */
+    @Test
+    void theSessionUriCarriesTheMatchedPathNotTheRawTarget() throws Exception {
+        server = WebSocketTestServer.builder(endpoints(config(RecordingEndpoint.class, "/push/chat")))
+                .contextPath("/ctx").start();
+
+        String head = RawHandshake.send(server.port(), "/ctx/push/admin;x=1/../chat?id=1");
+
+        assertTrue(head.startsWith("HTTP/1.1 101 "), head);
+        URI uri = nextSession().getRequestURI();
+        assertEquals("/ctx/push/chat", uri.getPath());
+        assertEquals("id=1", uri.getQuery());
+    }
+
+    /** BUG-20261210-15: a raw {@code #} has no place in a request target; the path after it would be resolved. */
+    @Test
+    void aRawFragmentInTheRequestTargetIs400() throws Exception {
+        server = WebSocketTestServer.builder(endpoints(config(RecordingEndpoint.class, "/push/chat")))
+                .contextPath("/ctx").start();
+
+        String head = RawHandshake.send(server.port(), "/ctx/push/admin#/../chat");
+
+        assertTrue(head.startsWith("HTTP/1.1 400 "), head);
+    }
+
     /** A request target {@code java.net.URI} refuses is 400, logged at DEBUG with the reason and without the query. */
     @Test
     void aRequestTargetThatIsNotAUriIs400() throws Exception {

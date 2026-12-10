@@ -97,12 +97,13 @@ final class TestSessions {
                     case "getHeaderNames" -> Collections.enumeration(List.of("Host"));
                     case "getHeaders" -> Collections.enumeration(List.of("example.com"));
                     case "getHeader" -> "Host".equalsIgnoreCase((String) args[0]) ? "example.com" : null;
-                    case "getRequestURI" -> "/chat";
+                    case "getRequestURI", "getServletPath" -> "/chat";
+                    case "getContextPath" -> "";
                     case "isSecure" -> false;
                     case "getParameterMap" -> Map.of();
                     case "getLocalAddr" -> LOCAL_ADDR;
                     case "getLocalPort" -> LOCAL_PORT;
-                    case "getQueryString", "getUserPrincipal" -> null;
+                    case "getQueryString", "getUserPrincipal", "getPathInfo" -> null;
                     default -> throw new UnsupportedOperationException(m.getName());
                 });
     }

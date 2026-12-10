@@ -233,7 +233,9 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   lot 1: the handshake request has ended (lot 2 decides). Vaadin with
   `WEBSOCKET_XHR` sends client-to-server messages over XHR, which are ordinary requests.
 - **Session data.** A unique id. `getRequestURI()` as the handshake's full request URI
-  (context path included, query string included), built from the `Host` header: a `Host`
+  (context path included, query string included), its path the one the container matched and
+  authorized (context path, servlet path and path info, percent-encoded), never the raw target
+  (BUG-20261210-15), built from the `Host` header: a `Host`
   that is not `host[:port]` (the grammar of §5.3.1's origins: a name, an IPv4 address or a
   bracketed IPv6 literal, a port up to 65535) would move the path of that URI away from the
   one matched and authorized, so it refuses the handshake with 400. `getQueryString()`,

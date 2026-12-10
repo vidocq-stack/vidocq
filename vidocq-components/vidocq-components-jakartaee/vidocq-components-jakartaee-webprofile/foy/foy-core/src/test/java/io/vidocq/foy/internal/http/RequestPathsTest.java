@@ -70,7 +70,7 @@ class RequestPathsTest {
             "/a\\b", "%zz", "/a%zz", "/a%2", "/a%", "/a%g0", "/../x", "/a/../../x", "/%2e%2e/x", "/./../x",
             "/a\u0000b", "/a\u0001b", "/a\tb", "/a\u007fb", "/a%0Ab", "/a%0db", "/a%7F", "relative", "",
             "/a%C3", "/a%C3%28", "/..;x/a", "/a/...", "/a/..%20/b", "/a/.%20", "/a/%20", "/a/%20%20/b",
-            "/a/. ./b", "/....", "/a%FF", "/a%C0%AF", "/a%ED%A0%80", "/café.txt",
+            "/a/. ./b", "/....", "/a%FF", "/a%C0%AF", "/a%ED%A0%80", "/café.txt", "/a#/../b", "/a#",
     })
     void rejectsInvalidPaths(String raw) {
         assertNull(RequestPaths.canonicalize(raw), raw);

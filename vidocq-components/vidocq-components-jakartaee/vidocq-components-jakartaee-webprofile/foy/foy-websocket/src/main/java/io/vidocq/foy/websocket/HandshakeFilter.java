@@ -58,7 +58,7 @@ final class HandshakeFilter implements Filter {
     }
 
     /** The decoded path within the context: the servlet path, then the path info. */
-    private static String contextRelativePath(HttpServletRequest request) {
+    static String contextRelativePath(HttpServletRequest request) {
         String pathInfo = request.getPathInfo();
         return pathInfo == null ? request.getServletPath() : request.getServletPath() + pathInfo;
     }

@@ -32,7 +32,8 @@ import java.nio.charset.StandardCharsets;
  * welcome-file resolution, the container default servlet and security constraints all use. The
  * bridge calls it once per request and keeps the result on the request. The steps, in order:</p>
  * <ol>
- *   <li>Refuse a path that does not start with {@code /}, or that holds a raw backslash, a control
+ *   <li>Refuse a path that does not start with {@code /}, or that holds a raw backslash, a raw {@code #} (a
+ *       fragment has no place in a request target, and the path after it would still be resolved), a control
  *       character ({@code U+0000}–{@code U+001F}, {@code U+007F}) or a non-ASCII character. The last
  *       one is Foy's own choice: the request-target grammar (RFC 7230 section 5.3, RFC 3986) is ASCII
  *       only, non-ASCII names must arrive percent-encoded.</li>
@@ -85,7 +86,7 @@ public final class RequestPaths {
         if (raw == null || raw.isEmpty() || raw.charAt(0) != '/') return null;
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
-            if (c == '\\' || c < 0x20 || c >= 0x7f) return null;
+            if (c == '\\' || c == '#' || c < 0x20 || c >= 0x7f) return null;
         }
         String stripped = stripPathParameters(raw);
         String decoded = decode(stripped);

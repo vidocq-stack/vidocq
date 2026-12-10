@@ -27,6 +27,7 @@ import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
 import java.security.Principal;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -79,8 +80,10 @@ final class HandshakeRequestImpl implements HandshakeRequest {
 
     /**
      * The absolute request URI: {@code ws} or {@code wss}, the {@code Host} header (a
-     * {@code host[:port]}, or the handshake is refused), the request target as received (context path
-     * included, not decoded) and the query string. Atmosphere derives its path info from this path.
+     * {@code host[:port]}, or the handshake is refused), the path the container matched and authorized (the context
+     * path, the servlet path and the path info, percent-encoded) and the query string as received. Atmosphere derives
+     * its path info from this path. A raw target such as {@code /ctx/push/admin;x/../chat} reads
+     * {@code /ctx/push/chat}, the endpoint it reached (BUG-20261210-15).
      */
     @Override
     public URI getRequestURI() {
@@ -155,7 +158,8 @@ final class HandshakeRequestImpl implements HandshakeRequest {
     /**
      * The request URI, from a {@code Host} that is {@code host[:port]} only: another value (a path, a
      * {@code ?}, a {@code #}) would move the path of the URI away from the one the container matched
-     * and authorized.
+     * and authorized. For the same reason the path is the matched one, never the raw request target, whose dot
+     * segments and path parameters the container resolved.
      *
      * @throws IllegalArgumentException with a message that names the reason and never the query string,
      *                                  which may carry a secret (Vaadin's push id)
@@ -167,12 +171,40 @@ final class HandshakeRequestImpl implements HandshakeRequest {
                     : "the Host header " + OriginPolicy.printable(host) + " is not host[:port]");
         }
         try {
-            return new URI((request.isSecure() ? "wss://" : "ws://") + host + request.getRequestURI()
+            return new URI((request.isSecure() ? "wss://" : "ws://") + host + matchedPath(request)
                     + (query == null ? "" : "?" + query));
         } catch (URISyntaxException e) {
             // The reason only: the input and the message of e hold the query string.
             throw new IllegalArgumentException("the request target is not a URI: " + e.getReason());
         }
+    }
+
+    /**
+     * The decoded path the container matched (context path, servlet path, path info), percent-encoded as UTF-8: only
+     * the unreserved characters, {@code /}, {@code :}, {@code @} and the sub-delimiters other than {@code ;} stay as
+     * they are, so a decoded {@code ;}, {@code ?}, {@code #} or {@code %} cannot be read back as a parameter, a query,
+     * a fragment or an escape.
+     */
+    private static String matchedPath(HttpServletRequest request) {
+        String path = request.getContextPath() + HandshakeFilter.contextRelativePath(request);
+        var out = new StringBuilder(path.length() + 16);
+        for (byte b : (path.isEmpty() ? "/" : path).getBytes(StandardCharsets.UTF_8)) {
+            int c = b & 0xff;
+            if (keptInPath(c)) {
+                out.append((char) c);
+            } else {
+                out.append('%').append(HEX.charAt(c >> 4)).append(HEX.charAt(c & 0xf));
+            }
+        }
+        return out.toString();
+    }
+
+    private static final String HEX = "0123456789ABCDEF";
+
+    /** Whether the byte {@code c} of a UTF-8 path stays as it is in a URI path. */
+    private static boolean keptInPath(int c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                || (c < 0x80 && "-._~!$&'()*+,=:@/".indexOf(c) >= 0);
     }
 
     /** The local address as the request gives it, never resolved through DNS. */
