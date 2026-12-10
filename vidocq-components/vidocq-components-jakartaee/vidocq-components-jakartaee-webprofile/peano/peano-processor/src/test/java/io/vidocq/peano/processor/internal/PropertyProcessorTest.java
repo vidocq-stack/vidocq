@@ -35,6 +35,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.api.io.TempDir;
 
 class PropertyProcessorTest {
+    /**
+     * Upper bound of one child javac or java process: a guard against a hung child, not a
+     * performance expectation. Idle, a child of these tests ends in one or two seconds; a
+     * parallel reactor build ({@code -T 1C}) on a loaded machine stretched one past the former
+     * 30 s bound while it still progressed. Five minutes stops a real hang well before a CI
+     * job times out and leaves a loaded machine every margin it needs.
+     */
+    private static final long CHILD_PROCESS_TIMEOUT_MINUTES = 5;
+
     @TempDir Path temporary;
 
     private record Compilation(int status, Path classes, Path generated, String log) {}
@@ -480,18 +489,26 @@ class PropertyProcessorTest {
             paths.filter(p->p.toString().endsWith(".java")).sorted().forEach(p->args.add(p.toString()));
         }
         Path log = temporary.resolve("compile.log");
-        var process = new ProcessBuilder(ChildJvm.command(args)).redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        assertTrue(process.waitFor(30,TimeUnit.SECONDS));
-        return new Compilation(process.exitValue(),classes,generated,Files.readString(log));
+        int status = finish(args, log);
+        return new Compilation(status,classes,generated,Files.readString(log));
     }
 
     private String run(List<String> args,int expected) throws Exception {
         Path log = temporary.resolve("run.log");
-        var process = new ProcessBuilder(ChildJvm.command(args)).redirectErrorStream(true).redirectOutput(log.toFile()).start();
-        assertTrue(process.waitFor(30,TimeUnit.SECONDS));
+        int status = finish(args, log);
         String output = Files.readString(log);
-        assertEquals(expected,process.exitValue(),output);
+        assertEquals(expected,status,output);
         return output;
+    }
+
+    /** Runs the child process, its output in {@code log}, and returns its exit status; a hung child is killed and fails the test. */
+    private static int finish(List<String> args, Path log) throws Exception {
+        var process = new ProcessBuilder(ChildJvm.command(args)).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        if (!process.waitFor(CHILD_PROCESS_TIMEOUT_MINUTES,TimeUnit.MINUTES)) {
+            process.destroyForcibly().waitFor();
+            fail("child process still running after "+CHILD_PROCESS_TIMEOUT_MINUTES+" min: "+args.getFirst()+System.lineSeparator()+Files.readString(log));
+        }
+        return process.exitValue();
     }
 
     private String javaBin(String tool) {
