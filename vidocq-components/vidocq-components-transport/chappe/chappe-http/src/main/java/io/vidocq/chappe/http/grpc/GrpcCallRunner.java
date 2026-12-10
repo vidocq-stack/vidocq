@@ -122,7 +122,7 @@ final class GrpcCallRunner {
             // Past the deadline, the failure is most likely the watchdog's cancel (a send it woke
             // fails): the call ended for its deadline, whichever thread completes it first.
             boolean pastDeadline = deadlineNanoTime >= 0L && System.nanoTime() - deadlineNanoTime >= 0L;
-            String message = failureMessage(e, pastDeadline);
+            String message = failureMessage(e, pastDeadline, completed.get() || call.isCancelled());
             if (!completed.get()) {
                 completeQuietly(call, pastDeadline ? GrpcStatus.DEADLINE_EXCEEDED : GrpcStatus.INTERNAL, message);
             }
@@ -132,21 +132,35 @@ final class GrpcCallRunner {
     }
 
     /**
-     * The status message of a call whose handler threw {@code failure}, which this logs: a request Chappe could not
-     * read keeps its message, written by Chappe, and is logged at DEBUG, as a failure past the deadline is; any other
-     * failure is the application's, logged at WARNING, and the client gets {@link #INTERNAL_ERROR_MESSAGE}.
+     * The status message of a call whose handler threw {@code failure}, which this logs at {@link #failureLevel}: a
+     * request Chappe could not read keeps its message, written by Chappe; past the deadline the message says so; any
+     * other failure gets {@link #INTERNAL_ERROR_MESSAGE}, whatever the exception's own message holds.
+     *
+     * @param callEnded whether the call was completed or cancelled before the handler threw
      */
-    private static String failureMessage(Throwable failure, boolean pastDeadline) {
+    private static String failureMessage(Throwable failure, boolean pastDeadline, boolean callEnded) {
+        System.Logger.Level level = failureLevel(failure, pastDeadline, callEnded);
         if (pastDeadline) {
-            LOG.log(System.Logger.Level.DEBUG, "gRPC handler failed past its deadline", failure);
+            LOG.log(level, "gRPC handler failed past its deadline", failure);
             return DEADLINE_EXCEEDED_MESSAGE;
         }
         if (failure instanceof GrpcFrameException) {
-            LOG.log(System.Logger.Level.DEBUG, "gRPC request refused: {0}", failure.getMessage());
+            LOG.log(level, "gRPC request refused: {0}", failure.getMessage());
             return failure.getMessage();
         }
-        LOG.log(System.Logger.Level.WARNING, "gRPC handler failed", failure);
+        LOG.log(level, "gRPC handler failed", failure);
         return INTERNAL_ERROR_MESSAGE;
+    }
+
+    /**
+     * WARNING for a failure of the application; DEBUG for a request Chappe could not read, a failure past the
+     * deadline, and a failure once the call ended: a client that cancels its call, or resets its stream, makes the
+     * handler's next send or receive throw, which is the end of the call, not a fault of the application.
+     */
+    static System.Logger.Level failureLevel(Throwable failure, boolean pastDeadline, boolean callEnded) {
+        return pastDeadline || callEnded || failure instanceof GrpcFrameException
+                ? System.Logger.Level.DEBUG
+                : System.Logger.Level.WARNING;
     }
 
     /**

@@ -84,6 +84,45 @@ class GrpcCallRunnerFailureTest {
         assertEquals("", call.message);
     }
 
+    /** A failure of the application is logged at WARNING, with its stack: the client got "internal error". */
+    @Test
+    void aFailureOfALiveCallIsAWarning() {
+        assertEquals(
+                System.Logger.Level.WARNING,
+                GrpcCallRunner.failureLevel(new IllegalStateException("bug"), false, false));
+    }
+
+    /**
+     * A handler whose call was cancelled by its client, or already completed, fails on its next send or receive: that
+     * failure is the end of the call, not a fault of the application, and is logged at DEBUG.
+     */
+    @Test
+    void aFailureOnceTheCallEndedIsADebugMessage() {
+        assertEquals(
+                System.Logger.Level.DEBUG,
+                GrpcCallRunner.failureLevel(new java.io.IOException("stream 3 reset"), false, true));
+    }
+
+    @Test
+    void aFailurePastTheDeadlineOrOfAnUnreadableRequestIsADebugMessage() {
+        assertEquals(System.Logger.Level.DEBUG, GrpcCallRunner.failureLevel(new IllegalStateException(), true, false));
+        assertEquals(
+                System.Logger.Level.DEBUG, GrpcCallRunner.failureLevel(new GrpcFrameException("bad"), false, false));
+    }
+
+    @Test
+    void aHandlerThatThrowsOnceItsCallIsCancelledStillEndsItInternal() {
+        var call = new RecordingCall();
+        call.cancelled = true;
+
+        run(call, _ -> {
+            throw new java.io.IOException("stream 3 reset");
+        });
+
+        assertEquals(GrpcStatus.INTERNAL, call.status);
+        assertEquals(GrpcCallRunner.INTERNAL_ERROR_MESSAGE, call.message);
+    }
+
     private static void run(RecordingCall call, GrpcHandler handler) {
         GrpcCallRunner.run(
                 call,
@@ -98,6 +137,7 @@ class GrpcCallRunnerFailureTest {
     /** Records the status a call completes with; nothing else is used. */
     private static final class RecordingCall implements GrpcCall {
         final AtomicBoolean completed = new AtomicBoolean();
+        boolean cancelled;
         int status = -1;
         String message;
 
@@ -136,7 +176,7 @@ class GrpcCallRunnerFailureTest {
 
         @Override
         public boolean isCancelled() {
-            return false;
+            return cancelled;
         }
 
         @Override

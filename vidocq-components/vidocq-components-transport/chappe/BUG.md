@@ -177,6 +177,10 @@ cause hypothesis, and status.
   `UNKNOWN`); a handler that wants another message completes the call itself. Visible change: `grpc-message` of a
   failed call; `Http2GrpcTransportTest.assertHandlerFailureEndsTheCallInternal` now expects `internal error`. No
   public API change.
+- **Follow-up on review**: a client that cancels its call (or resets its stream) makes the handler's next send or
+  receive throw (`IOException: stream N reset`), which the fix logged at `WARNING` with its stack, once per
+  cancellation. A failure once the call was completed or cancelled is now logged at `DEBUG`
+  (`GrpcCallRunner.failureLevel`, `GrpcCallRunnerFailureTest.aFailureOnceTheCallEndedIsADebugMessage`).
 
 ## BUG-20261210-4 — `Filter.gzip` compressed the whole response body into memory before sending it
 
