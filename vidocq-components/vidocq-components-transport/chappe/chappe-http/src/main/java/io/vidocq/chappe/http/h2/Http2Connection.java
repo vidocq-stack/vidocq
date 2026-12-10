@@ -1848,13 +1848,14 @@ public final class Http2Connection {
         try {
             if (connectionWindowWaiters++ == 0) connectionStallSince = System.nanoTime();
             try {
+                long left = windowWaitNanos == 0 ? Long.MAX_VALUE : connectionStallLeft();
                 while (connectionSendWindow.get() <= 0 && !stream.isCancelled()) {
-                    long left = windowWaitNanos == 0 ? Long.MAX_VALUE : connectionStallLeft();
                     if (left <= 0) return false;
                     if (windowWaitNanos == 0) {
                         connectionSendWindowAvailable.await();
                     } else {
-                        connectionSendWindowAvailable.awaitNanos(left);
+                        // What this wait has left, unless 1 KiB credited meanwhile started a new one for all senders.
+                        left = Math.max(connectionSendWindowAvailable.awaitNanos(left), connectionStallLeft());
                     }
                 }
                 return true;
@@ -1895,15 +1896,14 @@ public final class Http2Connection {
         stream.sendLock().lock();
         long start = System.nanoTime();
         try {
-            long deadline = start + sendStallLeft(stream);
+            long left = sendStallLeft(stream);
             while (stream.sendWindow() < sendFloor(remaining) && !stream.isCancelled()) {
-                long left = deadline - System.nanoTime();
                 if (windowWaitNanos == 0) {
                     stream.sendWindowAvailable().await();
                 } else if (left <= 0) {
                     return false;
                 } else {
-                    stream.sendWindowAvailable().awaitNanos(left);
+                    left = stream.sendWindowAvailable().awaitNanos(left);
                 }
             }
             return true;
