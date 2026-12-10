@@ -22,6 +22,7 @@ package io.vidocq.chappe.tests;
 import static io.vidocq.chappe.tests.H2TestConnection.PROTOCOL_ERROR;
 import static io.vidocq.chappe.tests.H2TestConnection.TYPE_RST_STREAM;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -94,7 +95,7 @@ class Http2BodyReadFailureLogTest {
 
         var debug = awaitDebugLine();
         assertNull(debug.thrown(), "no stack trace");
-        assertTrue(!debug.message().contains(PATH), "no value of the request: " + debug.message());
+        assertFalse(debug.message().contains(PATH), "no value of the request: " + debug.message());
         assertTrue(
                 records(System.Logger.Level.WARNING).stream()
                         .noneMatch(r -> r.message().contains(PATH)),
