@@ -257,9 +257,6 @@ public final class VidocqServletContext implements ServletContext {
         this.serverInfo = "Vidocq Servlet/Chappe";
     }
 
-    /** End-of-initialization marker (Servlet 6.1 §4.4); after this call,
-     *  dynamic configuration methods must throw {@link IllegalStateException}. The multipart
-     *  configuration of every servlet is frozen here for the request threads. */
     /**
      * The deployer read the registrations: from now on a servlet or a filter added, or a mapping added to a
      * registration, would be reported and never routed, so it is refused with {@code IllegalStateException}, as after
@@ -273,6 +270,9 @@ public final class VidocqServletContext implements ServletContext {
         dynamicFilters.values().forEach(DynamicFilterRegistration::freeze);
     }
 
+    /** End-of-initialization marker (Servlet 6.1 §4.4); after this call,
+     *  dynamic configuration methods must throw {@link IllegalStateException}. The multipart
+     *  configuration of every servlet is frozen here for the request threads. */
     public void markInitialized() {
         this.initialized = true;
         var frozen = new HashMap<String, jakarta.servlet.MultipartConfigElement>();
