@@ -68,7 +68,8 @@ vidocq extension add jwt-cervantes
 vidocq dev
 ----
 
-`extension add` adds the Config extension too, which reads the keys, and writes in these files:
+`extension add` adds the Config extension too, which reads the keys, and [.tag-new]#NEW# the REST extension, whose resources the
+token protects, when the application does not have them yet. It writes in these files:
 
 .pom.xml
 [source,xml]
@@ -76,6 +77,10 @@ vidocq dev
 <dependency>
     <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
     <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
+</dependency>
+<dependency>
+    <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+    <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
 </dependency>
 <dependency>
     <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
@@ -87,8 +92,11 @@ vidocq dev
 [source,java]
 ----
 requires io.vidocq.runtime.extensions.microprofile.ravel; // vidocq:config-ravel
+requires io.vidocq.runtime.extensions.jakartaee.core.cassini; // vidocq:rest-cassini
 requires io.vidocq.runtime.extensions.microprofile.cervantes; // vidocq:jwt-cervantes
 ----
+
+with the other lines of the REST extension (xref:{page-component-version}@cassini::integration.adoc#vidocq-add[Cassini]). On 0.5.0, `jwt-cervantes` alone came without it.
 
 It also declares the Keycloak dev service, on the Maven plugin and for the tests, and leaves commented keys in `vidocq.properties`, for you to fill: without a key, xref:configuration.adoc#key-of-the-issuer[no token is read].
 

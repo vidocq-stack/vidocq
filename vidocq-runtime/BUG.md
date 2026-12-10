@@ -26,9 +26,26 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   so the UI module needs no `requires` it would not use.
 - **Investigations**:
   - 2026-12-10: found after the ParisJUG demo. A sweep of every descriptor against its pom and `module-info.java`
-    found no other missing link: Health and Metrics depend on the REST extension for their own endpoints only
-    (`INTERNAL` of `ExtensionCatalogTest`), the migration extensions read the pool's coordinates and need no
-    `DataSource`, and `jdbc-telemetry` is a companion of the pool and Telemetry.
+    found one more, BUG-20261210-145 (JWT without REST). The others hold: Health and Metrics depend on the REST
+    extension for their own endpoints only (`INTERNAL` of `ExtensionCatalogTest`), the migration extensions read
+    the pool's coordinates and need no `DataSource`, and `jdbc-telemetry` is a companion of the pool and Telemetry.
+
+## BUG-20261210-145 — `jwt-cervantes` comes without the REST extension, whose resources it protects (Vidocq/vidocq#1016)
+
+- **Date**: 2026-12-10
+- **Status**: OPEN, fix in progress
+- **Module**: `vidocq-runtime-cervantes-jwt-extension` (its pom and `extension.properties`), `vidocq-runtime-tooling`
+  (`extension-catalog.properties`)
+- **Symptom**: `vidocq create -x jwt-cervantes` and `vidocq extension add jwt-cervantes` write JWT and Config, not
+  Cassini. The token is checked by a filter of the Jakarta REST runtime (`cervantes-jaxrs`), so without Cassini the
+  extension has nothing to protect and nothing says so.
+- **Minimal reproduction**: `KnownExtensionsTest.jwtComesWithTheRestExtension`, red before the fix
+  (`withRequired(jwt-cervantes)` gave `[config-ravel, jwt-cervantes]`).
+- **Cause**: the descriptor named `config-ravel` only. In Vidocq, Jakarta REST is Cassini: the maintainer's ruling
+  (2026-12-10) is that an extension names the extensions it is useless without.
+- **Fix**: the descriptor names `rest-cassini` in `requires-extensions` and in `brings-extensions` (the resources
+  it protects are the application's, compiled with Cassini's codegen bundle), and the pom depends on
+  `vidocq-runtime-cassini-rest-extension`, as Health and Metrics do.
 
 ## BUG-20261209-140 — `vidocq.properties` written in UTF-8 reads `SÃ©bastien` (Vidocq/vidocq#1005)
 

@@ -151,6 +151,17 @@ class KnownExtensionsTest {
         assertEquals(Set.of("openapi-grimm"), KnownExtensions.brought(List.of("openapi-ui-grimm")));
     }
 
+    /**
+     * BUG-20261210-145: MicroProfile JWT checks the bearer token of a request to a Jakarta REST resource, and Vidocq's
+     * Jakarta REST is Cassini. Alone, it was added without the resources it protects.
+     */
+    @Test
+    void jwtComesWithTheRestExtension() {
+        assertEquals(List.of("config-ravel", "rest-cassini", "jwt-cervantes"),
+                KnownExtensions.withRequired(List.of("jwt-cervantes")));
+        assertEquals(Set.of("rest-cassini"), KnownExtensions.brought(List.of("jwt-cervantes")));
+    }
+
     /** vidocq#232: the module compiles its pages into itself, so it requires the Ibarra and Peano APIs directly. */
     @Test
     void ibarraPagesRequiresTheApisItsCompiledPagesUse() {

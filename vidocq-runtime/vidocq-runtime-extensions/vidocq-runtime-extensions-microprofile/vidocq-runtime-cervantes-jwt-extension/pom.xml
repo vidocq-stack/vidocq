@@ -49,6 +49,11 @@
             <artifactId>vidocq-runtime-ravel-config-extension</artifactId>
         </dependency>
 
+        <!-- The Jakarta REST runtime whose resources the token check protects (BUG-20261210-145). -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+        </dependency>
         <!-- Needed to compile cervantes-jaxrs's module-info requires (jakarta.ws.rs). -->
         <dependency>
             <groupId>jakarta.ws.rs</groupId>
