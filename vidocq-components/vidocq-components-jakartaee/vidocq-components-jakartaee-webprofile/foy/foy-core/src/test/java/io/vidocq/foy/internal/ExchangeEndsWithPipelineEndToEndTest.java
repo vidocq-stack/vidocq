@@ -388,9 +388,13 @@ class ExchangeEndsWithPipelineEndToEndTest {
                 run(req, () -> {
                     resp.setContentType("text/plain");
                     var body = resp.getOutputStream();
-                    body.write("closed".getBytes(StandardCharsets.US_ASCII));
-                    body.flush(); // committed: the body is live, and the close ends it on the wire
-                    body.close();
+                    try {
+                        body.write("closed".getBytes(StandardCharsets.US_ASCII));
+                        body.flush(); // committed: the body is live, and the close ends it on the wire
+                        body.close();
+                    } catch (IOException _) {
+                        // a client that half-closed may beat these writes on a loaded machine: they fail, by design
+                    }
                     recordRequest(req, during, "end".equals(req.getParameter("expect")) ? BOUND_MILLIS : WINDOW_MILLIS);
                 });
             }
@@ -403,8 +407,7 @@ class ExchangeEndsWithPipelineEndToEndTest {
                         assertTrue(during.await(BOUND_MILLIS, TimeUnit.MILLISECONDS));
                     }
                     head(req, resp);
-                    resp.flushBuffer();
-                    writeUntilFailure(resp);
+                    seen.complete(flushFails(resp) || writesFail(resp) ? "write failed" : "no write failed");
                 });
             }
         };
@@ -413,9 +416,9 @@ class ExchangeEndsWithPipelineEndToEndTest {
             protected void service(HttpServletRequest req, HttpServletResponse resp) {
                 run(req, () -> {
                     head(req, resp);
-                    resp.flushBuffer();
+                    boolean failed = flushFails(resp);
                     assertTrue(during.await(BOUND_MILLIS, TimeUnit.MILLISECONDS));
-                    if (!writesFail(resp)) {
+                    if (!failed && !writesFail(resp)) {
                         seen.complete("no write failed");
                         return;
                     }
@@ -561,9 +564,17 @@ class ExchangeEndsWithPipelineEndToEndTest {
         return total > 0;
     }
 
-    /** Writes until a write fails, for at most 20 seconds. */
-    private void writeUntilFailure(HttpServletResponse resp) throws IOException {
-        seen.complete(writesFail(resp) ? "write failed" : "no write failed");
+    /**
+     * Flushes the response: whether that failed. It commits the head; when the client half-closed or left
+     * before, which a loaded machine makes likely, this first write fails as the next ones would.
+     */
+    private static boolean flushFails(HttpServletResponse resp) {
+        try {
+            resp.flushBuffer();
+            return false;
+        } catch (IOException _) {
+            return true;
+        }
     }
 
     /** Writes until a write fails, for at most 20 seconds: whether one failed. */
