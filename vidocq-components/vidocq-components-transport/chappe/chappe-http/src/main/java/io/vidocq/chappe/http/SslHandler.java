@@ -277,7 +277,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
 
     /**
      * Best-effort: wraps and writes what the engine still has to send (the alert of a rejected
-     * handshake), each write bounded by the close write timeout (always positive).
+     * handshake), each write bounded by the engine write timeout (always positive).
      *
      * @return whether bytes were written and the connection is still open, so a lingering close
      *         protects them; {@code false} when there was nothing to send (for example, the
@@ -730,7 +730,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
      * close_notify, then half-closes the socket and drains the ciphertext the peer
      * still sends. {@link #close()} completes it.
      * <p>
-     * Each write of close_notify is bounded by the close write timeout given at construction: a
+     * Each write of close_notify is bounded by the engine write timeout given at construction: a
      * client that keeps uploading but never reads leaves the send buffer full, and an unbounded
      * write would then hold the connection forever. At the deadline the socket is closed.
      */
@@ -741,7 +741,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     }
 
     /**
-     * Writes close_notify, each write bounded by the close write timeout.
+     * Writes close_notify, each write bounded by the engine write timeout.
      *
      * @return {@code false} when the connection is gone: nothing left to drain
      */
@@ -775,7 +775,7 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
      * {@link #CLOSE_LOCK_WAIT_MS} — typically a writer stalled in {@code channel.write} because
      * the peer stopped reading — close_notify is skipped and the socket is closed at once, which
      * wakes that writer (and any blocked reader) with an exception. Each write of close_notify
-     * itself is bounded by the close write timeout given at construction, which is always positive
+     * itself is bounded by the engine write timeout given at construction, which is always positive
      * (a {@code null}, zero or negative {@code writeTimeout} falls back to {@link
      * #CLOSE_WRITE_FALLBACK}): a peer that stopped reading leaves the send buffer full, and the
      * socket is then closed without it. {@code close()} therefore never blocks behind stalled I/O.

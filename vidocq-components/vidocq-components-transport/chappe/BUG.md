@@ -70,9 +70,9 @@ cause hypothesis, and status.
 - **Fix**: `offerData` copies the bytes, into the free room of the last buffer queued first while the reader has not
   taken it; a buffer opened while unread bytes are queued holds at least 4 KiB. The reader records each buffer it
   takes under the same lock before reading it, so the connection thread never appends to a buffer being read. A window
-  of 1-byte frames nobody reads now takes 17 entries and 64 KiB of buffers. A stream whose reader keeps up gets a buffer of the frame's
-  size, as before, with one copy of the frame instead of two. `offerData` now copies what it is given (it kept the
-  buffer); no signature change.
+  of 1-byte frames nobody reads now takes 17 entries and 64 KiB of buffers. A stream whose reader keeps up gets a
+  buffer of the frame's size, as before. `offerData` now copies what it is given (it kept the buffer); no signature
+  change.
 
 ## BUG-20261210-91 — TLS: the engine's own writes after the handshake had no write timeout
 
