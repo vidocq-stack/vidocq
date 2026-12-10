@@ -40,6 +40,7 @@ import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.Handler;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.HttpMethod;
+import io.vidocq.chappe.api.RequestBodyTooLargeException;
 import io.vidocq.chappe.api.RequestContext;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.ServerConfig;
@@ -47,6 +48,7 @@ import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
+import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.HttpTokens;
@@ -456,8 +458,9 @@ public final class Http2Connection {
             // holds; the peer's SETTINGS_MAX_FRAME_SIZE bounds only what is sent to it (RFC 9113
             // §4.2, BUG-20261203-15).
             Http2Frame frame = readFrame();
-            // PRIORITY frames are skipped (null)
+            // The reader skips a PRIORITY frame (null)
             if (frame != null) handleFrame(frame);
+            else handlePriority();
             endFrame();
         }
     }
@@ -494,14 +497,43 @@ public final class Http2Connection {
         if (expectingContinuationForStream < 0) deadlines.frameEnded();
     }
 
+    /** Any frame but the CONTINUATION of the pending header block is a connection error PROTOCOL_ERROR (§6.10). */
+    private Http2ConnectionException continuationExpected() {
+        return new Http2ConnectionException(
+                Http2ErrorCode.PROTOCOL_ERROR, "Expected CONTINUATION for stream " + expectingContinuationForStream);
+    }
+
+    /**
+     * A PRIORITY frame the reader skipped: its signal is deprecated, and ignored (RFC 9113 §5.3.2), but not its frame
+     * rules. Between a HEADERS frame and its CONTINUATION it is a connection error PROTOCOL_ERROR, as any other frame
+     * (§6.10, BUG-20261210-43). Of a length other than 5, a stream error FRAME_SIZE_ERROR (§6.3, BUG-20261210-42):
+     * an open stream is reset as for any error of the peer; a closed one gets RST_STREAM, counted as a frame that
+     * serves no request; one never opened, on which RST_STREAM may not be sent (§5.1), ends the connection, as
+     * §5.4.1 allows. The reader has refused one on stream 0 already (BUG-20261210-41).
+     */
+    private void handlePriority() throws IOException {
+        if (expectingContinuationForStream >= 0) throw continuationExpected();
+        int streamId = frameReader.priorityFrameSizeErrorStream();
+        if (streamId == 0) return;
+        var stream = streams.get(streamId);
+        if (stream != null) {
+            resetForPeerError(stream, Http2ErrorCode.FRAME_SIZE_ERROR);
+        } else if (streamId % 2 == 0 || streamId > lastStreamId) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.FRAME_SIZE_ERROR, "PRIORITY frame of a length other than 5 on an idle stream");
+        } else {
+            countControlFrame();
+            resetStreams.add(streamId);
+            frameWriter.writeRstStream(streamId, Http2ErrorCode.FRAME_SIZE_ERROR);
+        }
+    }
+
     private void handleFrame(Http2Frame frame) throws IOException {
         // CONTINUATION state enforcement (RFC 9113 §6.10)
         if (expectingContinuationForStream >= 0) {
             if (!(frame instanceof Http2Frame.ContinuationFrame cont)
                     || cont.streamId() != expectingContinuationForStream) {
-                throw new Http2ConnectionException(
-                        Http2ErrorCode.PROTOCOL_ERROR,
-                        "Expected CONTINUATION for stream " + expectingContinuationForStream);
+                throw continuationExpected();
             }
             handleContinuation(cont);
             return;
@@ -769,6 +801,39 @@ public final class Http2Connection {
         hpackDecoder.decode(stream.completeHeaderBlock(), (name, value) -> {}); // past the soft limit: ignored
     }
 
+    private static final String GRPC_CONTENT_TYPE = "application/grpc";
+
+    /**
+     * {@code 413} for a request whose {@code content-length} is past {@code maxRequestSize}, before the handler runs and
+     * before a byte of its body is read, as over HTTP/1.1; it used to reach the handler, and its stream was reset only
+     * once the DATA went past the limit (BUG-20261210-46). A gRPC call ({@code application/grpc...}) is left to its
+     * route, which alone exempts it from the limit (CHAPPE-025): its content type can only take the request past this
+     * early answer, never past the limit, which its DATA still meet. {@code null} when the request may be served.
+     */
+    private StatusCode declaredLengthRefusal(HttpRequestImpl request, long declared) {
+        if (declared <= config.maxRequestSize()) return null;
+        for (int i = 0; i < request.headerCount(); i++) {
+            String value = request.headerValue(i);
+            if ("content-type".equals(request.headerName(i))
+                    && value.regionMatches(true, 0, GRPC_CONTENT_TYPE, 0, GRPC_CONTENT_TYPE.length())) {
+                return null;
+            }
+        }
+        return StatusCode.PAYLOAD_TOO_LARGE;
+    }
+
+    /**
+     * The status the request of {@code stream} is refused with, {@code null} when the handler may serve it: see
+     * {@link #refusalOf}, then {@link #declaredLengthRefusal}. Its {@code content-length} is recorded on the stream.
+     */
+    private StatusCode requestRefusal(Http2Stream stream, boolean withinLimit) throws MalformedRequestException {
+        var request = stream.request();
+        StatusCode refusal = refusalOf(request, withinLimit);
+        if (!withinLimit) return refusal;
+        long declared = declareLength(stream);
+        return refusal != null ? refusal : declaredLengthRefusal(request, declared);
+    }
+
     private void completeHeaders(Http2Stream stream) throws IOException {
         ByteBuffer headerBlock = stream.completeHeaderBlock();
 
@@ -783,8 +848,7 @@ public final class Http2Connection {
 
         StatusCode refusal;
         try {
-            refusal = refusalOf(req, withinLimit);
-            if (withinLimit) declareLength(stream);
+            refusal = requestRefusal(stream, withinLimit);
         } catch (MalformedRequestException _) {
             // A malformed request is a stream error PROTOCOL_ERROR (RFC 9113 §8.1.1): no handler, and the DATA
             // already on its way is ignored (BUG-20261210-32).
@@ -1223,17 +1287,43 @@ public final class Http2Connection {
      * Runs the handler with {@link RequestContext#CURRENT} bound; a failure of the application is a 500, logged,
      * be it an exception, a class that does not link, a failed assertion or a recursion too deep (CHAPPE-054).
      */
-    private Response invokeHandler(HttpRequestImpl request) {
+    private Response invokeHandler(HttpRequestImpl request, Http2Stream stream) {
         try {
             var ctx = new RequestContext(request);
             return ScopedValue.where(RequestContext.CURRENT, ctx).call(() -> handler.handle(request));
         } catch (Exception | LinkageError | AssertionError | StackOverflowError e) {
+            IOException bodyReadFailure = stream.bodyReadFailure();
+            StatusCode clientFailure = clientBodyFailure(e, bodyReadFailure);
+            if (clientFailure != null) {
+                // The client's failure, not the application's: one line at DEBUG, with no stack trace and no value of
+                // the request, where each request of a client that resets its streams logged a WARNING and its stack
+                // trace (BUG-20261210-47). The response does not reach a stream reset meanwhile.
+                LOG.log(
+                        System.Logger.Level.DEBUG,
+                        () -> "The request body of HTTP/2 stream " + stream.streamId() + " could not be read ("
+                                + bodyReadFailure.getClass().getName() + "), answered " + clientFailure.code());
+                return Response.of(clientFailure);
+            }
             LOG.log(
                     System.Logger.Level.WARNING,
                     "The handler of " + request.method() + " " + request.path() + " failed, answered 500",
                     e);
             return Response.of(StatusCode.INTERNAL_SERVER_ERROR);
         }
+    }
+
+    /**
+     * The status a handler's {@code failure} is answered with when it is the failed read of the request body,
+     * {@code bodyReadFailure}, as is or wrapped: {@code 413} for a body past {@code maxRequestSize}, {@code 400} for
+     * a stream reset, by the client or for its error, or a read past {@code readTimeout}, as over HTTP/1.1
+     * (BUG-20261209-120). {@code null} for any other failure, the application's: a handler that caught the failed
+     * read, then failed for another reason, has a bug of its own.
+     */
+    static StatusCode clientBodyFailure(Throwable failure, IOException bodyReadFailure) {
+        if (!Causes.holds(failure, bodyReadFailure)) return null;
+        return bodyReadFailure instanceof RequestBodyTooLargeException
+                ? StatusCode.PAYLOAD_TOO_LARGE
+                : StatusCode.BAD_REQUEST;
     }
 
     // package-private for Http2ResetStreamGuardsTest
@@ -1249,7 +1339,7 @@ public final class Http2Connection {
                 request.setBody(stream.createBody());
             }
 
-            Response response = invokeHandler(request);
+            Response response = invokeHandler(request, stream);
             // Released on every exit below (see the finally block), whatever happens to the stream.
             handled = response;
 
@@ -1333,7 +1423,8 @@ public final class Http2Connection {
     /**
      * Answers {@code status} without calling the handler; the body, if any, is never read: 431 to a
      * request whose header list is past the advertised SETTINGS_MAX_HEADER_LIST_SIZE (CHAPPE-032), 400
-     * to a request whose host, {@code :authority} or {@code :scheme} is none (BUG-20261205-86). The
+     * to a request whose host, {@code :authority} or {@code :scheme} is none (BUG-20261205-86), 413
+     * to a request whose {@code content-length} is past {@code maxRequestSize} (BUG-20261210-46). The
      * other streams of the connection are untouched.
      */
     private void refuse(Http2Stream stream, boolean hasBody, StatusCode status) {
@@ -1918,6 +2009,7 @@ public final class Http2Connection {
         // used to fail the frame loop, and with it the connection (BUG-20261209-115). So is a field of another name,
         // or of a value that is no field value (BUG-20261209-118).
         boolean fieldsWellFormed = true;
+        boolean connect = false;
         for (int i = 0; i < count; i++) {
             String name = request.headerName(i);
             if (name == null) continue;
@@ -1927,18 +2019,35 @@ public final class Http2Connection {
             } else {
                 seen = checkField(name, value, seen);
                 fieldsWellFormed &= isWellFormedField(name, value);
+                connect |= PSEUDO_METHOD.equals(name) && METHOD_CONNECT.equals(value);
             }
         }
+        checkRequiredPseudoHeaders(seen, connect);
+        return applyPseudoHeaders(request, count, fieldsWellFormed);
+    }
 
-        // :method and :path are required (RFC 9113 §8.3.1)
+    private static final String METHOD_CONNECT = "CONNECT";
+
+    /**
+     * Checks that the pseudo-headers {@code seen} are the ones the request needs: {@code :method} and {@code :path}
+     * (RFC 9113 §8.3.1); for a {@code CONNECT}, {@code :method} and {@code :authority} without {@code :scheme} nor
+     * {@code :path} (§8.5). A {@code CONNECT} without {@code :path} was taken for a malformed request, and reset
+     * instead of reaching the handler as it does over HTTP/1.1 (BUG-20261210-45).
+     */
+    private static void checkRequiredPseudoHeaders(int seen, boolean connect) throws MalformedRequestException {
         if ((seen & SEEN_METHOD) == 0) {
             throw new MalformedRequestException("Missing required :method pseudo-header");
         }
-        if ((seen & SEEN_PATH) == 0) {
+        if (connect) {
+            if ((seen & (SEEN_SCHEME | SEEN_PATH)) != 0) {
+                throw new MalformedRequestException("CONNECT with :scheme or :path");
+            }
+            if ((seen & SEEN_AUTHORITY) == 0) {
+                throw new MalformedRequestException("CONNECT without :authority");
+            }
+        } else if ((seen & SEEN_PATH) == 0) {
             throw new MalformedRequestException("Missing required :path pseudo-header");
         }
-
-        return applyPseudoHeaders(request, count, fieldsWellFormed);
     }
 
     /**
@@ -1966,8 +2075,10 @@ public final class Http2Connection {
      * 9113 §8.1.1, BUG-20261210-34). Its fields must each be one decimal number, all the same: a list ({@code 5, 5}),
      * a sign, another value or two values make the request malformed, as would a length of no DATA frame to carry it.
      * The value reaches the handler as received, so {@code Request.header("content-length")} parses as a number.
+     *
+     * @return the declared length, -1 when the request declares none
      */
-    private static void declareLength(Http2Stream stream) throws MalformedRequestException {
+    private static long declareLength(Http2Stream stream) throws MalformedRequestException {
         HttpRequestImpl request = stream.request();
         String declared = null;
         for (int i = 0; i < request.headerCount(); i++) {
@@ -1978,11 +2089,13 @@ public final class Http2Connection {
             }
             declared = value;
         }
-        if (declared == null) return;
-        stream.declaredLength(Long.parseLong(declared));
+        if (declared == null) return -1;
+        long length = Long.parseLong(declared);
+        stream.declaredLength(length);
         if (stream.headersEndStream() && !stream.agreesWithDeclaredLength(0, true)) {
             throw new MalformedRequestException("content-length of a request without DATA");
         }
+        return length;
     }
 
     /** Whether {@code value} is 1 to {@value #CONTENT_LENGTH_MAX_DIGITS} ASCII digits, and nothing else. */
@@ -2089,10 +2202,35 @@ public final class Http2Connection {
             request.setHeaderValue(i, null);
         }
         request.setHeaderCount(write);
+        if (path == null) {
+            // A CONNECT, the only request without :path: its target is its :authority (RFC 9113 §8.5), as the
+            // authority-form is over HTTP/1.1 (BUG-20261210-45).
+            path = authority;
+            request.setRawUri(authority);
+        }
 
         int hosts = hostFields(request);
+        wellFormed &= authorityNotEmpty(request, authority, scheme);
         wellFormed &= reconcileHost(request, authority, hosts, scheme);
         return methodAndPathStatus(request, method, path, wellFormed && hosts >= 0 && hosts <= 1);
+    }
+
+    private static final String SCHEME_HTTP = "http";
+    private static final String SCHEME_HTTPS = "https";
+
+    /**
+     * Whether the {@code :authority} and the {@code host} fields of a request whose {@code scheme} has a mandatory
+     * authority ({@code http}, {@code https}) are not empty when present (RFC 9113 §8.3.1): an empty one names no
+     * host, and was served (BUG-20261210-44). Another scheme may have an empty authority.
+     */
+    private static boolean authorityNotEmpty(HttpRequestImpl request, String authority, String scheme) {
+        if (!SCHEME_HTTP.equalsIgnoreCase(scheme) && !SCHEME_HTTPS.equalsIgnoreCase(scheme)) return true;
+        if (authority != null && authority.isEmpty()) return false;
+        for (int i = 0; i < request.headerCount(); i++) {
+            if (HOST.equalsIgnoreCase(request.headerName(i))
+                    && request.headerValue(i).isEmpty()) return false;
+        }
+        return true;
     }
 
     /**
@@ -2120,8 +2258,8 @@ public final class Http2Connection {
     /** {@code authority} without the default port of {@code scheme}, nor an empty port. */
     private static String withoutDefaultPort(String authority, String scheme) {
         String defaultPort;
-        if ("https".equalsIgnoreCase(scheme)) defaultPort = ":443";
-        else if ("http".equalsIgnoreCase(scheme)) defaultPort = ":80";
+        if (SCHEME_HTTPS.equalsIgnoreCase(scheme)) defaultPort = ":443";
+        else if (SCHEME_HTTP.equalsIgnoreCase(scheme)) defaultPort = ":80";
         else defaultPort = null;
         String s = authority;
         if (defaultPort != null && s.endsWith(defaultPort)) s = s.substring(0, s.length() - defaultPort.length());
@@ -2146,8 +2284,12 @@ public final class Http2Connection {
         // A method is a case-sensitive token (RFC 9110 §9.1); HttpMethod.of ignores the case.
         HttpMethod resolved = HttpTokens.method(method);
         if (resolved != null) request.setMethod(resolved);
-        // :path is an origin-form, or '*' for OPTIONS, without '#' (RFC 9113 §8.3.1).
-        if (!fieldsWellFormed || !HttpTokens.isToken(method) || !RequestTargets.isHttp2Path(path, resolved)) {
+        // :path is an origin-form, or '*' for OPTIONS, without '#' (RFC 9113 §8.3.1); the target of a CONNECT, its
+        // :authority, is host:port (§8.5).
+        boolean target = resolved == HttpMethod.CONNECT
+                ? RequestTargets.isAuthorityForm(path)
+                : RequestTargets.isHttp2Path(path, resolved);
+        if (!fieldsWellFormed || !HttpTokens.isToken(method) || !target) {
             return StatusCode.BAD_REQUEST;
         }
         return resolved == null ? StatusCode.NOT_IMPLEMENTED : null;

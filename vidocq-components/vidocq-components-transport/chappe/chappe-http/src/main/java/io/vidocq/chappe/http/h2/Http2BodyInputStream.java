@@ -73,9 +73,19 @@ final class Http2BodyInputStream extends InputStream {
      * A stream reset by the peer, or cut by the end of its connection, before its END_STREAM
      * fails the read: a truncated body must never pass for a complete one. A wait for the next
      * DATA frame longer than {@code readTimeout} fails it too (CHAPPE-024), and so does a body past
-     * {@code maxRequestSize}, with {@link RequestBodyTooLargeException} (CHAPPE-025).
+     * {@code maxRequestSize}, with {@link RequestBodyTooLargeException} (CHAPPE-025). The stream keeps the
+     * first failure, which the connection then tells from a failure of the application (BUG-20261210-47).
      */
     private boolean ensureBuffer() throws IOException {
+        try {
+            return awaitBuffer();
+        } catch (IOException e) {
+            stream.bodyReadFailed(e);
+            throw e;
+        }
+    }
+
+    private boolean awaitBuffer() throws IOException {
         while (current == null || !current.hasRemaining()) {
             failIfTooLarge();
             // The flags are read before the queue: the connection thread queues a DATA frame, then records

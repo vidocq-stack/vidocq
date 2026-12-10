@@ -32,6 +32,7 @@ import java.util.Locale;
 import java.util.concurrent.TimeUnit;
 
 import io.vidocq.chappe.api.*;
+import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.RequestTargets;
 import io.vidocq.chappe.http.ws.WebSocketChannels;
@@ -429,22 +430,24 @@ public final class HttpConnection {
             // application's: 400, and a line at DEBUG, not a stack trace at WARNING (BUG-20261205-85). Only
             // when that failure is what escapes, as is or wrapped: a handler that caught it, then failed for
             // another reason, has a bug of its own, answered 500 and logged.
-            if (causedBy(e, RequestBodyInputStream.MalformedBodyException.class)) {
+            // The DEBUG lines below name the method and the class of the failure, no value of the request: neither
+            // its path nor a message that may quote a byte of its body (BUG-20261210-48).
+            if (Causes.isA(e, RequestBodyInputStream.MalformedBodyException.class)) {
                 LOG.log(
                         System.Logger.Level.DEBUG,
-                        () -> "The request body of " + request.method() + " " + request.path() + " is malformed ("
-                                + e.getMessage() + "), answered 400");
+                        () -> "The " + request.method() + " request body is malformed, answered 400");
                 return Response.of(StatusCode.BAD_REQUEST);
             }
             // A body cut short (an EOFException: the client closed before the end its framing announced), or a read
             // the connection failed (a reset, a read deadline), is the client's failure too: 400 and a line at
             // DEBUG, not a 500 and a stack trace at WARNING for each request of a client that drops its connections
             // (BUG-20261209-120). Only when the very exception that failed the read escapes, as is or wrapped.
-            if (bodyStream != null && holdsCause(e, bodyStream.readFailure())) {
+            IOException readFailure = bodyStream == null ? null : bodyStream.readFailure();
+            if (Causes.holds(e, readFailure)) {
                 LOG.log(
                         System.Logger.Level.DEBUG,
-                        () -> "The request body of " + request.method() + " " + request.path() + " could not be read ("
-                                + e.getMessage() + "), answered 400");
+                        () -> "The " + request.method() + " request body could not be read ("
+                                + readFailure.getClass().getName() + "), answered 400");
                 return Response.of(StatusCode.BAD_REQUEST);
             }
             LOG.log(
@@ -616,26 +619,7 @@ public final class HttpConnection {
      */
     private static boolean bodyTooLarge(Throwable failure, RequestBodyInputStream bodyStream) {
         if (bodyStream != null && bodyStream.failedTooLarge()) return true;
-        return causedBy(failure, RequestBodyTooLargeException.class);
-    }
-
-    /** Whether {@code failure} or one of its causes, 16 deep at most (a cycle of causes), is a {@code type}. */
-    private static boolean causedBy(Throwable failure, Class<? extends Throwable> type) {
-        Throwable t = failure;
-        for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
-            if (type.isInstance(t)) return true;
-        }
-        return false;
-    }
-
-    /** Whether {@code failure} or one of its causes, 16 deep at most, is {@code cause} itself; never for a null one. */
-    private static boolean holdsCause(Throwable failure, Throwable cause) {
-        if (cause == null) return false;
-        Throwable t = failure;
-        for (int depth = 0; t != null && depth < 16; depth++, t = t.getCause()) {
-            if (t.equals(cause)) return true; // Throwable.equals is identity: the same exception, not an equal one
-        }
-        return false;
+        return Causes.isA(failure, RequestBodyTooLargeException.class);
     }
 
     /** Whether reading the request body failed (a truncated or broken body leaves the stream unusable). */

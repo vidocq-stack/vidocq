@@ -20,6 +20,7 @@
 package io.vidocq.chappe.http.h2;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -572,5 +573,23 @@ public final class Http2Stream {
     /** Creates a Body fed by the data queue. */
     public Body createBody() {
         return Body.of(new Http2BodyInputStream(this));
+    }
+
+    // --- The failed read of the request body (BUG-20261210-47) ---
+
+    /** The first {@link IOException} a read of the request body threw; set by the reading thread. */
+    private final AtomicReference<IOException> bodyReadFailure = new AtomicReference<>();
+
+    /** Records {@code failure} unless a read of the body failed before. */
+    void bodyReadFailed(IOException failure) {
+        bodyReadFailure.compareAndSet(null, failure);
+    }
+
+    /**
+     * The first {@link IOException} a read of the request body threw, {@code null} when none failed: the connection
+     * tells it, escaping the handler, from a failure of the application.
+     */
+    IOException bodyReadFailure() {
+        return bodyReadFailure.get();
     }
 }

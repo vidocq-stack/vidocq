@@ -5,6 +5,136 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-48 — HTTP/1.1: the `DEBUG` line of a failed body read carried the path and the exception message
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-conformance`
+- **Module**: `chappe-http` (`HttpConnection.dispatch`)
+- **Origin**: review of the HTTP/2 body read fix (BUG-20261210-47); read
+- **Symptom**: the `DEBUG` lines of a malformed or failed request body read (BUG-20261205-85, BUG-20261209-120) wrote
+  the request path and the exception message as received. The message of a chunk-size failure quotes a byte of the
+  body as a character (`Invalid hex digit in chunk size: ` and the byte), a control byte included.
+- **Minimal repro**: none end to end at `DEBUG`; read.
+- **Cause**: the line was built from the request and the exception as they were.
+- **Fix**: the lines name the method (an enum) and the class of the failure, nothing the client wrote. The cause
+  walks moved to `io.vidocq.chappe.http.internal.Causes`, shared with HTTP/2. No public API change.
+
+## BUG-20261210-47 — HTTP/2: a body read the client made fail was logged at `WARNING` with its stack trace
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-conformance`
+- **Module**: `chappe-http` (`Http2Connection.invokeHandler`, `Http2BodyInputStream`, `Http2Stream`)
+- **Origin**: review of the HTTP/2 hardening batch; reproduced in an integration test
+- **Symptom**: a handler whose body read failed, and let the failure escape, was logged at `WARNING` with the method,
+  the path and a stack trace, then answered `500`. A client makes the read fail at will: it resets its stream mid-body,
+  sends a body that does not add up to its `content-length` (BUG-20261210-34 resets the stream), stalls past
+  `readTimeout`, or goes past `maxRequestSize`. One `WARNING` and one stack trace per request filled the logs.
+- **Minimal repro**: `Http2BodyReadFailureLogTest` (chappe-tests): `content-length: 5`, then `abc` with `END_STREAM`,
+  to a handler that wraps its failed read in an `UncheckedIOException`; the `WARNING` came, no `DEBUG` line. Red
+  before the fix.
+- **Cause**: HTTP/1.1 tells such a failure from the application's since BUG-20261209-120; HTTP/2 never did.
+- **Fix**: the stream keeps the first `IOException` a read of its body threw. When that very exception escapes the
+  handler, as is or as a cause, the request is answered `400` (`413` for a body past `maxRequestSize`), which a
+  reset stream never receives, and one line goes to `DEBUG`: the stream id and the class of the failure, no stack
+  trace, no value of the request. Any other failure stays a `500` with its `WARNING`. No public API change.
+
+## BUG-20261210-46 — HTTP/2: a `content-length` past `maxRequestSize` was not answered `413` up front
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-conformance`
+- **Module**: `chappe-http` (`Http2Connection.completeHeaders`)
+- **Origin**: review of the HTTP/2 `content-length` fix (BUG-20261210-34); reproduced in a unit test
+- **Symptom**: HTTP/1.1 answers `413` to a `Content-Length` past `maxRequestSize` before the handler runs. Over
+  HTTP/2 the request reached the handler, which could start work on it, and was refused only once its DATA went past
+  the cap (`413` or `RST_STREAM(CANCEL)`).
+- **Minimal repro**: `Http2DeclaredLengthLimitUnitTest.aDeclaredLengthPastTheLimitIsAnswered413`: `200`, the handler
+  ran. Red before the fix.
+- **Cause**: the declared length was checked against the DATA received, never against the cap.
+- **Fix**: a request whose declared length is past `maxRequestSize` is refused with `413` before the handler runs,
+  through the path of the other refusals (`400`, `431`), which resets a body still arriving with
+  `RST_STREAM(NO_ERROR)`. A request whose `content-type` starts with `application/grpc` is left to its route, which
+  alone can exempt it from the cap (CHAPPE-025); the cap still meets its DATA when the route does not. A `400`
+  refusal wins over the `413`. No public API change.
+
+## BUG-20261210-45 — HTTP/2: a `CONNECT` request was reset as malformed
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-conformance`
+- **Module**: `chappe-http` (`Http2Connection` pseudo-headers)
+- **Origin**: review of the HTTP/2 malformed request fix (BUG-20261210-32); reproduced in a unit test
+- **Symptom**: RFC 9113 §8.5 makes a `CONNECT` carry `:method` and `:authority` alone, without `:scheme` nor
+  `:path`. Chappe reset its stream with `RST_STREAM(PROTOCOL_ERROR)` for the missing `:path`, where HTTP/1.1 hands
+  `CONNECT host:port` to the handler (a router answers `405` or `404`). A `CONNECT` with `:scheme` and `:path`,
+  malformed, was served as any request.
+- **Minimal repro**: `Http2AuthorityAndConnectUnitTest.aConnectReachesTheHandler` (reset, no handler) and
+  `aConnectWithAPathIsMalformed` (served); red before the fix.
+- **Cause**: `:path` was required of every method.
+- **Fix**: a `CONNECT` (case-sensitive) needs `:authority` and must carry neither `:scheme` nor `:path`, or its
+  stream is reset with `PROTOCOL_ERROR`; its `:authority` is its target and must be `host:port`, or the request gets
+  `400`, as the authority-form over HTTP/1.1. It then reaches the handler with `req.method()` `CONNECT`. Chappe does
+  not tunnel: the handler answers it as any request. No public API change.
+
+## BUG-20261210-44 — HTTP/2: an empty `:authority` or `host` was accepted over `http` and `https`
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-conformance`
+- **Module**: `chappe-http` (`Http2Connection` pseudo-headers)
+- **Origin**: review of the HTTP/2 malformed request fix (BUG-20261210-32); reproduced in a unit test
+- **Symptom**: RFC 9113 §8.3.1: when `:scheme` has a mandatory authority (`http`, `https`), `:authority` and `host`,
+  if present, must not be empty. An empty one was served, and the handler read an empty `Host`.
+- **Minimal repro**: `Http2AuthorityAndConnectUnitTest.anEmptyAuthorityIsRefused` and `anEmptyHostIsRefused`: `200`.
+  Red before the fix.
+- **Cause**: `HostSyntax.isHost` accepts an empty value, as HTTP/1.1 needs (RFC 9110 §7.2).
+- **Fix**: over `http` and `https` (any case), an empty `:authority` or `host` gets `400` on its stream. Another scheme
+  keeps an empty authority. A request without either is still served: refusing it is what §8.3.1 asks too, but it may
+  break clients that send none; left open. No public API change.
+
+## BUG-20261210-43 — HTTP/2: a `PRIORITY` frame between `HEADERS` and `CONTINUATION` was skipped
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-conformance`
+- **Module**: `chappe-http` (`Http2Connection.frameLoop`)
+- **Origin**: reading for BUG-20261210-41; reproduced in a unit test
+- **Symptom**: RFC 9113 §6.10 makes any frame but the `CONTINUATION` of a pending header block a connection error
+  `PROTOCOL_ERROR`. The reader returns `null` for a `PRIORITY` frame, and the frame loop skipped `null` before the
+  check, so a `PRIORITY` frame inside a header block was ignored.
+- **Minimal repro**: `Http2PriorityFrameUnitTest.aPriorityFrameInsideAHeaderBlockEndsTheConnection`: no `GOAWAY`. Red
+  before the fix.
+- **Cause**: the `CONTINUATION` check sat in `handleFrame`, which a skipped frame never reached.
+- **Fix**: a skipped `PRIORITY` frame goes through the same check: `GOAWAY(PROTOCOL_ERROR)`. No public API change.
+
+## BUG-20261210-42 — HTTP/2: a `PRIORITY` frame of a length other than 5 was skipped
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-conformance`
+- **Module**: `chappe-http` (`Http2FrameReader`, `Http2Connection`)
+- **Origin**: review of the HTTP/2 frame size fix (BUG-20261210-31); reproduced in a unit test
+- **Symptom**: RFC 9113 §6.3 makes a `PRIORITY` frame whose length is not 5 a stream error `FRAME_SIZE_ERROR`. Its
+  bytes were skipped, whatever their number.
+- **Minimal repro**: `Http2PriorityFrameUnitTest`: a frame of 4 bytes on an open stream, of 6 on a closed one, of 0 on
+  an idle one; no reset, no `GOAWAY`. Red before the fix.
+- **Cause**: the reader skipped the frame without looking at it.
+- **Fix**: the reader still returns `null`, so `Http2Frame` keeps its permitted types (no source break for an
+  exhaustive switch), and keeps the stream for `priorityFrameSizeErrorStream()`, package-private. The connection
+  resets an open stream with `RST_STREAM(FRAME_SIZE_ERROR)`, counted against the peer's reset budget; answers a
+  closed one with the same frame, counted as a frame that serves no request; and ends the connection with
+  `GOAWAY(FRAME_SIZE_ERROR)` for a stream never opened, on which `RST_STREAM` may not be sent (§5.1), as §5.4.1
+  allows. The gRPC client ignores the stream error, as before. No public API change.
+
+## BUG-20261210-41 — HTTP/2: a `PRIORITY` frame on stream 0 was skipped
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-h2-conformance`
+- **Module**: `chappe-http` (`Http2FrameReader`)
+- **Origin**: review of the HTTP/2 frame size fix (BUG-20261210-31); reproduced in a unit test
+- **Symptom**: RFC 9113 §6.3 makes a `PRIORITY` frame on stream 0 a connection error `PROTOCOL_ERROR`; it was
+  skipped.
+- **Minimal repro**: `Http2PriorityFrameUnitTest.aPriorityFrameOnStreamZeroEndsTheConnection`: no `GOAWAY`. Red
+  before the fix.
+- **Cause**: the reader skipped the frame without looking at its stream.
+- **Fix**: the reader throws `Http2ConnectionException(PROTOCOL_ERROR)`: the server answers `GOAWAY(PROTOCOL_ERROR)`,
+  and the gRPC client, which reads with the same reader, ends its connection too. No public API change.
+
 ## BUG-20261210-35 — `Host` accepted an empty host before a port, and sub-delims in a host name
 
 - **Date**: 2026-12-10

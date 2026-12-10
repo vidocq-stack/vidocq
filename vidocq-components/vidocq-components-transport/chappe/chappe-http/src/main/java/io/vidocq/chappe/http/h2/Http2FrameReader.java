@@ -47,12 +47,18 @@ public final class Http2FrameReader {
 
     private static final Runnable NOTHING = () -> {};
 
+    /** The length of every PRIORITY frame (RFC 9113 §6.3). */
+    private static final int PRIORITY_FRAME_LENGTH = 5;
+
     private final ByteBuffer buffer;
     private final ReadableByteChannel channel;
     private final Runnable beforeMidFrameRead;
 
     /** Whether a byte of the frame being read has arrived: a read from then on waits mid-frame. */
     private boolean frameBegun;
+
+    /** The stream of the PRIORITY frame of a length other than 5 the last read skipped; 0 for any other frame. */
+    private int priorityFrameSizeErrorStream;
 
     /**
      * Creates a new reader backed by the given buffer and channel.
@@ -90,6 +96,7 @@ public final class Http2FrameReader {
      * @throws IOException              on I/O error
      */
     public Http2Frame readFrame(int maxFrameSize) throws IOException {
+        priorityFrameSizeErrorStream = 0;
         frameBegun = buffer.hasRemaining();
         ensureReadable(FRAME_HEADER_SIZE);
         frameBegun = true;
@@ -112,10 +119,7 @@ public final class Http2FrameReader {
         return switch (type) {
             case Http2Frame.TYPE_DATA -> readDataFrame(streamId, flags, length);
             case Http2Frame.TYPE_HEADERS -> readHeadersFrame(streamId, flags, length);
-            case Http2Frame.TYPE_PRIORITY -> {
-                skipBytes(length);
-                yield null;
-            }
+            case Http2Frame.TYPE_PRIORITY -> skipPriorityFrame(streamId, length);
             case Http2Frame.TYPE_RST_STREAM -> readRstStreamFrame(streamId, flags, length);
             case Http2Frame.TYPE_SETTINGS -> readSettingsFrame(streamId, flags, length);
             case Http2Frame.TYPE_PING -> readPingFrame(streamId, flags, length);
@@ -207,6 +211,31 @@ public final class Http2FrameReader {
 
         return new Http2Frame.HeadersFrame(
                 streamId, flags, ByteBuffer.wrap(headerBytes), hasPriority, streamDependency, weight);
+    }
+
+    /**
+     * Skips a PRIORITY frame, whose signal is deprecated (RFC 9113 §5.3.2), once its frame rules are checked (§6.3):
+     * on stream 0 it is a connection error PROTOCOL_ERROR (BUG-20261210-41). Of a length other than 5 it is a stream
+     * error FRAME_SIZE_ERROR, which only the connection can answer: the stream is kept for
+     * {@link #priorityFrameSizeErrorStream()} (BUG-20261210-42).
+     *
+     * @return {@code null}, as for every PRIORITY frame
+     */
+    private Http2Frame skipPriorityFrame(int streamId, int length) throws Http2ConnectionException {
+        if (streamId == 0) {
+            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "PRIORITY frame on stream 0");
+        }
+        if (length != PRIORITY_FRAME_LENGTH) priorityFrameSizeErrorStream = streamId;
+        skipBytes(length);
+        return null;
+    }
+
+    /**
+     * The stream of the PRIORITY frame the last {@link #readFrame} skipped when its length was not 5: a stream error
+     * FRAME_SIZE_ERROR (RFC 9113 §6.3); 0 when that frame was another one, or a PRIORITY frame of 5 bytes.
+     */
+    int priorityFrameSizeErrorStream() {
+        return priorityFrameSizeErrorStream;
     }
 
     private Http2Frame.RstStreamFrame readRstStreamFrame(int streamId, int flags, int length) throws IOException {

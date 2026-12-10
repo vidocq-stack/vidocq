@@ -275,20 +275,23 @@ class HostAuthorityValidationTest {
         }
     }
 
-    /** Without {@code :authority}, or with an empty one, {@code uri()} read {@code admin} as its authority. */
+    /**
+     * Without {@code :authority}, {@code uri()} read {@code admin} as its authority. An empty one, which used to be
+     * served the same way, is refused (RFC 9113 §8.3.1, BUG-20261210-44).
+     */
     @Test
     void anHttp2PathThatStartsWithTwoSlashesNeverNamesAnAuthority() throws IOException {
         try (var h2 = H2TestConnection.open(server.port())) {
             // One stream at a time: reply() skips the frames of the other streams.
-            int stream = 1;
-            for (String authority : new String[] {"", null}) {
-                h2.headers(stream, true, block("GET", authority, "//admin/public"));
-                h2.flush();
-                var reply = h2.reply(stream);
-                assertEquals("200", reply.status(), String.valueOf(authority));
-                assertEquals("null|//admin/public|//admin/public", reply.body());
-                stream += 2;
-            }
+            h2.headers(1, true, block("GET", null, "//admin/public"));
+            h2.flush();
+            var reply = h2.reply(1);
+            assertEquals("200", reply.status());
+            assertEquals("null|//admin/public|//admin/public", reply.body());
+
+            h2.headers(3, true, block("GET", "", "//admin/public"));
+            h2.flush();
+            assertEquals("400", h2.reply(3).status());
         }
     }
 
