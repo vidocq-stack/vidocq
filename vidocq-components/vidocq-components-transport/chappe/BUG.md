@@ -102,6 +102,30 @@ cause hypothesis, and status.
   PRIORITY on HEADERS) and throw `FRAME_SIZE_ERROR`. A pad length of the whole payload or more stays a
   `PROTOCOL_ERROR` (§6.1). No public API change.
 
+## BUG-20261210-2 — `StaticFileHandler`: the in-memory cache had no bound and keyed each alias of a path apart
+
+- **Date**: 2026-12-10
+- **Status**: FIXED on `fix/chappe-websocket-static-grpc`
+- **Module**: `chappe-api` (`StaticFileHandler`)
+- **Origin**: security review; reproduced
+- **Symptom**: with `cacheInMemory(true)` (`cache-in-memory` in Vidocq, off by default, on in every runtime example)
+  each request path that resolved to a file of 64 KiB or less took an entry of its own, holding its own copy of the
+  bytes, with no bound on the entries or the bytes and no eviction. The key was the request path, raw but for `..`
+  and NUL, while the file system source normalizes it: `/./a.js`, `/././a.js`, `//a.js`, `/.//a.js` all reach one
+  file, up to the 8 KiB request target. 1,500 aliases of one 60 KiB file on one connection grew the heap by about
+  82 MiB; requests with no credentials grow it without end (CWE-770). A jar or a named module refuses `.` and empty
+  segments; a file system source or an exploded class path (dev mode) does not.
+- **Minimal repro**: `StaticFileHandlerCacheTest.anAliasOfACachedPathIsServedFromTheSameEntry` and
+  `aFileInAFolderIsCachedOnceWhateverItsAlias`: the file changed on disk after `/a.txt` was cached, `/./a.txt` read
+  the new content from a new entry; red before the fix.
+- **Cause**: the cache was a `ConcurrentHashMap` keyed by the raw relative path, filled without a check.
+- **Fix**: the key drops the empty and `.` segments of the path (a trailing slash kept for a folder), so the aliases
+  find one entry; the requests are still resolved from the path as sent. The cache holds at most 1024 entries
+  (`MAX_CACHE_ENTRIES`) and 16 MiB (`MAX_CACHE_BYTES`): past either, a file is served from its source, with
+  `Last-Modified` and no `ETag`, and is not read into memory. Additions take a lock; a lookup takes none. No public
+  API change; the bounds are not configurable. Aliases the key does not see (a different case on a case-insensitive
+  file system, a symbolic link) still take entries of their own, within the bounds.
+
 ## BUG-20261209-118 — HTTP/2: forbidden characters in field names and values reached the handler
 
 - **Date**: 2026-12-09

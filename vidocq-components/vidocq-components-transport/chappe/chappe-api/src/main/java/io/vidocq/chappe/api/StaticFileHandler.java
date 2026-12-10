@@ -46,6 +46,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
 /**
@@ -74,6 +75,12 @@ public final class StaticFileHandler implements Handler {
 
     private static final int MAX_CACHE_ENTRY_SIZE = 64 * 1024; // max 64 KB per entry
 
+    /** Most files the in-memory cache holds; a file past it is served from its source (BUG-20261210-2). */
+    static final int MAX_CACHE_ENTRIES = 1024;
+
+    /** Most bytes the in-memory cache holds; a file past it is served from its source (BUG-20261210-2). */
+    static final long MAX_CACHE_BYTES = 16L * 1024 * 1024;
+
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String CACHE_CONTROL = "Cache-Control";
     private static final String LAST_MODIFIED = "Last-Modified";
@@ -96,6 +103,12 @@ public final class StaticFileHandler implements Handler {
     private final boolean preferPrecompressed;
     private final boolean cleanUrls;
     private final ConcurrentHashMap<String, CachedResource> cache;
+
+    /** Guards the additions to {@link #cache} and {@link #cachedBytes}; a lookup takes no lock. */
+    private final ReentrantLock cacheLock = new ReentrantLock();
+
+    /** The bytes {@link #cache} holds, under {@link #cacheLock}. */
+    private long cachedBytes;
 
     private StaticFileHandler(Builder builder) {
         this.sources = List.copyOf(builder.sources);
@@ -163,20 +176,66 @@ public final class StaticFileHandler implements Handler {
         return null;
     }
 
-    /** The in-memory cache, then the sources in order (fallback chain); {@code null} when nothing matches. */
+    /**
+     * The in-memory cache, then the sources in order (fallback chain); {@code null} when nothing matches. The cache
+     * is keyed by the path without its empty and {@code .} segments, which name the same file: {@code /./a.js} and
+     * {@code //a.js} find the entry of {@code /a.js} (BUG-20261210-2).
+     */
     private Response serveFromSources(Request request, String relative) throws IOException {
-        if (cache != null) {
-            var cached = cache.get(relative);
+        String key = cache != null ? cacheKey(relative) : null;
+        if (key != null) {
+            var cached = cache.get(key);
             if (cached != null) {
                 return serveCached(request, cached, StatusCode.OK);
             }
         }
         var resource = resolveFirst(relative);
         if (resource == null) return null;
-        if (cache != null && resource.size() >= 0 && resource.size() <= MAX_CACHE_ENTRY_SIZE) {
-            return serveCached(request, cacheResource(relative, resource), StatusCode.OK);
-        }
-        return serveResource(request, resource, StatusCode.OK);
+        var cached = key != null ? cacheResource(key, resource) : null;
+        return cached != null
+                ? serveCached(request, cached, StatusCode.OK)
+                : serveResource(request, resource, StatusCode.OK);
+    }
+
+    /**
+     * The cache key of a relative path: its segments but the empty ones and {@code .}, a trailing slash kept for a
+     * folder. {@code ..} never gets here: {@link #handle} refuses it.
+     */
+    static String cacheKey(String relative) {
+        if (isCanonical(relative)) return relative;
+        var key = new StringBuilder(relative.length());
+        int start = 0;
+        int slash;
+        do {
+            slash = relative.indexOf('/', start);
+            int end = slash < 0 ? relative.length() : slash;
+            if (!isEmptyOrDot(relative, start, end)) {
+                if (!key.isEmpty()) key.append('/');
+                key.append(relative, start, end);
+            }
+            start = end + 1;
+        } while (slash >= 0);
+        if (!key.isEmpty() && namesAFolder(relative)) key.append('/');
+        return key.toString();
+    }
+
+    /** Whether a relative path holds no empty segment but a trailing one, and no {@code .} segment. */
+    private static boolean isCanonical(String relative) {
+        return !relative.startsWith("/")
+                && !relative.contains("//")
+                && !relative.startsWith("./")
+                && !relative.contains("/./")
+                && !relative.endsWith("/.")
+                && !relative.equals(".");
+    }
+
+    private static boolean isEmptyOrDot(String path, int start, int end) {
+        return end == start || (end == start + 1 && path.charAt(start) == '.');
+    }
+
+    /** Whether a relative path ends as a folder does: with a slash, or a {@code .} segment. */
+    private static boolean namesAFolder(String relative) {
+        return relative.endsWith("/") || relative.endsWith("/.");
     }
 
     /**
@@ -295,7 +354,13 @@ public final class StaticFileHandler implements Handler {
         return builder.build();
     }
 
+    /**
+     * The resource read into a cache entry, kept under {@code key} while the cache has room for it; {@code null},
+     * nothing read, when it is larger than an entry may be or the cache is full: it is then served from its source.
+     */
     private CachedResource cacheResource(String key, ResolvedResource resource) throws IOException {
+        long size = resource.size();
+        if (size < 0 || size > MAX_CACHE_ENTRY_SIZE || !cacheHasRoomFor(size)) return null;
         byte[] data;
         try (var is = resource.inputStream()) {
             data = is.readAllBytes();
@@ -303,8 +368,28 @@ public final class StaticFileHandler implements Handler {
         String etag = "\"" + computeEtag(data) + "\"";
         String contentType = MimeTypes.detect(resource.name());
         var cached = new CachedResource(data, contentType, etag);
-        cache.put(key, cached);
+        cacheLock.lock();
+        try {
+            var existing = cache.get(key);
+            if (existing != null) return existing;
+            // Filled by another request since the check above: served from memory this once, not kept.
+            if (!cacheHasRoomFor(data.length)) return cached;
+            cache.put(key, cached);
+            cachedBytes += data.length;
+        } finally {
+            cacheLock.unlock();
+        }
         return cached;
+    }
+
+    /** Whether the cache may take one more entry of {@code size} bytes. */
+    private boolean cacheHasRoomFor(long size) {
+        cacheLock.lock();
+        try {
+            return cache.size() < MAX_CACHE_ENTRIES && cachedBytes + size <= MAX_CACHE_BYTES;
+        } finally {
+            cacheLock.unlock();
+        }
     }
 
     private static String computeEtag(byte[] data) {
@@ -641,7 +726,12 @@ public final class StaticFileHandler implements Handler {
             return this;
         }
 
-        /** Enables in-memory cache for small classpath resources (< 64 KB). */
+        /**
+         * Enables an in-memory cache of the files of 64 KiB or less: their bytes and an {@code ETag}. A file is cached
+         * once, whatever alias of its path a request uses ({@code /a.js}, {@code /./a.js}, {@code //a.js}). The cache
+         * holds at most 1024 files and 16 MiB; past either, a file is served from its source, uncached. An entry is
+         * never refreshed: a file changed on disk is served as it was cached.
+         */
         public Builder cacheInMemory(boolean enabled) {
             this.cacheInMemory = enabled;
             return this;

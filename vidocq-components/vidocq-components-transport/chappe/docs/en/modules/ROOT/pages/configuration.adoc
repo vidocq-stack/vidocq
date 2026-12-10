@@ -407,6 +407,10 @@ Behaviour change:: Up to 0.5.0, from `classpath` in a packaged application and i
 *When to change them.* `cache-control` with a long `max-age` for files whose name changes with their content (`app.3f9a1c.js`), a short one for the pages. `cache-in-memory` for many small files in the jar.
 
 *What you lose with `cache-in-memory`.* A file that changes keeps its old content until the application restarts, on disk too. Leave it off for a folder you update in place.
+
+*How much it holds* [.tag-new]#NEW#. At most 1024 files and 16 MiB together. Past either, a file is served from its source, with `Last-Modified` and no `ETag`, and is not kept. A file is kept once whatever the spelling of its path: `/./app.js` and `//app.js` find the entry of `/app.js`.
+
+Behaviour change:: Up to 0.5.0 the cache had no bound, and each spelling of a path took an entry of its own: requests for `/./app.js`, `/././app.js` and so on grew the memory of the server without end.
 ====
 
 [#declarative-mounts-modules]
@@ -826,7 +830,7 @@ Router router = Router.builder()
 
 | `cacheInMemory(boolean)`
 | `false`
-| Keeps the files of up to 64 KB in memory: <<cache-explained,what you lose>>.
+| Keeps the files of up to 64 KB in memory, 1024 files and 16 MiB at most: <<cache-explained,what you lose>>.
 
 | `preferPrecompressed(boolean)`
 | `false`
