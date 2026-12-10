@@ -22,12 +22,18 @@ package io.vidocq.champollion.jsonp.internal;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonString;
+import jakarta.json.JsonStructure;
 import jakarta.json.JsonValue;
 
 import java.util.ArrayDeque;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.Deque;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Bound on the work a JSON Patch of an untrusted client can force (BUG-20261206-107). A {@code copy} inserts its value
@@ -76,7 +82,7 @@ final class PatchLimits {
      * found there again: a value a patch moves back and forth is the same instance, and so are the values a container
      * rebuilt around them still holds, so one {@code apply} walks each of them once (BUG-20261210-63).
      */
-    static int levels(JsonValue value, int cap, Map<JsonValue, Integer> known) {
+    static int levels(JsonValue value, int cap, KnownLevels known) {
         if (!isContainer(value)) return 0;
         Integer cached = known.get(value);
         if (cached != null) return cached;
@@ -120,7 +126,7 @@ final class PatchLimits {
         }
 
         /** The next child that is a container not known yet; the others are folded in on the way. */
-        JsonValue nextUnknownContainer(Map<JsonValue, Integer> known) {
+        JsonValue nextUnknownContainer(KnownLevels known) {
             while (children.hasNext()) {
                 JsonValue child = children.next();
                 Integer levels = isContainer(child) ? known.get(child) : Integer.valueOf(0);
@@ -132,6 +138,79 @@ final class PatchLimits {
 
         void fold(int levels) {
             deepest = Math.max(deepest, levels);
+        }
+    }
+
+    /**
+     * The levels of the containers one {@code apply} has walked, by identity, for {@link PatchLimits#levels} (BUG-20261210-63).
+     * A container stays until an operation rebuilds it ({@link #forget}) or a sweep no longer finds it in the document.
+     * An operation that removes or replaces a container, or the whole document, drops it without rebuilding it: kept,
+     * each version of a wide object moved, then dropped, stayed in memory until {@code apply} returned.
+     *
+     * <p>A sweep keeps the containers the document holds and forgets the others. It runs once the containers walked
+     * since the previous sweep hold more values than the document held then, and more than {@link #SWEEP_FLOOR}:
+     * what the cache keeps beyond the document is at most what was walked since the last sweep plus what the document
+     * held then, and a sweep costs no more than the walks before it and the operations that grew the document.</p>
+     */
+    static final class KnownLevels {
+        /** The fewest values walked since the last sweep that call for the next. */
+        static final long SWEEP_FLOOR = 1_024;
+
+        private Map<JsonValue, Integer> levels = new IdentityHashMap<>();
+        /** The containers walked since the last sweep, each counted once and once per child. */
+        private long walked;
+        /** {@link #walked} past this calls for a sweep: the values the document held at the last sweep. */
+        private long sweepAt = SWEEP_FLOOR;
+
+        Integer get(JsonValue container) {
+            return levels.get(container);
+        }
+
+        void put(JsonValue container, int count) {
+            levels.put(container, count);
+            walked += 1L + children(container).size();
+        }
+
+        /** Forgets {@code container}, which an operation rebuilt: the first line, before a sweep. */
+        void forget(JsonValue container) {
+            levels.remove(container);
+        }
+
+        int size() {
+            return levels.size();
+        }
+
+        /**
+         * Keeps only the containers {@code root} holds, when enough was walked since the last sweep. The walk goes
+         * through each container of the document once, by identity, with its own stack, and asks no value its type.
+         */
+        void sweepIfDue(JsonStructure root) {
+            if (walked <= sweepAt) return;
+            Map<JsonValue, Integer> kept = new IdentityHashMap<>();
+            Set<JsonValue> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+            Deque<JsonValue> pending = new ArrayDeque<>();
+            seen.add(root);
+            pending.push(root);
+            long values = 0;
+            while (!pending.isEmpty()) {
+                JsonValue container = pending.pop();
+                Integer count = levels.get(container);
+                if (count != null) kept.put(container, count);
+                Collection<JsonValue> children = children(container);
+                values += 1L + children.size();
+                for (JsonValue child : children) {
+                    if (child instanceof JsonStructure && seen.add(child)) pending.push(child);
+                }
+            }
+            levels = kept;
+            walked = 0;
+            sweepAt = Math.max(SWEEP_FLOOR, values);
+        }
+
+        private static Collection<JsonValue> children(JsonValue container) {
+            if (container instanceof JsonObject object) return object.values();
+            if (container instanceof JsonArray array) return array;
+            return List.of();
         }
     }
 

@@ -38,12 +38,25 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   rebuilt by an operation (`replace /w/k0`) and then walked (`move /w -> /a/w`) stayed alive until `apply` returned:
   1.8 GB live for a 10,000-member object and a 680 KB patch, `OutOfMemoryError` under `-Xmx256m`. The pointer now
   hands each container a mutation rebuilds (the root down to the one the last token changed) to the patch, which
-  drops its count, so the cache keeps what the document holds; a container shared through a copy is walked again at
-  most once per copy, and copies are bounded. `theContainersAnOperationRebuildsAreForgotten` and
+  drops its count; a container shared through a copy is walked again at most once per copy, and copies are bounded.
+  `theContainersAnOperationRebuildsAreForgotten` and
   `theContainersRebuiltUnderAMovedParentAreForgotten` count the containers kept after 300 rounds (2 and 3; 300 and
   more before). A scalar was also refused at a level past the limit of a document built deeper, where the first
   version accepted it: a scalar adds no level and is never refused (`aScalarIsNeverRefused`). A pointer took
   10,001 tokens where 10,000 is its limit (`aPointerHoldsTenThousandTokensAtMost`).
+- **Found in the third review**: a container that a `remove` or a `replace` drops, alone, with an uncounted parent,
+  or with the whole document (`replace ""`), is not rebuilt, so its count stayed. An object of 10,000 members under
+  n keys plus `q:{}`, and n rounds `add /pi/x`, `move /pi -> /q/t`, `remove /q/t`: 133 MB kept for n = 300,
+  `OutOfMemoryError` under `-Xmx256m` for n = 1,000. The cache (`PatchLimits.KnownLevels`) now also counts the
+  values of the containers it walks, and once those walked since the last sweep pass what the document held then
+  (1,024 at least), it keeps only the containers the document holds, found by a walk by identity with its own stack.
+  What it keeps beyond the document is at most what was walked since the last sweep plus what the document held
+  then; a sweep costs no more than the walks before it and the operations that grew the document. Under
+  `-Xmx256m`, the three shapes (remove, parent removed, whole document replaced) apply at n = 1,000 in 230 to
+  310 ms; 2,000 pairs `move /x -> /a/x`, `move /a/x -> /x` over an array of 100,000 values take 3 to 12 ms.
+  `aContainerRemovedFromTheDocumentIsForgotten`, `aContainerReplacedInTheDocumentIsForgotten`,
+  `aContainerDroppedWithItsParentIsForgotten` and `aContainerDroppedWithTheWholeDocumentIsForgotten` count the
+  containers kept after 300 rounds (at most 3; 300 before).
 - **Limit used**: the system property, or the default. A JSON Patch has no factory, so a limit set on a parser or
   reader factory does not reach it; `configuration.adoc` says so.
 - **Change of behaviour**: a patch whose result would nest past the limit is refused where it was applied (or

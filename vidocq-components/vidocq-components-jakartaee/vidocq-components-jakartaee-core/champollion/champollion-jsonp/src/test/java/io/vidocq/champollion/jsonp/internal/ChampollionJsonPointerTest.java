@@ -212,8 +212,8 @@ class ChampollionJsonPointerTest {
 
     @Test
     void anOverlyDeepPointerIsRejectedInsteadOfOverflowingTheStack() {
-        // Security audit F-11: mutateRecursive recurses once per pointer token; a crafted
-        // pointer with tens of thousands of tokens must be refused, not blow the stack.
+        // A crafted pointer with tens of thousands of tokens is refused: the mutations once
+        // recursed once per token and blew the stack.
         int depth = 20_000;
         JsonValue nested = Json.createValue(1);
         for (int i = 0; i < depth; i++) {

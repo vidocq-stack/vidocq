@@ -228,8 +228,7 @@ class PatchNestingLimitTest {
     /**
      * Each round rebuilds a wide object, then moves it one level down, where its levels are counted, and back. The
      * levels of every version stayed in the cache, with the version itself, until {@code apply} returned: 1.8 GB live
-     * for a 10,000-member object and a 680 KB patch. A rebuilt container is forgotten, so the cache keeps what the
-     * document holds now.
+     * for a 10,000-member object and a 680 KB patch. A rebuilt container is forgotten as the operation rebuilds it.
      */
     @Test
     void theContainersAnOperationRebuildsAreForgotten() {
@@ -265,6 +264,93 @@ class PatchNestingLimitTest {
         assertTrue(limits.remembered() <= 3, limits.remembered() + " containers remembered");
     }
 
+    /** The rounds of the tests of containers an operation drops: without a sweep, the cache kept one per round. */
+    private static final int ROUNDS = 300;
+
+    /** {@code shared} under the keys {@code p0} to {@code p<count - 1>}, then an empty object {@code q}. */
+    private static JsonObject sharedUnderKeys(int count, JsonValue shared) {
+        var members = new java.util.LinkedHashMap<String, JsonValue>();
+        for (int i = 0; i < count; i++) members.put("p" + i, shared);
+        members.put("q", JsonValue.EMPTY_JSON_OBJECT);
+        return ChampollionJsonObject.of(members);
+    }
+
+    /** The number of containers whose levels the cache still keeps once {@code ops} applied to {@code doc}. */
+    private static int rememberedAfter(JsonObject doc, JsonArrayBuilder ops) {
+        var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, 500);
+        new ChampollionJsonPatch(ops.build()).apply(doc, limits);
+        return limits.remembered();
+    }
+
+    /**
+     * Each round rebuilds the wide object under one key, moves the new version into {@code q}, where its levels are
+     * counted, then removes it. The remove rebuilds the document and {@code q}, not the version it drops, so its count
+     * stayed in the cache with it until {@code apply} returned: 133 MB for 300 rounds over an object of 10,000
+     * members, an {@code OutOfMemoryError} under {@code -Xmx256m} for 1,000. A sweep keeps what the document holds.
+     */
+    @Test
+    void aContainerRemovedFromTheDocumentIsForgotten() {
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < ROUNDS; i++) {
+            ops.add(op("add", null, "/p" + i + "/x"));
+            ops.add(op("move", "/p" + i, "/q/t"));
+            ops.add(op("remove", null, "/q/t"));
+        }
+        int remembered = rememberedAfter(sharedUnderKeys(ROUNDS, wide(2_000, Json::createValue)), ops);
+        assertTrue(remembered <= 3, remembered + " containers remembered");
+    }
+
+    /** The same when a replace drops the version. */
+    @Test
+    void aContainerReplacedInTheDocumentIsForgotten() {
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < ROUNDS; i++) {
+            ops.add(op("add", null, "/p" + i + "/x"));
+            ops.add(op("move", "/p" + i, "/q/t"));
+            ops.add(op("replace", null, "/q/t"));
+        }
+        int remembered = rememberedAfter(sharedUnderKeys(ROUNDS, wide(2_000, Json::createValue)), ops);
+        assertTrue(remembered <= 3, remembered + " containers remembered");
+    }
+
+    /**
+     * The same when the version is dropped with its parent, which no walk counted: {@code q}, rebuilt around it by
+     * the move, is removed, then added back empty.
+     */
+    @Test
+    void aContainerDroppedWithItsParentIsForgotten() {
+        JsonObject addQ = Json.createObjectBuilder().add("op", "add").add("path", "/q")
+                .add("value", JsonValue.EMPTY_JSON_OBJECT).build();
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < ROUNDS; i++) {
+            ops.add(op("add", null, "/p" + i + "/x"));
+            ops.add(op("move", "/p" + i, "/q/t"));
+            ops.add(op("remove", null, "/q"));
+            ops.add(addQ);
+        }
+        int remembered = rememberedAfter(sharedUnderKeys(ROUNDS, wide(2_000, Json::createValue)), ops);
+        assertTrue(remembered <= 3, remembered + " containers remembered");
+    }
+
+    /**
+     * The same when a replace of the whole document drops the version: each round puts back the same document, built
+     * in memory, rebuilds its wide object and moves it one level down, where its levels are counted.
+     */
+    @Test
+    void aContainerDroppedWithTheWholeDocumentIsForgotten() {
+        JsonObject start = sharedUnderKeys(1, wide(2_000, Json::createValue));
+        JsonValue replaceAll = ChampollionJsonObject.of(Map.of("op", Json.createValue("replace"),
+                "path", Json.createValue(""), "value", start));
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < ROUNDS; i++) {
+            ops.add(replaceAll);
+            ops.add(op("add", null, "/p0/x"));
+            ops.add(op("move", "/p0", "/q/t"));
+        }
+        int remembered = rememberedAfter(JsonValue.EMPTY_JSON_OBJECT, ops);
+        assertTrue(remembered <= 3, remembered + " containers remembered");
+    }
+
     /**
      * A scalar adds no level: in a document built in memory deeper than the limit, a scalar may go anywhere, and may
      * replace a container, as before the nesting check. A container still may not go past the limit.
@@ -285,7 +371,7 @@ class PatchNestingLimitTest {
         assertThrows(JsonException.class, () -> container.apply(doc));
     }
 
-    /** A pointer holds 10,000 reference tokens at most: it took 10,001 (audit F-11). */
+    /** A pointer holds 10,000 reference tokens at most: it took 10,001. */
     @Test
     void aPointerHoldsTenThousandTokensAtMost() {
         JsonObject doc = JsonValue.EMPTY_JSON_OBJECT;

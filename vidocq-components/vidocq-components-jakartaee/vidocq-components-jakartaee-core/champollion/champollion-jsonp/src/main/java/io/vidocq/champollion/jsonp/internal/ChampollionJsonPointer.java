@@ -51,8 +51,8 @@ public final class ChampollionJsonPointer implements JsonPointer {
     private final JsonException parseError;
 
     /**
-     * Maximum number of reference tokens (audit F-11): it bounded the recursion of the mutations, which no longer
-     * recurse (BUG-20261210-63), and still bounds the walk of one pointer.
+     * Maximum number of reference tokens: it bounded the recursion of the mutations, which no longer recurse
+     * (BUG-20261210-63), and still bounds the walk of one pointer.
      */
     private static final int MAX_TOKENS = 10_000;
 
@@ -98,8 +98,8 @@ public final class ChampollionJsonPointer implements JsonPointer {
             if (c == '/') {
                 out.add(sb.toString());
                 sb.setLength(0);
-                // Security audit F-11: cap the number of tokens. A '/' always starts one more token, so MAX_TOKENS
-                // tokens before it make one too many: the check after the add let MAX_TOKENS + 1 through.
+                // Cap the number of tokens. A '/' always starts one more token, so MAX_TOKENS tokens before it make
+                // one too many: the check after the add let MAX_TOKENS + 1 through.
                 if (out.size() >= MAX_TOKENS) throw new JsonException("JSON Pointer too deep: more than " + MAX_TOKENS + " tokens");
             } else if (c == '~') {
                 if (i + 1 >= len) throw new JsonException("Unfinished escape in JSON Pointer");

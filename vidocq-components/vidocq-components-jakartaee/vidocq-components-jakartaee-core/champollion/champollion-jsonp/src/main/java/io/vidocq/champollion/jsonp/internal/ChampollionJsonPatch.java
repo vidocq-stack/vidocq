@@ -27,8 +27,6 @@ import jakarta.json.JsonString;
 import jakarta.json.JsonStructure;
 import jakarta.json.JsonValue;
 
-import java.util.IdentityHashMap;
-import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -68,6 +66,7 @@ public final class ChampollionJsonPatch implements JsonPatch {
                 throw new JsonException("Patch operation must be an object");
             }
             current = applyOne(current, opObj, limits);
+            limits.sweep(current);
         }
         @SuppressWarnings("unchecked")
         T result = (T) current;
@@ -147,10 +146,11 @@ public final class ChampollionJsonPatch implements JsonPatch {
         private final int maxDepth;
         /**
          * The levels of the containers this {@code apply} has walked, by identity (capped at {@code maxDepth}). A
-         * container an operation rebuilds is forgotten: kept, every version of a wide object rebuilt at each operation
-         * stayed in memory until {@code apply} returned, gigabytes for a patch of a few hundred kilobytes.
+         * container an operation rebuilds is forgotten, and a sweep forgets those the document no longer holds: kept,
+         * every version of a wide object rebuilt or dropped at each operation stayed in memory until {@code apply}
+         * returned, gigabytes for a patch of a few hundred kilobytes.
          */
-        private final Map<JsonValue, Integer> levels = new IdentityHashMap<>();
+        private final PatchLimits.KnownLevels levels = new PatchLimits.KnownLevels();
         private long used;
 
         ApplyLimits(long maxCopy, int maxDepth) {
@@ -158,9 +158,14 @@ public final class ChampollionJsonPatch implements JsonPatch {
             this.maxDepth = maxDepth;
         }
 
-        /** Forgets the levels of {@code replaced}, a container an operation rebuilt or dropped. */
+        /** Forgets the levels of {@code replaced}, a container an operation rebuilt. */
         void forget(JsonValue replaced) {
-            levels.remove(replaced);
+            levels.forget(replaced);
+        }
+
+        /** Forgets the containers {@code document}, the result of an operation, no longer holds, when it is time. */
+        void sweep(JsonStructure document) {
+            levels.sweepIfDue(document);
         }
 
         /** The number of containers whose levels are kept. */
