@@ -36,7 +36,10 @@ cause hypothesis, and status.
 - **Fix**: the stream keeps the first `IOException` a read of its body threw. When that very exception escapes the
   handler, as is or as a cause, the request is answered `400` (`413` for a body past `maxRequestSize`), which a
   reset stream never receives, and one line goes to `DEBUG`: the stream id and the class of the failure, no stack
-  trace, no value of the request. Any other failure stays a `500` with its `WARNING`. No public API change.
+  trace, no value of the request. Any other failure stays a `500` with its `WARNING`. Every later read of that body
+  throws the same first failure again: a handler that caught it, read again and let the second failure escape got a
+  new exception, which went to `500` and `WARNING` (found in review; `Http2BodyReadFailureTest`, red before). HTTP/2
+  only. No public API change.
 
 ## BUG-20261210-46 — HTTP/2: a `content-length` past `maxRequestSize` was not answered `413` up front
 
@@ -56,7 +59,7 @@ cause hypothesis, and status.
   alone can exempt it from the cap (CHAPPE-025); the cap still meets its DATA when the route does not. A `400`
   refusal wins over the `413`. No public API change.
 
-## BUG-20261210-45 — HTTP/2: a `CONNECT` request was reset as malformed
+## BUG-20261210-45 — HTTP/2: a `CONNECT` request was reset as malformed, a request without `:scheme` was served
 
 - **Date**: 2026-12-10
 - **Status**: FIXED on `fix/chappe-h2-conformance`
@@ -65,16 +68,18 @@ cause hypothesis, and status.
 - **Symptom**: RFC 9113 §8.5 makes a `CONNECT` carry `:method` and `:authority` alone, without `:scheme` nor
   `:path`. Chappe reset its stream with `RST_STREAM(PROTOCOL_ERROR)` for the missing `:path`, where HTTP/1.1 hands
   `CONNECT host:port` to the handler (a router answers `405` or `404`). A `CONNECT` with `:scheme` and `:path`,
-  malformed, was served as any request.
-- **Minimal repro**: `Http2AuthorityAndConnectUnitTest.aConnectReachesTheHandler` (reset, no handler) and
-  `aConnectWithAPathIsMalformed` (served); red before the fix.
-- **Cause**: `:path` was required of every method.
+  malformed, was served as any request. Any other request must carry `:scheme` (§8.3.1; h2spec 8.1.2.3 expects
+  `RST_STREAM(PROTOCOL_ERROR)`); one without it was served (found in review).
+- **Minimal repro**: `Http2AuthorityAndConnectUnitTest.aConnectReachesTheHandler` (reset, no handler),
+  `aConnectWithAPathIsMalformed` and `aRequestWithoutSchemeIsMalformed` (served); red before the fix.
+- **Cause**: `:path` was required of every method, `:scheme` of none.
 - **Fix**: a `CONNECT` (case-sensitive) needs `:authority` and must carry neither `:scheme` nor `:path`, or its
   stream is reset with `PROTOCOL_ERROR`; its `:authority` is its target and must be `host:port`, or the request gets
   `400`, as the authority-form over HTTP/1.1. It then reaches the handler with `req.method()` `CONNECT`. Chappe does
-  not tunnel: the handler answers it as any request. No public API change.
+  not tunnel: the handler answers it as any request. Any other request without `:scheme` resets its stream with
+  `PROTOCOL_ERROR`; HTTP/2 clients (browsers, curl, `java.net.http`, gRPC) always send it. No public API change.
 
-## BUG-20261210-44 — HTTP/2: an empty `:authority` or `host` was accepted over `http` and `https`
+## BUG-20261210-44 — HTTP/2: an empty `:authority` or `host` was accepted
 
 - **Date**: 2026-12-10
 - **Status**: FIXED on `fix/chappe-h2-conformance`
@@ -85,9 +90,12 @@ cause hypothesis, and status.
 - **Minimal repro**: `Http2AuthorityAndConnectUnitTest.anEmptyAuthorityIsRefused` and `anEmptyHostIsRefused`: `200`.
   Red before the fix.
 - **Cause**: `HostSyntax.isHost` accepts an empty value, as HTTP/1.1 needs (RFC 9110 §7.2).
-- **Fix**: over `http` and `https` (any case), an empty `:authority` or `host` gets `400` on its stream. Another scheme
-  keeps an empty authority. A request without either is still served: refusing it is what §8.3.1 asks too, but it may
-  break clients that send none; left open. No public API change.
+- **Fix**: an empty `:authority` or `host` gets `400` on its stream. The rule follows the scheme the request is served
+  over, the connection's (`http` or `https`, which `uri()` carries), not the declared `:scheme`: a first version
+  checked the declared one, so `:scheme: ftp` with an empty `:authority`, or no `:scheme` at all (now malformed, see
+  BUG-20261210-45), still reached the handler with an empty `Host` (found in review). A request without either field
+  is still served: refusing it is what §8.3.1 asks too, but it may break clients that send none; left open. No public
+  API change.
 
 ## BUG-20261210-43 — HTTP/2: a `PRIORITY` frame between `HEADERS` and `CONTINUATION` was skipped
 
