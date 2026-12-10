@@ -76,9 +76,11 @@ import javax.net.ssl.SSLContext;
  *     client keeps closed, the HTTP/2 form of a client that does not read: past it, a stream
  *     window still closed resets that stream ({@code RST_STREAM(CANCEL)}), and a connection
  *     window still closed ends the connection ({@code GOAWAY(ENHANCE_YOUR_CALM)}). A stream may
- *     wait that long in all while it sends fewer than 1 KiB, and the connection window must be
- *     credited 1 KiB in that time while streams wait for it: a slow client that keeps reading is
- *     not cut, one that opens its windows a byte at a time is.
+ *     wait that long in all while it sends fewer than 1 KiB and none of its writes goes through
+ *     without waiting, and the connection window must be credited 1 KiB in that time while streams
+ *     wait for it: a slow client that keeps reading is not cut, one that opens its windows a byte at
+ *     a time is. A write that goes through without waiting starts a new wait, so a response of
+ *     small writes can be held at about two of its writes per timeout.
  *     Zero or negative: no bound for responses; the writes of a TLS close
  *     (close_notify, the alert of a rejected handshake) stay bounded, by 2 s in that case.
  * @param idleTimeout idle timeout before closing the connection (default: 60s). It also bounds the

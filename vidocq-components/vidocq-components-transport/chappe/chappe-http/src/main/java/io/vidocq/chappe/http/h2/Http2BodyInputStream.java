@@ -140,10 +140,11 @@ final class Http2BodyInputStream extends InputStream {
                     + " received fewer than " + Http2Stream.MIN_PROGRESS_BYTES + " bytes in "
                     + timeout.toMillis() + " ms of waiting");
         }
-        stream.markIdleTimedOut();
         Duration idle = stream.streamIdleTimeout();
-        return new SocketTimeoutException("HTTP/2 stream " + stream.streamId() + " moved no DATA either way for "
+        var failure = new SocketTimeoutException("HTTP/2 stream " + stream.streamId() + " moved no DATA either way for "
                 + (idle == null ? 0 : idle.toMillis()) + " ms");
+        stream.markIdleTimedOut(failure);
+        return failure;
     }
 
     private IOException streamReset() {

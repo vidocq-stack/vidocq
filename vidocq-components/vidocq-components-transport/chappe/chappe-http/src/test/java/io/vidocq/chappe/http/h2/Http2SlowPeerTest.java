@@ -205,13 +205,18 @@ class Http2SlowPeerTest {
 
     /** {@code DEFAULT} with this stream idle timeout. */
     static ServerConfig idle(Duration streamIdleTimeout) {
+        return idle(streamIdleTimeout, ServerConfig.DEFAULT.writeTimeout());
+    }
+
+    /** {@code DEFAULT} with this stream idle timeout and write timeout. */
+    static ServerConfig idle(Duration streamIdleTimeout, Duration writeTimeout) {
         var d = ServerConfig.DEFAULT;
         return new ServerConfig(
                 d.host(),
                 d.port(),
                 d.backlog(),
                 d.readTimeout(),
-                d.writeTimeout(),
+                writeTimeout,
                 d.idleTimeout(),
                 d.maxRequestSize(),
                 d.maxHeaderSize(),
@@ -265,6 +270,59 @@ class Http2SlowPeerTest {
 
             assertNotNull(peer.await(dataHolding(1, "grpc-status:14"), WAIT), "the idle call should end UNAVAILABLE");
             assertNotNull(peer.await(reset(1), WAIT), "the stream should be reset after the status");
+        }
+    }
+
+    /**
+     * Without {@code writeTimeout}, the status of an idle gRPC-Web call, a DATA frame, does not wait for a stream window
+     * the client keeps closed: the stream is reset at once, and the handler's thread freed.
+     */
+    @Test
+    void anIdleGrpcWebCallWhoseWindowIsClosedIsResetWithoutWriteTimeout() throws Exception {
+        var handlerDone = new CountDownLatch(1);
+        GrpcHandler receiveOne = call -> {
+            try {
+                var _ = call.receive();
+            } finally {
+                handlerDone.countDown();
+            }
+        };
+        try (var peer = new H2Peer(
+                _ -> new GrpcWebDispatch(receiveOne, GrpcWebDispatch.Mode.BINARY),
+                idle(TIGHT, Duration.ZERO),
+                SETTINGS_INITIAL_WINDOW_SIZE,
+                0)) {
+            peer.send(H2Wire.headers(
+                    1, false, H2Wire.request("POST", "http", "localhost", "content-type", "application/grpc-web")));
+
+            var reset = peer.await(reset(1), WAIT);
+            assertNotNull(reset, "the stream should be reset: its status cannot wait for the window without bound");
+            assertEquals(CANCEL, reset.errorCode());
+            assertTrue(handlerDone.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the handler's thread should be freed");
+        }
+    }
+
+    /**
+     * A handler that catches the idle read's failure, then fails for a fault of its own, ends its call as any other
+     * failure of the application: INTERNAL, not the UNAVAILABLE of an idle cut.
+     */
+    @Test
+    void aFailureOfTheHandlerAfterTheIdleCutIsTheApplicationsOwn() throws Exception {
+        GrpcHandler catchesThenFails = call -> {
+            try {
+                var _ = call.receive();
+            } catch (IOException _) {
+                call.send(new byte[3]);
+                throw new IllegalStateException("a fault of the application");
+            }
+        };
+        try (var peer = new H2Peer(_ -> new GrpcDispatch(catchesThenFails), idle(TIGHT))) {
+            peer.send(windowUpdate(0, 10 << 20));
+            peer.send(grpcCall());
+
+            var trailers = peer.await(grpcStatus(1, "13"), WAIT);
+            assertNotNull(trailers, "the call should end INTERNAL");
+            assertEquals("internal error", trailers.headers().get("grpc-message"));
         }
     }
 

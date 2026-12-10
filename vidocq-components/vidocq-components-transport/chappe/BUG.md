@@ -126,9 +126,14 @@ cause hypothesis, and status.
   method): a gRPC read waiting for DATA is cut once no DATA frame went either way on the stream for that long; the
   handler's `receive()` throws `SocketTimeoutException`. When that failure escapes the handler, the call ends with
   `UNAVAILABLE` (`stream idle timeout`), which a client may retry, not `INTERNAL`, then the stream is reset with
-  `RST_STREAM(CANCEL)`; said at `INFO`, at most once a minute (`aGrpcCallIdleBothWaysIsCut`, `aGrpcWebBinaryCallIdleBothWaysIsCut`). A call that sends while
-  its client is silent is not cut; `PING` frames are not activity; a `grpc-timeout` deadline still applies.
-  `Duration.ZERO` restores the old behaviour. In a Vidocq application: `vidocq.http.stream-idle-timeout`.
+  `RST_STREAM(CANCEL)`; said at `INFO`, at most once a minute (`aGrpcCallIdleBothWaysIsCut`,
+  `aGrpcWebBinaryCallIdleBothWaysIsCut`). A call that sends while its client is silent is not cut; `PING` frames are
+  not activity; a `grpc-timeout` deadline still applies. `Duration.ZERO` restores the old behaviour. In a Vidocq
+  application: `vidocq.http.stream-idle-timeout`. Only the idle read's own failure, or one it causes, ends the call
+  `UNAVAILABLE`; a handler that catches it and fails for another reason ends `INTERNAL` at `WARNING`
+  (`aFailureOfTheHandlerAfterTheIdleCutIsTheApplicationsOwn`). With `writeTimeout` at zero, the status of the cut
+  call does not wait for a closed send window, which would hold the handler's thread: the stream is reset instead
+  (`anIdleGrpcWebCallWhoseWindowIsClosedIsResetWithoutWriteTimeout`).
 
 ## BUG-20261210-83 — HTTP/2: a request body sent a byte at a time held its stream without limit
 

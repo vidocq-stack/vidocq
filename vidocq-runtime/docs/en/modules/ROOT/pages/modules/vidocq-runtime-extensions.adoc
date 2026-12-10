@@ -297,6 +297,11 @@ Two keys, `vidocq.tls.cert` and `vidocq.tls.key`, start a second listener, `http
 
 `vidocq.http.proxy.trusted` names the proxies whose `Forwarded` or `X-Forwarded-*` headers the application believes: xref:{page-component-version}@chappe::https.adoc#trusted-proxies[Chappe, Behind a reverse proxy].
 
+[#server-limits]
+==== Connection limit and gRPC stream idle timeout
+
+`vidocq.http.max-connections` (10,000 by default, `-1` for no limit) bounds the connections each listener handles at once: xref:{page-component-version}@chappe::reference.adoc#connection-limit[Chappe, Connection limit]. `vidocq.http.stream-idle-timeout` (`PT5M` by default, `PT0S` for no bound) ends a gRPC call over HTTP/2 whose stream moved no data either way for that long: xref:{page-component-version}@chappe::reference.adoc#timeouts[Chappe, Timeouts]. Both apply to every listener; a value that does not parse fails the start.
+
 [#https-named-listener]
 ==== TLS on a listener of `vidocq.chappe.listeners`
 

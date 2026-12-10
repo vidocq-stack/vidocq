@@ -132,17 +132,27 @@ final class GrpcCallRunner {
             // Past the deadline, the failure is most likely the watchdog's cancel (a send it woke
             // fails): the call ended for its deadline, whichever thread completes it first.
             boolean pastDeadline = deadlineNanoTime >= 0L && System.nanoTime() - deadlineNanoTime >= 0L;
-            // A call without an HTTP/2 stream has no idle bound.
-            if (!pastDeadline && stream != null && stream.idleTimedOut()) {
-                idleCallEnded(call, completed, stream, e);
-            } else {
-                String message = failureMessage(e, pastDeadline, completed.get() || call.isCancelled());
-                if (!completed.get()) {
-                    completeQuietly(call, pastDeadline ? GrpcStatus.DEADLINE_EXCEEDED : GrpcStatus.INTERNAL, message);
-                }
-            }
+            handlerFailed(call, completed, stream, e, pastDeadline);
         } finally {
             if (watchdog != null) watchdog.interrupt();
+        }
+    }
+
+    /**
+     * Ends a call whose handler threw {@code failure}: UNAVAILABLE when that is the read that found its stream idle,
+     * DEADLINE_EXCEEDED past its deadline, INTERNAL otherwise, unless the call was already completed.
+     */
+    private static void handlerFailed(
+            GrpcCall call, AtomicBoolean completed, Http2Stream stream, Throwable failure, boolean pastDeadline) {
+        // A call without an HTTP/2 stream has no idle bound. A failure of the handler that is not the idle read's is
+        // the application's, even once the stream went idle.
+        if (!pastDeadline && stream != null && stream.endedByIdleTimeout(failure)) {
+            idleCallEnded(call, completed, stream, failure);
+            return;
+        }
+        String message = failureMessage(failure, pastDeadline, completed.get() || call.isCancelled());
+        if (!completed.get()) {
+            completeQuietly(call, pastDeadline ? GrpcStatus.DEADLINE_EXCEEDED : GrpcStatus.INTERNAL, message);
         }
     }
 

@@ -21,6 +21,7 @@ package io.vidocq.chappe.http.h2;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -36,6 +37,7 @@ import java.util.function.IntConsumer;
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.http.HttpRequestImpl;
+import io.vidocq.chappe.http.internal.Causes;
 
 /**
  * HTTP/2 stream state — lifecycle, flow control, request construction.
@@ -603,7 +605,8 @@ public final class Http2Stream {
     // no body read timeout, in nanoseconds, 0 for none.
     private volatile long lastActivityNanos = System.nanoTime();
     private volatile long streamIdleNanos;
-    private volatile boolean idleTimedOut;
+    // The failure of the read that found the stream idle, once one did.
+    private final AtomicReference<SocketTimeoutException> idleTimeout = new AtomicReference<>();
 
     /**
      * Sets the idle bound of a stream that has no body read timeout: a gRPC call (BUG-20261210-84). Called on the
@@ -625,14 +628,25 @@ public final class Http2Stream {
      * {@link #idleTimedOut()} then says: the gRPC call ends with {@code UNAVAILABLE}, not as a failure of the
      * application, then the stream is reset (BUG-20261210-84). It is not cancelled yet, so that the status, a DATA
      * frame in gRPC-Web, still goes out.
+     *
+     * @param failure what the read that found the stream idle throws; a later read that finds it idle again replaces it
      */
-    void markIdleTimedOut() {
-        idleTimedOut = true;
+    void markIdleTimedOut(SocketTimeoutException failure) {
+        idleTimeout.set(failure);
     }
 
     /** Whether the stream moved no DATA either way for its idle timeout, and its read failed for it. */
     public boolean idleTimedOut() {
-        return idleTimedOut;
+        return idleTimeout.get() != null;
+    }
+
+    /**
+     * Whether {@code failure} is, or is caused by, the failure of the read that found the stream idle: the call ended
+     * for its idleness, not for a fault of the application that came after (BUG-20261210-84).
+     */
+    public boolean endedByIdleTimeout(Throwable failure) {
+        SocketTimeoutException idle = idleTimeout.get();
+        return idle != null && Causes.holds(failure, idle);
     }
 
     /** A DATA frame went out on the stream, or came in: it is not idle. */

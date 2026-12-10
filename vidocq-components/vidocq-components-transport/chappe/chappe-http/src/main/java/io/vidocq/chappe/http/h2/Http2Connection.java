@@ -1532,6 +1532,19 @@ public final class Http2Connection {
     }
 
     /**
+     * A stream that went idle may not wait for a send window without bound: with no {@code writeTimeout}, the status of
+     * its gRPC call, a DATA frame in gRPC-Web, would hold the handler's thread for as long as the client keeps its
+     * window closed. The stream is reset with CANCEL instead, and the write fails (BUG-20261210-84). With a {@code
+     * writeTimeout}, the wait is bounded as any other.
+     */
+    private void refuseUnboundedWaitOfIdleStream(Http2Stream stream) throws IOException {
+        if (windowWaitNanos != 0 || !stream.idleTimedOut()) return;
+        resetStream(stream, Http2ErrorCode.CANCEL);
+        throw new IOException("stream " + stream.streamId() + ": idle, and without writeTimeout its last frames"
+                + " cannot wait for a send window");
+    }
+
+    /**
      * Once a gRPC call cut by {@code streamIdleTimeout} sent its {@code UNAVAILABLE} status, resets its stream with
      * CANCEL, as gRPC servers do: the client stops sending on it, and the server forgets it (BUG-20261210-84).
      */
@@ -1790,11 +1803,13 @@ public final class Http2Connection {
         // the stream-level one. The connection window has no floor: a WINDOW_UPDATE of a few
         // bytes on it feeds one stream, which then takes all of it.
         if (connectionSendWindow.get() <= 0) {
+            refuseUnboundedWaitOfIdleStream(stream);
             if (!awaitConnectionWindow(stream)) connectionWindowStalled();
             return 0;
         }
         int streamTaken = stream.reserveSendWindow(sendFloor(remaining), Math.min(remaining, maxFrame));
         if (streamTaken == 0) {
+            refuseUnboundedWaitOfIdleStream(stream);
             if (!awaitStreamWindow(stream, remaining)) streamStalled(stream);
             return 0;
         }
