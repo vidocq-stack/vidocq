@@ -34,7 +34,8 @@ import org.junit.jupiter.api.Timeout;
  * A PRIORITY frame carries nothing Chappe uses (RFC 9113 §5.3.2), but its frame rules still hold (§6.3): on stream 0
  * it is a connection error PROTOCOL_ERROR (BUG-20261210-41), of a length other than 5 a stream error FRAME_SIZE_ERROR
  * (BUG-20261210-42), and between a HEADERS frame and its CONTINUATION a connection error PROTOCOL_ERROR (§6.10,
- * BUG-20261210-43). Each was read and skipped.
+ * BUG-20261210-43). Each was read and skipped. A valid one serves no request: it counts against the budget of such
+ * frames (BUG-20261210-141).
  */
 @Timeout(60)
 class Http2PriorityFrameUnitTest {
@@ -62,6 +63,17 @@ class Http2PriorityFrameUnitTest {
         assertEquals("200", status(frames, 1));
         assertNull(first(frames, TYPE_RST_STREAM));
         assertNull(first(frames, TYPE_GOAWAY));
+    }
+
+    @Test
+    void priorityFramesPastTheBudgetOfFramesThatServeNoRequestEndTheConnection() {
+        // Valid frames of 5 bytes on idle streams, each read and dropped; a hundred past the burst leave a second of
+        // refill to spare on a slow machine (BUG-20261210-141).
+        var flood = new byte[Http2Connection.CONTROL_FRAME_BURST + 100][];
+        for (int i = 0; i < flood.length; i++) flood[i] = priority(2 * i + 1);
+        var frames = exchange(_ -> Response.ok(), 0, flood);
+
+        assertGoaway(frames, Http2ErrorCode.ENHANCE_YOUR_CALM);
     }
 
     @Test

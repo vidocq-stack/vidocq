@@ -5,6 +5,24 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-141 — HTTP/2: a flood of valid `PRIORITY` frames was not counted as frames that serve no request
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-misc-leftovers`
+- **Module**: `chappe-http` (`Http2Connection.handlePriority`)
+- **Origin**: review of the HTTP/2 conformance fixes (BUG-20261210-41..43); reproduced in a unit test
+- **Symptom**: a `PRIORITY` frame of 5 bytes, on any stream, idle ones included (RFC 9113 §6.3), was read and dropped
+  without being counted: a peer could send them without end, each costing the server a read and a pass of the frame
+  loop, where a `PING` or a `SETTINGS` past 1,000 then 100 per second ends the connection.
+- **Minimal repro**: `Http2PriorityFrameUnitTest.priorityFramesPastTheBudgetOfFramesThatServeNoRequestEndTheConnection`:
+  1,100 `PRIORITY` frames on idle streams; no `GOAWAY`.
+- **Cause**: BUG-20261210-42 counted only the `PRIORITY` frame of a wrong length on a closed stream, which is answered
+  with `RST_STREAM`.
+- **Fix**: every valid `PRIORITY` frame takes one token of the control-frame budget (`CONTROL_FRAME_BURST`, 1,000
+  refilled at 100 per second); past it, `GOAWAY(ENHANCE_YOUR_CALM)`. A client that sends a few to build its dependency
+  tree (Firefox sends five at the start of a connection) is far below it. No API change.
+- **Not changed**: unknown frame types are still read and dropped without being counted (§5.5 asks to ignore them).
+
 ## BUG-20261210-95 — gRPC-Web over HTTP/1.1: the buffered fallback had no message limit
 
 - **Date**: 2026-12-10

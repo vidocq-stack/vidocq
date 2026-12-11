@@ -92,8 +92,8 @@ public final class Http2Connection {
      * (BUG-20261204-03, the CVE-2019-9512 to 9518 class): PING and SETTINGS, each acknowledged; a
      * DATA frame of no flow-controlled byte, which no window bounds; DATA on a closed stream this
      * endpoint no longer remembers, answered with RST_STREAM; a stream opened past
-     * SETTINGS_MAX_CONCURRENT_STREAMS. Far above what a client sends at the start of a connection,
-     * or in a burst of keep-alive PINGs.
+     * SETTINGS_MAX_CONCURRENT_STREAMS; a PRIORITY frame, whose signal is ignored (BUG-20261210-141).
+     * Far above what a client sends at the start of a connection, or in a burst of keep-alive PINGs.
      */
     static final int CONTROL_FRAME_BURST = 1_000;
 
@@ -516,12 +516,17 @@ public final class Http2Connection {
      * (§6.10, BUG-20261210-43). Of a length other than 5, a stream error FRAME_SIZE_ERROR (§6.3, BUG-20261210-42):
      * an open stream is reset as for any error of the peer; a closed one gets RST_STREAM, counted as a frame that
      * serves no request; one never opened, on which RST_STREAM may not be sent (§5.1), ends the connection, as
-     * §5.4.1 allows. The reader has refused one on stream 0 already (BUG-20261210-41).
+     * §5.4.1 allows. The reader has refused one on stream 0 already (BUG-20261210-41). A valid one serves no request,
+     * and a peer may send it on any stream, idle ones included (§6.3): it counts as a control frame, or a flood of
+     * them would cost the server a read each without any bound (BUG-20261210-141).
      */
     private void handlePriority() throws IOException {
         if (expectingContinuationForStream >= 0) throw continuationExpected();
         int streamId = frameReader.priorityFrameSizeErrorStream();
-        if (streamId == 0) return;
+        if (streamId == 0) {
+            countControlFrame();
+            return;
+        }
         var stream = streams.get(streamId);
         if (stream != null) {
             resetForPeerError(stream, Http2ErrorCode.FRAME_SIZE_ERROR);
