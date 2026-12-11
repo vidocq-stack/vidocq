@@ -641,12 +641,13 @@ public final class HttpResponseWriter {
     private void writeAppChunked(Body body, boolean frameAgain, ByteBuffer buffer, WritableByteChannel channel)
             throws IOException {
         var trailers = new AtomicReference<>(Headers.empty());
-        try (InputStream in = body.asInputStream()) {
-            var decoded = new ChunkedInputStream(
-                    ByteBuffer.allocate(bodyChunk.length).flip(),
-                    Channels.newChannel(in),
-                    trailers::set,
-                    Long.MAX_VALUE);
+        // The decoder reads the application's body stream, never the connection: closing it closes nothing more.
+        try (InputStream in = body.asInputStream();
+                var decoded = new ChunkedInputStream(
+                        ByteBuffer.allocate(bodyChunk.length).flip(),
+                        Channels.newChannel(in),
+                        trailers::set,
+                        Long.MAX_VALUE)) {
             int read;
             while ((read = decoded.read(bodyChunk)) != -1) {
                 // A chunk of no byte would be the last one.
