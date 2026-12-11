@@ -47,6 +47,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Function;
 
@@ -115,15 +116,28 @@ public final class StaticFileHandler implements Handler {
     private long cachedBytes;
 
     /**
-     * The {@code ETag} of each sidecar served, a hash of its bytes, read once per size and modification time; at most
-     * {@link #MAX_SIDECAR_TAGS}, past which a tag is computed at each request (BUG-20261211-53).
+     * The {@code ETag} of each sidecar of at most {@link #MAX_HASHED_SIDECAR_BYTES} served, a hash of its bytes, read
+     * once per size and modification time, keyed by the file the request found, not by its spelling; at most {@link
+     * #sidecarTagLimit} entries, past which a sidecar is tagged without being read (BUG-20261211-53).
      */
     private final ConcurrentHashMap<String, SidecarTag> sidecarTags = new ConcurrentHashMap<>();
 
-    /** Most sidecar tags {@link #sidecarTags} holds: a hundred bytes or so each. */
+    /** Most sidecar tags {@link #sidecarTags} holds by default: a hundred bytes or so each. */
     static final int MAX_SIDECAR_TAGS = 10_000;
 
+    /**
+     * The largest sidecar whose bytes are hashed for its tag, on the first request of it: a larger one is tagged by its
+     * time and size, so that no request costs the read of a large file.
+     */
+    static final int MAX_HASHED_SIDECAR_BYTES = 1024 * 1024;
+
+    private final int sidecarTagLimit;
+
+    /** The sidecars read for their tag, for the tests: each is read once while its tag is kept. */
+    private final LongAdder sidecarHashes = new LongAdder();
+
     private StaticFileHandler(Builder builder) {
+        this.sidecarTagLimit = builder.sidecarTagLimit;
         this.sources = List.copyOf(builder.sources);
         this.indexFiles = builder.indexFiles;
         this.cacheControl = builder.cacheControl;
@@ -310,7 +324,7 @@ public final class StaticFileHandler implements Handler {
      * (BUG-20261211-52).
      */
     private Response serveEncoded(Request request, ResolvedResource resource, String sidecarPath, String encoding) {
-        String etag = sidecarEtag(sidecarPath, resource, encoding);
+        String etag = sidecarEtag(resource, encoding);
         boolean notModified = notModified(request, etag, resource.lastModified());
         var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : StatusCode.OK);
         String original = sidecarPath.substring(0, sidecarPath.lastIndexOf('.'));
@@ -326,25 +340,51 @@ public final class StaticFileHandler implements Handler {
     }
 
     /**
-     * The {@code ETag} of a sidecar: a hash of its bytes and its coding, as a cached file is tagged by its bytes. Made
-     * of its modification time and size, it stayed the same for other bytes of the same size and second, which a jar
-     * built with a fixed {@code outputTimestamp} gives every release (BUG-20261211-53). The bytes are read once per size
-     * and modification time the sidecar shows, a buffer at a time, never held; {@code null} when they cannot be read.
+     * The {@code ETag} of a sidecar. One of at most {@link #MAX_HASHED_SIDECAR_BYTES} is tagged by a hash of its bytes
+     * and its coding, as a cached file is: made of its time and size alone, the tag stayed the same for other bytes of
+     * the same size and second, which a jar built with a fixed {@code outputTimestamp} gives every release. Its bytes
+     * are read once per size and time it shows, by one request while those that ask at the same time wait for it, and
+     * the tag is kept under the file the request found, whatever its spelling. A larger sidecar, one whose bytes cannot
+     * be read, and any sidecar once {@link #sidecarTagLimit} tags are kept, are tagged by their time, size and coding
+     * without a byte read: a request never pays for reading a large file, nor for reading one again (BUG-20261211-53).
      */
-    private String sidecarEtag(String sidecarPath, ResolvedResource resource, String encoding) {
-        SidecarTag known = sidecarTags.get(sidecarPath);
-        if (known != null && known.matches(resource)) return known.etag();
-        String hash = contentHash(resource);
-        if (hash == null) return null;
-        String etag = "\"" + hash + "-" + encoding + "\"";
-        if (known != null || sidecarTags.size() < MAX_SIDECAR_TAGS) {
-            sidecarTags.put(sidecarPath, new SidecarTag(resource.size(), resource.lastModified(), etag));
-        }
-        return etag;
+    private String sidecarEtag(ResolvedResource resource, String encoding) {
+        long size = resource.size();
+        if (size < 0 || size > MAX_HASHED_SIDECAR_BYTES) return timeAndSizeTag(resource, encoding);
+        SidecarTag tag = sidecarTags.compute(resource.identity(), (_, known) -> {
+            if (known != null && known.matches(resource)) return known;
+            if (known == null && sidecarTags.size() >= sidecarTagLimit) return null;
+            String hash = contentHash(resource);
+            return hash == null
+                    ? null
+                    : new SidecarTag(size, resource.lastModified(), "\"" + hash + "-" + encoding + "\"");
+        });
+        return tag != null ? tag.etag() : timeAndSizeTag(resource, encoding);
+    }
+
+    /**
+     * The tag of a sidecar that is not read: its modification time, its size and its coding; {@code null} when either
+     * is unknown. A rewrite of the same size within the same second keeps it.
+     */
+    private static String timeAndSizeTag(ResolvedResource resource, String encoding) {
+        if (resource.lastModified() == null || resource.size() < 0) return null;
+        return "\"" + Long.toHexString(resource.lastModified().toEpochMilli()) + "-" + Long.toHexString(resource.size())
+                + "-" + encoding + "\"";
+    }
+
+    /** The sidecars read for their tag since the handler was built. */
+    long sidecarHashes() {
+        return sidecarHashes.sum();
+    }
+
+    /** The sidecar tags the handler keeps. */
+    int sidecarTagCount() {
+        return sidecarTags.size();
     }
 
     /** The hash of the bytes of {@code resource}, as {@link #computeEtag} gives it; {@code null} when unreadable. */
-    private static String contentHash(ResolvedResource resource) {
+    private String contentHash(ResolvedResource resource) {
+        sidecarHashes.increment();
         MessageDigest digest = tagDigest();
         try (InputStream in = resource.inputStream()) {
             byte[] buffer = new byte[8192];
@@ -533,6 +573,7 @@ public final class StaticFileHandler implements Handler {
 
     /** Resolved resource from a source. */
     private record ResolvedResource(
+            String identity, // the file found, whatever the spelling of the request: real path, or resource name
             String name,
             long size,
             Instant lastModified,
@@ -570,12 +611,14 @@ public final class StaticFileHandler implements Handler {
                 if (file == null || !Files.isRegularFile(file)) return null;
                 // The lexical check above does not follow symlinks: a link inside the root must not
                 // expose a file outside of it, so compare canonical paths (security audit F-08).
-                if (!file.toRealPath().startsWith(rootReal)) return null;
+                Path real = file.toRealPath();
+                if (!real.startsWith(rootReal)) return null;
 
                 Instant lastMod = Files.getLastModifiedTime(file).toInstant().truncatedTo(ChronoUnit.SECONDS);
                 long size = Files.size(file);
                 Path f = file;
                 return new ResolvedResource(
+                        real.toString(),
                         file.getFileName().toString(),
                         size,
                         lastMod,
@@ -649,6 +692,7 @@ public final class StaticFileHandler implements Handler {
             Instant lastMod =
                     idx.mtime() > 0 ? Instant.ofEpochMilli(idx.mtime()).truncatedTo(ChronoUnit.SECONDS) : null;
             return new ResolvedResource(
+                    path,
                     lastSegment(path),
                     idx.size(),
                     lastMod,
@@ -675,6 +719,7 @@ public final class StaticFileHandler implements Handler {
                         lastMod > 0 ? Instant.ofEpochMilli(lastMod).truncatedTo(ChronoUnit.SECONDS) : null;
 
                 return new ResolvedResource(
+                        url.toExternalForm(),
                         lastSegment(path),
                         size,
                         lastModified,
@@ -807,8 +852,15 @@ public final class StaticFileHandler implements Handler {
         private String spaFallback;
         private boolean preferPrecompressed;
         private boolean cleanUrls;
+        private int sidecarTagLimit = MAX_SIDECAR_TAGS;
 
         private Builder() {}
+
+        /** The most sidecar tags the handler keeps, {@link #MAX_SIDECAR_TAGS} by default: for the tests. */
+        Builder sidecarTagLimit(int limit) {
+            this.sidecarTagLimit = limit;
+            return this;
+        }
 
         /** Adds a filesystem directory as a source (zero-copy via sendfile). */
         public Builder addPath(Path root) {

@@ -336,7 +336,8 @@ class StaticFileHandlerNotModifiedTest {
                 .build();
     }
 
-    private static Request get(String path, String... namesAndValues) {
+    /** A {@code GET} of {@code path} with the headers given, as names and values. */
+    static Request get(String path, String... namesAndValues) {
         var headers = Headers.builder();
         for (int i = 0; i < namesAndValues.length; i += 2) headers.add(namesAndValues[i], namesAndValues[i + 1]);
         return new GetRequest(path, headers.build());

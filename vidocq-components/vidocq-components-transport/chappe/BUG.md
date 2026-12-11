@@ -102,13 +102,20 @@ cause hypothesis, and status.
 - **Minimal repro**: `StaticFileHandlerNotModifiedTest.theETagOfASidecarNamesItsBytes`: two sidecars of the same size
   and time, other bytes, each served by a new handler: same tag.
 - **Cause**: a tag of a file that is never read.
-- **Fix**: the tag is a hash of the bytes and the coding, as a cached file's is: the first 8 bytes of their SHA-256,
-  in 16 hex digits, for a sidecar and a cached file alike (both used a weaker digest, which a security review flags
-  whatever it serves; a cached file's tag changes once with it). It is read once per size and time the sidecar
-  shows, a buffer at a time, and kept per handler, at most
-  10,000 tags (past which each request hashes). Left as is: within one handler's life, a file rewritten with the same
-  size in the same second keeps its tag, and a request with `If-Modified-Since` alone is still decided by the time,
-  which such a jar does not change; both hold for every file served from its source, not only sidecars.
+- **Fix**: a sidecar of at most 1 MiB (`MAX_HASHED_SIDECAR_BYTES`) is tagged by a hash of its bytes and its coding,
+  as a cached file is: the first 8 bytes of their SHA-256, in 16 hex digits, for a sidecar and a cached file alike
+  (both used a weaker digest, which a security review flags whatever it serves; a cached file's tag changes once with
+  it). Its bytes are read once per size and time it shows, a buffer at a time, by one request: those that ask at the
+  same time wait for that tag (`ConcurrentHashMap.compute`). The tag is kept under the file found (its real path, or
+  its resource name), not the spelling of the request, at most 10,000 per handler.
+  A first version hashed every sidecar, whatever its size, and hashed again at each request once 10,000 tags were kept,
+  or for each spelling of a path on a case-insensitive disk: a `HEAD` of a 256 MiB sidecar read and hashed the whole
+  file each time (340 ms of a core for a request of 80 bytes). Now a larger sidecar, one that cannot be read, and any
+  sidecar past the tags kept are tagged by their time, size and coding, as before, without a byte read
+  (`StaticFileHandlerSidecarTagTest`). Left as is: those keep the tag across a rewrite of the same size within the
+  same second, and so does a hashed sidecar within one handler's life; a request with `If-Modified-Since` alone is
+  still decided by the time, which a jar of a fixed `outputTimestamp` does not change. Both hold for every file served
+  from its source, not only sidecars.
 
 ## BUG-20261211-51 — HTTP/2: the budget of unknown frames cut a client that sends a `PRIORITY_UPDATE` per request
 
