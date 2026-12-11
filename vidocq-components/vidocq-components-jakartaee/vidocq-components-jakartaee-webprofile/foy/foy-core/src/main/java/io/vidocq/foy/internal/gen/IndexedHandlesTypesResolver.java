@@ -27,9 +27,13 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.lang.System.Logger.Level;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
@@ -37,8 +41,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.zip.ZipFile;
 
 /**
  * Resolves the class set passed to a {@link ServletContainerInitializer} (§8.2.4) from the
@@ -51,6 +57,11 @@ import java.util.function.Supplier;
  * initializer has no {@code @HandlesTypes} or when no class matches. The index is read lazily,
  * once per resolver instance, together with the optional class-bytes scan of the jars that ship
  * no index.
+ *
+ * <p>The indexes are those the loader shows, and the index at the location of each module of the
+ * boot layer the loader loads: a module patched with {@code --patch-module} shows the loader the
+ * patch's index only, as on the module path in a Surefire run, where the test output is patched
+ * into the application's module.</p>
  */
 public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
 
@@ -64,6 +75,7 @@ public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
     private final Supplier<List<ClassFileHandlesTypesScanner.Entry>> scanner;
     private final boolean useIndex;
     private final Set<String> excludedRoots;
+    private final List<ModuleLayer> layers;
     private volatile List<IndexEntry> entries;
 
     /** Class index only. */
@@ -98,6 +110,15 @@ public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
     }
 
     /**
+     * As {@link #IndexedHandlesTypesResolver(WebComponentRegistry, ClassLoader, Supplier)}, the modules whose class
+     * index is also read at their location being those of {@code layers} instead of the boot layer's.
+     */
+    IndexedHandlesTypesResolver(WebComponentRegistry registry, ClassLoader loader,
+                                Supplier<List<ClassFileHandlesTypesScanner.Entry>> scanner, List<ModuleLayer> layers) {
+        this(registry, loader, scanner, true, Set.of(), layers);
+    }
+
+    /**
      * Resolution over the entries of {@code scanner} alone: the loader-wide class indexes are not
      * merged. For a deployment that must see its own classes only.
      */
@@ -109,6 +130,12 @@ public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
     private IndexedHandlesTypesResolver(WebComponentRegistry registry, ClassLoader loader,
                                         Supplier<List<ClassFileHandlesTypesScanner.Entry>> scanner,
                                         boolean useIndex, Set<URL> excludedRoots) {
+        this(registry, loader, scanner, useIndex, excludedRoots, List.of(ModuleLayer.boot()));
+    }
+
+    private IndexedHandlesTypesResolver(WebComponentRegistry registry, ClassLoader loader,
+                                        Supplier<List<ClassFileHandlesTypesScanner.Entry>> scanner,
+                                        boolean useIndex, Set<URL> excludedRoots, List<ModuleLayer> layers) {
         this.useIndex = useIndex;
         Set<String> keys = new HashSet<>();
         for (URL root : excludedRoots) keys.add(Fragment.sourceKey(root));
@@ -116,6 +143,7 @@ public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
         this.registry = Objects.requireNonNull(registry, "registry");
         this.loader = Objects.requireNonNull(loader, "loader");
         this.scanner = Objects.requireNonNull(scanner, "scanner");
+        this.layers = List.copyOf(layers);
     }
 
     @Override
@@ -167,16 +195,91 @@ public final class IndexedHandlesTypesResolver implements HandlesTypesResolver {
     }
 
     private void readIndexes(Map<String, IndexEntry> byName) {
+        Set<String> read = new HashSet<>();
         try {
             var urls = loader.getResources(INDEX_RESOURCE);
             while (urls.hasMoreElements()) {
-                URL url = urls.nextElement();
-                if (excludedRoots.isEmpty() || !excludedRoots.contains(rootKey(url))) {
-                    readIndex(url, byName);
-                }
+                readIndexOnce(urls.nextElement(), read, byName);
             }
         } catch (IOException e) {
             LOG.log(Level.WARNING, "Cannot enumerate class indexes: {0}", e.toString());
+        }
+        // A loader shows one resource of a name per module, and --patch-module puts the patch first: the test output
+        // Surefire patches into the application's module on the module path hid the application's class index behind
+        // the one the test compilation wrote, and an initializer got none of the application's classes
+        // (BUG-20261210-123). Each module the loader loads has its index read at its own location as well.
+        for (URI location : moduleLocations()) {
+            if (!read.contains(rootKeyOf(location))) {
+                indexAt(location).ifPresent(url -> readIndexOnce(url, read, byName));
+            }
+        }
+    }
+
+    /** Reads the class index {@code url} unless its root is excluded or already in {@code read}, which it joins. */
+    private void readIndexOnce(URL url, Set<String> read, Map<String, IndexEntry> byName) {
+        String root = rootKey(url);
+        if (!excludedRoots.contains(root) && read.add(root)) {
+            readIndex(url, byName);
+        }
+    }
+
+    /** The locations of the modules of {@link #layers} that {@link #loader} loads, itself or through a parent. */
+    private List<URI> moduleLocations() {
+        List<URI> locations = new ArrayList<>();
+        for (ModuleLayer layer : layers) {
+            for (Module module : layer.modules()) {
+                if (loads(module.getClassLoader())) {
+                    layer.configuration().findModule(module.getName())
+                            .flatMap(resolved -> resolved.reference().location())
+                            .ifPresent(locations::add);
+                }
+            }
+        }
+        return locations;
+    }
+
+    /** Whether {@code moduleLoader} is {@link #loader} or one of its parents; never for the bootstrap loader. */
+    private boolean loads(ClassLoader moduleLoader) {
+        for (ClassLoader l = loader; l != null; l = l.getParent()) {
+            if (l.equals(moduleLoader)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** The class index in the directory or jar at {@code location}; empty without one, or for another location. */
+    private static Optional<URL> indexAt(URI location) {
+        if (!"file".equalsIgnoreCase(location.getScheme())) {
+            return Optional.empty();
+        }
+        try {
+            Path root = Path.of(location);
+            if (Files.isDirectory(root)) {
+                Path index = root.resolve(INDEX_RESOURCE);
+                return Files.isRegularFile(index) ? Optional.of(index.toUri().toURL()) : Optional.empty();
+            }
+            if (Files.isRegularFile(root) && jarHoldsIndex(root)) {
+                return Optional.of(URI.create("jar:" + root.toUri() + "!/" + INDEX_RESOURCE).toURL());
+            }
+        } catch (IOException | IllegalArgumentException | FileSystemNotFoundException e) {
+            LOG.log(Level.DEBUG, "No class index read at {0}: {1}", location, e.toString());
+        }
+        return Optional.empty();
+    }
+
+    private static boolean jarHoldsIndex(Path jar) throws IOException {
+        try (ZipFile zip = new ZipFile(jar.toFile())) {
+            return zip.getEntry(INDEX_RESOURCE) != null;
+        }
+    }
+
+    /** {@link Fragment#sourceKey} of the jar or directory at {@code location}. */
+    private static String rootKeyOf(URI location) {
+        try {
+            return Fragment.sourceKey(location.toURL());
+        } catch (java.net.MalformedURLException | IllegalArgumentException _) {
+            return location.toString();
         }
     }
 
