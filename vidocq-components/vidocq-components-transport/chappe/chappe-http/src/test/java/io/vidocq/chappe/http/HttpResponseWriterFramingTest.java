@@ -108,7 +108,46 @@ class HttpResponseWriterFramingTest {
         assertFalse(hasField(head, "transfer-encoding"), wire);
     }
 
+    /**
+     * A {@code Content-Length} of the application that is not the length of the body it sends is replaced by that
+     * length: sent as it was, {@code 5} with 10 bytes left 5 bytes on the connection, which the client read as the
+     * start of the next response (BUG-20261211-19).
+     */
+    @Test
+    void aContentLengthOfTheApplicationThatIsNotTheBodyLengthIsReplaced() throws IOException {
+        for (String declared : new String[] {"5", "20", "abc"}) {
+            var response = Response.builder()
+                    .header("Content-Length", declared)
+                    .body(Body.of("helloworld".getBytes(StandardCharsets.US_ASCII)))
+                    .build();
+
+            String wire = write(response, true);
+
+            List<String> head = head(wire);
+            assertEquals(List.of("content-length: 10"), fields(head, "content-length"), wire);
+            assertTrue(wire.endsWith("\r\n\r\nhelloworld"), wire);
+        }
+    }
+
+    /** A {@code HEAD} sends no body: the application's {@code Content-Length} names the body a GET would get. */
+    @Test
+    void aContentLengthOfTheApplicationIsKeptForAHead() throws IOException {
+        var response = Response.builder().header("Content-Length", "1234").build();
+
+        String wire = write(response, true, HttpMethod.HEAD);
+
+        assertEquals(List.of("content-length: 1234"), fields(head(wire), "content-length"), wire);
+    }
+
+    private static List<String> fields(List<String> head, String name) {
+        return head.stream().filter(l -> l.startsWith(name + ":")).toList();
+    }
+
     private static String write(Response response, boolean keepAlive) throws IOException {
+        return write(response, keepAlive, HttpMethod.GET);
+    }
+
+    private static String write(Response response, boolean keepAlive, HttpMethod method) throws IOException {
         var out = new ByteArrayOutputStream();
         new HttpResponseWriter()
                 .write(
@@ -116,7 +155,7 @@ class HttpResponseWriterFramingTest {
                         ByteBuffer.allocate(16 * 1024),
                         Channels.newChannel(out),
                         keepAlive,
-                        HttpMethod.GET,
+                        method,
                         Duration.ofSeconds(30));
         return out.toString(StandardCharsets.US_ASCII);
     }

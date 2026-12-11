@@ -187,6 +187,41 @@ class HttpConnectionFramingTest {
         assertEquals(2, response.split("HTTP/1\\.1 ", -1).length - 1, response);
     }
 
+    /**
+     * A transfer coding of the application that does not end with {@code chunked} leaves the end of the connection as
+     * the only end of the body (RFC 9112 §6.3): the response says {@code Connection: close} and the connection ends,
+     * where the client waited for an end that never came; the request pipelined after it is not served
+     * (BUG-20261211-20).
+     */
+    @Test
+    void aTransferCodingOfTheApplicationThatIsNotChunkedEndsTheConnection() throws IOException {
+        Handler gzipCoded = _ -> Response.builder()
+                .header("Transfer-Encoding", "gzip")
+                .body(Body.of("coded".getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        String response =
+                exchange(gzipCoded, KEPT_ALIVE_THEN_CLOSE.formatted("GET").replace("HTTP/1.0", "HTTP/1.1"), false);
+
+        assertEquals(1, response.split("HTTP/1\\.1 ", -1).length - 1, response);
+        assertTrue(response.toLowerCase(Locale.ROOT).contains("\r\nconnection: close\r\n"), response);
+        assertTrue(response.endsWith("\r\n\r\ncoded"), response);
+    }
+
+    /** A transfer coding of the application that ends with {@code chunked} delimits the body: the connection stays. */
+    @Test
+    void aTransferCodingOfTheApplicationThatEndsChunkedKeepsTheConnection() throws IOException {
+        Handler chunked = _ -> Response.builder()
+                .header("Transfer-Encoding", "gzip, chunked")
+                .body(Body.of("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        String response =
+                exchange(chunked, KEPT_ALIVE_THEN_CLOSE.formatted("GET").replace("HTTP/1.0", "HTTP/1.1"), false);
+
+        assertEquals(2, response.split("HTTP/1\\.1 ", -1).length - 1, response);
+    }
+
     /** {@code a|b} as the field lines {@code a CRLF b CRLF}. */
     private static String lines(String fields) {
         return String.join("\r\n", fields.split("\\|", -1)) + "\r\n";

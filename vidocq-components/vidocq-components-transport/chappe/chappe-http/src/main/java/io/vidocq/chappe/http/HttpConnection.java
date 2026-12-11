@@ -570,11 +570,13 @@ public final class HttpConnection {
     /**
      * Whether only the end of the connection can delimit the body of {@code response}: HTTP/1.0 has no chunked
      * encoding, so a body of unknown length to an HTTP/1.0 request that asked to keep its connection is sent with
-     * {@code Connection: close} and ends it (RFC 9112 §6.3, BUG-20261210-72).
+     * {@code Connection: close} and ends it (RFC 9112 §6.3, BUG-20261210-72). So is a body the application sends
+     * with a transfer coding that does not end with {@code chunked}, in any version (BUG-20261211-20).
      */
     private boolean closeDelimits(Response response) {
-        return request.version() == HttpVersion.HTTP_1_0
-                && HttpResponseWriter.needsChunking(response, request.method());
+        return (request.version() == HttpVersion.HTTP_1_0
+                        && HttpResponseWriter.needsChunking(response, request.method()))
+                || HttpResponseWriter.closeDelimitsAppCoding(response, request.method());
     }
 
     /**

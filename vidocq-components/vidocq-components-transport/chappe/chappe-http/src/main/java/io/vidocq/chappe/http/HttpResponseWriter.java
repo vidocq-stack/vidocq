@@ -31,6 +31,7 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 
 import io.vidocq.chappe.api.Body;
@@ -219,10 +220,15 @@ public final class HttpResponseWriter {
         Headers headers = response.headers();
         boolean appTransferEncoding = headers.contains(TRANSFER_ENCODING);
         boolean chunked = contentLength < 0 && !suppressBody && keepAlive && !appTransferEncoding;
+        // A Content-Length of the application that is not the length of the body sent is replaced by it: sent as it
+        // was, it left bytes of the body on a kept-alive connection, or kept the client waiting (BUG-20261211-19).
+        boolean ownLength = contentLength >= 0
+                && !appTransferEncoding
+                && (!headers.contains(CONTENT_LENGTH) || (!suppressBody && !declares(headers, contentLength)));
         // Never both framings (RFC 9112 §6.2): a Transfer-Encoding drops the Content-Length the application set
         // (BUG-20261210-143).
-        putHeaders(headers, chunked || appTransferEncoding, buffer, channel);
-        putFraming(headers, contentLength, chunked, appTransferEncoding, buffer, channel);
+        putHeaders(headers, chunked || appTransferEncoding || ownLength, buffer, channel);
+        putFraming(contentLength, chunked, ownLength, buffer, channel);
 
         // Connection header
         putBytes(keepAlive ? CONNECTION_KEEP_ALIVE : CONNECTION_CLOSE, buffer, channel);
@@ -303,21 +309,43 @@ public final class HttpResponseWriter {
     }
 
     /**
+     * Whether a transfer coding of the application leaves the end of the connection as the only end of the body sent:
+     * its last coding is not {@code chunked} (RFC 9112 §6.3). Such a response ends its connection: kept alive, the
+     * client waited for an end that never came (BUG-20261211-20).
+     */
+    static boolean closeDelimitsAppCoding(Response response, HttpMethod method) {
+        if (suppressesBody(method, response.status().code())) return false;
+        List<String> codings = response.headers().all(TRANSFER_ENCODING);
+        if (codings.isEmpty()) return false;
+        String last = "";
+        for (String line : codings) {
+            for (String coding : line.split(",", -1)) {
+                if (!coding.isBlank()) last = coding.strip();
+            }
+        }
+        return !"chunked".equalsIgnoreCase(last);
+    }
+
+    /** Whether every {@code Content-Length} of the application is {@code length}. */
+    private static boolean declares(Headers headers, long length) {
+        for (String value : headers.all(CONTENT_LENGTH)) {
+            if (!Long.toString(length).equals(value.strip())) return false;
+        }
+        return true;
+    }
+
+    /**
      * Writes {@code Transfer-Encoding: chunked} when the body goes {@code chunked} (of unknown length, on a keep-alive
      * connection, the application setting no {@code Transfer-Encoding}), or else {@code Content-Length} for a body of
-     * known length, unless the application set either: never both (RFC 9112 §6.2, BUG-20261210-143).
+     * known length when {@code ownLength}: the application set none, or one that is not the length of the body sent,
+     * and no {@code Transfer-Encoding}. Never both (RFC 9112 §6.2, BUG-20261210-143).
      */
     private void putFraming(
-            Headers headers,
-            long contentLength,
-            boolean chunked,
-            boolean appTransferEncoding,
-            ByteBuffer buffer,
-            WritableByteChannel channel)
+            long contentLength, boolean chunked, boolean ownLength, ByteBuffer buffer, WritableByteChannel channel)
             throws IOException {
         if (chunked) {
             putBytes(TRANSFER_ENCODING_CHUNKED, buffer, channel);
-        } else if (contentLength >= 0 && !appTransferEncoding && !headers.contains(CONTENT_LENGTH)) {
+        } else if (ownLength) {
             putBytes(CONTENT_LENGTH_PREFIX, buffer, channel);
             putAsciiLong(contentLength, buffer, channel);
             putBytes(CRLF, buffer, channel);

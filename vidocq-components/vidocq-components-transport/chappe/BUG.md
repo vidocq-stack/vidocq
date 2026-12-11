@@ -5,6 +5,44 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-19 — HTTP/1.1: a `Content-Length` of the application that was not the body length was sent as is
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`HttpResponseWriter.write`)
+- **Origin**: noticed while reviewing the framing fix (BUG-20261210-143); reproduced in a unit test
+- **Symptom**: a response with `Content-Length: 5` and a body of known length 10 went out with that header and the
+  10 bytes: on a kept-alive connection the client read the last 5 bytes as the start of the next response. A
+  header larger than the body kept the client waiting for bytes that never came; one that is not a number was sent too.
+- **Minimal repro**: `HttpResponseWriterFramingTest.aContentLengthOfTheApplicationThatIsNotTheBodyLengthIsReplaced`:
+  `Content-Length: 5`, `20` or `abc` with a body of 10 bytes: the head carries the application's value.
+- **Cause**: `putFraming` wrote Chappe's `Content-Length` only when the application set none, and `putHeaders`
+  copied the application's whatever its value.
+- **Fix**: the body length wins. When the body has a known length and goes on the wire, a `Content-Length` of the
+  application with another value (or not a number) is dropped and Chappe writes the length of the body. Refusing the
+  response was the other choice: it turns a wrong header into a `500` for a body that can be sent whole, and a
+  servlet container (Foy) that miscounts would fail its requests. A response with no body on the wire (`HEAD`,
+  `204`, `304`) keeps the application's value, which names the body a `GET` would get. Migration note in
+  `migration.adoc`.
+
+## BUG-20261211-20 — HTTP/1.1: a transfer coding of the application other than `chunked` kept the connection open
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`HttpConnection.closeDelimits`, `HttpResponseWriter.closeDelimitsAppCoding`)
+- **Origin**: noticed while reviewing the framing fix (BUG-20261210-143); reproduced in a unit test
+- **Symptom**: a response with `Transfer-Encoding: gzip` (a list whose last coding is not `chunked`) is delimited by
+  the end of the connection alone (RFC 9112 §6.3), but the connection stayed open with `Connection: keep-alive`: the
+  client waited for the end of the body until a timeout, and a request pipelined after it was served on a stream the
+  client could not split.
+- **Minimal repro**: `HttpConnectionFramingTest.aTransferCodingOfTheApplicationThatIsNotChunkedEndsTheConnection`:
+  two pipelined HTTP/1.1 requests, the first answered with `Transfer-Encoding: gzip`: both are answered, the first
+  with `Connection: keep-alive`.
+- **Cause**: the keep-alive decision only knew the body of unknown length to an HTTP/1.0 request (BUG-20261210-72).
+- **Fix**: `closeDelimits` also ends the connection after a response with a body on the wire whose last transfer
+  coding is not `chunked`: the response carries `Connection: close` and the connection closes, lingering, after it.
+  `Transfer-Encoding: gzip, chunked` keeps the connection.
+
 ## BUG-20261211-16 — `StaticFileHandler`: the fallbacks of a path with a sidecar had no `Vary`
 
 - **Date**: 2026-12-11
