@@ -1,14 +1,29 @@
 # BUG.md — foy
 
+## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
+
+- Date: 2026-12-11.
+- Symptom: section 12.2 forbids mapping one url-pattern to two servlets, but Foy accepts it within one `web.xml`: one
+  of the two serves the pattern, and their constraints were combined. Two enabled servlets on `/api/*`, one with
+  `@ServletSecurity` allowing `admin` and the other `user`, let a `user` reach the servlet meant for `admin`.
+- Repro: on `main` before `fix/foy-side`, a `web.xml` that maps `AdminServlet` (`@ServletSecurity(@HttpConstraint(
+  rolesAllowed = "admin"))`) and `UserServlet` (`rolesAllowed = "user"`) both on `/api/*`: a request as `user` to
+  `/api/x` reaches `AdminServlet`.
+- Cause: `ComponentMerger` checks duplicate mappings between fragments only, not within one descriptor.
+- Status: Open. Since BUG-20261211-23, different constraints on one pattern fail the start, so no constraint is
+  weakened; the duplicate mapping itself is still accepted, and which servlet serves the pattern still depends on the
+  declaration order. Fix: refuse a pattern two servlets of one descriptor map, as between fragments.
+
 ## BUG-20261211-23 — Two different servlet constraints on one pattern combine into the weaker
 
 - Date: 2026-12-11.
 - Symptom: `ConstraintTable` combines the entries of one pattern as section 13.8.1 combines descriptor constraints,
   where one without an authorization constraint lets every request in. Two servlets' `ServletSecurityElement`s can
-  cover one pattern: the page engine's `jsp` registration and an application servlet that took `*.jsp` from it before
-  a constraint was set on it (BUG-20261210-151), and, since BUG-20261211-21 and -22, a disabled servlet on `*.jsp` or
-  an application servlet on a `jsp-property-group` pattern. An element without roles on one of them dropped the
-  other's role constraint: the pages were served to anyone (200).
+  cover one pattern: two enabled servlets that one `web.xml` declares on the same pattern (BUG-20261211-24), the page
+  engine's `jsp` registration and an application servlet that took `*.jsp` from it before a constraint was set on it
+  (BUG-20261210-151), and, since BUG-20261211-21 and -22, a disabled servlet on `*.jsp` or an application servlet on a
+  `jsp-property-group` pattern. An element without roles, or with other roles, on one of them weakened the other's
+  role constraint: the pages were served to anyone (200), or to the other servlet's roles.
 - Repro: `PageTakeoverTest.twoDifferentConstraintsOnOnePatternFailTheDeployment` and
   `aConstraintOnTheEngineAfterATakeByAConstrainedServletFailsTheDeployment` (`foy-core`): the deployment went through.
 - Cause: nothing compared the servlet elements put on one pattern.
@@ -31,8 +46,9 @@
   dispatcher only (`addJspPropertyGroupMappings`).
 - Status: FIXED on `fix/foy-side`. `VidocqServletContext.patternsUnderServletSecurity` adds the group patterns for the
   engine's registration, as Tomcat, which maps them to its `jsp` servlet, covers them. `getMappings()` still lists
-  `*.jsp` and `*.jspx` only, and `setServletSecurity`'s answer (the patterns a descriptor constraint targets) names
-  those only. Documented in `migration.adoc` (`jsp-property-group-constraint`).
+  `*.jsp` and `*.jspx` only. Documented in `migration.adoc` (`jsp-property-group-constraint`).
+- Open: `setServletSecurity` on the `jsp` registration reports as conflicts (the patterns a descriptor constraint
+  targets, which it leaves to that constraint) only `*.jsp` and `*.jspx`, never a `jsp-property-group` pattern.
 
 ## BUG-20261211-21 — A disabled servlet's `@ServletSecurity` or `setServletSecurity` is never applied
 
