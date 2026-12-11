@@ -22,6 +22,7 @@ package io.vidocq.cervantes.jaxrs;
 import io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature.Constraint;
 import io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature.Kind;
 import jakarta.annotation.security.DenyAll;
+import jakarta.annotation.security.PermitAll;
 import jakarta.annotation.security.RolesAllowed;
 import org.junit.jupiter.api.Test;
 
@@ -85,6 +86,60 @@ class RolesAllowedGenericDeclarationsTest {
         @Override public void create(String item) { /* stub: only its security annotations are read */ }
     }
 
+    abstract static class KeyValueStore<K, V> {
+        @RolesAllowed("kv") public abstract void put(K key, V value);
+        public void put(V value, Integer key) { /* stub: only its security annotations are read */ }
+    }
+
+    static class StringLongStore extends KeyValueStore<String, Long> {
+        @Override public void put(String key, Long value) { /* stub: only its security annotations are read */ }
+        /** The type arguments swapped: an overload. */
+        public void put(Long value, String key) { /* stub: only its security annotations are read */ }
+    }
+
+    interface Single<T> { @RolesAllowed("a") void f(T item); }
+    interface Pair<T> { void f(T item, int count); }
+
+    static class SingleAndPair implements Single<String>, Pair<String> {
+        @Override public void f(String item) { /* stub: only its security annotations are read */ }
+        @Override public void f(String item, int count) { /* stub: only its security annotations are read */ }
+        public void f(Integer item) { /* stub: only its security annotations are read */ }
+    }
+
+    interface Shape<T> { @RolesAllowed("shape") default String area(T item) { return ""; } }
+
+    record RecordShape(int x) implements Shape<String> {
+        @Override public String area(String item) { return item; }
+        public String area(Integer item) { return ""; }
+    }
+
+    abstract static class Crud<E, I> {
+        @RolesAllowed("reader") public E find(I id) { return null; }
+        @RolesAllowed("writer") public void save(E entity) { /* stub: only its security annotations are read */ }
+    }
+
+    @PermitAll
+    static class ItemCrud extends Crud<String, Long> {
+        @Override public String find(Long id) { return null; }
+        /** By name: an overload of the same arity. */
+        public String find(String name) { return null; }
+        @Override public void save(String entity) { /* stub: only its security annotations are read */ }
+        /** Of the type of the identifier: an overload. */
+        public void save(Long entity) { /* stub: only its security annotations are read */ }
+    }
+
+    abstract static class Holder<T> {
+        @RolesAllowed("holder") public void put(T item) { /* stub: only its security annotations are read */ }
+    }
+
+    /** Hands a parameterized type of its own type parameter on. */
+    static class ListHolder<X> extends Holder<List<X>> { }
+
+    static class StringListHolder extends ListHolder<String> {
+        @Override public void put(List<String> items) { /* stub: only its security annotations are read */ }
+        public void put(Set<String> items) { /* stub: only its security annotations are read */ }
+    }
+
     private static Constraint constraintOf(Class<?> resourceClass, String name, Class<?>... parameters)
             throws NoSuchMethodException {
         return RolesAllowedDynamicFeature.effectiveConstraint(resourceClass, resourceClass.getMethod(name, parameters));
@@ -139,6 +194,41 @@ class RolesAllowedGenericDeclarationsTest {
     @Test
     void aTypeArgumentHandedOnThroughASuperclass_isFollowed() throws Exception {
         assertEquals(Kind.DENY_ALL, constraintOf(Leaf.class, "create", String.class).kind());
+    }
+
+    /** Each type argument goes to its own type parameter: the swapped overload implements nothing. */
+    @Test
+    void severalTypeParameters_areBoundOneByOne() throws Exception {
+        assertRoles(constraintOf(StringLongStore.class, "put", String.class, Long.class), "kv");
+        assertEquals(Kind.NONE, constraintOf(StringLongStore.class, "put", Long.class, String.class).kind());
+    }
+
+    @Test
+    void twoGenericInterfaces_eachMatchOnlyTheirOwnMethod() throws Exception {
+        assertRoles(constraintOf(SingleAndPair.class, "f", String.class), "a");
+        assertEquals(Kind.NONE, constraintOf(SingleAndPair.class, "f", String.class, int.class).kind());
+        assertEquals(Kind.NONE, constraintOf(SingleAndPair.class, "f", Integer.class).kind());
+    }
+
+    @Test
+    void aRecordImplementingAGenericInterface_takesItsAnnotation() throws Exception {
+        assertRoles(constraintOf(RecordShape.class, "area", String.class), "shape");
+        assertEquals(Kind.NONE, constraintOf(RecordShape.class, "area", Integer.class).kind());
+    }
+
+    /** The annotations of the generic superclass apply over the class-level {@code @PermitAll}; not to overloads. */
+    @Test
+    void theOverridesOfAGenericSuperclass_takeItsAnnotations_andItsOverloadsDoNot() throws Exception {
+        assertRoles(constraintOf(ItemCrud.class, "find", Long.class), "reader");
+        assertRoles(constraintOf(ItemCrud.class, "save", String.class), "writer");
+        assertEquals(Kind.PERMIT_ALL, constraintOf(ItemCrud.class, "find", String.class).kind());
+        assertEquals(Kind.PERMIT_ALL, constraintOf(ItemCrud.class, "save", Long.class).kind());
+    }
+
+    @Test
+    void aParameterizedTypeArgumentHandedOn_isMatchedByItsRawType() throws Exception {
+        assertRoles(constraintOf(StringListHolder.class, "put", List.class), "holder");
+        assertEquals(Kind.NONE, constraintOf(StringListHolder.class, "put", Set.class).kind());
     }
 
     /** Through the feature: the typed implementation gets the {@code @DenyAll} filter. */

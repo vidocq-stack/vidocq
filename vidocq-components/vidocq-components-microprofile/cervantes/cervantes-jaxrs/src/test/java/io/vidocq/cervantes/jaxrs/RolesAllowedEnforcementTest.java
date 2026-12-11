@@ -214,10 +214,11 @@ class RolesAllowedEnforcementTest {
 
     // --- helpers ---
 
-    private static ContainerRequestFilter filterFor(Class<?> clazz, String method) throws Exception {
+    private static ContainerRequestFilter filterFor(Class<?> clazz, String method, Class<?>... parameters)
+            throws Exception {
         CapturingFeatureContext ctx = new CapturingFeatureContext();
         new RolesAllowedDynamicFeature()
-                .configure(CassiniTestDoubles.resourceInfo(clazz, clazz.getMethod(method)), ctx);
+                .configure(CassiniTestDoubles.resourceInfo(clazz, clazz.getMethod(method, parameters)), ctx);
         // One filter at most: JAX-RS ignores a second registration of the same filter class.
         assertTrue(ctx.registered.size() <= 1, () -> "registered " + ctx.registered);
         return ctx.registered.isEmpty() ? null : (ContainerRequestFilter) ctx.registered.get(0);
@@ -501,12 +502,63 @@ class RolesAllowedEnforcementTest {
         assertEquals(403, statusFor((ContainerRequestFilter) ctx.registered.get(0), user("alice", "admin")));
     }
 
+    /** Read from the class file, a generic declaration does not reach an overload its erasure cannot take. */
+    @Test
+    void aGenericDeclarationOfAnUnlinkableSuperclass_doesNotReachAnOverload() throws Exception {
+        Class<?> resource = unlinkable(UnlinkableHierarchy.GenericResource.class, true);
+
+        assertNull(filterFor(resource, "create", Integer.class));
+    }
+
     /** Without its class file, what the unlinkable class declares is unknown: the route is refused. */
     @Test
     void anUnlinkableIntermediateClassWithoutItsClassFile_refusesTheRoute() throws Exception {
         Class<?> resource = unlinkable(UnlinkableHierarchy.UserResource.class, false);
 
         assertDenied(resource, "list");
+    }
+
+    // --- a generic signature that names a class missing at run time (BUG-20261211-46) ---
+
+    /** A {@code Set} parameter cannot override a declaration whose erased parameter is a {@code List}. */
+    @Test
+    void anUnreadableGenericDeclaration_doesNotReachAnOverloadItCannotBe() throws Exception {
+        Class<?> resource = unlinkable(UnlinkableHierarchy.SetFinder.class, true);
+
+        assertNull(filterFor(resource, "find", java.util.Set.class));
+    }
+
+    /** What an unreadable declaration takes is unknown: a method it may be is still constrained. */
+    @Test
+    void anUnreadableGenericDeclaration_stillReachesAMethodItMayBe() throws Exception {
+        Class<?> resource = unlinkable(UnlinkableHierarchy.SetFinder.class, true);
+        ContainerRequestFilter filter = filterFor(resource, "findAll", java.util.List.class);
+
+        assertNotNull(filter);
+        assertEquals(200, statusFor(filter, user("alice", "admin")));
+        assertEquals(403, statusFor(filter, user("bob", "user")));
+    }
+
+    /** One generic supertype that cannot be read does not lose the type arguments of the superclass. */
+    @Test
+    void anUnreadableGenericInterface_keepsTheTypeArgumentsOfTheSuperclass() throws Exception {
+        Class<?> resource = unlinkable(UnlinkableHierarchy.ListeningFinder.class, true);
+
+        assertNull(filterFor(resource, "find", Integer.class));
+        ContainerRequestFilter override = filterFor(resource, "find", String.class);
+        assertNotNull(override);
+        assertEquals(200, statusFor(override, user("alice", "admin")));
+        assertEquals(403, statusFor(override, user("bob", "user")));
+    }
+
+    /** The type arguments of an interface listed with the unreadable one are unknown: its declaration still applies. */
+    @Test
+    void anUnreadableGenericInterface_stillLetsTheOtherInterfacesConstrain() throws Exception {
+        Class<?> resource = unlinkable(UnlinkableHierarchy.ListeningFinder.class, true);
+        ContainerRequestFilter filter = filterFor(resource, "name", String.class);
+
+        assertNotNull(filter);
+        assertEquals(403, statusFor(filter, user("alice", "admin", "user")));
     }
 
     /** {@code fixture}, loaded where {@code UnlinkableHierarchy.Missing} is missing. */

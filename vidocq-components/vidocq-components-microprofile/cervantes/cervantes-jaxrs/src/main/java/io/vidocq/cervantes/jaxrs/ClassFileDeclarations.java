@@ -53,9 +53,9 @@ import java.util.Set;
  * class file still says which methods the type declares and with which annotations, without loading any class.</p>
  *
  * <p>A declaration of the name and parameter descriptors of the method matches, and so does a generic one of the same
- * name and arity, whose type arguments are not followed here: a match only adds constraints. Without a class file to
- * read (a native image, a generated class), what the type declares is unknown, and reading fails: the method is
- * refused to everyone.</p>
+ * name and arity whose erased parameter types take those of the method: its type arguments are not followed here, and
+ * a match only adds constraints. Without a class file to read (a native image, a generated class), what the type
+ * declares is unknown, and reading fails: the method is refused to everyone.</p>
  */
 final class ClassFileDeclarations {
 
@@ -79,7 +79,7 @@ final class ClassFileDeclarations {
         ClassModel model = parse(type, unlinkable);
         List<Constraint> found = new ArrayList<>();
         for (MethodModel declared : model.methods()) {
-            if (overriddenBy(declared, method)) found.add(securityOf(declared));
+            if (overriddenBy(declared, method, type.getClassLoader())) found.add(securityOf(declared));
         }
         LOG.log(System.Logger.Level.DEBUG, () -> "The methods of " + type.getName() + " cannot all be linked ("
                 + unlinkable + "); its class file says what it declares for " + method);
@@ -103,7 +103,7 @@ final class ClassFileDeclarations {
                 + " cannot be linked, and its class file cannot be read", unlinkable);
     }
 
-    private static boolean overriddenBy(MethodModel declared, Method method) {
+    private static boolean overriddenBy(MethodModel declared, Method method, ClassLoader loader) {
         AccessFlags flags = declared.flags();
         if (!declared.methodName().equalsString(method.getName())
                 || flags.has(AccessFlag.PRIVATE) || flags.has(AccessFlag.STATIC)
@@ -113,15 +113,34 @@ final class ClassFileDeclarations {
         List<ClassDesc> parameters = declared.methodTypeSymbol().parameterList();
         Class<?>[] actual = method.getParameterTypes();
         if (parameters.size() != actual.length) return false;
-        return declared.findAttribute(Attributes.signature()).isPresent() || sameDescriptors(parameters, actual);
+        boolean generic = declared.findAttribute(Attributes.signature()).isPresent();
+        boolean matches = true;
+        for (int i = 0; i < actual.length && matches; i++) {
+            matches = generic ? mayTake(parameters.get(i), actual[i], loader) : sameDescriptor(parameters.get(i), actual[i]);
+        }
+        return matches;
     }
 
-    private static boolean sameDescriptors(List<ClassDesc> parameters, Class<?>[] actual) {
-        boolean same = true;
-        for (int i = 0; i < actual.length && same; i++) {
-            same = parameters.get(i).descriptorString().equals(actual[i].descriptorString());
+    private static boolean sameDescriptor(ClassDesc parameter, Class<?> actual) {
+        return parameter.descriptorString().equals(actual.descriptorString());
+    }
+
+    /**
+     * Whether a generic parameter erased to {@code parameter} may take one of the class {@code actual}: its type
+     * arguments are not followed here, so its erasure must take {@code actual} (BUG-20261211-46). A class that cannot
+     * be loaded may: counting the declaration can only add a constraint.
+     */
+    private static boolean mayTake(ClassDesc parameter, Class<?> actual, ClassLoader loader) {
+        if (sameDescriptor(parameter, actual)) return true;
+        if (parameter.isPrimitive()) return false;
+        String descriptor = parameter.descriptorString();
+        String name = parameter.isArray() ? descriptor.replace('/', '.')
+                : descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
+        try {
+            return Class.forName(name, false, loader).isAssignableFrom(actual);
+        } catch (ClassNotFoundException | LinkageError _) {
+            return true;
         }
-        return same;
     }
 
     /**

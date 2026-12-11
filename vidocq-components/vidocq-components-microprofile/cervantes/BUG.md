@@ -848,8 +848,8 @@ declaration takes `Object`, the implementation `String`.
 
 `OverriddenDeclarations`: when no declaration has the exact parameter types, a declaration of the same name and arity
 matches when its generic parameter types, once the type arguments the resource class gives its type are in (followed
-through every superclass and interface), are the parameter types of the method. A generic signature that cannot be
-read counts as a match: a match only adds constraints, so the result is never looser than before.
+through every superclass and interface), are the parameter types of the method. A match only adds constraints, so
+the result is never looser than before. A generic signature that cannot be read: BUG-20261211-46.
 
 ## BUG-20261211-41 — A supertype with a method that names a missing class refuses the routes of its subclasses
 
@@ -882,7 +882,8 @@ whose annotations cannot be read.
 with the Class-File API, without loading any class: the declarations with the name and parameter descriptors of the
 resource method, or generic ones of the same name and arity, and their `@DenyAll`, `@RolesAllowed` or `@PermitAll`;
 the class-level annotation of the type applies to one without. Nothing is looser than the annotations say: a generic
-declaration matches without its type arguments being followed, which can only add a constraint. Where the class file
+declaration matches when its erased parameter types take those of the method, without its type arguments being
+followed, which can only add a constraint (BUG-20261211-46). Where the class file
 cannot be read either (a native image, a class generated at run time), the method is refused to everyone, as before
 (`anUnlinkableIntermediateClassWithoutItsClassFile_refusesTheRoute`).
 
@@ -911,3 +912,39 @@ out of `configure`.
 
 `configure`, and the description of the method in its log, also catch `AnnotationFormatError`: the method gets the
 `@DenyAll` filter and one `ERROR` log, as for any other annotation that cannot be read (BUG-20261210-135).
+
+## BUG-20261211-46 — An unreadable generic signature puts the annotation of a declaration on its overloads
+
+- **Opening date**: 2026-12-11
+- **Status**: FIXED (fix/cervantes-peano-side)
+
+### Symptom
+
+A generic signature that names a class missing at run time cannot be read. A superclass declares
+`@RolesAllowed("admin") void find(List<Missing> items)` and the resource class an overload `find(Set<String> items)`:
+the overload required `admin`, where 0.5.0 left it open. A resource class that implements `Listener<Missing>` lost the
+type arguments of every supertype: `find(Integer)`, an overload of `find(T)` of `Base<String>`, required `admin` too.
+Read from the class file of an unlinkable supertype (BUG-20261211-41), a generic declaration matched every method of
+its name and arity.
+
+### Minimal repro
+
+`RolesAllowedEnforcementTest.anUnreadableGenericDeclaration_doesNotReachAnOverloadItCannotBe`,
+`anUnreadableGenericInterface_keepsTheTypeArgumentsOfTheSuperclass` and
+`aGenericDeclarationOfAnUnlinkableSuperclass_doesNotReachAnOverload`: a 403 filter where none was expected.
+
+### Cause
+
+`OverriddenDeclarations` counted a candidate whose generic parameter types could not be read as a match, by name and
+arity, and read the generic supertypes of a class in one call: one unreadable interface made it throw for every
+candidate. `ClassFileDeclarations` matched a generic declaration by name and arity.
+
+### Fix
+
+A candidate whose generic parameter types cannot be read matches when each of its erased parameter types is assignable
+from the parameter type of the method: an override always passes that test, so a declaration that may apply still
+does (`anUnreadableGenericDeclaration_stillReachesAMethodItMayBe`). The generic superclass and interfaces of a class
+are read one call each; those that cannot be read count with unknown type arguments, and a type parameter left unknown
+that way takes the same assignability test (`anUnreadableGenericInterface_stillLetsTheOtherInterfacesConstrain`).
+`ClassFileDeclarations` applies the same test to a generic declaration, loading its erased parameter types without
+initialising them; one that cannot be loaded may take the parameter.

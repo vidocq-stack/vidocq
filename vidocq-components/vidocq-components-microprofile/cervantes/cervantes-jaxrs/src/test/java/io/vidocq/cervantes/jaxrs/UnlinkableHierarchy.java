@@ -26,6 +26,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.net.URL;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
 
 /**
  * Resource classes whose hierarchy holds a class with a method that names {@link Missing}, a class absent at run time
@@ -66,13 +69,50 @@ final class UnlinkableHierarchy {
         @Override public void audit() { /* stub: only its security annotations are read */ }
     }
 
-    static class GenericMiddle<T> {
+    static class GenericMiddle<T extends CharSequence> {
         @DenyAll public void create(T item) { /* stub: only its security annotations are read */ }
         static Missing optionalFeature() { return Missing.INSTANCE; } // a method of an optional dependency
     }
 
     static class GenericResource extends GenericMiddle<String> {
         @Override public void create(String item) { /* stub: only its security annotations are read */ }
+        /** An overload: an {@code Integer} is no {@code CharSequence}, the erasure of {@code T}. */
+        public void create(Integer item) { /* stub: only its security annotations are read */ }
+    }
+
+    /*
+     * Generic signatures that name Missing: the methods link (their erased types are present), but their generic
+     * parameter types, or the generic supertypes of a class, cannot be read (BUG-20261211-46).
+     */
+
+    static class ListFinder {
+        @RolesAllowed("admin") public void find(List<Missing> items) { /* stub: only its security annotations are read */ }
+        @RolesAllowed("admin") public void findAll(Collection<Missing> items) { /* stub: only its security annotations are read */ }
+    }
+
+    static class SetFinder extends ListFinder {
+        /** An overload: a {@code Set} is no {@code List}. */
+        public void find(Set<String> items) { /* stub: only its security annotations are read */ }
+        /** May override {@code findAll(Collection<Missing>)}: what it overrides cannot be read. */
+        public void findAll(List<String> items) { /* stub: only its security annotations are read */ }
+    }
+
+    interface Listener<E> { }
+
+    static class GenericFinder<T> {
+        @RolesAllowed("admin") public void find(T item) { /* stub: only its security annotations are read */ }
+    }
+
+    interface Named<N> {
+        @DenyAll void name(N value);
+    }
+
+    static class ListeningFinder extends GenericFinder<String> implements Listener<Missing>, Named<String> {
+        /** An overload: {@code T} is {@code String}. */
+        public void find(Integer id) { /* stub: only its security annotations are read */ }
+        @Override public void find(String item) { /* stub: only its security annotations are read */ }
+        /** Implements {@code Named.name(N)}, an interface listed with the one that cannot be read. */
+        @Override public void name(String value) { /* stub: only its security annotations are read */ }
     }
 
     /**
