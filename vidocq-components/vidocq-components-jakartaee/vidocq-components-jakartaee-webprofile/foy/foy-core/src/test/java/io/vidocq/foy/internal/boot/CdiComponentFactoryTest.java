@@ -135,7 +135,7 @@ class CdiComponentFactoryTest {
 
             @Override
             public java.util.Optional<Class<?>> componentClass(BeanManager beanManager, Class<?> runtime) {
-                if (beanManager != served) return java.util.Optional.empty();
+                if (!java.util.Objects.equals(beanManager, served)) return java.util.Optional.empty();
                 return java.util.Optional.of(runtime == ComponentProxy.class ? Component.class : runtime);
             }
         };
