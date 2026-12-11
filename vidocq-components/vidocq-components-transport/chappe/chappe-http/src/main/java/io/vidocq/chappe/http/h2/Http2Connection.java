@@ -233,6 +233,10 @@ public final class Http2Connection {
     // new DATA is free (connection thread only).
     private long dataFramesAtLastPing;
 
+    // The frames of an unknown type the streams the peer opened give back: one per stream served, at most
+    // one per stream it may have open (connection thread only, BUG-20261211-51).
+    private int unknownFramesGivenBack;
+
     // How long a response waits for a closed send window, from writeTimeout; 0: no bound.
     private final long windowWaitNanos;
 
@@ -588,12 +592,16 @@ public final class Http2Connection {
      * (RFC 9113 §8.4); it was ignored as a frame of an unknown type (BUG-20261211-04). A frame of an unknown type is
      * ignored (§4.1, §5.5), on any stream, so that the protocol can be extended; it serves no request, so it counts
      * as a control frame, or a flood of them would cost the server a read each without any bound (BUG-20261211-12).
+     * Each stream the peer opened and the server serves gives one back, as DATA does for a PING: a client of RFC 9218
+     * sends a {@code PRIORITY_UPDATE} with each request, and a long connection of them was cut once the burst ran out
+     * (BUG-20261211-51). A flood without streams still runs into the budget.
      */
     private void handleOtherFrame(Http2Frame.UnknownFrame frame) throws Http2ConnectionException {
         if (frame.type() == Http2Frame.TYPE_PUSH_PROMISE) {
             throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "PUSH_PROMISE frame from a client");
         }
-        countControlFrame();
+        if (unknownFramesGivenBack > 0) unknownFramesGivenBack--;
+        else countControlFrame();
     }
 
     // -------------------------------------------------------------------------
@@ -720,6 +728,7 @@ public final class Http2Connection {
         stream.bodyLimit(config.maxRequestSize());
         stream.open();
         streams.put(streamId, stream);
+        unknownFramesGivenBack = Math.min(unknownFramesGivenBack + 1, max);
 
         // Begin header accumulation
         boundHeaderBlock(0, frame.headerBlock().remaining());

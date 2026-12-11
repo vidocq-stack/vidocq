@@ -5,6 +5,24 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-51 — HTTP/2: the budget of unknown frames cut a client that sends a `PRIORITY_UPDATE` per request
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`Http2Connection.handleOtherFrame`)
+- **Origin**: regression of BUG-20261211-12, found in review of that fix
+- **Symptom**: a client of RFC 9218 (extensible priorities) sends a `PRIORITY_UPDATE` (type `0x10`, unknown to
+  Chappe) with each request. Since unknown frames count against the budget of frames that serve no request (1,000,
+  refilled at 100 per second), 1,500 such requests in one burst ended in `GOAWAY(ENHANCE_YOUR_CALM)` after about
+  1,000 were served; before, all were served.
+- **Minimal repro**: `Http2UnknownFrameUnitTest.aPriorityUpdateWithEachRequestIsServedPastTheBudget`: 1,500 pairs of
+  `PRIORITY_UPDATE` and `HEADERS`.
+- **Cause**: every unknown frame took a token, whatever the streams the peer opened.
+- **Fix**: each stream the peer opens and the server serves gives back one unknown frame, as `DATA` written does for
+  a `PING`; at most `MAX_CONCURRENT_STREAMS` are held. A flood of unknown frames without streams, or of more than one
+  per stream, still exhausts the budget
+  (`moreThanOneFrameOfAnUnknownTypePerRequestStillEndsTheConnection`, `aFloodOfFramesOfAnUnknownTypeEndsTheConnection`).
+
 ## BUG-20261211-19 — HTTP/1.1: a `Content-Length` of the application that was not the body length was sent as is
 
 - **Date**: 2026-12-11
