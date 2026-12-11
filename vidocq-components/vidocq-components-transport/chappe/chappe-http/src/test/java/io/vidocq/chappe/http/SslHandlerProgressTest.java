@@ -123,6 +123,29 @@ class SslHandlerProgressTest {
         assertInstanceOf(ClosedChannelException.class, failureOf(write));
     }
 
+    /**
+     * The lingering close of an HTTP/2 connection over TLS, after its GOAWAY, does not wait for a writer stalled with
+     * the write lock: it skips its close_notify and its drain, as {@link SslHandler#close()} skips its close_notify,
+     * and the close follows. It waited for the lock without bound.
+     */
+    @Test
+    void aLingeringCloseDoesNotWaitForAStalledWriter() throws Exception {
+        engine.wrap = (_, _) -> result(Status.OK, HandshakeStatus.NEED_TASK, 0, 0);
+        var write = CompletableFuture.supplyAsync(this::writeTen, Thread::startVirtualThread);
+        assertThrows(TimeoutException.class, () -> write.get(100, TimeUnit.MILLISECONDS), "the writer waits");
+
+        var linger = CompletableFuture.runAsync(
+                () -> io.vidocq.chappe.http.internal.LingeringClose.drainBeforeClose(ssl, ByteBuffer.allocate(SIZE)),
+                Thread::startVirtualThread);
+        try {
+            assertDoesNotThrow(
+                    () -> linger.get(PROMPTLY.toMillis(), TimeUnit.MILLISECONDS), "the linger skips, at once");
+        } finally {
+            ssl.abort();
+        }
+        assertInstanceOf(ClosedChannelException.class, failureOf(write));
+    }
+
     @Test
     void anInterruptedWriterWaitingForADelegatedTaskStops() throws Exception {
         engine.wrap = (_, _) -> result(Status.OK, HandshakeStatus.NEED_TASK, 0, 0);

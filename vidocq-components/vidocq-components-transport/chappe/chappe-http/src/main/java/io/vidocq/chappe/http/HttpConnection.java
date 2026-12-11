@@ -34,6 +34,7 @@ import java.util.concurrent.TimeUnit;
 import io.vidocq.chappe.api.*;
 import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.HostSyntax;
+import io.vidocq.chappe.http.internal.LingeringClose;
 import io.vidocq.chappe.http.internal.RequestTargets;
 import io.vidocq.chappe.http.ws.WebSocketChannels;
 import io.vidocq.chappe.http.ws.WebSocketConnection;

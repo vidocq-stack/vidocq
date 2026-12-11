@@ -297,8 +297,19 @@ public final class Http2Stream {
     private final AtomicBoolean endStreamSent = new AtomicBoolean();
     private final AtomicReference<Runnable> onEndStreamSent = new AtomicReference<>();
 
-    // Whether the stream's handler gave its place among the running handlers back (BUG-20261211-06)
-    private final AtomicBoolean placeReleased = new AtomicBoolean();
+    /**
+     * Where the stream's handler is counted by its connection (BUG-20261211-06): nowhere before it is dispatched,
+     * among the running handlers once it is, among the handlers that run on after their stream closed once its
+     * END_STREAM went out with a place free there, and nowhere again once its thread ended.
+     */
+    enum Place {
+        NONE,
+        RUNNING,
+        TAIL,
+        RELEASED
+    }
+
+    private final AtomicReference<Place> place = new AtomicReference<>(Place.NONE);
 
     /** Runs {@code listener} once END_STREAM is sent on the stream, before the frame is written. */
     void onEndStreamSent(Runnable listener) {
@@ -320,9 +331,19 @@ public final class Http2Stream {
         return endStreamSent.get();
     }
 
-    /** Gives the place of the stream's handler back: {@code true} the first time only. */
-    boolean releasePlace() {
-        return placeReleased.compareAndSet(false, true);
+    /** The stream's handler is dispatched: it takes a place among the running handlers. */
+    void takePlace() {
+        place.set(Place.RUNNING);
+    }
+
+    /** Moves the handler from the running handlers to those that run on after their stream closed, if it is there. */
+    boolean moveToTail() {
+        return place.compareAndSet(Place.RUNNING, Place.TAIL);
+    }
+
+    /** The handler's thread ended: it leaves the place it held, returned, once only. */
+    Place releasePlace() {
+        return place.getAndSet(Place.RELEASED);
     }
 
     // Set by the connection thread when the peer's RST_STREAM arrives

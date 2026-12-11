@@ -50,11 +50,11 @@ import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
-import io.vidocq.chappe.http.LingeringClose;
 import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.HttpTokens;
+import io.vidocq.chappe.http.internal.LingeringClose;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
 import io.vidocq.chappe.http.internal.PeerBudget;
 import io.vidocq.chappe.http.internal.RequestTargets;
@@ -208,6 +208,10 @@ public final class Http2Connection {
     // a handler returning at the same time: each is charged and released once, or neither.
     private final ReentrantLock handlersLock = new ReentrantLock();
     private boolean handlersOrphaned; // guarded by handlersLock
+
+    // The handlers still running after their stream closed, whose place among the running handlers was given back
+    // when their END_STREAM went out: at most SETTINGS_MAX_CONCURRENT_STREAMS of them (BUG-20261211-06).
+    private int tailHandlers; // guarded by handlersLock
 
     // The token bucket of the resets of running streams the peer causes (connection thread only).
     private final PeerBudget peerResets = new PeerBudget(PEER_RESET_BURST, PEER_RESETS_PER_SECOND);
@@ -704,8 +708,9 @@ public final class Http2Connection {
                 increment -> creditStreamWindow(streamId, increment));
         stream.request().initConnectionInfo(connectionInfo);
         stream.request().initStreamId(streamId);
-        // Its response ended: its handler's place is given back before the peer can see it (BUG-20261211-06).
-        stream.onEndStreamSent(() -> releasePlace(stream));
+        // Its response ended: its handler's place is given back before the peer can see it, within a bound
+        // (BUG-20261211-06).
+        stream.onEndStreamSent(() -> moveToTail(stream, max));
         // maxRequestSize caps the body; a call routed to a gRPC handler is exempted at dispatch (CHAPPE-025).
         stream.bodyLimit(config.maxRequestSize());
         stream.open();
@@ -926,6 +931,7 @@ public final class Http2Connection {
         if (!deadlines.streamServed(streamId)) return;
         // Counted from here to the end of the handler, whatever happens to the stream (BUG-20261203-19).
         runningHandlers.incrementAndGet();
+        stream.takePlace();
         boolean started = false;
         try {
             streamExecutor.execute(() -> {
@@ -990,17 +996,36 @@ public final class Http2Connection {
     }
 
     /**
-     * Gives the place of {@code stream}'s handler among the running handlers back, once: when its response sends
-     * END_STREAM, or when the handler ends without one. What a handler does after its response ended (its body
-     * released, its stream dropped) does not hold a place: a peer that opens a stream as soon as it reads the
-     * END_STREAM of another is within its limit, and was refused (BUG-20261211-06).
+     * The response of {@code stream} sends END_STREAM: its handler leaves the running handlers for the tail, the
+     * handlers that run on after their stream closed (its body released, its stream dropped), while the tail holds
+     * fewer than {@code max}. A peer that opens a stream as soon as it reads the END_STREAM of another is within its
+     * limit, and was refused while that handler's thread was on its way out. Past the bound the handler keeps its place
+     * until its thread ends, so a connection runs at most {@code 2 * max} handlers (BUG-20261211-06).
      */
-    private void releasePlace(Http2Stream stream) {
-        if (!stream.releasePlace()) return;
+    private void moveToTail(Http2Stream stream, int max) {
         handlersLock.lock();
         try {
-            runningHandlers.decrementAndGet();
-            if (handlersOrphaned) orphanedHandlers.release(peer);
+            if (tailHandlers < max && stream.moveToTail()) {
+                runningHandlers.decrementAndGet();
+                tailHandlers++;
+            }
+        } finally {
+            handlersLock.unlock();
+        }
+    }
+
+    /**
+     * The handler of {@code stream} ended, or never started: it gives back the place it held, among the running
+     * handlers or in the tail, once, and the charge of its ended connection's peer with it.
+     */
+    private void releasePlace(Http2Stream stream) {
+        handlersLock.lock();
+        try {
+            var held = stream.releasePlace();
+            if (held == Http2Stream.Place.RUNNING) runningHandlers.decrementAndGet();
+            if (held == Http2Stream.Place.TAIL) tailHandlers--;
+            boolean gaveBack = held == Http2Stream.Place.RUNNING || held == Http2Stream.Place.TAIL;
+            if (gaveBack && handlersOrphaned) orphanedHandlers.release(peer);
         } finally {
             handlersLock.unlock();
         }
@@ -1009,7 +1034,9 @@ public final class Http2Connection {
     /**
      * The streams that count against SETTINGS_MAX_CONCURRENT_STREAMS (RFC 9113 §5.1.2): those open or half-closed.
      * A stream whose request ended and whose END_STREAM was sent is closed, though its handler's thread may not have
-     * dropped it from the map yet (BUG-20261211-06). The map is walked only once it holds {@code max} streams.
+     * dropped it from the map yet (BUG-20261211-06). The map is walked only once it holds {@code max} streams, and
+     * holds at most {@code 3 * max}: the streams that count, and the closed ones, whose handlers each hold a place among
+     * the running handlers or in the tail, {@code max} of each.
      */
     private int openStreams(int max) {
         int size = streams.size();
@@ -1033,7 +1060,7 @@ public final class Http2Connection {
         handlersLock.lock();
         try {
             handlersOrphaned = true;
-            orphanedHandlers.charge(peer, runningHandlers.get());
+            orphanedHandlers.charge(peer, runningHandlers.get() + tailHandlers);
         } finally {
             handlersLock.unlock();
         }

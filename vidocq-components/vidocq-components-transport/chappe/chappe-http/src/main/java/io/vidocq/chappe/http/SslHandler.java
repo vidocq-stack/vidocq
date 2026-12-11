@@ -47,6 +47,7 @@ import javax.net.ssl.SSLPeerUnverifiedException;
 import javax.net.ssl.SSLSession;
 
 import io.vidocq.chappe.api.TlsInfo;
+import io.vidocq.chappe.http.internal.LingeringClose;
 
 /**
  * Wraps a {@link SocketChannel} and {@link SSLEngine} to provide transparent TLS
@@ -85,6 +86,13 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     private final ReentrantLock writeLock = new ReentrantLock();
 
     private static final ByteBuffer EMPTY = ByteBuffer.allocate(0);
+
+    static {
+        // How the HTTP/2 connection, in another package, lingers over TLS (BUG-20261211-05)
+        LingeringClose.drainTlsWith((transport, buffer) -> {
+            if (transport instanceof SslHandler ssl) ssl.closeNotifyAndDrain(buffer);
+        });
+    }
 
     /**
      * The bound on each write of the engine's own records when the given {@code writeTimeout} is
@@ -732,7 +740,8 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
      * <p>
      * Each write of close_notify is bounded by the engine write timeout given at construction: a
      * client that keeps uploading but never reads leaves the send buffer full, and an unbounded
-     * write would then hold the connection forever. At the deadline the socket is closed.
+     * write would then hold the connection forever. At the deadline the socket is closed. A writer that holds the
+     * write lock past {@link #CLOSE_LOCK_WAIT_MS}, stalled on a peer that does not read, skips both: the close follows.
      */
     void closeNotifyAndDrain(ByteBuffer buffer) {
         if (writeCloseNotify()) {
@@ -741,12 +750,21 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
     }
 
     /**
-     * Writes close_notify, each write bounded by the engine write timeout.
+     * Writes close_notify, each write bounded by the engine write timeout, if the write lock is free within
+     * {@link #CLOSE_LOCK_WAIT_MS}.
      *
-     * @return {@code false} when the connection is gone: nothing left to drain
+     * @return {@code false} when the connection is gone, or a writer holds the lock: no lingering
      */
     private boolean writeCloseNotify() {
-        writeLock.lock();
+        boolean locked = false;
+        try {
+            locked = writeLock.tryLock(CLOSE_LOCK_WAIT_MS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
+        // A writer stalled on a peer that does not read holds the lock: no close_notify, no lingering, the close
+        // follows
+        if (!locked) return false;
         try {
             engine.closeOutbound();
             wrapRecord(EMPTY);

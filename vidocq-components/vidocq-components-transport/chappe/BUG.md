@@ -24,9 +24,13 @@ cause hypothesis, and status.
   `LingeringClose.drainBeforeClose` before it closes the channels: over cleartext the socket is half-closed (a FIN
   follows the `GOAWAY`) and drained until the peer's end, 2 s or 1 MiB, whichever comes first; over TLS
   `close_notify` is sent first, as for HTTP/1.1. The streams are cancelled and the handlers left running charged
-  before the drain, as before. `LingeringClose` becomes public, with this one public method, in the exported package
-  `io.vidocq.chappe.http`. A `GOAWAY` sent at a deadline, or when the peer keeps the connection window closed, still
-  closes at once: that peer is not reading, or not sending.
+  before the drain, as before. `LingeringClose` moves to `io.vidocq.chappe.http.internal`, exported to
+  `io.vidocq.chappe.core` alone, so the HTTP/2 package reaches it with no public API added; `SslHandler` hands it its
+  TLS drain when its class is initialised. Over TLS the `close_notify` of the drain waits at most 100 ms for the write
+  lock, as `SslHandler.close` does: a writer stalled on a peer that does not read held it without bound, and the drain
+  is then skipped (`SslHandlerProgressTest.aLingeringCloseDoesNotWaitForAStalledWriter`). A `GOAWAY` sent at a
+  deadline, or when the peer keeps the connection window closed, still closes at once: that peer is not reading, or
+  not sending.
 
 ## BUG-20261211-06 — HTTP/2: a client with 100 streams in flight was refused the one it opened after another ended
 
@@ -46,12 +50,20 @@ cause hypothesis, and status.
   the place is given back. In between the client, which counts the stream closed, may open the next one.
 - **Fix**: `END_STREAM` is recorded on the stream (`Http2Stream.endStreamSent`) under the frame writer's lock, before
   the frame is written: by `Http2FrameWriter.writeData` for a `DATA` frame, by the header block encoders of
-  `Http2Connection` for `HEADERS` (responses, trailers, gRPC). The first such record gives the handler's place back
-  (`releasePlace`, once per stream, so the end of the handler's thread no longer gives it back a second time, and the
-  orphaned-handler ledger stays balanced). Once the map holds `SETTINGS_MAX_CONCURRENT_STREAMS` streams, `openStreams`
-  walks it and does not count a stream whose request ended and whose `END_STREAM` was sent. What a handler does after
-  its response ended no longer holds a place; a handler still running after its stream was reset still does
-  (BUG-20261203-19). No API change.
+  `Http2Connection` for `HEADERS` (responses, trailers, gRPC). The first such record moves the handler from the running
+  handlers to the tail, the handlers still running after their stream closed, while the tail holds fewer than
+  `SETTINGS_MAX_CONCURRENT_STREAMS` (`moveToTail`); past that the handler keeps its place among the running handlers
+  until its thread ends. The end of the thread gives back whichever place it holds, once (`Http2Stream.Place`), and a
+  connection that ends charges both to its peer's orphaned-handler ledger (BUG-20261204-02). Once the map holds
+  `SETTINGS_MAX_CONCURRENT_STREAMS` streams, `openStreams` walks it and does not count a stream whose request ended
+  and whose `END_STREAM` was sent: a half-closed (local) stream still counts, so does a gRPC stream until its
+  trailers. A connection thus runs at most twice `SETTINGS_MAX_CONCURRENT_STREAMS` handlers, and its map holds at
+  most three times as many streams. A handler still running after its stream was reset holds its place among the
+  running handlers (BUG-20261203-19): a reset stream sent no `END_STREAM`. No API change.
+- **Review**: the first version of the fix gave the place back on every `END_STREAM`, with no bound: 20 waves of 100
+  streams whose response body's `release()` blocks started 2000 handlers on a connection whose limit is 100, and the
+  ledger of BUG-20261204-02 did not see them
+  (`Http2StreamSlotUnitTest.handlersThatRunOnAfterTheirStreamClosedAreBounded`: 200 served, 1800 refused).
 
 ## BUG-20261211-03 — HTTP/2: a request with an uppercase field name was answered `400` instead of reset
 

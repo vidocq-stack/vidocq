@@ -27,6 +27,8 @@ import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.Response;
@@ -74,8 +76,56 @@ class Http2StreamSlotUnitTest {
         }
     }
 
+    /**
+     * The place a handler gives back when its response ends is bounded: handlers that run on after their stream
+     * closed (here, a response body whose release blocks) take at most {@code max} more places. Once they hold them
+     * all, a handler keeps its place until its thread ends, and a new stream is refused. Without the bound, 20 waves
+     * of 100 streams started 2000 handlers on a connection whose limit is 100 (BUG-20261211-06).
+     */
+    @Test
+    void handlersThatRunOnAfterTheirStreamClosedAreBounded() throws Exception {
+        int waves = 20;
+        var inRelease = new CountDownLatch(2 * MAX_CONCURRENT_STREAMS);
+        var handlers = new AtomicInteger();
+        int served = 0;
+        int refused = 0;
+        try (var peer = new H2Peer(
+                _ -> {
+                    handlers.incrementAndGet();
+                    return Response.ok(new HeldBody(released, inRelease));
+                },
+                ServerConfig.DEFAULT)) {
+            try {
+                int streamId = 1;
+                for (int wave = 0; wave < waves; wave++) {
+                    int first = streamId;
+                    for (int i = 0; i < MAX_CONCURRENT_STREAMS; i++, streamId += 2) {
+                        peer.send(H2Wire.headers(streamId, true, H2Wire.get()));
+                    }
+                    for (int id = first; id < streamId; id += 2) {
+                        var frame = peer.await(endOf(id).or(reset(id)), WAIT);
+                        assertNotNull(frame, "stream " + id + " ends or is refused");
+                        if (frame.type() == TYPE_RST_STREAM) refused++;
+                        else served++;
+                    }
+                }
+
+                assertTrue(inRelease.await(WAIT.toSeconds(), TimeUnit.SECONDS), "the handlers served reach release");
+                assertEquals(2 * MAX_CONCURRENT_STREAMS, served, "max handlers, and max more on their way out");
+                assertEquals(2 * MAX_CONCURRENT_STREAMS, handlers.get(), "no other handler ran");
+                assertEquals((waves - 2) * MAX_CONCURRENT_STREAMS, refused, "the others are refused");
+            } finally {
+                released.countDown();
+            }
+        }
+    }
+
     /** A body of two bytes whose release waits for {@code released}. */
-    private record HeldBody(CountDownLatch released) implements Body {
+    private record HeldBody(CountDownLatch released, CountDownLatch inRelease) implements Body {
+
+        HeldBody(CountDownLatch released) {
+            this(released, new CountDownLatch(0));
+        }
 
         private static final Body TEXT = Body.of("ok");
 
@@ -96,6 +146,7 @@ class Http2StreamSlotUnitTest {
 
         @Override
         public void release() {
+            inRelease.countDown();
             try {
                 released.await();
             } catch (InterruptedException _) {
