@@ -820,3 +820,33 @@ Cassini fails open on a failing dynamic feature. Cervantes is the feature that d
 `RolesAllowedDynamicFeature.configure` catches a `RuntimeException` or a `LinkageError` (a `NoClassDefFoundError` out
 of `getDeclaredMethod`), logs it at `ERROR` and registers the `@DenyAll` filter. Open: Cassini still binds nothing for
 any other dynamic feature that fails, a security one among them.
+
+## BUG-20261211-42 — The security annotations of a generic declaration miss its typed implementation
+
+- **Opening date**: 2026-12-11
+- **Status**: FIXED (fix/cervantes-peano-side)
+
+### Symptom
+
+`interface Repository<T> { @DenyAll void create(T item); }` implemented by
+`class StringRepository implements Repository<String> { public void create(String item) { } }`: when the JAX-RS
+runtime hands `RolesAllowedDynamicFeature` the typed implementation `create(String)`, the `@DenyAll` of the interface,
+and its class-level annotation, do not apply, and the method is open. Cassini hands over the interface method or the
+bridge, so it was not exposed there; another JAX-RS runtime may hand over the implementation.
+
+### Minimal repro
+
+`RolesAllowedGenericDeclarationsTest`, with no JAX-RS runtime: 7 of its 10 tests failed (`NONE` where `DENY_ALL` or
+`ROLES_ALLOWED` was expected).
+
+### Cause
+
+The declarations of each supertype were looked up with `getDeclaredMethod(name, parameterTypes)`: the erased
+declaration takes `Object`, the implementation `String`.
+
+### Fix
+
+`OverriddenDeclarations`: when no declaration has the exact parameter types, a declaration of the same name and arity
+matches when its generic parameter types, once the type arguments the resource class gives its type are in (followed
+through every superclass and interface), are the parameter types of the method. A generic signature that cannot be
+read counts as a match: a match only adds constraints, so the result is never looser than before.

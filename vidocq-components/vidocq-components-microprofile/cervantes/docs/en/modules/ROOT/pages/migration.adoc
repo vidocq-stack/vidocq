@@ -23,6 +23,7 @@ On the application code side, migration is trivial: Cervantes strictly consumes 
 To keep one set of roles, put `@RolesAllowed` on the method of the resource class itself: it wins over every class-level annotation.
 * *An inherited `@PermitAll` no longer opens a method of an `@RolesAllowed` or `@DenyAll` class*, and an inherited `@RolesAllowed` no longer opens a method of a `@DenyAll` class. Put the annotation on the method of the resource class itself to open it.
 * *`@RolesAllowed({"admin", "admin"})` requires `admin`*: `0.5.0` left the method open to everyone.
+* *The annotation of a generic declaration applies to its typed implementation*: `@DenyAll void create(T item)` of `interface Repository<T>` refuses `create(String)` of a class that implements `Repository<String>`. `0.5.0` left it open on a JAX-RS runtime that hands over the implementation rather than the interface method; Cassini hands over the interface method.
 
 [#upgrading-from-0-3-0]
 == Upgrading from Cervantes 0.3.0

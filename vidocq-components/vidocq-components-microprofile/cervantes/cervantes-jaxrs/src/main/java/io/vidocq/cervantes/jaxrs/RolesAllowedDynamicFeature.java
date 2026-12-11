@@ -30,7 +30,6 @@ import jakarta.ws.rs.ext.Provider;
 
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -56,7 +55,9 @@ import java.util.Set;
  *     Annotations, and what JAX-RS implementations read;</li>
  *     <li>for each superclass or interface that declares a method the method that runs overrides or implements
  *     (Jakarta REST 4.0 §3.6 lets the JAX-RS annotations live there), the annotation of that declaration, or, when it
- *     carries none, the class-level annotation of that type.</li>
+ *     carries none, the class-level annotation of that type. A generic declaration counts with the type arguments the
+ *     resource class gives it: {@code create(String)} implements {@code create(T)} of {@code Repository<String>}
+ *     ({@link OverriddenDeclarations}).</li>
  *   </ul>
  *   A {@code @DenyAll} among them refuses every caller; otherwise the caller needs a role of each
  *   {@code @RolesAllowed} among them; a {@code @PermitAll} lifts none of them.</li>
@@ -124,25 +125,28 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
             all = all.and(readOn(resourceClass));
             start = resourceClass;
         }
+        OverriddenDeclarations overridden = new OverriddenDeclarations(start);
         for (Class<?> type : supertypes(start)) {
-            if (type != declaring) all = all.and(inheritedFrom(type, method));
+            if (type != declaring) all = all.and(inheritedFrom(type, method, overridden));
         }
         return all;
     }
 
     /**
-     * What {@code type} says of {@code method}: the annotation of the method of {@code type} that {@code method}
-     * overrides or implements, else the class-level annotation of {@code type}; nothing when {@code type} declares no
-     * such method.
+     * What {@code type} says of {@code method}: for each method of {@code type} that {@code method} overrides or
+     * implements, its annotation, else the class-level annotation of {@code type}; nothing when {@code type} declares
+     * no such method.
      */
-    private static Constraint inheritedFrom(Class<?> type, Method method) {
-        Method declared = overridableIn(type, method);
-        if (declared == null) return Constraint.NONE;
-        Constraint site = readOn(declared);
-        return site.kind() != Kind.NONE ? site : readOn(type);
+    private static Constraint inheritedFrom(Class<?> type, Method method, OverriddenDeclarations overridden) {
+        Constraint all = Constraint.NONE;
+        for (Constraint site : overridden.in(type, method)) {
+            all = all.and(site.kind() != Kind.NONE ? site : readOn(type));
+        }
+        return all;
     }
 
-    private static Constraint readOn(AnnotatedElement element) {
+    /** The security annotation {@code element} carries, the strictest first. */
+    static Constraint readOn(AnnotatedElement element) {
         if (element.isAnnotationPresent(DenyAll.class)) return Constraint.DENY;
         RolesAllowed roles = element.getAnnotation(RolesAllowed.class);
         if (roles != null) {
@@ -168,17 +172,6 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
             if (types.add(iface)) interfaces.addAll(List.of(iface.getInterfaces()));
         }
         return new ArrayList<>(types);
-    }
-
-    /** The method {@code type} declares with the name and parameters of {@code m} and that {@code m} can override. */
-    private static Method overridableIn(Class<?> type, Method m) {
-        try {
-            Method declared = type.getDeclaredMethod(m.getName(), m.getParameterTypes());
-            int modifiers = declared.getModifiers();
-            return Modifier.isPrivate(modifiers) || Modifier.isStatic(modifiers) ? null : declared;
-        } catch (NoSuchMethodException _) {
-            return null;
-        }
     }
 
     private static String describe(ResourceInfo resourceInfo) {

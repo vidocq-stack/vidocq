@@ -132,7 +132,10 @@ final class ArchitectureRules {
             "reads the generic type of a @Claim injection point (Optional, Set, List...) to convert the claim",
             "io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature",
             "internals.adoc: introspects the JAX-RS resource method and class once at startup for @RolesAllowed,"
-                    + " @PermitAll and @DenyAll, and registers the filter; the decision is static per endpoint");
+                    + " @PermitAll and @DenyAll, and registers the filter; the decision is static per endpoint",
+            "io.vidocq.cervantes.jaxrs.OverriddenDeclarations",
+            "internals.adoc: for RolesAllowedDynamicFeature, once at startup, finds the declarations a resource method"
+                    + " overrides or implements in the supertypes of its class, generic ones included");
 
     /**
      * Workspace AGENTS.md, "Maximum static code generation", and internals.adoc: reflection remains only as the

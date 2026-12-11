@@ -36,7 +36,8 @@ javac, and the security annotations of a resource are read once, when Cassini bu
 
 Not generated: `RolesAllowedDynamicFeature` reads `@RolesAllowed`, `@PermitAll` and `@DenyAll` on each resource
 method and class by reflection, once per resource method when Cassini configures it, and registers the matching
-filter; nothing is read per request. The claim bean creator reads the `@Claim` of the injection point through the
+filter; nothing is read per request. `OverriddenDeclarations` finds, for it, the methods of each supertype the resource
+method overrides or implements, a generic declaration included, by reflection too. The claim bean creator reads the `@Claim` of the injection point through the
 CDI `Annotated` view each time it creates a claim bean (`ClaimResolver`).
 
 === When the fallback runs
