@@ -200,8 +200,8 @@ public interface Filter {
         if (type != null && !isCompressible(type)) return false;
         String etag = r.headers().firstOrNull("ETag");
         List<String> ifNoneMatch = request.headers().all("If-None-Match");
-        if (etag == null || etag.startsWith("W/") || ifNoneMatch.isEmpty()) return true;
-        String weak = "W/" + etag;
+        if (etag == null || isWeak(etag) || ifNoneMatch.isEmpty()) return true;
+        String weak = weak(etag);
         for (String line : ifNoneMatch) {
             for (String element : line.split(",", -1)) {
                 if (element.strip().equals(weak)) return true;
@@ -212,13 +212,29 @@ public interface Filter {
 
     /** The {@code 304} of a compressed {@code 200}: its {@code ETag} made weak and {@code Vary} added, as for the 200. */
     private static Response gzippedNotModified(Response r) {
+        return withHeaders(r, gzipHeaders(r).build(), r.body());
+    }
+
+    /**
+     * The headers of {@code r} once compressed: {@code Content-Length} dropped, a strong {@code ETag} made weak, and
+     * {@code Vary: Accept-Encoding} added unless a {@code Vary} of the response already names it, or {@code *}.
+     */
+    private static Headers.Builder gzipHeaders(Response r) {
         Headers.Builder hb = Headers.builder();
         boolean varies = false;
         for (Headers.Entry e : r.headers()) {
             varies |= copyForGzip(e, hb);
         }
         if (!varies) hb.add("Vary", "Accept-Encoding");
-        return withHeaders(r, hb.build(), r.body());
+        return hb;
+    }
+
+    private static boolean isWeak(String etag) {
+        return etag.startsWith("W/");
+    }
+
+    private static String weak(String etag) {
+        return "W/" + etag;
     }
 
     /**
@@ -269,13 +285,8 @@ public interface Filter {
      * or {@code *} (BUG-20261210-71).
      */
     private static Response gzipped(Response r) {
-        Headers.Builder hb = Headers.builder();
-        boolean varies = false;
-        for (Headers.Entry e : r.headers()) {
-            varies |= copyForGzip(e, hb);
-        }
+        Headers.Builder hb = gzipHeaders(r);
         hb.add("Content-Encoding", "gzip");
-        if (!varies) hb.add("Vary", "Accept-Encoding");
         return withHeaders(r, hb.build(), new GzipBody(r.body()));
     }
 
@@ -289,8 +300,8 @@ public interface Filter {
         String name = e.name();
         String value = e.value();
         if (name.equalsIgnoreCase("Content-Length")) return false;
-        if (name.equalsIgnoreCase("ETag") && !value.startsWith("W/")) {
-            hb.add(name, "W/" + value);
+        if (name.equalsIgnoreCase("ETag") && !isWeak(value)) {
+            hb.add(name, weak(value));
             return false;
         }
         hb.add(name, value);
