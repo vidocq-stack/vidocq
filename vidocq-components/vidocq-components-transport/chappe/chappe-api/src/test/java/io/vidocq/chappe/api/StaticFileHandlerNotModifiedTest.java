@@ -21,6 +21,7 @@ package io.vidocq.chappe.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -231,6 +232,64 @@ class StaticFileHandlerNotModifiedTest {
         assertEquals(304, smallNotModified.status().code());
         assertEquals(strong, smallNotModified.headers().firstOrNull("ETag"));
         assertNull(smallNotModified.headers().firstOrNull("Vary"), "the 200 did not vary");
+    }
+
+    /**
+     * Behind {@link Filter#gzip()}, the {@code 304} of a sidecar keeps the strong {@code ETag} of its {@code 200}: the
+     * filter never compressed it. It weakened it, as for a {@code 304} of its own compression, so a cache held a
+     * {@code 200} tagged {@code "…-br"} and got a {@code 304} tagged {@code W/"…-br"} (BUG-20261211-52).
+     */
+    @Test
+    void behindTheGzipFilterTheNotModifiedOfASidecarKeepsItsETag() throws Exception {
+        Files.writeString(root.resolve("app.js"), "x".repeat(4096));
+        Files.write(root.resolve("app.js.br"), new byte[] {1, 2, 3});
+        var handler = Filter.gzip().apply(handler(false, true));
+        Response ok = handler.handle(get("/app.js", "Accept-Encoding", "br, gzip"));
+        assertEquals("br", ok.headers().firstOrNull("Content-Encoding"));
+        String etag = ok.headers().firstOrNull("ETag");
+        assertFalse(etag.startsWith("W/"), etag);
+
+        Response byDate = handler.handle(get(
+                "/app.js",
+                "Accept-Encoding",
+                "br, gzip",
+                "If-Modified-Since",
+                ok.headers().firstOrNull("Last-Modified")));
+        Response byEtag = handler.handle(get("/app.js", "Accept-Encoding", "br, gzip", "If-None-Match", etag));
+
+        for (Response notModified : new Response[] {byDate, byEtag}) {
+            assertEquals(304, notModified.status().code());
+            assertEquals(etag, notModified.headers().firstOrNull("ETag"));
+        }
+    }
+
+    /**
+     * The {@code ETag} of a sidecar names its bytes: a sidecar of other bytes with the same size and modification time
+     * (a jar built with a fixed {@code outputTimestamp}, whose entry times keep the second only) gets another tag. Made
+     * of the time, the size and the coding, the tag stayed the same and a cache revalidated its stale copy with a
+     * {@code 304} (BUG-20261211-53).
+     */
+    @Test
+    void theETagOfASidecarNamesItsBytes() throws Exception {
+        Files.writeString(root.resolve("app.js"), "app");
+        Path sidecar = root.resolve("app.js.gz");
+        var time = java.nio.file.attribute.FileTime.fromMillis(1_700_000_000_000L);
+        Files.write(sidecar, new byte[] {0x1f, (byte) 0x8b, 1});
+        Files.setLastModifiedTime(sidecar, time);
+        String before = handler(false, true)
+                .handle(get("/app.js", "Accept-Encoding", "gzip"))
+                .headers()
+                .firstOrNull("ETag");
+
+        Files.write(sidecar, new byte[] {0x1f, (byte) 0x8b, 2});
+        Files.setLastModifiedTime(sidecar, time);
+        String after = handler(false, true)
+                .handle(get("/app.js", "Accept-Encoding", "gzip"))
+                .headers()
+                .firstOrNull("ETag");
+
+        assertNotNull(before);
+        assertNotEquals(before, after);
     }
 
     private static void assertVaries(Response response, int status, String what) {

@@ -5,6 +5,40 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-52 — Static files: behind `Filter.gzip()`, the `304` of a sidecar got a weak `ETag`
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-api` (`StaticFileHandler.serveEncoded`, `Filter.gzip`)
+- **Origin**: found in review of BUG-20261211-17 and -18
+- **Symptom**: a client that accepts `br, gzip` gets `app.js.br` with a strong `ETag` `"…-br"` and
+  `Content-Encoding: br`; revalidating it (by `If-Modified-Since` or by its tag) behind `Filter.gzip()`, it got a
+  `304` tagged `W/"…-br"`: another validator than the stored response's, which a cache cannot match with it
+  (RFC 9111 §4.3.4).
+- **Minimal repro**: `StaticFileHandlerNotModifiedTest.behindTheGzipFilterTheNotModifiedOfASidecarKeepsItsETag`.
+- **Cause**: the `304` of a sidecar had no `Content-Encoding`, so the filter took it for the `304` of a `200` it would
+  have compressed itself, and weakened its tag.
+- **Fix**: the `304` of a sidecar keeps `Content-Encoding`, metadata that guides the update of the stored response
+  (RFC 9110 §15.4.5); the filter leaves a coded response alone.
+
+## BUG-20261211-53 — Static files: the `ETag` of a sidecar could stay the same for other bytes
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-api` (`StaticFileHandler.sidecarEtag`)
+- **Origin**: found in review of BUG-20261211-18
+- **Symptom**: the tag of a sidecar was made of its modification time, its size and its coding. A jar built with a
+  fixed `project.build.outputTimestamp` gives every entry the same time each release (truncated to the second), and a
+  compressed file often keeps its size: a client revalidating by tag got `304` for its stale copy after an upgrade.
+- **Minimal repro**: `StaticFileHandlerNotModifiedTest.theETagOfASidecarNamesItsBytes`: two sidecars of the same size
+  and time, other bytes, each served by a new handler: same tag.
+- **Cause**: a tag of a file that is never read.
+- **Fix**: the tag is a hash of the bytes and the coding, as a cached file's is (MD5, 16 hex digits, not a security
+  property). It is read once per size and time the sidecar shows, a buffer at a time, and kept per handler, at most
+  10,000 tags (past which each request hashes). Left as is: within one handler's life, a file rewritten with the same
+  size in the same second keeps its tag, and a request with `If-Modified-Since` alone is still decided by the time,
+  which such a jar does not change; both hold for every file served from its source, not only sidecars.
+
 ## BUG-20261211-51 — HTTP/2: the budget of unknown frames cut a client that sends a `PRIORITY_UPDATE` per request
 
 - **Date**: 2026-12-11

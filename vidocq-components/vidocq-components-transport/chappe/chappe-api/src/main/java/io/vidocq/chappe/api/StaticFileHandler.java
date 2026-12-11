@@ -43,6 +43,7 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
@@ -113,6 +114,15 @@ public final class StaticFileHandler implements Handler {
     /** The bytes {@link #cache} holds, under {@link #cacheLock}. */
     private long cachedBytes;
 
+    /**
+     * The {@code ETag} of each sidecar served, a hash of its bytes, read once per size and modification time; at most
+     * {@link #MAX_SIDECAR_TAGS}, past which a tag is computed at each request (BUG-20261211-53).
+     */
+    private final ConcurrentHashMap<String, SidecarTag> sidecarTags = new ConcurrentHashMap<>();
+
+    /** Most sidecar tags {@link #sidecarTags} holds: a hundred bytes or so each. */
+    static final int MAX_SIDECAR_TAGS = 10_000;
+
     private StaticFileHandler(Builder builder) {
         this.sources = List.copyOf(builder.sources);
         this.indexFiles = builder.indexFiles;
@@ -180,7 +190,7 @@ public final class StaticFileHandler implements Handler {
             if (AcceptEncoding.accepts(acceptEnc, sidecar.encoding())) {
                 var resource = resolveFirst(relative + sidecar.suffix());
                 if (resource != null) {
-                    return serveEncoded(request, resource, relative, sidecar.encoding());
+                    return serveEncoded(request, resource, relative + sidecar.suffix(), sidecar.encoding());
                 }
             }
         }
@@ -294,16 +304,18 @@ public final class StaticFileHandler implements Handler {
     /**
      * Serves a pre-compressed sidecar: Content-Type based on original extension, adds Content-Encoding + Vary. It is
      * validated as a file is, by its {@code Last-Modified} and an {@code ETag} of its own, and a conditional request of
-     * it gets {@code 304}; it got the whole sidecar again (BUG-20261211-18).
+     * it gets {@code 304}; it got the whole sidecar again (BUG-20261211-18). The {@code 304} keeps {@code
+     * Content-Encoding}, which guides the update of a stored response (RFC 9110 §15.4.5) and tells {@link Filter#gzip()}
+     * the response is coded already: the filter weakened the tag of the {@code 304} as for its own compression
+     * (BUG-20261211-52).
      */
-    private Response serveEncoded(
-            Request request, ResolvedResource resource, String originalRelative, String encoding) {
-        String etag = sidecarEtag(resource, encoding);
+    private Response serveEncoded(Request request, ResolvedResource resource, String sidecarPath, String encoding) {
+        String etag = sidecarEtag(sidecarPath, resource, encoding);
         boolean notModified = notModified(request, etag, resource.lastModified());
         var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : StatusCode.OK);
-        if (!notModified) {
-            builder.header(CONTENT_TYPE, MimeTypes.detect(originalRelative)).header("Content-Encoding", encoding);
-        }
+        String original = sidecarPath.substring(0, sidecarPath.lastIndexOf('.'));
+        if (!notModified) builder.header(CONTENT_TYPE, MimeTypes.detect(original));
+        builder.header("Content-Encoding", encoding);
         if (etag != null) builder.header(ETAG, etag);
         if (resource.lastModified() != null) {
             builder.header(LAST_MODIFIED, IMF_FIXDATE.format(resource.lastModified()));
@@ -314,13 +326,42 @@ public final class StaticFileHandler implements Handler {
     }
 
     /**
-     * The {@code ETag} of a sidecar, from its modification time, its size and its coding, as a web server tags a file
-     * it does not read: a sidecar is never read into memory. {@code null} when either is unknown.
+     * The {@code ETag} of a sidecar: a hash of its bytes and its coding, as a cached file is tagged by its bytes. Made
+     * of its modification time and size, it stayed the same for other bytes of the same size and second, which a jar
+     * built with a fixed {@code outputTimestamp} gives every release (BUG-20261211-53). The bytes are read once per size
+     * and modification time the sidecar shows, a buffer at a time, never held; {@code null} when they cannot be read.
      */
-    private static String sidecarEtag(ResolvedResource resource, String encoding) {
-        if (resource.lastModified() == null || resource.size() < 0) return null;
-        return "\"" + Long.toHexString(resource.lastModified().toEpochMilli()) + "-" + Long.toHexString(resource.size())
-                + "-" + encoding + "\"";
+    private String sidecarEtag(String sidecarPath, ResolvedResource resource, String encoding) {
+        SidecarTag known = sidecarTags.get(sidecarPath);
+        if (known != null && known.matches(resource)) return known.etag();
+        String hash = contentHash(resource);
+        if (hash == null) return null;
+        String etag = "\"" + hash + "-" + encoding + "\"";
+        if (known != null || sidecarTags.size() < MAX_SIDECAR_TAGS) {
+            sidecarTags.put(sidecarPath, new SidecarTag(resource.size(), resource.lastModified(), etag));
+        }
+        return etag;
+    }
+
+    /** The hash of the bytes of {@code resource}, as {@link #computeEtag} gives it; {@code null} when unreadable. */
+    private static String contentHash(ResolvedResource resource) {
+        try (InputStream in = resource.inputStream()) {
+            // MD5 names the bytes for an HTTP validator, not for integrity, as computeEtag.
+            var md = MessageDigest.getInstance("MD5");
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) > 0) md.update(buffer, 0, n);
+            return HexFormat.of().formatHex(md.digest()).substring(0, 16);
+        } catch (IOException | UncheckedIOException | NoSuchAlgorithmException _) {
+            return null;
+        }
+    }
+
+    /** The tag of a sidecar, for the size and modification time it had when it was read. */
+    private record SidecarTag(long size, Instant lastModified, String etag) {
+        boolean matches(ResolvedResource resource) {
+            return size == resource.size() && Objects.equals(lastModified, resource.lastModified());
+        }
     }
 
     /** True when the last path segment has no {@code .ext} suffix (so it is a candidate for clean-URL .html resolution). */
