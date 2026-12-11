@@ -123,12 +123,10 @@ class PageTakeoverTest {
         try (var deployed = WebAppDeployer.deploy(model, DeployOptions.defaults(getClass().getClassLoader())
                 .withResourceProvider(new Provider(root)), ModuleLayer.boot(), engine())) {
             var started = TestServerLauncherAccess.start(deployed.handler());
-            try {
+            try (var _ = started.server()) {
                 return HttpClient.newHttpClient().send(HttpRequest.newBuilder(
                                 URI.create("http://127.0.0.1:" + started.port() + "/admin.jsp")).GET().build(),
                         HttpResponse.BodyHandlers.ofString());
-            } finally {
-                started.server().stop();
             }
         }
     }
@@ -211,6 +209,25 @@ class PageTakeoverTest {
 
         assertFalse(response.body().contains("s3cr3t"), response::body);
         assertEquals("engine", response.body());
+    }
+
+    /**
+     * A disabled servlet leaves the engine the patterns the container registers for it, and only those: another
+     * pattern it holds stays a conflict for the engine's registration too.
+     */
+    @Test
+    void aDisabledServletLeavesTheEngineOnlyThePagePatterns() throws Exception {
+        var answers = new ConcurrentHashMap<String, String>();
+        var model = WebAppModel.builder("/")
+                .servlet(new WebAppModel.ServletDecl("off", Named.class, () -> new Named("off"),
+                        List.of("/off"), Map.of(), -1, true, null, null, false))
+                .initializer((types, ctx) -> answers.put("jsp",
+                        String.valueOf(ctx.getServletRegistration("jsp").addMapping("/off"))))
+                .build();
+
+        getAdminPage(model);
+
+        assertEquals("[/off]", answers.get("jsp"));
     }
 
     /** Once an application servlet took a pattern, the engine's registration cannot take it back. */

@@ -168,7 +168,7 @@ public final class VidocqServletContext implements ServletContext {
                                     String pattern) {
         for (var entry : registrations.entrySet()) {
             String name = entry.getKey();
-            if (!name.equals(selfName) && !yieldsTo(name, selfName) && !leftToContainer(name, selfName)
+            if (!name.equals(selfName) && !yieldsTo(name, selfName) && !leftToContainer(name, selfName, pattern)
                     && entry.getValue().getMappings().contains(pattern)) return true;
         }
         return false;
@@ -177,17 +177,23 @@ public final class VidocqServletContext implements ServletContext {
     /** The registrations the container itself made (the page engine's {@code jsp}), whose mappings an application one takes. */
     private final java.util.Set<String> containerServlets = new java.util.HashSet<>();
 
+    /** The patterns the container maps its own registrations on ({@code *.jsp}, {@code *.jspx}). */
+    private final java.util.Set<String> containerPatterns = new java.util.HashSet<>();
+
     /** The declared servlets that are disabled ({@code <enabled>false</enabled>}): never served. */
     private final java.util.Set<String> disabledServlets = new java.util.HashSet<>();
 
     /**
-     * Marks the registration {@code name} as the container's own, as the page engine's {@code *.jsp} and
-     * {@code *.jspx} servlet is: a pattern it holds is no conflict for an application's {@code addMapping}, which
-     * takes it from it, as a {@code web.xml} mapping does, and as Tomcat and Jetty do with the mappings of their
-     * default descriptor (BUG-20261210-151). It keeps them under a {@code ServletSecurityElement}, and against a
-     * disabled servlet.
+     * Marks the registration {@code name} as the container's own, mapped on {@code patterns}, as the page engine's
+     * {@code *.jsp} and {@code *.jspx} servlet is: a pattern it holds is no conflict for an application's
+     * {@code addMapping}, which takes it from it, as a {@code web.xml} mapping does, and as Tomcat and Jetty do with
+     * the mappings of their default descriptor (BUG-20261210-151). It keeps them under a
+     * {@code ServletSecurityElement}, and against a disabled servlet.
      */
-    public void markContainerServlet(String name) { containerServlets.add(name); }
+    public void markContainerServlet(String name, java.util.Collection<String> patterns) {
+        containerServlets.add(name);
+        containerPatterns.addAll(patterns);
+    }
 
     /**
      * Registers the declared servlet {@code name}, disabled: it is listed, never served. Its patterns keep an
@@ -214,9 +220,13 @@ public final class VidocqServletContext implements ServletContext {
         return registration == null || registration.getServletSecurity() == null;
     }
 
-    /** Whether {@code holder} is a disabled servlet, whose patterns the container registration {@code self} maps still. */
-    private boolean leftToContainer(String holder, String self) {
-        return containerServlets.contains(self) && disabledServlets.contains(holder);
+    /**
+     * Whether the container registration {@code self} maps {@code pattern} although the disabled servlet
+     * {@code holder} holds it: only for a pattern the container maps its own registrations on.
+     */
+    private boolean leftToContainer(String holder, String self, String pattern) {
+        return containerServlets.contains(self) && disabledServlets.contains(holder)
+                && containerPatterns.contains(pattern);
     }
 
     /** The application registration {@code taker} mapped {@code patterns}: the container's registrations give them up. */

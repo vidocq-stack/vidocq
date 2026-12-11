@@ -274,10 +274,11 @@ public final class WebAppDeployer {
         var registration = ctx.addServlet(JSP, ctx.jspEngineApplication().servlet());
         if (registration != null) {
             ctx.markJspRegistration(JSP);
-            ctx.markContainerServlet(JSP);
+            var patterns = List.of("*.jsp", "*.jspx");
+            ctx.markContainerServlet(JSP, patterns);
             registration.setLoadOnStartup(1);
-            registration.addMapping("*.jsp");
-            registration.addMapping("*.jspx");
+            // One at a time: a pattern the application holds leaves the engine the other one.
+            for (String pattern : patterns) registration.addMapping(pattern);
         }
     }
 

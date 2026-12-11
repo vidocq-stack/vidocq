@@ -12,8 +12,14 @@
   engine's `addMapping("*.jsp")` was a conflict; nothing serves a disabled servlet's patterns.
 - Status: FIXED on `fix/foy-leftovers-2`. A disabled servlet (`VidocqServletContext.registerDisabledServlet`) still
   lists its patterns and still keeps an application's `addMapping` off them, but no longer keeps the container's own
-  registrations off them: the engine serves the pages. Chosen over Tomcat's 503 stand-in for every disabled servlet,
-  which would change what its other URLs answer; documented in `migration.adoc` (`disabled-servlet-jsp`).
+  registrations off them, for the patterns the container maps them on alone (`*.jsp`, `*.jspx`): the engine serves
+  the pages, and another pattern of a disabled servlet stays a conflict for the engine's registration too
+  (`PageTakeoverTest.aDisabledServletLeavesTheEngineOnlyThePagePatterns`). Chosen over Tomcat's 503 stand-in for every
+  disabled servlet, which would change what its other URLs answer; documented in `migration.adoc`
+  (`disabled-servlet-jsp`). A disabled servlet's `@ServletSecurity` or `setServletSecurity` is never applied
+  (`buildSecurity` reads the enabled servlets only), so a role constraint it declares does not cover the pages the
+  engine now serves on its pattern (200); this predates the change, where the default servlet sent their source
+  instead. Put the constraint in a `security-constraint` of the descriptor.
 
 ## BUG-20261210-156 — Where an image keeps no class files, an unrecorded `@ServletSecurity` depends on retained annotations
 
