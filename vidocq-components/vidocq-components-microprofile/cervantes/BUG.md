@@ -850,3 +850,64 @@ declaration takes `Object`, the implementation `String`.
 matches when its generic parameter types, once the type arguments the resource class gives its type are in (followed
 through every superclass and interface), are the parameter types of the method. A generic signature that cannot be
 read counts as a match: a match only adds constraints, so the result is never looser than before.
+
+## BUG-20261211-41 — A supertype with a method that names a missing class refuses the routes of its subclasses
+
+- **Opening date**: 2026-12-11
+- **Status**: FIXED (fix/cervantes-peano-side)
+
+### Symptom
+
+A class between the resource class and the class that declares a resource method, or a superclass the resource method
+overrides, declares a method whose signature names a class missing at run time (a method for an optional dependency
+left out): every route of the resource class answers 403 to everyone, with an `ERROR` log. Cervantes 0.5.0 served
+them.
+
+### Minimal repro
+
+`RolesAllowedEnforcementTest.anUnlinkableIntermediateClass_doesNotRefuseTheRoute` and
+`theDeclarationsOfAnUnlinkableSuperclass_stillApply`: the fixtures of `UnlinkableHierarchy` are loaded by a class loader
+that refuses `UnlinkableHierarchy.Missing`; 403 where 200 was expected.
+
+### Cause
+
+Since BUG-20261210-133 the feature calls `getDeclaredMethod` on every supertype between the resource class and the
+declaring class. `getDeclaredMethod` links every method the class declares, and a parameter or return type that cannot
+be loaded makes it throw a `NoClassDefFoundError`, whatever the method asked for. BUG-20261210-135 refuses a method
+whose annotations cannot be read.
+
+### Fix
+
+`OverriddenDeclarations` catches the `LinkageError` of that one type, and `ClassFileDeclarations` reads its class file
+with the Class-File API, without loading any class: the declarations with the name and parameter descriptors of the
+resource method, or generic ones of the same name and arity, and their `@DenyAll`, `@RolesAllowed` or `@PermitAll`;
+the class-level annotation of the type applies to one without. Nothing is looser than the annotations say: a generic
+declaration matches without its type arguments being followed, which can only add a constraint. Where the class file
+cannot be read either (a native image, a class generated at run time), the method is refused to everyone, as before
+(`anUnlinkableIntermediateClassWithoutItsClassFile_refusesTheRoute`).
+
+## BUG-20261211-43 — A malformed security annotation stops the start instead of refusing the method
+
+- **Opening date**: 2026-12-11
+- **Status**: FIXED in Cervantes (fix/cervantes-peano-side); Cassini still lets an `Error` of any dynamic feature out
+
+### Symptom
+
+A security annotation the JVM cannot parse (a class file compiled against another version of the annotation, for
+instance) throws an `AnnotationFormatError` out of `RolesAllowedDynamicFeature.configure`: it is an `Error`, not a
+`LinkageError`, so neither the feature nor Cassini's `FilterRegistry.configure` catches it, and the application does not
+start.
+
+### Minimal repro
+
+`RolesAllowedEnforcementTest.aMethodWhoseAnnotationsAreMalformed_isRefusedToEveryone`: the `AnnotationFormatError` came
+out of `configure`.
+
+### Cause
+
+`configure` caught `RuntimeException | LinkageError` only.
+
+### Fix
+
+`configure`, and the description of the method in its log, also catch `AnnotationFormatError`: the method gets the
+`@DenyAll` filter and one `ERROR` log, as for any other annotation that cannot be read (BUG-20261210-135).

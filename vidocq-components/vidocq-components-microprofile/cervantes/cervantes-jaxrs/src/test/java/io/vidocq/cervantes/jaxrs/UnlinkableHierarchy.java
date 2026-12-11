@@ -1,0 +1,136 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.cervantes.jaxrs;
+
+import jakarta.annotation.security.DenyAll;
+import jakarta.annotation.security.RolesAllowed;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.net.URL;
+
+/**
+ * Resource classes whose hierarchy holds a class with a method that names {@link Missing}, a class absent at run time
+ * (an optional dependency left out): {@code getDeclaredMethod} on that class throws a {@code NoClassDefFoundError}
+ * (BUG-20261211-41). Load them with {@link #loader}, never directly: the test class loader has {@code Missing}.
+ */
+final class UnlinkableHierarchy {
+
+    private UnlinkableHierarchy() {
+    }
+
+    /** Refused by {@link #loader}. */
+    static final class Missing { }
+
+    static class OpenBase {
+        public void list() { /* stub: only its security annotations are read */ }
+    }
+
+    /** Declares nothing a resource method overrides, but cannot list its declared methods. */
+    static class UnlinkableMiddle extends OpenBase {
+        static void optionalFeature(Missing missing) { /* a method of an optional dependency */ }
+    }
+
+    @RolesAllowed("user")
+    static class UserResource extends UnlinkableMiddle { }
+
+    @RolesAllowed("staff")
+    static class StaffMiddle extends OpenBase {
+        public void report() { /* stub: only its security annotations are read */ }
+        @DenyAll public void purge() { /* stub: only its security annotations are read */ }
+        @RolesAllowed({"auditor", "admin"}) public void audit() { /* stub: only its security annotations are read */ }
+        static void optionalFeature(Missing missing) { /* a method of an optional dependency */ }
+    }
+
+    static class StaffResource extends StaffMiddle {
+        @Override public void report() { /* stub: only its security annotations are read */ }
+        @Override public void purge() { /* stub: only its security annotations are read */ }
+        @Override public void audit() { /* stub: only its security annotations are read */ }
+    }
+
+    static class GenericMiddle<T> {
+        @DenyAll public void create(T item) { /* stub: only its security annotations are read */ }
+        static void optionalFeature(Missing missing) { /* a method of an optional dependency */ }
+    }
+
+    static class GenericResource extends GenericMiddle<String> {
+        @Override public void create(String item) { /* stub: only its security annotations are read */ }
+    }
+
+    /**
+     * A fresh loader that defines the classes of this file itself and refuses {@link Missing}, as a class path without
+     * the optional jar does.
+     *
+     * @param classFilesReadable whether it serves the class files of these classes as resources, as a jar does; a
+     *                           native image or a generated class has none
+     */
+    static ClassLoader loader(boolean classFilesReadable) {
+        return new HidingLoader(classFilesReadable);
+    }
+
+    /** The class of this file {@code fixture} names, as {@code loader} defines it. */
+    static Class<?> load(ClassLoader loader, Class<?> fixture) throws ClassNotFoundException {
+        return Class.forName(fixture.getName(), true, loader);
+    }
+
+    private static final class HidingLoader extends ClassLoader {
+        private static final String PREFIX = UnlinkableHierarchy.class.getName();
+
+        static {
+            registerAsParallelCapable();
+        }
+
+        private final boolean classFilesReadable;
+
+        HidingLoader(boolean classFilesReadable) {
+            super(UnlinkableHierarchy.class.getClassLoader());
+            this.classFilesReadable = classFilesReadable;
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (!name.startsWith(PREFIX)) return super.loadClass(name, resolve);
+            if (name.equals(Missing.class.getName())) throw new ClassNotFoundException(name);
+            synchronized (getClassLoadingLock(name)) {
+                Class<?> defined = findLoadedClass(name);
+                if (defined == null) {
+                    byte[] bytes = classFile(name);
+                    defined = defineClass(name, bytes, 0, bytes.length);
+                }
+                return defined;
+            }
+        }
+
+        @Override
+        public URL getResource(String name) {
+            return !classFilesReadable && name.startsWith(PREFIX.replace('.', '/')) ? null : super.getResource(name);
+        }
+
+        private byte[] classFile(String name) throws ClassNotFoundException {
+            try (InputStream in = getParent().getResourceAsStream(name.replace('.', '/') + ".class")) {
+                if (in == null) throw new ClassNotFoundException(name);
+                return in.readAllBytes();
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+    }
+}

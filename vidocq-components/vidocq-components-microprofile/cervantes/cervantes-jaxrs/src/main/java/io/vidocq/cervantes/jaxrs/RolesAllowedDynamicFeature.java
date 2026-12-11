@@ -28,6 +28,7 @@ import jakarta.ws.rs.container.ResourceInfo;
 import jakarta.ws.rs.core.FeatureContext;
 import jakarta.ws.rs.ext.Provider;
 
+import java.lang.annotation.AnnotationFormatError;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.util.ArrayDeque;
@@ -63,8 +64,11 @@ import java.util.Set;
  *   {@code @RolesAllowed} among them; a {@code @PermitAll} lifts none of them.</li>
  * </ol>
  * <p>So the result is never looser than Jakarta Annotations, nor than the method-then-resource-class reading of
- * earlier releases. A method with no effective annotation stays open (no filter). A method whose annotations cannot be
- * read is refused to everyone: a dynamic feature that fails registers nothing, and the method would be open.</p>
+ * earlier releases. A method with no effective annotation stays open (no filter). A supertype whose declared methods
+ * cannot all be linked (one names a class missing at run time) is read from its class file
+ * ({@link ClassFileDeclarations}). A method whose annotations cannot be read otherwise (a {@code RuntimeException}, a
+ * {@code LinkageError}, an {@code AnnotationFormatError}) is refused to everyone: a dynamic feature that fails
+ * registers nothing, and the method would be open.</p>
  */
 @Provider
 @ApplicationScoped
@@ -77,7 +81,8 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
         Constraint constraint;
         try {
             constraint = effectiveConstraint(resourceInfo.getResourceClass(), resourceInfo.getResourceMethod());
-        } catch (RuntimeException | LinkageError e) {
+        } catch (RuntimeException | LinkageError | AnnotationFormatError e) {
+            // AnnotationFormatError is an Error but no LinkageError: a malformed annotation (BUG-20261211-43).
             LOG.log(System.Logger.Level.ERROR, () -> "The security annotations of " + describe(resourceInfo)
                     + " cannot be read; every call to it is refused (403)", e);
             constraint = Constraint.DENY;
@@ -178,7 +183,7 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
         try {
             Method m = resourceInfo.getResourceMethod();
             return m == null ? "a resource method of " + resourceInfo.getResourceClass() : m.toString();
-        } catch (RuntimeException | LinkageError _) {
+        } catch (RuntimeException | LinkageError | AnnotationFormatError _) {
             return "a resource method";
         }
     }

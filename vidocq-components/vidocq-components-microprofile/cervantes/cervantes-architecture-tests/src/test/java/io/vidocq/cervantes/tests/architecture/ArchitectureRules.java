@@ -135,7 +135,10 @@ final class ArchitectureRules {
                     + " @PermitAll and @DenyAll, and registers the filter; the decision is static per endpoint",
             "io.vidocq.cervantes.jaxrs.OverriddenDeclarations",
             "internals.adoc: for RolesAllowedDynamicFeature, once at startup, finds the declarations a resource method"
-                    + " overrides or implements in the supertypes of its class, generic ones included");
+                    + " overrides or implements in the supertypes of its class, generic ones included",
+            "io.vidocq.cervantes.jaxrs.ClassFileDeclarations",
+            "internals.adoc: for RolesAllowedDynamicFeature, once at startup, reads from its class file what a supertype"
+                    + " whose methods cannot all be linked declares; it names the resource method it looks for");
 
     /**
      * Workspace AGENTS.md, "Maximum static code generation", and internals.adoc: reflection remains only as the

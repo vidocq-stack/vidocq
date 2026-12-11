@@ -460,6 +460,55 @@ class RolesAllowedEnforcementTest {
         assertRefusedWhenReadingFails(new NoClassDefFoundError("com/example/Missing"));
     }
 
+    /** An {@code AnnotationFormatError} is an {@code Error}, not a {@code LinkageError} (BUG-20261211-43). */
+    @Test
+    void aMethodWhoseAnnotationsAreMalformed_isRefusedToEveryone() throws Exception {
+        assertRefusedWhenReadingFails(new java.lang.annotation.AnnotationFormatError("malformed annotation"));
+    }
+
+    // --- a supertype that names a class missing at run time (BUG-20261211-41) ---
+
+    /**
+     * A class between the resource class and the one that declares the method cannot list its declared methods: it
+     * declares nothing the method overrides, so the route is served as the annotations say, not refused to everyone.
+     */
+    @Test
+    void anUnlinkableIntermediateClass_doesNotRefuseTheRoute() throws Exception {
+        Class<?> resource = UnlinkableHierarchy.load(UnlinkableHierarchy.loader(true), UnlinkableHierarchy.UserResource.class);
+
+        assertRequires(resource, "list", "user");
+    }
+
+    /** The class file of the unlinkable class still says which methods it declares, and with which annotations. */
+    @Test
+    void theDeclarationsOfAnUnlinkableSuperclass_stillApply() throws Exception {
+        Class<?> resource = UnlinkableHierarchy.load(UnlinkableHierarchy.loader(true), UnlinkableHierarchy.StaffResource.class);
+
+        assertRequires(resource, "report", "staff");
+        assertDenied(resource, "purge");
+        assertRequires(resource, "audit", "auditor");
+        assertRequires(resource, "audit", "admin");
+    }
+
+    @Test
+    void aGenericDeclarationOfAnUnlinkableSuperclass_stillApplies() throws Exception {
+        Class<?> resource = UnlinkableHierarchy.load(UnlinkableHierarchy.loader(true), UnlinkableHierarchy.GenericResource.class);
+        CapturingFeatureContext ctx = new CapturingFeatureContext();
+        new RolesAllowedDynamicFeature()
+                .configure(CassiniTestDoubles.resourceInfo(resource, resource.getMethod("create", String.class)), ctx);
+
+        assertEquals(1, ctx.registered.size());
+        assertEquals(403, statusFor((ContainerRequestFilter) ctx.registered.get(0), user("alice", "admin")));
+    }
+
+    /** Without its class file, what the unlinkable class declares is unknown: the route is refused. */
+    @Test
+    void anUnlinkableIntermediateClassWithoutItsClassFile_refusesTheRoute() throws Exception {
+        Class<?> resource = UnlinkableHierarchy.load(UnlinkableHierarchy.loader(false), UnlinkableHierarchy.UserResource.class);
+
+        assertDenied(resource, "list");
+    }
+
     private static void assertRefusedWhenReadingFails(Throwable failure) throws Exception {
         CapturingFeatureContext ctx = new CapturingFeatureContext();
         new RolesAllowedDynamicFeature().configure(new jakarta.ws.rs.container.ResourceInfo() {

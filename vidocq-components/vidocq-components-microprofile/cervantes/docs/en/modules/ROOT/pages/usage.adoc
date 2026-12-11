@@ -71,7 +71,9 @@ public class OrderResource implements OrderApi {
 }
 ----
 
-A method whose security annotations cannot be read (a class missing at run time, for instance) is refused to everyone with a **403**, and the reason is logged at `ERROR` by `io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature`.
+A method whose security annotations cannot be read (an annotation that names a class missing at run time, a malformed annotation, for instance) is refused to everyone with a **403**, and the reason is logged at `ERROR` by `io.vidocq.cervantes.jaxrs.RolesAllowedDynamicFeature`.
+
+[.tag-new]#NEW# A superclass or an interface with a method that names a class missing at run time (a method for an optional dependency left out) cannot list its methods by reflection. Cervantes then reads its class file to find the methods it declares and their annotations, and the route is served as those annotations say. Where the class file cannot be read either (a native image, a class generated at run time), what the type declares is unknown, and the route is refused to everyone with a **403**.
 
 == Injecting the `JsonWebToken` principal
 

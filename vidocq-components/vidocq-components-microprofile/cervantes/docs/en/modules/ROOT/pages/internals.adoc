@@ -37,7 +37,9 @@ javac, and the security annotations of a resource are read once, when Cassini bu
 Not generated: `RolesAllowedDynamicFeature` reads `@RolesAllowed`, `@PermitAll` and `@DenyAll` on each resource
 method and class by reflection, once per resource method when Cassini configures it, and registers the matching
 filter; nothing is read per request. `OverriddenDeclarations` finds, for it, the methods of each supertype the resource
-method overrides or implements, a generic declaration included, by reflection too. The claim bean creator reads the `@Claim` of the injection point through the
+method overrides or implements, a generic declaration included, by reflection too. When the methods of a supertype
+cannot all be linked, one of them naming a class missing at run time, `ClassFileDeclarations` reads its class file
+with the Class-File API instead. The claim bean creator reads the `@Claim` of the injection point through the
 CDI `Annotated` view each time it creates a claim bean (`ClaimResolver`).
 
 === When the fallback runs
@@ -131,7 +133,7 @@ try {
 * `getAuthenticationScheme()` → `"MP-JWT"`.
 * `isSecure()` → inherited from the previous context.
 
-`RolesAllowedDynamicFeature` introspects JAX-RS methods at startup and registers `RolesAllowedRequestFilter` based on `@RolesAllowed` / `@PermitAll` / `@DenyAll`. Precedence: the annotation of the method that runs, else all of the class-level annotation of the class that declares it, the one of the resource class, and those of each interface or superclass method it implements or overrides (xref:usage.adoc#annotation-precedence[which annotation applies]): a `@DenyAll` among them refuses everyone, and the caller needs a role of each `@RolesAllowed`. One filter checks every set of roles, as JAX-RS ignores a second registration of the same filter class. A method whose annotations cannot be read (a `RuntimeException`, or a `LinkageError` such as `NoClassDefFoundError`) gets the `@DenyAll` filter: Cassini leaves the method of a failing dynamic feature without filter. No hot reflection — the decision is static per endpoint, taken once.
+`RolesAllowedDynamicFeature` introspects JAX-RS methods at startup and registers `RolesAllowedRequestFilter` based on `@RolesAllowed` / `@PermitAll` / `@DenyAll`. Precedence: the annotation of the method that runs, else all of the class-level annotation of the class that declares it, the one of the resource class, and those of each interface or superclass method it implements or overrides (xref:usage.adoc#annotation-precedence[which annotation applies]): a `@DenyAll` among them refuses everyone, and the caller needs a role of each `@RolesAllowed`. One filter checks every set of roles, as JAX-RS ignores a second registration of the same filter class. A supertype whose methods cannot all be linked is read from its class file. A method whose annotations cannot be read otherwise (a `RuntimeException`, a `LinkageError` such as `NoClassDefFoundError`, an `AnnotationFormatError`) gets the `@DenyAll` filter: Cassini leaves the method of a failing dynamic feature without filter. No hot reflection — the decision is static per endpoint, taken once.
 
 == CDI bridge: `JsonWebTokenContext`
 

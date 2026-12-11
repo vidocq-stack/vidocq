@@ -49,6 +49,9 @@ import java.util.Set;
  *
  * <p>Matching more declarations only adds constraints: when the generic signature of a candidate cannot be read, the
  * candidate counts as a match.</p>
+ *
+ * <p>A type whose declared methods cannot all be linked, one of them naming a class missing at run time, is read from
+ * its class file instead ({@link ClassFileDeclarations}, BUG-20261211-41).</p>
  */
 final class OverriddenDeclarations {
 
@@ -66,8 +69,15 @@ final class OverriddenDeclarations {
      * ({@link Constraint#NONE} for one without); empty when {@code type} declares none.
      */
     List<Constraint> in(Class<?> type, Method method) {
+        List<Method> declared;
+        try {
+            declared = declaredIn(type, method);
+        } catch (LinkageError unlinkable) {
+            // A method of the type names a class missing at run time: its class file still says what it declares.
+            return ClassFileDeclarations.in(type, method, unlinkable);
+        }
         List<Constraint> found = new ArrayList<>();
-        for (Method declared : declaredIn(type, method)) found.add(RolesAllowedDynamicFeature.readOn(declared));
+        for (Method m : declared) found.add(RolesAllowedDynamicFeature.readOn(m));
         return found;
     }
 
