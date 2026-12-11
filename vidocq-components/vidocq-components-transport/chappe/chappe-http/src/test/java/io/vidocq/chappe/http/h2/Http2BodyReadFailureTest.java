@@ -113,7 +113,7 @@ class Http2BodyReadFailureTest {
 
     /**
      * A read interrupted (the server stops, and interrupts its handlers) is no failure of the client: {@code 503}, not
-     * {@code 400}, and the thread stays interrupted (BUG-20261210-145).
+     * {@code 400}, and the thread stays interrupted (BUG-20261210-147).
      */
     @Test
     void anInterruptedReadIsNotTheClients() {

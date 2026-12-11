@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import org.junit.jupiter.api.Test;
 
 /**
- * The token bucket of what an HTTP/2 or WebSocket peer may make the server do (BUG-20261204-03, BUG-20261210-144).
+ * The token bucket of what an HTTP/2 or WebSocket peer may make the server do (BUG-20261204-03, BUG-20261210-146).
  */
 class PeerBudgetTest {
 

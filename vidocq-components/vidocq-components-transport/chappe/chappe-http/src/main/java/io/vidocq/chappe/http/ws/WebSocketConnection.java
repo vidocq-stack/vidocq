@@ -132,7 +132,7 @@ public final class WebSocketConnection implements WebSocket {
 
     /**
      * The pings the peer may still send: {@link #PING_BURST}, refilled at {@link #PINGS_PER_SECOND}, the token bucket
-     * HTTP/2 keeps for its frames that serve no request (BUG-20261210-144). Reading thread only.
+     * HTTP/2 keeps for its frames that serve no request (BUG-20261210-146). Reading thread only.
      */
     private final PeerBudget peerPings = new PeerBudget(PING_BURST, PINGS_PER_SECOND);
 

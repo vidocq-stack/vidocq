@@ -23,7 +23,7 @@ package io.vidocq.chappe.http.internal;
  * A token bucket of what a peer may make the server do for nothing in return: {@code burst} tokens, refilled at {@code
  * perSecond} up to {@code burst}. Each costly act of the peer takes one; a peer with none left is abusive. The HTTP/2
  * connection keeps three (RFC 9113 §10.5), a WebSocket connection one for the pings of its peer (BUG-20261210-73):
- * one class, so that both keep in step (BUG-20261210-144). Not thread-safe: the reading thread of the connection alone
+ * one class, so that both keep in step (BUG-20261210-146). Not thread-safe: the reading thread of the connection alone
  * uses it.
  */
 public final class PeerBudget {

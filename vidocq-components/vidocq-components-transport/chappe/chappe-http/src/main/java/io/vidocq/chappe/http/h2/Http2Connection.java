@@ -1332,7 +1332,7 @@ public final class Http2Connection {
      * a stream reset, by the client or for its error, or a read past {@code readTimeout}, as over HTTP/1.1
      * (BUG-20261209-120). {@code null} for any other failure, the application's: a handler that caught the failed
      * read, then failed for another reason, has a bug of its own. A read interrupted, which is what the server does to
-     * its handlers when it stops, is no failure of the client: {@code 503} (BUG-20261210-145). A read past its
+     * its handlers when it stops, is no failure of the client: {@code 503} (BUG-20261210-147). A read past its
      * timeout, a {@link SocketTimeoutException}, is no interrupt.
      */
     static StatusCode clientBodyFailure(Throwable failure, IOException bodyReadFailure) {

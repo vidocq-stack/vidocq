@@ -5,7 +5,7 @@ cause hypothesis, and status.
 
 ---
 
-## BUG-20261210-144 — The WebSocket ping limiter copied the HTTP/2 `PeerBudget`
+## BUG-20261210-146 — The WebSocket ping limiter copied the HTTP/2 `PeerBudget`
 
 - **Date**: 2026-12-11
 - **Status**: FIXED on `fix/chappe-misc-leftovers` (refactor, no defect)
@@ -19,7 +19,7 @@ cause hypothesis, and status.
   behaviour: `WebSocketRefusalTest` (1,000 pings answered, a flood closed with `1008`) and `PeerBudgetTest` pass as
   they did.
 
-## BUG-20261210-145 — HTTP/2: a body read interrupted by the stop of the server was taken for a failure of the client
+## BUG-20261210-147 — HTTP/2: a body read interrupted by the stop of the server was taken for a failure of the client
 
 - **Date**: 2026-12-11
 - **Status**: FIXED on `fix/chappe-misc-leftovers`

@@ -113,7 +113,7 @@ final class Http2BodyInputStream extends InputStream {
     /**
      * The next DATA buffer, or {@code null} once the read timeout elapsed. An interrupt (the server stops) fails the
      * read with an {@link InterruptedIOException}, the interrupt kept: the connection tells it from a failure of the
-     * client (BUG-20261210-145).
+     * client (BUG-20261210-147).
      */
     private ByteBuffer pollData() throws IOException {
         try {
