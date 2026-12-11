@@ -9,16 +9,35 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
   `peano.maxNumberDigits` never sees it: `${huge + 1}` with `huge` `new BigDecimal("1e20000000")` writes twenty
   million digits (about 2 s), and `1 / tiny` with `tiny` `1e-20000000` as many. Coerced to `BigInteger`, `tiny` passed
   the bound (no integer digit) and `toBigInteger()` still wrote its twenty million places (about 2 s).
-- Repro: `BigNumberBoundsTest.aDecimalOperandWithAnExponentBeyondTheBoundIsRefused` and
+- Repro: `BigNumberBoundsTest.anOperationThatWouldAlignBeyondTheBoundIsRefused` and
   `aDecimalOfNoIntegerDigitBecomesZeroWithoutWritingItsPlaces` (`peano-core`): both ran beyond their one-second limit.
-- Cause: BUG-20261210-171 bounded what a coercion reads from a text; `Arithmetic` then rescales any `BigDecimal`
-  operand, and `Coercions.integerPart` checked only the integer digits before `toBigInteger()`.
+- Cause: BUG-20261210-171 bounded what a coercion reads from a text; `BigDecimal.add` and `subtract` then write again
+  the operand of fewer places with as many more digits as the scales differ, `divide` at the scale of the dividend
+  as many as the divisor has places, and `Coercions.integerPart` checked only the integer digits before
+  `toBigInteger()`.
 - Status: FIXED on `fix/cervantes-peano-side`. A `BigDecimal` of no integer digit (`precision - scale <= 0`, between -1
-  and 1) becomes `BigInteger.ZERO` at once. A `BigDecimal` operand of `+`, `-`, `*` and `/` has its exponent within
-  `peano.maxNumberDigits` places of the point, wherever it comes from, as one read from a text: beyond, an
-  `ELException` naming the property, before any digit is written. Refusing rather than rounding keeps the result exact
-  where it is given; `*` is cheap but bounded too, so that the rule has no exception. Not covered: a method the
-  expression calls with an argument, such as `${price.setScale(param.n)}` or `pow` (documented).
+  and 1) becomes `BigInteger.ZERO` at once. A `BigDecimal` `+`, `-` or `/` refuses to align its operands on more than
+  `2 * peano.maxNumberDigits + 1074` digits (`io.vidocq.peano.spi.NumberBound`), wherever the operands come from: an
+  `ELException` naming the property, before any digit is written. The 1074 places of the exact value of a `Double`,
+  and twice the bound, keep working what did before the bound: `price + 1e-300`, `price + Double.MIN_VALUE`, a chain of
+  products by `Double` literals, `(big * big) + 1` with `big` `1e1000`
+  (`BigNumberBoundsTest.legitimateDecimalArithmeticKeepsWorking`). A first fix bounded the scale of each operand to
+  `peano.maxNumberDigits` instead, which refused those. `*` aligns nothing and is not bounded. Refusing rather than
+  rounding keeps the result exact where it is given. Not covered: a method the expression calls with an argument, such
+  as `${price.setScale(param.n)}` or `pow` (documented). The expressions compiled at build time: BUG-20261211-47.
+
+## BUG-20261211-47 · 2026-12-11 · An expression compiled at build time computed with a BigDecimal of any exponent
+
+- Symptom: a page Ibarra compiles at build time, `${a + b}` with `a` the `BigDecimal` `1e2000000` and `b` `1`, wrote two
+  million digits, where the interpreter refuses it (BUG-20261211-44). `${b / t}` with `t` `1e-2000000` as many.
+- Repro: `NumericExpressionCompilerTest.runtimeNumericDomainsMatchInterpreterWithoutBuildModules` (`peano-compiler`),
+  with `1e2000000`, `1e-2000000`, `1e1000` and `Double.MIN_VALUE` in its values: the compiled expression returned a
+  result where the interpreter threw an `ELException`.
+- Cause: `ExpressionCompiler.emitBigMath` called `BigDecimal.add`, `subtract` and `divide` directly; the generated
+  class runs with `peano-api` alone and does not reach the interpreter's arithmetic.
+- Status: FIXED on `fix/cervantes-peano-side`. The bound moved to `io.vidocq.peano.spi.NumberBound` in `peano-api`,
+  exported with the other classes the generated code calls; the interpreter and the generated code call its `add`,
+  `subtract` and `divide`.
 
 ## BUG-20261211-45 · 2026-12-11 · An invalid peano.maxNumberDigits failed each conversion instead of the start
 

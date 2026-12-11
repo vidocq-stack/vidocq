@@ -297,7 +297,8 @@ for this creation optimization.
 
 [.tag-new]#NEW# `peano.maxNumberDigits` (default `1000`) bounds what Peano itself does with a `BigInteger` or a
 `BigDecimal`: the digits and the exponent of a text it converts, the integer digits of a `BigDecimal` it makes a
-`BigInteger`, and the exponent of a `BigDecimal` operand of `+`, `-`, `*` and `/`, wherever the operand comes from:
+`BigInteger`, and the digits a `BigDecimal` `+`, `-` or `/` writes to align its operands, wherever the operands
+come from and whether the expression is interpreted or compiled at build time:
 xref:configuration.adoc#max-number-digits-explained[Configuration]. Peano checks the value when the engine starts:
 an invalid one stops it.
 

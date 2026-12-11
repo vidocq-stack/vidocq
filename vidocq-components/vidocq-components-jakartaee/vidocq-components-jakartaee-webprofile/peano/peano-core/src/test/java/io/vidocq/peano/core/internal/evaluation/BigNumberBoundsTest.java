@@ -105,27 +105,63 @@ class BigNumberBoundsTest {
     }
 
     /**
-     * A {@code BigDecimal} that did not come from a text, a bean property for instance, has the same bound as an
-     * operand: {@code 1e20000000 + 1} wrote twenty million digits (BUG-20261211-44).
+     * A {@code BigDecimal} that did not come from a text, a bean property for instance, cannot make an operation
+     * write millions of digits to align its operands: {@code 1e20000000 + 1} did (BUG-20261211-44).
      */
     @Test
-    void aDecimalOperandWithAnExponentBeyondTheBoundIsRefused() {
+    void anOperationThatWouldAlignBeyondTheBoundIsRefused() {
         var processor = new ELProcessor();
         processor.defineBean("huge", new BigDecimal("1e20000000"));
         processor.defineBean("tiny", new BigDecimal("1e-20000000"));
-        processor.defineBean("big", new BigDecimal("1e1000"));
-        processor.defineBean("small", new BigDecimal("1e-1000"));
         assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
-            for (String expression : new String[] {"huge + 1", "1 - tiny", "huge * 2", "3 / tiny", "tiny / 3"}) {
+            for (String expression : new String[] {"huge + 1", "1 - tiny", "huge - tiny", "3 / tiny", "1 / huge",
+                    "huge + 0.5", "tiny + '1'"}) {
                 var refused = assertThrows(ELException.class, () -> processor.eval(expression), expression);
                 assertTrue(refused.getMessage().contains(PROPERTY), refused.getMessage());
             }
+            // Nothing to align: a product, a quotient by a divisor of no places, or two operands of the same exponent.
+            assertEquals(new BigDecimal("2e20000000"), processor.eval("huge * 2"));
+            assertEquals(new BigDecimal("1e40000000"), processor.eval("huge * huge"));
+            assertEquals(0, BigDecimal.ZERO.compareTo((BigDecimal) processor.eval("tiny / 3")));
+            assertEquals(new BigDecimal("2e20000000"), processor.eval("huge + huge"));
         });
-        assertEquals(new BigDecimal("1e1000").add(BigDecimal.ONE), processor.eval("big + 1"));
+    }
+
+    /**
+     * What worked before the bound keeps working: a {@code Double} becomes the exact binary value, up to 1074 places,
+     * and a product of such values, or of decimals within the bound, has as many as its factors together.
+     */
+    @Test
+    void legitimateDecimalArithmeticKeepsWorking() {
+        var processor = new ELProcessor();
+        var price = new BigDecimal("19.99");
+        var amount = new BigInteger("123456789012345678901234567890");
+        processor.defineBean("price", price);
+        processor.defineBean("amount", amount);
+        processor.defineBean("big", new BigDecimal("1e1000"));
+        processor.defineBean("small", new BigDecimal("1e-1000"));
+        processor.defineBean("beyond", new BigDecimal("1e1001"));
+        processor.defineBean("minDouble", Double.MIN_VALUE);
+        String compounded = "price" + " * 1.1".repeat(21);
+        assertEquals(price.add(exact(1e-290)), processor.eval("price + 1e-290"));
+        assertEquals(price.add(exact(Double.MIN_VALUE)), processor.eval("price + minDouble"));
+        assertEquals(new BigDecimal(amount).add(exact(1e-300)), processor.eval("amount + 1e-300"));
+        BigDecimal expected = price;
+        for (int i = 0; i < 21; i++) expected = expected.multiply(exact(1.1));
+        assertEquals(expected, processor.eval(compounded));
+        assertEquals(expected.add(BigDecimal.ONE), processor.eval(compounded + " + 1"));
+        assertEquals(new BigDecimal("1e1001").add(BigDecimal.ONE), processor.eval("beyond + 1"));
+        assertEquals(new BigDecimal("1e2000").add(BigDecimal.ONE), processor.eval("big * big + 1"));
+        assertEquals(new BigDecimal("1e3000"), processor.eval("big * big * big"));
+        assertEquals(new BigDecimal("1e1000").add(new BigDecimal("1e-1000")), processor.eval("big + small"));
         assertEquals(BigDecimal.ONE.subtract(new BigDecimal("1e-1000")), processor.eval("1 - small"));
-        assertEquals(new BigDecimal("2e1000"), processor.eval("big * 2"));
         // The quotient keeps the scale of the dividend: 5e-1001 rounds half up to 1e-1000.
         assertEquals(new BigDecimal("1e-1000"), processor.eval("small / 2"));
+    }
+
+    /** The exact binary value of {@code value}, as Peano converts a {@code Double} to a {@code BigDecimal}. */
+    private static BigDecimal exact(double value) {
+        return Coercions.convert(value, BigDecimal.class);
     }
 
     @Test

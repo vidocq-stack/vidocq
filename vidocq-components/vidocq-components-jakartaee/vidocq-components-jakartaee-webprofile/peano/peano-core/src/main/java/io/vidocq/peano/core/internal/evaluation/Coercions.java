@@ -25,13 +25,12 @@ import java.math.BigInteger;
 import java.util.function.Supplier;
 import jakarta.el.ELException;
 import jakarta.el.LambdaExpression;
+import io.vidocq.peano.spi.NumberBound;
 
 /** Scalar and array conversions from EL 6.0 section 1.25. */
 public final class Coercions {
     /** The system property that bounds a number coerced to {@code BigInteger} or {@code BigDecimal}. */
-    static final String MAX_DIGITS_PROPERTY = "peano.maxNumberDigits";
-    /** The default of {@link #MAX_DIGITS_PROPERTY}. */
-    static final int DEFAULT_MAX_DIGITS = 1000;
+    static final String MAX_DIGITS_PROPERTY = NumberBound.PROPERTY;
 
     private Coercions() {
     }
@@ -222,23 +221,14 @@ public final class Coercions {
     }
 
     /**
-     * The bound of {@code peano.maxNumberDigits}: the most digits, and the largest exponent, of a number
-     * coerced to {@code BigInteger} or {@code BigDecimal}, and of a {@code BigDecimal} operand. Read at each use, as
+     * The bound of {@code peano.maxNumberDigits} ({@link NumberBound#maxDigits()}): the most digits, and the largest
+     * exponent, of a number coerced to {@code BigInteger} or {@code BigDecimal}. Read at each use, as
      * {@code peano.reflection} is, and once when the engine starts, which an invalid value stops.
      *
      * @throws ELException when the value is not a positive integer
      */
     public static int maxDigits() {
-        String value = System.getProperty(MAX_DIGITS_PROPERTY);
-        if (value == null) return DEFAULT_MAX_DIGITS;
-        int max;
-        try {
-            max = Integer.parseInt(value.trim());
-        } catch (NumberFormatException _) {
-            max = 0;
-        }
-        if (max <= 0) throw new ELException("Invalid " + MAX_DIGITS_PROPERTY + " value; expected a positive integer");
-        return max;
+        return NumberBound.maxDigits();
     }
 
     private static ELException tooLarge(Class<?> type, int max) {

@@ -38,7 +38,9 @@ class NumericExpressionCompilerTest {
                 Double.POSITIVE_INFINITY,new BigInteger("7"),new BigInteger("123456789012345678901234567890"),
                 new BigDecimal("7.0"),new BigDecimal("1.25"),(byte)7,(short)-3,7,1.5f,
                 Character.valueOf('7'),Character.valueOf('\uffff'),"7","1.5","2e2","","invalid",true,
-                Byte.MIN_VALUE,Short.MIN_VALUE,Integer.MIN_VALUE,-0.0f);
+                Byte.MIN_VALUE,Short.MIN_VALUE,Integer.MIN_VALUE,-0.0f,
+                // Beyond peano.maxNumberDigits: compiled and interpreted refuse the same operations (BUG-20261211-44).
+                new BigDecimal("1e2000000"),new BigDecimal("1e-2000000"),new BigDecimal("1e1000"),Double.MIN_VALUE);
         var bodies=List.of("${a+b}","${a-b}","${a*b}","${a/b}","${a%b}","${-a}");
         verifyMatrix(values,bodies,true);
     }

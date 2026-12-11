@@ -1213,7 +1213,12 @@ public final class ExpressionCompiler {
     private static void emitBigMath(CodeBuilder code,TokenKind operator,int left,int right,ClassDesc target) {
         var start=code.newLabel(); var end=code.newLabel(); var handler=code.newLabel(); var done=code.newLabel();
         code.labelBinding(start); bigOperand(code,left,target); bigOperand(code,right,target);
-        if (operator==TokenKind.DIVIDE) {
+        boolean decimal=target.descriptorString().equals("Ljava/math/BigDecimal;");
+        if (decimal && (operator==TokenKind.PLUS || operator==TokenKind.MINUS || operator==TokenKind.DIVIDE)) {
+            // The bound of peano.maxNumberDigits on aligning the operands, as the interpreter applies it (BUG-20261211-47).
+            String method=switch (operator) { case PLUS->"add"; case MINUS->"subtract"; default->"divide"; };
+            code.invokestatic(ClassDesc.of("io.vidocq.peano.spi.NumberBound"),method,MethodTypeDesc.of(target,target,target));
+        } else if (operator==TokenKind.DIVIDE) {
             var rounding=ClassDesc.of("java.math.RoundingMode");
             code.getstatic(rounding,"HALF_UP",rounding).invokevirtual(target,"divide",MethodTypeDesc.of(target,target,rounding));
         } else {

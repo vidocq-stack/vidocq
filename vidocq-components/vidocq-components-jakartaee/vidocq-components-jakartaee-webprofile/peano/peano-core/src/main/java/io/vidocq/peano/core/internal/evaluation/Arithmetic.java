@@ -21,10 +21,10 @@ package io.vidocq.peano.core.internal.evaluation;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
-import java.math.RoundingMode;
 import jakarta.el.ELException;
 import jakarta.el.ELContext;
 import io.vidocq.peano.core.internal.syntax.TokenKind;
+import io.vidocq.peano.spi.NumberBound;
 
 /** Numeric domain selection and arithmetic from EL 6.0 section 1.7. */
 public final class Arithmetic {
@@ -61,8 +61,7 @@ public final class Arithmetic {
     private static Number divide(Object a, Object b, ELContext context) {
         if (a instanceof BigDecimal || b instanceof BigDecimal
                 || a instanceof BigInteger || b instanceof BigInteger) {
-            return bounded(number(a, BigDecimal.class, context))
-                    .divide(bounded(number(b, BigDecimal.class, context)), RoundingMode.HALF_UP);
+            return NumberBound.divide(number(a, BigDecimal.class, context), number(b, BigDecimal.class, context));
         }
         return number(a, Double.class, context) / number(b, Double.class, context);
     }
@@ -80,8 +79,7 @@ public final class Arithmetic {
     private static Number additive(TokenKind operator, Object a, Object b, ELContext context) {
         if (a instanceof BigDecimal || b instanceof BigDecimal
                 || ((floating(a) || floating(b)) && (a instanceof BigInteger || b instanceof BigInteger))) {
-            return decimal(operator, bounded(number(a, BigDecimal.class, context)),
-                    bounded(number(b, BigDecimal.class, context)));
+            return decimal(operator, number(a, BigDecimal.class, context), number(b, BigDecimal.class, context));
         }
         if (floating(a) || floating(b)) {
             return floating(operator, number(a, Double.class, context), number(b, Double.class, context));
@@ -134,23 +132,14 @@ public final class Arithmetic {
     }
 
     /**
-     * The operand, once its exponent is within {@code peano.maxNumberDigits} places of the point, as for a decimal read
-     * from a text, wherever it comes from (a bean property, a binding): {@code 1e20000000 + 1} writes twenty million
-     * digits, and so does {@code 1 / 1e-20000000} (BUG-20261211-44).
+     * An addition or a subtraction that would align its operands beyond {@code peano.maxNumberDigits} is refused,
+     * wherever the operands come from (a bean property, a binding): {@code 1e20000000 + 1} writes twenty million digits
+     * (BUG-20261211-44). The expressions peano-compiler generates apply the same {@link NumberBound}.
      */
-    private static BigDecimal bounded(BigDecimal operand) {
-        int max = Coercions.maxDigits();
-        if (Math.abs((long) operand.scale()) > max) {
-            throw new ELException("Cannot compute with java.math.BigDecimal: an operand has an exponent beyond " + max
-                    + " (" + Coercions.MAX_DIGITS_PROPERTY + ")");
-        }
-        return operand;
-    }
-
     private static BigDecimal decimal(TokenKind op, BigDecimal a, BigDecimal b) {
         return switch (op) {
-            case PLUS -> a.add(b);
-            case MINUS -> a.subtract(b);
+            case PLUS -> NumberBound.add(a, b);
+            case MINUS -> NumberBound.subtract(a, b);
             case MULTIPLY -> a.multiply(b);
             default -> throw new ELException("Invalid arithmetic operator " + op);
         };
