@@ -154,8 +154,8 @@ class SelfHoldingCodecValueTest {
             for (int i = 0; i < tries; i++) {
                 try {
                     ctx.serialize(pet, g);
-                } catch (JsonbException refused) {
-                    // Swallowed on purpose: the codec tries again.
+                } catch (JsonbException _) {
+                    // The refusal, swallowed on purpose: the codec tries again.
                 }
             }
         }
