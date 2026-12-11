@@ -104,6 +104,36 @@ class PeanoElExtensionTest {
         section=new Section(); extension.contribute(null,section);
         assertEquals("not initialized",section.rows.get("provider module"));
     }
+    /** The report shows the bound of peano.maxNumberDigits, and an invalid value stops the start (BUG-20261211-45). */
+    @Test void startupReportShowsTheNumberDigitsBoundAndAnInvalidOneStopsTheStart() {
+        String previous=System.getProperty(MAX_DIGITS);
+        try {
+            System.clearProperty(MAX_DIGITS);
+            assertEquals("1000",reportedBound());
+            System.setProperty(MAX_DIGITS," 5000 ");
+            assertEquals("5000",reportedBound());
+            for (String invalid:List.of("0","-1","many","")) {
+                System.setProperty(MAX_DIGITS,invalid);
+                assertEquals("invalid: \""+invalid+"\" (expected a positive integer)",reportedBound());
+                var extension=new PeanoElExtension();
+                // The service loader wraps it in a ServiceConfigurationError, as an invalid peano.reflection.
+                var refused=assertThrows(Throwable.class,()->extension.onStart(null),invalid);
+                assertTrue(causes(refused).contains("Invalid peano.maxNumberDigits value"),causes(refused));
+            }
+        } finally {
+            if (previous==null) System.clearProperty(MAX_DIGITS); else System.setProperty(MAX_DIGITS,previous);
+        }
+    }
+    private static final String MAX_DIGITS="peano.maxNumberDigits";
+    private static Object reportedBound() {
+        var section=new Section(); new PeanoElExtension().contribute(null,section);
+        return section.rows.get("max number digits");
+    }
+    private static String causes(Throwable failure) {
+        var messages=new StringBuilder();
+        for (Throwable cause=failure;cause!=null;cause=cause.getCause()) messages.append(cause).append('\n');
+        return messages.toString();
+    }
     private static final class Section implements StartupReportSection {
         String summary;
         final Map<String,Object> rows=new LinkedHashMap<>();

@@ -30,9 +30,11 @@ el            Expression Language (Peano) | 0 ms
   Jakarta EL 6.0
   provider module    io.vidocq.peano.core
   reflection policy  allow
+  max number digits  1000
 ----
 
 * `provider module`: the Java module of the engine chosen at the start. Anything else than `io.vidocq.peano.core` means another engine won.
 * `reflection policy`: the value of xref:configuration.adoc#reflection-explained[`peano.reflection`].
+* `max number digits` [.tag-new]#NEW#: the bound of xref:configuration.adoc#max-number-digits-explained[`peano.maxNumberDigits`], or `invalid: "..."` for a value that is not a positive integer, which stops the start.
 
-The two rows are in the detailed report (`vidocq.startup.report=detailed`). The dev console shows the same section; it has no live figures.
+The three rows are in the detailed report (`vidocq.startup.report=detailed`). The dev console shows the same section; it has no live figures.

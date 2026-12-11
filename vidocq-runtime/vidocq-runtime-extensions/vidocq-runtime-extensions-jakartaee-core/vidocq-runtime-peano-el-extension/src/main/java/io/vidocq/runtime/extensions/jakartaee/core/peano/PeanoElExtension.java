@@ -52,6 +52,23 @@ public final class PeanoElExtension implements VidocqExtension, StartupReportCon
     @Override public void contribute(StartupReportContext context,StartupReportSection section) {
         String selected=providerModule;
         section.summary("Jakarta EL 6.0").row("provider module",selected==null ? "not initialized" : selected)
-                .row("reflection policy",System.getProperty("peano.reflection","allow"));
+                .row("reflection policy",System.getProperty("peano.reflection","allow"))
+                .row("max number digits",maxNumberDigits());
+    }
+
+    /**
+     * The bound of {@code peano.maxNumberDigits} as Peano reads it, or the invalid value, which stops Peano's
+     * {@code ExpressionFactory}, and so {@link #onStart}.
+     */
+    private static String maxNumberDigits() {
+        String value=System.getProperty("peano.maxNumberDigits");
+        if (value==null) return "1000";
+        int max;
+        try {
+            max=Integer.parseInt(value.trim());
+        } catch (NumberFormatException _) {
+            max=0;
+        }
+        return max>0 ? Integer.toString(max) : "invalid: \""+value+"\" (expected a positive integer)";
     }
 }
