@@ -307,16 +307,22 @@ class HttpResponseWriterFramingTest {
         assertTrue(wire.endsWith("\r\n\r\nhello"), wire);
     }
 
+    /**
+     * Short of the {@code Content-Length} it is sent under, while no byte of the response left the buffer: nothing is
+     * written, and the connection answers {@code 500} instead.
+     */
     @Test
     void aBodyOfUnknownLengthShortOfTheContentLengthOfTheApplicationFails() {
         var response = Response.builder()
                 .header("Content-Length", "20")
                 .body(Body.of(new ByteArrayInputStream(HELLO), -1))
                 .build();
+        var out = new ByteArrayOutputStream();
 
         assertThrows(
-                IOException.class,
-                () -> write(response, false, HttpMethod.GET, HttpVersion.HTTP_1_1, new ByteArrayOutputStream()));
+                InvalidResponseHeadException.class,
+                () -> write(response, false, HttpMethod.GET, HttpVersion.HTTP_1_1, out));
+        assertEquals(0, out.size(), "nothing of the response is sent");
     }
 
     /** A {@code Content-Length} of the application that names no length cannot bound the body: it is dropped. */
@@ -360,8 +366,12 @@ class HttpResponseWriterFramingTest {
         }
     }
 
+    /**
+     * A body short of its length, whole in the write buffer: nothing of the response is sent, and the connection
+     * answers {@code 500} instead. Sent as it was, a head and part of a body before the end of the connection.
+     */
     @Test
-    void aBodyShortOfItsLengthFails() {
+    void aBodyShortOfItsLengthIsNotSentWhileNothingLeftTheBuffer() {
         var plain = Response.builder()
                 .header("X-A", "1")
                 .body(Body.of(new ByteArrayInputStream(HELLO), 10))
@@ -372,10 +382,27 @@ class HttpResponseWriterFramingTest {
                 .build();
 
         for (Response response : List.of(plain, fastPath)) {
+            var out = new ByteArrayOutputStream();
             assertThrows(
-                    IOException.class,
-                    () -> write(response, true, HttpMethod.GET, HttpVersion.HTTP_1_1, new ByteArrayOutputStream()));
+                    InvalidResponseHeadException.class,
+                    () -> write(response, true, HttpMethod.GET, HttpVersion.HTTP_1_1, out));
+            assertEquals(0, out.size(), "nothing of the response is sent");
         }
+    }
+
+    /** Once part of the response went out, a body short of its length fails the write, and the connection ends. */
+    @Test
+    void aBodyShortOfItsLengthFailsOncePartOfItWentOut() {
+        var response = Response.builder()
+                .header("X-A", "1")
+                .body(Body.of(new ByteArrayInputStream(new byte[40_000]), 80_000))
+                .build();
+        var out = new ByteArrayOutputStream();
+
+        IOException failure =
+                assertThrows(IOException.class, () -> write(response, true, HttpMethod.GET, HttpVersion.HTTP_1_1, out));
+        assertTrue(out.size() > 0, "part of the response went out");
+        assertNotNull(failure.getMessage());
     }
 
     private static List<String> fields(List<String> head, String name) {

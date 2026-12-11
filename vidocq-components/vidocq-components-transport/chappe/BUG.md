@@ -72,8 +72,10 @@ cause hypothesis, and status.
 - **Cause**: the length of the application was trusted, and the body copied to its end.
 - **Fix**: enforce rather than drop, the safer of the two: dropped, the header would leave a body cut by a failing
   producer looking whole to the client. A value that is one decimal number (every line the same) now bounds the body:
-  no byte past it is read nor sent, and a body that ends short of it fails the write, which ends the connection
-  without lingering: the client sees a body short of its announced length. A value that names no length is dropped,
+  no byte past it is read nor sent. A body that ends short of it is answered `500` while no byte of the response
+  left the write buffer, the whole response when it is small: the head and the part of the body are dropped. Once
+  part of it went out, the write fails and the connection ends without lingering: the client sees a body short of
+  its announced length. A value that names no length is dropped,
   and the end of the connection delimits the body. A kept-alive connection is unchanged: such a body goes chunked,
   the header dropped (BUG-20261210-143).
 
@@ -90,11 +92,15 @@ cause hypothesis, and status.
   the missing bytes, then reading the next response as their end.
 - **Minimal repro**: `HttpResponseWriterFramingTest.aBodyIsSentNoFurtherThanItsLength`: `Body.of(stream of 10 bytes, 5)`
   wrote `Content-Length: 5` and the 10 bytes, on the fast path (`text/plain` alone) and the other; and
-  `aBodyShortOfItsLengthFails`: 5 bytes under a length of 10 went out with no failure.
+  `aBodyShortOfItsLengthIsNotSentWhileNothingLeftTheBuffer`: 5 bytes under a length of 10 went out with no failure.
 - **Cause**: `writeBody` and `writeFastPath` read the stream until it ended. Only a file sent by `sendfile` was bounded
   by its length (BUG-20261204-08).
-- **Fix**: no byte past the length is read nor sent; a stream that ends short of it fails the write with an
-  `IOException`, and the connection ends. No API change; a body that tells its length right is sent as before.
+- **Fix**: no byte past the length is read nor sent. A stream that ends short of it, while no byte of the response
+  left the write buffer, is answered `500 Internal Server Error` and the connection closes, as for an invalid head
+  (`HttpConnectionFramingTest.aBodyShortOfItsLengthIsAnsweredWithAServerError`): a first version of this fix dropped
+  the whole response, and the client got nothing. Once part of the response went out, the write fails with an
+  `IOException` and the connection ends (`aBodyShortOfItsLengthFailsOncePartOfItWentOut`). No API change; a body that
+  tells its length right is sent as before.
 
 ## BUG-20261211-61 — HTTP/1.1: a body read interrupted by the stop of the server was taken for a failure of the client
 

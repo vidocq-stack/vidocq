@@ -255,6 +255,23 @@ class HttpConnectionFramingTest {
         assertTrue(response.endsWith("\r\n\r\n" + received), response);
     }
 
+    /**
+     * A body of known length whose stream ends short, the whole response still in the write buffer: the client gets a
+     * {@code 500}, not a head and part of a body cut by the end of the connection, nor nothing at all.
+     */
+    @Test
+    void aBodyShortOfItsLengthIsAnsweredWithAServerError() throws IOException {
+        Handler shortBody = _ -> Response.builder()
+                .header("X-A", "1")
+                .body(Body.of(new ByteArrayInputStream("hello".getBytes(StandardCharsets.US_ASCII)), 20))
+                .build();
+
+        String response = exchange(shortBody, "GET / HTTP/1.1\r\nHost: a\r\n\r\n", false);
+
+        assertTrue(response.startsWith("HTTP/1.1 500 "), response);
+        assertFalse(response.contains("hello"), response);
+    }
+
     /** {@code a|b} as the field lines {@code a CRLF b CRLF}. */
     private static String lines(String fields) {
         return String.join("\r\n", fields.split("\\|", -1)) + "\r\n";

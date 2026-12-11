@@ -224,6 +224,7 @@ public final class HttpResponseWriter {
                 && contentLength <= 8192
                 && response.headers().size() == 1
                 && "text/plain; charset=utf-8".equals(response.headers().firstOrNull("Content-Type"))) {
+            headFlushed = false;
             writeFastPath(body, contentLength, buffer, channel);
             return;
         }
@@ -762,8 +763,12 @@ public final class HttpResponseWriter {
      * read nor sent: under a {@code Content-Length}, a stream longer than its body's length sent the rest, which the
      * client of a kept-alive connection read as the next response (BUG-20261211-63).
      *
-     * @throws IOException when the stream ends short of {@code limit}: the response, announced longer, is cut, and the
-     *     connection ends instead of waiting for bytes that never come or leaving the client a desynchronised stream
+     * @throws InvalidResponseHeadException when the stream ends short of {@code limit} while no byte of the response
+     *     left the buffer: the buffer is dropped, and the connection answers {@code 500} instead of a head that
+     *     announces a length its body does not have
+     * @throws IOException when the stream ends short of {@code limit} once part of the response went out: it is cut,
+     *     and the connection ends instead of waiting for bytes that never come or leaving the client a
+     *     desynchronised stream
      */
     private void copyBody(Body body, InputStream in, long limit, ByteBuffer buffer, WritableByteChannel channel)
             throws IOException {
@@ -778,7 +783,12 @@ public final class HttpResponseWriter {
             }
         }
         if (remaining > 0) {
-            throw new IOException("Response body shorter than its announced length: the response is truncated");
+            String message = "Response body shorter than its announced length";
+            if (!headFlushed) {
+                buffer.clear();
+                throw new InvalidResponseHeadException(message);
+            }
+            throw new IOException(message + ": the response is truncated");
         }
     }
 
