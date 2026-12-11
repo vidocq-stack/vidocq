@@ -40,6 +40,7 @@ import io.vidocq.vauban.core.container.VaubanContainerBuilder;
 
 import java.util.List;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * Vidocq Runtime extension which connects Cassini (Jakarta REST 4.0 standalone) to the
@@ -87,6 +88,18 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
     private String restMode = "";
     /** The rank of the automatic mount among the mounts of its prefix (vidocq#802). */
     private int order = MountOrder.RESTFUL;
+    /** Where the start's WARNINGs go: the log, or what a test records. */
+    private final Consumer<String> warning;
+
+    /** The extension {@link java.util.ServiceLoader} creates. */
+    public CassiniExtension() {
+        this(message -> LOG.log(System.Logger.Level.WARNING, message));
+    }
+
+    /** An extension whose start WARNINGs go to {@code warning}. */
+    CassiniExtension(Consumer<String> warning) {
+        this.warning = warning;
+    }
 
     @Override
     public String name() {
@@ -124,6 +137,10 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
 
     @Override
     public void onStart(ExtensionContext context) {
+        boolean servletMode = RestMode.of(restMode, Thread.currentThread().getContextClassLoader()) == RestMode.SERVLET;
+        // In servlet mode the application's resources are cassini-servlet's with or without a declarative restful
+        // mount, which may serve the operations endpoints only (BUG-20261210-121): its checks run in both cases.
+        boolean servedAsServlet = servletMode && checkServletMode(context);
         if (hasDeclarativeCassiniMount(context)) {
             LOG.log(System.Logger.Level.INFO,
                     "A declarative vidocq.http.mount.<name>.type=restful mount is configured: the automatic REST mount"
@@ -131,8 +148,13 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
             return;
         }
 
-        if (RestMode.of(restMode, Thread.currentThread().getContextClassLoader()) == RestMode.SERVLET) {
-            servletMode(context);
+        if (servletMode) {
+            if (servedAsServlet) {
+                LOG.log(System.Logger.Level.INFO,
+                        "The REST resources are served as a Servlet of the Foy deployment (cassini-servlet): "
+                                + "nothing is mounted on Chappe for them. {0}=chappe mounts them on Chappe instead.",
+                        RestMode.PROPERTY);
+            }
             return;
         }
 
@@ -182,8 +204,10 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
      * cassini-servlet registers and creates. The start stops when it could not create one (BUG-20261211-72), and warns
      * when there is none, since nothing serves the resources then (BUG-20261211-71). A WARNING, not a failure: a
      * {@code web.xml} may declare the Servlet itself, which this extension does not see.
+     *
+     * @return whether an application serves the resources as a Servlet; {@code false} once warned
      */
-    private static void servletMode(ExtensionContext context) {
+    private boolean checkServletMode(ExtensionContext context) {
         List<Class<?>> applications = ApplicationPaths.applications(Thread.currentThread().getContextClassLoader(),
                 context.container().getBeanManager());
         List<Class<?>> notExported = ServletModeApplications.notExportedToServletModule(applications);
@@ -192,14 +216,8 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
         }
         var unserved = ServletModeApplications.unserved(applications,
                 new VaubanBeanProvider(context.container()).getResourceClasses());
-        if (unserved.isPresent()) {
-            LOG.log(System.Logger.Level.WARNING, unserved.get());
-            return;
-        }
-        LOG.log(System.Logger.Level.INFO,
-                "The REST resources are served as a Servlet of the Foy deployment (cassini-servlet): "
-                        + "nothing is mounted on Chappe for them. {0}=chappe mounts them on Chappe instead.",
-                RestMode.PROPERTY);
+        unserved.ifPresent(warning);
+        return unserved.isEmpty();
     }
 
     /**

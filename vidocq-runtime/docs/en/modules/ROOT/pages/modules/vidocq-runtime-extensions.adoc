@@ -188,7 +188,11 @@ starts. Two things follow, which the start checks:
 
 * without such a class, no resource is served as a Servlet: the start logs a WARNING naming the resources and the ways
 out, adding the class, declaring the Servlet in `web.xml`, or `vidocq.rest.mode=chappe`. A WARNING and not a failure,
-since a `web.xml` may declare the Servlet;
+since a `web.xml` may declare the Servlet. The start finds the class through the descriptor `cassini-processor`
+generates for it, or as a CDI bean: a class compiled without the processor that is no bean (no bean-defining
+annotation under `annotated` discovery) is still registered by `cassini-servlet`, which finds it through
+`@HandlesTypes`, but the start warns all the same and does not check its export below. Compile it with the REST
+codegen bundle, as `vidocq create` sets up, or ignore that WARNING;
 * on the module path, the application's module exports the package of that class to `io.vidocq.cassini.servlet` (an
 `opens` works too). Without it, the Servlet cannot create the application and would answer `500` to every request: the
 start stops, naming the line to add to `module-info.java`:
@@ -197,6 +201,8 @@ start stops, naming the line to add to `module-info.java`:
 ----
 exports com.example.api to io.vidocq.cassini.servlet;
 ----
+
+Both checks run whether a declarative `restful` mount is configured or not.
 
 [#servlet-declarative-mount]
 === Declarative mount

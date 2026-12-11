@@ -53,6 +53,14 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   `@ApplicationPath` (`"/"` for the root), the Servlet declared in `web.xml`, or `vidocq.rest.mode=chappe`. A WARNING,
   not a failure, in `auto` and in an explicit `servlet` mode alike: a `web.xml` may declare a `CassiniServlet`, which
   the extension does not see. Providers alone (no `@Path` class) give no WARNING.
+- **Investigations**:
+  - 2026-12-11 (review): the WARNING and the export check of BUG-20261211-72 ran only without a declarative `restful`
+    mount: `onStart` returned on such a mount first. With the export removed and a health-only mount
+    (`include-packages=io.vidocq.knock`), the start succeeded and `/api/items` answered `500`. Both checks now run
+    whenever the mode resolves to `servlet`: `ServletModeStartTest`. Limit, documented: the start finds the
+    applications through the descriptors `cassini-processor` generates and the CDI beans; one compiled without the
+    processor that is no bean is registered by `cassini-servlet` through `@HandlesTypes`, and the start warns all the
+    same.
 
 ## BUG-20261211-150 — The graph layout growth test fails on a CI runner: 10.6 times for a bound of 10
 
