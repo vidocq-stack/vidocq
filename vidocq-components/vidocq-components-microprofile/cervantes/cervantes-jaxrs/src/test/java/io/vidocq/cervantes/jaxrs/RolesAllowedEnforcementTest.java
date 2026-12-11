@@ -33,6 +33,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Application of {@code @RolesAllowed}/{@code @PermitAll}/{@code @DenyAll} (MicroProfile JWT 2.2 §1.1):
@@ -160,6 +161,18 @@ class RolesAllowedEnforcementTest {
     @RolesAllowed("user")
     static class UserPlainSub extends PlainBase { }
 
+    /** Declares {@code list()} and implements nothing. */
+    static class ListBase {
+        public void list() { /* stub: only its security annotations are read */ }
+    }
+
+    interface ListApi {
+        @RolesAllowed("staff") void list();
+    }
+
+    @RolesAllowed("admin")
+    static class ThroughResource extends ListBase implements ListApi { }
+
     @PermitAll
     static class PermitAllBase {
         public void legacy() { /* stub: only its security annotations are read */ }
@@ -205,21 +218,41 @@ class RolesAllowedEnforcementTest {
         CapturingFeatureContext ctx = new CapturingFeatureContext();
         new RolesAllowedDynamicFeature()
                 .configure(CassiniTestDoubles.resourceInfo(clazz, clazz.getMethod(method)), ctx);
+        // One filter at most: JAX-RS ignores a second registration of the same filter class.
+        assertTrue(ctx.registered.size() <= 1, () -> "registered " + ctx.registered);
         return ctx.registered.isEmpty() ? null : (ContainerRequestFilter) ctx.registered.get(0);
     }
 
     /** Asserts that {@code method} of {@code clazz} lets a caller with {@code granted} in and refuses the others. */
     private static void assertRequires(Class<?> clazz, String method, String granted) throws Exception {
         ContainerRequestFilter filter = filterFor(clazz, method);
-        assertNotNull(filter, clazz.getSimpleName() + "." + method + " must not be open");
+        assertNotNull(filter, mustNotBeOpen(clazz, method));
         assertEquals(200, statusFor(filter, user("alice", granted)));
         assertEquals(403, statusFor(filter, user("bob", "someone-else")));
         assertEquals(401, statusFor(filter, null));
     }
 
+    /**
+     * Asserts that {@code method} of {@code clazz} lets in a caller with a role of each of {@code roles}, and refuses a
+     * caller with only one of them.
+     */
+    private static void assertRequiresEach(Class<?> clazz, String method, String... roles) throws Exception {
+        ContainerRequestFilter filter = filterFor(clazz, method);
+        assertNotNull(filter, mustNotBeOpen(clazz, method));
+        assertEquals(200, statusFor(filter, user("alice", roles)));
+        for (String role : roles) {
+            assertEquals(403, statusFor(filter, user("bob", role)), "a caller with only " + role);
+        }
+        assertEquals(401, statusFor(filter, null));
+    }
+
+    private static String mustNotBeOpen(Class<?> clazz, String method) {
+        return clazz.getSimpleName() + "." + method + " must not be open";
+    }
+
     private static void assertDenied(Class<?> clazz, String method) throws Exception {
         ContainerRequestFilter filter = filterFor(clazz, method);
-        assertNotNull(filter, clazz.getSimpleName() + "." + method + " must not be open");
+        assertNotNull(filter, mustNotBeOpen(clazz, method));
         assertEquals(403, statusFor(filter, user("alice", "admin", "user", "staff", "api", "ops", "auditor")));
     }
 
@@ -326,11 +359,24 @@ class RolesAllowedEnforcementTest {
         assertNull(filterFor(PermitAllStaffSub.class, "own"));
     }
 
-    /** Jakarta Annotations: the class-level annotation of the class that declares the method applies to it. */
+    /**
+     * Jakarta Annotations asks for the class-level annotation of the class that declares the method, earlier releases
+     * for the one of the resource class: the caller needs both.
+     */
     @Test
-    void classLevelRolesAllowedOfTheDeclaringSuperclass_beatsTheOneOfTheSubclass() throws Exception {
-        assertRequires(AdminStaffSub.class, "report", "staff");
+    void classLevelRolesAllowedOfTheDeclaringSuperclassAndOfTheSubclass_areBothRequired() throws Exception {
+        assertRequiresEach(AdminStaffSub.class, "report", "staff", "admin");
         assertRequires(AdminStaffSub.class, "own", "admin");
+    }
+
+    /**
+     * The superclass declares the method and implements nothing, the subclass implements the interface: the
+     * {@code @RolesAllowed} of the interface method and the class-level one of the resource class both apply.
+     */
+    @Test
+    void rolesAllowedOfAnInterfaceMethodImplementedThroughTheSuperclass_andOfTheResourceClass_areBothRequired()
+            throws Exception {
+        assertRequiresEach(ThroughResource.class, "list", "staff", "admin");
     }
 
     /** Stricter than Jakarta Annotations, as before: the class-level annotation of the resource class still counts. */
@@ -358,8 +404,8 @@ class RolesAllowedEnforcementTest {
     }
 
     @Test
-    void inheritedRolesAllowed_beatsTheClassLevelRolesAllowedOfTheImplementation() throws Exception {
-        assertRequires(UserPublicApiResource.class, "purge", "admin");
+    void inheritedRolesAllowed_andTheClassLevelRolesAllowedOfTheImplementation_areBothRequired() throws Exception {
+        assertRequiresEach(UserPublicApiResource.class, "purge", "admin", "user");
     }
 
     @Test
@@ -405,10 +451,21 @@ class RolesAllowedEnforcementTest {
 
     @Test
     void aMethodWhoseAnnotationsCannotBeRead_isRefusedToEveryone() throws Exception {
+        assertRefusedWhenReadingFails(new TypeNotPresentException("com.example.Missing", null));
+    }
+
+    /** {@code getDeclaredMethod} throws a {@code NoClassDefFoundError} when a parameter type of a sibling is missing. */
+    @Test
+    void aMethodWhoseClassesCannotBeLinked_isRefusedToEveryone() throws Exception {
+        assertRefusedWhenReadingFails(new NoClassDefFoundError("com/example/Missing"));
+    }
+
+    private static void assertRefusedWhenReadingFails(Throwable failure) throws Exception {
         CapturingFeatureContext ctx = new CapturingFeatureContext();
         new RolesAllowedDynamicFeature().configure(new jakarta.ws.rs.container.ResourceInfo() {
             @Override public java.lang.reflect.Method getResourceMethod() {
-                throw new TypeNotPresentException("com.example.Missing", null);
+                if (failure instanceof Error error) throw error;
+                throw (RuntimeException) failure;
             }
             @Override public Class<?> getResourceClass() { return OpenResource.class; }
         }, ctx);

@@ -28,6 +28,7 @@ import jakarta.ws.rs.core.SecurityContext;
 import org.eclipse.microprofile.jwt.JsonWebToken;
 
 import java.security.Principal;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -38,27 +39,35 @@ import java.util.Set;
  * <ul>
  *   <li>{@code @DenyAll} → always {@code 403}.</li>
  *   <li>{@code @RolesAllowed} → {@code 401} if not authenticated, {@code 403} if no role matches, with the
- *   {@code WWW-Authenticate} header of RFC 6750 ({@link BearerChallenge}).</li>
+ *   {@code WWW-Authenticate} header of RFC 6750 ({@link BearerChallenge}). When several {@code @RolesAllowed} apply
+ *   to the method (an interface's and a class's, for instance), the caller needs a role of each: one filter checks
+ *   them all, as JAX-RS ignores a second registration of the same filter class.</li>
  * </ul>
  * ({@code @PermitAll} and unannotated methods register no filter.)
  */
 @Priority(Priorities.AUTHORIZATION)
 public final class RolesAllowedRequestFilter implements ContainerRequestFilter {
 
-    private final Set<String> rolesAllowed;
+    /** Every set must hold a role of the caller. */
+    private final List<Set<String>> roleSets;
     private final boolean denyAll;
 
-    private RolesAllowedRequestFilter(Set<String> rolesAllowed, boolean denyAll) {
-        this.rolesAllowed = rolesAllowed;
+    private RolesAllowedRequestFilter(List<Set<String>> roleSets, boolean denyAll) {
+        this.roleSets = roleSets;
         this.denyAll = denyAll;
     }
 
     static RolesAllowedRequestFilter denyAll() {
-        return new RolesAllowedRequestFilter(Set.of(), true);
+        return new RolesAllowedRequestFilter(List.of(), true);
     }
 
     static RolesAllowedRequestFilter rolesAllowed(Set<String> roles) {
-        return new RolesAllowedRequestFilter(Set.copyOf(roles), false);
+        return rolesAllowedEach(List.of(roles));
+    }
+
+    /** A caller needs a role of each of {@code roleSets}. */
+    static RolesAllowedRequestFilter rolesAllowedEach(List<Set<String>> roleSets) {
+        return new RolesAllowedRequestFilter(roleSets.stream().map(Set::copyOf).toList(), false);
     }
 
     @Override
@@ -73,7 +82,7 @@ public final class RolesAllowedRequestFilter implements ContainerRequestFilter {
             requestContext.abortWith(BearerChallenge.authenticationRequired());
             return;
         }
-        boolean granted = rolesAllowed.stream().anyMatch(security::isUserInRole);
+        boolean granted = roleSets.stream().allMatch(roles -> roles.stream().anyMatch(security::isUserInRole));
         if (!granted) {
             // authenticated but role missing: another token may do, if the caller came with one
             requestContext.abortWith(user instanceof JsonWebToken ? BearerChallenge.insufficientScope() : forbidden());

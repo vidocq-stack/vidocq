@@ -707,7 +707,7 @@ but the class-level ones of the resource class only.
 ### Fix
 
 The class-level annotation of each interface or superclass whose method the method that runs implements or overrides
-counts, when that method carries none, and the most restrictive applies (see BUG-20261210-133).
+counts, when that method carries none, together with the other annotations that apply (see BUG-20261210-133).
 
 ## BUG-20261210-132 — The class-level `@RolesAllowed` of the superclass that declares an inherited method is ignored
 
@@ -735,8 +735,9 @@ declares, the ones a subclass inherits included.
 
 The class-level annotation of the class that declares the method that runs counts first. The one of the resource class
 counts too, which Jakarta Annotations does not ask: a method inherited from an unannotated superclass keeps the
-constraint of the resource class, as before and as JAX-RS implementations do. An override without an annotation keeps
-the class-level annotation of the superclass that declares the overridden method.
+constraint of the resource class, as before and as JAX-RS implementations do. Where both carry a `@RolesAllowed`, the
+caller needs a role of each: never looser than Jakarta Annotations, nor than before. An override without an annotation
+keeps the class-level annotation of the superclass that declares the overridden method.
 
 ## BUG-20261210-133 — An inherited `@PermitAll` lifts the class-level `@RolesAllowed` of the resource class
 
@@ -763,10 +764,13 @@ does not inherit; Jakarta REST 4.0 §3.6 lets the JAX-RS annotations live there,
 
 ### Fix
 
-Decided: the annotation on the method that runs still wins over every class-level one. Without one, the annotations of
-the interface or superclass methods and the class-level ones all count, and the most restrictive wins: `@DenyAll` over
-`@RolesAllowed` over `@PermitAll`. Between two `@RolesAllowed`, the method-level one wins, and otherwise the class that
-declares the method that runs. Documented in `usage.adoc#annotation-precedence`.
+Decided, failing closed: the annotation on the method that runs still wins over every class-level one. Without one,
+the annotations of the interface or superclass methods it implements or overrides (else the class-level one of that
+type), the class-level one of the class that declares it and the one of the resource class all apply: a `@DenyAll`
+among them refuses everyone, the caller needs a role of each `@RolesAllowed` among them, and a `@PermitAll` lifts none.
+One `RolesAllowedRequestFilter` checks every set of roles, as JAX-RS ignores a second registration of the same filter
+class. Documented in `usage.adoc#annotation-precedence`; where two sets of roles apply, a caller with the resource
+class's role alone, let in before, now gets a 403 (`migration.adoc#upgrading-from-0-5-0`).
 
 ## BUG-20261210-134 — A role named twice in `@RolesAllowed` opens the method to everyone
 
@@ -803,8 +807,9 @@ Any exception thrown while `RolesAllowedDynamicFeature` reads a method's annotat
 
 ### Minimal repro
 
-`RolesAllowedEnforcementTest.aMethodWhoseAnnotationsCannotBeRead_isRefusedToEveryone`: the exception came out of
-`configure`. On Cassini, `FilterRegistry.configure` catches it ("a failing feature registers nothing").
+`RolesAllowedEnforcementTest.aMethodWhoseAnnotationsCannotBeRead_isRefusedToEveryone` and
+`aMethodWhoseClassesCannotBeLinked_isRefusedToEveryone`: the exception or error came out of `configure`. On Cassini,
+`FilterRegistry.configure` catches a `RuntimeException` ("a failing feature registers nothing").
 
 ### Cause
 
@@ -812,5 +817,6 @@ Cassini fails open on a failing dynamic feature. Cervantes is the feature that d
 
 ### Fix
 
-`RolesAllowedDynamicFeature.configure` catches a `RuntimeException`, logs it at `ERROR` and registers the `@DenyAll`
-filter. Open: Cassini still binds nothing for any other dynamic feature that fails, a security one among them.
+`RolesAllowedDynamicFeature.configure` catches a `RuntimeException` or a `LinkageError` (a `NoClassDefFoundError` out
+of `getDeclaredMethod`), logs it at `ERROR` and registers the `@DenyAll` filter. Open: Cassini still binds nothing for
+any other dynamic feature that fails, a security one among them.

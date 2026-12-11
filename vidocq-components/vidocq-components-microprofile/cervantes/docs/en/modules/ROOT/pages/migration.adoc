@@ -12,10 +12,15 @@ On the application code side, migration is trivial: Cervantes strictly consumes 
 [#upgrading-from-0-5-0]
 == Upgrading from Cervantes 0.5.0
 
-[.tag-new]#NEW# Which security annotation applies to a method a resource class inherits, or implements from an interface, follows Jakarta Annotations 2.1 and the most restrictive choice (xref:usage.adoc#annotation-precedence[Which annotation applies]). Methods that were open may now answer 401 or 403:
+[.tag-new]#NEW# Which security annotation applies to a method a resource class inherits, or implements from an interface, follows Jakarta Annotations 2.1 and fails closed where it leaves a choice (xref:usage.adoc#annotation-precedence[Which annotation applies]): no caller gets in who was refused in `0.5.0`. Methods that were open, and callers that were let in, may now get a 401 or a 403:
 
 * *A class-level annotation of an interface applies* to the methods it declares: `@RolesAllowed("api") interface Api { @GET String list(); }` protects `list()` of every class that implements it without an annotation of its own. `0.5.0` left it open.
-* *A class-level annotation of a superclass applies* to the methods it declares that a resource class inherits, or overrides without an annotation. `0.5.0` left them open, or applied the class-level annotation of the resource class instead: `@RolesAllowed("staff")` on the superclass and `@RolesAllowed("admin")` on the resource class now require `staff` for an inherited method, as Jakarta Annotations says, where `0.5.0` required `admin`.
+* *A class-level annotation of a superclass applies* to the methods it declares that a resource class inherits, or overrides without an annotation. `0.5.0` left them open when the resource class had no class-level annotation.
+* *Where two or more `@RolesAllowed` apply, the caller needs a role of each.* This tightens access compared to `0.5.0`, which applied the resource class's alone: a caller with only the resource class's role, `admin` below, now gets a 403. The two shapes:
+** a superclass with `@RolesAllowed("staff")` declares a method, and the resource class with `@RolesAllowed("admin")` inherits it without overriding it: `staff` and `admin` are both required, where `0.5.0` required `admin`;
+** a superclass declares a method and implements no interface, an interface declares the same method with `@RolesAllowed("staff")`, and the resource class with `@RolesAllowed("admin")` extends the superclass and implements the interface: `staff` and `admin` are both required, where `0.5.0` required `admin`.
++
+To keep one set of roles, put `@RolesAllowed` on the method of the resource class itself: it wins over every class-level annotation.
 * *An inherited `@PermitAll` no longer opens a method of an `@RolesAllowed` or `@DenyAll` class*, and an inherited `@RolesAllowed` no longer opens a method of a `@DenyAll` class. Put the annotation on the method of the resource class itself to open it.
 * *`@RolesAllowed({"admin", "admin"})` requires `admin`*: `0.5.0` left the method open to everyone.
 

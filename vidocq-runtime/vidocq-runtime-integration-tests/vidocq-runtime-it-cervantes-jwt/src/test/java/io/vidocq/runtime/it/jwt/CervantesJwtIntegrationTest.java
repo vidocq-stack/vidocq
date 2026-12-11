@@ -100,7 +100,8 @@ class CervantesJwtIntegrationTest {
                 .addClass(SecuredResource.class)
                 // Class-level annotations of an interface and of a superclass (BUG-20261210-131 to -133).
                 .addClasses(ReportApi.class, ReportResource.class, AdminBase.class, AdminSubResource.class,
-                        StatusApi.class, UserStatusResource.class)
+                        StatusApi.class, UserStatusResource.class, StaffBase.class, StaffAdminResource.class,
+                        ListBase.class, ListApi.class, ThroughResource.class)
                 // Cervantes classes to include so Cassini/Vauban can scan them in
                 // the isolated Arquillian deployment (they are on the classpath via Maven deps,
                 // but Vidocq Arquillian scoping requires their explicit presence —
@@ -188,6 +189,30 @@ class CervantesJwtIntegrationTest {
     @Test
     void aRoleNamedTwice_isStillRequired() throws Exception {
         assertAdminOnly("/secured/admin-twice", "admin-twice-ok");
+    }
+
+    /** The class-level {@code @RolesAllowed} of the superclass that declares the method, and the resource class's. */
+    @Test
+    void classLevelRolesAllowedOfTheSuperclassAndOfTheResourceClass_areBothRequired() throws Exception {
+        assertStaffAndAdmin("/inherited/both/report", "report-ok");
+    }
+
+    /** The {@code @RolesAllowed} of an interface method the superclass implements, and the resource class's. */
+    @Test
+    void rolesAllowedOfTheInterfaceMethodAndOfTheResourceClass_areBothRequired() throws Exception {
+        assertStaffAndAdmin("/inherited/through/list", "list-ok");
+    }
+
+    private void assertStaffAndAdmin(String path, String body) throws Exception {
+        assertEquals(401, httpGet(path, null).statusCode, path + " without a token");
+        String staff = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "dave", List.of("staff"));
+        assertEquals(403, httpGet(path, staff).statusCode, path + " with 'staff' only");
+        String admin = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "erin", List.of("admin"));
+        assertEquals(403, httpGet(path, admin).statusCode, path + " with 'admin' only");
+        String both = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "frank", List.of("staff", "admin"));
+        var resp = httpGet(path, both);
+        assertEquals(200, resp.statusCode, path + " with 'staff' and 'admin': " + resp.body);
+        assertEquals(body, resp.body);
     }
 
     private void assertAdminOnly(String path, String body) throws Exception {

@@ -106,7 +106,7 @@ Neither module is published. `vauban-api` is a runtime dependency of `cervantes-
 | Annotation | Effect | Status
 
 | `@jakarta.annotation.security.RolesAllowed({"r1","r2"})`
-| Caller must own _at least one_ of the listed roles (a role is a string from the `groups` claim). Precedence: method > class; on an interface or a superclass, see xref:usage.adoc#annotation-precedence[which annotation applies]. A role named twice counts once [.tag-new]#NEW#.
+| Caller must own _at least one_ of the listed roles (a role is a string from the `groups` claim). Precedence: method > class; on an interface or a superclass, see xref:usage.adoc#annotation-precedence[which annotation applies], where several `@RolesAllowed` may apply together and the caller then needs a role of each [.tag-new]#NEW#. A role named twice counts once [.tag-new]#NEW#.
 | ✅
 
 | `@jakarta.annotation.security.PermitAll`

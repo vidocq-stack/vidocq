@@ -130,7 +130,7 @@ try {
 * `getAuthenticationScheme()` → `"MP-JWT"`.
 * `isSecure()` → inherited from the previous context.
 
-`RolesAllowedDynamicFeature` introspects JAX-RS methods at startup and registers `RolesAllowedRequestFilter` based on `@RolesAllowed` / `@PermitAll` / `@DenyAll`. Precedence: the annotation of the method that runs, else the most restrictive of the class-level annotation of the class that declares it, of the resource class, and of each interface or superclass method it implements or overrides (xref:usage.adoc#annotation-precedence[which annotation applies]). A method whose annotations cannot be read gets the `@DenyAll` filter: Cassini leaves the method of a failing dynamic feature without filter. No hot reflection — the decision is static per endpoint, taken once.
+`RolesAllowedDynamicFeature` introspects JAX-RS methods at startup and registers `RolesAllowedRequestFilter` based on `@RolesAllowed` / `@PermitAll` / `@DenyAll`. Precedence: the annotation of the method that runs, else all of the class-level annotation of the class that declares it, the one of the resource class, and those of each interface or superclass method it implements or overrides (xref:usage.adoc#annotation-precedence[which annotation applies]): a `@DenyAll` among them refuses everyone, and the caller needs a role of each `@RolesAllowed`. One filter checks every set of roles, as JAX-RS ignores a second registration of the same filter class. A method whose annotations cannot be read (a `RuntimeException`, or a `LinkageError` such as `NoClassDefFoundError`) gets the `@DenyAll` filter: Cassini leaves the method of a failing dynamic feature without filter. No hot reflection — the decision is static per endpoint, taken once.
 
 == CDI bridge: `JsonWebTokenContext`
 

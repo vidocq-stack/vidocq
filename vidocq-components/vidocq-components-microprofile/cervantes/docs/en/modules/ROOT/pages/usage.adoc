@@ -44,16 +44,16 @@ Expected behaviour:
 [#annotation-precedence]
 === Which annotation applies: interfaces, superclasses, inherited methods
 
-[.tag-new]#NEW# A resource class often inherits its methods, or implements an interface that carries the JAX-RS annotations (Jakarta REST 4.0, section 3.6). Cervantes follows Jakarta Annotations 2.1, and takes the most restrictive annotation wherever the specification leaves a choice:
+[.tag-new]#NEW# A resource class often inherits its methods, or implements an interface that carries the JAX-RS annotations (Jakarta REST 4.0, section 3.6). Cervantes follows Jakarta Annotations 2.1, and wherever the specification leaves a choice it fails closed:
 
 . *The annotation on the method that runs wins.* `@DenyAll`, `@RolesAllowed` or `@PermitAll` on the method the request runs (the implementation, or the inherited method when the class does not override it) beats every class-level annotation.
-. *Otherwise every one of these counts, and the most restrictive wins* — `@DenyAll` over `@RolesAllowed` over `@PermitAll`:
+. *Otherwise every one of these applies*:
 ** the class-level annotation of the class that *declares* the method that runs. A method a subclass inherits without overriding it keeps the class-level annotation of its superclass, as Jakarta Annotations says;
 ** the class-level annotation of the resource class itself, when the method is inherited. Jakarta Annotations does not ask for it; Cervantes keeps it, as JAX-RS implementations do, so that an inherited method never escapes the constraint of the class it is served from;
 ** for each interface or superclass whose method the one that runs implements or overrides: the annotation of that method, or, when it carries none, the class-level annotation of that interface or superclass.
-. *Between two `@RolesAllowed`*, a method-level one beats a class-level one; otherwise the first in the order above, the class that declares the method first.
+. *A `@DenyAll` among them refuses everyone.* Otherwise, *where two or more `@RolesAllowed` apply, the caller needs a role of each of them*: `@RolesAllowed("staff")` and `@RolesAllowed("admin")` together let in a caller who has both `staff` and `admin`, and nobody else. A `@PermitAll` among them lifts none of them.
 
-So an inherited `@PermitAll` never opens a method of an `@RolesAllowed` class, and an inherited `@RolesAllowed` never opens a method of a `@DenyAll` class. To open such a method, put `@PermitAll` on the method of the resource class itself.
+So an inherited `@PermitAll` never opens a method of an `@RolesAllowed` class, and an inherited `@RolesAllowed` never opens a method of a `@DenyAll` class. To open such a method, or to state its roles alone, put the annotation on the method of the resource class itself.
 
 [source,java]
 ----
@@ -66,7 +66,7 @@ public interface OrderApi {
 @Path("/orders")
 @RolesAllowed("user")
 public class OrderResource implements OrderApi {
-    @Override public List<Order> list() { ... }  // "user": the class that declares the method that runs
+    @Override public List<Order> list() { ... }  // "user" and "api": both apply, the caller needs both
     @Override public String health() { ... }     // "user": an inherited @PermitAll does not lift it
 }
 ----

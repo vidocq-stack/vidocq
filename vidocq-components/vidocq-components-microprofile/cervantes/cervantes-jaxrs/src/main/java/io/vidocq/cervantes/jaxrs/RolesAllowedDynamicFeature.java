@@ -41,30 +41,29 @@ import java.util.Set;
 
 /**
  * Applies the authorization annotations of Jakarta Annotations 2.1 ({@code @DenyAll}, {@code @RolesAllowed},
- * {@code @PermitAll}) to JAX-RS resource methods (MicroProfile JWT 2.2 §1.1): for each method, registers a
- * {@link RolesAllowedRequestFilter} according to the effective annotation, or nothing when the method is open.
+ * {@code @PermitAll}) to JAX-RS resource methods (MicroProfile JWT 2.2 §1.1): for each method, registers one
+ * {@link RolesAllowedRequestFilter} according to the effective annotations, or nothing when the method is open.
  *
  * <p>The resource method is the one the request runs, as {@link ResourceInfo#getResourceMethod()} names it (Cassini
- * BUG-20261204-13). Its effective annotation:</p>
+ * BUG-20261204-13). Its effective annotations:</p>
  * <ol>
  *   <li>The annotation on the method that runs, when it carries one: the method level beats the class level.</li>
- *   <li>Otherwise, every one of these counts, and the most restrictive wins, {@code @DenyAll} over
- *   {@code @RolesAllowed} over {@code @PermitAll}:
+ *   <li>Otherwise, every one of these applies:
  *   <ul>
  *     <li>the class-level annotation of the class that declares the method that runs (Jakarta Annotations: a
  *     superclass's class-level annotation covers the methods it declares that a subclass inherits);</li>
  *     <li>the class-level annotation of the resource class, when the method is inherited: stricter than Jakarta
  *     Annotations, and what JAX-RS implementations read;</li>
- *     <li>for each superclass or interface that declares the method that runs overrides or implements (Jakarta
- *     REST 4.0 §3.6 lets the JAX-RS annotations live there), the annotation of that declaration, or, when it carries
- *     none, the class-level annotation of that type.</li>
+ *     <li>for each superclass or interface that declares a method the method that runs overrides or implements
+ *     (Jakarta REST 4.0 §3.6 lets the JAX-RS annotations live there), the annotation of that declaration, or, when it
+ *     carries none, the class-level annotation of that type.</li>
  *   </ul>
- *   So an inherited {@code @PermitAll} never lifts a class-level {@code @RolesAllowed} or {@code @DenyAll}, nor does
- *   an inherited {@code @RolesAllowed} lift a class-level {@code @DenyAll}. Between two {@code @RolesAllowed}, a
- *   method-level one beats a class-level one, and otherwise the first in the order above.</li>
+ *   A {@code @DenyAll} among them refuses every caller; otherwise the caller needs a role of each
+ *   {@code @RolesAllowed} among them; a {@code @PermitAll} lifts none of them.</li>
  * </ol>
- * <p>A method with no effective annotation stays open (no filter). A method whose annotations cannot be read is
- * refused to everyone: a dynamic feature that fails registers nothing, and the method would be open.</p>
+ * <p>So the result is never looser than Jakarta Annotations, nor than the method-then-resource-class reading of
+ * earlier releases. A method with no effective annotation stays open (no filter). A method whose annotations cannot be
+ * read is refused to everyone: a dynamic feature that fails registers nothing, and the method would be open.</p>
  */
 @Provider
 @ApplicationScoped
@@ -77,14 +76,14 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
         Constraint constraint;
         try {
             constraint = effectiveConstraint(resourceInfo.getResourceClass(), resourceInfo.getResourceMethod());
-        } catch (RuntimeException e) {
+        } catch (RuntimeException | LinkageError e) {
             LOG.log(System.Logger.Level.ERROR, () -> "The security annotations of " + describe(resourceInfo)
                     + " cannot be read; every call to it is refused (403)", e);
             constraint = Constraint.DENY;
         }
         switch (constraint.kind()) {
             case DENY_ALL -> context.register(RolesAllowedRequestFilter.denyAll());
-            case ROLES_ALLOWED -> context.register(RolesAllowedRequestFilter.rolesAllowed(constraint.roles()));
+            case ROLES_ALLOWED -> context.register(RolesAllowedRequestFilter.rolesAllowedEach(constraint.roleSets()));
             case PERMIT_ALL, NONE -> { /* open: no filter */ }
         }
     }
@@ -93,30 +92,42 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
     enum Kind { NONE, PERMIT_ALL, ROLES_ALLOWED, DENY_ALL }
 
     /**
-     * An annotation read on a method or a type.
+     * What applies to a method.
      *
-     * @param methodLevel whether it was read on a method, which beats a class-level one of the same kind
+     * @param roleSets for {@link Kind#ROLES_ALLOWED}, the sets of roles the caller needs a role of each of
      */
-    record Constraint(Kind kind, Set<String> roles, boolean methodLevel) {
-        static final Constraint NONE = new Constraint(Kind.NONE, Set.of(), false);
-        static final Constraint DENY = new Constraint(Kind.DENY_ALL, Set.of(), true);
+    record Constraint(Kind kind, List<Set<String>> roleSets) {
+        static final Constraint NONE = new Constraint(Kind.NONE, List.of());
+        static final Constraint PERMIT = new Constraint(Kind.PERMIT_ALL, List.of());
+        static final Constraint DENY = new Constraint(Kind.DENY_ALL, List.of());
+
+        /** This constraint and {@code other} both: a {@code @DenyAll} wins, and every set of roles is required. */
+        Constraint and(Constraint other) {
+            if (kind == Kind.DENY_ALL || other.kind == Kind.DENY_ALL) return DENY;
+            if (kind != Kind.ROLES_ALLOWED || other.kind != Kind.ROLES_ALLOWED) {
+                return kind.compareTo(other.kind) >= 0 ? this : other;
+            }
+            Set<Set<String>> all = new LinkedHashSet<>(roleSets);
+            all.addAll(other.roleSets);
+            return new Constraint(Kind.ROLES_ALLOWED, List.copyOf(all));
+        }
     }
 
     /** The effective constraint of {@code method} run on an instance of {@code resourceClass} (see the class doc). */
     static Constraint effectiveConstraint(Class<?> resourceClass, Method method) {
-        Constraint onMethod = readOn(method, true);
+        Constraint onMethod = readOn(method);
         if (onMethod.kind() != Kind.NONE) return onMethod;
         Class<?> declaring = method.getDeclaringClass();
-        Constraint chosen = readOn(declaring, false);
+        Constraint all = readOn(declaring);
         Class<?> start = declaring;
         if (resourceClass != null && resourceClass != declaring && declaring.isAssignableFrom(resourceClass)) {
-            chosen = stricter(chosen, readOn(resourceClass, false));
+            all = all.and(readOn(resourceClass));
             start = resourceClass;
         }
         for (Class<?> type : supertypes(start)) {
-            if (type != declaring) chosen = stricter(chosen, inheritedFrom(type, method));
+            if (type != declaring) all = all.and(inheritedFrom(type, method));
         }
-        return chosen;
+        return all;
     }
 
     /**
@@ -127,29 +138,18 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
     private static Constraint inheritedFrom(Class<?> type, Method method) {
         Method declared = overridableIn(type, method);
         if (declared == null) return Constraint.NONE;
-        Constraint site = readOn(declared, true);
-        return site.kind() != Kind.NONE ? site : readOn(type, false);
+        Constraint site = readOn(declared);
+        return site.kind() != Kind.NONE ? site : readOn(type);
     }
 
-    /**
-     * The more restrictive of the two; between two of the same kind, a method-level one beats a class-level one, and
-     * otherwise {@code current}, read first.
-     */
-    private static Constraint stricter(Constraint current, Constraint candidate) {
-        int byKind = candidate.kind().compareTo(current.kind());
-        if (byKind != 0) return byKind > 0 ? candidate : current;
-        return candidate.methodLevel() && !current.methodLevel() ? candidate : current;
-    }
-
-    private static Constraint readOn(AnnotatedElement element, boolean methodLevel) {
-        if (element.isAnnotationPresent(DenyAll.class)) return new Constraint(Kind.DENY_ALL, Set.of(), methodLevel);
+    private static Constraint readOn(AnnotatedElement element) {
+        if (element.isAnnotationPresent(DenyAll.class)) return Constraint.DENY;
         RolesAllowed roles = element.getAnnotation(RolesAllowed.class);
         if (roles != null) {
             // Set.copyOf, not Set.of: a role named twice is no error (BUG-20261210-134).
-            return new Constraint(Kind.ROLES_ALLOWED, Set.copyOf(Arrays.asList(roles.value())), methodLevel);
+            return new Constraint(Kind.ROLES_ALLOWED, List.of(Set.copyOf(Arrays.asList(roles.value()))));
         }
-        if (element.isAnnotationPresent(PermitAll.class)) return new Constraint(Kind.PERMIT_ALL, Set.of(), methodLevel);
-        return Constraint.NONE;
+        return element.isAnnotationPresent(PermitAll.class) ? Constraint.PERMIT : Constraint.NONE;
     }
 
     /**
@@ -185,7 +185,7 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
         try {
             Method m = resourceInfo.getResourceMethod();
             return m == null ? "a resource method of " + resourceInfo.getResourceClass() : m.toString();
-        } catch (RuntimeException _) {
+        } catch (RuntimeException | LinkageError _) {
             return "a resource method";
         }
     }
