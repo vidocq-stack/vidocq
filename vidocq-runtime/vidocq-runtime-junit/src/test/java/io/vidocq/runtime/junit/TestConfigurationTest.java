@@ -77,13 +77,17 @@ class TestConfigurationTest {
 
     @Test
     void aJvmLaunchKeyIsRefusedWithTheWayOut() {
+        List<String> logging = List.of("greeting=hi", "java.util.logging.config.file=x");
+        List<String> jdk = List.of("jdk.x=1");
+        List<String> sun = List.of("sun.y=1");
+
         IllegalArgumentException refused = assertThrows(IllegalArgumentException.class,
-                () -> TestConfiguration.checkInProcess(List.of("greeting=hi", "java.util.logging.config.file=x")));
+                () -> TestConfiguration.checkInProcess(logging));
 
         assertEquals("java.util.logging.config.file acts when a JVM starts: @VidocqTest runs in the test JVM."
                 + " Use @VidocqIntegrationTest(properties) for it.", refused.getMessage());
-        assertThrows(IllegalArgumentException.class, () -> TestConfiguration.checkInProcess(List.of("jdk.x=1")));
-        assertThrows(IllegalArgumentException.class, () -> TestConfiguration.checkInProcess(List.of("sun.y=1")));
+        assertThrows(IllegalArgumentException.class, () -> TestConfiguration.checkInProcess(jdk));
+        assertThrows(IllegalArgumentException.class, () -> TestConfiguration.checkInProcess(sun));
     }
 
     @Test

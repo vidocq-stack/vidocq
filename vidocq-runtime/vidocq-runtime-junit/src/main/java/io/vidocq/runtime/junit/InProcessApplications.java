@@ -98,7 +98,7 @@ final class InProcessApplications {
                         + " properties " + wanted.properties() + ": " + failed, failed);
             }
             stopRunning();
-            running = start(wanted, facade.layerOf(wanted).orElseThrow());
+            running = start(wanted, facade.layerOf(wanted).orElseThrow(), facade.directoryOf(wanted));
             return running;
         }
     }
@@ -116,11 +116,13 @@ final class InProcessApplications {
                 + " from Maven Surefire or IntelliJ IDEA, or use @VidocqIntegrationTest.");
     }
 
-    private static Running start(TestConfiguration configuration, TestApplicationLayer layer) {
+    private static Running start(TestConfiguration configuration, TestApplicationLayer layer, Path directory) {
         TestConfiguration.checkInProcess(configuration.properties());
         Path portFile;
         try {
-            portFile = Files.createTempFile("vidocq-test-", ".port");
+            // under the build directory, not the shared temporary directory of the system
+            Files.createDirectories(directory);
+            portFile = Files.createTempFile(directory, "application-", ".port");
         } catch (IOException e) {
             throw new IllegalStateException("Cannot create the port file of the application", e);
         }

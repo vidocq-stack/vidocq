@@ -32,8 +32,8 @@
         vidocq-runtime-it-cassini-rest, -it-humboldt-cassini, -it-cervantes-jwt and
         -it-grimm-openapi only hold tests of the other modules, and -it-cyrano-javamodule,
         -it-foy-servlet, -it-cassini-servlet, -it-ibarra-pages, -it-bodoni-jstl, -it-naming, -it-noether-persistence,
-        -it-noether-mansart-data and -it-ravel-config
-        only add the small application their tests run (SonarQube skips it): without this report, these
+        -it-noether-mansart-data, -it-ravel-config and -it-inprocess-test (the in-process @VidocqTest of
+        vidocq-runtime-junit, which only runs there) only add the small application their tests run (SonarQube skips it): without this report, these
         tests would not count for the code they exercise (Vidocq/vidocq#284).
 
         Left out: vidocq-runtime-core-codegen, the *-extension-codegen bundles and
@@ -289,6 +289,17 @@
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-arquillian</artifactId>
             <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-junit</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-it-inprocess-test</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>io.vidocq.runtime</groupId>

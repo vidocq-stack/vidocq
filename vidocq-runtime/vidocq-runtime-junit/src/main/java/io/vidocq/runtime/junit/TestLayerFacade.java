@@ -56,6 +56,7 @@ final class TestLayerFacade extends ClassLoader {
     private final Map<TestConfiguration, TestApplicationLayer> layers = new LinkedHashMap<>();
     private final Map<TestConfiguration, RuntimeException> failures = new LinkedHashMap<>();
     private final Map<ClassLoader, TestConfiguration> configurations = new IdentityHashMap<>();
+    private final Map<TestConfiguration, Path> directories = new LinkedHashMap<>();
 
     TestLayerFacade(ClassLoader parent) {
         super("vidocq-test-facade", parent);
@@ -83,7 +84,9 @@ final class TestLayerFacade extends ClassLoader {
             return layer;
         }
         try {
-            layer = create(className);
+            Path testRoot = root(className);
+            layer = create(testRoot);
+            directories.put(configuration, testRoot.getParent().resolve(MERGES));
         } catch (IOException | RuntimeException e) {
             failures.put(configuration, e instanceof RuntimeException runtime ? runtime
                     : new IllegalStateException(e.getMessage(), e));
@@ -94,8 +97,7 @@ final class TestLayerFacade extends ClassLoader {
         return layer;
     }
 
-    private TestApplicationLayer create(String className) throws IOException {
-        Path testRoot = root(className);
+    private TestApplicationLayer create(Path testRoot) throws IOException {
         List<Path> roots = new ArrayList<>();
         roots.add(testRoot);
         mainRoot(testRoot).ifPresent(roots::add);
@@ -113,6 +115,14 @@ final class TestLayerFacade extends ClassLoader {
             layer.openTo(module);
         }
         return layer;
+    }
+
+    /**
+     * The directory, under the build directory of the module, that holds the merges of the layer of
+     * {@code configuration}, and the files of its application; {@code null} before the layer exists.
+     */
+    synchronized Path directoryOf(TestConfiguration configuration) {
+        return directories.get(configuration);
     }
 
     /** The directory the class file of {@code className} is in, as the parent sees it. */
