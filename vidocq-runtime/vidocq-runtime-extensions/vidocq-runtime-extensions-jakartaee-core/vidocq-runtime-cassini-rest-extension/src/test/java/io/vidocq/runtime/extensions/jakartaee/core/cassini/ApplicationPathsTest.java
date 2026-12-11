@@ -64,4 +64,13 @@ class ApplicationPathsTest {
         assertEquals("/api", ApplicationPaths.resolve(List.of(other, api), null));
         assertEquals("/api", ApplicationPaths.resolve(List.of(api, other), null));
     }
+
+    @Test
+    void theApplicationsOfTheDescriptorsComeByClassNameOnce() {
+        Descriptor api = new Descriptor(Api.class, "api");
+        Descriptor other = new Descriptor(Other.class, "other");
+
+        assertEquals(List.of(Api.class, Other.class), ApplicationPaths.applications(List.of(other, api, other), null));
+        assertEquals(List.of(), ApplicationPaths.applications(List.of(), null));
+    }
 }

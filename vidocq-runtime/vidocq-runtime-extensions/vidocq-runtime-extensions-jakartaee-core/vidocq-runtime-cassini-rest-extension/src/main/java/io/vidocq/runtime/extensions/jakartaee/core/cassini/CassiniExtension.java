@@ -132,10 +132,7 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
         }
 
         if (RestMode.of(restMode, Thread.currentThread().getContextClassLoader()) == RestMode.SERVLET) {
-            LOG.log(System.Logger.Level.INFO,
-                    "The REST resources are served as a Servlet of the Foy deployment (cassini-servlet): "
-                            + "nothing is mounted on Chappe for them. {0}=chappe mounts them on Chappe instead.",
-                    RestMode.PROPERTY);
+            servletMode(context);
             return;
         }
 
@@ -178,6 +175,31 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
                 "Cassini REST extension mounted on listener={0} prefix={1} ({2} resource class(es), {3} provider(s))",
                 listener, mountPrefix.isEmpty() ? "/" : mountPrefix, mount.resources().size(),
                 mount.providers().size());
+    }
+
+    /**
+     * The resources are a Servlet of the Foy deployment, one per {@code @ApplicationPath} application, which
+     * cassini-servlet registers and creates. The start stops when it could not create one (BUG-20261211-72), and warns
+     * when there is none, since nothing serves the resources then (BUG-20261211-71). A WARNING, not a failure: a
+     * {@code web.xml} may declare the Servlet itself, which this extension does not see.
+     */
+    private static void servletMode(ExtensionContext context) {
+        List<Class<?>> applications = ApplicationPaths.applications(Thread.currentThread().getContextClassLoader(),
+                context.container().getBeanManager());
+        List<Class<?>> notExported = ServletModeApplications.notExportedToServletModule(applications);
+        if (!notExported.isEmpty()) {
+            throw new IllegalStateException(ServletModeApplications.notExportedMessage(notExported));
+        }
+        var unserved = ServletModeApplications.unserved(applications,
+                new VaubanBeanProvider(context.container()).getResourceClasses());
+        if (unserved.isPresent()) {
+            LOG.log(System.Logger.Level.WARNING, unserved.get());
+            return;
+        }
+        LOG.log(System.Logger.Level.INFO,
+                "The REST resources are served as a Servlet of the Foy deployment (cassini-servlet): "
+                        + "nothing is mounted on Chappe for them. {0}=chappe mounts them on Chappe instead.",
+                RestMode.PROPERTY);
     }
 
     /**

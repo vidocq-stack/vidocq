@@ -30,6 +30,8 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.ServiceLoader;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * The {@code @ApplicationPath} REST is mounted on. The descriptors {@code cassini-processor} generates
@@ -48,6 +50,32 @@ final class ApplicationPaths {
         List<ApplicationDescriptor> descriptors = new ArrayList<>();
         ServiceLoader.load(ApplicationDescriptor.class, loader).forEach(descriptors::add);
         return resolve(descriptors, beanManager);
+    }
+
+    /**
+     * The {@code Application} subclasses that carry {@code @ApplicationPath}: those of the descriptors {@code loader}
+     * sees and the beans of {@code beanManager}, by class name.
+     */
+    static List<Class<?>> applications(ClassLoader loader, BeanManager beanManager) {
+        List<ApplicationDescriptor> descriptors = new ArrayList<>();
+        ServiceLoader.load(ApplicationDescriptor.class, loader).forEach(descriptors::add);
+        return applications(descriptors, beanManager);
+    }
+
+    /** As {@link #applications(ClassLoader, BeanManager)}, from {@code descriptors}. */
+    static List<Class<?>> applications(List<ApplicationDescriptor> descriptors, BeanManager beanManager) {
+        Set<Class<?>> found = new TreeSet<>(Comparator.comparing(Class::getName));
+        descriptors.forEach(descriptor -> found.add(descriptor.applicationClass()));
+        if (beanManager != null) {
+            for (Bean<?> bean : beanManager.getBeans(Object.class, Any.Literal.INSTANCE)) {
+                Class<?> beanClass = bean.getBeanClass();
+                if (beanClass != null && Application.class.isAssignableFrom(beanClass)
+                        && beanClass.isAnnotationPresent(ApplicationPath.class)) {
+                    found.add(beanClass);
+                }
+            }
+        }
+        return List.copyOf(found);
     }
 
     /**
