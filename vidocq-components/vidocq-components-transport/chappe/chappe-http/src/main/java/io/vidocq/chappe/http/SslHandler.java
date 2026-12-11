@@ -37,6 +37,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 
 import javax.net.ssl.SSLEngine;
 import javax.net.ssl.SSLEngineResult;
@@ -87,11 +88,13 @@ public final class SslHandler implements ReadableByteChannel, WritableByteChanne
 
     private static final ByteBuffer EMPTY = ByteBuffer.allocate(0);
 
+    /** How the HTTP/2 connection, in another package, lingers over TLS (BUG-20261211-05). */
+    static final BiConsumer<ReadableByteChannel, ByteBuffer> TLS_LINGER = (transport, buffer) -> {
+        if (transport instanceof SslHandler ssl) ssl.closeNotifyAndDrain(buffer);
+    };
+
     static {
-        // How the HTTP/2 connection, in another package, lingers over TLS (BUG-20261211-05)
-        LingeringClose.drainTlsWith((transport, buffer) -> {
-            if (transport instanceof SslHandler ssl) ssl.closeNotifyAndDrain(buffer);
-        });
+        LingeringClose.drainTlsWith(TLS_LINGER);
     }
 
     /**

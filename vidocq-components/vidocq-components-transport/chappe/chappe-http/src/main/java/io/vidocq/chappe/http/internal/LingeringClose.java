@@ -53,9 +53,18 @@ public final class LingeringClose {
 
     private LingeringClose() {}
 
-    /** Sets, once, how a TLS transport sends its close_notify, then drains: by the TLS transport of this module. */
+    /**
+     * Sets, once, how a TLS transport sends its close_notify, then drains: by the TLS transport of this module. Setting
+     * the same hook again changes nothing.
+     *
+     * @throws IllegalStateException when another hook is set already: it stays, and the caller must not believe its
+     *     own in place (BUG-20261211-14)
+     */
     public static void drainTlsWith(BiConsumer<ReadableByteChannel, ByteBuffer> drain) {
-        TLS_DRAIN.compareAndSet(null, drain);
+        var previous = TLS_DRAIN.compareAndExchange(null, java.util.Objects.requireNonNull(drain));
+        if (previous != null && !previous.equals(drain)) {
+            throw new IllegalStateException("A TLS lingering close is set already: " + previous);
+        }
     }
 
     /**

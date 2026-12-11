@@ -5,6 +5,84 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-11 — HTTP/2: a `WINDOW_UPDATE` of increment 0 on a stream ended the connection
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`Http2Connection.handleWindowUpdate`)
+- **Origin**: noticed while fixing the h2spec gaps (BUG-20261211-01 to -04); reproduced in a unit test
+- **Symptom**: a `WINDOW_UPDATE` with an increment of 0 ended the connection with `GOAWAY(PROTOCOL_ERROR)` on any
+  stream. RFC 9113 §6.9 makes it a stream error `PROTOCOL_ERROR` on a stream, and a connection error only on stream
+  0, the connection's window: every other stream of the connection was lost with it.
+- **Minimal repro**: `Http2ZeroWindowUpdateUnitTest`: `HEADERS` on stream 1 without `END_STREAM`, a `WINDOW_UPDATE`
+  of 0 on stream 1, then a `GET` on stream 3: the connection ends with `GOAWAY(PROTOCOL_ERROR)` and stream 3 is not
+  served.
+- **Cause**: the zero increment was checked before the stream, with a single connection error for both cases.
+- **Fix**: on stream 0 it stays a connection error. On a stream it is handled as a `PRIORITY` frame in error
+  (`Http2Connection.streamErrorOfPeer`, which both now share): an open stream is reset with
+  `RST_STREAM(PROTOCOL_ERROR)`, counted against the peer's reset budget; a closed one is answered with
+  `RST_STREAM(PROTOCOL_ERROR)` and counted as a frame that serves no request; an idle one, on which `RST_STREAM` may
+  not be sent (§5.1), ends the connection.
+
+## BUG-20261211-12 — HTTP/2: frames of an unknown type were not counted
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`Http2Connection.handleOtherFrame`)
+- **Origin**: noticed while reviewing the `PRIORITY` flood fix (BUG-20261210-141); reproduced in a unit test
+- **Symptom**: a peer could send frames of an unknown type without end: each one cost the server a read and the
+  allocation of its payload, and none counted against the budget of the frames that serve no request
+  (BUG-20261204-03). 1,100 of them were read with no `GOAWAY`.
+- **Minimal repro**: `Http2UnknownFrameUnitTest.aFloodOfFramesOfAnUnknownTypeEndsTheConnection`: 1,100 frames of
+  type `0xFA` after the preface: no `GOAWAY`.
+- **Cause**: `handleOtherFrame` dropped them, as RFC 9113 §4.1 asks, but without counting them.
+- **Fix**: a frame of an unknown type takes a token from the control-frame bucket (1,000 refilled at 100 per second);
+  it is still ignored otherwise, on any stream, so that the protocol can be extended (§4.1, §5.5). A peer past the
+  budget ends with `GOAWAY(ENHANCE_YOUR_CALM)`.
+
+## BUG-20261211-13 — HTTP/2: the `GOAWAY` of a deadline or of a closed connection window could be lost in a reset
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`Http2Connection.endOnDeadline`, `connectionWindowStalled`, `frameLoop`, `close`)
+- **Origin**: left over by BUG-20261211-05, which made only the `GOAWAY` of a connection error linger; reproduced in
+  `chappe-tests`
+- **Symptom**: at the idle or frame deadline, or once the peer kept the connection window closed for `writeTimeout`,
+  the server wrote its `GOAWAY` and closed the transport at once. Frames the client sent before it read the `GOAWAY`
+  reached a closed socket; the TCP stack answered with a reset, which could destroy what the client had not read yet,
+  the `GOAWAY` with it.
+- **Minimal repro**: `Http2DeadlineGoawayLingerTest`: a client asks for 200,000 bytes with a stream window of 2^30
+  and leaves the connection window closed, reads nothing for 1.5 s (`writeTimeout` 300 ms), sends 68 KiB of `PING`
+  frames, then reads: `SocketException: Connection reset` instead of the `GOAWAY(ENHANCE_YOUR_CALM)`. The idle variant
+  of the test passes on macOS before the fix too: the reset there did not drop the few bytes the client had not read.
+- **Cause**: `endOnDeadline` and `connectionWindowStalled` run on a thread other than the frame loop's, which may be
+  blocked in its read: they closed the transport to wake it, with no lingering close (RFC 9112 §9.6).
+- **Fix**: after its `GOAWAY` that thread waits up to `LingeringClose.TIME` (2 s) for the frame loop to end, on the
+  peer's next frame, which it no longer handles, or on the end of the peer's stream; the frame loop's `close()` then
+  drains as for a connection error. A frame loop still blocked then is ended by the close of the transport, as
+  before. The window stall does it on a virtual thread of its own, so the response that stalled still releases its
+  body at once. Without a `GOAWAY` (an unbounded `writeTimeout`) the transport is closed at once, as before. The flag
+  that ended the frame loop on the peer's `GOAWAY` of an error is no longer `goawaySent`, which now means only that
+  the server's own `GOAWAY` went out, and decides the lingering close. Not changed: the frame loop still stops at a
+  `GOAWAY` of the server. RFC 9113 §6.8 lets a server go on serving the streams up to the last stream id of a
+  graceful `GOAWAY` (`NO_ERROR`), but the only such `GOAWAY` Chappe sends is the idle deadline's, sent while no
+  stream is served: no stream in flight is left to complete.
+
+## BUG-20261211-14 — `LingeringClose.drainTlsWith` dropped a second hook without a word
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`LingeringClose`, `SslHandler`)
+- **Origin**: noticed while reviewing BUG-20261211-05; reproduced in a unit test
+- **Symptom**: the hook that makes a lingering close go over TLS is set once, by `SslHandler`. A second, different
+  hook was ignored with no error: the first stayed, and the caller believed its own in place.
+- **Minimal repro**: `LingeringCloseTlsHookTest.aDifferentHookIsRefused`: `drainTlsWith` with a hook other than
+  `SslHandler.TLS_LINGER` returns normally.
+- **Cause**: `drainTlsWith` was a bare `compareAndSet(null, drain)` whose result was not looked at.
+- **Fix**: a second, different hook throws `IllegalStateException`; the same hook again changes nothing. The hook of
+  `SslHandler` is now a named constant, `TLS_LINGER`. No public API change: the package is exported to
+  `io.vidocq.chappe.core` alone.
+
 ## BUG-20261211-05 — HTTP/2: the `GOAWAY` of a connection error could be lost in a reset
 
 - **Date**: 2026-12-11

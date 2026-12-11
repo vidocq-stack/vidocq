@@ -30,8 +30,10 @@ import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -183,14 +185,19 @@ public final class Http2Connection {
     // --- Streams ---
     private final ConcurrentHashMap<Integer, Http2Stream> streams = new ConcurrentHashMap<>();
     private volatile int lastStreamId = 0;
+    // Whether this endpoint's GOAWAY went out, on any thread: nothing more is served, and the close lingers
+    // (BUG-20261211-05, BUG-20261211-13).
     private volatile boolean goawaySent = false;
 
     // Whether the peer sent a GOAWAY: each one after the first is a control frame (connection thread only).
     private boolean goawayReceived;
 
-    // Whether the frame loop ended on a connection error and its GOAWAY went out: the close lingers (connection
-    // thread only, BUG-20261211-05).
-    private boolean lingerOnClose;
+    // Whether the peer ended the connection with a GOAWAY of an error: the frame loop ends (connection thread only).
+    private boolean peerFailed;
+
+    // Open once the frame loop has ended and close() runs: a thread that sent a GOAWAY waits for it, then leaves the
+    // lingering close to it (BUG-20261211-13).
+    private final CountDownLatch frameLoopEnded = new CountDownLatch(1);
 
     // Streams this endpoint reset or refused: frames already in flight on them are ignored (RFC 9113 §5.1)
     private final ResetStreams resetStreams = new ResetStreams(REMEMBERED_RESET_STREAMS);
@@ -410,7 +417,6 @@ public final class Http2Connection {
             frameLoop();
         } catch (Http2ConnectionException e) {
             sendGoaway(e.errorCode());
-            lingerOnClose = goawaySent;
         } catch (IOException _) {
             // Lost connection
         } catch (RuntimeException e) {
@@ -420,7 +426,6 @@ public final class Http2Connection {
             LOG.log(System.Logger.Level.WARNING, frameLoopFailure(e));
             LOG.log(System.Logger.Level.DEBUG, "HTTP/2 frame loop failure", e);
             sendGoaway(Http2ErrorCode.INTERNAL_ERROR);
-            lingerOnClose = goawaySent;
         } finally {
             close();
         }
@@ -473,12 +478,20 @@ public final class Http2Connection {
     // Main loop
     // -------------------------------------------------------------------------
 
+    /**
+     * Reads and handles frames until this endpoint's GOAWAY goes out or the peer's GOAWAY of an error comes in. A
+     * GOAWAY of this endpoint is sent on a connection error, which ends the loop, or by another thread: at a deadline
+     * or on a connection window the peer keeps closed (BUG-20261211-13). Then the frame read meanwhile is not handled:
+     * nothing more is served, and {@link #close()} drains what the peer still sends. Of those, only the GOAWAY of an
+     * idle connection is NO_ERROR, sent while no stream is served: no stream in flight is left to complete.
+     */
     private void frameLoop() throws IOException {
-        while (!goawaySent) {
+        while (!goawaySent && !peerFailed) {
             // Frames are read against the limit this endpoint advertised, which the read buffer
             // holds; the peer's SETTINGS_MAX_FRAME_SIZE bounds only what is sent to it (RFC 9113
             // §4.2, BUG-20261203-15).
             Http2Frame frame = readFrame();
+            if (goawaySent) return;
             // The reader skips a PRIORITY frame (null)
             if (frame != null) handleFrame(frame);
             else handlePriority();
@@ -542,17 +555,7 @@ public final class Http2Connection {
             countControlFrame();
             return;
         }
-        int streamId = frameReader.priorityStream();
-        var stream = streams.get(streamId);
-        if (stream != null) {
-            resetForPeerError(stream, error);
-        } else if (isIdle(streamId)) {
-            throw new Http2ConnectionException(error, "PRIORITY frame in error on idle stream " + streamId);
-        } else {
-            countControlFrame();
-            resetStreams.add(streamId);
-            frameWriter.writeRstStream(streamId, error);
-        }
+        streamErrorOfPeer(frameReader.priorityStream(), error, "PRIORITY");
     }
 
     private void handleFrame(Http2Frame frame) throws IOException {
@@ -583,12 +586,14 @@ public final class Http2Connection {
     /**
      * A frame the reader has no type for. A PUSH_PROMISE is a connection error PROTOCOL_ERROR: a client cannot push
      * (RFC 9113 §8.4); it was ignored as a frame of an unknown type (BUG-20261211-04). A frame of an unknown type is
-     * ignored (§4.1, §5.5).
+     * ignored (§4.1, §5.5), on any stream, so that the protocol can be extended; it serves no request, so it counts
+     * as a control frame, or a flood of them would cost the server a read each without any bound (BUG-20261211-12).
      */
-    private static void handleOtherFrame(Http2Frame.UnknownFrame frame) throws Http2ConnectionException {
+    private void handleOtherFrame(Http2Frame.UnknownFrame frame) throws Http2ConnectionException {
         if (frame.type() == Http2Frame.TYPE_PUSH_PROMISE) {
             throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "PUSH_PROMISE frame from a client");
         }
+        countControlFrame();
     }
 
     // -------------------------------------------------------------------------
@@ -1251,14 +1256,15 @@ public final class Http2Connection {
 
     private void handleWindowUpdate(Http2Frame.WindowUpdateFrame frame) throws IOException {
         int increment = frame.windowIncrement();
+        int streamId = frame.streamId();
         if (increment == 0) {
-            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE with zero increment");
+            zeroWindowIncrement(streamId);
+            return;
         }
         // Not counted, whatever its increment: a slow reader opens its window as it reads. A stream
         // waits for a window of MIN_DATA_FRAME (or less: see sendFloor) before it sends, so a few
         // bytes of window make no DATA frame of a few bytes but on a window that small (BUG-20261204-03).
 
-        int streamId = frame.streamId();
         if (streamId == 0) {
             // Check overflow: connection send window must not exceed 2^31-1 (RFC 9113 §6.9.1). Checked
             // and credited at once: a sender giving back a reservation may add to it meanwhile.
@@ -1290,6 +1296,37 @@ public final class Http2Connection {
                 resetForPeerError(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
             }
             // Ignored on a closed stream: the peer may have sent it before it saw the stream end (RFC 9113 §6.9)
+        }
+    }
+
+    /**
+     * A WINDOW_UPDATE with an increment of 0 (RFC 9113 §6.9): on stream 0, the connection's window, a connection error
+     * PROTOCOL_ERROR; on a stream, a stream error PROTOCOL_ERROR (see {@link #streamErrorOfPeer}), where it ended the
+     * connection (BUG-20261211-11).
+     */
+    private void zeroWindowIncrement(int streamId) throws IOException {
+        if (streamId == 0) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE with zero increment on the connection");
+        }
+        streamErrorOfPeer(streamId, Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE");
+    }
+
+    /**
+     * A stream error of the peer's {@code frameType} frame on {@code streamId}, not 0 (RFC 9113 §5.4.2): an open stream
+     * is reset as for any error of the peer; a closed one gets RST_STREAM, counted as a frame that serves no request;
+     * one never opened, on which RST_STREAM may not be sent (§5.1), ends the connection, as §5.4.1 allows.
+     */
+    private void streamErrorOfPeer(int streamId, Http2ErrorCode error, String frameType) throws IOException {
+        var stream = streams.get(streamId);
+        if (stream != null) {
+            resetForPeerError(stream, error);
+        } else if (isIdle(streamId)) {
+            throw new Http2ConnectionException(error, frameType + " frame in error on idle stream " + streamId);
+        } else {
+            countControlFrame();
+            resetStreams.add(streamId);
+            frameWriter.writeRstStream(streamId, error);
         }
     }
 
@@ -1404,7 +1441,7 @@ public final class Http2Connection {
         }
         if (goawayReceived) countControlFrame();
         goawayReceived = true;
-        if (frame.errorCode() != Http2ErrorCode.NO_ERROR.code()) goawaySent = true;
+        if (frame.errorCode() != Http2ErrorCode.NO_ERROR.code()) peerFailed = true;
     }
 
     // -------------------------------------------------------------------------
@@ -2107,17 +2144,14 @@ public final class Http2Connection {
      * The peer left the connection send window closed for {@code writeTimeout}, or credited it less than
      * {@link Http2Stream#MIN_PROGRESS_BYTES} in that time of waiting: nothing can be sent
      * on any stream, as when a flush stalls past it. The connection ends, GOAWAY(ENHANCE_YOUR_CALM),
-     * then its transport is closed, which fails the frame loop's read; {@link #close()} then cancels
+     * then a lingering close (see {@link #closeAfterGoaway()}, BUG-20261211-13); {@link #close()} cancels
      * every stream (BUG-20261203-19).
      */
     private void connectionWindowStalled() throws IOException {
         if (windowStallClosing.compareAndSet(false, true)) {
             sendGoaway(Http2ErrorCode.ENHANCE_YOUR_CALM);
-            try {
-                writeChannel.close();
-            } catch (IOException _) {
-                // best-effort: the frame loop ends on its next read either way
-            }
+            // Not on this thread, which a response holds: its body is released as soon as it fails.
+            Thread.ofVirtual().name("chappe-h2-goaway-close").start(this::closeAfterGoaway);
         }
         throw new IOException("the peer's connection window stayed closed for writeTimeout");
     }
@@ -2562,8 +2596,8 @@ public final class Http2Connection {
 
     /**
      * Ends the connection at a deadline (BUG-20261203-23), on the deadline thread while the frame loop
-     * may be blocked in a read: a GOAWAY first when writes are bounded, then the transport is closed,
-     * which fails the frame loop's read; the loop then cancels every stream. The GOAWAY is NO_ERROR
+     * may be blocked in a read: a GOAWAY first when writes are bounded, then a lingering close (see {@link
+     * #closeAfterGoaway()}); the frame loop's close cancels every stream. The GOAWAY is NO_ERROR
      * for an idle connection, and ENHANCE_YOUR_CALM for a peer that stalled mid-frame, as for a peer
      * that keeps the connection window closed. It names the last stream served: no stream is served
      * once a deadline passed, so a client knows every later one, refused or never dispatched, can be
@@ -2575,10 +2609,33 @@ public final class Http2Connection {
                     expiry == Http2Deadlines.Expiry.IDLE ? Http2ErrorCode.NO_ERROR : Http2ErrorCode.ENHANCE_YOUR_CALM;
             sendGoaway(deadlines.lastServedStream(), error);
         }
+        closeAfterGoaway();
+    }
+
+    /**
+     * Ends the connection from a thread other than the frame loop's, once it sent a GOAWAY, or tried to. The GOAWAY
+     * lingers as the one of a connection error does (BUG-20261211-13): closed at once, the frames the peer sent before
+     * it read the GOAWAY would reach a closed socket, whose reset may destroy the GOAWAY. The frame loop is left
+     * {@link LingeringClose#TIME} to end, on the peer's next frame or the end of its stream: its {@link #close()} then
+     * drains what the peer still sends and closes. A frame loop still blocked then, on a peer that sends nothing or
+     * stalled mid-frame, is ended by closing the transport. Without a GOAWAY the transport is closed at once.
+     */
+    private void closeAfterGoaway() {
+        if (goawaySent && frameLoopEndsWithin(LingeringClose.TIME)) return;
         closeChannels();
     }
 
+    private boolean frameLoopEndsWithin(Duration time) {
+        try {
+            return frameLoopEnded.await(time.toNanos(), TimeUnit.NANOSECONDS);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     private void close() {
+        frameLoopEnded.countDown();
         deadlines.stop();
         // Cancel all active streams: their pending reads end, the bodies they were sending are
         // released and their senders stop waiting for window.
@@ -2590,8 +2647,8 @@ public final class Http2Connection {
         // Before the channels close: once the peer sees the connection end, its handlers are charged.
         orphanRunningHandlers();
         // The frames of the peer still unread would make the close a reset, which may destroy the GOAWAY before the
-        // peer reads it: half-close, drain for a bounded time, then close (BUG-20261211-05).
-        if (lingerOnClose) LingeringClose.drainBeforeClose(readChannel, readBuffer.clear());
+        // peer reads it: half-close, drain for a bounded time, then close (BUG-20261211-05, BUG-20261211-13).
+        if (goawaySent) LingeringClose.drainBeforeClose(readChannel, readBuffer.clear());
         closeChannels();
     }
 
