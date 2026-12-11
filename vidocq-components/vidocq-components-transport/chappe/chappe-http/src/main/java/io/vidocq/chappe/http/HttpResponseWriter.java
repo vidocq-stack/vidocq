@@ -222,12 +222,13 @@ public final class HttpResponseWriter {
         // A Content-Length of the application that is not the length of the body sent is replaced by it: sent as it
         // was, it left bytes of the body on a kept-alive connection, or kept the client waiting (BUG-20261211-19).
         // A 204 never has one, and a 304 only the application's, the length of the representation a 200 would send
-        // (RFC 9110 §8.6): the length of their empty body, 0, was written (BUG-20261211-54).
+        // (RFC 9110 §8.6): the length of their empty body, 0, was written (BUG-20261211-54). Nor a HEAD answered with
+        // an empty body: 0 is not the length of the body a GET would get, which Chappe cannot know.
         boolean noContent = code == 204;
+        boolean lengthUnknown = noContent || code == 304 || (method == HttpMethod.HEAD && contentLength == 0);
         boolean ownLength = contentLength >= 0
                 && !appTransferEncoding
-                && !noContent
-                && code != 304
+                && !lengthUnknown
                 && (!headers.contains(CONTENT_LENGTH) || (!suppressBody && !declares(headers, contentLength)));
         // Never both framings (RFC 9112 §6.2): a Transfer-Encoding drops the Content-Length the application set
         // (BUG-20261210-143).

@@ -71,8 +71,10 @@ cause hypothesis, and status.
 - **Minimal repro**: `HttpResponseWriterFramingTest.aNoContentOrANotModifiedGetsNoContentLengthOfItsOwn`.
 - **Cause**: Chappe wrote its own `Content-Length` for any body of known length, an empty one included.
 - **Fix**: no `Content-Length` of Chappe's on a `204` or a `304`; one of the application is dropped on a `204` and
-  kept on a `304`. A `HEAD` is unchanged: its `Content-Length` is the length of the body the handler gives, or the
-  application's.
+  kept on a `304`. Nor on a `HEAD` answered with an empty body and no `Content-Length` of the application, which got
+  `0` as well, though a `GET` gets a body Chappe cannot know the length of
+  (`HttpResponseWriterFramingTest.aHeadWithNoBodyGetsNoContentLengthOfItsOwn`); a `HEAD` answered with a body still
+  gets its length, and one with a `Content-Length` of the application keeps it.
 
 ## BUG-20261211-52 — Static files: behind `Filter.gzip()`, the `304` of a sidecar got a weak `ETag`
 

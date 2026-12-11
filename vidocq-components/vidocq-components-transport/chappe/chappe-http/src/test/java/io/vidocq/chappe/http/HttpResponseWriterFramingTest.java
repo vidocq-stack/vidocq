@@ -141,6 +141,20 @@ class HttpResponseWriterFramingTest {
     }
 
     /**
+     * A {@code HEAD} answered with no body and no {@code Content-Length} gets none of Chappe's: the length of its empty
+     * body, {@code 0}, is not the length of the body a {@code GET} would get, which Chappe cannot know (RFC 9110 §8.6).
+     * A body the handler gives still tells it (BUG-20261211-54).
+     */
+    @Test
+    void aHeadWithNoBodyGetsNoContentLengthOfItsOwn() throws IOException {
+        String empty = write(Response.builder().build(), true, HttpMethod.HEAD);
+        String known = write(Response.builder().body(Body.of(HELLO)).build(), true, HttpMethod.HEAD);
+
+        assertEquals(List.of(), fields(head(empty), "content-length"), empty);
+        assertEquals(List.of("content-length: 5"), fields(head(known), "content-length"), known);
+    }
+
+    /**
      * A {@code 204} never carries {@code Content-Length}, and a {@code 304} only the one the application gives, the
      * length of the representation a {@code 200} would send (RFC 9110 §8.6). Both got {@code Content-Length: 0}, the
      * length of their empty body: the {@code 304} of a 3,300-byte file said {@code 0} (BUG-20261211-54).
