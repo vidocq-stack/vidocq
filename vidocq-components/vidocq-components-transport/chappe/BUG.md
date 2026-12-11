@@ -5,6 +5,24 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-01 — HTTP/2: `RST_STREAM` on stream 0, and `RST_STREAM` or `WINDOW_UPDATE` on an idle stream, were ignored
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-h2spec`
+- **Module**: `chappe-http` (`Http2Connection.handleRstStream`, `Http2Connection.handleWindowUpdate`)
+- **Origin**: h2spec 2.6.0 run against `chappe serve` (cases 5.1/2, 5.1/3, 6.4/1, 6.4/2); reproduced in unit tests
+- **Symptom**: a `RST_STREAM` on stream 0 must end the connection, `PROTOCOL_ERROR` (RFC 9113 §6.4), and so must a
+  `RST_STREAM` or a `WINDOW_UPDATE` on a stream in the idle state (§5.1): one the client never opened, or an even one,
+  which only a server could open. Chappe read each and dropped it; the connection went on.
+- **Minimal repro**: `Http2IdleStreamFramesUnitTest`: a `RST_STREAM` on stream 0, 1, 2 or 3 of a new connection, or on
+  stream 5 once stream 1 is served, or a `WINDOW_UPDATE` on stream 1 or 2; no `GOAWAY`.
+- **Cause**: `handleRstStream` removed the stream from the map and did nothing when it was not there;
+  `handleWindowUpdate` ignored a stream it did not know, for a closed stream and an idle one alike.
+- **Fix**: both frames on an idle stream (`isIdle`: even, or past the last stream the peer opened), and a
+  `RST_STREAM` on stream 0, end the connection, `GOAWAY(PROTOCOL_ERROR)`. On a closed stream they are still ignored:
+  the peer may have sent them before it saw the stream end (§5.1). `discardData` uses the same `isIdle`. No API
+  change.
+
 ## BUG-20261210-146 — The WebSocket ping limiter copied the HTTP/2 `PeerBudget`
 
 - **Date**: 2026-12-11

@@ -1127,7 +1127,7 @@ public final class Http2Connection {
      * on a stream never opened stays a connection error (§6.1, §5.1).
      */
     private void discardData(int streamId, int flowLength) throws IOException {
-        if (streamId == 0 || streamId % 2 == 0 || streamId > lastStreamId) {
+        if (streamId == 0 || isIdle(streamId)) {
             throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "DATA for idle stream " + streamId);
         }
         consumeConnectionWindow(flowLength);
@@ -1189,17 +1189,42 @@ public final class Http2Connection {
             }
         } else {
             var stream = streams.get(streamId);
+            if (stream == null && isIdle(streamId)) {
+                // A stream never opened: a connection error PROTOCOL_ERROR (RFC 9113 §5.1, BUG-20261211-01).
+                throw new Http2ConnectionException(
+                        Http2ErrorCode.PROTOCOL_ERROR, "WINDOW_UPDATE frame on idle stream " + streamId);
+            }
             // Check overflow: stream send window must not exceed 2^31-1 (RFC 9113 §6.9.1). Checked
             // and credited at once: a sender giving back a reservation may add to it meanwhile.
             if (stream != null && !stream.creditSendWindow(increment)) {
                 resetForPeerError(stream, Http2ErrorCode.FLOW_CONTROL_ERROR);
             }
-            // Ignore WINDOW_UPDATE for unknown/closed streams (RFC 9113 §6.9)
+            // Ignored on a closed stream: the peer may have sent it before it saw the stream end (RFC 9113 §6.9)
         }
     }
 
+    /**
+     * Whether {@code streamId}, not 0, names a stream in the idle state (RFC 9113 §5.1): an even one, which only this
+     * endpoint could open and a server opens none, or an odd one past the last the peer opened.
+     */
+    private boolean isIdle(int streamId) {
+        return streamId % 2 == 0 || streamId > lastStreamId;
+    }
+
+    /**
+     * The peer's RST_STREAM. On stream 0 it is a connection error PROTOCOL_ERROR (RFC 9113 §6.4), on an idle stream
+     * too (§5.1): both were ignored (BUG-20261211-01). On a closed stream it is ignored, as the peer may have sent it
+     * before it saw the stream end.
+     */
     private void handleRstStream(Http2Frame.RstStreamFrame frame) throws Http2ConnectionException {
         int streamId = frame.streamId();
+        if (streamId == 0) {
+            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "RST_STREAM frame on stream 0");
+        }
+        if (isIdle(streamId)) {
+            throw new Http2ConnectionException(
+                    Http2ErrorCode.PROTOCOL_ERROR, "RST_STREAM frame on idle stream " + streamId);
+        }
         var stream = streams.remove(streamId);
         if (stream != null) {
             stream.markResetReceived(); // nothing more goes out on it (§5.1)
