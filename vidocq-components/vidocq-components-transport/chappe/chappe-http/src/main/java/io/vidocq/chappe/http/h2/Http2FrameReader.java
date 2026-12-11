@@ -57,8 +57,11 @@ public final class Http2FrameReader {
     /** Whether a byte of the frame being read has arrived: a read from then on waits mid-frame. */
     private boolean frameBegun;
 
-    /** The stream of the PRIORITY frame of a length other than 5 the last read skipped; 0 for any other frame. */
-    private int priorityFrameSizeErrorStream;
+    /** The stream error of the PRIORITY frame the last read skipped; {@code null} for any other frame. */
+    private Http2ErrorCode priorityError;
+
+    /** The stream of the PRIORITY frame the last read skipped; 0 for any other frame. */
+    private int priorityStream;
 
     /**
      * Creates a new reader backed by the given buffer and channel.
@@ -96,7 +99,8 @@ public final class Http2FrameReader {
      * @throws IOException              on I/O error
      */
     public Http2Frame readFrame(int maxFrameSize) throws IOException {
-        priorityFrameSizeErrorStream = 0;
+        priorityError = null;
+        priorityStream = 0;
         frameBegun = buffer.hasRemaining();
         ensureReadable(FRAME_HEADER_SIZE);
         frameBegun = true;
@@ -216,8 +220,9 @@ public final class Http2FrameReader {
     /**
      * Skips a PRIORITY frame, whose signal is deprecated (RFC 9113 §5.3.2), once its frame rules are checked (§6.3):
      * on stream 0 it is a connection error PROTOCOL_ERROR (BUG-20261210-41). Of a length other than 5 it is a stream
-     * error FRAME_SIZE_ERROR, which only the connection can answer: the stream is kept for
-     * {@link #priorityFrameSizeErrorStream()} (BUG-20261210-42).
+     * error FRAME_SIZE_ERROR (BUG-20261210-42); one that makes its stream depend on itself is a stream error
+     * PROTOCOL_ERROR (§5.3.1, BUG-20261211-02). Only the connection can answer a stream error: its code is kept for
+     * {@link #priorityError()}.
      *
      * @return {@code null}, as for every PRIORITY frame
      */
@@ -225,17 +230,28 @@ public final class Http2FrameReader {
         if (streamId == 0) {
             throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "PRIORITY frame on stream 0");
         }
-        if (length != PRIORITY_FRAME_LENGTH) priorityFrameSizeErrorStream = streamId;
+        priorityStream = streamId;
+        if (length != PRIORITY_FRAME_LENGTH) {
+            priorityError = Http2ErrorCode.FRAME_SIZE_ERROR;
+        } else if ((buffer.getInt(buffer.position()) & 0x7FFFFFFF) == streamId) {
+            priorityError = Http2ErrorCode.PROTOCOL_ERROR;
+        }
         skipBytes(length);
         return null;
     }
 
     /**
-     * The stream of the PRIORITY frame the last {@link #readFrame} skipped when its length was not 5: a stream error
-     * FRAME_SIZE_ERROR (RFC 9113 §6.3); 0 when that frame was another one, or a PRIORITY frame of 5 bytes.
+     * The stream error of the PRIORITY frame the last {@link #readFrame} skipped, on the stream that frame names:
+     * FRAME_SIZE_ERROR for a length other than 5 (RFC 9113 §6.3), PROTOCOL_ERROR for a stream that depends on itself
+     * (§5.3.1); {@code null} when that frame was another one, or a valid PRIORITY frame.
      */
-    int priorityFrameSizeErrorStream() {
-        return priorityFrameSizeErrorStream;
+    Http2ErrorCode priorityError() {
+        return priorityError;
+    }
+
+    /** The stream the PRIORITY frame the last {@link #readFrame} skipped names; 0 when that frame was another one. */
+    int priorityStream() {
+        return priorityStream;
     }
 
     private Http2Frame.RstStreamFrame readRstStreamFrame(int streamId, int flags, int length) throws IOException {

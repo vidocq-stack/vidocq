@@ -5,6 +5,29 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-02 — HTTP/2: a stream that depends on itself was not refused
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-h2spec`
+- **Module**: `chappe-http` (`Http2FrameReader.skipPriorityFrame`, `Http2Connection.handlePriority`,
+  `Http2Connection.handleHeaders`)
+- **Origin**: h2spec 2.6.0 run against `chappe serve` (cases 5.3.1/1 and 5.3.1/2); reproduced in unit tests
+- **Symptom**: a stream cannot depend on itself; a `HEADERS` frame (PRIORITY flag) or a `PRIORITY` frame that makes it
+  do so is a stream error `PROTOCOL_ERROR` (RFC 9113 §5.3.1). The priority signal is deprecated and ignored (§5.3.2),
+  and so was this rule: a `HEADERS` frame depending on itself was served `200`, a `PRIORITY` frame read and dropped.
+- **Minimal repro**: `Http2PriorityFrameUnitTest.aHeadersFrameThatMakesItsStreamDependOnItselfResetsIt` (a `200`, no
+  `RST_STREAM`) and the three `aPriorityFrameThatMakes...DependOnItself...` cases (no frame at all).
+- **Cause**: the reader skipped a `PRIORITY` frame of 5 bytes without looking at it, and the connection never read
+  the dependency a `HEADERS` frame carries.
+- **Fix**: the reader keeps the stream error of the `PRIORITY` frame it skips, `FRAME_SIZE_ERROR` for a length other
+  than 5 (BUG-20261210-42) or `PROTOCOL_ERROR` for a dependency on its own stream (`priorityError()`,
+  `priorityStream()`, replacing `priorityFrameSizeErrorStream()`); `handlePriority` answers both alike: an open stream
+  is reset as for any error of the peer, a closed one gets `RST_STREAM` counted as a frame that serves no request,
+  one never opened ends the connection (`RST_STREAM` may not be sent on an idle stream, §6.4; §5.4.1). A `HEADERS`
+  frame depending on its own stream resets the stream it opens, `RST_STREAM(PROTOCOL_ERROR)` counted as a frame that
+  serves no request, or the stream it carries trailers for (the peer's reset budget), and its block is still decoded
+  for the HPACK context. No API change.
+
 ## BUG-20261211-01 — HTTP/2: `RST_STREAM` on stream 0, and `RST_STREAM` or `WINDOW_UPDATE` on an idle stream, were ignored
 
 - **Date**: 2026-12-11

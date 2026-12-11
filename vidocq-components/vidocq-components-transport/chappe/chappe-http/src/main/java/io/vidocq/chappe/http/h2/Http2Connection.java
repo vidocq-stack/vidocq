@@ -516,7 +516,8 @@ public final class Http2Connection {
     /**
      * A PRIORITY frame the reader skipped: its signal is deprecated, and ignored (RFC 9113 §5.3.2), but not its frame
      * rules. Between a HEADERS frame and its CONTINUATION it is a connection error PROTOCOL_ERROR, as any other frame
-     * (§6.10, BUG-20261210-43). Of a length other than 5, a stream error FRAME_SIZE_ERROR (§6.3, BUG-20261210-42):
+     * (§6.10, BUG-20261210-43). Of a length other than 5, a stream error FRAME_SIZE_ERROR (§6.3, BUG-20261210-42);
+     * one that makes its stream depend on itself, a stream error PROTOCOL_ERROR (§5.3.1, BUG-20261211-02). For either,
      * an open stream is reset as for any error of the peer; a closed one gets RST_STREAM, counted as a frame that
      * serves no request; one never opened, on which RST_STREAM may not be sent (§5.1), ends the connection, as
      * §5.4.1 allows. The reader has refused one on stream 0 already (BUG-20261210-41). A valid one serves no request,
@@ -525,21 +526,21 @@ public final class Http2Connection {
      */
     private void handlePriority() throws IOException {
         if (expectingContinuationForStream >= 0) throw continuationExpected();
-        int streamId = frameReader.priorityFrameSizeErrorStream();
-        if (streamId == 0) {
+        Http2ErrorCode error = frameReader.priorityError();
+        if (error == null) {
             countControlFrame();
             return;
         }
+        int streamId = frameReader.priorityStream();
         var stream = streams.get(streamId);
         if (stream != null) {
-            resetForPeerError(stream, Http2ErrorCode.FRAME_SIZE_ERROR);
-        } else if (streamId % 2 == 0 || streamId > lastStreamId) {
-            throw new Http2ConnectionException(
-                    Http2ErrorCode.FRAME_SIZE_ERROR, "PRIORITY frame of a length other than 5 on an idle stream");
+            resetForPeerError(stream, error);
+        } else if (isIdle(streamId)) {
+            throw new Http2ConnectionException(error, "PRIORITY frame in error on idle stream " + streamId);
         } else {
             countControlFrame();
             resetStreams.add(streamId);
-            frameWriter.writeRstStream(streamId, Http2ErrorCode.FRAME_SIZE_ERROR);
+            frameWriter.writeRstStream(streamId, error);
         }
     }
 
@@ -631,11 +632,19 @@ public final class Http2Connection {
 
     private void handleHeaders(Http2Frame.HeadersFrame frame) throws IOException {
         int streamId = frame.streamId();
+        // A stream cannot depend on itself (RFC 9113 §5.3.1): a stream error PROTOCOL_ERROR. The block is still
+        // decoded: it may update the HPACK dynamic table (BUG-20261211-02).
+        boolean selfDependent = frame.priority() && frame.streamDependency() == streamId;
 
         // Existing stream -> trailers (RFC 9113 §8.1); END_STREAM must be set.
         var existing = streams.get(streamId);
         if (existing != null) {
-            handleTrailers(existing, frame);
+            if (selfDependent) {
+                discardHeaderBlock(streamId, frame);
+                resetForPeerError(existing, Http2ErrorCode.PROTOCOL_ERROR);
+            } else {
+                handleTrailers(existing, frame);
+            }
             return;
         }
 
@@ -652,6 +661,11 @@ public final class Http2Connection {
                     Http2ErrorCode.PROTOCOL_ERROR, "Invalid stream ID: " + streamId + " (last=" + lastStreamId + ")");
         }
         lastStreamId = streamId;
+        if (selfDependent) {
+            countControlFrame(); // a RST_STREAM that serves no request, as a refused stream's
+            resetNewStream(frame, Http2ErrorCode.PROTOCOL_ERROR);
+            return;
+        }
 
         // Check max concurrent streams (our limit, not the client's). A stream reset by the peer
         // (Rapid Reset, CVE-2023-44487) or by this endpoint for the peer's error (MadeYouReset,
@@ -725,8 +739,13 @@ public final class Http2Connection {
     private void refuseStream(Http2Frame.HeadersFrame frame, boolean overLimit) throws IOException {
         if (overLimit) countControlFrame();
         else countRefusal();
+        resetNewStream(frame, Http2ErrorCode.REFUSED_STREAM);
+    }
+
+    /** Resets the stream {@code frame} opens with {@code error}, before it is served. */
+    private void resetNewStream(Http2Frame.HeadersFrame frame, Http2ErrorCode error) throws IOException {
         resetStreams.add(frame.streamId()); // the DATA the client already sent on it is ignored
-        frameWriter.writeRstStream(frame.streamId(), Http2ErrorCode.REFUSED_STREAM);
+        frameWriter.writeRstStream(frame.streamId(), error);
         discardHeaderBlock(frame.streamId(), frame); // still decoded: it may update the HPACK dynamic table
     }
 

@@ -143,6 +143,93 @@ class Http2PriorityFrameUnitTest {
         assertNull(status(frames, 1));
     }
 
+    private static final int FLAG_PRIORITY = 0x20;
+
+    /** A PRIORITY payload of 5 bytes that makes {@code streamId} depend on {@code dependency}, weight 16. */
+    private static byte[] priority(int streamId, int dependency) {
+        return frame(
+                TYPE_PRIORITY,
+                0,
+                streamId,
+                ByteBuffer.allocate(5).putInt(dependency).put((byte) 15).array());
+    }
+
+    /** A HEADERS frame of one block with the PRIORITY flag: its stream depends on {@code dependency}. */
+    private static byte[] headersDependingOn(int streamId, int dependency, byte[] block) {
+        byte[] payload = ByteBuffer.allocate(5 + block.length)
+                .putInt(dependency)
+                .put((byte) 15)
+                .put(block)
+                .array();
+        return frame(TYPE_HEADERS, FLAG_END_HEADERS | FLAG_END_STREAM | FLAG_PRIORITY, streamId, payload);
+    }
+
+    /**
+     * A stream cannot depend on itself (RFC 9113 §5.3.1): a stream error PROTOCOL_ERROR. On a stream never opened it
+     * ends the connection, as RST_STREAM may not be sent on an idle stream (§6.4, §5.4.1). It was ignored
+     * (BUG-20261211-02).
+     */
+    @Test
+    void aPriorityFrameThatMakesAnIdleStreamDependOnItselfEndsTheConnection() {
+        var frames = exchange(_ -> Response.ok(), 0, priority(1, 1));
+
+        assertGoaway(frames, Http2ErrorCode.PROTOCOL_ERROR);
+    }
+
+    @Test
+    void aPriorityFrameThatMakesAnOpenStreamDependOnItselfResetsIt() {
+        var frames = exchange(
+                request -> {
+                    request.body().asInputStream().readAllBytes(); // fails once the stream is reset
+                    return Response.ok();
+                },
+                1,
+                headers(1, false, get()),
+                priority(1, 1));
+
+        assertReset(frames, 1, Http2ErrorCode.PROTOCOL_ERROR);
+        assertNull(status(frames, 1), "no response on the reset stream");
+        assertNull(first(frames, TYPE_GOAWAY), "the connection goes on");
+    }
+
+    @Test
+    void aPriorityFrameThatMakesAClosedStreamDependOnItselfResetsIt() {
+        // A request without :path is malformed: its stream is reset and closed on the connection thread at once.
+        byte[] malformed = block(":method", "GET", ":scheme", "http", ":authority", "localhost");
+        var frames =
+                exchange(_ -> Response.ok(), 1, headers(1, true, malformed), priority(1, 1), headers(3, true, get()));
+
+        assertEquals(2, resets(frames, 1, Http2ErrorCode.PROTOCOL_ERROR), "the malformed request, then the PRIORITY");
+        assertEquals("200", status(frames, 3), "the next stream is served");
+        assertNull(first(frames, TYPE_GOAWAY));
+    }
+
+    @Test
+    void aHeadersFrameThatMakesItsStreamDependOnItselfResetsIt() {
+        var frames = exchange(_ -> Response.ok(), 1, headersDependingOn(1, 1, get()), headers(3, true, get()));
+
+        assertReset(frames, 1, Http2ErrorCode.PROTOCOL_ERROR);
+        assertNull(status(frames, 1), "the request is not served");
+        assertEquals("200", status(frames, 3), "the next stream is served");
+        assertNull(first(frames, TYPE_GOAWAY), "the connection goes on");
+    }
+
+    @Test
+    void aHeadersFrameThatMakesItsStreamDependOnAnotherIsServed() {
+        var frames = exchange(_ -> Response.ok(), 1, headersDependingOn(1, 0, get()));
+
+        assertEquals("200", status(frames, 1));
+        assertNull(first(frames, TYPE_RST_STREAM));
+    }
+
+    private static int resets(List<Frame> frames, int streamId, Http2ErrorCode error) {
+        int resets = 0;
+        for (Frame f : frames) {
+            if (f.type() == TYPE_RST_STREAM && f.streamId() == streamId && f.errorCode() == error.code()) resets++;
+        }
+        return resets;
+    }
+
     private static void assertGoaway(List<Frame> frames, Http2ErrorCode error) {
         Frame goaway = first(frames, TYPE_GOAWAY);
         assertNotNull(goaway, "the connection ends with GOAWAY");
