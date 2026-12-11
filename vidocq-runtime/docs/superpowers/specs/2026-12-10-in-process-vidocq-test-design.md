@@ -232,3 +232,13 @@ Each pull request runs the SonarQube branch analysis before its first push.
 - `VidocqApplication.log()` in-process (§3).
 - Whether `@VidocqTest` and `@VidocqIntegrationTest` classes may share one Surefire run without the in-process
   application's static state (`Vidocq.CURRENT`, the common pool's thread factory) leaking into the other.
+
+## Decisions taken (2026-12-11)
+
+- **Copy, not a multi-root module (§1).** Vauban maps a module to one archive, so the outputs are merged into one
+  directory per content (a digest of the files), never replaced: concurrent Surefire forks end on the same directory,
+  and a JVM reading a merge never sees it change (Vidocq/vidocq#1042). Approved by the maintainer.
+- **The test-layer API lives in `io.vidocq.runtime.core`**, not in a package of its own: it needs `VidocqAppLayer`'s
+  package-private installed-layer state (Vidocq/vidocq#1042). Approved by the maintainer.
+- **Between steps 3 and 4, `@VidocqTest` stays an identical alias** of `@VidocqIntegrationTest`: existing projects keep
+  working until the in-process `@VidocqTest` replaces it. Chosen by the maintainer.
