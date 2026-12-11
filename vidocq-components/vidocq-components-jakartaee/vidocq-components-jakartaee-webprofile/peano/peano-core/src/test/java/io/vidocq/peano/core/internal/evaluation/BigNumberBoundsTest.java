@@ -22,6 +22,8 @@ package io.vidocq.peano.core.internal.evaluation;
 import static org.junit.jupiter.api.Assertions.*;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.time.Duration;
+import io.vidocq.peano.core.internal.PeanoExpressionFactory;
 import jakarta.el.ELException;
 import jakarta.el.ELProcessor;
 import org.junit.jupiter.api.Test;
@@ -83,6 +85,64 @@ class BigNumberBoundsTest {
         assertThrows(ELException.class, () -> processor.eval("price - input"));
         processor.defineBean("input", "2.5");
         assertEquals(new BigDecimal("15.00"), processor.eval("price + input"));
+    }
+
+    /**
+     * A decimal between -1 and 1 has no integer digit, whatever its scale: {@code 1e-20000000} becomes zero at once,
+     * where {@code toBigInteger} wrote its twenty million places first (BUG-20261211-44).
+     */
+    @Test
+    void aDecimalOfNoIntegerDigitBecomesZeroWithoutWritingItsPlaces() {
+        var tiny = new BigDecimal("1e-20000000");
+        var negative = new BigDecimal("-9.99e-50000000");
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
+            assertEquals(BigInteger.ZERO, Coercions.convert(tiny, BigInteger.class));
+            assertEquals(BigInteger.ZERO, Coercions.convert(negative, BigInteger.class));
+        });
+        assertEquals(BigInteger.ZERO, Coercions.convert(new BigDecimal("0.999"), BigInteger.class));
+        assertEquals(BigInteger.ZERO, Coercions.convert(new BigDecimal("-0.5"), BigInteger.class));
+        assertEquals(BigInteger.ONE, Coercions.convert(new BigDecimal("1.5"), BigInteger.class));
+    }
+
+    /**
+     * A {@code BigDecimal} that did not come from a text, a bean property for instance, has the same bound as an
+     * operand: {@code 1e20000000 + 1} wrote twenty million digits (BUG-20261211-44).
+     */
+    @Test
+    void aDecimalOperandWithAnExponentBeyondTheBoundIsRefused() {
+        var processor = new ELProcessor();
+        processor.defineBean("huge", new BigDecimal("1e20000000"));
+        processor.defineBean("tiny", new BigDecimal("1e-20000000"));
+        processor.defineBean("big", new BigDecimal("1e1000"));
+        processor.defineBean("small", new BigDecimal("1e-1000"));
+        assertTimeoutPreemptively(Duration.ofSeconds(1), () -> {
+            for (String expression : new String[] {"huge + 1", "1 - tiny", "huge * 2", "3 / tiny", "tiny / 3"}) {
+                var refused = assertThrows(ELException.class, () -> processor.eval(expression), expression);
+                assertTrue(refused.getMessage().contains(PROPERTY), refused.getMessage());
+            }
+        });
+        assertEquals(new BigDecimal("1e1000").add(BigDecimal.ONE), processor.eval("big + 1"));
+        assertEquals(BigDecimal.ONE.subtract(new BigDecimal("1e-1000")), processor.eval("1 - small"));
+        assertEquals(new BigDecimal("2e1000"), processor.eval("big * 2"));
+        // The quotient keeps the scale of the dividend: 5e-1001 rounds half up to 1e-1000.
+        assertEquals(new BigDecimal("1e-1000"), processor.eval("small / 2"));
+    }
+
+    @Test
+    void anInvalidBoundStopsTheEngine() {
+        String previous = System.getProperty(PROPERTY);
+        try {
+            for (String invalid : new String[] {"0", "-1", "many", ""}) {
+                System.setProperty(PROPERTY, invalid);
+                var refused = assertThrows(ELException.class, PeanoExpressionFactory::new, invalid);
+                assertEquals("Invalid peano.maxNumberDigits value; expected a positive integer", refused.getMessage());
+            }
+            System.setProperty(PROPERTY, " 5000 ");
+            assertDoesNotThrow(PeanoExpressionFactory::new);
+        } finally {
+            if (previous == null) System.clearProperty(PROPERTY);
+            else System.setProperty(PROPERTY, previous);
+        }
     }
 
     @Test

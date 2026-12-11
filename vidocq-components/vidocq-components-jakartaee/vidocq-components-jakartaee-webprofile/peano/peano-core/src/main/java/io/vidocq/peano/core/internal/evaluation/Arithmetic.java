@@ -61,7 +61,8 @@ public final class Arithmetic {
     private static Number divide(Object a, Object b, ELContext context) {
         if (a instanceof BigDecimal || b instanceof BigDecimal
                 || a instanceof BigInteger || b instanceof BigInteger) {
-            return number(a, BigDecimal.class, context).divide(number(b, BigDecimal.class, context), RoundingMode.HALF_UP);
+            return bounded(number(a, BigDecimal.class, context))
+                    .divide(bounded(number(b, BigDecimal.class, context)), RoundingMode.HALF_UP);
         }
         return number(a, Double.class, context) / number(b, Double.class, context);
     }
@@ -79,7 +80,8 @@ public final class Arithmetic {
     private static Number additive(TokenKind operator, Object a, Object b, ELContext context) {
         if (a instanceof BigDecimal || b instanceof BigDecimal
                 || ((floating(a) || floating(b)) && (a instanceof BigInteger || b instanceof BigInteger))) {
-            return decimal(operator, number(a, BigDecimal.class, context), number(b, BigDecimal.class, context));
+            return decimal(operator, bounded(number(a, BigDecimal.class, context)),
+                    bounded(number(b, BigDecimal.class, context)));
         }
         if (floating(a) || floating(b)) {
             return floating(operator, number(a, Double.class, context), number(b, Double.class, context));
@@ -129,6 +131,20 @@ public final class Arithmetic {
         return value instanceof Float || value instanceof Double
                 || (value instanceof String text && (text.indexOf('.') >= 0 || text.indexOf('e') >= 0
                         || text.indexOf('E') >= 0));
+    }
+
+    /**
+     * The operand, once its exponent is within {@code peano.maxNumberDigits} places of the point, as for a decimal read
+     * from a text, wherever it comes from (a bean property, a binding): {@code 1e20000000 + 1} writes twenty million
+     * digits, and so does {@code 1 / 1e-20000000} (BUG-20261211-44).
+     */
+    private static BigDecimal bounded(BigDecimal operand) {
+        int max = Coercions.maxDigits();
+        if (Math.abs((long) operand.scale()) > max) {
+            throw new ELException("Cannot compute with java.math.BigDecimal: an operand has an exponent beyond " + max
+                    + " (" + Coercions.MAX_DIGITS_PROPERTY + ")");
+        }
+        return operand;
     }
 
     private static BigDecimal decimal(TokenKind op, BigDecimal a, BigDecimal b) {

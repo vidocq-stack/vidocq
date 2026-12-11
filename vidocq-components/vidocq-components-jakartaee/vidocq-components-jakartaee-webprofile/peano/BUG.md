@@ -3,6 +3,36 @@
 Reproducible bugs (internal issue, regression, incorrect behavior not yet fixed).
 Entry format: `short id · date · symptom · minimal repro · cause hypothesis · status`.
 
+## BUG-20261211-44 · 2026-12-11 · A BigDecimal that did not come from a text bypassed the digits bound
+
+- Symptom: a `BigDecimal` bean property, or one a JSON-B or REST binding produced, is used as it is, so
+  `peano.maxNumberDigits` never sees it: `${huge + 1}` with `huge` `new BigDecimal("1e20000000")` writes twenty
+  million digits (about 2 s), and `1 / tiny` with `tiny` `1e-20000000` as many. Coerced to `BigInteger`, `tiny` passed
+  the bound (no integer digit) and `toBigInteger()` still wrote its twenty million places (about 2 s).
+- Repro: `BigNumberBoundsTest.aDecimalOperandWithAnExponentBeyondTheBoundIsRefused` and
+  `aDecimalOfNoIntegerDigitBecomesZeroWithoutWritingItsPlaces` (`peano-core`): both ran beyond their one-second limit.
+- Cause: BUG-20261210-171 bounded what a coercion reads from a text; `Arithmetic` then rescales any `BigDecimal`
+  operand, and `Coercions.integerPart` checked only the integer digits before `toBigInteger()`.
+- Status: FIXED on `fix/cervantes-peano-side`. A `BigDecimal` of no integer digit (`precision - scale <= 0`, between -1
+  and 1) becomes `BigInteger.ZERO` at once. A `BigDecimal` operand of `+`, `-`, `*` and `/` has its exponent within
+  `peano.maxNumberDigits` places of the point, wherever it comes from, as one read from a text: beyond, an
+  `ELException` naming the property, before any digit is written. Refusing rather than rounding keeps the result exact
+  where it is given; `*` is cheap but bounded too, so that the rule has no exception. Not covered: a method the
+  expression calls with an argument, such as `${price.setScale(param.n)}` or `pow` (documented).
+
+## BUG-20261211-45 · 2026-12-11 · An invalid peano.maxNumberDigits failed each conversion instead of the start
+
+- Symptom: `-Dpeano.maxNumberDigits=many` let the application start, and each conversion to `BigInteger` or
+  `BigDecimal` then failed with `Invalid peano.maxNumberDigits value; expected a positive integer`; an invalid
+  `peano.reflection` stops the engine, and with Vidocq the start. The Vidocq startup report did not show the bound.
+- Repro: `BigNumberBoundsTest.anInvalidBoundStopsTheEngine` (`peano-core`): `new PeanoExpressionFactory()` returned;
+  `PeanoElExtensionTest.startupReportShowsTheNumberDigitsBoundAndAnInvalidOneStopsTheStart`: no `max number digits`
+  row.
+- Cause: only `ReflectionGuard.denied()` ran in the constructor of `PeanoExpressionFactory`.
+- Status: FIXED on `fix/cervantes-peano-side`. The constructor reads `peano.maxNumberDigits` too, so an invalid value
+  stops the engine and, with Vidocq, the start (`PeanoElExtension.onStart`), as `peano.reflection` does. The startup
+  report shows `max number digits`, the bound or the invalid value.
+
 ## BUG-20261210-171 · 2026-12-10 · A coercion to BigInteger or BigDecimal had no bound
 
 - Symptom: `${price + param.amount}`, with `price` a `BigDecimal` and `amount=1e1000000000` sent by a client, coerces

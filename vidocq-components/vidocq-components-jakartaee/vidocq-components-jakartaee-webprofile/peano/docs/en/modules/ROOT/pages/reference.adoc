@@ -292,6 +292,21 @@ Nonempty literal values remain owned by each expression. Generated classes and
 serialization schema are unchanged; existing compiled artifacts need no regeneration
 for this creation optimization.
 
+[#number-bound]
+== Number bound
+
+[.tag-new]#NEW# `peano.maxNumberDigits` (default `1000`) bounds what Peano itself does with a `BigInteger` or a
+`BigDecimal`: the digits and the exponent of a text it converts, the integer digits of a `BigDecimal` it makes a
+`BigInteger`, and the exponent of a `BigDecimal` operand of `+`, `-`, `*` and `/`, wherever the operand comes from:
+xref:configuration.adoc#max-number-digits-explained[Configuration]. Peano checks the value when the engine starts:
+an invalid one stops it.
+
+Not covered: what a method the expression calls does with its arguments. `${price.setScale(param.n)}`,
+`${amount.pow(param.n)}` or `${amount.movePointLeft(param.n)}`, with `n` a number a client sends, cost as many digits
+as `n` asks for: Peano converts `param.n` to the `int` the method takes and calls it. Nor the size of a `BigInteger` or
+the precision of a `BigDecimal` that your code returns: adding two numbers of a million digits each costs what it
+costs. Bound such an argument in your code, or keep it out of the client's hands.
+
 == Reflection policy
 
 The system property peano.reflection accepts allow (default) or deny: what each one answers, and when
@@ -446,4 +461,4 @@ constants, using the evaluation context for coercion probes.
 
 == Configuration keys
 
-`peano.reflection`, and the options of the annotation processor: xref:configuration.adoc[Configuration].
+`peano.reflection`, `peano.maxNumberDigits`, and the options of the annotation processor: xref:configuration.adoc[Configuration].

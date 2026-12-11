@@ -208,18 +208,27 @@ public final class Coercions {
         return decimal;
     }
 
-    /** The integer part of the decimal, once its digits are counted from its precision and scale. */
+    /**
+     * The integer part of the decimal, once its digits are counted from its precision and scale. A decimal of no
+     * integer digit, between -1 and 1, is zero: {@code toBigInteger} would write all the places of
+     * {@code 1e-20000000} first (BUG-20261211-44).
+     */
     private static BigInteger integerPart(BigDecimal decimal) {
         int max = maxDigits();
-        if ((long) decimal.precision() - decimal.scale() > max) throw tooLarge(BigInteger.class, max);
+        long integerDigits = (long) decimal.precision() - decimal.scale();
+        if (integerDigits <= 0) return BigInteger.ZERO;
+        if (integerDigits > max) throw tooLarge(BigInteger.class, max);
         return decimal.toBigInteger();
     }
 
     /**
      * The bound of {@code peano.maxNumberDigits}: the most digits, and the largest exponent, of a number
-     * coerced to {@code BigInteger} or {@code BigDecimal}. Read at each use, as {@code peano.reflection} is.
+     * coerced to {@code BigInteger} or {@code BigDecimal}, and of a {@code BigDecimal} operand. Read at each use, as
+     * {@code peano.reflection} is, and once when the engine starts, which an invalid value stops.
+     *
+     * @throws ELException when the value is not a positive integer
      */
-    private static int maxDigits() {
+    public static int maxDigits() {
         String value = System.getProperty(MAX_DIGITS_PROPERTY);
         if (value == null) return DEFAULT_MAX_DIGITS;
         int max;

@@ -181,11 +181,12 @@ Any other value stops the engine: `Invalid peano.reflection value; expected allo
 
 * a text has at most this many digits, the digits of its exponent aside;
 * a `BigDecimal` read from a text has an exponent within this many places of the point: `1e1000` and `1e-1000` pass, `1e1001` does not;
-* a `BigDecimal` made a `BigInteger` has at most this many digits before the point.
+* a `BigDecimal` made a `BigInteger` has at most this many digits before the point; one between -1 and 1 is `0` at once, whatever its exponent;
+* [.tag-new]#NEW# a `BigDecimal` operand of `+`, `-`, `*` or `/` has an exponent within this many places of the point, wherever it comes from: a bean property, a JSON-B or REST binding, a text. `${huge + 1}`, with `huge` the `BigDecimal` `1e20000000`, fails with `Cannot compute with java.math.BigDecimal: an operand has an exponent beyond 1000 (peano.maxNumberDigits)` before it writes a digit.
 
 Beyond, the expression fails with an `ELException`: `Cannot coerce to java.math.BigDecimal: the number has more than 1000 digits or an exponent beyond 1000 (peano.maxNumberDigits)`.
 
-*What it does not cover.* A value that already has the type asked for, such as a `BigDecimal` your bean returns, is used as it is. A `Double` made a `BigDecimal` takes its exact binary value, up to 1074 places after the point, whatever the bound. The `Long` and `Double` conversions have no such cost and no bound.
+*What it does not cover.* A value that already has the type asked for, such as a `BigDecimal` your bean returns, is converted as it is; only the operators above check its exponent. A `Double` made a `BigDecimal` takes its exact binary value, up to 1074 places after the point, whatever the bound. The `Long` and `Double` conversions have no such cost and no bound. A method the expression calls runs as its code says: `${price.setScale(param.n)}` or `${amount.pow(param.n)}`, with `n` a number the client sends, writes as many digits as `n` asks for: Peano converts `param.n` to the `int` the method takes, a conversion the bound does not cover. Check such an argument in your code, or do not let a client choose it (xref:reference.adoc#number-bound[Reference]).
 
 *When to change it.* Raise it for an application that computes with larger numbers on purpose:
 
@@ -194,7 +195,7 @@ Beyond, the expression fails with an `ELException`: `Cannot coerce to java.math.
 java -Dpeano.maxNumberDigits=5000 ...
 ----
 
-A value that is not a positive integer makes each such conversion fail: `Invalid peano.maxNumberDigits value; expected a positive integer`.
+[.tag-new]#NEW# Any other value than a positive integer stops the engine: `Invalid peano.maxNumberDigits value; expected a positive integer`. With Vidocq, the application does not start, and the startup report shows the bound in its `max number digits` row.
 ====
 
 [#caches]

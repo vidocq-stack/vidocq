@@ -45,13 +45,19 @@ public final class PeanoExpressionFactory extends ExpressionFactory {
 
     public PeanoExpressionFactory() {
         this.fixed = null;
-        ReflectionGuard.denied();
+        checkSystemProperties();
     }
 
     /** A factory whose catalog is already loaded (tests). */
     PeanoExpressionFactory(AccessorCatalog accessors) {
         this.fixed = accessors;
+        checkSystemProperties();
+    }
+
+    /** An invalid {@code peano.reflection} or {@code peano.maxNumberDigits} stops the engine (BUG-20261211-45). */
+    private static void checkSystemProperties() {
         ReflectionGuard.denied();
+        Coercions.maxDigits();
     }
 
     /**
