@@ -164,6 +164,11 @@ final class H2TestConnection implements AutoCloseable {
         return new H2TestConnection(socket);
     }
 
+    /** The bytes the server sent that wait to be read, none of them consumed. */
+    int available() throws IOException {
+        return in.available();
+    }
+
     /** Writes the client connection preface (not flushed). */
     void preface() throws IOException {
         out.write(PREFACE);

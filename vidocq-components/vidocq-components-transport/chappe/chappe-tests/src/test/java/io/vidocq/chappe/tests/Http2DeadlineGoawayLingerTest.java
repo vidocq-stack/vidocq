@@ -52,6 +52,15 @@ class Http2DeadlineGoawayLingerTest {
     private static final int TYPE_PING = 0x6;
     private static final int SETTINGS_INITIAL_WINDOW_SIZE = 0x4;
 
+    /** How long the client waits once the GOAWAY is there, before it sends: a tenth of the 2 s a server lingers. */
+    private static final Duration SETTLE = Duration.ofMillis(200);
+
+    /** A GOAWAY without debug data: a frame header and 8 bytes. */
+    private static final int GOAWAY_BYTES = 9 + 8;
+
+    /** The least a HEADERS frame of a {@code :status} takes: a frame header and one byte of an indexed field. */
+    private static final int HEADERS_BYTES = 9 + 1;
+
     private Server server;
 
     @AfterEach
@@ -63,7 +72,8 @@ class Http2DeadlineGoawayLingerTest {
     void theGoawayOfAnIdleConnectionSurvivesFramesSentBeforeTheClientReadIt() throws Exception {
         int port = start(_ -> Response.ok(), Duration.ofMillis(300), Duration.ofSeconds(5));
         try (var h2 = H2TestConnection.open(port)) {
-            pause(1_500); // the connection idles out, and the client has not read the GOAWAY yet
+            // The connection idles out: its GOAWAY, the only frame after the SETTINGS exchange, is there, unread.
+            awaitUnread(h2, GOAWAY_BYTES);
             sendPings(h2);
 
             assertEquals(NO_ERROR, goawayThenEnd(h2), "the client reads the GOAWAY, then the end of stream");
@@ -76,7 +86,9 @@ class Http2DeadlineGoawayLingerTest {
         try (var h2 = H2TestConnection.open(port, setting(SETTINGS_INITIAL_WINDOW_SIZE, 1 << 30))) {
             h2.headers(1, true, requestHeaders("GET", "/"));
             h2.flush();
-            pause(1_500); // 65,535 bytes sent, then the connection window stays closed past writeTimeout
+            // 65,535 bytes of DATA in 5 frames after the HEADERS, then the connection window stays closed past
+            // writeTimeout: the GOAWAY follows them, unread.
+            awaitUnread(h2, HEADERS_BYTES + 65_535 + 5 * 9 + GOAWAY_BYTES);
             sendPings(h2);
 
             assertEquals(ENHANCE_YOUR_CALM, goawayThenEnd(h2), "the client reads the GOAWAY, then the end of stream");
@@ -95,7 +107,10 @@ class Http2DeadlineGoawayLingerTest {
         return server.port();
     }
 
-    /** 4,000 PINGs, 68 KiB: frames of a client that has not seen the GOAWAY yet. */
+    /**
+     * 4,000 PINGs, 68 KiB: frames of a client that has not seen the GOAWAY yet. Sent once the GOAWAY is there, so the
+     * server, which reads nothing after its GOAWAY, never ends the connection for them with a GOAWAY of another code.
+     */
     private static void sendPings(H2TestConnection h2) throws IOException {
         var pings = new ByteArrayOutputStream();
         for (int i = 0; i < 4_000; i++) {
@@ -122,13 +137,17 @@ class Http2DeadlineGoawayLingerTest {
     }
 
     /**
-     * Lets {@code millis} pass: the client must stay silent while the server acts on its own, and there is no state of
-     * the server to wait for that a client can see without reading, which would hide the reset.
+     * Waits until at least {@code bytes} the server sent wait unread: the client must not read them, or the reset
+     * would find nothing to destroy, and must not send before them, or the server reads its frames before its
+     * deadline. Bounded by the timeout of the test, not by a guess of how fast the server is. Then {@link #SETTLE}
+     * more, for a server that closes at once to have closed: well within the 2 s a lingering server waits for the
+     * client's next frame, so that a stalled machine may make the test miss a server that closes at once, never fail
+     * one that lingers.
      */
-    private static void pause(long millis) {
-        long deadline = System.nanoTime() + millis * 1_000_000L;
-        for (long left = millis * 1_000_000L; left > 0; left = deadline - System.nanoTime()) {
-            LockSupport.parkNanos(left);
+    private static void awaitUnread(H2TestConnection h2, int bytes) throws IOException {
+        while (h2.available() < bytes) {
+            LockSupport.parkNanos(Duration.ofMillis(10).toNanos());
         }
+        LockSupport.parkNanos(SETTLE.toNanos());
     }
 }
