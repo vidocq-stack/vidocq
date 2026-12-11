@@ -5,6 +5,22 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261211-150 — The graph layout growth test fails on a CI runner: 10.6 times for a bound of 10
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/devconsole-graph-layout-timing`
+- **Module**: `vidocq-runtime-devconsole-extension` (`GraphCoreTest.theLayoutTimeGrowsInProportionToTheGraph`)
+- **Symptom**: the `producer` job of Vidocq/vidocq#1054 (run 7896, a change that does not touch the dev console)
+  failed on `theLayoutTimeGrowsInProportionToTheGraph`: `100 nodes in 284 ms, 500 in 3014 ms`, 10.6 times for a bound
+  of 10. The same commit passes locally.
+- **Repro**: run `GraphCoreTest` under `-Pquality` on a loaded runner; the ratio follows the load.
+- **Cause**: the test of BUG-20261116-04 compares 500 against 100 nodes and bounds the ratio at 10. A linear layout
+  costs about 5 times, and a quadratic one measured 17 times: the bound sits too close to the linear ratio for the noise
+  of a shared runner, and too close to the quadratic one to tell them apart with margin.
+- **Fix**: the sizes are ten times apart, 1000 against 100 nodes, with a bound of 40. Locally the layout costs 10.6
+  times (23 ms against 243 ms under JaCoCo), and a quadratic one, a loop over every pair of edges added to
+  `graphLayout`, 64 times (69 ms against 4418 ms): it fails the test.
+
 ## BUG-20261210-121 — A `restful` mount serves the application's resources outside Foy's security in servlet mode
 
 - **Date**: 2026-12-10

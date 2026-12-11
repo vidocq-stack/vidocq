@@ -297,15 +297,17 @@ class GraphCoreTest {
     }
 
     /**
-     * The layout's time grows in proportion to the graph: five times the nodes and edges cost less than ten times as
-     * much, where a layout quadratic in them would cost 25 times. A ratio, not a time: the test runs the page's
-     * script in GraalJS's interpreter, under the coverage agent of the quality profile, on shared runners, where a
-     * time bound fails on a slow machine (3.2 s on a CI runner for what takes 120 ms here).
+     * The layout's time grows in proportion to the graph: ten times the nodes and edges cost less than 40 times as
+     * much, where a layout quadratic in them costs 100 times. A ratio, not a time: the test runs the page's script in
+     * GraalJS's interpreter, under the coverage agent of the quality profile, on shared runners, where a time bound
+     * fails on a slow machine (BUG-20261116-04). The sizes are ten times apart, and not five, so that the noise of a
+     * loaded runner stays far from the bound: five times apart, a linear layout measured 10.6 times on a CI runner
+     * against a bound of 10, and a quadratic one 17 times (BUG-20261211-150).
      */
     @Test
     void theLayoutTimeGrowsInProportionToTheGraph() {
         String small = generated(100, 300);
-        String large = generated(500, 1500);
+        String large = generated(1000, 3000);
         Value layout = layout(large);
         layout(small);
 
@@ -316,8 +318,8 @@ class GraphCoreTest {
             largeNanos = Math.min(largeNanos, nanos(large));
         }
 
-        assertEquals(500, layout.getMember("nodes").getArraySize());
-        assertTrue(largeNanos < 10 * smallNanos, "100 nodes in " + smallNanos / 1_000_000 + " ms, 500 in "
+        assertEquals(1000, layout.getMember("nodes").getArraySize());
+        assertTrue(largeNanos < 40 * smallNanos, "100 nodes in " + smallNanos / 1_000_000 + " ms, 1000 in "
                 + largeNanos / 1_000_000 + " ms");
     }
 
