@@ -28,6 +28,14 @@ module io.vidocq.runtime.junit {
     requires java.net.http;
     // LayerSplit: the application's modules go to the application layer as under vidocq:run (BUG-20261114-07).
     requires io.vidocq.runtime.core;
+    // The in-process @VidocqTest: the session listener, the test instance as a bean, the log of the application.
+    requires org.junit.platform.launcher;
+    requires static jakarta.cdi;
+    requires java.logging;
 
     exports io.vidocq.runtime.junit;
+
+    // A provides is ignored on the class path, where an application has this jar: META-INF/services too.
+    provides org.junit.platform.launcher.LauncherSessionListener
+            with io.vidocq.runtime.junit.VidocqTestSessionListener;
 }

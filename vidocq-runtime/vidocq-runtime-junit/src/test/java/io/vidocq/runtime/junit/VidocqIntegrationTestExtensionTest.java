@@ -49,7 +49,7 @@ import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass
 import static org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder.request;
 
 /**
- * {@link VidocqIntegrationTest} classes, and the {@link VidocqTest} alias, run by the JUnit Platform, against a module
+ * {@link VidocqIntegrationTest} classes run by the JUnit Platform, against a module
  * named {@code io.vidocq.runtime.core} that this test compiles: its {@code Vidocq} main class answers
  * {@code GET /hello} on the port the extension gives it, with the properties it was launched with (Vidocq/vidocq#350).
  * The application, {@code com.acme.demo}, is a module of its own.
@@ -167,14 +167,6 @@ class VidocqIntegrationTestExtensionTest {
                 NotAnnotated.class.getName() + " is not annotated @VidocqIntegrationTest"), failures(summary));
     }
 
-    @Test
-    void theVidocqTestAliasStartsTheApplicationAsBefore() {
-        TestExecutionSummary summary = run(AliasFixture.class);
-
-        assertEquals(1, summary.getTestsSucceededCount(), () -> failures(summary));
-        assertEquals(0, summary.getTotalFailureCount(), () -> failures(summary));
-    }
-
     private static TestExecutionSummary run(Class<?> fixture) {
         SummaryGeneratingListener listener = new SummaryGeneratingListener();
         LauncherFactory.create().execute(request().selectors(selectClass(fixture)).build(), listener);
@@ -244,15 +236,6 @@ class VidocqIntegrationTestExtensionTest {
         }
     }
 
-    /** Until the in-process {@code @VidocqTest}, the annotation is an alias of {@code @VidocqIntegrationTest}. */
-    @VidocqTest(module = "com.acme.demo", properties = "greeting=hi")
-    static class AliasFixture {
-        @Test
-        void theApplicationAnswers(VidocqApplication application) {
-            assertTrue(application.get("/hello").body().startsWith("hi from com.acme.demo"),
-                    application.get("/hello").body());
-        }
-    }
 
     @ExtendWith(VidocqIntegrationTestExtension.class)
     static class NotAnnotated {

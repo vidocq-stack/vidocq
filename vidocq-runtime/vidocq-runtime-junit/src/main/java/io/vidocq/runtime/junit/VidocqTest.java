@@ -19,6 +19,8 @@
  */
 package io.vidocq.runtime.junit;
 
+import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.inject.Stereotype;
 import org.junit.jupiter.api.extension.ExtendWith;
 
 import java.lang.annotation.Documented;
@@ -29,30 +31,30 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * For now an alias of {@link VidocqIntegrationTest}, with the same attributes and the same behaviour: the application
- * runs in its own JVM and the test reaches it over HTTP. A coming version makes {@code @VidocqTest} start the
- * application in the JVM of the test, with its beans injected into the test class, as {@code @QuarkusTest} does;
- * a test that must keep the application in its own JVM says so with {@link VidocqIntegrationTest}.
+ * Starts the application in the JVM of the test, in its Vauban application layer as in production, and makes the
+ * test instance a bean of it, as {@code @QuarkusTest} does: {@code @Inject}, qualifiers and {@code @ConfigProperty}
+ * work in the test class. {@link VidocqApplication} and {@link VidocqUrl} parameters reach it over HTTP, on
+ * {@code 127.0.0.1} and a free port. The test classes of one configuration share one start, which ends with the
+ * test run; another {@link #properties()} restarts the application.
+ *
+ * <p>A stereotype carrying {@code @Dependent}: the Vauban processor makes each annotated class a bean when it
+ * compiles the tests, next to the main beans of its package (a package without a main bean gets no test bean). A
+ * test that runs the application in a JVM of its own, a packaged one or with JVM options, uses
+ * {@link VidocqIntegrationTest}.</p>
  */
+@Stereotype
+@Dependent
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @Inherited
-@ExtendWith(VidocqIntegrationTestExtension.class)
+@ExtendWith(VidocqTestExtension.class)
 public @interface VidocqTest {
 
-    /** System properties of the application, {@code key=value} each; they win over {@code vidocq.properties}. */
+    /**
+     * Configuration properties of the application, {@code key=value} each, above every other source; scoped to its
+     * start, the other tests of the JVM do not see them. A key that acts only when a JVM starts ({@code java.*},
+     * {@code jdk.*}, {@code sun.*}) is refused: it needs {@link VidocqIntegrationTest}.
+     */
     String[] properties() default {};
-
-    /**
-     * The application module. By default the module of the test class, which Surefire and the IDEs patch into the
-     * application module, else {@code -Dvidocq.mainModule}.
-     */
-    String module() default "";
-
-    /**
-     * How long the application may take to listen, in seconds: until its {@code default} Chappe listener has bound its
-     * port and written it to the file the start reads.
-     */
-    int startupTimeoutSeconds() default 60;
 }

@@ -36,11 +36,12 @@
             <artifactId>junit-jupiter</artifactId>
             <scope>test</scope>
         </dependency>
-        <!-- VidocqTestExtensionTest runs @VidocqTest classes through the JUnit Platform. -->
+        <!-- Provided: the session listener of the in-process @VidocqTest. Surefire and the IDEs run JUnit on the
+             launcher, which the application's JUnit BOM versions; this jar must not bring a second one. -->
         <dependency>
             <groupId>org.junit.platform</groupId>
             <artifactId>junit-platform-launcher</artifactId>
-            <scope>test</scope>
+            <scope>provided</scope>
         </dependency>
     </dependencies>
 

@@ -32,8 +32,7 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Starts the application of a {@link VidocqIntegrationTest} class (or of a {@link VidocqTest} one, its alias for now)
- * once, keeps it in the class's store, which closes it after the last test, and resolves {@link VidocqApplication} and
+ * Starts the application of a {@link VidocqIntegrationTest} class in a JVM of its own, once, keeps it in the class's store, which closes it after the last test, and resolves {@link VidocqApplication} and
  * {@link VidocqUrl} parameters. A {@code @Nested} class shares the application of the class that carries the
  * annotation: a store looks up its parents first.
  */
@@ -78,24 +77,20 @@ public final class VidocqIntegrationTestExtension implements BeforeAllCallback, 
     private static Class<?> annotated(Class<?> testClass) {
         String name = testClass.getName();
         for (Class<?> c = testClass; c != null; c = c.getEnclosingClass()) {
-            if (c.isAnnotationPresent(VidocqIntegrationTest.class) || c.isAnnotationPresent(VidocqTest.class)) {
+            if (c.isAnnotationPresent(VidocqIntegrationTest.class)) {
                 return c;
             }
         }
         throw new IllegalStateException(name + " is not annotated @VidocqIntegrationTest");
     }
 
-    /** The attributes of the annotation, whichever of the two the class carries. */
+    /** The attributes of the annotation. */
     private record Settings(String module, List<String> properties, int startupTimeoutSeconds) {
 
         static Settings of(Class<?> annotated) {
             VidocqIntegrationTest integration = annotated.getAnnotation(VidocqIntegrationTest.class);
-            if (integration != null) {
-                return new Settings(integration.module(), List.of(integration.properties()),
-                        integration.startupTimeoutSeconds());
-            }
-            VidocqTest alias = annotated.getAnnotation(VidocqTest.class);
-            return new Settings(alias.module(), List.of(alias.properties()), alias.startupTimeoutSeconds());
+            return new Settings(integration.module(), List.of(integration.properties()),
+                    integration.startupTimeoutSeconds());
         }
     }
 

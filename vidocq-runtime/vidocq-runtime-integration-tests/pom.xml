@@ -78,6 +78,7 @@
         <module>vidocq-runtime-it-noether-persistence</module>
         <module>vidocq-runtime-it-noether-mansart-data</module>
         <module>vidocq-runtime-it-ravel-config</module>
+        <module>vidocq-runtime-it-inprocess-test</module>
     </modules>
 
     <profiles>

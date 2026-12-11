@@ -1,0 +1,201 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.runtime.junit;
+
+import io.vidocq.runtime.core.TestApplicationLayer;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.URISyntaxException;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * The context class loader of a test session: JUnit loads the test classes through it. A {@code @VidocqTest} class
+ * comes from the application layer of its configuration, created the first time a class of that configuration is
+ * asked for; every other class loads from the parent, as without it.
+ */
+final class TestLayerFacade extends ClassLoader {
+
+    static {
+        registerAsParallelCapable();
+    }
+
+    /** Where the merges of a test output go: next to it, under the build directory. */
+    static final String MERGES = "vidocq-test-layer";
+
+    private static final List<String> NEVER_IN_A_LAYER = List.of("java.", "javax.", "jdk.", "sun.", "com.sun.",
+            "org.junit.", "org.opentest4j.", "org.apiguardian.", "io.vidocq.runtime.junit.");
+
+    private final Map<TestConfiguration, TestApplicationLayer> layers = new LinkedHashMap<>();
+    private final Map<TestConfiguration, RuntimeException> failures = new LinkedHashMap<>();
+    private final Map<ClassLoader, TestConfiguration> configurations = new IdentityHashMap<>();
+
+    TestLayerFacade(ClassLoader parent) {
+        super("vidocq-test-facade", parent);
+    }
+
+    @Override
+    protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+        if (NEVER_IN_A_LAYER.stream().noneMatch(name::startsWith)) {
+            Optional<TestConfiguration> configuration = TestConfiguration.of(name, getParent());
+            if (configuration.isPresent()) {
+                TestApplicationLayer layer = layer(configuration.get(), name);
+                if (layer != null) {
+                    return layer.loader().loadClass(name);
+                }
+                // the extension reports why the layer could not be created
+            }
+        }
+        return super.loadClass(name, resolve);
+    }
+
+    /** The layer of {@code configuration}, created for {@code className}; {@code null} when that failed. */
+    synchronized TestApplicationLayer layer(TestConfiguration configuration, String className) {
+        TestApplicationLayer layer = layers.get(configuration);
+        if (layer != null || failures.containsKey(configuration)) {
+            return layer;
+        }
+        try {
+            layer = create(className);
+        } catch (IOException | RuntimeException e) {
+            failures.put(configuration, e instanceof RuntimeException runtime ? runtime
+                    : new IllegalStateException(e.getMessage(), e));
+            return null;
+        }
+        layers.put(configuration, layer);
+        configurations.put(layer.loader(), configuration);
+        return layer;
+    }
+
+    private TestApplicationLayer create(String className) throws IOException {
+        Path testRoot = root(className);
+        List<Path> roots = new ArrayList<>();
+        roots.add(testRoot);
+        mainRoot(testRoot).ifPresent(roots::add);
+        Thread thread = Thread.currentThread();
+        ClassLoader context = thread.getContextClassLoader();
+        // a new layer's parent is the context class loader: the parent of this one, never this one or a layer
+        thread.setContextClassLoader(getParent());
+        TestApplicationLayer layer;
+        try {
+            layer = TestApplicationLayer.create(roots, testRoot.getParent().resolve(MERGES), List.of());
+        } finally {
+            thread.setContextClassLoader(context);
+        }
+        for (Module module : testLibraries()) {
+            layer.openTo(module);
+        }
+        return layer;
+    }
+
+    /** The directory the class file of {@code className} is in, as the parent sees it. */
+    private Path root(String className) throws IOException {
+        String resource = className.replace('.', '/') + ".class";
+        URL url = getParent().getResource(resource);
+        if (url == null || !"file".equals(url.getProtocol())) {
+            throw new IOException(className + " is not in a directory of compiled classes (" + url + "): "
+                    + "@VidocqTest starts the application from the build output of its module.");
+        }
+        Path root;
+        try {
+            root = Path.of(url.toURI());
+        } catch (URISyntaxException | IllegalArgumentException e) {
+            throw new IOException("Cannot read the location of " + className + ": " + url, e);
+        }
+        for (int segments = resource.split("/").length; segments > 0; segments--) {
+            root = root.getParent();
+        }
+        return root;
+    }
+
+    /**
+     * The main output of the module: {@code classes} next to {@code test-classes} (Maven), else the first directory
+     * of the module path that holds a module descriptor (an IDE's own output directories).
+     */
+    static Optional<Path> mainRoot(Path testRoot) {
+        Path name = testRoot.getFileName();
+        if (name != null && "test-classes".equals(name.toString())) {
+            Path classes = testRoot.resolveSibling("classes");
+            if (Files.isDirectory(classes)) {
+                return Optional.of(classes);
+            }
+        }
+        String modulePath = System.getProperty("jdk.module.path", "");
+        for (String entry : modulePath.split(File.pathSeparator)) {
+            if (entry.isBlank()) {
+                continue;
+            }
+            Path candidate = Path.of(entry);
+            if (!candidate.equals(testRoot) && Files.isRegularFile(candidate.resolve("module-info.class"))) {
+                return Optional.of(candidate);
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** The modules the application's module reads and opens its packages to: JUnit, the test libraries, this one. */
+    private Set<Module> testLibraries() {
+        Set<Module> modules = new LinkedHashSet<>();
+        modules.add(getParent().getUnnamedModule());
+        modules.add(TestLayerFacade.class.getModule());
+        modules.add(org.junit.jupiter.api.Test.class.getModule());
+        modules.add(org.junit.platform.commons.support.ReflectionSupport.class.getModule());
+        return modules;
+    }
+
+    /** The configuration of the layer {@code loader} belongs to. */
+    synchronized Optional<TestConfiguration> configurationOf(ClassLoader loader) {
+        return Optional.ofNullable(configurations.get(loader));
+    }
+
+    /** The layer of {@code configuration}, once created. */
+    synchronized Optional<TestApplicationLayer> layerOf(TestConfiguration configuration) {
+        return Optional.ofNullable(layers.get(configuration));
+    }
+
+    /** Why the layer of {@code configuration} could not be created, if it could not. */
+    synchronized Optional<RuntimeException> failureOf(TestConfiguration configuration) {
+        return Optional.ofNullable(failures.get(configuration));
+    }
+
+    /** Closes every layer; the session is over. */
+    synchronized void close() {
+        for (TestApplicationLayer layer : layers.values()) {
+            try {
+                layer.close();
+            } catch (IOException _) {
+                // the loader of a finished session: nothing reads it any more
+            }
+        }
+        layers.clear();
+        configurations.clear();
+        failures.clear();
+    }
+}

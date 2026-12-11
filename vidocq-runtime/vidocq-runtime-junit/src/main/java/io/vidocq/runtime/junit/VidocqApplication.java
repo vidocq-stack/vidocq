@@ -39,7 +39,9 @@ import java.util.Map;
 import java.util.OptionalInt;
 import java.util.TreeMap;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * The application a {@link VidocqIntegrationTest} class runs against: a JVM of its own, listening on the loopback
@@ -70,17 +72,29 @@ public final class VidocqApplication implements AutoCloseable {
                             PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))}
                     : new FileAttribute<?>[0];
 
-    private final Process process;
     private final URI url;
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build();
-    private final Output output;
-    private final Path portFile;
+    private final Supplier<String> log;
+    private final BooleanSupplier alive;
+    private final Runnable stop;
 
-    private VidocqApplication(Process process, URI url, Output output, Path portFile) {
-        this.process = process;
+    private VidocqApplication(URI url, Supplier<String> log, BooleanSupplier alive, Runnable stop) {
         this.url = url;
-        this.output = output;
-        this.portFile = portFile;
+        this.log = log;
+        this.alive = alive;
+        this.stop = stop;
+    }
+
+    /**
+     * The application an in-process {@code @VidocqTest} started in the test JVM: its owner stops it at the end of
+     * the session, so {@link #close()} only releases the HTTP client.
+     *
+     * @param url   the URL of its {@code default} Chappe listener
+     * @param log   what it logged since its start
+     * @param alive whether it still runs
+     */
+    static VidocqApplication inProcess(URI url, Supplier<String> log, BooleanSupplier alive) {
+        return new VidocqApplication(url, log, alive, () -> { });
     }
 
     /**
@@ -118,8 +132,8 @@ public final class VidocqApplication implements AutoCloseable {
                 }
                 port = port(portFile);
             }
-            return new VidocqApplication(process, URI.create("http://127.0.0.1:" + port.getAsInt()), output,
-                    portFile);
+            return new VidocqApplication(URI.create("http://127.0.0.1:" + port.getAsInt()), output::text,
+                    process::isAlive, () -> stop(process, portFile));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             stop(process, portFile);
@@ -208,9 +222,12 @@ public final class VidocqApplication implements AutoCloseable {
         }
     }
 
-    /** What the application wrote so far, on its output and error streams. */
+    /**
+     * What the application wrote so far, on its output and error streams; in-process, what it logged since its start
+     * (the records of {@code java.util.logging}, which {@code System.Logger} writes to).
+     */
     public String log() {
-        return output.text();
+        return log.get();
     }
 
     private static void read(Process process, Output output) {
@@ -224,16 +241,16 @@ public final class VidocqApplication implements AutoCloseable {
         }
     }
 
-    /** Whether the process still runs. */
+    /** Whether the application still runs. */
     public boolean isAlive() {
-        return process.isAlive();
+        return alive.getAsBoolean();
     }
 
     /** Stops the application, as Ctrl+C would, then forcibly after a grace period, and deletes its port file. */
     @Override
     public void close() {
         http.close();
-        stop(process, portFile);
+        stop.run();
     }
 
     private static void stop(Process process, Path portFile) {
