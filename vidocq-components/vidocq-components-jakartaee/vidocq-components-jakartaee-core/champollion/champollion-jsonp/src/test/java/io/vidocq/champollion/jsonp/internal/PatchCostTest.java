@@ -201,7 +201,8 @@ class PatchCostTest {
             var ops = new ArrayList<JsonValue>();
             JsonStructure expected = doc;
             boolean fails = false;
-            for (int i = 0; i < 1 + random.nextInt(10) && !fails; i++) {
+            int length = 1 + random.nextInt(6);
+            for (int i = 0; i < length && !fails; i++) {
                 JsonObject op = randomOp(random, expected, NESTING_OPS);
                 ops.add(op);
                 try {

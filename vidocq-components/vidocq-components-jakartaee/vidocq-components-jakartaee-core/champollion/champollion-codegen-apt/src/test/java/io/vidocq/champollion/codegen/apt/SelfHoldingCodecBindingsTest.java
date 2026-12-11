@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -109,7 +110,7 @@ class SelfHoldingCodecBindingsTest {
         assertTrue(message.contains(codec) && message.contains(type) && message.contains("holds the instance"),
                 message);
         for (Throwable t = e; t != null; t = t.getCause()) {
-            assertTrue(!(t instanceof StackOverflowError), "a stack overflow behind " + message);
+            assertFalse(t instanceof StackOverflowError, "a stack overflow behind " + message);
         }
     }
 
@@ -123,7 +124,8 @@ class SelfHoldingCodecBindingsTest {
                 refusedAsSelfHolding(assertThrows(JsonbException.class, () -> jsonb.toJson(listed)),
                         "loop.Lister", "loop.Listed");
             }
-            refusedAsSelfHolding(assertThrows(JsonbException.class, () -> b.runtime().toJson(listed)),
+            var runtime = b.runtime();
+            refusedAsSelfHolding(assertThrows(JsonbException.class, () -> runtime.toJson(listed)),
                     "loop.Lister", "loop.Listed");
         }
     }

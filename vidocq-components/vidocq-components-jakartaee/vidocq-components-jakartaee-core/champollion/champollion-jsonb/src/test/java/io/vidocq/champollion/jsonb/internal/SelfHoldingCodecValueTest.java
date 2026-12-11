@@ -45,6 +45,7 @@ import java.util.Set;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -327,10 +328,10 @@ class SelfHoldingCodecValueTest {
             JsonbException e = assertTimeoutPreemptively(Duration.ofSeconds(10),
                     () -> assertThrows(JsonbException.class, () -> jsonb.toJson(pet)));
             refusedAsSelfHolding(() -> { throw e; }, "SwallowingSerializer", "Pet");
-            assertTrue(e.getCause() instanceof JsonGenerationException, String.valueOf(e.getCause()));
+            assertInstanceOf(JsonGenerationException.class, e.getCause());
             assertEquals(CodecCalls.MAX_REENTRIES, serializer.runs);
-            refusedAsSelfHolding(() -> jsonb.toJson(pet, new java.io.ByteArrayOutputStream()), "SwallowingSerializer",
-                    "Pet");
+            var stream = new java.io.ByteArrayOutputStream();
+            refusedAsSelfHolding(() -> jsonb.toJson(pet, stream), "SwallowingSerializer", "Pet");
         }
     }
 
@@ -338,7 +339,8 @@ class SelfHoldingCodecValueTest {
     @Test
     void aSerializerThatWritesNothingFailsOnTheGenerator() throws Exception {
         try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(new SilentSerializer()))) {
-            assertThrows(JsonGenerationException.class, () -> jsonb.toJson(new Pet()));
+            Pet pet = new Pet();
+            assertThrows(JsonGenerationException.class, () -> jsonb.toJson(pet));
         }
     }
 

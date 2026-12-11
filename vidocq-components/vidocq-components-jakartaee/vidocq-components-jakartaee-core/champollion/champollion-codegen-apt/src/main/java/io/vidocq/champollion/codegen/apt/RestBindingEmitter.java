@@ -72,6 +72,8 @@ final class RestBindingEmitter {
     private static final String I8 = "        ";
     private static final String I16 = "                ";
     private static final String WRITE_G = ".write(g, ";
+    /** Ends a call and the block around it: {@code try { x = f(v); }}. */
+    private static final String CALL_BLOCK_END = "); }\n";
     private static final String NULL_GIVES_NULL = "        if (e == jakarta.json.stream.JsonParser.Event.VALUE_NULL) return null;\n";
     private static final String WITH_EVENT = "(p, e, ctx));\n";
     private static final String SER_CONTEXT = "jakarta.json.bind.serializer.SerializationContext";
@@ -238,7 +240,7 @@ final class RestBindingEmitter {
             String a = newVariable();
             out.append(I16).append(render(adapter.adapted())).append(' ').append(a).append(";\n");
             out.append(I16).append("try { ").append(a).append(" = ").append(adapter(adapter)).append(".adaptToJson(")
-                    .append(v).append("); }\n");
+                    .append(v).append(CALL_BLOCK_END);
             out.append(I16).append("catch (Exception x) { throw new jakarta.json.bind.JsonbException(")
                     .append("\"Adapter failure on toJson: \" + x.getMessage(), x); }\n");
             out.append(I16).append("if (").append(a).append(" == null) g.writeNull();\n");
@@ -273,7 +275,7 @@ final class RestBindingEmitter {
 
     private static void exitCodec(StringBuilder out, String call) {
         out.append(I16).append("} finally { io.vidocq.champollion.jsonb.spi.JsonbCodecCalls.exit(").append(call)
-                .append("); }\n");
+                .append(CALL_BLOCK_END);
     }
 
     /** Writes the non-null {@code expr} of type {@code t}. */
@@ -481,7 +483,7 @@ final class RestBindingEmitter {
         out.append(LOOP_START).append(cases).append(LOOP_END);
         out.append(I8).append(type).append(" o;\n");
         out.append("        try { o = ").append(creator.call()).append('(').append(String.join(", ", args))
-                .append("); }\n");
+                .append(CALL_BLOCK_END);
         out.append("        catch (jakarta.json.bind.JsonbException x) { throw x; }\n");
         out.append("        catch (Exception x) { throw new jakarta.json.bind.JsonbException(")
                 .append(lit("@JsonbCreator of " + type + " failed: ")).append(" + x.getMessage(), x); }\n");
