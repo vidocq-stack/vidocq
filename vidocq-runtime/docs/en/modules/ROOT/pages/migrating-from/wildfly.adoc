@@ -233,5 +233,5 @@ See xref:{page-component-version}@kerckhoffs::migration.adoc#from-an-application
 | `vidocq build`: a distribution, a jlink image or a container image (xref:shipping.adoc[Choosing how to ship]).
 
 | Arquillian against a managed WildFly
-| `@VidocqTest` (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]).
+| `@VidocqIntegrationTest` (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]).
 |===

@@ -161,8 +161,8 @@ xref:modules/vidocq-runtime-maven-plugin.adoc#app-layer-property[the settings of
   with a warning.
 * A pin that reads a module of the application falls back to `classes` with a warning that names both modules.
 * To go back, set `vidocq.app.layer=classes` in the POM (`<properties>` or the plugin's `<configuration>`) or on the
-  Maven command line: `vidocq:run`, `vidocq:dev` and `vidocq:package` read it there. `@VidocqTest` and an IDE run do
-  not: set it in `@VidocqTest(properties)` and in the VM options of the run configuration too
+  Maven command line: `vidocq:run`, `vidocq:dev` and `vidocq:package` read it there. `@VidocqIntegrationTest` and an IDE
+  run do not: set it in `@VidocqIntegrationTest(properties)` and in the VM options of the run configuration too
   (xref:modules/vidocq-runtime-maven-plugin.adoc#app-layer-where[where each launch reads it]). An explicit
   `-Dvidocq.app.layer=all` keeps the strict behaviour: each of the cases above fails the build.
 * What to pin: a library with native code (JNI), a library that must be the same class in the runtime and in the

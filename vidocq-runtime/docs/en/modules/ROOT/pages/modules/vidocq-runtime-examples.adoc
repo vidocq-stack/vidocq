@@ -139,7 +139,9 @@ curl http://localhost:8080/api/authors/Italo%20Calvino/books
 
 *The module.* `module-info.java` requires the three extensions and `io.vidocq.noether.jpa.core`, which the entity accessor of Noether's processor implements: the entity package has no `opens`, and no hand-written `provides` (xref:modules/vidocq-runtime-extensions.adoc#noether-persistence[Jakarta Persistence (Noether)]). The pom adds the Noether and Mansart Transactions `-codegen` bundles to the processor path.
 
-*Tests.* `ReadingNotebookTest` starts the application with `@VidocqTest` and checks the `noether-persistence` section of the startup report (`1 persistence unit, 3 entities`), a book and its notes read back, an author kept once for all their books, and the rollback of a refused book.
+*Tests.* `ReadingNotebookTest` starts the application with `@VidocqIntegrationTest` and checks the `noether-persistence`
+section of the startup report (`1 persistence unit, 3 entities`), a book and its notes read back, an author kept once
+for all their books, and the rollback of a refused book.
 
 *Dev console.* Under `vidocq:dev`, the *Noether Persistence* tab shows the unit: its counts, a graph of the three entities and their relations, JPQL queries on the notebook, its rows and the create and drop scripts (xref:modules/vidocq-runtime-extensions.adoc#noether-persistence-dev[the Persistence panel]).
 

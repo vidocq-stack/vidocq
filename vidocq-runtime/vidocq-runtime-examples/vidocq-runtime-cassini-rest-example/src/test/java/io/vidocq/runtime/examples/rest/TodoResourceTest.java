@@ -21,7 +21,7 @@ package io.vidocq.runtime.examples.rest;
 
 import io.vidocq.runtime.junit.VidocqApplication;
 import io.vidocq.runtime.junit.VidocqResponse;
-import io.vidocq.runtime.junit.VidocqTest;
+import io.vidocq.runtime.junit.VidocqIntegrationTest;
 import io.vidocq.runtime.junit.VidocqUrl;
 import org.junit.jupiter.api.Test;
 
@@ -32,8 +32,8 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The application, started by {@code @VidocqTest}, answers over HTTP: its REST resources are mounted on /api (Vidocq/vidocq#350). */
-@VidocqTest
+/** The application, started by {@code @VidocqIntegrationTest}, answers over HTTP: its REST resources are mounted on /api (Vidocq/vidocq#350). */
+@VidocqIntegrationTest
 class TodoResourceTest {
 
     @Test

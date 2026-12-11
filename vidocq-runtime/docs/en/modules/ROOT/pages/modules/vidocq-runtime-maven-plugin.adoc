@@ -58,7 +58,10 @@
 | Opt-in companion of `check-module-info` — rewrites `src/main/java/module-info.java` to add the missing directives. They include the `opens` of the packages the runtime reaches by reflection that `check-module-info` reports, so `mvn vidocq:complete-module-info` fixes what it asks for.
 
 | `vidocq:test-path`
-| Names the compile and runtime jars in `vidocq.test.runtimePath` for the application `@VidocqTest` starts, so that a driver no module requires is on its module path; also writes it to `target/vidocq-test-runtime-path`, for a test an IDE starts. Bound to `process-test-classes` by `vidocq-runtime-parent`. xref:testing.adoc#runtime-dependencies[Details].
+| Names the compile and runtime jars in `vidocq.test.runtimePath` for the application `@VidocqIntegrationTest` starts,
+  so that a driver no module requires is on its module path; also writes it to `target/vidocq-test-runtime-path`, for a
+  test an IDE starts. Bound to `process-test-classes` by `vidocq-runtime-parent`.
+  xref:testing.adoc#runtime-dependencies[Details].
 
 | `vidocq:build-info`
 | Writes the build identity the startup banner reads, `META-INF/vidocq/build-info/<artifactId>.properties`, the commit read from `.git` without running `git`; without a repository the commit reads `unversionned` and the build goes on. Bound to `initialize` by `vidocq-runtime-parent`, and by the plugin in an application without the parent. See <<build-info,the `vidocq:build-info` goal>>.
@@ -383,7 +386,12 @@ The dependencies considered are the compile-scope and runtime-scope ones: everyt
 
 === The enriched copy
 
-Each scanned jar gets a copy in `target/vidocq-enriched/`, under its original file name: the jar with its generated classes, and a module descriptor that `provides io.vidocq.vauban.api.VaubanComponentProvider` with them and `requires` the Vauban modules they call. A jar without a descriptor is first given one, an `open module` synthesized as `vauban:modularize` does. `vidocq:dev`, `vidocq:run`, `vidocq:package` and `vidocq:jlink` put the copy on the module path in place of the original. So does the application a `@VidocqTest` starts, under `mvn test` and `vidocq test`: `vidocq:test-path` names the copy, which takes the place of the jar Surefire put on the module path.
+Each scanned jar gets a copy in `target/vidocq-enriched/`, under its original file name: the jar with its generated
+classes, and a module descriptor that `provides io.vidocq.vauban.api.VaubanComponentProvider` with them and `requires`
+the Vauban modules they call. A jar without a descriptor is first given one, an `open module` synthesized as
+`vauban:modularize` does. `vidocq:dev`, `vidocq:run`, `vidocq:package` and `vidocq:jlink` put the copy on the module
+path in place of the original. So does the application a `@VidocqIntegrationTest` starts, under `mvn test` and `vidocq
+test`: `vidocq:test-path` names the copy, which takes the place of the jar Surefire put on the module path.
 
 A copy is written again only when what it is made from changes — the jar, its generated classes, its providers — so a `vidocq:dev` reload leaves alone the jar its JVM holds open. On a clean build `generate` runs before `vauban:modularize`; at packaging, when that goal gave the jar a descriptor, the copy is rebuilt on it, so the module name and openness configured there are the ones shipped.
 
@@ -679,9 +687,9 @@ no goal of the plugin starts reads them somewhere else, or not at all.
 | The pom (`<properties>` or the plugin's `<configuration>`), or `-D` on the Maven command line. `vidocq:run` keeps
   them for its split and does not forward them to the application (<<run-properties>>).
 
-| `@VidocqTest`
-| `@VidocqTest(properties = "vidocq.app.layer=classes")`, and nothing else: neither the pom nor a `-D` of the Maven
-  command line reaches it (xref:testing.adoc#application-layer[the application layer of a test]).
+| `@VidocqIntegrationTest`
+| `@VidocqIntegrationTest(properties = "vidocq.app.layer=classes")`, and nothing else: neither the pom nor a `-D` of the
+  Maven command line reaches it (xref:testing.adoc#application-layer[the application layer of a test]).
 
 | An IDE run of a `@VidocqMain` trampoline
 | `-D` on its JVM, the VM options of the run configuration, and nothing else: the pom does not reach it. The `(dev)`
@@ -692,7 +700,7 @@ no goal of the plugin starts reads them somewhere else, or not at all.
 |===
 
 A value the pom sets therefore applies to the goals only. A project that sets `vidocq.app.layer=classes` there
-sets it in `@VidocqTest(properties)` and in the VM options of its IDE run as well.
+sets it in `@VidocqIntegrationTest(properties)` and in the VM options of its IDE run as well.
 
 `all` is the default since 0.4.0, in `vidocq:run`, `vidocq:dev`, an IDE launch and `vidocq:package` alike, so that
 development and production behave the same way. `classes` is the opt-out. The goals make the split themselves: only
@@ -2201,16 +2209,16 @@ warning, `vidocq.idea.check`. It is written only when the build has an applicati
 reported, never deleted. A run configuration created from the template earlier keeps the options it was created
 with: the template applies to new ones.
 
-The agent serves the test JVM only. A `@VidocqTest` test also starts the application, in a JVM of its own, on the
-runtime path `vidocq:test-path` writes to `target/vidocq-test-runtime-path`, and IntelliJ runs no Maven build: run
+The agent serves the test JVM only. A `@VidocqIntegrationTest` test also starts the application, in a JVM of its own, on
+the runtime path `vidocq:test-path` writes to `target/vidocq-test-runtime-path`, and IntelliJ runs no Maven build: run
 `mvn process-test-classes` once in the application, and again after a change of dependencies. The goal says so when
 it writes the template, and the test names that build when the file is missing. See
 xref:testing.adoc#from-the-ide[a test an IDE starts].
 
 Tried in IntelliJ IDEA 2026.3 without the Vidocq plugin, on 2026-11-22: the IDE loads the template, also from the
 `.run/` of an application below the directory it opened, and expands `$MAVEN_REPOSITORY$` to the local repository of
-its Maven settings, which must be the one Maven resolves into. A `@VidocqTest` test of an application started from
-the editor then passes, once `mvn process-test-classes` has run in that application.
+its Maven settings, which must be the one Maven resolves into. A `@VidocqIntegrationTest` test of an application started
+from the editor then passes, once `mvn process-test-classes` has run in that application.
 
 [WARNING]
 .Not verified yet
@@ -2360,7 +2368,7 @@ attached only where no such loader defines them, a plain Vauban SE start
 dependencies.
 | None: the boot indexes the bean archives itself and records
 xref:modules/vidocq-runtime-core.adoc#vidocq-gen-001[`VIDOCQ-GEN-001`].
-| Runtime path of a `@VidocqTest`
+| Runtime path of a `@VidocqIntegrationTest`
 | The file `vidocq:test-path` writes (xref:testing.adoc#from-the-ide[a test an IDE starts]).
 | The module path the IDE builds for the launch. The file is looked for next to the test classes, and
 `target-ide/` holds none.
@@ -2389,7 +2397,8 @@ passes under Maven and fails from the IDE, or the reverse, is a defect of that m
 Run <<vscode,`mvn vidocq:vscode`>> once per clone. Its `settings.json` runs the extension's language server on the
 JDK of the build, Java 25: the server runs the annotation processors in its own JVM, and on the Java 21 the extension
 ships Vauban's processors do not load, so that an application the IDE compiled starts without its beans and a
-`@VidocqTest` gets a 404 where it expects an answer. Then start a test from the editor (_Run Test_, _Debug Test_).
+`@VidocqIntegrationTest` gets a 404 where it expects an answer. Then start a test from the editor (_Run Test_, _Debug
+Test_).
 
 The goal no longer turns the extension's automatic build off. It did so to keep the extension out of
 `target/classes`. With a folder of its own for the IDE that reason is gone, and the setting did harm: the folder
@@ -2455,8 +2464,8 @@ On 2026-11-22, with this plugin, in the language server of VS Code's Java extens
 * **An application of one module**, with the plugin as a build extension in its own pom, no Vidocq parent and a
   `module-info.java`; the server on JDK 25, the automatic build on. The server's output folders are
   `target-ide/classes` and `target-ide/test-classes`. `target/` is unchanged after the import, after the tests and
-  after the build the debugger asks for before a launch. The three tests of a `@VidocqTest` class pass, also when
-  they start as soon as the server is ready, and on a clone Maven never built. `git status` shows nothing new. The
+  after the build the debugger asks for before a launch. The three tests of a `@VidocqIntegrationTest` class pass, also
+  when they start as soon as the server is ready, and on a clone Maven never built. `git status` shows nothing new. The
   same application with `vidocq-runtime-parent` as its parent is moved the same way, its tests pass and `target/`
   is unchanged: the installed parent is flattened and holds no profile, so the one of `vidocq-parent` does not
   reach it.

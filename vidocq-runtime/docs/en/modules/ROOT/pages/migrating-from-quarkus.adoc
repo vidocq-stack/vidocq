@@ -158,12 +158,12 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | <<build>>
 
 | `@QuarkusTest`, `@QuarkusIntegrationTest`
-| `@VidocqTest`
+| `@VidocqIntegrationTest`
 | Change
 | <<tests>>
 
 | `@InjectMock`, `@TestProfile`, `@QuarkusTestResource`
-| None, `@VidocqTest(properties)`, dev services
+| None, `@VidocqIntegrationTest(properties)`, dev services
 | Change
 | <<tests>>
 
@@ -492,7 +492,7 @@ Vidocq reads its configuration with MicroProfile Config, as Quarkus does, throug
 | Launch | Quarkus | Vidocq
 
 | Dev mode | `dev` | `dev` (`vidocq dev`)
-| Tests | `test` | None: set it with `@VidocqTest(properties = "vidocq.profile=test")`
+| Tests | `test` | None: set it with `@VidocqIntegrationTest(properties = "vidocq.profile=test")`
 | A packaged application | `prod` | None: set `vidocq.profile=prod` where it runs
 |===
 
@@ -916,8 +916,8 @@ Vidocq does not build a GraalVM native image yet. Two things are in place instea
 [#tests]
 == Tests
 
-*`@QuarkusTest` with REST Assured* becomes `@VidocqTest`. It starts the application in a JVM of its own, on a free
-port, once per test class, closer to `@QuarkusIntegrationTest` than to `@QuarkusTest`. The test sends HTTP requests
+*`@QuarkusTest` with REST Assured* becomes `@VidocqIntegrationTest`. It starts the application in a JVM of its own, on a
+free port, once per test class, closer to `@QuarkusIntegrationTest` than to `@QuarkusTest`. The test sends HTTP requests
 through the `VidocqApplication` parameter.
 
 [source,java]
@@ -936,7 +936,7 @@ class GreetingResourceTest {
 [source,java]
 ----
 // After (Vidocq)
-@VidocqTest
+@VidocqIntegrationTest
 class GreetingResourceTest {
     @Test
     void hello(VidocqApplication application) {
@@ -952,7 +952,7 @@ class GreetingResourceTest {
 | Quarkus | Vidocq
 
 | `@TestHTTPResource URL url` | A `@VidocqUrl URI base` parameter
-| `@TestProfile` | `@VidocqTest(properties = "key=value")`
+| `@TestProfile` | `@VidocqIntegrationTest(properties = "key=value")`
 | `%test.` keys | Apply once `vidocq.profile=test` is passed in `properties`
 | `@QuarkusTestResource`, Testcontainers | Dev services (<<dev-mode>>)
 | `@Inject` in the test | None: the test talks to the application over HTTP only
@@ -962,7 +962,7 @@ class GreetingResourceTest {
 For a bean alone, without HTTP, `@VaubanTest` (`vauban-junit`) starts a CDI container with the beans the test names,
 without the runtime's extensions
 (xref:{page-component-version}@vauban::usage.adoc#junit-tests-with-vaubantest[JUnit tests with `@VaubanTest`]).
-The setup of `@VidocqTest` is in xref:testing.adoc[Testing an application].
+The setup of `@VidocqIntegrationTest` is in xref:testing.adoc[Testing an application].
 
 [#dev-mode]
 == Dev mode

@@ -39,7 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /**
  * Surefire puts on the module path only the dependencies the application module requires: a runtime dependency
  * no module requires, a JDBC driver for one, stays on the class path of the tests, and the application that
- * {@code @VidocqTest} starts never saw it (BUG-20261030-06). The goal names the runtime dependencies for it.
+ * {@code @VidocqIntegrationTest} starts never saw it (BUG-20261030-06). The goal names the runtime dependencies for it.
  */
 class VidocqTestPathMojoTest {
 
@@ -113,8 +113,8 @@ class VidocqTestPathMojoTest {
     }
 
     /**
-     * The application {@code @VidocqTest} starts runs the copy {@code vidocq:generate} enriched of a dependency, as
-     * {@code vidocq dev} and the packaged application do: the generated classes are in the copy only.
+     * The application {@code @VidocqIntegrationTest} starts runs the copy {@code vidocq:generate} enriched of a
+     * dependency, as {@code vidocq dev} and the packaged application do: the generated classes are in the copy only.
      */
     @Test
     void anEnrichedDependencyIsNamedByItsCopy(@TempDir Path build) throws Exception {

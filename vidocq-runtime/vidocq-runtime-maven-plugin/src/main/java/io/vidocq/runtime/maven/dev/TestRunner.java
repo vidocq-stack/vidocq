@@ -40,7 +40,7 @@ import java.util.stream.Stream;
  * One Surefire run as a subprocess (spec §2.3): {@code mvn process-test-classes surefire:test}, offline and quiet,
  * so the tests run exactly as {@code mvn test} runs them — the same module path, {@code argLine} and JUnit launcher
  * listeners, and the runtime dependencies {@code vidocq:test-path} names at {@code process-test-classes} for the
- * application {@code @VidocqTest} starts (BUG-20261030-06). Its output goes to the log file, overwritten per run; the stale {@code TEST-*.xml} are deleted first,
+ * application {@code @VidocqIntegrationTest} starts (BUG-20261030-06). Its output goes to the log file, overwritten per run; the stale {@code TEST-*.xml} are deleted first,
  * so that the reports found afterwards are this run's. The command line is never logged: it may hold a dev
  * service's password.
  *

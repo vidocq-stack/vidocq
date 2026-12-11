@@ -61,7 +61,7 @@
             <artifactId>vidocq-runtime-external-rest-lib</artifactId>
             <version>${project.version}</version>
         </dependency>
-        <!-- @VidocqTest starts this application for TodoResourceTest (Vidocq/vidocq#350). -->
+        <!-- @VidocqIntegrationTest starts this application for TodoResourceTest (Vidocq/vidocq#350). -->
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-junit</artifactId>

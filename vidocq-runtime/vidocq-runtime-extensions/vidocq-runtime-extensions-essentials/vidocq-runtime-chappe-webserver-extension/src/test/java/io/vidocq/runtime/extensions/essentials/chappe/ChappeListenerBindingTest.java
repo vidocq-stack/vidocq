@@ -53,7 +53,10 @@ import static org.junit.jupiter.api.Assertions.*;
 class ChappeListenerBindingTest {
 
     private static final String BOOTSTRAP_LOGGER = ChappeServerBootstrap.class.getName();
-    /** The internal key the test launcher of {@code @VidocqTest} sets: where the default listener writes its port. */
+    /**
+     * The internal key the test launcher of {@code @VidocqIntegrationTest} sets: where the default listener writes its
+     * port.
+     */
     private static final String PORT_FILE = "vidocq.chappe.listener.default.port-file";
 
     private ChappeServerBootstrap bootstrap;
@@ -98,8 +101,8 @@ class ChappeListenerBindingTest {
     }
 
     /**
-     * The test launcher of {@code @VidocqTest} names a file it created empty, and reads the port from it once the
-     * file holds one: the file is replaced in one move, so the launcher never reads half a port.
+     * The test launcher of {@code @VidocqIntegrationTest} names a file it created empty, and reads the port from it
+     * once the file holds one: the file is replaced in one move, so the launcher never reads half a port.
      */
     @Test
     void thePortFileReceivesThePortTheDefaultListenerBound(@TempDir Path dir) throws Exception {

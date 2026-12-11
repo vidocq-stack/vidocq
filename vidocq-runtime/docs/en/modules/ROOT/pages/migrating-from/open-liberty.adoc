@@ -170,7 +170,7 @@ or injects the pool. A lookup of `java:comp/env/jdbc/shop` keeps its name with a
 == Tests
 
 Arquillian against a managed or remote Liberty, and the Liberty test containers, start a server and deploy the
-WAR. `@VidocqTest` starts the application itself (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]).
+WAR. `@VidocqIntegrationTest` starts the application itself (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]).
 
 [#reverse]
 == What the bricks learned on Liberty

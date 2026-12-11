@@ -1,10 +1,18 @@
 = Testing an application
-:description: @VidocqTest starts the application in its own JVM for a test class and sends it HTTP requests.
+:description: @VidocqIntegrationTest starts the application in its own JVM for a test class and sends it HTTP requests.
 
 [.lead]
-`@VidocqTest` starts the application before the first test of a class and stops it after the
+`@VidocqIntegrationTest` starts the application before the first test of a class and stops it after the
 last one. A test then sends it HTTP requests, as a client would, through the `VidocqApplication` it receives as a
 parameter. `vidocq create` writes such a test for a REST application (Vidocq/vidocq#350).
+
+[[which-annotation]]
+NOTE: `@VidocqIntegrationTest` is the annotation `@VidocqTest` was until now, renamed: the application runs in a JVM
+of its own and the test reaches it from the outside, over HTTP, as a client does; nothing of the application is
+injected into the test. `@VidocqTest` is, for now, an alias of it, with the same attributes and the same behaviour, so
+a test written with it keeps working, and `vidocq create` still writes it. A coming version makes `@VidocqTest` start
+the application in the JVM of the test, with its beans injected into the test class, as `@QuarkusTest` does: a test
+that must keep the application in a JVM of its own says so with `@VidocqIntegrationTest`.
 
 == Setting it up
 
@@ -34,12 +42,12 @@ dependencies on the class path.
 ----
 import io.vidocq.runtime.junit.VidocqApplication;
 import io.vidocq.runtime.junit.VidocqResponse;
-import io.vidocq.runtime.junit.VidocqTest;
+import io.vidocq.runtime.junit.VidocqIntegrationTest;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-@VidocqTest
+@VidocqIntegrationTest
 class HelloResourceTest {
 
     @Test
@@ -60,7 +68,7 @@ class HelloResourceTest {
   own main boots the application module from the module path of the tests (`jdk.module.path`). Under Surefire
   that path holds `target/classes` and the main dependencies; JUnit and the other test dependencies stay on the
   class path, so the application never sees them. A `@Nested` class shares the application of the class that
-  carries `@VidocqTest`.
+  carries `@VidocqIntegrationTest`.
 * [[application-layer]]**The application layer is the one of `vidocq:run`**. That path is divided
   as `vidocq:run` divides it: the application module and, under `vidocq.app.layer=all`, the default, its libraries
   go to the application layer through `vidocq.app.path`, and the runtime, the bricks and what they read stay on the
@@ -94,17 +102,18 @@ class HelloResourceTest {
 ----
 +
 [[from-the-ide]]A test an IDE starts gets no property from Surefire: `vidocq:test-path` also writes the
-same path to `target/vidocq-test-runtime-path`, and `@VidocqTest` reads it, next to the test classes, when the property
-is not set. The application then starts from the IDE instead of stopping on `Module io.vidocq.runtime.core not found`.
-The file is the one the last Maven build wrote, and an IDE that compiles by itself writes none: run
+same path to `target/vidocq-test-runtime-path`, and `@VidocqIntegrationTest` reads it, next to the test classes, when
+the property is not set. The application then starts from the IDE instead of stopping on `Module io.vidocq.runtime.core
+not found`. The file is the one the last Maven build wrote, and an IDE that compiles by itself writes none: run
 `mvn process-test-classes` (or any later phase) once before the first test, and again after a change of dependencies.
-`mvn test-compile` is not enough: `vidocq:test-path` runs in the phase after it. Without the file, `@VidocqTest` stops
-before it starts the application and names that build. A property the IDE sets, as the Vidocq IntelliJ plugin does,
-wins over the file. Where VS Code's Java extension compiles into a folder of its own, `target-ide/`, a test it starts
-does not read the file, which that folder does not hold: the application starts on the module path the extension
-builds for the launch (xref:modules/vidocq-runtime-maven-plugin.adoc#ide-output[what an IDE compiles, and where]).
-The same is expected of Eclipse. A project the extension compiles into `target/`, an application of several modules
-without the `ide-output` profile or one that sets `vidocq.ide.output.skip`, reads the file there, as before.
+`mvn test-compile` is not enough: `vidocq:test-path` runs in the phase after it. Without the file,
+`@VidocqIntegrationTest` stops before it starts the application and names that build. A property the IDE sets, as the
+Vidocq IntelliJ plugin does, wins over the file. Where VS Code's Java extension compiles into a folder of its own,
+`target-ide/`, a test it starts does not read the file, which that folder does not hold: the application starts on the
+module path the extension builds for the launch (xref:modules/vidocq-runtime-maven-plugin.adoc#ide-output[what an IDE
+compiles, and where]). The same is expected of Eclipse. A project the extension compiles into `target/`, an application
+of several modules without the `ide-output` profile or one that sets `vidocq.ide.output.skip`, reads the file there, as
+before.
 * [[dev-services]]**The dev services of the run** reach the application. `vidocq test`, `vidocq dev`
   and, under a plain `mvn test`, the `vidocq-runtime-devservices-junit` listener (see
   xref:dev-services.adoc[Dev services]) put the keys their containers publish, `vidocq.pool.url` or
@@ -116,12 +125,12 @@ without the `ide-output` profile or one that sets `vidocq.ide.output.skip`, read
 * [[http-port]]**Its HTTP listener** is the `default` Chappe listener, on `127.0.0.1` and port `0`
   (`vidocq.chappe.listener.default.host` and `.port`, which win over `vidocq.properties`): the system
   picks a free port as the listener binds it, so no other process can take it first. A port that
-  `@VidocqTest(properties)` names as `vidocq.chappe.listener.default.port=9090` wins and stays as given.
+  `@VidocqIntegrationTest(properties)` names as `vidocq.chappe.listener.default.port=9090` wins and stays as given.
   `VIDOCQ_HTTP_PORT` is not honoured, nor is its `vidocq.http.port`: the listener key the test passes outranks both
   aliases, so a port exported for `vidocq dev` in the same shell never puts the tested application on the port of the
   dev one.
-* **The test starts** once the listener listens: it writes the port it bound to a file that `@VidocqTest` reads,
-  whatever the logging configuration of the application, and the URL of the application takes that port. If the
+* **The test starts** once the listener listens: it writes the port it bound to a file that `@VidocqIntegrationTest`
+  reads, whatever the logging configuration of the application, and the URL of the application takes that port. If the
   process exits first, or after 60 seconds, the class fails with the application's output.
 * **After the last test** the application is stopped as Ctrl+C would stop it, then forcibly after ten seconds.
 
@@ -153,11 +162,11 @@ requests from its own jar, which reads it.
 
 [cols="1,3"]
 |===
-| `@VidocqTest` attribute | Effect
+| `@VidocqIntegrationTest` attribute | Effect
 
 | `properties`
 | System properties of the application, `key=value` each, such as
-  `@VidocqTest(properties = "vidocq.greeting=hi")`; they win over `vidocq.properties`.
+  `@VidocqIntegrationTest(properties = "vidocq.greeting=hi")`; they win over `vidocq.properties`.
 
 | `module`
 | The application module. By default the module of the test class, which Surefire and the IDEs patch into the
@@ -172,5 +181,5 @@ requests from its own jar, which reads it.
 * The application needs an HTTP listener (`vidocq-runtime-chappe-webserver-extension`, which every web extension
   brings): the start waits for its port.
 * The tests run on the module path: an application without `module-info.java`, or a Surefire configured with
-  `useModulePath=false`, has no `jdk.module.path` to start from, and `@VidocqTest` says so.
+  `useModulePath=false`, has no `jdk.module.path` to start from, and `@VidocqIntegrationTest` says so.
 * Each test class starts its own application.

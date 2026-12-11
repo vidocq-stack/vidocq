@@ -20,18 +20,18 @@
 package io.vidocq.runtime.examples.rest;
 
 import io.vidocq.runtime.junit.VidocqApplication;
-import io.vidocq.runtime.junit.VidocqTest;
+import io.vidocq.runtime.junit.VidocqIntegrationTest;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 
 /**
- * An application whose logging configuration keeps WARNING and above starts under {@code @VidocqTest} as any other:
- * the start reads the port from a file the listener writes, not from the INFO line it logs (BUG-20261114-09). The
- * path is relative to the working directory of the tests, the module's directory under Surefire.
+ * An application whose logging configuration keeps WARNING and above starts under {@code @VidocqIntegrationTest} as any
+ * other: the start reads the port from a file the listener writes, not from the INFO line it logs (BUG-20261114-09).
+ * The path is relative to the working directory of the tests, the module's directory under Surefire.
  */
-@VidocqTest(properties = "java.util.logging.config.file=src/test/resources/warning-logging.properties")
+@VidocqIntegrationTest(properties = "java.util.logging.config.file=src/test/resources/warning-logging.properties")
 class TodoResourceWarningLoggingTest {
 
     @Test

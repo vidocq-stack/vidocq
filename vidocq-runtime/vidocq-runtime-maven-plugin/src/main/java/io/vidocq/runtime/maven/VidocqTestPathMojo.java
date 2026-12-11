@@ -38,8 +38,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * Names the runtime dependencies of the application for the application {@code @VidocqTest} starts, in the project
- * property {@value #PROPERTY}, which {@code vidocq-runtime-parent} hands to Surefire as a system property.
+ * Names the runtime dependencies of the application for the application {@code @VidocqIntegrationTest} starts, in the
+ * project property {@value #PROPERTY}, which {@code vidocq-runtime-parent} hands to Surefire as a system property.
  *
  * <p>Surefire puts on the module path only the dependencies the application module requires; a runtime dependency
  * no module requires, a JDBC driver for one, stays on the class path of the tests, and the application never saw

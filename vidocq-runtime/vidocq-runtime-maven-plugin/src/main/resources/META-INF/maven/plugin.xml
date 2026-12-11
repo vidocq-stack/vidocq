@@ -1012,7 +1012,7 @@
         </mojo>
         <mojo>
             <goal>test-path</goal>
-            <description>Name the compile and runtime dependency jars in the project property vidocq.test.runtimePath, which vidocq-runtime-parent hands to Surefire: the application @VidocqTest starts gets them on its module path, a JDBC driver no module requires included. Bound to process-test-classes by vidocq-runtime-parent.</description>
+            <description>Name the compile and runtime dependency jars in the project property vidocq.test.runtimePath, which vidocq-runtime-parent hands to Surefire: the application @VidocqIntegrationTest starts gets them on its module path, a JDBC driver no module requires included. Bound to process-test-classes by vidocq-runtime-parent.</description>
             <requiresDependencyResolution>runtime</requiresDependencyResolution>
             <requiresDirectInvocation>false</requiresDirectInvocation>
             <requiresProject>true</requiresProject>

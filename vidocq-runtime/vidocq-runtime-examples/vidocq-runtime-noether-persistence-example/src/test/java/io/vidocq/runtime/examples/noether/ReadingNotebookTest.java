@@ -21,7 +21,7 @@ package io.vidocq.runtime.examples.noether;
 
 import io.vidocq.runtime.junit.VidocqApplication;
 import io.vidocq.runtime.junit.VidocqResponse;
-import io.vidocq.runtime.junit.VidocqTest;
+import io.vidocq.runtime.junit.VidocqIntegrationTest;
 import org.junit.jupiter.api.Test;
 
 import java.util.regex.Matcher;
@@ -32,12 +32,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * The reading notebook, started by {@code @VidocqTest} as {@code java -m} starts it: its persistence unit runs on
- * Noether, over the default Mansart pool, and its REST API writes and reads through the unit.
+ * The reading notebook, started by {@code @VidocqIntegrationTest} as {@code java -m} starts it: its persistence unit
+ * runs on Noether, over the default Mansart pool, and its REST API writes and reads through the unit.
  *
  * <p>The tests share one application, so each one uses its own ISBNs and author names.
  */
-@VidocqTest
+@VidocqIntegrationTest
 class ReadingNotebookTest {
 
     private static final String JSON = "application/json";

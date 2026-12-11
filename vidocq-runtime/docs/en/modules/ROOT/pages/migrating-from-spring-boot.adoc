@@ -201,7 +201,7 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | <<build>>
 
 | `@SpringBootTest` with a random port
-| `@VidocqTest`
+| `@VidocqIntegrationTest`
 | Change
 | <<tests>>
 
@@ -1045,8 +1045,8 @@ right-click Run in the IDE; it is then an `@VidocqMain` trampoline that calls `V
 [#tests]
 == Tests
 
-*`@SpringBootTest(webEnvironment = RANDOM_PORT)`* becomes `@VidocqTest`. It starts the application in a JVM of its
-own, on a free port, once per test class. The test sends HTTP requests through the `VidocqApplication` parameter.
+*`@SpringBootTest(webEnvironment = RANDOM_PORT)`* becomes `@VidocqIntegrationTest`. It starts the application in a JVM
+of its own, on a free port, once per test class. The test sends HTTP requests through the `VidocqApplication` parameter.
 
 [source,java]
 ----
@@ -1067,7 +1067,7 @@ class OrderControllerTest {
 [source,java]
 ----
 // After (Vidocq)
-@VidocqTest
+@VidocqIntegrationTest
 class OrderResourceTest {
     @Test
     void findsAnOrder(VidocqApplication application) {
@@ -1077,16 +1077,16 @@ class OrderResourceTest {
 }
 ----
 
-`@VidocqTest(properties = "key=value")` replaces `@TestPropertySource`. The setup is in
+`@VidocqIntegrationTest(properties = "key=value")` replaces `@TestPropertySource`. The setup is in
 xref:testing.adoc[Testing an application].
 
 What has no equivalent yet:
 
-* *Injection into the test.* `@VidocqTest` tests from the outside, over HTTP: the test cannot `@Inject` a bean of the
-  application.
+* *Injection into the test.* `@VidocqIntegrationTest` tests from the outside, over HTTP: the test cannot `@Inject` a
+  bean of the application.
 * *`@MockBean` and `@MockitoBean`.* No bean of the application can be replaced from a test: the test classes are
   not part of the application it starts. Point the application at a stub instead, with
-  `@VidocqTest(properties = ...)`: a Rest Client URL, a dev service, a flag that a producer reads
+  `@VidocqIntegrationTest(properties = ...)`: a Rest Client URL, a dev service, a flag that a producer reads
   (<<conditional-beans>>).
 * *Test slices* (`@WebMvcTest`, `@DataJpaTest`). For a bean alone, `@VaubanTest` (`vauban-junit`) starts a CDI
   container with the beans the test names, without the runtime's extensions

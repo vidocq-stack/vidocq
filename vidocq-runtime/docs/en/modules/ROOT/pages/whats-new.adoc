@@ -54,4 +54,8 @@ New in the `{project-version}` development line — everything listed here lande
 
 == Tests
 
+* *`@VidocqIntegrationTest`* is the new name of the annotation that starts the application in a JVM of its own and
+  tests it over HTTP. `@VidocqTest` stays, for now, an alias of it with the same behaviour; a coming version makes it
+  start the application in the JVM of the test, with injection into the test class. See
+  xref:testing.adoc#which-annotation[Testing an application].
 * *An application `@VidocqTest` starts is in the launch mode `test`*, no longer `dev`: its startup report is the summary, and the dev console is off. `@VidocqTest(properties = "vidocq.launch.mode=dev")` keeps the former launch (Vidocq/vidocq#950).

@@ -638,8 +638,8 @@ the server, or use the broker's own client library.
 [#tests]
 == Tests
 
-Arquillian tests deploy an archive to a server. `@VidocqTest` starts the whole application, in a JVM of its own, once
-per test class, and sends it HTTP requests (xref:testing.adoc[Testing an application]):
+Arquillian tests deploy an archive to a server. `@VidocqIntegrationTest` starts the whole application, in a JVM of its
+own, once per test class, and sends it HTTP requests (xref:testing.adoc[Testing an application]):
 
 [source,java]
 ----
@@ -656,8 +656,8 @@ class OrdersIT {
     // ...
 }
 
-// After: @VidocqTest
-@VidocqTest
+// After: @VidocqIntegrationTest
+@VidocqIntegrationTest
 class OrdersTest {
     @Test
     void listsOrders(VidocqApplication application) {

@@ -41,8 +41,8 @@ extensions and beans are discovered from the module path (`ServiceLoader` + the 
 `Vidocq.main` finds the application in one of two ways:
 
 * `-Dvidocq.app.path=<archives>`: the archives resolve into the Vauban application layer. `vidocq:run`, the
-  `vidocq:package` launchers and `@VidocqTest` pass it; `vidocq:dev`'s hot-reload loop re-creates that layer at each
-  reload;
+  `vidocq:package` launchers and `@VidocqIntegrationTest` pass it; `vidocq:dev`'s hot-reload loop re-creates that layer
+  at each reload;
 * without it: the runtime boots in place, without an application layer, as a `vidocq:jlink` image does with
   `-Dvidocq.app.layer.off=true`.
 
@@ -228,7 +228,8 @@ The first signal found wins:
 | Mode | Signal | Reason shown
 
 | as set
-| `vidocq.launch.mode` is `dev`, `test` or `prod`. An application that `@VidocqTest` starts gets `test` this way [.tag-new]#NEW#, unless its `properties` set another mode: it used to say `dev`, from its `target/classes`
+| `vidocq.launch.mode` is `dev`, `test` or `prod`. An application that `@VidocqIntegrationTest` starts gets `test` this
+  way [.tag-new]#NEW#, unless its `properties` set another mode: it used to say `dev`, from its `target/classes`
 | `vidocq.launch.mode`
 
 | as set
@@ -636,9 +637,9 @@ implementations" when the application `provides` an `InstantiatorFactory` (BUG-2
 [VIDOCQ-LAY-001] 1 application module is in the boot layer and in the application layer: com.example.todo. The launch put the application on the module path, as an IDE run of its main class does, and Vidocq.run() loaded it again into the application layer. Each of their classes exists twice: a ServiceLoader finds each of their providers twice, and a library that looks a class up by its name can get the copy of the boot layer. Run the application through vidocq:dev or vidocq:run, as the (dev) and (run) configurations that vidocq:idea writes do: they hand it to the runtime without the module path.
 ----
 
-`vidocq:run`, `vidocq:dev`, the `vidocq:package` launchers and `@VidocqTest` hand the application to the runtime
-through `vidocq.app.path`, off the module path, and the launchers without a layer set `vidocq.app.layer.off`: none of
-them loads it twice.
+`vidocq:run`, `vidocq:dev`, the `vidocq:package` launchers and `@VidocqIntegrationTest` hand the application to the
+runtime through `vidocq.app.path`, off the module path, and the launchers without a layer set `vidocq.app.layer.off`:
+none of them loads it twice.
 
 [#vidocq-gen-003]
 ==== VIDOCQ-GEN-003 — the record of the build compatible extensions refused

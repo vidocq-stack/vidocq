@@ -314,7 +314,11 @@ and rules: xref:{page-component-version}@foy::configuration.adoc#servlet-mount[F
 
 The web server opens its ports last, at priority 10000 of `onStart`, once the other extensions have mounted what they serve: xref:{page-component-version}@chappe::vidocq-extension.adoc#chappe-lifecycle[Chappe, When the server starts and stops]. Other extensions follow comparable scheduling logic with their own priorities.
 
-Every listener logs the address it bound: xref:{page-component-version}@chappe::vidocq-extension.adoc#listener-log[Chappe, The addresses in the log]. `vidocq.chappe.listener.default.port-file` is an internal key of xref:testing.adoc#http-port[`@VidocqTest`], not one for applications: the `default` listener writes the port it bound to that file, in one atomic move, so the test reads it whatever the logging configuration; a file it cannot write is a WARNING, never a failed start.
+Every listener logs the address it bound:
+xref:{page-component-version}@chappe::vidocq-extension.adoc#listener-log[Chappe, The addresses in the log].
+`vidocq.chappe.listener.default.port-file` is an internal key of xref:testing.adoc#http-port[`@VidocqIntegrationTest`],
+not one for applications: the `default` listener writes the port it bound to that file, in one atomic move, so the test
+reads it whatever the logging configuration; a file it cannot write is a WARNING, never a failed start.
 
 [#chappe-http-section]
 The startup report gives the same addresses, and what was decided for each listener, in its `http` section: xref:{page-component-version}@chappe::vidocq-extension.adoc#chappe-http-section[Chappe, The `http` section of the startup report].

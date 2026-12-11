@@ -169,5 +169,5 @@ identity store.
 [#tests]
 == Tests
 
-Arquillian against an embedded or a managed GlassFish deploys an archive. `@VidocqTest` starts the application
-itself (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]).
+Arquillian against an embedded or a managed GlassFish deploys an archive. `@VidocqIntegrationTest` starts the
+application itself (xref:migrating-from/jakarta-ee-server.adoc#tests[Tests]).

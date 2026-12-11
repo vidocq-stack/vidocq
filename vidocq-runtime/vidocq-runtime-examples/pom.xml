@@ -25,7 +25,8 @@
         <!-- SonarQube: no coverage gate on the examples, as vidocq-runtime/pom.xml intends with
              **/vidocq-runtime-examples/**. That pattern never matches an example's own files: the scanner reads it
              in each example module, against paths relative to the module (src/main/java/...). An example's tests
-             mostly start it in another JVM (@VidocqTest), which JaCoCo does not measure. Issues are still reported. -->
+             mostly start it in another JVM (@VidocqIntegrationTest), which JaCoCo does not measure. Issues are still
+             reported. -->
         <sonar.coverage.exclusions>**/*</sonar.coverage.exclusions>
     </properties>
 
@@ -70,8 +71,9 @@
                 <configuration><skip>false</skip></configuration>
             </plugin>
             <!-- Inherits the checkpom execution from vidocq-runtime-build/pluginManagement. test-path, bound as
-                 vidocq-runtime-parent binds it: @VidocqTest starts the example on the jars a real application runs,
-                 the copies vidocq:generate enriched included, not the originals Surefire resolved. -->
+                 vidocq-runtime-parent binds it: @VidocqIntegrationTest starts the example on the jars a real
+                 application runs, the copies vidocq:generate enriched included, not the originals Surefire
+                 resolved. -->
             <plugin>
                 <groupId>io.vidocq.runtime</groupId>
                 <artifactId>vidocq-runtime-maven-plugin</artifactId>
