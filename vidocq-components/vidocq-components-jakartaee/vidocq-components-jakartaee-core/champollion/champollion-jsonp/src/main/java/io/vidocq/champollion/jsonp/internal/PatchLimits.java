@@ -141,8 +141,9 @@ final class PatchLimits {
     }
 
     /**
-     * The levels of the containers one {@code apply} has walked, by identity, for {@link PatchLimits#levels} (BUG-20261210-63).
-     * A container stays until an operation rebuilds it ({@link #forget}) or a sweep no longer finds it in the document.
+     * The levels of the containers one {@code apply} has walked, by identity, for {@link PatchLimits#levels}
+     * (BUG-20261210-63). A container stays until an operation replaces it ({@link #changed}) or a sweep no longer finds
+     * it in the document.
      * An operation that removes or replaces a container, or the whole document, drops it without rebuilding it: kept,
      * each version of a wide object moved, then dropped, stayed in memory until {@code apply} returned.
      *

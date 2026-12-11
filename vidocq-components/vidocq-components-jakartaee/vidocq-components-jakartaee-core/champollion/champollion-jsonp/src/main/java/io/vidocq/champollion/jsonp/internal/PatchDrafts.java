@@ -83,7 +83,7 @@ final class PatchDrafts {
      */
     JsonValue freeze(JsonValue value) {
         if (!isDraft(value)) return value;
-        Map<JsonValue, JsonValue> frozen = new IdentityHashMap<>();
+        IdentityHashMap<JsonValue, JsonValue> frozen = new IdentityHashMap<>();
         Deque<JsonValue> pending = new ArrayDeque<>();
         pending.push(value);
         while (!pending.isEmpty()) {
@@ -114,7 +114,7 @@ final class PatchDrafts {
     }
 
     /** The immutable copy of {@code draft}, whose drafts are all in {@code frozen}. */
-    private JsonValue immutableCopy(JsonValue draft, Map<JsonValue, JsonValue> frozen) {
+    private JsonValue immutableCopy(JsonValue draft, IdentityHashMap<JsonValue, JsonValue> frozen) {
         if (draft instanceof ChampollionJsonObject object) {
             Map<String, JsonValue> members = object.draftMembers();
             copied += members.size();

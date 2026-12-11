@@ -39,6 +39,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
@@ -246,7 +247,8 @@ class PatchCostTest {
             }
         });
         assertFalse(wide.containsKey("absent"));
-        assertEquals(null, wide.get(42));
+        Object notAKey = 42;
+        assertNull(wide.get(notAKey));
     }
 
     /**

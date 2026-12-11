@@ -55,8 +55,11 @@ final class CodecCalls {
      */
     static final int MAX_REENTRIES = 8;
 
-    /** The thread of the {@code toJson}: a subtask forked inside a codec inherits the binding, not the calls. */
-    private final Thread thread = Thread.currentThread();
+    /**
+     * The id of the thread of the {@code toJson}: a subtask forked inside a codec inherits the binding, not the
+     * calls.
+     */
+    private final long threadId = Thread.currentThread().threadId();
 
     /** The calls running, each counting its own nested calls, made at the first one: most writes run no codec. */
     private Map<Call, Call> running;
@@ -104,7 +107,7 @@ final class CodecCalls {
     static Object enter(Object codec, Class<?> codecClass, Object value) {
         if (!CURRENT.isBound()) return null;
         CodecCalls calls = CURRENT.get();
-        if (calls.thread != Thread.currentThread()) return null;
+        if (calls.threadId != Thread.currentThread().threadId()) return null;
         if (calls.running == null) calls.running = new HashMap<>();
         Call call = calls.running.computeIfAbsent(new Call(calls, codec, value), Function.identity());
         if (call.refused || call.depth == MAX_REENTRIES) {
@@ -117,7 +120,10 @@ final class CodecCalls {
         return call;
     }
 
-    /** Ends what {@link #enter} recorded; nothing for {@code null}. A refused call stays until the {@code toJson} ends. */
+    /**
+     * Ends what {@link #enter} recorded; nothing for {@code null}. A refused call stays until the {@code toJson}
+     * ends.
+     */
     static void exit(Object entered) {
         if (entered instanceof Call call) {
             call.depth--;
