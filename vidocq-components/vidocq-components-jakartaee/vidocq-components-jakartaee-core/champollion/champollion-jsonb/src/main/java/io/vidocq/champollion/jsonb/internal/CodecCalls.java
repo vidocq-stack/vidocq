@@ -20,6 +20,7 @@
 package io.vidocq.champollion.jsonb.internal;
 
 import jakarta.json.bind.JsonbException;
+import jakarta.json.stream.JsonGenerationException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -66,6 +67,26 @@ public final class CodecCalls {
 
     /** The calls running, each counting its own nested calls, made at the first one: most writes run no codec. */
     private Map<Call, Call> running;
+
+    /** The message of the first refusal of this {@code toJson}, {@code null} while there is none. */
+    private String refusal;
+
+    /** Made by {@code ChampollionJsonb}, once per {@code toJson}. */
+    CodecCalls() {
+        // Nothing to set up: the map is made at the first codec call.
+    }
+
+    /**
+     * What a {@code toJson} that ends with {@code failure} of its generator throws: {@code failure} itself, unless a
+     * codec was refused in this {@code toJson} (BUG-20261211-32). A codec that catches the refusal and goes on leaves
+     * the document incomplete, and the generator fails on it; the write then ends with a {@code JsonbException} that
+     * names the codec, the generator's failure as its cause, not with that failure alone.
+     */
+    RuntimeException afterRefusal(JsonGenerationException failure) {
+        if (refusal == null) return failure;
+        return new JsonbException(refusal + "; it went on after the refusal, and left the JSON incomplete: "
+                + failure.getMessage(), failure);
+    }
 
     /** A codec writing an instance, of the calls {@code calls}: equal by the identity of both. */
     private static final class Call {
@@ -115,9 +136,11 @@ public final class CodecCalls {
         Call call = calls.running.computeIfAbsent(new Call(calls, codec, value), Function.identity());
         if (call.refused || call.depth == MAX_REENTRIES) {
             call.refused = true;
-            throw new JsonbException(codecClass.getName() + " met again the instance of " + value.getClass().getName()
+            String message = codecClass.getName() + " met again the instance of " + value.getClass().getName()
                     + " it is writing, " + MAX_REENTRIES + " times, one call inside the other: the value it hands back,"
-                    + " or returns, holds the instance it writes");
+                    + " or returns, holds the instance it writes";
+            if (calls.refusal == null) calls.refusal = message;
+            throw new JsonbException(message);
         }
         call.depth++;
         return call;

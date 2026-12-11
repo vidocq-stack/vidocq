@@ -316,17 +316,58 @@ class SelfHoldingCodecValueTest {
     /**
      * A codec that catches the refusal and hands the instance back again is refused at once for the rest of the write:
      * 16 tries at each of the 8 levels ran it about 16^8 times over, where it runs 8 times. Having swallowed every
-     * refusal, it wrote nothing: the write fails on the empty document.
+     * refusal, it wrote nothing: the write fails on the empty document, with the refusal it swallowed, the generator's
+     * failure as its cause (BUG-20261211-32).
      */
     @Test
     void aCodecThatSwallowsTheRefusalIsRefusedAtOnceAfterIt() throws Exception {
         SwallowingSerializer serializer = new SwallowingSerializer(16);
         try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(serializer))) {
             Pet pet = new Pet();
-            assertTimeoutPreemptively(Duration.ofSeconds(10),
-                    () -> assertThrows(JsonGenerationException.class, () -> jsonb.toJson(pet)));
+            JsonbException e = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                    () -> assertThrows(JsonbException.class, () -> jsonb.toJson(pet)));
+            refusedAsSelfHolding(() -> { throw e; }, "SwallowingSerializer", "Pet");
+            assertTrue(e.getCause() instanceof JsonGenerationException, String.valueOf(e.getCause()));
+            assertEquals(CodecCalls.MAX_REENTRIES, serializer.runs);
+            refusedAsSelfHolding(() -> jsonb.toJson(pet, new java.io.ByteArrayOutputStream()), "SwallowingSerializer",
+                    "Pet");
         }
-        assertEquals(CodecCalls.MAX_REENTRIES, serializer.runs);
+    }
+
+    /** A serializer that writes nothing, with no refusal behind: the generator's own failure, as it is. */
+    @Test
+    void aSerializerThatWritesNothingFailsOnTheGenerator() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(new SilentSerializer()))) {
+            assertThrows(JsonGenerationException.class, () -> jsonb.toJson(new Pet()));
+        }
+    }
+
+    /** A codec that catches the refusal and writes something else in its place: what it wrote. */
+    @Test
+    void aCodecThatRecoversFromTheRefusalIsWritten() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(new RecoveringSerializer()))) {
+            assertEquals("\"cycle\"", jsonb.toJson(new Pet()));
+        }
+    }
+
+    /** Writes nothing. */
+    public static class SilentSerializer implements JsonbSerializer<Pet> {
+        @Override
+        public void serialize(Pet pet, JsonGenerator g, SerializationContext ctx) {
+            // Nothing written, on purpose: the document stays empty.
+        }
+    }
+
+    /** Hands the pet back, and writes a string in its place when that is refused. */
+    public static class RecoveringSerializer implements JsonbSerializer<Pet> {
+        @Override
+        public void serialize(Pet pet, JsonGenerator g, SerializationContext ctx) {
+            try {
+                ctx.serialize(pet, g);
+            } catch (JsonbException _) {
+                g.write("cycle");
+            }
+        }
     }
 
     /** A serializer on the class that meets a node again and writes a reference to it breaks the cycle itself. */

@@ -24,6 +24,7 @@ import jakarta.json.bind.Jsonb;
 import jakarta.json.bind.JsonbConfig;
 import jakarta.json.bind.JsonbException;
 import jakarta.json.spi.JsonProvider;
+import jakarta.json.stream.JsonGenerationException;
 import jakarta.json.stream.JsonGenerator;
 import jakarta.json.stream.JsonParser;
 
@@ -293,8 +294,11 @@ public final class ChampollionJsonb implements Jsonb {
     }
 
     @Override public void toJson(Object object, Type runtimeType, Writer writer) {
+        CodecCalls calls = new CodecCalls();
         try (JsonGenerator g = createGenerator(writer)) {
-            writeValue(g, object, runtimeType);
+            writeValue(g, object, runtimeType, calls);
+        } catch (JsonGenerationException e) {
+            throw calls.afterRefusal(e);
         }
     }
 
@@ -326,11 +330,13 @@ public final class ChampollionJsonb implements Jsonb {
      * Writes {@code object}; a {@code StackOverflowError} of a structure too deep becomes a {@code JsonbException}
      * (BUG-20261206-109). The writers recurse once per level, and nothing bounds the depth of an object graph. The
      * adapters and serializers the write runs are recorded in {@link CodecCalls}, bound here once for the whole write:
-     * a codec that meets again the instance it writes is refused at once (BUG-20261210-165).
+     * a codec that meets again the instance it writes is refused at once (BUG-20261210-165). The caller keeps
+     * {@code calls}: a failure of the generator after a refusal, even on its close, names the codec refused
+     * (BUG-20261211-32).
      */
-    private void writeValue(JsonGenerator g, Object object, Type runtimeType) {
+    private void writeValue(JsonGenerator g, Object object, Type runtimeType, CodecCalls calls) {
         try {
-            ScopedValue.where(CodecCalls.CURRENT, new CodecCalls()).run(() -> writeValueUnguarded(g, object, runtimeType));
+            ScopedValue.where(CodecCalls.CURRENT, calls).run(() -> writeValueUnguarded(g, object, runtimeType));
         } catch (StackOverflowError e) {
             throw new JsonbException(TOO_DEEP, e);
         }
@@ -379,15 +385,15 @@ public final class ChampollionJsonb implements Jsonb {
     }
 
     @Override public void toJson(Object object, Type runtimeType, OutputStream stream) {
-        if (prettyPrinting || encoding != null
-                || !(jsonProvider instanceof io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider)) {
-            try (JsonGenerator g = createGenerator(stream)) {
-                writeValue(g, object, runtimeType);
-            }
-            return;
-        }
-        try (JsonGenerator g = new io.vidocq.champollion.jsonp.internal.ChampollionJsonGenerator(stream, false, writeBufferSlot)) {
-            writeValue(g, object, runtimeType);
+        CodecCalls calls = new CodecCalls();
+        boolean own = !prettyPrinting && encoding == null
+                && jsonProvider instanceof io.vidocq.champollion.jsonp.internal.ChampollionJsonProvider;
+        try (JsonGenerator g = own
+                ? new io.vidocq.champollion.jsonp.internal.ChampollionJsonGenerator(stream, false, writeBufferSlot)
+                : createGenerator(stream)) {
+            writeValue(g, object, runtimeType, calls);
+        } catch (JsonGenerationException e) {
+            throw calls.afterRefusal(e);
         }
     }
 
