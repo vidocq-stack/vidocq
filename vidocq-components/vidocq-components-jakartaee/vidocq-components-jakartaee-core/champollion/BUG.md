@@ -6,6 +6,92 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261210-165 — JSON-B: a codec that hands back a value holding the instance it writes recurses until the stack overflows
+
+- **Date**: 2026-12-11
+- **Status**: FIXED (branch `fix/champollion-leftovers-2`).
+- **Module**: `champollion-jsonb` (`CodecCalls`, `RuntimeBindingRegistry`, `ChampollionJsonb.writeValue`).
+- **Symptom**: the open points of BUG-20261210-103: a serializer registered with `JsonbConfig.withSerializers` that
+  calls `ctx.serialize(value, g)` or `ctx.serialize(List.of(value), g)`, an adapter (configured or `@JsonbTypeAdapter`
+  on the type) whose `adaptToJson` returns `Map.of("w", value)`, and a `@JsonbTypeSerializer` that hands its value
+  back inside another value, met the same instance again at each level until the stack overflowed; the write ended in
+  the `JsonbException` "JSON nested too deeply" of BUG-20261206-109, on every stack size, after a
+  `StackOverflowError`. Not a crash, low severity.
+- **Minimal reproduction**: `SelfHoldingCodecValueTest` (five shapes; the same instance written twice one after the
+  other, and a chain of distinct instances, still written).
+- **Cause**: nothing tells a codec that it is already writing the instance it is given.
+- **Fix**: each `toJson` binds a `CodecCalls` once, in `writeValue`, with a `ScopedValue` (not a `ThreadLocal`, which
+  the architecture rules forbid). Each configured serializer and adapter, each type-level serializer
+  (`SerializerCodec`) and adapter, and each member serializer and adapter records the instance it writes, by identity,
+  while it writes it; meeting the same codec and instance again throws at once a `JsonbException` that names the codec
+  class and the value class ("... hands back, or returns, a value that holds the instance of ... it is writing: the
+  write would never end"). The instance handed back as it is to a type-level serializer is still written by the
+  mapping of its class (BUG-20261210-103): that path does not run the serializer again. A codec call nested in another
+  adds no stack frame for the guard: a hash set insert and remove per codec call, and one binding per `toJson`. A
+  codec run outside a `toJson` of this implementation is not guarded and behaves as before.
+- **Change of behaviour**: the message of the exception, and the write fails before overflowing the stack. A cyclic
+  object graph written through a codec (a bean whose member, written by an adapter, holds the bean) fails the same
+  way, as early. Deserializers are unchanged: one that hands its value back still recurses.
+
+## BUG-20261210-164 — Docs: links of the What's new page to anchors that do not exist
+
+- **Date**: 2026-12-11
+- **Status**: NOT REPRODUCED.
+- **Module**: `docs/en` (`whats-new.adoc`, `reference.adoc`).
+- **Symptom**: reported in a review: the entries of `whats-new.adoc` link to `reference.adoc#patch-limits`,
+  `#nesting-limit`, `#protobuf-nesting-limit` and `#protobuf-json-document`, said not to exist.
+- **Finding**: the four anchors are declared in `reference.adoc` (`[[patch-limits]]`, `[[nesting-limit]]`,
+  `[[protobuf-nesting-limit]]`, `[[protobuf-json-document]]`, each above its section title) on `main` and at every
+  commit since they were added (947906bf4, 83de13915). A check of every `xref:...#anchor` of the component's pages
+  against the `[[id]]` and `[#id]` the pages declare finds none of these four missing.
+- **Fix**: none needed.
+
+## BUG-20261210-163 — Protobuf codegen: a `map<K, V>` field fails without naming the field; a field of a message named `map` is dropped
+
+- **Date**: 2026-12-11
+- **Status**: FIXED (branch `fix/champollion-leftovers-2`).
+- **Module**: `champollion-protobuf-codegen` (`ProtoLexer`, `ProtoParser`).
+- **Symptom**: reported, from the code, as "the `.proto` parser silently drops `map<>` fields": `parseMessage` skipped
+  to the `;` after the word `map`. A `map<K, V>` field never reached that branch: the lexer has no token for `<` and
+  failed first with `Unexpected character '<' at 4:6`, which names neither the file nor the field, nor says that maps
+  are not supported. What the branch did drop, without a word, is a field whose type is a message named `map`
+  (`map m = 1;`): the generated record had no component for it, and its data was lost at every read.
+- **Minimal reproduction**: `ProtoGrammarEdgeTest.a_map_field_fails_the_generation_naming_the_field`,
+  `a_field_of_a_message_named_map_is_a_field`.
+- **Fix**: the lexer reads `<` and `>`; a field that starts with `map <`, in a message or a `oneof`, fails with a
+  `ProtoSyntaxException` `<file>:<line>:<column> — map field '<name>' is not supported by the generator: ...`, which
+  says how to keep its data: a repeated message with a field `key = 1` and a field `value = 2`, which a map is on the
+  wire. Any other `map` is the name of a type, and the field is parsed as any other.
+- **Not done**: map fields in the generator. The runtime maps a `Map` component (`FieldType.MAP`, `mapKey`,
+  `mapValue`) and `@ProtobufStatic` refuses one (BUG-20261210-62); the generator would need the AST, the resolver and
+  the emitter to carry the key and value types, and a round-trip test against `protoc`.
+
+## BUG-20261210-162 — JSON-P: the `test` operation of a JSON Patch recurses once per level
+
+- **Date**: 2026-12-11
+- **Status**: FIXED (branch `fix/champollion-leftovers-2`).
+- **Module**: `champollion-jsonp` (`ChampollionJsonPatch.equalsByValue`).
+- **Symptom**: an open point of BUG-20261210-63: `equalsByValue`, which the `test` operation runs, recursed once per
+  level, as deep as the shallower of the two values: two values built in memory 50,000 levels deep overflowed a stack
+  of 256 KB.
+- **Minimal reproduction**: `PatchCostTest.theTestOperationComparesDeepValuesOnASmallStack`.
+- **Fix**: the pairs of values still to compare are kept on a stack of their own. The message of a failed `test`
+  (`abbreviate`, `render`) still recurses, but stops once the message passes 100 characters, each level adding one:
+  about 100 levels at most, which the same test covers.
+
+## BUG-20261210-161 — JSON-P: `JsonObject.get` and `containsKey` walk the members one by one
+
+- **Date**: 2026-12-11
+- **Status**: FIXED (branch `fix/champollion-leftovers-2`).
+- **Module**: `champollion-jsonp` (`ChampollionJsonObject`).
+- **Symptom**: found while fixing BUG-20261210-65: `ChampollionJsonObject` extends `AbstractMap` and overrode
+  `entrySet` only, so `get(key)` and `containsKey(key)` went through the entries one by one: a lookup cost the width of
+  the object, for every application reading a `JsonObject` by key, and for each step of a JSON Pointer into an object
+  (200,000 lookups into an object of 200,000 members took more than 20 s).
+- **Minimal reproduction**: `PatchCostTest.aMemberIsLookedUpByKey`.
+- **Fix**: `get`, `containsKey` and `size` go to the backing `LinkedHashMap`. The typed getters (`getString`,
+  `getJsonObject`, ...) already did.
+
 ## BUG-20261210-119 — JSON-B: an enum constant with a body, written by its class, is mapped as a bean
 
 - **Date**: 2026-12-11
@@ -287,7 +373,8 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   still recurses. An adapter that returns the instance it adapts or a value holding it (`Map.of("w", value)`) still
   recurses, as does a serializer that hands the value back inside another value (`ctx.serialize(List.of(value), g)`),
   and a serializer registered in `JsonbConfig` that hands its value, or a value holding it, back to the context,
-  wherever the value appears (as a supertype, as `Object`): all end in the `JsonbException` of BUG-20261206-109.
+  wherever the value appears (as a supertype, as `Object`): all end in the `JsonbException` of BUG-20261206-109
+  (since BUG-20261210-165, refused at once, with a message that names the codec).
 - **Stack**: a first version bound the instance to a `ScopedValue` around each call of the serializer; the frames of
   `ScopedValue.where(...).run(...)` cut the deepest chain of such serializers (a `Box` written by a wrapping serializer,
   holding a `Box`...) to about 1,600 levels on a platform thread and 7,800 on a virtual thread, against 3,859 and 28,126
@@ -333,15 +420,41 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 ## BUG-20261210-65 — JSON-P: a JSON Patch costs its operations times the width of the containers they change
 
 - **Date**: 2026-12-10
-- **Status**: OPEN.
-- **Module**: `champollion-jsonp` (`ChampollionJsonPointer`).
+- **Status**: FIXED (branch `fix/champollion-leftovers-2`).
+- **Module**: `champollion-jsonp` (`ChampollionJsonPatch`, `ChampollionJsonPointer`, `PatchDrafts`, `PatchLimits`,
+  `ChampollionJsonObject`, `ChampollionJsonArray`).
 - **Symptom**: 50,000 operations `{"op":"add","path":"/x/-","value":0}` on an array of 100,000 values, a patch of
   1 to 2 MB, took about 200 s in the review of BUG-20261210-63, on every version.
-- **Minimal reproduction**: the patch above, applied to `{"x":[100000 values]}`.
+- **Minimal reproduction**: the patch above, applied to `{"x":[100000 values]}`; `PatchCostTest`.
 - **Cause**: the containers are immutable: an `add`, `replace` or `remove` copies the whole container it changes,
   and each container above it, so each operation costs the width of the containers on its path.
-- **Fix**: none yet. A patch could apply its operations to mutable copies of the containers it changes and build
-  them once at the end, or a maximum patch cost could refuse it.
+- **Fix**: within one `apply`, the first operation that changes a container copies it into a draft, a
+  `ChampollionJsonObject` or `ChampollionJsonArray` over a `LinkedHashMap` or an `ArrayList` only the patch holds, and
+  puts it in place of the container in its parent, a draft already; the operations after it change the draft in
+  place. When `apply` returns, each draft is copied into an immutable container (`PatchDrafts.freeze`, its own stack,
+  drafts only). A draft is in one place of the document only: the target and the values of the patch are never drafts,
+  a `move` carries a draft whole, and a `copy` inserts a frozen copy of the drafts it copies, charged to the copy limit
+  first. A draft never leaves `apply`, so it is told by its mutable members, with no set that would keep the drafts the
+  document dropped. The target is never changed, a failing patch leaves it as it was, what the patch does not change
+  is shared with the result as before, and the public `JsonPointer.add`, `replace` and `remove` still copy. The reported
+  patch, with 20,000 `replace` into an object of 50,000 members, applies in 0.2 s; `addsToAWideArrayCopyItOnce` and
+  `replacesAndRemovesInAWideObjectCopyItOnce` count the references copied (each container twice at most, 5,000 and
+  4,000 copies of it before). `aPatchAppliesAsItsOperationsOneByOne` checks 10,000 random patches against their
+  operations applied one by one through the public pointer: same result, same failures, the target unchanged.
+- **Levels of a draft** (the nesting check of BUG-20261210-63): a container changed in place kept no levels, so a wide
+  one changed then moved one level down was walked whole at each such move. The pointer now tells the patch the
+  containers on its way down, before and after, and the values taken out and put in; the levels of each one are kept
+  when they can be told without walking it (putting a value in never lowers them; taking one out lowers them only when
+  it was the deepest, which a scalar never is), and forgotten otherwise (`KnownLevels.changed`).
+  `aContainerChangedInPlaceIsNotWalkedAgain` counts one walk of the array where there were 200;
+  `theLevelsKeptForAChangedContainerStillRefuseTooDeep` checks that a deep value copied into a container whose levels
+  were kept still stops it going past the limit. `sweepsAreWeighedAsTheyCost` takes out the deepest member of its
+  object at each round, so that its rounds still walk it.
+- **Still costs its width**: inserting into, or removing from, the middle of an array moves the items after it
+  (`ArrayList`, a memory move); a container a draft replaces and a container whose deepest child is taken out are
+  walked again when the next check needs their levels, as before.
+- **Not done**: a JSON Patch has no factory, so the nesting limit configured on a parser or reader factory does not
+  reach it; the system property does (`configuration.adoc`).
 
 ## BUG-20261210-63 — JSON-P: a small JSON Patch builds a document deep enough to overflow the stack
 
@@ -405,10 +518,10 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   up to that factor: in time, a sweep still costs a small factor more than the walks that call for it.
 - **Open points, older than this bug**: an `add`, `replace` or `remove` rebuilds the whole container it changes, so
   a patch costs its operations times the width of the containers they change: 50,000 adds to an array of 100,000
-  values, a patch of 1 to 2 MB, took about 200 s in the review, before this fix as after it (BUG-20261210-65). `equalsByValue`
-  (the `test` operation) recurses, as deep as the shallower of the two values: only a patch and a target both built
-  in memory deeper than the limit can overflow it. `abbreviate` recurses too, but each level adds a character to a
-  message that stops at 100.
+  values, a patch of 1 to 2 MB, took about 200 s in the review, before this fix as after it (BUG-20261210-65, since
+  fixed). `equalsByValue` (the `test` operation) recurses, as deep as the shallower of the two values: only a patch and
+  a target both built in memory deeper than the limit can overflow it (BUG-20261210-162, since fixed). `abbreviate`
+  recurses too, but each level adds a character to a message that stops at 100.
 - **Limit used**: the system property, or the default. A JSON Patch has no factory, so a limit set on a parser or
   reader factory does not reach it; `configuration.adoc` says so.
 - **Change of behaviour**: a patch whose result would nest past the limit is refused where it was applied (or

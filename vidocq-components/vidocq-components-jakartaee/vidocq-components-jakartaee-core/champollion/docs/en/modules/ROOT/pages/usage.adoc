@@ -88,6 +88,8 @@ JsonObject after = patch.apply(before);
 
 The `copy` operations of one `apply` may insert a million characters of JSON at most; a patch that copies more is refused with a `JsonException`. The limit and how to raise it: xref:configuration.adoc#patch-limits[Limit on JSON Patch copies].
 
+[[patch-cost]][.tag-new]#NEW# `apply` never changes its target, and what the patch does not change is shared with the result. Within one `apply`, each object or array the operations change is copied once, the first time, then changed in place, and copied once more into an immutable container when `apply` returns: 50,000 `add` to an array of 100,000 values take a fraction of a second, where each operation copied the array and took about 200 s in all (BUG-20261210-65). Inserting into, or removing from, the middle of a wide array still moves the items after it. The `test` operation compares two values without recursion, however deep (BUG-20261210-162).
+
 == JSON Merge Patch (RFC 7396)
 
 [source,java]
