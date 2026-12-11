@@ -5,6 +5,28 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-143 — HTTP/1.1: a response could carry both `Content-Length` and `Transfer-Encoding`
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-misc-leftovers`
+- **Module**: `chappe-http` (`HttpResponseWriter.putFraming`, `putHeaders`)
+- **Origin**: review of the `Filter.gzip` fixes (BUG-20261210-4, -71); reproduced in a unit test
+- **Symptom**: a body of unknown length with a `Content-Length` header set by the application went out on a
+  keep-alive connection with `Transfer-Encoding: chunked` and that `Content-Length`; a body of known length with a
+  `Transfer-Encoding` set by the application got Chappe's `Content-Length` next to it. RFC 9112 §6.2 forbids a sender
+  both: a proxy that frames by one and a client by the other split the stream in different places (response
+  desynchronisation). Foy dropped the header on its side for that reason.
+- **Minimal repro**: `HttpResponseWriterFramingTest`: `Content-Length: 5` with `Body.of(stream, -1)` gives both fields
+  on the wire; `Transfer-Encoding: chunked` with `Body.of(bytes)` gives both too.
+- **Cause**: `putHeaders` wrote every header of the application before `putFraming` chose the framing, and
+  `putFraming` tested each field alone.
+- **Fix**: the framing is chosen first. When `Transfer-Encoding` goes out (Chappe's chunking or the application's), the
+  application's `Content-Length` is not written, and Chappe writes none. A body of known length keeps the application's
+  `Content-Length` as before. No API change.
+- **Not changed**: an application `Content-Length` that differs from a known body length is still sent as is; a body
+  of unknown length with an application `Content-Length` on a connection that closes after it (or to HTTP/1.0) is sent
+  raw under that `Content-Length`, the end of the connection ending it.
+
 ## BUG-20261210-142 — `StaticFileHandler`: a `304` had no `ETag`, `Cache-Control` nor `Vary`, and read one `If-None-Match` line
 
 - **Date**: 2026-12-11

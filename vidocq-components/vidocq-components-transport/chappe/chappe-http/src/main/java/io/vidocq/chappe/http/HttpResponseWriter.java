@@ -58,6 +58,8 @@ public final class HttpResponseWriter {
     private static final byte[] CRLF = {'\r', '\n'};
     private static final byte COLON = ':';
     private static final byte SPACE = ' ';
+    private static final String CONTENT_LENGTH = "Content-Length";
+    private static final String TRANSFER_ENCODING = "Transfer-Encoding";
     private static final byte[] CONTENT_LENGTH_PREFIX = "Content-Length: ".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] CONNECTION_CLOSE = "Connection: close\r\n".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] CONNECTION_KEEP_ALIVE =
@@ -215,8 +217,12 @@ public final class HttpResponseWriter {
         putStatusLine(code, reason, buffer, channel);
 
         Headers headers = response.headers();
-        putHeaders(headers, buffer, channel);
-        boolean chunked = putFraming(headers, contentLength, suppressBody, keepAlive, buffer, channel);
+        boolean appTransferEncoding = headers.contains(TRANSFER_ENCODING);
+        boolean chunked = contentLength < 0 && !suppressBody && keepAlive && !appTransferEncoding;
+        // Never both framings (RFC 9112 §6.2): a Transfer-Encoding drops the Content-Length the application set
+        // (BUG-20261210-143).
+        putHeaders(headers, chunked || appTransferEncoding, buffer, channel);
+        putFraming(headers, contentLength, chunked, appTransferEncoding, buffer, channel);
 
         // Connection header
         putBytes(keepAlive ? CONNECTION_KEEP_ALIVE : CONNECTION_CLOSE, buffer, channel);
@@ -242,10 +248,11 @@ public final class HttpResponseWriter {
     }
 
     /**
-     * Writes the application's headers, then {@code Date}, {@code Server} and {@code X-Chappe-Build}
-     * unless the application set them.
+     * Writes the application's headers, but its {@code Content-Length} when {@code dropContentLength}, then {@code
+     * Date}, {@code Server} and {@code X-Chappe-Build} unless the application set them.
      */
-    private void putHeaders(Headers headers, ByteBuffer buffer, WritableByteChannel channel) throws IOException {
+    private void putHeaders(Headers headers, boolean dropContentLength, ByteBuffer buffer, WritableByteChannel channel)
+            throws IOException {
         // Headers — direct write without allocating byte[]
         for (var entry : headers) {
             String name = entry.name();
@@ -253,6 +260,7 @@ public final class HttpResponseWriter {
             if (!HeaderFields.isValid(name, value)) {
                 refuseHeader(name);
             }
+            if (dropContentLength && name.equalsIgnoreCase(CONTENT_LENGTH)) continue;
             putAsciiString(name, buffer, channel);
             putByte(COLON, buffer, channel);
             putByte(SPACE, buffer, channel);
@@ -291,32 +299,29 @@ public final class HttpResponseWriter {
     static boolean needsChunking(Response response, HttpMethod method) {
         return response.body().contentLength() < 0
                 && !suppressesBody(method, response.status().code())
-                && !response.headers().contains("Transfer-Encoding");
+                && !response.headers().contains(TRANSFER_ENCODING);
     }
 
     /**
-     * Writes {@code Content-Length} or {@code Transfer-Encoding: chunked} unless the application set
-     * it; a body of unknown length is chunked on a keep-alive connection only.
-     *
-     * @return whether the body must be written chunked
+     * Writes {@code Transfer-Encoding: chunked} when the body goes {@code chunked} (of unknown length, on a keep-alive
+     * connection, the application setting no {@code Transfer-Encoding}), or else {@code Content-Length} for a body of
+     * known length, unless the application set either: never both (RFC 9112 §6.2, BUG-20261210-143).
      */
-    private boolean putFraming(
+    private void putFraming(
             Headers headers,
             long contentLength,
-            boolean suppressBody,
-            boolean keepAlive,
+            boolean chunked,
+            boolean appTransferEncoding,
             ByteBuffer buffer,
             WritableByteChannel channel)
             throws IOException {
-        if (contentLength >= 0 && !headers.contains("Content-Length")) {
+        if (chunked) {
+            putBytes(TRANSFER_ENCODING_CHUNKED, buffer, channel);
+        } else if (contentLength >= 0 && !appTransferEncoding && !headers.contains(CONTENT_LENGTH)) {
             putBytes(CONTENT_LENGTH_PREFIX, buffer, channel);
             putAsciiLong(contentLength, buffer, channel);
             putBytes(CRLF, buffer, channel);
-        } else if (contentLength < 0 && !suppressBody && keepAlive && !headers.contains("Transfer-Encoding")) {
-            putBytes(TRANSFER_ENCODING_CHUNKED, buffer, channel);
-            return true;
         }
-        return false;
     }
 
     /**

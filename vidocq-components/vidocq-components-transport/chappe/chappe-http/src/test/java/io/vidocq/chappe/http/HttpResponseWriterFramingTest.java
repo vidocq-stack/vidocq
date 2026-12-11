@@ -1,0 +1,135 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.chappe.http;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+import io.vidocq.chappe.api.Body;
+import io.vidocq.chappe.api.HttpMethod;
+import io.vidocq.chappe.api.Response;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * A response never goes out with both {@code Content-Length} and {@code Transfer-Encoding} (RFC 9112 §6.2): a
+ * recipient that reads the one a proxy did not would split the stream elsewhere (BUG-20261210-143).
+ */
+class HttpResponseWriterFramingTest {
+
+    private static final byte[] HELLO = "hello".getBytes(StandardCharsets.US_ASCII);
+
+    @Test
+    void aBodyOfUnknownLengthIsChunkedWithoutTheContentLengthOfTheApplication() throws IOException {
+        var response = Response.builder()
+                .header("Content-Type", "text/plain")
+                .header("Content-Length", "5")
+                .body(Body.of(new ByteArrayInputStream(HELLO), -1))
+                .build();
+
+        String wire = write(response, true);
+
+        List<String> head = head(wire);
+        assertTrue(head.contains("transfer-encoding: chunked"), wire);
+        assertFalse(hasField(head, "content-length"), wire);
+        assertTrue(wire.endsWith("5\r\nhello\r\n0\r\n\r\n"), wire);
+    }
+
+    @Test
+    void aTransferEncodingOfTheApplicationGetsNoContentLength() throws IOException {
+        byte[] chunked = "5\r\nhello\r\n0\r\n\r\n".getBytes(StandardCharsets.US_ASCII);
+        var response = Response.builder()
+                .header("Transfer-Encoding", "chunked")
+                .header("Content-Length", "5")
+                .body(Body.of(chunked))
+                .build();
+
+        String wire = write(response, true);
+
+        List<String> head = head(wire);
+        assertEquals(
+                1, head.stream().filter(l -> l.startsWith("transfer-encoding:")).count(), wire);
+        assertFalse(hasField(head, "content-length"), "neither Chappe's nor the application's: " + wire);
+    }
+
+    @Test
+    void aKnownLengthKeepsTheContentLengthOfTheApplication() throws IOException {
+        var response = Response.builder()
+                .header("Content-Length", "5")
+                .body(Body.of(HELLO))
+                .build();
+
+        String wire = write(response, true);
+
+        List<String> head = head(wire);
+        assertEquals(
+                1, head.stream().filter(l -> l.startsWith("content-length:")).count(), wire);
+        assertFalse(hasField(head, "transfer-encoding"), wire);
+    }
+
+    @Test
+    void aBodyOfUnknownLengthOnAClosingConnectionKeepsTheContentLengthOfTheApplication() throws IOException {
+        var response = Response.builder()
+                .header("Content-Length", "5")
+                .body(Body.of(new ByteArrayInputStream(HELLO), -1))
+                .build();
+
+        String wire = write(response, false);
+
+        List<String> head = head(wire);
+        assertTrue(head.contains("content-length: 5"), wire);
+        assertFalse(hasField(head, "transfer-encoding"), wire);
+    }
+
+    private static String write(Response response, boolean keepAlive) throws IOException {
+        var out = new ByteArrayOutputStream();
+        new HttpResponseWriter()
+                .write(
+                        response,
+                        ByteBuffer.allocate(16 * 1024),
+                        Channels.newChannel(out),
+                        keepAlive,
+                        HttpMethod.GET,
+                        Duration.ofSeconds(30));
+        return out.toString(StandardCharsets.US_ASCII);
+    }
+
+    /** The field lines of the head, lowercased. */
+    private static List<String> head(String wire) {
+        String head = wire.substring(0, wire.indexOf("\r\n\r\n"));
+        var lines = new ArrayList<String>();
+        for (String line : head.split("\r\n")) lines.add(line.toLowerCase(Locale.ROOT));
+        return lines.subList(1, lines.size());
+    }
+
+    private static boolean hasField(List<String> head, String name) {
+        return head.stream().anyMatch(l -> l.startsWith(name + ":"));
+    }
+}
