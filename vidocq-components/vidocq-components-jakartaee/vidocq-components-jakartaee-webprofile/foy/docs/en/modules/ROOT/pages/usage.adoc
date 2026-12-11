@@ -794,6 +794,9 @@ public class ReportServlet extends HttpServlet { ... }
 
 A descriptor constraint on exactly the same url-pattern wins over the annotation. `ServletRegistration.Dynamic.setServletSecurity` sets the same element programmatically, before the context is initialised.
 
+[#disabled-servlet-security]
+[.tag-new]#NEW# A constraint covers URLs, whatever servlet answers them. The constraint of a servlet declared with `<enabled>false</enabled>` applies to its patterns, although the servlet is never served: the page engine serves the pages on its `*.jsp` pattern, and the default servlet the resources under its other patterns, under it. With a page engine, a constraint set on `getServletRegistration("jsp")` also covers the `jsp-property-group` patterns, which that servlet serves. When two servlets' constraints cover one pattern (the `jsp` registration and a disabled servlet on `*.jsp`, say), they must be the same, or the deployment fails: combined, the weaker would apply. A `security-constraint` of the descriptor on that pattern wins over both.
+
 [#inherited-servlet-security]
 [.tag-new]#NEW# `@ServletSecurity` is inherited (Servlet 6.1 section 13.4.1): a servlet without its own takes the one of its nearest superclass that has one, whether that class is in the application or in a library. A servlet's own annotation replaces the inherited one entirely, method constraints included; nothing is merged. This holds for a servlet declared by `@WebServlet`, by `web.xml` or by `addServlet`, and for a CDI proxy or intercepted subclass of it. The other Servlet annotations (`@MultipartConfig` among them) are not inherited.
 
