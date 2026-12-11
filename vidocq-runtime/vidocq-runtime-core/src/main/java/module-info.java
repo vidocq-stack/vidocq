@@ -58,6 +58,7 @@ module io.vidocq.runtime.core {
     provides io.vidocq.runtime.spi.ApplicationLayer with io.vidocq.runtime.core.InstalledApplicationLayer;
 
     provides io.vidocq.runtime.spi.config.ConfigSource with
+            io.vidocq.runtime.core.config.StartPropertiesConfigSource,
             io.vidocq.runtime.core.config.SystemPropertiesConfigSource,
             io.vidocq.runtime.core.config.EnvConfigSource,
             io.vidocq.runtime.core.config.ExternalFileConfigSource,

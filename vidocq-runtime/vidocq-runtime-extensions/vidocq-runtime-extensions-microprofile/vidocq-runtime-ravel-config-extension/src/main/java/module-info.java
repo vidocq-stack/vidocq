@@ -21,6 +21,7 @@ import io.vidocq.runtime.extensions.microprofile.ravel.ApplicationPropertiesConf
 import io.vidocq.runtime.extensions.microprofile.ravel.ExternalFileConfigSource;
 import io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigExtension;
 import io.vidocq.runtime.extensions.microprofile.ravel.RavelConfigSourceProvider;
+import io.vidocq.runtime.extensions.microprofile.ravel.StartPropertiesMpConfigSource;
 import io.vidocq.runtime.extensions.microprofile.ravel.VidocqProfileConfigSource;
 import io.vidocq.runtime.extensions.microprofile.ravel.VidocqPropertiesConfigSource;
 
@@ -60,5 +61,5 @@ module io.vidocq.runtime.extensions.microprofile.ravel {
     // vidocq.profile to Ravel as mp.config.profile, so vidocq:dev applies the %dev. keys of every source.
     provides org.eclipse.microprofile.config.spi.ConfigSource
             with ExternalFileConfigSource, VidocqPropertiesConfigSource, ApplicationPropertiesConfigSource,
-                    VidocqProfileConfigSource;
+                    VidocqProfileConfigSource, StartPropertiesMpConfigSource;
 }

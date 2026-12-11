@@ -40,6 +40,7 @@ import io.vidocq.runtime.core.report.StartupRecorder;
 import io.vidocq.runtime.core.report.StartupReport;
 import io.vidocq.runtime.core.report.VerbosityResolver;
 import io.vidocq.runtime.spi.ExtensionContext;
+import io.vidocq.runtime.spi.config.StartProperties;
 import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.Suspendable;
 import io.vidocq.runtime.spi.VidocqExtension;
@@ -55,6 +56,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -204,6 +206,22 @@ public final class VidocqBootstrap {
      */
     public VidocqBootstrap banner(BannerMode mode) {
         this.bannerOverride = mode;
+        return this;
+    }
+
+    /**
+     * Gives this boot configuration properties of its own, above the system properties and below nothing else
+     * ({@link StartProperties}): they hold until it stops, or until its boot fails. Call it before
+     * {@link #configure()}.
+     *
+     * <p>Internal: for {@code @VidocqTest(properties)}, which boots the application in the test JVM; no
+     * compatibility promise.</p>
+     *
+     * @param properties the properties, copied
+     * @return this bootstrap
+     */
+    public VidocqBootstrap properties(Map<String, String> properties) {
+        StartProperties.set(properties);
         return this;
     }
 
@@ -566,6 +584,7 @@ public final class VidocqBootstrap {
         } catch (RuntimeException | LinkageError unstopped) {
             LOG.log(System.Logger.Level.ERROR, "Error stopping the failed boot", unstopped);
         } finally {
+            StartProperties.clear();
             shutdownLatch.countDown();
         }
     }
@@ -905,6 +924,7 @@ public final class VidocqBootstrap {
             throw e;
         } finally {
             // released even when the container fails to close, so nobody waits for ever
+            StartProperties.clear();
             shutdownLatch.countDown();
             stopFinished.complete(null);
         }
