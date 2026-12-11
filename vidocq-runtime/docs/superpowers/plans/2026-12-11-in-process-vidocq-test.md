@@ -47,8 +47,10 @@ for tests", §3, §5 item 4, Tests, Decisions taken).
 2. **`@VidocqTest` keeps `properties` only.** `module` and `startupTimeoutSeconds` move to `@VidocqIntegrationTest`
    alone: in-process, the test class lives in the application's module (spec §3), and nothing is waited for over a
    process boundary.
-3. **`VidocqApplication.log()` in-process returns `""`, as documented.** The output is the test JVM's own (spec §3
-   left this to the builder).
+3. **`VidocqApplication.log()` in-process returns what the application logged since its start.** A
+   `java.util.logging` handler on the root logger, installed at the start and removed at the stop, keeps the
+   formatted records: the runtime logs through `System.Logger`, so through JUL. The maintainer approved it on
+   2026-12-11, in place of an empty `log()`.
 4. **JUnit's class order.** `VidocqTestClassOrderer` groups the classes by configuration. The listener sets it as
    `junit.jupiter.testclass.order.default` only when the property is absent; with a user's own orderer, each change
    of configuration restarts the application.
@@ -165,7 +167,7 @@ for tests", §3, §5 item 4, Tests, Decisions taken).
   - `InProcessApplications.java` (package-private: the running application, one at a time)
 - Modify:
   - `VidocqApplication.java`: package-private `static VidocqApplication inProcess(URI url, Runnable stop)`.
-    `log()` returns `""` and `isAlive()` is true until it stops.
+    `log()` returns the records the capture holds (ruling 3) and `isAlive()` is true until it stops.
   - `module-info.java`: `requires org.junit.platform.launcher; requires static jakarta.cdi;
     requires static io.vidocq.runtime.extensions.essentials.chappe; provides ...LauncherSessionListener with ...`.
   - `pom.xml`: the launcher, `jakarta.cdi-api` and the Chappe extension, all `provided`.
@@ -204,7 +206,7 @@ for tests", §3, §5 item 4, Tests, Decisions taken).
   - `HttpTest`:
     - `application.get("/greeting").body()` equals `"hello"`;
     - `@VidocqUrl URI url` has `url.getPort() != 8080` and equals `application.url()`;
-    - `application.log()` is `""`.
+    - `application.log()` contains a line of the startup report (`Vidocq`), and nothing logged before the start.
   - `NotABeanTest` (in a package without a bean, run through `LauncherFactory` and a
     `SummaryGeneratingListener`, the way `VidocqIntegrationTestExtensionTest` runs its fixtures): the failure message starts with
     `com.acme.inprocess.lonely.LonelyTest is not a bean of the application`.
