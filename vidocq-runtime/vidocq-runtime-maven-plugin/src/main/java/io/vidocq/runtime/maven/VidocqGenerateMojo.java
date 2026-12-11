@@ -216,7 +216,7 @@ public class VidocqGenerateMojo extends AbstractMojo {
             String scope = artifact.getScope();
             boolean shipped = org.apache.maven.artifact.Artifact.SCOPE_COMPILE.equals(scope)
                     || org.apache.maven.artifact.Artifact.SCOPE_RUNTIME.equals(scope)
-                    || tests && org.apache.maven.artifact.Artifact.SCOPE_TEST.equals(scope);
+                    || (tests && org.apache.maven.artifact.Artifact.SCOPE_TEST.equals(scope));
             if (shipped && artifact.getFile() != null && "jar".equals(artifact.getType())
                     && !DevOnlyJars.isDevOnly(artifact.getFile().toPath())) {
                 jars.add(EnrichedJars.resolve(buildDirectory, artifact.getFile().toPath()));

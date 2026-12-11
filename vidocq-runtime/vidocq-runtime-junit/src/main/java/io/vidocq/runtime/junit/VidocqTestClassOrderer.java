@@ -43,7 +43,7 @@ public final class VidocqTestClassOrderer implements ClassOrderer {
         List<Class<?>> classes = new ArrayList<>();
         descriptors.forEach(descriptor -> classes.add(descriptor.getTestClass()));
         List<Class<?>> ordered = order(classes, Class::getName, Thread.currentThread().getContextClassLoader());
-        Map<Class<?>, Integer> rank = new IdentityHashMap<>();
+        IdentityHashMap<Class<?>, Integer> rank = new IdentityHashMap<>();
         for (int i = 0; i < ordered.size(); i++) {
             rank.put(ordered.get(i), i);
         }

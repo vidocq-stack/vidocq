@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.StringTokenizer;
 
 /**
  * The context class loader of a test session: JUnit loads the test classes through it. A {@code @VidocqTest} class
@@ -55,7 +56,7 @@ final class TestLayerFacade extends ClassLoader {
 
     private final Map<TestConfiguration, TestApplicationLayer> layers = new LinkedHashMap<>();
     private final Map<TestConfiguration, RuntimeException> failures = new LinkedHashMap<>();
-    private final Map<ClassLoader, TestConfiguration> configurations = new IdentityHashMap<>();
+    private final IdentityHashMap<ClassLoader, TestConfiguration> configurations = new IdentityHashMap<>();
     private final Map<TestConfiguration, Path> directories = new LinkedHashMap<>();
 
     TestLayerFacade(ClassLoader parent) {
@@ -158,7 +159,9 @@ final class TestLayerFacade extends ClassLoader {
             }
         }
         String modulePath = System.getProperty("jdk.module.path", "");
-        for (String entry : modulePath.split(File.pathSeparator)) {
+        StringTokenizer entries = new StringTokenizer(modulePath, File.pathSeparator);
+        while (entries.hasMoreTokens()) {
+            String entry = entries.nextToken();
             if (entry.isBlank()) {
                 continue;
             }

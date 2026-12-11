@@ -41,8 +41,10 @@ class PlainFixture {
 
 @VidocqTest(properties = "x=1")
 class ExplodingFixture {
+    private static final boolean EXPLODE = Boolean.parseBoolean("true");
+
     static {
-        if (Boolean.TRUE) {
+        if (EXPLODE) {
             throw new IllegalStateException("initialised");
         }
     }
@@ -53,7 +55,7 @@ class SubclassFixture extends ConfiguredFixture {
 
 @VidocqTest(properties = "outer=1")
 class OuterFixture {
-    class Inner {
+    static class Inner {
     }
 }
 

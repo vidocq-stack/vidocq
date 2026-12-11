@@ -42,6 +42,8 @@ import java.lang.annotation.Target;
  * test that runs the application in a JVM of its own, a packaged one or with JVM options, uses
  * {@link VidocqIntegrationTest}.</p>
  */
+// A stereotype carries a scope: the rule against a scope on an annotation type is about interfaces and classes.
+@SuppressWarnings("InjectScopeAnnotationOnInterfaceOrAbstractClass")
 @Stereotype
 @Dependent
 @Target(ElementType.TYPE)
