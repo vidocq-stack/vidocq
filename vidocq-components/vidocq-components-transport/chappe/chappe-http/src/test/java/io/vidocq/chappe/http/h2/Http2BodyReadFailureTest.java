@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.io.UncheckedIOException;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -108,6 +109,32 @@ class Http2BodyReadFailureTest {
                 StatusCode.BAD_REQUEST,
                 Http2Connection.clientBodyFailure(
                         new IllegalStateException(new UncheckedIOException(failure)), failure));
+    }
+
+    /**
+     * A read interrupted (the server stops, and interrupts its handlers) is no failure of the client: {@code 503}, not
+     * {@code 400}, and the thread stays interrupted (BUG-20261210-145).
+     */
+    @Test
+    void anInterruptedReadIsNotTheClients() {
+        var stream = new Http2Stream(1, 65_535, 65_535);
+        InputStream body = stream.createBody().asInputStream();
+
+        Thread.currentThread().interrupt();
+        IOException failure;
+        try {
+            failure = assertThrows(IOException.class, body::read);
+            assertTrue(Thread.currentThread().isInterrupted(), "the interrupt is kept");
+        } finally {
+            assertTrue(Thread.interrupted(), "cleared for the next test");
+        }
+
+        assertInstanceOf(InterruptedIOException.class, failure);
+        assertFalse(failure instanceof SocketTimeoutException, "not a timeout");
+        assertSame(failure, stream.bodyReadFailure());
+        assertEquals(
+                StatusCode.SERVICE_UNAVAILABLE,
+                Http2Connection.clientBodyFailure(new UncheckedIOException(failure), stream.bodyReadFailure()));
     }
 
     @Test

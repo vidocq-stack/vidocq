@@ -21,6 +21,7 @@ package io.vidocq.chappe.http.h2;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
@@ -109,13 +110,19 @@ final class Http2BodyInputStream extends InputStream {
         return true;
     }
 
-    /** The next DATA buffer, or {@code null} once the read timeout elapsed. */
+    /**
+     * The next DATA buffer, or {@code null} once the read timeout elapsed. An interrupt (the server stops) fails the
+     * read with an {@link InterruptedIOException}, the interrupt kept: the connection tells it from a failure of the
+     * client (BUG-20261210-145).
+     */
     private ByteBuffer pollData() throws IOException {
         try {
             return stream.pollData();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new IOException("Interrupted while reading HTTP/2 body", e);
+            var interrupted = new InterruptedIOException("Interrupted while reading HTTP/2 body");
+            interrupted.initCause(e);
+            throw interrupted;
         }
     }
 

@@ -21,6 +21,8 @@ package io.vidocq.chappe.http.h2;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SocketChannel;
@@ -1307,7 +1309,8 @@ public final class Http2Connection {
             if (clientFailure != null) {
                 // The client's failure, not the application's: one line at DEBUG, with no stack trace and no value of
                 // the request, where each request of a client that resets its streams logged a WARNING and its stack
-                // trace (BUG-20261210-47). The response does not reach a stream reset meanwhile.
+                // trace (BUG-20261210-47). The response does not reach a stream reset meanwhile. A read interrupted
+                // by the stop of the server is not the application's either: 503, and the same line.
                 LOG.log(
                         System.Logger.Level.DEBUG,
                         () -> "The request body of HTTP/2 stream " + stream.streamId() + " could not be read ("
@@ -1327,13 +1330,17 @@ public final class Http2Connection {
      * {@code bodyReadFailure}, as is or wrapped: {@code 413} for a body past {@code maxRequestSize}, {@code 400} for
      * a stream reset, by the client or for its error, or a read past {@code readTimeout}, as over HTTP/1.1
      * (BUG-20261209-120). {@code null} for any other failure, the application's: a handler that caught the failed
-     * read, then failed for another reason, has a bug of its own.
+     * read, then failed for another reason, has a bug of its own. A read interrupted, which is what the server does to
+     * its handlers when it stops, is no failure of the client: {@code 503} (BUG-20261210-145). A read past its
+     * timeout, a {@link SocketTimeoutException}, is no interrupt.
      */
     static StatusCode clientBodyFailure(Throwable failure, IOException bodyReadFailure) {
         if (!Causes.holds(failure, bodyReadFailure)) return null;
-        return bodyReadFailure instanceof RequestBodyTooLargeException
-                ? StatusCode.PAYLOAD_TOO_LARGE
-                : StatusCode.BAD_REQUEST;
+        if (bodyReadFailure instanceof RequestBodyTooLargeException) return StatusCode.PAYLOAD_TOO_LARGE;
+        if (bodyReadFailure instanceof InterruptedIOException && !(bodyReadFailure instanceof SocketTimeoutException)) {
+            return StatusCode.SERVICE_UNAVAILABLE;
+        }
+        return StatusCode.BAD_REQUEST;
     }
 
     // package-private for Http2ResetStreamGuardsTest

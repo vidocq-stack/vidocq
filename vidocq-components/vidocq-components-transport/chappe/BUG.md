@@ -5,6 +5,25 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-145 — HTTP/2: a body read interrupted by the stop of the server was taken for a failure of the client
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-misc-leftovers`
+- **Module**: `chappe-http` (`Http2BodyInputStream.pollData`, `Http2Connection.clientBodyFailure`)
+- **Origin**: review of the HTTP/2 conformance fixes (BUG-20261210-47); reproduced in a unit test
+- **Symptom**: `Server.stop()` interrupts the handlers (BUG-20261209-113). A handler waiting for DATA failed with a
+  plain `IOException("Interrupted while reading HTTP/2 body")`, which the stream recorded as the failure of its body
+  read: the connection answered `400` and logged the client's failure at `DEBUG`. Harmless (the connection is ending),
+  but the status and the log line named the wrong side.
+- **Minimal repro**: `Http2BodyReadFailureTest.anInterruptedReadIsNotTheClients`: a read on an interrupted thread
+  threw an `IOException`, and `clientBodyFailure` gave `400`.
+- **Cause**: the interrupt was wrapped in an `IOException` that nothing told from a reset or a truncated body.
+- **Fix**: the read throws an `InterruptedIOException` (cause: the `InterruptedException`), the interrupt kept, and
+  `clientBodyFailure` answers it `503 Service Unavailable` with the same `DEBUG` line instead of `400`. A read past its
+  timeout, a `SocketTimeoutException` (also an `InterruptedIOException`), stays `400`. No API change.
+- **Not changed**: over HTTP/1.1 an interrupt closes the channel (`ClosedByInterruptException`), still recorded as a
+  failed read and answered `400`, which the closed connection never sends (read in the code, not reproduced).
+
 ## BUG-20261210-143 — HTTP/1.1: a response could carry both `Content-Length` and `Transfer-Encoding`
 
 - **Date**: 2026-12-11
