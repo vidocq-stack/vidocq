@@ -533,7 +533,14 @@ public final class HttpConnection {
         // bypassing the builder's checks) is refused before any byte: answer 500 and
         // close instead of a truncated or injected head (CHAPPE-008).
         try {
-            writer.write(response, writeBuffer, writeChannel, keepAlive, request.method(), config.writeTimeout());
+            writer.write(
+                    response,
+                    writeBuffer,
+                    writeChannel,
+                    keepAlive,
+                    request.method(),
+                    request.version(),
+                    config.writeTimeout());
         } catch (InvalidResponseHeadException e) {
             LOG.log(System.Logger.Level.WARNING, "Refusing an invalid response head: " + e.getMessage());
             sendError(StatusCode.INTERNAL_SERVER_ERROR, "Internal Server Error");

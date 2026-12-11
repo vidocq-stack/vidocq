@@ -68,8 +68,8 @@ cause hypothesis, and status.
 ## BUG-20261211-57 — HTTP/1.1: a `Transfer-Encoding` of the application is sent to an HTTP/1.0 client
 
 - **Date**: 2026-12-11
-- **Status**: OPEN
-- **Module**: `chappe-http` (`HttpResponseWriter.write`)
+- **Status**: FIXED on `fix/chappe-residuals`
+- **Module**: `chappe-http` (`HttpResponseWriter.Framing`, `HttpResponseWriter.writeAppChunked`)
 - **Origin**: found in review of BUG-20261211-20
 - **Symptom**: a handler that sets `Transfer-Encoding` (`chunked`, `gzip`) answers an HTTP/1.0 request with that
   field. A server must not send `Transfer-Encoding` to a request of HTTP/1.0 (RFC 9112 §6.1): such a client does not
@@ -78,8 +78,14 @@ cause hypothesis, and status.
 - **Minimal repro**: `GET / HTTP/1.0` to a handler returning `Transfer-Encoding: chunked` and the body
   `5\r\nhello\r\n0\r\n\r\n`: the response holds the field, and the client reads the 15 bytes as the body.
 - **Cause**: the writer copies the application's `Transfer-Encoding` whatever the version of the request.
-- **Fix (proposed)**: for an HTTP/1.0 request, refuse such a response (`500`) or decode the application's `chunked`
-  framing and send the bytes delimited by the close; dropping the field alone would leave the framing in the body.
+- **Fix**: the writer now knows the version of the request (`HttpResponseWriter.write` gains an overload taking the
+  `HttpVersion`; the former one writes to an HTTP/1.1 request). To an HTTP/1.0 request the application's
+  `Transfer-Encoding` is never written. A body whose only coding is `chunked` is decoded (as BUG-20261211-56 does over
+  HTTP/1.1) and sent as it decodes, delimited by the end of the connection, its trailers dropped. Any other coding
+  (`gzip`, `gzip, chunked`) can be neither named to the client nor undone: the response is refused before a byte is
+  written, and the connection answers `500` (`HttpResponseWriterFramingTest.anHttp10Client…`,
+  `HttpConnectionFramingTest.anHttp10ClientIsNeverSentATransferEncoding`). A `HEAD`, `204` or `304` answer simply
+  loses the field. Dropping the field alone would have left the chunk framing in the body.
 
 ## BUG-20261211-54 — HTTP/1.1: a `204` and a `304` got `Content-Length: 0`
 

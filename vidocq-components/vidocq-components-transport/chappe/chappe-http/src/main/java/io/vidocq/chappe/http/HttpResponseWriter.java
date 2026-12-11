@@ -233,30 +233,13 @@ public final class HttpResponseWriter {
         int code = status.code();
         String reason = status.reason();
         checkStatusLine(code, reason);
+        Headers headers = response.headers();
+        Framing framing = Framing.of(headers, contentLength, code, method, keepAlive, version == HttpVersion.HTTP_1_0);
         headFlushed = false;
         putStatusLine(code, reason, buffer, channel);
 
-        Headers headers = response.headers();
-        boolean appTransferEncoding = headers.contains(TRANSFER_ENCODING);
-        boolean chunked = contentLength < 0 && !suppressBody && keepAlive && !appTransferEncoding;
-        // A body the application chunked itself is decoded and framed again: written as given, the bytes after its
-        // last chunk reached a client that pipelined a request as the response to it (BUG-20261211-56).
-        boolean appChunked = appTransferEncoding && !suppressBody && lastCodingIsChunked(headers);
-        // A Content-Length of the application that is not the length of the body sent is replaced by it: sent as it
-        // was, it left bytes of the body on a kept-alive connection, or kept the client waiting (BUG-20261211-19).
-        // A 204 never has one, and a 304 only the application's, the length of the representation a 200 would send
-        // (RFC 9110 §8.6): the length of their empty body, 0, was written (BUG-20261211-54). Nor a HEAD answered with
-        // an empty body: 0 is not the length of the body a GET would get, which Chappe cannot know.
-        boolean noContent = code == 204;
-        boolean lengthUnknown = noContent || code == 304 || (method == HttpMethod.HEAD && contentLength == 0);
-        boolean ownLength = contentLength >= 0
-                && !appTransferEncoding
-                && !lengthUnknown
-                && (!headers.contains(CONTENT_LENGTH) || (!suppressBody && !declares(headers, contentLength)));
-        // Never both framings (RFC 9112 §6.2): a Transfer-Encoding drops the Content-Length the application set
-        // (BUG-20261210-143).
-        putHeaders(headers, chunked || appTransferEncoding || ownLength || noContent, buffer, channel);
-        putFraming(contentLength, chunked, ownLength, buffer, channel);
+        putHeaders(headers, framing, buffer, channel);
+        putFraming(contentLength, framing.chunked(), framing.ownLength(), buffer, channel);
 
         // Connection header
         putBytes(keepAlive ? CONNECTION_KEEP_ALIVE : CONNECTION_CLOSE, buffer, channel);
@@ -268,10 +251,10 @@ public final class HttpResponseWriter {
 
         // Body
         if (!suppressBody) {
-            if (chunked) {
+            if (framing.chunked()) {
                 writeBodyChunked(response, body, buffer, channel);
-            } else if (appChunked) {
-                writeAppChunked(body, buffer, channel);
+            } else if (framing.appChunked()) {
+                writeAppChunked(body, !framing.dropTransferEncoding(), buffer, channel);
             } else {
                 writeBody(body, buffer, channel);
             }
@@ -284,10 +267,73 @@ public final class HttpResponseWriter {
     }
 
     /**
-     * Writes the application's headers, but its {@code Content-Length} when {@code dropContentLength}, then {@code
-     * Date}, {@code Server} and {@code X-Chappe-Build} unless the application set them.
+     * How the body of a response goes out, decided before a byte of it is written.
+     *
+     * @param chunked               Chappe chunks a body of unknown length on a kept-alive connection
+     * @param appChunked            the body is one the application chunked itself, decoded (BUG-20261211-56)
+     * @param ownLength             Chappe writes the {@code Content-Length} of a body of known length
+     * @param dropContentLength     the application's {@code Content-Length} is not written
+     * @param dropTransferEncoding  the application's {@code Transfer-Encoding} is not written: the request is of
+     *                              HTTP/1.0 (BUG-20261211-57)
      */
-    private void putHeaders(Headers headers, boolean dropContentLength, ByteBuffer buffer, WritableByteChannel channel)
+    private record Framing(
+            boolean chunked,
+            boolean appChunked,
+            boolean ownLength,
+            boolean dropContentLength,
+            boolean dropTransferEncoding) {
+
+        /**
+         * The framing of a response with {@code headers}, a body of {@code contentLength}, {@code code}, to a request
+         * of {@code method}, on a connection kept alive or not, of HTTP/1.0 or not.
+         *
+         * @throws InvalidResponseHeadException for a transfer coding other than {@code chunked} to an HTTP/1.0 request:
+         *     it can neither be named to such a client (RFC 9112 §6.1) nor undone (BUG-20261211-57)
+         */
+        static Framing of(
+                Headers headers, long contentLength, int code, HttpMethod method, boolean keepAlive, boolean http10) {
+            boolean suppressBody = suppressesBody(method, code);
+            boolean appTransferEncoding = headers.contains(TRANSFER_ENCODING);
+            if (http10 && appTransferEncoding && !suppressBody && !List.of(CHUNKED).equals(transferCodings(headers))) {
+                throw new InvalidResponseHeadException(
+                        "A transfer coding other than chunked cannot be sent to an HTTP/1.0 request");
+            }
+            boolean chunked = contentLength < 0 && !suppressBody && keepAlive && !appTransferEncoding;
+            // A body the application chunked itself is decoded, then framed again or, to an HTTP/1.0 request, sent as
+            // it decodes: written as given, the bytes after its last chunk reached a client that pipelined a request
+            // as the response to it (BUG-20261211-56), and an HTTP/1.0 client read the chunk framing as the body
+            // (BUG-20261211-57).
+            boolean appChunked = appTransferEncoding && !suppressBody && lastCodingIsChunked(headers);
+            // A Content-Length of the application that is not the length of the body sent is replaced by it: sent as
+            // it was, it left bytes of the body on a kept-alive connection, or kept the client waiting
+            // (BUG-20261211-19). A 204 never has one, and a 304 only the application's, the length of the
+            // representation a 200 would send (RFC 9110 §8.6): the length of their empty body, 0, was written
+            // (BUG-20261211-54). Nor a HEAD answered with an empty body: 0 is not the length of the body a GET would
+            // get, which Chappe cannot know.
+            boolean noContent = code == 204;
+            boolean lengthUnknown = noContent || code == 304 || (method == HttpMethod.HEAD && contentLength == 0);
+            boolean ownLength = contentLength >= 0
+                    && !appTransferEncoding
+                    && !lengthUnknown
+                    && (!headers.contains(CONTENT_LENGTH) || (!suppressBody && !declares(headers, contentLength)));
+            // Never both framings (RFC 9112 §6.2): a Transfer-Encoding drops the Content-Length the application set
+            // (BUG-20261210-143).
+            boolean dropContentLength = chunked || appTransferEncoding || ownLength || noContent;
+            return new Framing(chunked, appChunked, ownLength, dropContentLength, http10);
+        }
+
+        /** Whether the application's field {@code name} is left out of the head. */
+        boolean drops(String name) {
+            return (dropContentLength && name.equalsIgnoreCase(CONTENT_LENGTH))
+                    || (dropTransferEncoding && name.equalsIgnoreCase(TRANSFER_ENCODING));
+        }
+    }
+
+    /**
+     * Writes the application's headers, but those {@code framing} drops, then {@code Date}, {@code Server} and {@code
+     * X-Chappe-Build} unless the application set them.
+     */
+    private void putHeaders(Headers headers, Framing framing, ByteBuffer buffer, WritableByteChannel channel)
             throws IOException {
         // Headers — direct write without allocating byte[]
         for (var entry : headers) {
@@ -296,7 +342,7 @@ public final class HttpResponseWriter {
             if (!HeaderFields.isValid(name, value)) {
                 refuseHeader(name);
             }
-            if (dropContentLength && name.equalsIgnoreCase(CONTENT_LENGTH)) continue;
+            if (framing.drops(name)) continue;
             putAsciiString(name, buffer, channel);
             putByte(COLON, buffer, channel);
             putByte(SPACE, buffer, channel);
@@ -582,9 +628,12 @@ public final class HttpResponseWriter {
      * trailers the application wrote. What follows the application's last chunk is never read nor sent; a framing
      * that breaks fails the write with an {@link IOException} before a byte past the last whole piece decoded, and the
      * connection ends without a last chunk, which the client reads as a body cut short (BUG-20261211-56). Chunk
-     * extensions are dropped, which RFC 9112 §7.1.1 lets an intermediary do.
+     * extensions are dropped, which RFC 9112 §7.1.1 lets an intermediary do. Unless {@code frameAgain}, for an
+     * HTTP/1.0 request, the decoded bytes are sent as they are, delimited by the end of the connection, the trailers
+     * dropped (BUG-20261211-57).
      */
-    private void writeAppChunked(Body body, ByteBuffer buffer, WritableByteChannel channel) throws IOException {
+    private void writeAppChunked(Body body, boolean frameAgain, ByteBuffer buffer, WritableByteChannel channel)
+            throws IOException {
         var trailers = new AtomicReference<>(Headers.empty());
         try (InputStream in = body.asInputStream()) {
             var decoded = new ChunkedInputStream(
@@ -595,16 +644,22 @@ public final class HttpResponseWriter {
             int read;
             while ((read = decoded.read(bodyChunk)) != -1) {
                 // A chunk of no byte would be the last one.
-                if (read > 0) {
-                    putAsciiHex(read, buffer, channel);
-                    putBytes(CRLF, buffer, channel);
-                    putBytes(bodyChunk, 0, read, buffer, channel);
-                    putBytes(CRLF, buffer, channel);
-                    flush(buffer, channel);
-                }
+                if (read > 0) putDecoded(read, frameAgain, buffer, channel);
             }
         }
-        writeLastChunk(trailers.get(), buffer, channel);
+        if (frameAgain) writeLastChunk(trailers.get(), buffer, channel);
+    }
+
+    /** Writes and flushes {@code read} bytes of {@link #bodyChunk}, as a chunk when {@code frameAgain}. */
+    private void putDecoded(int read, boolean frameAgain, ByteBuffer buffer, WritableByteChannel channel)
+            throws IOException {
+        if (frameAgain) {
+            putAsciiHex(read, buffer, channel);
+            putBytes(CRLF, buffer, channel);
+        }
+        putBytes(bodyChunk, 0, read, buffer, channel);
+        if (frameAgain) putBytes(CRLF, buffer, channel);
+        flush(buffer, channel);
     }
 
     /**

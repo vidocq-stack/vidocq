@@ -240,6 +240,55 @@ class HttpResponseWriterFramingTest {
         assertFalse(wire.endsWith("0\r\n\r\n"), "no last chunk: " + wire);
     }
 
+    /**
+     * A server must not send {@code Transfer-Encoding} to an HTTP/1.0 client (RFC 9112 §6.1), which does not decode it:
+     * a body the application chunked is sent decoded, delimited by the end of the connection (BUG-20261211-57).
+     */
+    @Test
+    void anHttp10ClientGetsABodyTheApplicationChunkedDecoded() throws IOException {
+        var response = Response.builder()
+                .header("Transfer-Encoding", "chunked")
+                .body(Body.of("5\r\nhello\r\n0\r\nX-Sum: 7\r\n\r\n".getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        String wire = write(response, false, HttpMethod.GET, HttpVersion.HTTP_1_0);
+
+        List<String> head = head(wire);
+        assertFalse(hasField(head, "transfer-encoding"), wire);
+        assertFalse(hasField(head, "content-length"), wire);
+        assertTrue(head.contains("connection: close"), wire);
+        assertTrue(wire.endsWith("\r\n\r\nhello"), wire);
+    }
+
+    /**
+     * A transfer coding other than {@code chunked} cannot be undone for an HTTP/1.0 client, nor named to it: the
+     * response is refused before a byte is written, and the connection answers {@code 500} (BUG-20261211-57).
+     */
+    @Test
+    void anHttp10ClientIsNeverSentACodingItCannotDecode() {
+        var out = new ByteArrayOutputStream();
+        var response = Response.builder()
+                .header("Transfer-Encoding", "gzip")
+                .body(Body.of("coded".getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        assertThrows(
+                InvalidResponseHeadException.class,
+                () -> write(response, false, HttpMethod.GET, HttpVersion.HTTP_1_0, out));
+        assertEquals(0, out.size());
+    }
+
+    /** A {@code HEAD} answer to an HTTP/1.0 client carries no {@code Transfer-Encoding} either (BUG-20261211-57). */
+    @Test
+    void aHeadAnswerToAnHttp10ClientHasNoTransferEncoding() throws IOException {
+        var response =
+                Response.builder().header("Transfer-Encoding", "gzip").build();
+
+        String wire = write(response, false, HttpMethod.HEAD, HttpVersion.HTTP_1_0);
+
+        assertFalse(hasField(head(wire), "transfer-encoding"), wire);
+    }
+
     private static List<String> fields(List<String> head, String name) {
         return head.stream().filter(l -> l.startsWith(name + ":")).toList();
     }

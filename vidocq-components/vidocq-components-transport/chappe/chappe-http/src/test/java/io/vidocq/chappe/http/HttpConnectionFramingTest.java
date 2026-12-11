@@ -230,6 +230,31 @@ class HttpConnectionFramingTest {
         assertEquals(1, lower.split("transfer-encoding: chunked", -1).length - 1, "one answer: " + response);
     }
 
+    /**
+     * An HTTP/1.0 client is never sent {@code Transfer-Encoding} (RFC 9112 §6.1): a body the application chunked
+     * reaches it decoded, delimited by the end of the connection; one under another coding, which it could not decode,
+     * is refused with {@code 500} (BUG-20261211-57).
+     */
+    @ParameterizedTest
+    @CsvSource(
+            delimiter = ';',
+            value = {"chunked; 5\\r\\nhello\\r\\n0\\r\\n\\r\\n; 200; hello", "gzip; coded; 500; Internal Server Error"})
+    void anHttp10ClientIsNeverSentATransferEncoding(String coding, String body, int status, String received)
+            throws IOException {
+        Handler coded = _ -> Response.builder()
+                .header("Transfer-Encoding", coding)
+                .body(Body.of(body.replace("\\r\\n", "\r\n").getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        String response = exchange(coded, "GET /a HTTP/1.0\r\nHost: h\r\n\r\n", false);
+
+        String lower = response.toLowerCase(Locale.ROOT);
+        assertTrue(response.startsWith("HTTP/1.1 " + status + " "), response);
+        assertFalse(lower.contains("transfer-encoding"), response);
+        assertTrue(lower.contains("\r\nconnection: close\r\n"), response);
+        assertTrue(response.endsWith("\r\n\r\n" + received), response);
+    }
+
     /** {@code a|b} as the field lines {@code a CRLF b CRLF}. */
     private static String lines(String fields) {
         return String.join("\r\n", fields.split("\\|", -1)) + "\r\n";
