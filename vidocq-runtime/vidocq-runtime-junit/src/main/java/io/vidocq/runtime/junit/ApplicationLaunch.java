@@ -180,7 +180,9 @@ final class ApplicationLaunch {
         return properties;
     }
 
-    /** {@code devServices}, then {@code @VidocqTest(properties)}, which win since the last {@code -D} does. */
+    /**
+     * {@code devServices}, then {@code @VidocqIntegrationTest(properties)}, which win since the last {@code -D} does.
+     */
     static List<String> properties(List<String> devServices, String[] declared) {
         List<String> properties = new ArrayList<>(devServices);
         properties.addAll(List.of(declared));
@@ -212,7 +214,7 @@ final class ApplicationLaunch {
         for (String property : properties) {
             if (property.indexOf('=') <= 0) {
                 throw new IllegalArgumentException(
-                        "@VidocqTest(properties) takes key=value entries, not '" + property + "'");
+                        "@VidocqIntegrationTest(properties) takes key=value entries, not '" + property + "'");
             }
             command.add("-D" + property);
         }
@@ -250,12 +252,12 @@ final class ApplicationLaunch {
             }
         }
         if (candidates.stream().noneMatch(candidate -> isModule(candidate, module))) {
-            throw new IllegalStateException("@VidocqTest starts the module " + module
+            throw new IllegalStateException("@VidocqIntegrationTest starts the module " + module
                     + ", which no entry of the module path of the tests holds: " + modulePath);
         }
         // An entry the split cannot read may be the runtime: the JVM reports that one.
         if (unreadable.isEmpty() && candidates.stream().noneMatch(candidate -> isModule(candidate, RUNTIME_MODULE))) {
-            throw new IllegalStateException("@VidocqTest starts the application with the runtime module "
+            throw new IllegalStateException("@VidocqIntegrationTest starts the application with the runtime module "
                     + RUNTIME_MODULE + ", which no entry of the module path of the tests holds. The runtime"
                     + " dependencies of the application come from vidocq:test-path: Surefire passes them in "
                     + RUNTIME_PATH_PROPERTY + ", and a test an IDE starts reads them from the file "
@@ -296,7 +298,7 @@ final class ApplicationLaunch {
             }
             warn.accept("vidocq.app.layer=all, the default, cannot split this launch: " + e.getMessage()
                     + " Falling back to vidocq.app.layer=classes. Fix the cause, or set vidocq.app.layer=classes"
-                    + " in @VidocqTest(properties) to silence this.");
+                    + " in @VidocqIntegrationTest(properties) to silence this.");
             return Optional.empty();
         }
     }
@@ -337,8 +339,8 @@ final class ApplicationLaunch {
     }
 
     /**
-     * The module to start: the one {@code @VidocqTest(module)} names, else the module of the test class, which
-     * Surefire and the IDEs patch into the application module, else {@code -Dvidocq.mainModule}.
+     * The module to start: the one {@code @VidocqIntegrationTest(module)} names, else the module of the test class,
+     * which Surefire and the IDEs patch into the application module, else {@code -Dvidocq.mainModule}.
      */
     static String module(String declared, String testClassModule, String mainModuleProperty) {
         if (declared != null && !declared.isBlank()) {
@@ -350,8 +352,9 @@ final class ApplicationLaunch {
         if (mainModuleProperty != null && !mainModuleProperty.isBlank()) {
             return mainModuleProperty;
         }
-        throw new IllegalStateException("@VidocqTest cannot tell which module to start: the test class is not in a"
-                + " named module. Name it with @VidocqTest(module = \"…\") or -Dvidocq.mainModule.");
+        throw new IllegalStateException("@VidocqIntegrationTest cannot tell which module to start: the test class is"
+                + " not in a named module. Name it with @VidocqIntegrationTest(module = \"…\") or"
+                + " -Dvidocq.mainModule.");
     }
 
     /**
@@ -362,8 +365,8 @@ final class ApplicationLaunch {
      */
     static String modulePath(String jdkModulePath, String runtimePath) {
         if (jdkModulePath == null || jdkModulePath.isBlank()) {
-            throw new IllegalStateException("@VidocqTest starts the application from the module path of the tests,"
-                    + " and they run on the class path: give the application a module-info.java, and leave"
+            throw new IllegalStateException("@VidocqIntegrationTest starts the application from the module path of the"
+                    + " tests, and they run on the class path: give the application a module-info.java, and leave"
                     + " Surefire's useModulePath on.");
         }
         if (runtimePath == null || runtimePath.isBlank()) {

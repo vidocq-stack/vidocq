@@ -42,9 +42,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 
 /**
- * The application a {@link VidocqTest} class runs against: a JVM of its own, listening on the loopback address.
- * A test method declares it as a parameter for its URL, its output, or to send it requests; {@link VidocqUrl} gives
- * the URL alone.
+ * The application a {@link VidocqIntegrationTest} class runs against: a JVM of its own, listening on the loopback
+ * address. A test method declares it as a parameter for its URL, its output, or to send it requests; {@link VidocqUrl}
+ * gives the URL alone.
  *
  * <p>The requests go through this jar because a test that Surefire or the IDE patches into the application module
  * reads what that module reads, and an application module does not read {@code java.net.http}.</p>

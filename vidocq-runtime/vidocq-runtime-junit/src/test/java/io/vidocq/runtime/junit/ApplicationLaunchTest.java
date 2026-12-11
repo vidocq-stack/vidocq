@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** What {@code @VidocqTest} runs, worked out before any process starts (Vidocq/vidocq#350). */
+/** What {@code @VidocqIntegrationTest} runs, worked out before any process starts (Vidocq/vidocq#350). */
 class ApplicationLaunchTest {
 
     @TempDir
@@ -83,7 +83,7 @@ class ApplicationLaunchTest {
 
     /**
      * The listener binds port {@code 0} unless the test names a port: a {@code -D} the JVM reads later wins, so the
-     * port of {@code @VidocqTest(properties)} stays as given, and the start reads whichever port was bound.
+     * port of {@code @VidocqIntegrationTest(properties)} stays as given, and the start reads whichever port was bound.
      */
     @Test
     void aPortOfTheTestComesAfterPortZeroAndWins() {
@@ -139,7 +139,7 @@ class ApplicationLaunchTest {
         var e = assertThrows(IllegalArgumentException.class,
                 () -> ApplicationLaunch.command("java", layout, "m", properties, portFile));
 
-        assertEquals("@VidocqTest(properties) takes key=value entries, not 'greeting'", e.getMessage());
+        assertEquals("@VidocqIntegrationTest(properties) takes key=value entries, not 'greeting'", e.getMessage());
     }
 
     /**
@@ -249,8 +249,8 @@ class ApplicationLaunchTest {
         var e = assertThrows(IllegalStateException.class,
                 () -> ApplicationLaunch.layout(modulePath, "com.acme.demo", properties, warnings::add));
 
-        assertEquals("@VidocqTest starts the module com.acme.demo, which no entry of the module path of the tests"
-                + " holds: " + modulePath, e.getMessage());
+        assertEquals("@VidocqIntegrationTest starts the module com.acme.demo, which no entry of the module path of the"
+                + " tests holds: " + modulePath, e.getMessage());
     }
 
     /**
@@ -266,9 +266,10 @@ class ApplicationLaunchTest {
         var e = assertThrows(IllegalStateException.class,
                 () -> ApplicationLaunch.layout(modulePath, "com.acme.demo", properties, warnings::add));
 
-        assertEquals("@VidocqTest starts the application with the runtime module io.vidocq.runtime.core, which no"
-                + " entry of the module path of the tests holds. The runtime dependencies of the application come"
-                + " from vidocq:test-path: Surefire passes them in vidocq.test.runtimePath, and a test an IDE starts"
+        assertEquals("@VidocqIntegrationTest starts the application with the runtime module io.vidocq.runtime.core,"
+                + " which no entry of the module path of the tests holds. The runtime dependencies of the application"
+                + " come from vidocq:test-path: Surefire passes them in vidocq.test.runtimePath,"
+                + " and a test an IDE starts"
                 + " reads them from the file vidocq-test-runtime-path of the build directory, which a Maven build"
                 + " writes. Run \"mvn process-test-classes\" once, and again after a change of dependencies, then"
                 + " start the test again.", e.getMessage());
@@ -306,8 +307,9 @@ class ApplicationLaunchTest {
     void withoutAnyItSaysWhereToNameIt() {
         var e = assertThrows(IllegalStateException.class, () -> ApplicationLaunch.module("", null, null));
 
-        assertEquals("@VidocqTest cannot tell which module to start: the test class is not in a named module."
-                + " Name it with @VidocqTest(module = \"…\") or -Dvidocq.mainModule.", e.getMessage());
+        assertEquals("@VidocqIntegrationTest cannot tell which module to start: the test class is not in a named"
+                + " module. Name it with @VidocqIntegrationTest(module = \"…\") or -Dvidocq.mainModule.",
+                e.getMessage());
     }
 
     @Test
@@ -316,8 +318,8 @@ class ApplicationLaunchTest {
         assertEquals("/a:/b", ApplicationLaunch.modulePath("/a:/b", " "));
 
         var e = assertThrows(IllegalStateException.class, () -> ApplicationLaunch.modulePath(null, "/c.jar"));
-        assertTrue(e.getMessage().startsWith("@VidocqTest starts the application from the module path of the tests,"
-                + " and they run on the class path"), e.getMessage());
+        assertTrue(e.getMessage().startsWith("@VidocqIntegrationTest starts the application from the module path of"
+                + " the tests, and they run on the class path"), e.getMessage());
     }
 
     /**
@@ -426,7 +428,7 @@ class ApplicationLaunchTest {
         }
     }
 
-    /** {@code @VidocqTest(properties)} comes after the dev services' keys: the last {@code -D} wins. */
+    /** {@code @VidocqIntegrationTest(properties)} comes after the dev services' keys: the last {@code -D} wins. */
     @Test
     void thePropertiesOfTheAnnotationOverrideTheDevServices() {
         assertEquals(List.of("vidocq.pool.url=jdbc:postgresql://dev", "vidocq.pool.url=jdbc:h2:mem:t"),

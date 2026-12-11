@@ -32,16 +32,17 @@ import java.time.Duration;
 import java.util.List;
 
 /**
- * Starts the application of a {@link VidocqTest} class once, keeps it in the class's store, which closes it after
- * the last test, and resolves {@link VidocqApplication} and {@link VidocqUrl} parameters. A {@code @Nested} class
- * shares the application of the class that carries the annotation: a store looks up its parents first.
+ * Starts the application of a {@link VidocqIntegrationTest} class (or of a {@link VidocqTest} one, its alias for now)
+ * once, keeps it in the class's store, which closes it after the last test, and resolves {@link VidocqApplication} and
+ * {@link VidocqUrl} parameters. A {@code @Nested} class shares the application of the class that carries the
+ * annotation: a store looks up its parents first.
  */
-public final class VidocqTestExtension implements BeforeAllCallback, ParameterResolver {
+public final class VidocqIntegrationTestExtension implements BeforeAllCallback, ParameterResolver {
 
     private static final ExtensionContext.Namespace NAMESPACE =
-            ExtensionContext.Namespace.create(VidocqTestExtension.class);
+            ExtensionContext.Namespace.create(VidocqIntegrationTestExtension.class);
 
-    private static final System.Logger LOG = System.getLogger(VidocqTestExtension.class.getName());
+    private static final System.Logger LOG = System.getLogger(VidocqIntegrationTestExtension.class.getName());
 
     @Override
     public void beforeAll(ExtensionContext context) {
@@ -73,25 +74,40 @@ public final class VidocqTestExtension implements BeforeAllCallback, ParameterRe
                 VidocqApplication.class);
     }
 
-    /** The test class, or the class enclosing a {@code @Nested} one, that carries {@link VidocqTest}. */
+    /** The test class, or the class enclosing a {@code @Nested} one, that carries the annotation. */
     private static Class<?> annotated(Class<?> testClass) {
         for (Class<?> c = testClass; c != null; c = c.getEnclosingClass()) {
-            if (c.isAnnotationPresent(VidocqTest.class)) {
+            if (c.isAnnotationPresent(VidocqIntegrationTest.class) || c.isAnnotationPresent(VidocqTest.class)) {
                 return c;
             }
         }
-        throw new IllegalStateException(testClass.getName() + " is not annotated @VidocqTest");
+        throw new IllegalStateException(testClass.getName() + " is not annotated @VidocqIntegrationTest");
+    }
+
+    /** The attributes of the annotation, whichever of the two the class carries. */
+    private record Settings(String module, List<String> properties, int startupTimeoutSeconds) {
+
+        static Settings of(Class<?> annotated) {
+            VidocqIntegrationTest integration = annotated.getAnnotation(VidocqIntegrationTest.class);
+            if (integration != null) {
+                return new Settings(integration.module(), List.of(integration.properties()),
+                        integration.startupTimeoutSeconds());
+            }
+            VidocqTest alias = annotated.getAnnotation(VidocqTest.class);
+            return new Settings(alias.module(), List.of(alias.properties()), alias.startupTimeoutSeconds());
+        }
     }
 
     private static VidocqApplication start(Class<?> testClass) {
-        VidocqTest settings = testClass.getAnnotation(VidocqTest.class);
+        Settings settings = Settings.of(testClass);
         String module = ApplicationLaunch.module(settings.module(), testClass.getModule().getName(),
                 System.getProperty("vidocq.mainModule"));
         String modulePath = ApplicationLaunch.modulePath(System.getProperty("jdk.module.path"),
                 ApplicationLaunch.runtimePath(System.getProperty(ApplicationLaunch.RUNTIME_PATH_PROPERTY),
                         ApplicationLaunch.classesOf(testClass.getProtectionDomain().getCodeSource())));
         List<String> properties = ApplicationLaunch.properties(
-                ApplicationLaunch.devServiceProperties(System.getProperties()), settings.properties());
+                ApplicationLaunch.devServiceProperties(System.getProperties()),
+                settings.properties().toArray(String[]::new));
         ApplicationLaunch.Layout layout = ApplicationLaunch.layout(modulePath, module, properties,
                 warning -> LOG.log(System.Logger.Level.WARNING, warning));
         String java = ProcessHandle.current().info().command()

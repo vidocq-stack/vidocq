@@ -49,12 +49,12 @@ import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass
 import static org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder.request;
 
 /**
- * {@link VidocqTest} classes run by the JUnit Platform, against a module named {@code io.vidocq.runtime.core} that
- * this test compiles: its {@code Vidocq} main class answers {@code GET /hello} on the port the extension gives it,
- * with the properties it was launched with (Vidocq/vidocq#350). The application, {@code com.acme.demo}, is a module
- * of its own.
+ * {@link VidocqIntegrationTest} classes, and the {@link VidocqTest} alias, run by the JUnit Platform, against a module
+ * named {@code io.vidocq.runtime.core} that this test compiles: its {@code Vidocq} main class answers
+ * {@code GET /hello} on the port the extension gives it, with the properties it was launched with (Vidocq/vidocq#350).
+ * The application, {@code com.acme.demo}, is a module of its own.
  */
-class VidocqTestExtensionTest {
+class VidocqIntegrationTestExtensionTest {
 
     /** The runtime's main module and class, as {@link ApplicationLaunch} launches them. */
     private static final String MODULE_INFO = """
@@ -163,8 +163,16 @@ class VidocqTestExtensionTest {
     void theExtensionAloneNamesTheMissingAnnotation() {
         TestExecutionSummary summary = run(NotAnnotated.class);
 
-        assertTrue(failures(summary).contains(NotAnnotated.class.getName() + " is not annotated @VidocqTest"),
-                failures(summary));
+        assertTrue(failures(summary).contains(
+                NotAnnotated.class.getName() + " is not annotated @VidocqIntegrationTest"), failures(summary));
+    }
+
+    @Test
+    void theVidocqTestAliasStartsTheApplicationAsBefore() {
+        TestExecutionSummary summary = run(AliasFixture.class);
+
+        assertEquals(1, summary.getTestsSucceededCount(), () -> failures(summary));
+        assertEquals(0, summary.getTotalFailureCount(), () -> failures(summary));
     }
 
     private static TestExecutionSummary run(Class<?> fixture) {
@@ -181,7 +189,7 @@ class VidocqTestExtensionTest {
 
     // Fixtures: static nested classes, which neither Surefire nor JUnit's discovery of this class runs on their own.
 
-    @VidocqTest(module = "com.acme.demo", properties = "greeting=hi")
+    @VidocqIntegrationTest(module = "com.acme.demo", properties = "greeting=hi")
     static class Fixture {
 
         /**
@@ -228,7 +236,7 @@ class VidocqTestExtensionTest {
         }
     }
 
-    @VidocqTest(module = "com.acme.demo")
+    @VidocqIntegrationTest(module = "com.acme.demo")
     static class WrongUrlType {
         @Test
         void port(@VidocqUrl int port) {
@@ -236,7 +244,17 @@ class VidocqTestExtensionTest {
         }
     }
 
-    @ExtendWith(VidocqTestExtension.class)
+    /** Until the in-process {@code @VidocqTest}, the annotation is an alias of {@code @VidocqIntegrationTest}. */
+    @VidocqTest(module = "com.acme.demo", properties = "greeting=hi")
+    static class AliasFixture {
+        @Test
+        void theApplicationAnswers(VidocqApplication application) {
+            assertTrue(application.get("/hello").body().startsWith("hi from com.acme.demo"),
+                    application.get("/hello").body());
+        }
+    }
+
+    @ExtendWith(VidocqIntegrationTestExtension.class)
     static class NotAnnotated {
         @Test
         void nothing() {

@@ -19,9 +19,9 @@
  */
 
 /**
- * {@code @VidocqTest}: the application under test, started in its own JVM for a test class (Vidocq/vidocq#350).
- * Surefire's module-path mode leaves this test-scope jar on the class path, where JUnit finds the extension through
- * {@code @ExtendWith}; the module descriptor serves a build that puts it on the module path.
+ * {@code @VidocqIntegrationTest}: the application under test, started in its own JVM for a test class
+ * (Vidocq/vidocq#350). Surefire's module-path mode leaves this test-scope jar on the class path, where JUnit finds
+ * the extension through {@code @ExtendWith}; the module descriptor serves a build that puts it on the module path.
  */
 module io.vidocq.runtime.junit {
     requires org.junit.jupiter.api;

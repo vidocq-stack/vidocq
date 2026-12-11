@@ -26,7 +26,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * The base URL of the application a {@link VidocqTest} class started, {@code http://127.0.0.1:<port>}, on a
+ * The base URL of the application a {@link VidocqIntegrationTest} class started, {@code http://127.0.0.1:<port>}, on a
  * parameter of type {@link java.net.URI} or {@link String}.
  */
 @Target(ElementType.PARAMETER)

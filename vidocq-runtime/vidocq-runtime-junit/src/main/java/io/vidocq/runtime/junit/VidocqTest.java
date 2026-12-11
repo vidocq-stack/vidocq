@@ -29,25 +29,16 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Starts the application before the first test of the class and stops it after the last one. The application runs
- * in its own JVM, booted by the runtime's own main from the module path of the tests, with its HTTP listener on a
- * port of {@code 127.0.0.1} the system picks as the listener binds it, which the listener then writes to a file the
- * start reads, whatever the logging configuration of the application; a test method gets its URL through a
- * {@link VidocqUrl} parameter, or the {@link VidocqApplication} itself.
- *
- * <pre>{@code
- * @VidocqTest
- * class HelloResourceTest {
- *     @Test
- *     void saysHello(@VidocqUrl URI base) throws Exception { … }
- * }
- * }</pre>
+ * For now an alias of {@link VidocqIntegrationTest}, with the same attributes and the same behaviour: the application
+ * runs in its own JVM and the test reaches it over HTTP. A coming version makes {@code @VidocqTest} start the
+ * application in the JVM of the test, with its beans injected into the test class, as {@code @QuarkusTest} does;
+ * a test that must keep the application in its own JVM says so with {@link VidocqIntegrationTest}.
  */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @Documented
 @Inherited
-@ExtendWith(VidocqTestExtension.class)
+@ExtendWith(VidocqIntegrationTestExtension.class)
 public @interface VidocqTest {
 
     /** System properties of the application, {@code key=value} each; they win over {@code vidocq.properties}. */

@@ -50,7 +50,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  * Starting, waiting for and stopping an application process, with single-file Java programs in its place: what the
  * runtime does once started is the business of the examples' tests (Vidocq/vidocq#350). Each program binds port
  * {@code 0} and writes the port it got to the file its first argument names, in one move, as the {@code default}
- * Chappe listener does under {@link VidocqTest}. None logs a line: the start does not depend on the logging
+ * Chappe listener does under {@link VidocqIntegrationTest}. None logs a line: the start does not depend on the logging
  * configuration of the application.
  */
 class VidocqApplicationTest {
