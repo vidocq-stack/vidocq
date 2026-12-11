@@ -181,6 +181,23 @@ A bean injects `HttpServletRequest`, `HttpSession` and `ServletContext`, with no
 
 REST resources and servlets share the server, side by side by default: xref:{page-component-version}@foy::integration.adoc#next-to-rest[Foy, next to REST]. [[rest-as-servlet]]The resources can also run inside Foy: xref:{page-component-version}@cassini::vidocq-extension.adoc#rest-as-servlet[REST as a Servlet], chosen by xref:{page-component-version}@cassini::configuration.adoc#rest-mode-explained[`vidocq.rest.mode`].
 
+[#rest-as-servlet-needs]
+When `vidocq.rest.mode` resolves to `servlet`, `cassini-servlet` registers one Servlet for each `Application` subclass
+that declares an `@ApplicationPath` (`"/"` for the root), and creates that application by reflection when the Servlet
+starts. Two things follow, which the start checks:
+
+* without such a class, no resource is served as a Servlet: the start logs a WARNING naming the resources and the ways
+out, adding the class, declaring the Servlet in `web.xml`, or `vidocq.rest.mode=chappe`. A WARNING and not a failure,
+since a `web.xml` may declare the Servlet;
+* on the module path, the application's module exports the package of that class to `io.vidocq.cassini.servlet` (an
+`opens` works too). Without it, the Servlet cannot create the application and would answer `500` to every request: the
+start stops, naming the line to add to `module-info.java`:
++
+[source,java]
+----
+exports com.example.api to io.vidocq.cassini.servlet;
+----
+
 [#servlet-declarative-mount]
 === Declarative mount
 
@@ -279,9 +296,7 @@ only, those of MicroProfile Health, Metrics and OpenAPI (packages `io.vidocq.kno
 resources and the ways out:
 
 * remove the mount: Foy serves the resources, behind its security. Foy registers one servlet for each `Application`
-subclass that declares an `@ApplicationPath`: without one, no resource is served as a Servlet. And for now only on
-the class path: on the module path no resource is served as a Servlet (BUG-20261210-123), so choose another way out
-there;
+subclass that declares an `@ApplicationPath`: without one, no resource is served as a Servlet (<<rest-as-servlet-needs>>);
 * restrict the mount to the operations endpoints, `include-packages=io.vidocq.knock` for the health probes:
 +
 [source,properties]

@@ -438,10 +438,17 @@ message naming the mount, the resources and the ways out. A mount of the operati
 Health, Metrics and OpenAPI, `include-packages=io.vidocq.knock` for instance) starts as before. An application that
 meant to serve resources on such a mount, outside the security of Foy, sets
 `vidocq.http.mount.<name>.outside-servlet-security=true`, or `vidocq.rest.mode=chappe` for every resource. Removing
-the mount hands the resources to Foy only when an `Application` subclass declares their `@ApplicationPath`, and only
-on the class path for now: on the module path no resource is served as a Servlet (BUG-20261210-123). See
+the mount hands the resources to Foy only when an `Application` subclass declares their `@ApplicationPath`. See
 xref:modules/vidocq-runtime-extensions.adoc#restful-mount-servlet-mode[a `restful` mount when the resources run inside
 Foy].
+
+On the module path, REST as a Servlet now serves the resources in the tests too: the class index of the test
+compilation no longer hides the application's classes from `cassini-servlet` (BUG-20261210-123). The application's
+module exports the package of its `@ApplicationPath` class to `io.vidocq.cassini.servlet`, which creates it by
+reflection: without it the start stops, naming the line to add (BUG-20261211-72), where the Servlet answered `500` to
+every request. Without such a class at all, the start logs a WARNING, where it said the resources were served as a
+Servlet (BUG-20261211-71). See xref:modules/vidocq-runtime-extensions.adoc#rest-as-servlet-needs[what REST as a Servlet
+needs].
 
 == Next steps
 

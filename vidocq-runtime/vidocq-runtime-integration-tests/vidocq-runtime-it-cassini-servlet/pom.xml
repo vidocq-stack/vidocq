@@ -2,8 +2,9 @@
 <!--
     REST as a Servlet of the Foy deployment (cassini-servlet), next to declarative restful mounts: the test application
     is compiled with the Servlet and REST codegen bundles, and the test boots the assembled runtime, then talks HTTP to
-    it. On the class path: on the module path, Foy hands CassiniServletInitializer no Application class, and no
-    resource is served as a Servlet (BUG-20261210-123). With cassini-servlet and Foy both there, vidocq.rest.mode resolves to servlet: the
+    it. On the module path, as Vidocq runs an application: Surefire patches the test output into the module, and the
+    test compilation's Foy class index hid the application's, so no resource was served as a Servlet
+    (BUG-20261210-123). With cassini-servlet and Foy both there, vidocq.rest.mode resolves to servlet: the
     resources are served by Foy, behind its security constraints. A restful mount is served by Chappe, before Foy, and
     outside its security: the runtime refuses one that would serve the application's resources (BUG-20261210-121), and
     keeps one that serves the platform's operations endpoints (MicroProfile Health).
@@ -29,8 +30,6 @@
         <gpg.skip>true</gpg.skip>
         <!-- SonarQube: test vehicle, its main code only exists for its own tests (Vidocq/vidocq#284). -->
         <sonar.skip>true</sonar.skip>
-        <!-- On the class path on purpose: see the description above. -->
-        <vidocq.moduleinfo.failOnMissing>false</vidocq.moduleinfo.failOnMissing>
     </properties>
 
     <dependencies>
@@ -109,6 +108,18 @@
                         <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
                     </dependency>
                 </dependencies>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- @{argLine} keeps the JaCoCo agent of the quality profile (vidocq-parent). -->
+                    <argLine>
+                        @{argLine}
+                        --add-modules java.net.http
+                        --add-reads io.vidocq.runtime.it.restservlet=java.net.http,java.logging
+                    </argLine>
+                </configuration>
             </plugin>
             <plugin>
                 <groupId>org.sonatype.central</groupId>
