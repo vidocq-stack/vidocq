@@ -673,8 +673,9 @@
   `AsyncContext.dispatch(ServletContext, String)` an absolute one used to resolve in the original context
   (`CrossContextAsyncDispatchEndToEndTest`). The application-facing contract of
   `getRequestDispatcher` (a decoded path, the first `?` starts the query) is unchanged.
-- Open: Ibarra's `PageContext.forward`/`include` (`IbarraPageContext.dispatcher`) joins a relative page path to the
-  decoded request path and hands it to `ServletContext.getRequestDispatcher` the same way.
+- Ibarra's `PageContext.forward`/`include` (`IbarraPageContext.dispatcher`) joined a relative page path to the
+  decoded request path and handed it to `ServletContext.getRequestDispatcher` the same way: fixed as Ibarra's
+  BUG-20261210-172, which lets the request resolve such a path.
 
 ## BUG-20261204-11 — A filter that cannot start is left out, and the URLs it guards are served without it
 

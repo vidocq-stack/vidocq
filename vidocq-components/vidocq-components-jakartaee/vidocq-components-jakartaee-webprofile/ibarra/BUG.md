@@ -1,5 +1,24 @@
 # BUG.md — Ibarra
 
+## BUG-20261210-172 · 2026-12-10 · A relative page dispatch split on a decoded '?' of the request path
+
+- Symptom: a page served by a `jsp-file` servlet on `/p/*` includes the relative `view`; `/p/admin` is another
+  servlet (exact mapping). `GET /p/admin%3F/x` included `/p/admin` instead of `/p/admin?/view`. The same held for
+  `jsp:forward` (`/f/*`), and for a relative include from a page that is itself included under such a path. A
+  security constraint applies to the client's request only (Servlet 6.1 section 13.8), so the dispatch reached a
+  resource the client could not request, or added a query the client chose.
+- Repro: `FoyHttpPagesTest.assertRelativeDispatchKeepsADecodedQuestionMark` (`ibarra-foy`, over HTTP on Foy) and
+  `PageRuntimeTest.relativeDispatchUnderADecodedQuestionMarkIsResolvedByTheRequest` (`ibarra-core`).
+- Cause: `IbarraPageContext.dispatcher` joined the relative path to the decoded current path (servlet path and path
+  info, or the include attributes during an include) and handed the result to `ServletContext.getRequestDispatcher`,
+  which splits at the first `?`. The client's `%3F` decodes to a `?` of a segment, so the dispatch path was cut where
+  the client chose. Foy fixed the same defect in its own requests (BUG-20261204-12) and left this one open.
+- Status: FIXED on `fix/peano-ibarra-bounds`. While the parent of the current path holds no `?`, the dispatch goes
+  through `ServletContext.getRequestDispatcher` as before. Otherwise the page request resolves the relative path
+  (`ServletRequest.getRequestDispatcher`, section 9.1): Foy resolves it against the current, or included, path and
+  takes the query from the page's own `?` only. `GET /p/admin%3F/x` now includes `/p/admin?/view`, the front page
+  again, with path info `/admin?/view`.
+
 ## BUG-20261205-01 · 2026-12-04 · A tag file that the web root and the classes both hold fails the build
 
 - Symptom: a Vidocq application with `src/main/resources/WEB-INF/tags/price.tag` does not build:

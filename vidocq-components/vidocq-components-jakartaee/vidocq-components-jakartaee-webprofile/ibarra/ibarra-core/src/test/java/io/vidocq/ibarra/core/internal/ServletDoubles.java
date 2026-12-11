@@ -110,6 +110,9 @@ jakarta.servlet.http.Cookie[] cookies;
 Session session;
 int sessionCalls;
 String servletPath = "/pages/view.jsp";
+String pathInfo;
+/** Dispatchers by the relative path the request resolves itself, as a container does it. */
+final java.util.Map<String,jakarta.servlet.RequestDispatcher> relativeDispatchers = new java.util.HashMap<>();
     @Override public java.lang.String getAuthType() { throw new UnsupportedOperationException("getAuthType"); }
     @Override public jakarta.servlet.http.Cookie[] getCookies() { return cookies; }
     @Override public long getDateHeader(java.lang.String a0) { throw new UnsupportedOperationException("getDateHeader"); }
@@ -123,7 +126,7 @@ String servletPath = "/pages/view.jsp";
     @Override public java.util.Enumeration<java.lang.String> getHeaderNames() { return java.util.Collections.enumeration(headers.keySet()); }
     @Override public int getIntHeader(java.lang.String a0) { throw new UnsupportedOperationException("getIntHeader"); }
     @Override public java.lang.String getMethod() { return "GET"; }
-    @Override public java.lang.String getPathInfo() { return null; }
+    @Override public java.lang.String getPathInfo() { return pathInfo; }
     @Override public java.lang.String getPathTranslated() { throw new UnsupportedOperationException("getPathTranslated"); }
     @Override public java.lang.String getContextPath() { return ""; }
     @Override public java.lang.String getQueryString() { throw new UnsupportedOperationException("getQueryString"); }
@@ -172,7 +175,10 @@ String servletPath = "/pages/view.jsp";
     @Override public java.util.Locale getLocale() { throw new UnsupportedOperationException("getLocale"); }
     @Override public java.util.Enumeration<java.util.Locale> getLocales() { throw new UnsupportedOperationException("getLocales"); }
     @Override public boolean isSecure() { throw new UnsupportedOperationException("isSecure"); }
-    @Override public jakarta.servlet.RequestDispatcher getRequestDispatcher(java.lang.String a0) { throw new UnsupportedOperationException("getRequestDispatcher"); }
+    @Override public jakarta.servlet.RequestDispatcher getRequestDispatcher(java.lang.String a0) {
+        if (a0.startsWith("/") || !relativeDispatchers.containsKey(a0)) throw new UnsupportedOperationException("getRequestDispatcher");
+        return relativeDispatchers.get(a0);
+    }
     @Override public int getRemotePort() { throw new UnsupportedOperationException("getRemotePort"); }
     @Override public java.lang.String getLocalName() { throw new UnsupportedOperationException("getLocalName"); }
     @Override public java.lang.String getLocalAddr() { throw new UnsupportedOperationException("getLocalAddr"); }

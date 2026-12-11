@@ -60,6 +60,7 @@ class FoyHttpPagesTest {
                 assertTagsImportsAndFunctions(client, base);
                 assertApplicationAndSessionScopes(client, base);
                 assertNamedTagsAndProtectedResources(client, base);
+                assertRelativeDispatchKeepsADecodedQuestionMark(client, base);
             }
         } finally { try { if (deployed) container.undeploy(archive); } finally { container.stop(); } }
         assertEquals("1:1", Files.readString(directory.resolve("listener-destroyed.txt")));
@@ -118,6 +119,19 @@ class FoyHttpPagesTest {
         assertEquals("<b title=\"&quot;&amp;\">label</b>:1:BB!", get(client, base + "/static-named-tags.jspx").body());
         assertEquals(404, get(client, base + "/missing.jsp").statusCode());
         assertEquals(404, get(client, base + "/WEB-INF/secret.jsp").statusCode());
+    }
+
+    /**
+     * BUG-20261210-172: a page on a prefix mapping includes or forwards to the relative {@code view}. The client's
+     * {@code %3F} decodes to a {@code ?} of the path info; joined to the relative path and handed to
+     * {@code ServletContext.getRequestDispatcher}, it cut the dispatch path at {@code /p/admin}, another servlet.
+     * The nested include resolves against the included path, which holds the {@code ?} too.
+     */
+    private static void assertRelativeDispatchKeepsADecodedQuestionMark(HttpClient client, String base) throws Exception {
+        assertEquals("ADMIN", get(client, base + "/p/admin").body());
+        assertEquals("[[front:/admin?/view]]", get(client, base + "/p/admin%3F/x").body());
+        assertEquals("forwarded:/admin?/view", get(client, base + "/f/admin%3F/x").body());
+        assertEquals("[[front:/a/view]]", get(client, base + "/p/a/x").body());
     }
 
     private static HttpResponse<String> get(HttpClient client, String url) throws Exception {
@@ -296,6 +310,12 @@ class FoyHttpPagesTest {
         Files.writeString(web.resolve("document.jspx"), "<jsp:root xmlns:jsp='http://java.sun.com/JSP/Page' version='4.0'><jsp:directive.page session='false'/><jsp:text>XML</jsp:text></jsp:root>");
         Files.writeString(web.resolve("include.jsp"), "<%@ page session='false' %>before<jsp:include page='/piece.jsp' flush='false'/>after");
         Files.writeString(web.resolve("WEB-INF/secret.jsp"), "<%@ page session='false' %>SECRET");
+        Files.writeString(web.resolve("admin.jsp"), "<%@ page session='false' %>ADMIN");
+        Files.writeString(web.resolve("front.jsp"), "<%@ page session='false' %><% Object depth = request.getAttribute(\"depth\");"
+                + " int level = depth == null ? 0 : (Integer) depth; request.setAttribute(\"depth\", level + 1);"
+                + " if (level < 2) { %>[<jsp:include page='view' flush='false'/>]<% } else { %>front:<%= request.getAttribute(\"jakarta.servlet.include.path_info\") %><% } %>");
+        Files.writeString(web.resolve("forward.jsp"), "<%@ page session='false' %><% if (request.getAttribute(\"jakarta.servlet.forward.path_info\") == null) { %>"
+                + "<jsp:forward page='view'/><% } else { %>forwarded:<%= request.getPathInfo() %><% } %>");
         new PagePrecompiler().precompile(web, output, paths(true), null, GenerationOptions.DEFAULT);
         assertNull(System.getProperty("ibarra.import.initialized"), "Import discovery initialized application code");
         assertNull(System.getProperty("ibarra.external.initialized"), "Direct TLD discovery initialized application code");
@@ -303,6 +323,12 @@ class FoyHttpPagesTest {
                 <web-app xmlns="https://jakarta.ee/xml/ns/jakartaee" version="6.1">
                   <servlet><servlet-name>named</servlet-name><jsp-file>/index.jsp</jsp-file></servlet>
                   <servlet-mapping><servlet-name>named</servlet-name><url-pattern>/named</url-pattern></servlet-mapping>
+                  <servlet><servlet-name>front</servlet-name><jsp-file>/front.jsp</jsp-file></servlet>
+                  <servlet-mapping><servlet-name>front</servlet-name><url-pattern>/p/*</url-pattern></servlet-mapping>
+                  <servlet><servlet-name>forward</servlet-name><jsp-file>/forward.jsp</jsp-file></servlet>
+                  <servlet-mapping><servlet-name>forward</servlet-name><url-pattern>/f/*</url-pattern></servlet-mapping>
+                  <servlet><servlet-name>admin</servlet-name><jsp-file>/admin.jsp</jsp-file></servlet>
+                  <servlet-mapping><servlet-name>admin</servlet-name><url-pattern>/p/admin</url-pattern><url-pattern>/f/admin</url-pattern></servlet-mapping>
                 </web-app>
                 """);
         Path jar = directory.resolve("application.jar");

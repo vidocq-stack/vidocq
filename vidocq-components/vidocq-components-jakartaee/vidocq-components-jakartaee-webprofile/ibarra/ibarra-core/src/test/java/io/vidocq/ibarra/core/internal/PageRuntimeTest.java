@@ -419,6 +419,32 @@ class PageRuntimeTest {
         assertEquals(1, target.includes);
     }
 
+    /** BUG-20261210-172: a decoded '?' of the current path never starts the query of a relative dispatch. */
+    @Test
+    void relativeDispatchUnderADecodedQuestionMarkIsResolvedByTheRequest() throws Exception {
+        var web = new Web();
+        web.request.servletPath = "/p";
+        web.request.pathInfo = "/admin?/x";
+        var protectedPage = web.dispatch("/p/admin");
+        var relative = new Dispatch();
+        web.request.relativeDispatchers.put("view", relative);
+        var pc = web.open(false, null);
+        pc.include("view", false);
+        pc.forward("view");
+        assertEquals(1, relative.includes);
+        assertEquals(1, relative.forwards);
+        assertEquals(0, protectedPage.includes + protectedPage.forwards);
+        assertNull(web.context.lastDispatchPath);
+        var included = new Web();
+        included.request.setAttribute(RequestDispatcher.INCLUDE_SERVLET_PATH, "/p");
+        included.request.setAttribute(RequestDispatcher.INCLUDE_PATH_INFO, "/admin?/view");
+        var nested = new Dispatch();
+        included.request.relativeDispatchers.put("part.jsp", nested);
+        included.open(false, null).include("part.jsp", false);
+        assertEquals(1, nested.includes);
+        assertNull(included.context.lastDispatchPath);
+    }
+
     @Test
     void errorPageReceivesStandardErrorAttributesAndOriginalThrowable() throws Exception {
         var web = new Web();

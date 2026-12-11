@@ -240,25 +240,42 @@ final class IbarraPageContext extends PageContext implements io.vidocq.ibarra.sp
         return pageOut;
     }
 
+    /**
+     * The dispatcher of a page path: absolute, or relative to the current page (the included one during an
+     * include). The current path is decoded, so it may hold a {@code '?'} the client sent as {@code %3F}; joined to
+     * the relative path, {@code ServletContext.getRequestDispatcher} would take it for the start of the query and
+     * dispatch to the resource the client chose (BUG-20261210-172). Such a path is resolved by the request, which
+     * keeps its path apart from the query of {@code path}.
+     */
     private RequestDispatcher dispatcher(String path) throws ServletException {
         Objects.requireNonNull(path);
-        if (!path.startsWith("/")) {
-            Object included = pageRequest.getAttribute(RequestDispatcher.INCLUDE_SERVLET_PATH);
-            Object includedPathInfo = pageRequest.getAttribute(RequestDispatcher.INCLUDE_PATH_INFO);
-            String current;
-            if (included instanceof String servletPath) {
-                current = servletPath + (includedPathInfo instanceof String pathInfo ? pathInfo : "");
-            } else if (pageRequest instanceof HttpServletRequest http) {
-                String pathInfo = http.getPathInfo();
-                current = http.getServletPath() + (pathInfo == null ? "" : pathInfo);
-            } else {
-                current = "/";
-            }
-            path = current.substring(0, current.lastIndexOf('/') + 1) + path;
+        String target = path;
+        RequestDispatcher dispatcher;
+        if (path.startsWith("/")) {
+            dispatcher = servletContext.getRequestDispatcher(path);
+        } else {
+            String current = currentPath();
+            String parent = current.substring(0, current.lastIndexOf('/') + 1);
+            target = parent + path;
+            dispatcher = parent.indexOf('?') < 0 ? servletContext.getRequestDispatcher(target)
+                    : pageRequest.getRequestDispatcher(path);
         }
-        var dispatcher = servletContext.getRequestDispatcher(path);
-        if (dispatcher == null) throw new ServletException("No dispatcher for " + path);
+        if (dispatcher == null) throw new ServletException("No dispatcher for " + target);
         return dispatcher;
+    }
+
+    /** The decoded path of the current page: the included path during an include, else the request's. */
+    private String currentPath() {
+        Object included = pageRequest.getAttribute(RequestDispatcher.INCLUDE_SERVLET_PATH);
+        Object includedPathInfo = pageRequest.getAttribute(RequestDispatcher.INCLUDE_PATH_INFO);
+        if (included instanceof String servletPath) {
+            return servletPath + (includedPathInfo instanceof String pathInfo ? pathInfo : "");
+        }
+        if (pageRequest instanceof HttpServletRequest http) {
+            String pathInfo = http.getPathInfo();
+            return http.getServletPath() + (pathInfo == null ? "" : pathInfo);
+        }
+        return "/";
     }
 
     @Override
