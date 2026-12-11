@@ -29,7 +29,7 @@ import jakarta.json.JsonValue;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.function.Consumer;
+import java.util.Map;
 
 /**
  * Immutable {@link JsonPointer} implementation conforming to RFC 6901.
@@ -203,48 +203,63 @@ public final class ChampollionJsonPointer implements JsonPointer {
     // ===== Mutations (return NEW structure) =====
 
     @Override public <T extends JsonStructure> T add(T target, JsonValue value) {
-        return mutate(target, Op.ADD, value, NOT_TOLD);
+        return mutate(target, Op.ADD, value);
     }
 
     @Override public <T extends JsonStructure> T replace(T target, JsonValue value) {
-        return mutate(target, Op.REPLACE, value, NOT_TOLD);
+        return mutate(target, Op.REPLACE, value);
     }
 
     @Override public <T extends JsonStructure> T remove(T target) {
-        return mutate(target, Op.REMOVE, null, NOT_TOLD);
+        return mutate(target, Op.REMOVE, null);
     }
 
-    /** {@link #add(JsonStructure, JsonValue)}, handing each container of {@code target} it rebuilds to {@code replaced}. */
-    <T extends JsonStructure> T add(T target, JsonValue value, Consumer<JsonValue> replaced) {
-        return mutate(target, Op.ADD, value, replaced);
+    /** What a JSON Patch is told of each change it makes in place, to keep the levels it counted (BUG-20261210-65). */
+    @FunctionalInterface
+    interface InPlaceChange {
+        /**
+         * @param before  the containers on the way down, the root first, as they were before the change
+         * @param drafts  the drafts that now stand at the same places: each is the container of {@code before} at the
+         *                same index or a draft copy of it; empty when the change replaced the whole document
+         * @param removed the value the change took out of the last draft, {@code null} when none
+         * @param added   the value the change put into it, or in place of the whole document; {@code null} for a remove
+         */
+        void changed(List<JsonValue> before, List<JsonValue> drafts, JsonValue removed, JsonValue added);
     }
 
-    /** {@link #replace(JsonStructure, JsonValue)}, handing each container it rebuilds to {@code replaced}. */
-    <T extends JsonStructure> T replace(T target, JsonValue value, Consumer<JsonValue> replaced) {
-        return mutate(target, Op.REPLACE, value, replaced);
+    /**
+     * {@link #add(JsonStructure, JsonValue)} for a JSON Patch: changes in place the drafts of {@code drafts}, making
+     * one of each container on the way that is none yet (BUG-20261210-65), and tells {@code changed} what it did.
+     * Returns the root, which may be a draft.
+     */
+    JsonStructure addInPlace(JsonStructure target, JsonValue value, PatchDrafts drafts, InPlaceChange changed) {
+        return mutateInPlace(target, Op.ADD, value, drafts, changed);
     }
 
-    /** {@link #remove(JsonStructure)}, handing each container it rebuilds to {@code replaced}. */
-    <T extends JsonStructure> T remove(T target, Consumer<JsonValue> replaced) {
-        return mutate(target, Op.REMOVE, null, replaced);
+    /** {@link #replace(JsonStructure, JsonValue)} for a JSON Patch, as {@link #addInPlace}. */
+    JsonStructure replaceInPlace(JsonStructure target, JsonValue value, PatchDrafts drafts, InPlaceChange changed) {
+        return mutateInPlace(target, Op.REPLACE, value, drafts, changed);
+    }
+
+    /** {@link #remove(JsonStructure)} for a JSON Patch, as {@link #addInPlace}. */
+    JsonStructure removeInPlace(JsonStructure target, PatchDrafts drafts, InPlaceChange changed) {
+        return mutateInPlace(target, Op.REMOVE, null, drafts, changed);
     }
 
     private enum Op { ADD, REPLACE, REMOVE }
 
-    /** Told of no replaced container: the mutations of the public API. */
-    private static final Consumer<JsonValue> NOT_TOLD = _ -> { };
-
     @SuppressWarnings("unchecked")
-    private <T extends JsonStructure> T mutate(T target, Op op, JsonValue value, Consumer<JsonValue> replaced) {
+    private <T extends JsonStructure> T mutate(T target, Op op, JsonValue value) {
         requireValidPointer();
-        if (tokens.isEmpty()) {
-            // Empty pointer = replace the whole document (add/replace) or forbidden (remove).
-            if (op == Op.REMOVE) throw new JsonException("Cannot remove root document");
-            if (!(value instanceof JsonStructure s)) throw new JsonException("Root replacement must be object or array");
-            replaced.accept(target);
-            return (T) s;
-        }
-        return (T) mutateAlong(target, op, value, replaced);
+        if (tokens.isEmpty()) return (T) newRoot(op, value);
+        return (T) mutateAlong(target, op, value);
+    }
+
+    /** Empty pointer: the value replaces the whole document (add, replace); the document cannot be removed. */
+    private static JsonStructure newRoot(Op op, JsonValue value) {
+        if (op == Op.REMOVE) throw new JsonException("Cannot remove root document");
+        if (!(value instanceof JsonStructure s)) throw new JsonException("Root replacement must be object or array");
+        return s;
     }
 
     /** The number of reference tokens: the level, below the root, of the value this pointer names. */
@@ -255,11 +270,9 @@ public final class ChampollionJsonPointer implements JsonPointer {
     /**
      * Walks down to the parent of the last token, mutates it, then builds each container on the way back up with its
      * new child. The walk keeps the containers in a list, not in stack frames: a pointer of thousands of tokens into
-     * a document built in memory recursed once per token and overflowed the stack (BUG-20261210-63). Once the new
-     * document is built, each container it replaces, from the root down to the one the last token changed, is handed
-     * to {@code replaced}.
+     * a document built in memory recursed once per token and overflowed the stack (BUG-20261210-63).
      */
-    private JsonValue mutateAlong(JsonValue target, Op op, JsonValue value, Consumer<JsonValue> replaced) {
+    private JsonValue mutateAlong(JsonValue target, Op op, JsonValue value) {
         int last = tokens.size() - 1;
         List<JsonValue> parents = new ArrayList<>(last + 1);
         JsonValue current = target;
@@ -271,9 +284,59 @@ public final class ChampollionJsonPointer implements JsonPointer {
         for (int i = last - 1; i >= 0; i--) {
             result = withChild(parents.get(i), tokens.get(i), result);
         }
-        parents.add(current);
-        parents.forEach(replaced);
         return result;
+    }
+
+    /**
+     * Walks down to the parent of the last token, making a draft of each container on the way that is none yet and
+     * putting it in place of the container in its parent, a draft already; then changes that parent in place. A
+     * failure half way leaves drafts equal to what they replace: the patch that called fails whole.
+     */
+    // Identity on purpose: a draft that is not the child it copies takes its place.
+    @SuppressWarnings("ReferenceEquality")
+    private JsonStructure mutateInPlace(JsonStructure target, Op op, JsonValue value, PatchDrafts drafts,
+                                        InPlaceChange changed) {
+        requireValidPointer();
+        if (tokens.isEmpty()) {
+            JsonStructure root = newRoot(op, value);
+            changed.changed(List.of(target), List.of(), null, value);
+            return root;
+        }
+        int last = tokens.size() - 1;
+        List<JsonValue> before = new ArrayList<>(last + 1);
+        List<JsonValue> owned = new ArrayList<>(last + 1);
+        before.add(target);
+        JsonValue current = drafts.own(target);
+        owned.add(current);
+        for (int i = 0; i < last; i++) {
+            String tok = tokens.get(i);
+            JsonValue child = childOf(current, tok);
+            JsonValue draft = drafts.own(child);
+            // A pointer into a scalar fails at the next token: nothing to put in place.
+            if (draft != child) setChild(current, tok, draft);
+            before.add(child);
+            owned.add(draft);
+            current = draft;
+        }
+        JsonValue removed;
+        if (current instanceof ChampollionJsonObject object && object.isDraft()) {
+            removed = mutateMembers(object.draftMembers(), tokens.get(last), op, value);
+        } else if (current instanceof ChampollionJsonArray array && array.isDraft()) {
+            removed = mutateItems(array.draftItems(), tokens.get(last), op, value);
+        } else {
+            throw new JsonException(NOT_STRUCTURAL);
+        }
+        changed.changed(before, owned, removed, value);
+        return (JsonStructure) owned.getFirst();
+    }
+
+    /** Puts {@code child} in place of {@code tok} in {@code parent}, a draft whose {@code tok} {@code childOf} checked. */
+    private static void setChild(JsonValue parent, String tok, JsonValue child) {
+        if (parent instanceof ChampollionJsonObject object) {
+            object.draftMembers().put(tok, child);
+        } else {
+            ((ChampollionJsonArray) parent).draftItems().set(Integer.parseInt(tok), child);
+        }
     }
 
     /** The member or item {@code tok} names in {@code current}, on the way down to the last token. */
@@ -315,46 +378,52 @@ public final class ChampollionJsonPointer implements JsonPointer {
 
     private static JsonValue mutateObject(JsonObject obj, String tok, Op op, JsonValue value) {
         var copy = new LinkedHashMap<String, JsonValue>(obj);
-        switch (op) {
-            case ADD -> copy.put(tok, value);  // ADD replaces if already present (see RFC 6902 §4.1)
-            case REPLACE -> {
-                if (!copy.containsKey(tok)) throw new JsonException("Cannot replace missing member: " + tok);
-                copy.put(tok, value);
-            }
-            case REMOVE -> {
-                if (!copy.containsKey(tok)) throw new JsonException("Cannot remove missing member: " + tok);
-                copy.remove(tok);
-            }
-        }
+        mutateMembers(copy, tok, op, value);
         return ChampollionJsonObject.of(copy);
     }
 
-    private static JsonValue mutateArray(JsonArray arr, String tok, Op op, JsonValue value) {
-        int idx;
-        switch (op) {
-            case ADD -> {
-                idx = parseIndex(tok, arr.size(), /*allowDash*/ true);
-                var copy = new ArrayList<JsonValue>(arr.size() + 1);
-                copy.addAll(arr);
-                copy.add(idx, value);
-                return ChampollionJsonArray.of(copy);
-            }
+    /** Applies {@code op} to {@code members}, a copy or a draft; returns the value it took out, or {@code null}. */
+    private static JsonValue mutateMembers(Map<String, JsonValue> members, String tok, Op op, JsonValue value) {
+        return switch (op) {
+            case ADD -> members.put(tok, value);  // ADD replaces if already present (see RFC 6902 §4.1)
             case REPLACE -> {
-                idx = parseIndex(tok, arr.size(), /*allowDash*/ false);
-                if (idx >= arr.size()) throw new JsonException("Cannot replace at index out of bounds: " + idx);
-                var copy = new ArrayList<JsonValue>(arr);
-                copy.set(idx, value);
-                return ChampollionJsonArray.of(copy);
+                if (!members.containsKey(tok)) throw new JsonException("Cannot replace missing member: " + tok);
+                yield members.put(tok, value);
             }
             case REMOVE -> {
-                idx = parseIndex(tok, arr.size(), /*allowDash*/ false);
-                if (idx >= arr.size()) throw new JsonException("Cannot remove at index out of bounds: " + idx);
-                var copy = new ArrayList<JsonValue>(arr);
-                copy.remove(idx);
-                return ChampollionJsonArray.of(copy);
+                if (!members.containsKey(tok)) throw new JsonException("Cannot remove missing member: " + tok);
+                yield members.remove(tok);
             }
-            default -> throw new IllegalStateException();
-        }
+        };
+    }
+
+    private static JsonValue mutateArray(JsonArray arr, String tok, Op op, JsonValue value) {
+        var copy = new ArrayList<JsonValue>(arr.size() + 1);
+        copy.addAll(arr);
+        mutateItems(copy, tok, op, value);
+        return ChampollionJsonArray.of(copy);
+    }
+
+    /** Applies {@code op} to {@code items}, a copy or a draft; returns the value it took out, or {@code null}. */
+    private static JsonValue mutateItems(List<JsonValue> items, String tok, Op op, JsonValue value) {
+        int idx;
+        return switch (op) {
+            case ADD -> {
+                idx = parseIndex(tok, items.size(), /*allowDash*/ true);
+                items.add(idx, value);
+                yield null;
+            }
+            case REPLACE -> {
+                idx = parseIndex(tok, items.size(), /*allowDash*/ false);
+                if (idx >= items.size()) throw new JsonException("Cannot replace at index out of bounds: " + idx);
+                yield items.set(idx, value);
+            }
+            case REMOVE -> {
+                idx = parseIndex(tok, items.size(), /*allowDash*/ false);
+                if (idx >= items.size()) throw new JsonException("Cannot remove at index out of bounds: " + idx);
+                yield items.remove(idx);
+            }
+        };
     }
 
     @Override public boolean equals(Object o) {

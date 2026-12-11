@@ -55,9 +55,35 @@ public final class ChampollionJsonObject extends AbstractMap<String, JsonValue> 
         return new ChampollionJsonObject(Collections.unmodifiableMap(copy));
     }
 
+    /**
+     * A copy of {@code source} that a JSON Patch changes in place during one {@code apply}, through
+     * {@link #draftMembers()} (BUG-20261210-65). A draft never leaves the {@code apply} that made it: the patch hands
+     * back an object made with {@link #of} instead.
+     */
+    static ChampollionJsonObject draftOf(Map<String, ? extends JsonValue> source) {
+        return new ChampollionJsonObject(new LinkedHashMap<>(source));
+    }
+
+    /** Whether this object is a draft of {@link #draftOf}: its members are a map only the patch holds. */
+    boolean isDraft() {
+        return members instanceof LinkedHashMap;
+    }
+
+    /** The members of a draft, which its patch changes in place; those of any other object refuse a change. */
+    Map<String, JsonValue> draftMembers() {
+        return members;
+    }
+
     @Override public ValueType getValueType() { return ValueType.OBJECT; }
 
     @Override public Set<Entry<String, JsonValue>> entrySet() { return members.entrySet(); }
+
+    /** By key: the lookup of {@code AbstractMap} walked the members one by one (BUG-20261210-161). */
+    @Override public JsonValue get(Object key) { return members.get(key); }
+
+    @Override public boolean containsKey(Object key) { return members.containsKey(key); }
+
+    @Override public int size() { return members.size(); }
 
     // ===== JsonObject helpers =====
 

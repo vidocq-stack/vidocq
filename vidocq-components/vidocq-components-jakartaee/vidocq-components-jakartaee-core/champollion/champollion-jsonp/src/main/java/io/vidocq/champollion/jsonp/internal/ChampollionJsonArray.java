@@ -26,6 +26,7 @@ import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 
 import java.util.AbstractList;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -43,6 +44,25 @@ public final class ChampollionJsonArray extends AbstractList<JsonValue> implemen
     public static ChampollionJsonArray of(List<? extends JsonValue> values) {
         if (values == null) throw new IllegalArgumentException("values is null");
         return new ChampollionJsonArray(List.copyOf(values));
+    }
+
+    /**
+     * A copy of {@code source} that a JSON Patch changes in place during one {@code apply}, through
+     * {@link #draftItems()} (BUG-20261210-65). A draft never leaves the {@code apply} that made it: the patch hands
+     * back an array made with {@link #of} instead.
+     */
+    static ChampollionJsonArray draftOf(List<? extends JsonValue> source) {
+        return new ChampollionJsonArray(new ArrayList<>(source));
+    }
+
+    /** Whether this array is a draft of {@link #draftOf}: its items are a list only the patch holds. */
+    boolean isDraft() {
+        return values instanceof ArrayList;
+    }
+
+    /** The items of a draft, which its patch changes in place; those of any other array refuse a change. */
+    List<JsonValue> draftItems() {
+        return values;
     }
 
     @Override public ValueType getValueType() { return ValueType.ARRAY; }

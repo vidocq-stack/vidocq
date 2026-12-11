@@ -184,9 +184,71 @@ final class PatchLimits {
             walked += 1L + children(container).size();
         }
 
-        /** Forgets {@code container}, which an operation rebuilt: the first line, before a sweep. */
-        void forget(JsonValue container) {
-            levels.remove(container);
+        /** No value: a remove puts none, an add to an array takes none out. */
+        private static final int NONE = -1;
+
+        /**
+         * Keeps the levels of the drafts an operation changed in place, from the root down to the one it changed,
+         * when they can be told from the levels known before and those of the values taken out and put in; forgets
+         * them otherwise, and forgets each container a draft replaced: the first line, before a sweep
+         * (BUG-20261210-65). Forgotten, a wide container changed then moved one level down was walked whole at each
+         * move. The levels are told without walking the container: putting in a value never lowers them, taking out
+         * one never raises them, and lowers them only when it was the deepest. {@code added}, when the change needs
+         * its levels, is walked ({@link PatchLimits#levels}): a value of the patch costs its own text, a moved or
+         * copied one was mostly walked already.
+         *
+         * @see ChampollionJsonPointer.InPlaceChange
+         */
+        // Identity on purpose: a draft that is not the container it copies replaced it.
+        @SuppressWarnings("ReferenceEquality")
+        void changed(List<JsonValue> before, List<JsonValue> drafts, JsonValue removed, JsonValue added, int cap) {
+            int count = drafts.size();
+            Integer[] after = new Integer[count];
+            Integer known = count == 0 ? null : levels.get(before.get(count - 1));
+            if (known != null) {
+                Integer out = levelsOf(removed);
+                Integer in = out == null ? null : levelsOrWalk(added, cap);
+                after[count - 1] = changedLevels(known, out, in, cap);
+            }
+            for (int i = count - 2; i >= 0; i--) {
+                Integer parent = levels.get(before.get(i));
+                Integer child = levels.get(before.get(i + 1));
+                after[i] = parent == null || child == null || after[i + 1] == null ? null
+                        : changedLevels(parent, child, after[i + 1], cap);
+            }
+            for (int i = 0; i < before.size(); i++) {
+                JsonValue old = before.get(i);
+                if (i >= count || drafts.get(i) != old) levels.remove(old);
+                if (i < count) {
+                    if (after[i] == null) levels.remove(drafts.get(i));
+                    else levels.put(drafts.get(i), after[i]);
+                }
+            }
+        }
+
+        /** The levels of a value: none for {@link #NONE}, 0 for a scalar, those known for a container, else {@code null}. */
+        private Integer levelsOf(JsonValue value) {
+            if (value == null) return NONE;
+            return value instanceof JsonStructure ? levels.get(value) : Integer.valueOf(0);
+        }
+
+        private Integer levelsOrWalk(JsonValue value, int cap) {
+            Integer known = levelsOf(value);
+            return known != null ? known : Integer.valueOf(PatchLimits.levels(value, cap, this));
+        }
+
+        /**
+         * The levels of a container of {@code levels} once a child of {@code out} levels is taken out and one of
+         * {@code in} levels put in ({@link #NONE} for no child), or {@code null} when they cannot be told: the child
+         * taken out may have been the deepest. Levels are capped at {@code cap}, which means as deep or deeper.
+         */
+        private static Integer changedLevels(int levels, Integer out, Integer in, int cap) {
+            if (out == null || in == null) return null;
+            if (in >= out) return Math.min(cap, Math.max(levels, in + 1));
+            // A shallower child, or none: the levels stay when another child is as deep as the one taken out was,
+            // which holds when that one was a scalar or shallower than the deepest.
+            if (out == 0 || out < levels - 1) return levels;
+            return null;
         }
 
         int size() {

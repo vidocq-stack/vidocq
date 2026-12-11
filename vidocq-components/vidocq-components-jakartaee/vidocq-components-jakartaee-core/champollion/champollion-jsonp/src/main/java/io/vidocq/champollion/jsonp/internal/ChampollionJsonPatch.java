@@ -27,6 +27,9 @@ import jakarta.json.JsonString;
 import jakarta.json.JsonStructure;
 import jakarta.json.JsonValue;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -68,8 +71,9 @@ public final class ChampollionJsonPatch implements JsonPatch {
             current = applyOne(current, opObj, limits);
             limits.sweep(current);
         }
+        // The containers the operations changed in place are copied into immutable ones (BUG-20261210-65).
         @SuppressWarnings("unchecked")
-        T result = (T) current;
+        T result = (T) limits.drafts.freeze(current);
         return result;
     }
 
@@ -92,19 +96,19 @@ public final class ChampollionJsonPatch implements JsonPatch {
         var pointer = pointerOf(op, "path");
         JsonValue value = requireMember(op, VALUE_MEMBER);
         limits.checkNesting(pointer, PATCH_VALUE_LEVEL, value);
-        return pointer.add(target, value, limits::forget);
+        return pointer.addInPlace(target, value, limits.drafts, limits::changed);
     }
 
     private JsonStructure applyRemove(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var pointer = pointerOf(op, "path");
-        return pointer.remove(target, limits::forget);
+        return pointer.removeInPlace(target, limits.drafts, limits::changed);
     }
 
     private JsonStructure applyReplace(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var pointer = pointerOf(op, "path");
         JsonValue value = requireMember(op, VALUE_MEMBER);
         limits.checkNesting(pointer, PATCH_VALUE_LEVEL, value);
-        return pointer.replace(target, value, limits::forget);
+        return pointer.replaceInPlace(target, value, limits.drafts, limits::changed);
     }
 
     private JsonStructure applyMove(JsonStructure target, JsonObject op, ApplyLimits limits) {
@@ -112,17 +116,22 @@ public final class ChampollionJsonPatch implements JsonPatch {
         var path = pointerOf(op, "path");
         JsonValue moved = from.getValue(target);
         limits.checkNesting(path, from.tokenCount(), moved);
-        JsonStructure removed = from.remove(target, limits::forget);
-        return path.add(removed, moved, limits::forget);
+        JsonStructure removed = from.removeInPlace(target, limits.drafts, limits::changed);
+        return path.addInPlace(removed, moved, limits.drafts, limits::changed);
     }
 
+    /**
+     * The copy inserts an immutable copy of the drafts the copied value holds: shared, a draft changed later at one
+     * place would change at the other. The copy is charged before: its cost is bounded by the copy limit.
+     */
     private JsonStructure applyCopy(JsonStructure target, JsonObject op, ApplyLimits limits) {
         var from = pointerOf(op, "from");
         var path = pointerOf(op, "path");
-        JsonValue copied = from.getValue(target);
-        limits.charge(copied);
+        JsonValue source = from.getValue(target);
+        limits.charge(source);
+        JsonValue copied = limits.drafts.freeze(source);
         limits.checkNesting(path, from.tokenCount(), copied);
-        return path.add(target, copied, limits::forget);
+        return path.addInPlace(target, copied, limits.drafts, limits::changed);
     }
 
     private JsonStructure applyTest(JsonStructure target, JsonObject op) {
@@ -146,11 +155,14 @@ public final class ChampollionJsonPatch implements JsonPatch {
         private final int maxDepth;
         /**
          * The levels of the containers this {@code apply} has walked, by identity (capped at {@code maxDepth}). A
-         * container an operation rebuilds is forgotten, and a sweep forgets those the document no longer holds: kept,
-         * every version of a wide object rebuilt or dropped at each operation stayed in memory until {@code apply}
-         * returned, gigabytes for a patch of a few hundred kilobytes.
+         * container an operation changes keeps its levels when the change tells them, else is forgotten; a container a
+         * draft replaces is forgotten, and a sweep forgets those the document no longer holds: kept, every version of
+         * a wide object rebuilt or dropped at each operation stayed in memory until {@code apply} returned, gigabytes
+         * for a patch of a few hundred kilobytes.
          */
         private final PatchLimits.KnownLevels levels;
+        /** The containers this {@code apply} changes in place (BUG-20261210-65). */
+        final PatchDrafts drafts = new PatchDrafts();
         private long used;
 
         ApplyLimits(long maxCopy, int maxDepth) {
@@ -164,9 +176,9 @@ public final class ChampollionJsonPatch implements JsonPatch {
             this.levels = new PatchLimits.KnownLevels(sweepFloor);
         }
 
-        /** Forgets the levels of {@code replaced}, a container an operation rebuilt. */
-        void forget(JsonValue replaced) {
-            levels.forget(replaced);
+        /** Keeps the levels of what an operation changed in place, or forgets them: {@link ChampollionJsonPointer.InPlaceChange}. */
+        void changed(List<JsonValue> before, List<JsonValue> drafts, JsonValue removed, JsonValue added) {
+            levels.changed(before, drafts, removed, added, maxDepth);
         }
 
         /** Forgets the containers {@code document}, the result of an operation, no longer holds, when it is time. */
@@ -177,6 +189,11 @@ public final class ChampollionJsonPatch implements JsonPatch {
         /** The number of sweeps of the levels kept so far. */
         int sweeps() {
             return levels.sweeps();
+        }
+
+        /** The references copied into the containers the operations changed, and into those {@code apply} returns. */
+        long copied() {
+            return drafts.copied();
         }
 
         /** The number of containers whose levels are kept. */
@@ -286,33 +303,56 @@ public final class ChampollionJsonPatch implements JsonPatch {
      * Value-by-value equality (RFC 6902 §4.6). For numbers, numeric comparison
      * (1 == 1.0). For containers, structural equivalence. For string/bool/null:
      * value identity equality.
+     *
+     * <p>The pairs of values still to compare are kept on a stack of their own: the comparison recursed once per
+     * level, and two values built in memory deeper than the nesting limit overflowed the thread's stack
+     * (BUG-20261210-162).</p>
+     */
+    static boolean equalsByValue(JsonValue a, JsonValue b) {
+        Deque<JsonValue> pending = new ArrayDeque<>();
+        pending.push(b);
+        pending.push(a);
+        while (!pending.isEmpty()) {
+            JsonValue left = pending.pop();
+            JsonValue right = pending.pop();
+            if (!sameShape(left, right, pending)) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Whether {@code a} and {@code b} may be equal: equal scalars, or containers of the same type and size whose
+     * children, pushed onto {@code pending} by pairs, are still to compare.
      */
     // Identity on purpose: the same value is equal to itself, without walking it.
     @SuppressWarnings("ReferenceEquality")
-    static boolean equalsByValue(JsonValue a, JsonValue b) {
+    private static boolean sameShape(JsonValue a, JsonValue b, Deque<JsonValue> pending) {
         if (a == b) return true;
         if (a.getValueType() != b.getValueType()) return false;
         return switch (a.getValueType()) {
-            case OBJECT -> equalsObject((JsonObject) a, (JsonObject) b);
-            case ARRAY -> equalsArray((JsonArray) a, (JsonArray) b);
+            case OBJECT -> pushMembers((JsonObject) a, (JsonObject) b, pending);
+            case ARRAY -> pushItems((JsonArray) a, (JsonArray) b, pending);
             case STRING, NUMBER -> a.equals(b);
             case TRUE, FALSE, NULL -> true;
         };
     }
 
-    private static boolean equalsObject(JsonObject a, JsonObject b) {
+    private static boolean pushMembers(JsonObject a, JsonObject b, Deque<JsonValue> pending) {
         if (a.size() != b.size()) return false;
         for (var e : a.entrySet()) {
             JsonValue other = b.get(e.getKey());
-            if (other == null || !equalsByValue(e.getValue(), other)) return false;
+            if (other == null) return false;
+            pending.push(other);
+            pending.push(e.getValue());
         }
         return true;
     }
 
-    private static boolean equalsArray(JsonArray a, JsonArray b) {
+    private static boolean pushItems(JsonArray a, JsonArray b, Deque<JsonValue> pending) {
         if (a.size() != b.size()) return false;
-        for (int i = 0; i < a.size(); i++) {
-            if (!equalsByValue(a.get(i), b.get(i))) return false;
+        for (int i = a.size() - 1; i >= 0; i--) {
+            pending.push(b.get(i));
+            pending.push(a.get(i));
         }
         return true;
     }
