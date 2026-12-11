@@ -114,13 +114,21 @@ public class RolesAllowedDynamicFeature implements DynamicFeature {
             start = resourceClass;
         }
         for (Class<?> type : supertypes(start)) {
-            if (type == declaring) continue;
-            Method declared = overridableIn(type, method);
-            if (declared == null) continue;
-            Constraint site = readOn(declared, true);
-            chosen = stricter(chosen, site.kind() != Kind.NONE ? site : readOn(type, false));
+            if (type != declaring) chosen = stricter(chosen, inheritedFrom(type, method));
         }
         return chosen;
+    }
+
+    /**
+     * What {@code type} says of {@code method}: the annotation of the method of {@code type} that {@code method}
+     * overrides or implements, else the class-level annotation of {@code type}; nothing when {@code type} declares no
+     * such method.
+     */
+    private static Constraint inheritedFrom(Class<?> type, Method method) {
+        Method declared = overridableIn(type, method);
+        if (declared == null) return Constraint.NONE;
+        Constraint site = readOn(declared, true);
+        return site.kind() != Kind.NONE ? site : readOn(type, false);
     }
 
     /**
