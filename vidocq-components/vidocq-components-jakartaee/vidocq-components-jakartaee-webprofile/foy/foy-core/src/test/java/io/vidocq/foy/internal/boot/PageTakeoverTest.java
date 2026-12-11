@@ -151,6 +151,13 @@ class PageTakeoverTest {
                 .withResourceProvider(new Provider(root)), ModuleLayer.boot(), engine());
     }
 
+    /** Deploys {@code model} with the engine, then undeploys it. */
+    private void deployAndClose(WebAppModel model) {
+        try (var _ = deploy(model)) {
+            // Deployed: nothing more to check than that the deployment went through.
+        }
+    }
+
     /** A constraint that only the role {@code admin} passes, for every method. */
     private static ServletSecurityElement adminOnly() {
         return new ServletSecurityElement(new HttpConstraintElement(ServletSecurity.TransportGuarantee.NONE, ADMIN));
@@ -239,7 +246,7 @@ class PageTakeoverTest {
                         .setServletSecurity(new ServletSecurityElement()))
                 .build();
 
-        var failure = assertThrows(IllegalStateException.class, () -> deploy(model).close());
+        var failure = assertThrows(IllegalStateException.class, () -> deployAndClose(model));
 
         assertTrue(failure.getMessage().contains(PAGES), failure::getMessage);
     }
@@ -258,7 +265,7 @@ class PageTakeoverTest {
                     ((ServletRegistration.Dynamic) ctx.getServletRegistration(JSP)).setServletSecurity(adminOnly());
                 }).build();
 
-        var failure = assertThrows(IllegalStateException.class, () -> deploy(model).close());
+        var failure = assertThrows(IllegalStateException.class, () -> deployAndClose(model));
 
         assertTrue(failure.getMessage().contains(GUARD), failure::getMessage);
     }
