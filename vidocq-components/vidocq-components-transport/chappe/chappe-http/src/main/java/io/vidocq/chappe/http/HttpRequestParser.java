@@ -204,6 +204,9 @@ public final class HttpRequestParser {
         switch (b) {
             case LF -> {
                 target.version = resolveVersion(token);
+                // A method unknown is answered once the request line is known to be one: a malformed line is a 400,
+                // whatever its first word (BUG-20261211-15)
+                if (target.method == null) throw new ParseException(StatusCode.NOT_IMPLEMENTED, "Unknown method");
                 token.setLength(0);
                 state = State.HEADER_LINE_START;
             }
@@ -332,16 +335,15 @@ public final class HttpRequestParser {
      * A method is a case-sensitive token (RFC 9110 §9.1): {@code head} is a method Chappe does not implement, never
      * {@code HEAD}, whose response has no body where a front proxy waits for one (BUG-20261205-104).
      * {@link HttpMethod#of(String)} ignores the case, so it is not used here.
+     *
+     * @return the method, {@code null} for a token that names none Chappe implements: the {@code 501} waits for the
+     *     end of the request line, which may still be malformed (BUG-20261211-15)
      */
     private static HttpMethod parseMethodSlow(StringBuilder sb) throws ParseException {
         if (!HttpTokens.isToken(sb)) {
             throw badRequest("Invalid request method");
         }
-        HttpMethod method = HttpTokens.method(sb);
-        if (method == null) {
-            throw new ParseException(StatusCode.NOT_IMPLEMENTED, "Unknown method: " + sb);
-        }
-        return method;
+        return HttpTokens.method(sb);
     }
 
     private static boolean matches(StringBuilder sb, String expected) {
@@ -355,7 +357,7 @@ public final class HttpRequestParser {
     private static HttpVersion resolveVersion(StringBuilder sb) throws ParseException {
         if (matches(sb, "HTTP/1.1")) return HttpVersion.HTTP_1_1;
         if (matches(sb, "HTTP/1.0")) return HttpVersion.HTTP_1_0;
-        throw badRequest("Unsupported HTTP version: " + sb);
+        throw badRequest("Unsupported HTTP version"); // not echoed: bytes of the client (BUG-20261211-15)
     }
 
     private static String internHeaderName(StringBuilder sb) {

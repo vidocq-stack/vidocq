@@ -5,6 +5,23 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-15 — HTTP/1.1: a malformed request line with an unknown method was answered `501`, the method echoed
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`HttpRequestParser`)
+- **Origin**: noticed while running h2spec (case 3.5/2); reproduced in a unit test
+- **Symptom**: a request line whose first word is not a method Chappe implements was answered
+  `501 Not Implemented` with the body `Unknown method: <word>`, however malformed the rest of the line:
+  `INVALID CONNECTION PREFACE` (no target of any form, no HTTP version) got `501 Unknown method: INVALID`. The method
+  and an unsupported version (`Unsupported HTTP version: <version>`) were echoed in the error body.
+- **Minimal repro**: `HttpRequestParserTest.refusesAMalformedRequestLineWithAnUnknownMethodWith400`:
+  `BREW / HTTP/9.9` gets `501`; `anErrorOfTheRequestLineDoesNotEchoIt`: the message holds `BREW`.
+- **Cause**: the method was resolved, and refused, at the first space, before the target and the version were read.
+- **Fix**: an unknown method is kept as none (`null`) and refused with `501` once the version is read: a request line
+  that is malformed past its method gets `400`, whatever the method. Neither error message echoes the method or the
+  version. A valid request line with an unknown method still gets `501`.
+
 ## BUG-20261211-11 — HTTP/2: a `WINDOW_UPDATE` of increment 0 on a stream ended the connection
 
 - **Date**: 2026-12-11

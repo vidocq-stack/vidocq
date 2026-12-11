@@ -20,6 +20,7 @@
 package io.vidocq.chappe.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.IOException;
@@ -268,6 +269,35 @@ class HttpRequestParserTest {
     @ValueSource(strings = {"head", "Head", "get", "Post", "connect"})
     void refusesAMethodInAnotherCaseAsUnknown(String method) {
         assertRefusedWith(method + " / HTTP/1.1\r\nHost: h\r\n\r\n", 501);
+    }
+
+    /**
+     * A request line that is malformed past an unknown method is a {@code 400}: the method is unknown only in a request
+     * line that is one. {@code INVALID CONNECTION PREFACE} was answered {@code 501}, its method echoed in the body
+     * (BUG-20261211-15).
+     */
+    @ParameterizedTest
+    @ValueSource(
+            strings = {
+                "INVALID CONNECTION PREFACE\r\n\r\n",
+                "BREW / HTTP/9.9\r\nHost: h\r\n\r\n",
+                "BREW / XYZZY\r\nHost: h\r\n\r\n",
+                "BREW /a#b HTTP/1.1\r\nHost: h\r\n\r\n"
+            })
+    void refusesAMalformedRequestLineWithAnUnknownMethodWith400(String sent) {
+        assertRefusedWith400(sent);
+    }
+
+    /** Neither the method nor the version is echoed in the error body: they are bytes of the client. */
+    @ParameterizedTest
+    @ValueSource(strings = {"BREW / HTTP/1.1\r\nHost: h\r\n\r\n", "GET / XYZZY\r\nHost: h\r\n\r\n"})
+    void anErrorOfTheRequestLineDoesNotEchoIt(String sent) {
+        var buffer = emptyBuffer();
+        var channel = new SlicedChannel(sent, 4096);
+
+        var e = assertThrows(ParseException.class, () -> parse(buffer, channel));
+        assertFalse(e.getMessage().contains("BREW"), e.getMessage());
+        assertFalse(e.getMessage().contains("XYZZY"), e.getMessage());
     }
 
     /** A method that is not a token is malformed, not unknown (BUG-20261205-104). */
