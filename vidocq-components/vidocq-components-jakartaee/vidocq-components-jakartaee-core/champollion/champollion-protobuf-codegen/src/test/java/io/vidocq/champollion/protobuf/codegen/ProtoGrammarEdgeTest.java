@@ -192,4 +192,35 @@ class ProtoGrammarEdgeTest {
     void malformed_declarations_are_rejected(String src) {
         assertThrows(ProtoSyntaxException.class, () -> ProtoParser.parse(FILE, src));
     }
+
+    /**
+     * BUG-20261210-163: the generator has no map field. A {@code map<K, V>} field fails the generation with a message
+     * that names it, where the lexer stopped at {@code <} with no word of a map, and the parser held a branch that
+     * would have skipped the field, and its data, without a word.
+     */
+    @Test
+    void a_map_field_fails_the_generation_naming_the_field() {
+        ProtoSyntaxException e = assertThrows(ProtoSyntaxException.class, () -> ProtoParser.parse(FILE, """
+                syntax = "proto3";
+                message M {
+                  string name = 1;
+                  map<string, int32> counts = 2;
+                }
+                """));
+        assertTrue(e.getMessage().startsWith(FILE + ":4:3"), e.getMessage());
+        assertTrue(e.getMessage().contains("map field 'counts'") && e.getMessage().contains("not supported"),
+                e.getMessage());
+        ProtoSyntaxException inOneof = assertThrows(ProtoSyntaxException.class, () -> ProtoParser.parse(FILE,
+                "message M { oneof o { map<string, M> nested = 1; } }"));
+        assertTrue(inOneof.getMessage().contains("map field 'nested'"), inOneof.getMessage());
+    }
+
+    /** A message type named {@code map} is no map field: only {@code map} followed by {@code <} is. */
+    @Test
+    void a_field_of_a_message_named_map_is_a_field() {
+        ProtoFile f = ProtoParser.parse(FILE, "message map {} message M { map m = 1; repeated map ms = 2; }");
+        MessageDecl m = f.messages().get(1);
+        assertEquals(List.of("m", "ms"), m.fields().stream().map(FieldDecl::name).toList());
+        assertEquals(new NamedType("map"), m.fields().get(0).type());
+    }
 }

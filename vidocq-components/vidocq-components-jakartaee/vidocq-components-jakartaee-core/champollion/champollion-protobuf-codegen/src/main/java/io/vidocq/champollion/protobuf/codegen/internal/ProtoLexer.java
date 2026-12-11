@@ -42,7 +42,7 @@ public final class ProtoLexer {
 
     public enum TokenKind {
         IDENT, INT_LITERAL, STRING_LITERAL,
-        EQ, SEMI, LBRACE, RBRACE, LBRACK, RBRACK, LPAREN, RPAREN, COMMA, DOT, MINUS,
+        EQ, SEMI, LBRACE, RBRACE, LBRACK, RBRACK, LPAREN, RPAREN, COMMA, DOT, MINUS, LT, GT,
         EOF
     }
 
@@ -182,6 +182,9 @@ public final class ProtoLexer {
             case ',' -> TokenKind.COMMA;
             case '.' -> TokenKind.DOT;
             case '-' -> TokenKind.MINUS;
+            // Only map<K, V> takes them: the parser names the field it refuses (BUG-20261210-163).
+            case '<' -> TokenKind.LT;
+            case '>' -> TokenKind.GT;
             default -> throw new ProtoSyntaxException(
                     "Unexpected character '" + c + "' at " + startLine + ":" + startCol);
         };

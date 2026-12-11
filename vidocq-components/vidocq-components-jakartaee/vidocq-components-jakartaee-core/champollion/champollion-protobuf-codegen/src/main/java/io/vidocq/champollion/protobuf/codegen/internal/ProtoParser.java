@@ -268,7 +268,6 @@ public final class ProtoParser {
                     case "extensions" -> skipUntilSemi();
                     case OPTION -> options.add(parseOption());
                     case "oneof" -> parseOneof(fields);
-                    case "map" -> skipUntilSemi();      // M2.1 : ignore map
                     default -> fields.add(parseField());
                 }
             } else {
@@ -308,6 +307,9 @@ public final class ProtoParser {
     private FieldDecl parseField() {
         FieldKind kind = FieldKind.SINGULAR;
         Token first = peek();
+        if (first.kind() == TokenKind.IDENT && first.text().equals("map") && peekNext().kind() == TokenKind.LT) {
+            throw mapField(first);
+        }
         if (first.kind() == TokenKind.IDENT) {
             if (first.text().equals("repeated")) { kind = FieldKind.REPEATED; consume(); }
             else if (first.text().equals("optional")) { kind = FieldKind.OPTIONAL; consume(); }
@@ -323,6 +325,20 @@ public final class ProtoParser {
         }
         expect(TokenKind.SEMI);
         return new FieldDecl(name.text(), number, kind, type);
+    }
+
+    /**
+     * The error of a {@code map<K, V>} field, which the generator does not support (BUG-20261210-163): a record
+     * generated without it would drop the map's data on every read. The message names the field and the way to keep
+     * its data: a map travels on the wire as a repeated message of a key field 1 and a value field 2.
+     */
+    private ProtoSyntaxException mapField(Token map) {
+        consume(); // 'map'
+        skipBalanced(TokenKind.LT, TokenKind.GT);
+        Token name = peek();
+        String field = name.kind() == TokenKind.IDENT ? name.text() : "?";
+        return err("map field '" + field + "' is not supported by the generator: declare it as a repeated message"
+                + " with a field 'key = 1' and a field 'value = 2', which is what a map is on the wire", map);
     }
 
     private FieldTypeRef parseType() {
@@ -418,6 +434,9 @@ public final class ProtoParser {
     }
 
     private Token peek() { return tokens.get(idx); }
+
+    /** The token after the next one, or the last one, {@code EOF}. */
+    private Token peekNext() { return tokens.get(Math.min(idx + 1, tokens.size() - 1)); }
 
     private Token consume() { return tokens.get(idx++); }
 
