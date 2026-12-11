@@ -270,12 +270,24 @@ final class RuntimeBindingRegistry {
         BindingWriter inner = writerForGeneric(adaptedGeneric);
         return (g, value) -> {
             if (value == null) { g.writeNull(); return; }
-            Object adapted;
-            try { adapted = adapter.adaptToJson(value); }
-            catch (Exception ex) { throw new JsonbException("Adapter failure on toJson: " + ex.getMessage(), ex); }
-            if (adapted == null) g.writeNull();
-            else inner.write(g, adapted);
+            Object call = CodecCalls.enter(adapter, adapter.getClass(), value);
+            try {
+                writeAdapted(g, adapter, value, inner);
+            } finally {
+                CodecCalls.exit(call);
+            }
         };
+    }
+
+    /** Writes what {@code adapter} makes of {@code value} with {@code inner}. */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void writeAdapted(JsonGenerator g, jakarta.json.bind.adapter.JsonbAdapter adapter, Object value,
+                                     BindingWriter inner) {
+        Object adapted;
+        try { adapted = adapter.adaptToJson(value); }
+        catch (Exception ex) { throw new JsonbException("Adapter failure on toJson: " + ex.getMessage(), ex); }
+        if (adapted == null) g.writeNull();
+        else inner.write(g, adapted);
     }
 
     /** Variant of {@link #writerFor(Type)} without the adapter short-circuit, to avoid infinite recursion. */
@@ -298,7 +310,12 @@ final class RuntimeBindingRegistry {
         if (ser == null) return null;
         return (g, value) -> {
             if (value == null) { g.writeNull(); return; }
-            ser.serialize(value, g, serContext);
+            Object call = CodecCalls.enter(ser, ser.getClass(), value);
+            try {
+                ser.serialize(value, g, serContext);
+            } finally {
+                CodecCalls.exit(call);
+            }
         };
     }
 
@@ -333,10 +350,16 @@ final class RuntimeBindingRegistry {
             ann = underlying.getAnnotation(jakarta.json.bind.annotation.JsonbTypeSerializer.class);
         }
         if (ann == null) return java.util.Optional.empty();
-        var ser = serializerOf(ann.value());
+        var serClass = ann.value();
+        var ser = serializerOf(serClass);
         return java.util.Optional.of((g, value) -> {
             if (value == null) { g.writeNull(); return; }
-            ser.get().serialize(value, g, serContext);
+            Object call = CodecCalls.enter(ser, serClass, value);
+            try {
+                ser.get().serialize(value, g, serContext);
+            } finally {
+                CodecCalls.exit(call);
+            }
         });
     }
 
@@ -551,7 +574,7 @@ final class RuntimeBindingRegistry {
         if (serializer == null || bearer.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTypeAdapter.class)) {
             return declaredWriter(bearer);
         }
-        return new SerializerCodec(bearer, serializerOf(serializer.value()), lazily(mapping));
+        return new SerializerCodec(bearer, serializer.value(), lazily(mapping));
     }
 
     /** Whether a class is below a {@code @JsonbTypeInfo}: its values are written with their discriminators. */
@@ -566,6 +589,8 @@ final class RuntimeBindingRegistry {
     private final class SerializerCodec implements BindingWriter {
         private final Class<?> bearer;
         @SuppressWarnings("rawtypes")
+        private final Class<? extends jakarta.json.bind.serializer.JsonbSerializer> serializerClass;
+        @SuppressWarnings("rawtypes")
         private final java.util.function.Supplier<? extends jakarta.json.bind.serializer.JsonbSerializer> serializer;
         /** The mapping of the type without the serializer. */
         private final BindingWriter own;
@@ -573,21 +598,30 @@ final class RuntimeBindingRegistry {
         private final BindingWriter handBack = this::writeHandedBack;
 
         @SuppressWarnings("rawtypes")
-        SerializerCodec(Class<?> bearer,
-                        java.util.function.Supplier<? extends jakarta.json.bind.serializer.JsonbSerializer> serializer,
+        SerializerCodec(Class<?> bearer, Class<? extends jakarta.json.bind.serializer.JsonbSerializer> serializerClass,
                         BindingWriter own) {
             this.bearer = bearer;
-            this.serializer = serializer;
+            this.serializerClass = serializerClass;
+            this.serializer = serializerOf(serializerClass);
             this.own = own;
         }
 
+        /**
+         * Runs the serializer with a context of its own call. The instance handed back as it is goes to
+         * {@link #writeHandedBack}; met again inside another value, it is refused (BUG-20261210-165).
+         */
         @Override
         @SuppressWarnings("unchecked")
         public void write(JsonGenerator g, Object value) {
             if (value == null) {
                 g.writeNull();
-            } else {
+                return;
+            }
+            Object call = CodecCalls.enter(this, serializerClass, value);
+            try {
                 serializer.get().serialize(value, g, new CodecSerializationContext(serContext, value, handBack));
+            } finally {
+                CodecCalls.exit(call);
             }
         }
 
@@ -901,11 +935,12 @@ final class RuntimeBindingRegistry {
         java.lang.reflect.Type adaptedGeneric = findAdaptedGenericType(adapterClass);
         BindingWriter inner = writerForGeneric(adaptedGeneric);
         return java.util.Optional.of((g, value) -> {
-            Object adapted;
-            try { adapted = adapter.get().adaptToJson(value); }
-            catch (Exception ex) { throw new JsonbException("Adapter failure on toJson: " + ex.getMessage(), ex); }
-            if (adapted == null) g.writeNull();
-            else inner.write(g, adapted);
+            Object call = value == null ? null : CodecCalls.enter(adapter, adapterClass, value);
+            try {
+                writeAdapted(g, adapter.get(), value, inner);
+            } finally {
+                CodecCalls.exit(call);
+            }
         });
     }
 
