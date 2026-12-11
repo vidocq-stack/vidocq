@@ -1,0 +1,101 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.runtime.junit;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** What the application support says and does around the session, without starting an application. */
+class InProcessApplicationsTest {
+
+    private final ClassLoader context = Thread.currentThread().getContextClassLoader();
+
+    @AfterEach
+    void restore() {
+        InProcessApplications.close();
+        Thread.currentThread().setContextClassLoader(context);
+    }
+
+    @Test
+    void withoutTheSessionListenerTheClassIsToldWhatToRun() {
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> InProcessApplications.ensure(InProcessApplicationsTest.class));
+
+        assertTrue(failure.getMessage().contains("session listener"), failure.getMessage());
+    }
+
+    @Test
+    void aClassOutsideTheLayerIsToldSo() {
+        InProcessApplications.open(new TestLayerFacade(context));
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> InProcessApplications.ensure(io.vidocq.runtime.outsidefixture.Outside.class));
+
+        assertTrue(failure.getMessage().contains("outside the application layer"), failure.getMessage());
+    }
+
+    @Test
+    void aClassOfAPackageNeverInALayerIsToldSo() {
+        InProcessApplications.open(new TestLayerFacade(context));
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> InProcessApplications.ensure(InProcessApplicationsTest.class));
+
+        assertTrue(failure.getMessage().contains("never loaded from an application layer"), failure.getMessage());
+    }
+
+    @Test
+    void afterAClassTheContextClassLoaderIsTheSessions() {
+        TestLayerFacade facade = new TestLayerFacade(context);
+        InProcessApplications.open(facade);
+        Thread.currentThread().setContextClassLoader(getClass().getClassLoader());
+
+        InProcessApplications.afterClass();
+
+        assertSame(facade, Thread.currentThread().getContextClassLoader());
+    }
+
+    @Test
+    void afterAClassWithoutASessionNothingChanges() {
+        Thread.currentThread().setContextClassLoader(getClass().getClassLoader());
+
+        InProcessApplications.afterClass();
+
+        assertSame(getClass().getClassLoader(), Thread.currentThread().getContextClassLoader());
+    }
+
+    @Test
+    void destroyingAnInstanceWithoutARunningApplicationDoesNothing() {
+        assertDoesNotThrow(() -> InProcessApplications.destroy(String.class, "an instance"));
+    }
+
+    @Test
+    void closingTwiceIsHarmless() {
+        InProcessApplications.open(new TestLayerFacade(context));
+
+        assertDoesNotThrow(InProcessApplications::close);
+        assertDoesNotThrow(InProcessApplications::close);
+    }
+}

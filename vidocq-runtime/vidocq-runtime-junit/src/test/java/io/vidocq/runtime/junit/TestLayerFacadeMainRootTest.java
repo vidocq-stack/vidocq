@@ -89,6 +89,31 @@ class TestLayerFacadeMainRootTest {
         assertTrue(TestLayerFacade.mainRoot(tests).isPresent());
     }
 
+    @Test
+    void anIdeLayoutWithoutTheProductionOutputFallsBackToTheModulePath() throws IOException {
+        Path tests = Files.createDirectories(dir.resolve("out/test/acme"));
+        System.setProperty(MODULE_PATH, "");
+
+        assertFalse(TestLayerFacade.mainRoot(tests).isPresent());
+    }
+
+    @Test
+    void aTestOutputOutsideAnOutTestDirectoryHasNoProductionSibling() throws IOException {
+        Files.createDirectories(dir.resolve("build/production/acme"));
+        Path tests = Files.createDirectories(dir.resolve("build/other/acme"));
+        System.setProperty(MODULE_PATH, "");
+
+        assertFalse(TestLayerFacade.mainRoot(tests).isPresent());
+    }
+
+    @Test
+    void theTestOutputItselfIsNotAMainOutputOnTheModulePath() throws IOException {
+        Path tests = module("acme-tests");
+        System.setProperty(MODULE_PATH, tests.toString());
+
+        assertFalse(TestLayerFacade.mainRoot(tests).isPresent());
+    }
+
     private Path module(String name) throws IOException {
         Path module = Files.createDirectories(dir.resolve("modules").resolve(name));
         Files.write(module.resolve("module-info.class"), new byte[0]);

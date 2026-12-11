@@ -42,6 +42,16 @@ class InProcessUrlTest {
     }
 
     @Test
+    void anEmptyHostIsReachedOnTheLoopback() {
+        assertEquals("http://127.0.0.1:8081", InProcessApplications.baseUrl("", 8081).toString());
+    }
+
+    @Test
+    void theIpv6WildcardIsReachedOnTheLoopback() {
+        assertEquals("http://127.0.0.1:8081", InProcessApplications.baseUrl("::", 8081).toString());
+    }
+
+    @Test
     void aWildcardHostIsReachedOnTheLoopback() {
         assertEquals("http://127.0.0.1:8081", InProcessApplications.baseUrl("0.0.0.0", 8081).toString());
     }

@@ -43,6 +43,58 @@ class ParallelExecutionTest {
     }
 
     @Test
+    void parallelExecutionIsRequestedByJunitPlatformProperties(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir)
+            throws Exception {
+        java.nio.file.Files.writeString(dir.resolve("junit-platform.properties"), KEY + "=true\n");
+        try (java.net.URLClassLoader loader = new java.net.URLClassLoader(new java.net.URL[] {dir.toUri().toURL()}, null)) {
+            assertTrue(VidocqTestSessionListener.parallelRequested(loader));
+        }
+    }
+
+    @Test
+    void aLoaderWithoutPlatformPropertiesIsSequential() throws Exception {
+        try (java.net.URLClassLoader loader = new java.net.URLClassLoader(new java.net.URL[0], null)) {
+            assertFalse(VidocqTestSessionListener.parallelRequested(loader));
+        }
+        assertFalse(VidocqTestSessionListener.parallelRequested(null));
+    }
+
+    @Test
+    void theSessionWarnsOfAParallelRun() {
+        System.setProperty(KEY, "true");
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger(VidocqTestSessionListener.class.getName());
+        java.util.List<java.util.logging.LogRecord> records = new java.util.ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {
+                // nothing to flush
+            }
+
+            @Override
+            public void close() {
+                // nothing to close
+            }
+        };
+        logger.addHandler(handler);
+        try {
+            VidocqTestSessionListener.warnIfParallel(getClass().getClassLoader());
+        } finally {
+            logger.removeHandler(handler);
+        }
+        assertTrue(records.stream().anyMatch(r -> r.getLevel() == java.util.logging.Level.WARNING), records.toString());
+    }
+
+    @Test
+    void aSequentialRunIsNotWarnedOf() {
+        VidocqTestSessionListener.warnIfParallel(getClass().getClassLoader());
+    }
+
+    @Test
     void withoutTheKeyTheRunIsSequential() {
         assertFalse(VidocqTestSessionListener.parallelRequested(getClass().getClassLoader()));
     }

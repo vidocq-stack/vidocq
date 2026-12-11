@@ -62,11 +62,7 @@ public final class VidocqTestSessionListener implements LauncherSessionListener 
         TestLayerFacade facade = new TestLayerFacade(before);
         InProcessApplications.open(facade);
         thread.setContextClassLoader(facade);
-        if (parallelRequested(before)) {
-            System.getLogger(VidocqTestSessionListener.class.getName()).log(System.Logger.Level.WARNING,
-                    "{0} is on: the test classes of @VidocqTest do not run in parallel; one configuration starts"
-                            + " while another still runs its tests.", PARALLEL);
-        }
+        warnIfParallel(before);
         if (System.getProperty(ORDER) == null && !setInPlatformProperties(before)) {
             System.setProperty(ORDER, VidocqTestClassOrderer.class.getName());
             orderSet = true;
@@ -90,6 +86,14 @@ public final class VidocqTestSessionListener implements LauncherSessionListener 
     }
 
     /** Whether the run asks JUnit to execute in parallel, by a system property or {@code junit-platform.properties}. */
+    static void warnIfParallel(ClassLoader loader) {
+        if (parallelRequested(loader)) {
+            System.getLogger(VidocqTestSessionListener.class.getName()).log(System.Logger.Level.WARNING,
+                    "{0} is on: the test classes of @VidocqTest do not run in parallel; one configuration starts"
+                            + " while another still runs its tests.", PARALLEL);
+        }
+    }
+
     static boolean parallelRequested(ClassLoader loader) {
         return "true".equalsIgnoreCase(System.getProperty(PARALLEL))
                 || "true".equalsIgnoreCase(platformProperty(loader, PARALLEL));
