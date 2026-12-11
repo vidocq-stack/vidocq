@@ -21,6 +21,8 @@ package io.vidocq.foy.internal.boot;
 
 import io.vidocq.foy.internal.TestServerLauncherAccess;
 import io.vidocq.foy.internal.container.VidocqServletContext;
+import io.vidocq.foy.internal.webxml.SecurityDefs.SecurityConstraintDef;
+import io.vidocq.foy.internal.webxml.SecurityDefs.WebResourceCollectionDef;
 import io.vidocq.foy.spi.jsp.JspEngine;
 import jakarta.servlet.HttpConstraintElement;
 import jakarta.servlet.Servlet;
@@ -50,6 +52,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * What serves {@code *.jsp} with a page engine once an application registration maps it: the page engine's mappings
@@ -59,6 +63,13 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 class PageTakeoverTest {
 
     private static final String SOURCE = "<% String password = \"s3cr3t\"; %>";
+    private static final String ROOT = "/";
+    private static final String PAGES = "*.jsp";
+    private static final String JSP = "jsp";
+    private static final String ENGINE = "engine";
+    private static final String ADMIN = "admin";
+    private static final String OFF = "off";
+    private static final String GUARD = "guard";
 
     @TempDir
     Path root;
@@ -111,7 +122,7 @@ class PageTakeoverTest {
 
     private static JspEngine engine() {
         return (context, layer) -> new JspEngine.Application() {
-            @Override public Servlet servlet() { return new Named("engine"); }
+            @Override public Servlet servlet() { return new Named(ENGINE); }
             @Override public Servlet servletFor(String path) { return new Named("engine:" + path); }
             @Override public void close() { /* nothing held */ }
         };
@@ -119,16 +130,181 @@ class PageTakeoverTest {
 
     /** Deploys {@code model} with the engine and a page {@code /admin.jsp}; answers the GET of that page. */
     private HttpResponse<String> getAdminPage(WebAppModel model) throws Exception {
+        return get(model, "/admin.jsp");
+    }
+
+    /** Deploys {@code model} with the engine and a page {@code /admin.jsp}; answers the GET of {@code path}. */
+    private HttpResponse<String> get(WebAppModel model, String path) throws Exception {
         Files.writeString(root.resolve("admin.jsp"), SOURCE);
-        try (var deployed = WebAppDeployer.deploy(model, DeployOptions.defaults(getClass().getClassLoader())
-                .withResourceProvider(new Provider(root)), ModuleLayer.boot(), engine())) {
+        try (var deployed = deploy(model)) {
             var started = TestServerLauncherAccess.start(deployed.handler());
             try (var _ = started.server()) {
                 return HttpClient.newHttpClient().send(HttpRequest.newBuilder(
-                                URI.create("http://127.0.0.1:" + started.port() + "/admin.jsp")).GET().build(),
+                                URI.create("http://127.0.0.1:" + started.port() + path)).GET().build(),
                         HttpResponse.BodyHandlers.ofString());
             }
         }
+    }
+
+    private Deployment deploy(WebAppModel model) {
+        return WebAppDeployer.deploy(model, DeployOptions.defaults(getClass().getClassLoader())
+                .withResourceProvider(new Provider(root)), ModuleLayer.boot(), engine());
+    }
+
+    /** A constraint that only the role {@code admin} passes, for every method. */
+    private static ServletSecurityElement adminOnly() {
+        return new ServletSecurityElement(new HttpConstraintElement(ServletSecurity.TransportGuarantee.NONE, ADMIN));
+    }
+
+    /** A servlet the descriptor declares disabled ({@code <enabled>false</enabled>}) on {@code patterns}. */
+    private static WebAppModel.ServletDecl disabled(ServletSecurityElement security, String... patterns) {
+        return new WebAppModel.ServletDecl(OFF, Named.class, () -> new Named(OFF), List.of(patterns), Map.of(),
+                -1, true, security, null, false);
+    }
+
+    /**
+     * BUG-20261211-21: a disabled servlet's {@code @ServletSecurity} was never applied, so the pages the engine serves
+     * on its pattern were served without it (200).
+     */
+    @Test
+    void theAnnotatedConstraintOfADisabledServletCoversThePagesTheEngineServes() throws Exception {
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
+                .servlet(disabled(adminOnly(), PAGES)).build();
+
+        var response = getAdminPage(model);
+
+        assertNotEquals(200, response.statusCode(), response::body);
+        assertFalse(response.body().contains(ENGINE), response::body);
+    }
+
+    /** BUG-20261211-21: the same with {@code setServletSecurity} on the disabled servlet's registration. */
+    @Test
+    void aConstraintSetOnADisabledServletCoversThePagesTheEngineServes() throws Exception {
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
+                .servlet(disabled(null, PAGES))
+                .initializer((types, ctx) -> ((ServletRegistration.Dynamic) ctx.getServletRegistration(OFF))
+                        .setServletSecurity(adminOnly()))
+                .build();
+
+        var response = getAdminPage(model);
+
+        assertNotEquals(200, response.statusCode(), response::body);
+        assertFalse(response.body().contains(ENGINE), response::body);
+    }
+
+    /**
+     * BUG-20261211-21: a disabled servlet's constraint covers its other patterns too, whatever answers them: here the
+     * default servlet, which sent the resource under them.
+     */
+    @Test
+    void theConstraintOfADisabledServletCoversItsOtherPatterns() throws Exception {
+        Files.createDirectories(root.resolve(ADMIN));
+        Files.writeString(root.resolve("admin/report.txt"), "confidential");
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
+                .servlet(disabled(adminOnly(), "/admin/*")).build();
+
+        var response = get(model, "/admin/report.txt");
+
+        assertNotEquals(200, response.statusCode(), response::body);
+        assertFalse(response.body().contains("confidential"), response::body);
+    }
+
+    /**
+     * BUG-20261211-22: a {@code jsp-property-group} pattern is served by the engine, so a constraint set on the
+     * {@code jsp} registration covers it, as it does where the container maps the group's patterns to that servlet.
+     */
+    @Test
+    void aConstraintOnTheEngineCoversItsPropertyGroupPatterns() throws Exception {
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
+                .jspConfigDescriptor(propertyGroup("/pages/*"))
+                .initializer((types, ctx) -> ((ServletRegistration.Dynamic) ctx.getServletRegistration(JSP))
+                        .setServletSecurity(adminOnly()))
+                .build();
+
+        var response = get(model, "/pages/admin");
+
+        assertNotEquals(200, response.statusCode(), response::body);
+        assertFalse(response.body().contains(ENGINE), response::body);
+    }
+
+    /**
+     * BUG-20261211-23: two different constraints on one pattern combine into the weaker (an unchecked one lets every
+     * request in): the deployment fails rather than pick one.
+     */
+    @Test
+    void twoDifferentConstraintsOnOnePatternFailTheDeployment() {
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
+                .servlet(disabled(adminOnly(), PAGES))
+                .initializer((types, ctx) -> ((ServletRegistration.Dynamic) ctx.getServletRegistration(JSP))
+                        .setServletSecurity(new ServletSecurityElement()))
+                .build();
+
+        var failure = assertThrows(IllegalStateException.class, () -> deploy(model).close());
+
+        assertTrue(failure.getMessage().contains(PAGES), failure::getMessage);
+    }
+
+    /**
+     * BUG-20261211-23: a constraint set on the engine after an application servlet with a weaker constraint of its own
+     * took the pattern: the take's constraint let every request in.
+     */
+    @Test
+    void aConstraintOnTheEngineAfterATakeByAConstrainedServletFailsTheDeployment() {
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
+                .initializer((types, ctx) -> {
+                    var guard = ctx.addServlet(GUARD, new Named(GUARD));
+                    guard.addMapping(PAGES);
+                    guard.setServletSecurity(new ServletSecurityElement());
+                    ((ServletRegistration.Dynamic) ctx.getServletRegistration(JSP)).setServletSecurity(adminOnly());
+                }).build();
+
+        var failure = assertThrows(IllegalStateException.class, () -> deploy(model).close());
+
+        assertTrue(failure.getMessage().contains(GUARD), failure::getMessage);
+    }
+
+    /** The same constraint on one pattern twice is no conflict: it applies. */
+    @Test
+    void theSameConstraintTwiceOnOnePatternApplies() throws Exception {
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
+                .servlet(disabled(adminOnly(), PAGES))
+                .initializer((types, ctx) -> ((ServletRegistration.Dynamic) ctx.getServletRegistration(JSP))
+                        .setServletSecurity(adminOnly()))
+                .build();
+
+        var response = getAdminPage(model);
+
+        assertNotEquals(200, response.statusCode(), response::body);
+    }
+
+    /** A descriptor constraint on the pattern wins over both servlets' (section 13.4.2): no conflict. */
+    @Test
+    void aDescriptorConstraintOnThePatternLeavesNoConflict() throws Exception {
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
+                .securityConstraints(List.of(new SecurityConstraintDef(
+                        List.of(new WebResourceCollectionDef("pages", List.of(PAGES), List.of(), List.of())),
+                        List.of(ADMIN), null)))
+                .servlet(disabled(adminOnly(), PAGES))
+                .initializer((types, ctx) -> ((ServletRegistration.Dynamic) ctx.getServletRegistration(JSP))
+                        .setServletSecurity(new ServletSecurityElement()))
+                .build();
+
+        var response = getAdminPage(model);
+
+        assertNotEquals(200, response.statusCode(), response::body);
+    }
+
+    /** A {@code jsp-config} with one {@code jsp-property-group} on {@code pattern}. */
+    private static jakarta.servlet.descriptor.JspConfigDescriptor propertyGroup(String pattern) throws Exception {
+        String webXml = """
+                <web-app>
+                  <jsp-config>
+                    <jsp-property-group><url-pattern>%s</url-pattern></jsp-property-group>
+                  </jsp-config>
+                </web-app>
+                """.formatted(pattern);
+        return io.vidocq.foy.internal.webxml.WebXmlParser.parse(new java.io.ByteArrayInputStream(
+                webXml.getBytes(java.nio.charset.StandardCharsets.UTF_8))).jspConfigDescriptor();
     }
 
     /**
@@ -138,18 +314,18 @@ class PageTakeoverTest {
     @Test
     void theEnginesPatternsUnderAConstraintStayItsOwn() throws Exception {
         var answers = new ConcurrentHashMap<String, String>();
-        var model = WebAppModel.builder("/").securityRoles(List.of("admin"))
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
                 .initializer((types, ctx) -> {
-                    var jsp = (ServletRegistration.Dynamic) ctx.getServletRegistration("jsp");
+                    var jsp = (ServletRegistration.Dynamic) ctx.getServletRegistration(JSP);
                     jsp.setServletSecurity(new ServletSecurityElement(
-                            new HttpConstraintElement(ServletSecurity.TransportGuarantee.NONE, "admin")));
-                    answers.put("guard", String.valueOf(ctx.addServlet("guard", new Named("guard"))
-                            .addMapping("*.jsp")));
+                            new HttpConstraintElement(ServletSecurity.TransportGuarantee.NONE, ADMIN)));
+                    answers.put(GUARD, String.valueOf(ctx.addServlet(GUARD, new Named(GUARD))
+                            .addMapping(PAGES)));
                 }).build();
 
         var response = getAdminPage(model);
 
-        assertEquals("[*.jsp]", answers.get("guard"));
+        assertEquals("[*.jsp]", answers.get(GUARD));
         assertNotEquals(200, response.statusCode(), response::body);
         assertFalse(response.body().contains("s3cr3t"), response::body);
     }
@@ -161,37 +337,37 @@ class PageTakeoverTest {
     @Test
     void aConstraintSetOnTheEngineAfterATakeStillCoversThePattern() throws Exception {
         var answers = new ConcurrentHashMap<String, String>();
-        var model = WebAppModel.builder("/").securityRoles(List.of("admin"))
+        var model = WebAppModel.builder(ROOT).securityRoles(List.of(ADMIN))
                 .initializer((types, ctx) -> {
-                    answers.put("guard", String.valueOf(ctx.addServlet("guard", new Named("guard"))
-                            .addMapping("*.jsp")));
-                    var jsp = (ServletRegistration.Dynamic) ctx.getServletRegistration("jsp");
+                    answers.put(GUARD, String.valueOf(ctx.addServlet(GUARD, new Named(GUARD))
+                            .addMapping(PAGES)));
+                    var jsp = (ServletRegistration.Dynamic) ctx.getServletRegistration(JSP);
                     jsp.setServletSecurity(new ServletSecurityElement(
-                            new HttpConstraintElement(ServletSecurity.TransportGuarantee.NONE, "admin")));
+                            new HttpConstraintElement(ServletSecurity.TransportGuarantee.NONE, ADMIN)));
                 }).build();
 
         var response = getAdminPage(model);
 
-        assertEquals("[]", answers.get("guard"));
+        assertEquals("[]", answers.get(GUARD));
         assertNotEquals(200, response.statusCode(), response::body);
-        assertFalse(response.body().contains("guard"), response::body);
+        assertFalse(response.body().contains(GUARD), response::body);
     }
 
     /** A disabled servlet is never served: it does not take the engine's patterns, which stay a conflict. */
     @Test
     void aDisabledServletDoesNotTakeTheEnginesPatterns() throws Exception {
         var answers = new ConcurrentHashMap<String, String>();
-        var model = WebAppModel.builder("/")
-                .servlet(new WebAppModel.ServletDecl("off", Named.class, () -> new Named("off"),
+        var model = WebAppModel.builder(ROOT)
+                .servlet(new WebAppModel.ServletDecl(OFF, Named.class, () -> new Named(OFF),
                         List.of("/off"), Map.of(), -1, true, null, null, false))
-                .initializer((types, ctx) -> answers.put("off",
-                        String.valueOf(ctx.getServletRegistration("off").addMapping("*.jsp"))))
+                .initializer((types, ctx) -> answers.put(OFF,
+                        String.valueOf(ctx.getServletRegistration(OFF).addMapping(PAGES))))
                 .build();
 
         var response = getAdminPage(model);
 
-        assertEquals("[*.jsp]", answers.get("off"));
-        assertEquals("engine", response.body(), "the page engine serves the page, never its source");
+        assertEquals("[*.jsp]", answers.get(OFF));
+        assertEquals(ENGINE, response.body(), "the page engine serves the page, never its source");
     }
 
     /**
@@ -200,15 +376,15 @@ class PageTakeoverTest {
      */
     @Test
     void aDisabledServletMappedOnThePagesLeavesThemToTheEngine() throws Exception {
-        var model = WebAppModel.builder("/")
-                .servlet(new WebAppModel.ServletDecl("off", Named.class, () -> new Named("off"),
-                        List.of("*.jsp"), Map.of(), -1, true, null, null, false))
+        var model = WebAppModel.builder(ROOT)
+                .servlet(new WebAppModel.ServletDecl(OFF, Named.class, () -> new Named(OFF),
+                        List.of(PAGES), Map.of(), -1, true, null, null, false))
                 .build();
 
         var response = getAdminPage(model);
 
         assertFalse(response.body().contains("s3cr3t"), response::body);
-        assertEquals("engine", response.body());
+        assertEquals(ENGINE, response.body());
     }
 
     /**
@@ -218,32 +394,32 @@ class PageTakeoverTest {
     @Test
     void aDisabledServletLeavesTheEngineOnlyThePagePatterns() throws Exception {
         var answers = new ConcurrentHashMap<String, String>();
-        var model = WebAppModel.builder("/")
-                .servlet(new WebAppModel.ServletDecl("off", Named.class, () -> new Named("off"),
+        var model = WebAppModel.builder(ROOT)
+                .servlet(new WebAppModel.ServletDecl(OFF, Named.class, () -> new Named(OFF),
                         List.of("/off"), Map.of(), -1, true, null, null, false))
-                .initializer((types, ctx) -> answers.put("jsp",
-                        String.valueOf(ctx.getServletRegistration("jsp").addMapping("/off"))))
+                .initializer((types, ctx) -> answers.put(JSP,
+                        String.valueOf(ctx.getServletRegistration(JSP).addMapping("/off"))))
                 .build();
 
         getAdminPage(model);
 
-        assertEquals("[/off]", answers.get("jsp"));
+        assertEquals("[/off]", answers.get(JSP));
     }
 
     /** Once an application servlet took a pattern, the engine's registration cannot take it back. */
     @Test
     void theEngineCannotTakeBackAPatternTheApplicationTook() throws Exception {
         var answers = new ConcurrentHashMap<String, String>();
-        var model = WebAppModel.builder("/")
+        var model = WebAppModel.builder(ROOT)
                 .initializer((types, ctx) -> {
-                    answers.put("a", String.valueOf(ctx.addServlet("a", new Named("a")).addMapping("*.jsp")));
-                    answers.put("jsp", String.valueOf(ctx.getServletRegistration("jsp").addMapping("*.jsp")));
+                    answers.put("a", String.valueOf(ctx.addServlet("a", new Named("a")).addMapping(PAGES)));
+                    answers.put(JSP, String.valueOf(ctx.getServletRegistration(JSP).addMapping(PAGES)));
                 }).build();
 
         var response = getAdminPage(model);
 
         assertEquals("[]", answers.get("a"));
-        assertEquals("[*.jsp]", answers.get("jsp"));
+        assertEquals("[*.jsp]", answers.get(JSP));
         assertEquals("a", response.body());
     }
 }

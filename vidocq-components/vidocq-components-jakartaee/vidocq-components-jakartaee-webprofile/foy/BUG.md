@@ -1,5 +1,56 @@
 # BUG.md — foy
 
+## BUG-20261211-23 — Two different servlet constraints on one pattern combine into the weaker
+
+- Date: 2026-12-11.
+- Symptom: `ConstraintTable` combines the entries of one pattern as section 13.8.1 combines descriptor constraints,
+  where one without an authorization constraint lets every request in. Two servlets' `ServletSecurityElement`s can
+  cover one pattern: the page engine's `jsp` registration and an application servlet that took `*.jsp` from it before
+  a constraint was set on it (BUG-20261210-151), and, since BUG-20261211-21 and -22, a disabled servlet on `*.jsp` or
+  an application servlet on a `jsp-property-group` pattern. An element without roles on one of them dropped the
+  other's role constraint: the pages were served to anyone (200).
+- Repro: `PageTakeoverTest.twoDifferentConstraintsOnOnePatternFailTheDeployment` and
+  `aConstraintOnTheEngineAfterATakeByAConstrainedServletFailsTheDeployment` (`foy-core`): the deployment went through.
+- Cause: nothing compared the servlet elements put on one pattern.
+- Status: FIXED on `fix/foy-side`. `ServletConstraints` feeds the servlet elements into the table and fails the
+  deployment with an `IllegalStateException` naming the pattern and both servlets when a second, different element
+  (compared by value: role semantic, transport guarantee, roles, per method) covers a pattern. The same element twice
+  is kept once (`theSameConstraintTwiceOnOnePatternApplies`); a pattern a descriptor constraint targets is left to it
+  (`aDescriptorConstraintOnThePatternLeavesNoConflict`). Chosen over keeping the stricter, which a role table cannot
+  always express. Documented in `migration.adoc` (`servlet-constraint-overlap`).
+
+## BUG-20261211-22 — A constraint on the `jsp` registration does not cover the `jsp-property-group` patterns
+
+- Date: 2026-12-11.
+- Symptom: with a page engine, the patterns of a `jsp-property-group` (`/pages/*`) are routed to the engine's `jsp`
+  servlet ahead of any servlet mapping (Pages 4.0 section 3.3), but a `setServletSecurity` on
+  `getServletRegistration("jsp")` covered only the patterns of its `getMappings()` (`*.jsp`, `*.jspx`): `/pages/admin`
+  was served without it (200).
+- Repro: `PageTakeoverTest.aConstraintOnTheEngineCoversItsPropertyGroupPatterns` (`foy-core`).
+- Cause: `buildSecurity` put the element on the registration's patterns; the group patterns are added to the
+  dispatcher only (`addJspPropertyGroupMappings`).
+- Status: FIXED on `fix/foy-side`. `VidocqServletContext.patternsUnderServletSecurity` adds the group patterns for the
+  engine's registration, as Tomcat, which maps them to its `jsp` servlet, covers them. `getMappings()` still lists
+  `*.jsp` and `*.jspx` only, and `setServletSecurity`'s answer (the patterns a descriptor constraint targets) names
+  those only. Documented in `migration.adoc` (`jsp-property-group-constraint`).
+
+## BUG-20261211-21 — A disabled servlet's `@ServletSecurity` or `setServletSecurity` is never applied
+
+- Date: 2026-12-11.
+- Symptom: a servlet declared with `<enabled>false</enabled>` that carries a role constraint (`@ServletSecurity` on
+  its class, or `setServletSecurity` on its registration) left its patterns unprotected: on `*.jsp`, the page engine
+  served `/admin.jsp` (200, since BUG-20261210-157; before, the default servlet sent its source); on `/admin/*`, the
+  default servlet sent `/admin/report.txt` (200).
+- Repro: `PageTakeoverTest.theAnnotatedConstraintOfADisabledServletCoversThePagesTheEngineServes`,
+  `aConstraintSetOnADisabledServletCoversThePagesTheEngineServes`,
+  `theConstraintOfADisabledServletCoversItsOtherPatterns` (`foy-core`).
+- Cause: `WebAppDeployer.buildSecurity` read the constraints of the served servlets only.
+- Status: FIXED on `fix/foy-side`. A constraint covers URLs, whatever answers them: `addDisabledServletConstraints`
+  puts each disabled servlet's element (`setServletSecurity`, else the annotation) on the patterns its registration
+  lists, including those the engine serves; a request without the role is refused before the engine or the default
+  servlet sees it. A disabled `<jsp-file>` servlet has no registration, so no constraint. Documented in
+  `migration.adoc` (`disabled-servlet-constraint`) and `usage.adoc` (`disabled-servlet-security`).
+
 ## BUG-20261210-157 — A disabled servlet mapped on `*.jsp` makes the default servlet send the pages as their source
 
 - Date: 2026-12-11.
@@ -16,10 +67,8 @@
   the pages, and another pattern of a disabled servlet stays a conflict for the engine's registration too
   (`PageTakeoverTest.aDisabledServletLeavesTheEngineOnlyThePagePatterns`). Chosen over Tomcat's 503 stand-in for every
   disabled servlet, which would change what its other URLs answer; documented in `migration.adoc`
-  (`disabled-servlet-jsp`). A disabled servlet's `@ServletSecurity` or `setServletSecurity` is never applied
-  (`buildSecurity` reads the enabled servlets only), so a role constraint it declares does not cover the pages the
-  engine now serves on its pattern (200); this predates the change, where the default servlet sent their source
-  instead. Put the constraint in a `security-constraint` of the descriptor.
+  (`disabled-servlet-jsp`). A disabled servlet's `@ServletSecurity` or `setServletSecurity` was never applied, so a
+  role constraint it declares did not cover the pages the engine now serves on its pattern: BUG-20261211-21.
 
 ## BUG-20261210-156 — Where an image keeps no class files, an unrecorded `@ServletSecurity` depends on retained annotations
 

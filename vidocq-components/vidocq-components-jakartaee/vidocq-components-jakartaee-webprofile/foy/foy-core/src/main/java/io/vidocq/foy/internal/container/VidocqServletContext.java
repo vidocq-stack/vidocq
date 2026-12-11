@@ -239,13 +239,18 @@ public final class VidocqServletContext implements ServletContext {
 
     /**
      * The patterns the {@code ServletSecurityElement} of the servlet {@code name} covers: those it serves, and, for a
-     * container registration, those it gave up to an application one before the element was set on it.
+     * container registration, those it gave up to an application one before the element was set on it. For the page
+     * engine's registration, also the {@code jsp-property-group} patterns, which it serves ahead of any servlet
+     * mapping (Pages 4.0 section 3.3), as Tomcat maps them to its {@code jsp} servlet (BUG-20261211-22).
      */
     public java.util.Collection<String> patternsUnderServletSecurity(String name, java.util.Collection<String> served) {
         var registration = containerServlets.contains(name) ? dynamicServlets.get(name) : null;
-        if (registration == null || registration.givenUpMappings().isEmpty()) return served;
+        if (registration == null) return served;
         var covered = new java.util.LinkedHashSet<>(served);
         covered.addAll(registration.givenUpMappings());
+        if (isJspRegistration(name) && jspConfigDescriptor != null) {
+            for (var group : jspConfigDescriptor.getJspPropertyGroups()) covered.addAll(group.getUrlPatterns());
+        }
         return covered;
     }
 

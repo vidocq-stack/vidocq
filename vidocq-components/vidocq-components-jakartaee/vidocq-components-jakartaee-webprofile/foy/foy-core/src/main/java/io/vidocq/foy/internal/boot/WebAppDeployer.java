@@ -48,6 +48,7 @@ import jakarta.servlet.Filter;
 import jakarta.servlet.Servlet;
 import jakarta.servlet.ServletContext;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletRegistration;
 import jakarta.servlet.ServletSecurityElement;
 
 import java.io.IOException;
@@ -341,13 +342,18 @@ public final class WebAppDeployer {
                 .declaredRoles(ctx.roleMapping().declaredRoles())
                 .denyUncoveredHttpMethods(model.denyUncoveredHttpMethods());
         model.securityConstraints().forEach(table::descriptor);
+        var constraints = new ServletConstraints(table, ctx::isDescriptorConstrained);
         for (ServletUnit s : servlets) {
             // setServletSecurity (on a static or a dynamic registration) overrides @ServletSecurity.
             ServletSecurityElement element = ctx.registeredServletSecurity(s.name());
             if (element == null) element = s.security();
-            // A container registration's element also covers the patterns it gave up before it was set.
-            if (element != null) table.servlet(ctx.patternsUnderServletSecurity(s.name(), s.patterns()), element);
+            // A container registration's element also covers the patterns it gave up before it was set, and the
+            // page engine's its jsp-property-group patterns.
+            if (element != null) {
+                constraints.add(s.name(), ctx.patternsUnderServletSecurity(s.name(), s.patterns()), element);
+            }
         }
+        addDisabledServletConstraints(model, ctx, constraints);
         ConstraintTable built = table.build();
         if (!model.denyUncoveredHttpMethods()) {
             for (String w : built.uncoveredMethodWarnings()) {
@@ -357,6 +363,31 @@ public final class WebAppDeployer {
         }
         SecuritySettings settings = ctx.securitySettings();
         return new WebSecurity(built, WebSecurity.authenticatorFor(model.loginConfig(), settings.identityStore()), settings);
+    }
+
+    /**
+     * Puts the constraint of each disabled servlet ({@code setServletSecurity} on its registration, else its
+     * {@code @ServletSecurity}) on its patterns. A disabled servlet is never served, but a constraint covers URLs: its
+     * patterns are answered by another servlet (the page engine on {@code *.jsp}, the default servlet elsewhere),
+     * which served them without it (BUG-20261211-21).
+     */
+    private static void addDisabledServletConstraints(WebAppModel model, VidocqServletContext ctx,
+                                                      ServletConstraints constraints) {
+        var registrations = ctx.staticServletRegistrations();
+        for (ServletDecl d : model.servlets()) {
+            // A disabled <jsp-file> servlet has no registration, so no constraint either.
+            ServletRegistration registration = d.enabled() ? null : registrations.get(d.name());
+            if (registration != null) addDisabledServletConstraint(ctx, d, registration, constraints);
+        }
+    }
+
+    /** Puts the constraint of the disabled servlet {@code d}, if it has one, on its {@code registration}'s patterns. */
+    private static void addDisabledServletConstraint(VidocqServletContext ctx, ServletDecl d,
+                                                     ServletRegistration registration, ServletConstraints constraints) {
+        // setServletSecurity overrides @ServletSecurity, as for an enabled servlet.
+        ServletSecurityElement element = ctx.registeredServletSecurity(d.name());
+        if (element == null) element = d.servletSecurity();
+        if (element != null) constraints.add(d.name(), registration.getMappings(), element);
     }
 
     /** Servlet 6.1 §4.8.1: the "jakarta.servlet.context.tempdir" attribute is required. */
