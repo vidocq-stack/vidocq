@@ -53,6 +53,7 @@ import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
 import io.vidocq.chappe.http.internal.Causes;
+import io.vidocq.chappe.http.internal.ContentLengths;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.HttpTokens;
@@ -1743,17 +1744,23 @@ public final class Http2Connection {
 
     private void sendResponse(Http2Stream stream, Response response) throws IOException {
         Body body = response.body();
-        boolean hasBody = body != null && body.contentLength() != 0;
+        int status = response.status().code();
+        long length = body == null ? 0 : body.contentLength();
+        // A response that has no content sends no DATA (RFC 9113 §8.1.1, BUG-20261211-64). Its body of unknown length
+        // is still read to its end, discarded, before END_STREAM: a servlet container ties the end of its exchange to
+        // it. One of known length is not read.
+        boolean noContent = hasNoContent(stream.request().method(), status);
+        boolean hasBody = length != 0 && !(noContent && length > 0);
 
         // A reset (RST_STREAM) or the end of the connection releases the body while it is sent.
         if (body != null) stream.attachResponseBody(body);
-        int status = response.status().code();
-        Headers headers = response.headers();
+        ResponseLength framing = ResponseLength.of(response.headers(), length, status, noContent);
+        Headers headers = framing.headers();
 
         if (hasBody) {
             // HEADERS (without END_STREAM, body follows)
             sendHeaderBlock(stream, () -> hpackEncoder.encode(status, headers), false);
-            sendBody(stream, body);
+            sendBody(stream, body, noContent ? 0 : framing.limit(), framing.checkEnd());
 
             // Trailers computed AFTER body consumption (lets streaming impls
             // determine trailers at the end — e.g. grpc-status).
@@ -1786,15 +1793,90 @@ public final class Http2Connection {
         return trailers != null && !trailers.isEmpty();
     }
 
-    /** Sends the response body as DATA frames without END_STREAM, within the flow-control windows. */
-    private void sendBody(Http2Stream stream, Body body) throws IOException {
+    /** Whether the response to {@code method} with {@code status} has no content (RFC 9110 §6.4.1). */
+    private static boolean hasNoContent(HttpMethod method, int status) {
+        return method == HttpMethod.HEAD || status == 204 || status == 304;
+    }
+
+    /**
+     * The header fields of a response as they go out, and how much of its body: its {@code content-length} must be the
+     * length of its DATA, or the response is malformed (RFC 9113 §8.1.1, BUG-20261211-55). As over HTTP/1.1
+     * (BUG-20261211-19), the length of a body of known length wins over a {@code content-length} of the application
+     * that is another value or no value; a {@code 204} never carries one, and a response with no content keeps the
+     * application's, which names the body a {@code GET} or a {@code 200} would get. A body of unknown length is held
+     * to a {@code content-length} of the application that is one number, and one that is not is dropped. Chappe adds
+     * none of its own.
+     *
+     * @param headers  the fields to encode
+     * @param limit    the DATA bytes the body may send, {@code -1} for no bound
+     * @param checkEnd whether the body must end at {@code limit}: one of unknown length that holds more bytes than its
+     *                 {@code content-length} resets the stream
+     */
+    private record ResponseLength(Headers headers, long limit, boolean checkEnd) {
+
+        static ResponseLength of(Headers headers, long length, int status, boolean noContent) {
+            if (!headers.contains(ContentLengths.NAME)) return new ResponseLength(headers, -1, false);
+            if (status == 204) return new ResponseLength(withoutContentLength(headers, -1), 0, false);
+            if (noContent) return new ResponseLength(headers, -1, false);
+            if (length >= 0) {
+                Headers sent =
+                        ContentLengths.declares(headers, length) ? headers : withoutContentLength(headers, length);
+                return new ResponseLength(sent, length, false);
+            }
+            long declared = ContentLengths.declared(headers);
+            return declared < 0
+                    ? new ResponseLength(withoutContentLength(headers, -1), -1, false)
+                    : new ResponseLength(headers, declared, true);
+        }
+
+        /** {@code headers} without {@code content-length}, then with {@code length} as its value unless it is -1. */
+        private static Headers withoutContentLength(Headers headers, long length) {
+            var builder = Headers.builder();
+            for (var entry : headers) {
+                if (!entry.name().equalsIgnoreCase(ContentLengths.NAME)) builder.add(entry.name(), entry.value());
+            }
+            if (length >= 0) builder.add(ContentLengths.NAME, Long.toString(length));
+            return builder.build();
+        }
+    }
+
+    /**
+     * Sends the response body as DATA frames without END_STREAM, within the flow-control windows: at most {@code limit}
+     * bytes, or every byte for {@code -1}. A body that ends short of {@code limit}, or, when {@code checkEnd}, holds a
+     * byte past it, fails with an {@link IOException}, and the stream is reset: its {@code content-length} would not be
+     * the length of its DATA (BUG-20261211-55). For a {@code limit} of 0, a response with no content, the body is read
+     * to its end and nothing is sent.
+     */
+    private void sendBody(Http2Stream stream, Body body, long limit, boolean checkEnd) throws IOException {
         try (InputStream is = body.asInputStream()) {
             byte[] buf = new byte[DATA_CHUNK_SIZE];
+            if (limit == 0) {
+                discard(is, buf);
+                return;
+            }
+            long remaining = limit;
             int read;
-            while ((read = is.read(buf)) != -1) {
+            while (remaining != 0 && (read = is.read(buf, 0, readSize(buf, remaining))) != -1) {
                 writeFlowControlled(stream, buf, 0, read, false);
+                if (remaining > 0) remaining -= read;
+            }
+            if (remaining > 0 || (checkEnd && is.read() != -1)) {
+                throw new IOException("stream " + stream.streamId() + ": response body is not its content-length");
             }
         }
+    }
+
+    /** How much the next read of a body may take into {@code buf}: all of it, or what is left when that is less. */
+    private static int readSize(byte[] buf, long remaining) {
+        return remaining < 0 ? buf.length : (int) Math.min(buf.length, remaining);
+    }
+
+    /** Reads {@code in} to its end, the bytes dropped. */
+    private static void discard(InputStream in, byte[] buf) throws IOException {
+        int read;
+        do {
+            read = in.read(buf);
+        } while (read != -1);
     }
 
     /**

@@ -58,9 +58,9 @@ final class H2Wire {
 
     /**
      * A frame the server wrote: {@code errorCode} is the error code of a RST_STREAM or GOAWAY frame, 0 otherwise;
-     * {@code headers} is the decoded block of a HEADERS frame, empty otherwise.
+     * {@code headers} is the decoded block of a HEADERS frame, empty otherwise; {@code length} the length of its payload.
      */
-    record Frame(int type, int flags, int streamId, int errorCode, Map<String, String> headers) {}
+    record Frame(int type, int flags, int streamId, int errorCode, Map<String, String> headers, int length) {}
 
     /** The error code a RST_STREAM or GOAWAY payload carries, 0 for any other frame. */
     private static int errorCode(int type, byte[] payload) {
@@ -232,7 +232,7 @@ final class H2Wire {
                     throw new AssertionError("the server wrote a header block that does not decode", e);
                 }
             }
-            frames.add(new Frame(type, flags, streamId, errorCode(type, payload), headers));
+            frames.add(new Frame(type, flags, streamId, errorCode(type, payload), headers, length));
         }
         return frames;
     }

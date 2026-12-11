@@ -46,6 +46,7 @@ import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.internal.HeaderFields;
+import io.vidocq.chappe.http.internal.ContentLengths;
 
 /**
  * Serialisation of an HTTP/1.1 {@link Response} to a channel.
@@ -298,7 +299,10 @@ public final class HttpResponseWriter {
                 Headers headers, long contentLength, int code, HttpMethod method, boolean keepAlive, boolean http10) {
             boolean suppressBody = suppressesBody(method, code);
             boolean appTransferEncoding = headers.contains(TRANSFER_ENCODING);
-            if (http10 && appTransferEncoding && !suppressBody && !List.of(CHUNKED).equals(transferCodings(headers))) {
+            if (http10
+                    && appTransferEncoding
+                    && !suppressBody
+                    && !List.of(CHUNKED).equals(transferCodings(headers))) {
                 throw new InvalidResponseHeadException(
                         "A transfer coding other than chunked cannot be sent to an HTTP/1.0 request");
             }
@@ -319,7 +323,8 @@ public final class HttpResponseWriter {
             boolean ownLength = contentLength >= 0
                     && !appTransferEncoding
                     && !lengthUnknown
-                    && (!headers.contains(CONTENT_LENGTH) || (!suppressBody && !declares(headers, contentLength)));
+                    && (!headers.contains(CONTENT_LENGTH)
+                            || (!suppressBody && !ContentLengths.declares(headers, contentLength)));
             // A body of unknown length sent raw, on a connection that ends after it, under a Content-Length of the
             // application: that length bounds it, and one that names no length is dropped. Sent as they were, a body
             // longer than its header left bytes a client that pipelined a request read as its response
@@ -329,15 +334,12 @@ public final class HttpResponseWriter {
                     && !chunked
                     && !appTransferEncoding
                     && headers.contains(CONTENT_LENGTH);
-            long declared = rawUnderAppLength ? declaredLength(headers) : -1;
+            long declared = rawUnderAppLength ? ContentLengths.declared(headers) : -1;
             long bodyLimit = contentLength >= 0 ? contentLength : declared;
             // Never both framings (RFC 9112 §6.2): a Transfer-Encoding drops the Content-Length the application set
             // (BUG-20261210-143).
-            boolean dropContentLength = chunked
-                    || appTransferEncoding
-                    || ownLength
-                    || noContent
-                    || (rawUnderAppLength && declared < 0);
+            boolean dropContentLength =
+                    chunked || appTransferEncoding || ownLength || noContent || (rawUnderAppLength && declared < 0);
             return new Framing(chunked, appChunked, ownLength, dropContentLength, http10, bodyLimit);
         }
 
@@ -437,41 +439,6 @@ public final class HttpResponseWriter {
     private static boolean lastCodingIsChunked(Headers headers) {
         List<String> codings = transferCodings(headers);
         return !codings.isEmpty() && CHUNKED.equals(codings.getLast());
-    }
-
-    /** The most digits a length may have: 18 always fit a {@code long}. */
-    private static final int MAX_LENGTH_DIGITS = 18;
-
-    /**
-     * The length every {@code Content-Length} of the application names, or {@code -1} when one is not a single decimal
-     * number of at most {@value #MAX_LENGTH_DIGITS} digits, or two disagree.
-     */
-    private static long declaredLength(Headers headers) {
-        long declared = -1;
-        for (String value : headers.all(CONTENT_LENGTH)) {
-            long length = decimal(value.strip());
-            if (length < 0 || (declared >= 0 && length != declared)) return -1;
-            declared = length;
-        }
-        return declared;
-    }
-
-    /** {@code value} as a decimal number of 1 to {@value #MAX_LENGTH_DIGITS} ASCII digits, {@code -1} otherwise. */
-    private static long decimal(String value) {
-        if (value.isEmpty() || value.length() > MAX_LENGTH_DIGITS) return -1;
-        for (int i = 0; i < value.length(); i++) {
-            char c = value.charAt(i);
-            if (c < '0' || c > '9') return -1;
-        }
-        return Long.parseLong(value);
-    }
-
-    /** Whether every {@code Content-Length} of the application is {@code length}. */
-    private static boolean declares(Headers headers, long length) {
-        for (String value : headers.all(CONTENT_LENGTH)) {
-            if (!Long.toString(length).equals(value.strip())) return false;
-        }
-        return true;
     }
 
     /**

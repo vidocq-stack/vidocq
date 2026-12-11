@@ -5,6 +5,23 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-64 — HTTP/2: a response to `HEAD`, or a `204` or `304` with a body, sent that body as DATA
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-residuals`
+- **Module**: `chappe-http` (`Http2Connection.sendResponse`)
+- **Origin**: noticed while fixing BUG-20261211-55
+- **Symptom**: the router answers a `HEAD` with the `GET` handler of the path (RFC 9110 §9.3.2), whose response holds
+  the body. Over HTTP/1.1 the writer drops it; over HTTP/2 every byte of it went out as DATA. A response that has no
+  content (RFC 9110 §6.4.1) and carries DATA is malformed (RFC 9113 §8.1.1): a client may reset the stream, a proxy
+  pass the bytes to the next response. A `204` or `304` built with a body did the same.
+- **Minimal repro**: `Http2ResponseContentLengthUnitTest.aHeadSendsNoData` (10 bytes of DATA after the `HEAD`'s
+  `HEADERS`), `aNotModifiedSendsNoDataAndKeepsItsContentLength`, `aNoContentSendsNeitherDataNorContentLength`.
+- **Cause**: `sendResponse` decided to send DATA from the body length alone, not from the method or the status.
+- **Fix**: no DATA for a response to `HEAD`, a `204` or a `304`. Its body of known length is not read; one of unknown
+  length is still read to its end, discarded, before an empty DATA frame with END_STREAM: Foy's bridge hands such a
+  body to Chappe for a `HEAD` over HTTP/2 and ties the end of its exchange to its read.
+
 ## BUG-20261211-62 — HTTP/1.1: a `Content-Length` of the application next to a body of unknown length was sent as is
 
 - **Date**: 2026-12-11
@@ -64,8 +81,8 @@ cause hypothesis, and status.
 ## BUG-20261211-55 — HTTP/2: a `content-length` of the application is sent when it is not the length of the DATA
 
 - **Date**: 2026-12-11
-- **Status**: OPEN
-- **Module**: `chappe-http` (`Http2Connection`, response headers)
+- **Status**: FIXED on `fix/chappe-residuals`
+- **Module**: `chappe-http` (`Http2Connection.sendResponse`, `ResponseLength`, `sendBody`)
 - **Origin**: found in review of BUG-20261211-19, which fixed it over HTTP/1.1 only
 - **Symptom**: over HTTP/2, a response with `Content-Length: 5` and a body of 10 bytes goes out with
   `content-length: 5` and 10 bytes of `DATA`. RFC 9113 §8.1.1 makes such a response malformed: a client (or a proxy
@@ -74,9 +91,13 @@ cause hypothesis, and status.
   .body(Body.of(new byte[10]))`: the `HEADERS` frame holds `content-length: 5`, the `DATA` frames 10 bytes.
 - **Cause**: the HTTP/2 response headers copy the application's `content-length` as they are; Chappe writes none of
   its own.
-- **Fix (proposed)**: as over HTTP/1.1, when the body has a known length that differs from the application's value
-  (or the value is not a number), send the body's length; keep the application's value for `HEAD` and `304`, and drop
-  it on `204`.
+- **Fix**: as over HTTP/1.1 (BUG-20261211-19), the length of a body of known length replaces an application value that
+  is another one or no number, and no DATA past it is sent; a body that ends short of it resets the stream. A body of
+  unknown length is held to an application value that is one number: one that ends short of it, or holds a byte past
+  it (read once the declared length is sent), resets the stream with `RST_STREAM(INTERNAL_ERROR)` (§8.1.1 makes the
+  message malformed otherwise; `INTERNAL_ERROR`, as it is the server's fault); a value that is no number is dropped.
+  `HEAD` and `304` keep the application's value, `204` loses it. Chappe still writes no `content-length` of its own.
+  `Http2ResponseContentLengthUnitTest`. The parsing is shared with HTTP/1.1 (`internal.ContentLengths`).
 
 ## BUG-20261211-56 — HTTP/1.1: a body the application chunked itself was written unchecked on a kept-alive connection
 

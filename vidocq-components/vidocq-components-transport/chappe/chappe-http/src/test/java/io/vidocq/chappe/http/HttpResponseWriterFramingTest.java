@@ -281,8 +281,7 @@ class HttpResponseWriterFramingTest {
     /** A {@code HEAD} answer to an HTTP/1.0 client carries no {@code Transfer-Encoding} either (BUG-20261211-57). */
     @Test
     void aHeadAnswerToAnHttp10ClientHasNoTransferEncoding() throws IOException {
-        var response =
-                Response.builder().header("Transfer-Encoding", "gzip").build();
+        var response = Response.builder().header("Transfer-Encoding", "gzip").build();
 
         String wire = write(response, false, HttpMethod.HEAD, HttpVersion.HTTP_1_0);
 

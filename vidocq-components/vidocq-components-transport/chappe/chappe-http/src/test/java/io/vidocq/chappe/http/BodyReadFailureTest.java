@@ -70,7 +70,8 @@ class BodyReadFailureTest {
         var pipe = Pipe.open();
         IOException failure;
         try {
-            RequestBodyInputStream body = HttpBodyReader.fixedLength(ByteBuffer.allocate(16).flip(), pipe.source(), 10);
+            RequestBodyInputStream body =
+                    HttpBodyReader.fixedLength(ByteBuffer.allocate(16).flip(), pipe.source(), 10);
             Thread.currentThread().interrupt();
             assertThrows(ClosedByInterruptException.class, body::read);
             failure = body.readFailure();
