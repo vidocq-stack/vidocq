@@ -185,7 +185,7 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
         if (resources.isEmpty()) {
             return Optional.empty();
         }
-        String outside = "Mount '" + mount + "' (type=restful) serves resources of the application on Chappe, before"
+        String outside = mountLabel(mount) + " (type=restful) serves resources of the application on Chappe, before"
                 + " the Servlet deployment and outside its security (servlet filters, security constraints,"
                 + " authentication), while " + RestMode.PROPERTY + " resolves to servlet: " + String.join(", ", resources)
                 + ".";
@@ -212,6 +212,11 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
         return Optional.of(optInKey(mount) + "=true has no effect: " + RestMode.PROPERTY + " resolves to "
                 + mode.name().toLowerCase(Locale.ROOT) + ", and every REST resource is served on Chappe, with no"
                 + " Servlet deployment to go around.");
+    }
+
+    /** How the messages name a mount: {@code Mount 'api'}. */
+    static String mountLabel(String mount) {
+        return "Mount '" + mount + "'";
     }
 
     private static String optInKey(String mount) {
@@ -254,7 +259,7 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
         if (names.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of("Mount '" + mount + "' serves the resources of its packages only, but every provider applies"
+        return Optional.of(mountLabel(mount) + " serves the resources of its packages only, but every provider applies"
                 + " to it, these ones of other packages too: " + String.join(", ", names)
                 + ". Bind a provider with @NameBinding to keep it off resources.");
     }
@@ -319,7 +324,7 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
                 boolean provider = provider(c);
                 boolean served = served(c.getPackageName());
                 if (provider && !served && resource(c)) {
-                    throw new IllegalStateException("Mount '" + mount + "': " + c.getName()
+                    throw new IllegalStateException(mountLabel(mount) + ": " + c.getName()
                             + " is both a resource (@Path) and a provider (@Provider), in a package the mount does not"
                             + " serve (include-packages=" + include + ", exclude-packages=" + exclude + "). A provider"
                             + " applies to every mount, a resource only to the mounts of its package: split it into a"
@@ -362,8 +367,8 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
          *                               that leaves its package out
          */
         private Set<String> known(Class<?> c) {
-            return annotationsOf(c, annotations).orElseThrow(() -> new IllegalStateException("Mount '" + mount
-                    + "': the deployment's index does not know " + c.getName() + ", which the bean provider hands"
+            return annotationsOf(c, annotations).orElseThrow(() -> new IllegalStateException(mountLabel(mount)
+                    + ": the deployment's index does not know " + c.getName() + ", which the bean provider hands"
                     + " as a resource or a provider, so the mount cannot tell whether it serves it (include-packages="
                     + include + ", exclude-packages=" + exclude + "). Make its class file readable by the index, or"
                     + " remove include-packages and exclude-packages from the mount."));

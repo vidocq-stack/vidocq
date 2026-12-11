@@ -118,8 +118,10 @@ class RestfulMountInServletModeTest {
 
     @Test
     void aMountOfResourcesOfTheApplicationStopsTheStartWithTheWaysOut() {
+        List<String> resources = List.of(Orders.class.getName());
+
         var refused = assertThrows(IllegalStateException.class,
-                () -> CassiniMountHandlerProvider.servletModeWarning(MOUNT, false, List.of(Orders.class.getName())));
+                () -> CassiniMountHandlerProvider.servletModeWarning(MOUNT, false, resources));
 
         String message = refused.getMessage();
         assertTrue(message.contains("Mount 'api'"), message);
