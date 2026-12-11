@@ -125,7 +125,7 @@ class HttpResponseWriterFramingTest {
     private static List<String> head(String wire) {
         String head = wire.substring(0, wire.indexOf("\r\n\r\n"));
         var lines = new ArrayList<String>();
-        for (String line : head.split("\r\n")) lines.add(line.toLowerCase(Locale.ROOT));
+        for (String line : head.split("\r\n", -1)) lines.add(line.toLowerCase(Locale.ROOT));
         return lines.subList(1, lines.size());
     }
 
