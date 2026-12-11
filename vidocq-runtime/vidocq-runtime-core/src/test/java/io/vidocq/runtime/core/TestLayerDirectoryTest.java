@@ -75,6 +75,20 @@ class TestLayerDirectoryTest {
     }
 
     @Test
+    @DisplayName("the Foy class indexes of both roots are joined, the test output's first")
+    void theFoyClassIndexesOfBothRootsAreJoined() throws IOException {
+        // Each compilation indexes its own classes: the test output's index alone hid the application's classes from
+        // a @HandlesTypes initializer, such as cassini-servlet's (BUG-20261210-123).
+        write(dir.resolve("main"), "META-INF/foy/class-index.list", "# foy class index v1\napp.Api|x|\n");
+        write(dir.resolve("test"), "META-INF/foy/class-index.list", "# foy class index v1\napp.ApiTest|y|");
+
+        var target = TestLayerDirectory.merge(List.of(dir.resolve("test"), dir.resolve("main")), dir.resolve("merged"));
+
+        assertEquals("# foy class index v1\napp.ApiTest|y|\n# foy class index v1\napp.Api|x|\n",
+                Files.readString(target.resolve("META-INF/foy/class-index.list")));
+    }
+
+    @Test
     @DisplayName("the files of both roots are there")
     void theFilesOfBothRootsAreThere() throws IOException {
         write(dir.resolve("main"), "a/A.class", "A");

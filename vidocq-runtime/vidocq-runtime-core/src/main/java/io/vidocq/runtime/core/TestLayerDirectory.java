@@ -26,6 +26,7 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.FileTime;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -36,6 +37,7 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  * The directory of a test layer: the roots of one module (the test output first, then the main output, as
@@ -62,6 +64,13 @@ final class TestLayerDirectory {
      * the test sources (a test package without main beans has one), and the main providers must stay listed.
      */
     private static final String SERVICES = "META-INF/services/";
+
+    /**
+     * The files both outputs may hold that are joined, not won by the test output: the Foy class index, which lists the
+     * classes of its own compilation only and is read line by line. The test output's alone hid the application's
+     * classes from a {@code @HandlesTypes} initializer, such as cassini-servlet's (BUG-20261210-123).
+     */
+    private static final Set<String> JOINED = Set.of("META-INF/foy/class-index.list");
 
     private TestLayerDirectory() {}
 
@@ -137,6 +146,8 @@ final class TestLayerDirectory {
                 } else if (Files.notExists(copy)) {
                     Files.createDirectories(copy.getParent());
                     Files.copy(file, copy, StandardCopyOption.COPY_ATTRIBUTES);
+                } else if (JOINED.contains(relative.replace('\\', '/'))) {
+                    join(copy, file);
                 }
             }
         }
@@ -157,6 +168,14 @@ final class TestLayerDirectory {
             }
         }
         return names;
+    }
+
+    /** Appends the lines of {@code later} to those of {@code earlier}, from a line of their own. */
+    private static void join(Path earlier, Path later) throws IOException {
+        var head = Files.readString(earlier, StandardCharsets.UTF_8);
+        var separator = head.isEmpty() || head.endsWith("\n") ? "" : "\n";
+        Files.writeString(earlier, separator + Files.readString(later, StandardCharsets.UTF_8), StandardCharsets.UTF_8,
+                StandardOpenOption.APPEND);
     }
 
     /** One line per file of every root: its root's index, its relative path, its size and its last modification. */
