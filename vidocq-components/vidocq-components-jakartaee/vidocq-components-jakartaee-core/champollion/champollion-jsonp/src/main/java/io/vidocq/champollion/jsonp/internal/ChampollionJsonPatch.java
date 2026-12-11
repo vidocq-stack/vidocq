@@ -79,7 +79,8 @@ public final class ChampollionJsonPatch implements JsonPatch {
 
     @Override public JsonArray toJsonArray() { return operations; }
 
-    private JsonStructure applyOne(JsonStructure target, JsonObject op, ApplyLimits limits) {
+    /** Applies the operation {@code op} to {@code target}, changing its drafts in place; package-private for a test. */
+    JsonStructure applyOne(JsonStructure target, JsonObject op, ApplyLimits limits) {
         String name = requireString(op, "op");
         return switch (name) {
             case "add" -> applyAdd(target, op, limits);
@@ -199,6 +200,11 @@ public final class ChampollionJsonPatch implements JsonPatch {
         /** The number of containers whose levels are kept. */
         int remembered() {
             return levels.size();
+        }
+
+        /** The levels kept, for a test. */
+        PatchLimits.KnownLevels knownLevels() {
+            return levels;
         }
 
         void charge(JsonValue copied) {

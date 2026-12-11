@@ -15,6 +15,51 @@ as baselines.
 
 ---
 
+## BENCH-20261211-02 — JSON Patch: levels kept for a wide array whose deepest items get shallower (BUG-20261211-33)
+
+- **Date**: 2026-12-11
+- **Commit**: branch `fix/champollion-side`, `da0eab05d` (whose JSON-P code is that of `origin/main`, `3965cafc8`)
+  against the working tree of the next commit; the "before" run restored `PatchLimits.java`,
+  `ChampollionJsonPatch.java` and `PatchCostTest.java` of `da0eab05d`, same JVM, same command, a minute apart.
+- **JVM**: Temurin 25+36 LTS (`openjdk version "25" 2025-09-16 LTS`)
+- **Hardware**: Apple M5 Max (18 cores, `machdep.cpu.brand_string`, `hw.ncpu`) / 128 GB RAM (`hw.memsize`
+  137438953472), not pinned. Other work ran on the machine: load average between 9.6 and 12.7 during the runs
+  (indicative only)
+- **OS**: macOS 27.2.1 (26B131)
+- **Method**: not JMH. A JUnit probe, not committed, copied into
+  `champollion-jsonp/src/test/java/io/vidocq/champollion/jsonp/internal/PatchPerfProbeTest.java`, applies each patch
+  three times in one JVM and prints the wall time of each `apply` (`System.nanoTime`). Its shapes, built with
+  `ChampollionJsonObject.of` / `ChampollionJsonArray.of`:
+  - `removeMove-nested`: target `{"big":[[[0],0] .. [[99999],99999]],"c":{}}`, patch of 5,000 rounds of
+    `{"op":"remove","path":"/big/<i>/0"}`, `{"op":"move","from":"/big","path":"/c/big"}`,
+    `{"op":"move","from":"/c/big","path":"/big"}` (15,000 operations);
+  - `removeMove-flat`: the same with items `[i,i]`, whose first value is a scalar;
+  - `middle`: target `{"big":[0 .. 99999]}`, patch of 5,000 rounds of `{"op":"add","path":"/big/50000","value":i}`,
+    `{"op":"remove","path":"/big/1"}`;
+  - `middle-1M` (after only: the code it runs did not change): the same on `[0 .. 999999]`, adding at `/big/500000`.
+- **Exact command** (from the root of the monorepo checkout):
+  ```bash
+  ./mvnw -ntp -Dgib.disable=true -Dmaven.repo.local=<scratch>/m2 -Dmaven.repo.local.tail=$HOME/.m2/repository -o \
+    -pl <champollion>/champollion-api,<champollion>/champollion-jsonp \
+    -Dtest=PatchPerfProbeTest -Dsurefire.failIfNoSpecifiedTests=false test
+  ```
+- **Results** (ms per `apply`, runs 1 / 2 / 3; the first run includes the JIT warm-up):
+  ```
+  Shape               before (da0eab05d)          after                  delta (runs 2-3)
+  removeMove-nested   10,131 / 13,357 / 14,715    147 / 92 / 76          about 150x faster
+  removeMove-flat     69 / 56 / 43                83 / 50 / 46           unchanged (noise)
+  middle              68 / 51 / 52                79 / 58 / 56           unchanged (noise)
+  middle-1M           -                           702 / 600 / 629        -
+  ```
+  An earlier run of the same probe on `da0eab05d`, under the same load, gave 10,463 / 10,897 / 11,236 ms for
+  `removeMove-nested`.
+- **Delta vs previous run**: BENCH-20261211-01 measured appends and replaces, which this change does not touch. Before,
+  the remove took out the deepest value of an item: the item, then the array, lost their levels, and the next move
+  one level down walked the 100,000 items again. The levels now carry a lower bound on the children as deep as the
+  deepest, so the array keeps its levels while another item is known to be as deep. The `middle` shapes measure the
+  shift of the items after an insert or a remove in the middle of an `ArrayList` (a memory move), which is left as it
+  is (BUG-20261211-33).
+
 ## BENCH-20261211-01 — JSON Patch: containers changed in place within one `apply` (BUG-20261210-65)
 
 - **Date**: 2026-12-11

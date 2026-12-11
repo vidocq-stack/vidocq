@@ -91,8 +91,8 @@ final class PatchLimits {
             Walk top = walks.getFirst();
             JsonValue child = top.nextUnknownContainer(known);
             if (child != null && walks.size() >= cap) {
-                // The child would sit past the cap: so does the value.
-                known.put(value, cap);
+                // The child would sit past the cap: so does the value. Its deepest children are not counted.
+                known.put(value, cap, 0);
                 return cap;
             }
             if (child != null) {
@@ -100,7 +100,7 @@ final class PatchLimits {
             } else {
                 walks.pop();
                 int levels = Math.min(cap, top.deepest + 1);
-                known.put(top.value, levels);
+                known.put(top.value, levels, top.atDeepest);
                 if (walks.isEmpty()) return levels;
                 walks.getFirst().fold(levels);
             }
@@ -112,11 +112,15 @@ final class PatchLimits {
         return type == JsonValue.ValueType.OBJECT || type == JsonValue.ValueType.ARRAY;
     }
 
-    /** A container {@link #levels} is walking: its children not looked at yet, and the most levels of those seen. */
+    /**
+     * A container {@link #levels} is walking: its children not looked at yet, the most levels of those seen, and how
+     * many of them have that many.
+     */
     private static final class Walk {
         private final JsonValue value;
         private final Iterator<JsonValue> children;
         private int deepest;
+        private int atDeepest;
 
         Walk(JsonValue value) {
             this.value = value;
@@ -136,7 +140,12 @@ final class PatchLimits {
         }
 
         void fold(int levels) {
-            deepest = Math.max(deepest, levels);
+            if (levels > deepest) {
+                deepest = levels;
+                atDeepest = 1;
+            } else if (levels == deepest) {
+                atDeepest++;
+            }
         }
     }
 
@@ -163,7 +172,13 @@ final class PatchLimits {
         static final long SWEEP_CONTAINER_WEIGHT = 32;
 
         private final long floor;
-        private IdentityHashMap<JsonValue, Integer> levels = new IdentityHashMap<>();
+        /**
+         * Each container's levels, in the high half of its entry ({@link #entry}), and in the low half a lower bound on
+         * the number of its children that make them: those of one level less, or more under the cap
+         * (BUG-20261211-33). The bound lets a change keep the levels of a wide container whose deepest child got
+         * shallower while another is as deep, without walking it.
+         */
+        private IdentityHashMap<JsonValue, Long> levels = new IdentityHashMap<>();
         /** The containers walked since the last sweep, each counted once and once per child. */
         private long walked;
         /** {@link #walked} past this calls for a sweep: what the last sweep weighed, or the floor. */
@@ -177,16 +192,42 @@ final class PatchLimits {
         }
 
         Integer get(JsonValue container) {
-            return levels.get(container);
+            Long entry = levels.get(container);
+            return entry == null ? null : levelsIn(entry);
         }
 
-        void put(JsonValue container, int count) {
-            levels.put(container, count);
+        /** The bound kept on the deepest children of {@code container}, for a test; 0 when its levels are not kept. */
+        int deepest(JsonValue container) {
+            Long entry = levels.get(container);
+            return entry == null ? 0 : deepestIn(entry);
+        }
+
+        /** Keeps {@code count} levels for {@code container}, of which {@code deepest} children are one level less. */
+        void put(JsonValue container, int count, int deepest) {
+            levels.put(container, entry(count, deepest));
             walked += 1L + children(container).size();
         }
 
         /** No value: a remove puts none, an add to an array takes none out. */
         private static final int NONE = -1;
+
+        /** Levels that cannot be told. */
+        private static final long UNKNOWN = -1L;
+
+        /** Levels that cannot be told, but are no more than before the change. */
+        private static final long NOT_RAISED = -2L;
+
+        private static long entry(int count, int deepest) {
+            return ((long) count << Integer.SIZE) | Integer.toUnsignedLong(deepest);
+        }
+
+        private static int levelsIn(long entry) {
+            return (int) (entry >>> Integer.SIZE);
+        }
+
+        private static int deepestIn(long entry) {
+            return (int) entry;
+        }
 
         /**
          * Keeps the levels of the drafts an operation changed in place, from the root down to the one it changed,
@@ -194,14 +235,15 @@ final class PatchLimits {
          * them otherwise, and forgets each container a draft replaced: the first line, before a sweep
          * (BUG-20261210-65). Forgotten, a wide container changed then moved one level down was walked whole at each
          * move. The levels are told without walking the container: putting in a value never lowers them, taking out
-         * one never raises them, and lowers them only when it was the deepest. {@code added}, when the change needs
-         * its levels, is walked ({@link PatchLimits#levels}): a value of the patch costs its own text, a moved or
-         * copied one was mostly walked already.
+         * one never raises them, and lowers them only when it was the last of the deepest, which the bound on the
+         * deepest children of each entry tells (BUG-20261211-33). {@code added}, when the change needs its levels,
+         * is walked ({@link PatchLimits#levels}): a value of the patch costs its own text, a moved or copied one was
+         * mostly walked already.
          *
          * @see ChampollionJsonPointer.InPlaceChange
          */
         void changed(List<JsonValue> before, List<JsonValue> drafts, JsonValue removed, JsonValue added, int cap) {
-            Integer[] after = levelsAfter(before, drafts, removed, added, cap);
+            long[] after = levelsAfter(before, drafts, removed, added, cap);
             for (int i = 0; i < before.size(); i++) {
                 JsonValue old = before.get(i);
                 if (i < after.length) {
@@ -212,66 +254,81 @@ final class PatchLimits {
             }
         }
 
-        /** The levels of each draft once changed, from the root down, {@code null} where they cannot be told. */
-        private Integer[] levelsAfter(List<JsonValue> before, List<JsonValue> drafts, JsonValue removed,
-                                      JsonValue added, int cap) {
+        /**
+         * The entry of each draft once changed, from the root down, {@link #UNKNOWN} or {@link #NOT_RAISED} where its
+         * levels cannot be told. A container whose child changed takes that child out with its levels before, and
+         * puts it back in with its levels after.
+         */
+        private long[] levelsAfter(List<JsonValue> before, List<JsonValue> drafts, JsonValue removed,
+                                   JsonValue added, int cap) {
             int count = drafts.size();
-            Integer[] after = new Integer[count];
+            long[] after = new long[count];
             if (count == 0) return after;
-            Integer known = levels.get(before.get(count - 1));
-            after[count - 1] = known == null ? null : levelsOfChanged(known, removed, added, cap);
+            Long changed = levels.get(before.get(count - 1));
+            after[count - 1] = changed == null ? UNKNOWN : putIn(takeOut(changed, levelsOf(removed)),
+                    levelsIn(changed), levelsOrWalk(added, cap), cap);
             for (int i = count - 2; i >= 0; i--) {
-                after[i] = levelsOfParent(levels.get(before.get(i)), levels.get(before.get(i + 1)), after[i + 1], cap);
+                Long parent = levels.get(before.get(i));
+                long child = after[i + 1];
+                if (parent == null || child == UNKNOWN) {
+                    after[i] = UNKNOWN;
+                } else {
+                    // A child not raised, of levels not told, is not counted among the deepest any more.
+                    after[i] = putIn(takeOut(parent, get(before.get(i + 1))), levelsIn(parent),
+                            child == NOT_RAISED ? NONE : levelsIn(child), cap);
+                }
             }
             return after;
         }
 
-        /** The levels of the container the operation changed, of {@code known} levels before it. */
-        private Integer levelsOfChanged(int known, JsonValue removed, JsonValue added, int cap) {
-            Integer out = levelsOf(removed);
-            return out == null ? null : changedLevels(known, out, levelsOrWalk(added, cap), cap);
+        /**
+         * The entry {@code entry} once a child of {@code child} levels is taken out: {@link #NONE} for no child,
+         * {@code null} when they are not known, which may be the deepest. The levels stay while another child
+         * makes them; once none is known to, they are {@link #NOT_RAISED}. A container keeps its own level.
+         */
+        private static long takeOut(long entry, Integer child) {
+            int count = levelsIn(entry);
+            int deepest = deepestIn(entry);
+            if (child != null && (child == NONE || child < count - 1)) return entry;
+            if (count <= 1) return entry(count, Math.max(0, deepest - 1));
+            return deepest > 1 ? entry(count, deepest - 1) : NOT_RAISED;
         }
 
-        /** The levels of a container whose child of {@code child} levels now has {@code childAfter}. */
-        private static Integer levelsOfParent(Integer parent, Integer child, Integer childAfter, int cap) {
-            return parent == null ? null : changedLevels(parent, child, childAfter, cap);
+        /**
+         * {@code state}, an entry or {@link #NOT_RAISED} from levels {@code before}, once a child of {@code child}
+         * levels is put in ({@link #NONE} for no child). A child deeper than the levels raises them, and is the only
+         * one to make them; one as deep as the deepest makes them too, and the levels are those before.
+         */
+        private static long putIn(long state, int before, int child, int cap) {
+            if (child == NONE) return state;
+            int count = state == NOT_RAISED ? before : levelsIn(state);
+            int raised = Math.min(cap, child + 1);
+            if (raised > count) return entry(raised, 1);
+            if (child < count - 1) return state;
+            return state == NOT_RAISED ? entry(count, 1) : entry(count, deepestIn(state) + 1);
         }
 
-        /** Forgets {@code old} when {@code draft} replaced it, and keeps {@code count} for the draft, if told. */
+        /** Forgets {@code old} when {@code draft} replaced it, and keeps the entry {@code after} for the draft, if told. */
         // Identity on purpose: a draft that is not the container it copies replaced it.
         @SuppressWarnings("ReferenceEquality")
-        private void keep(JsonValue old, JsonValue draft, Integer count) {
+        private void keep(JsonValue old, JsonValue draft, long after) {
             if (draft != old) levels.remove(old);
-            if (count == null) {
+            if (after < 0) {
                 levels.remove(draft);
             } else {
-                levels.put(draft, count);
+                levels.put(draft, after);
             }
         }
 
         /** The levels of a value: none for {@link #NONE}, 0 for a scalar, those known for a container, else {@code null}. */
         private Integer levelsOf(JsonValue value) {
             if (value == null) return NONE;
-            return value instanceof JsonStructure ? levels.get(value) : Integer.valueOf(0);
+            return value instanceof JsonStructure ? get(value) : Integer.valueOf(0);
         }
 
         private Integer levelsOrWalk(JsonValue value, int cap) {
             Integer known = levelsOf(value);
             return known != null ? known : Integer.valueOf(PatchLimits.levels(value, cap, this));
-        }
-
-        /**
-         * The levels of a container of {@code levels} once a child of {@code out} levels is taken out and one of
-         * {@code in} levels put in ({@link #NONE} for no child), or {@code null} when they cannot be told: the child
-         * taken out may have been the deepest. Levels are capped at {@code cap}, which means as deep or deeper.
-         */
-        private static Integer changedLevels(int levels, Integer out, Integer in, int cap) {
-            if (out == null || in == null) return null;
-            if (in >= out) return Math.clamp(Math.max(levels, in + 1), 0, cap);
-            // A shallower child, or none: the levels stay when another child is as deep as the one taken out was,
-            // which holds when that one was a scalar or shallower than the deepest.
-            if (out == 0 || out < levels - 1) return levels;
-            return null;
         }
 
         int size() {
@@ -289,7 +346,7 @@ final class PatchLimits {
          */
         void sweepIfDue(JsonStructure root) {
             if (walked <= sweepAt) return;
-            IdentityHashMap<JsonValue, Integer> kept = new IdentityHashMap<>();
+            IdentityHashMap<JsonValue, Long> kept = new IdentityHashMap<>();
             Set<JsonValue> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             Deque<JsonValue> pending = new ArrayDeque<>();
             seen.add(root);
@@ -297,8 +354,8 @@ final class PatchLimits {
             long values = 0;
             while (!pending.isEmpty()) {
                 JsonValue container = pending.pop();
-                Integer count = levels.get(container);
-                if (count != null) kept.put(container, count);
+                Long entry = levels.get(container);
+                if (entry != null) kept.put(container, entry);
                 Collection<JsonValue> children = children(container);
                 values += SWEEP_CONTAINER_WEIGHT + children.size();
                 for (JsonValue child : children) {

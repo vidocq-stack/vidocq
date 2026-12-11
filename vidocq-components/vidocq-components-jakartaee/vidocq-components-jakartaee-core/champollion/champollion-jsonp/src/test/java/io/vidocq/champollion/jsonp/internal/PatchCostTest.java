@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import java.io.StringReader;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -151,6 +152,150 @@ class PatchCostTest {
         assertEquals(10_200, result.getJsonArray("w").size());
         // One walk of the array: 10,000 values; 200 walks before.
         assertTrue(visits.get() <= 10_000, visits.get() + " values visited");
+    }
+
+    /**
+     * A wide container keeps its levels when a child among its deepest gets shallower and another child is as deep
+     * (BUG-20261211-33): each round below took the deepest value out of one item, then moved the array one level down,
+     * where its levels are checked, and walked it whole again: 6 to 11 s for 5,000 rounds over 100,000 items.
+     */
+    @Test
+    void aWideContainerWhoseDeepestChildGetsShallowerIsNotWalkedAgain() {
+        var visits = new java.util.concurrent.atomic.AtomicInteger();
+        var items = new ArrayList<JsonValue>();
+        for (int i = 0; i < 300; i++) {
+            JsonValue inner = ChampollionJsonArray.of(List.of(Json.createValue(i)));
+            items.add(ChampollionJsonArray.of(List.of(inner, Json.createValue(i))));
+        }
+        items.addAll(countedArray(10_000, visits));
+        JsonObject doc = ChampollionJsonObject.of(Map.of("a", JsonValue.EMPTY_JSON_OBJECT,
+                "w", ChampollionJsonArray.of(items)));
+        JsonArrayBuilder ops = Json.createArrayBuilder();
+        for (int i = 0; i < 200; i++) {
+            ops.add(op("remove", "/w/" + i + "/0", null));
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/w").add("path", "/a/w"));
+            ops.add(Json.createObjectBuilder().add("op", "move").add("from", "/a/w").add("path", "/w"));
+        }
+        var patch = new ChampollionJsonPatch(ops.build());
+        visits.set(0);
+        JsonObject result = patch.apply(doc);
+        assertEquals(10_300, result.getJsonArray("w").size());
+        assertEquals(1, result.getJsonArray("w").getJsonArray(199).size());
+        // One walk of the array: 10,000 values; 200 walks before.
+        assertTrue(visits.get() <= 10_000, visits.get() + " values visited");
+    }
+
+    /**
+     * Random patches with containers moved, copied and added at random levels, under a small nesting limit: each is
+     * refused, or applied, exactly when its operations applied one by one, each checked against the levels of its
+     * value counted afresh, are. The levels the patch keeps for the containers it changes in place are their levels.
+     */
+    @Test
+    void theNestingChecksOfAPatchMatchLevelsCountedAfresh() {
+        var random = new java.util.Random(20261212L);
+        int refused = 0;
+        int applied = 0;
+        for (int round = 0; round < 20_000; round++) {
+            int maxDepth = 4 + random.nextInt(4);
+            JsonStructure doc = (JsonStructure) randomContainer(random, 4);
+            var ops = new ArrayList<JsonValue>();
+            JsonStructure expected = doc;
+            boolean fails = false;
+            for (int i = 0; i < 1 + random.nextInt(10) && !fails; i++) {
+                JsonObject op = randomOp(random, expected, NESTING_OPS);
+                ops.add(op);
+                try {
+                    expected = oneByOneChecked(expected, op, maxDepth);
+                } catch (JsonException _) {
+                    fails = true;
+                }
+            }
+            var patch = new ChampollionJsonPatch(ChampollionJsonArray.of(ops));
+            var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, maxDepth, 16);
+            if (fails) {
+                assertThrows(JsonException.class, () -> patch.apply(doc, limits), ops::toString);
+                refused++;
+            } else {
+                assertEquals(expected, patch.apply(doc, limits), ops::toString);
+                applied++;
+            }
+        }
+        assertTrue(refused > 3_000 && applied > 2_000, refused + " refused, " + applied + " applied");
+    }
+
+    /**
+     * The levels kept for each container of the document, after each operation of random patches, are its levels
+     * counted afresh, and the deepest children kept for it are no more than it has (BUG-20261211-33).
+     */
+    @Test
+    void theLevelsKeptAfterEachOperationAreTheLevelsCountedAfresh() {
+        var random = new java.util.Random(20261213L);
+        var patch = new ChampollionJsonPatch(JsonValue.EMPTY_JSON_ARRAY);
+        int checked = 0;
+        for (int round = 0; round < 20_000; round++) {
+            int cap = 3 + random.nextInt(6);
+            JsonStructure current = (JsonStructure) randomContainer(random, 5);
+            var limits = new ChampollionJsonPatch.ApplyLimits(PatchLimits.DEFAULT_MAX_COPY_SIZE, cap, 16);
+            PatchLimits.levels(current, cap, limits.knownLevels());
+            for (int i = 0; i < 12; i++) {
+                JsonObject op = randomOp(random, current, NESTING_OPS);
+                try {
+                    current = patch.applyOne(current, op, limits);
+                } catch (JsonException _) {
+                    break;
+                }
+                limits.sweep(current);
+                checked += checkKnownLevels(current, limits.knownLevels(), cap);
+            }
+        }
+        assertTrue(checked > 40_000, checked + " containers checked");
+    }
+
+    /** Checks the levels kept for each container of {@code document}; returns the number of containers checked. */
+    private static int checkKnownLevels(JsonStructure document, PatchLimits.KnownLevels known, int cap) {
+        int checked = 0;
+        var pending = new java.util.ArrayDeque<JsonValue>();
+        pending.push(document);
+        while (!pending.isEmpty()) {
+            JsonValue container = pending.pop();
+            Collection<JsonValue> children = container instanceof JsonObject o ? o.values() : (JsonArray) container;
+            for (JsonValue child : children) {
+                if (child instanceof JsonStructure) pending.push(child);
+            }
+            Integer kept = known.get(container);
+            if (kept == null) continue;
+            int levels = PatchLimits.levels(container, cap, freshLevels());
+            assertEquals(levels, kept, container::toString);
+            long deepest = children.stream()
+                    .filter(c -> PatchLimits.levels(c, cap, freshLevels()) >= levels - 1).count();
+            assertTrue(known.deepest(container) <= deepest, container::toString);
+            checked++;
+        }
+        return checked;
+    }
+
+    private static PatchLimits.KnownLevels freshLevels() {
+        return new PatchLimits.KnownLevels(PatchLimits.KnownLevels.SWEEP_FLOOR);
+    }
+
+    /** {@link #oneByOne}, with the nesting check of {@code apply} made on levels counted afresh. */
+    private static JsonStructure oneByOneChecked(JsonStructure doc, JsonObject op, int maxDepth) {
+        String name = op.getString("op");
+        var path = new ChampollionJsonPointer(op.getString("path"));
+        JsonValue value = switch (name) {
+            case "add", "replace" -> op.get("value");
+            case "move", "copy" -> new ChampollionJsonPointer(op.getString("from")).getValue(doc);
+            default -> null;
+        };
+        if (value != null) {
+            int source = name.equals("move") || name.equals("copy")
+                    ? new ChampollionJsonPointer(op.getString("from")).tokenCount() : 2;
+            int level = path.tokenCount();
+            int inserted = level > source
+                    ? PatchLimits.levels(value, maxDepth, freshLevels()) : 0;
+            if (inserted > 0 && inserted > maxDepth - level) throw new JsonException("too deep");
+        }
+        return oneByOne(doc, op);
     }
 
     /** The levels kept for a container changed in place are its levels: a deep value added is still refused. */
@@ -349,8 +494,15 @@ class PatchCostTest {
 
     private static final String[] OPS = {"add", "add", "replace", "remove", "move", "copy", "test"};
 
+    /** Mostly what takes values out of containers and puts them in deeper: what changes the levels of a draft. */
+    private static final String[] NESTING_OPS = {"move", "move", "move", "remove", "remove", "add", "replace", "copy"};
+
     private static JsonObject randomOp(java.util.Random random, JsonStructure doc) {
-        String name = OPS[random.nextInt(OPS.length)];
+        return randomOp(random, doc, OPS);
+    }
+
+    private static JsonObject randomOp(java.util.Random random, JsonStructure doc, String[] names) {
+        String name = names[random.nextInt(names.length)];
         var op = Json.createObjectBuilder().add("op", name).add("path", randomPath(random, doc, !name.equals("test")));
         if (name.equals("move") || name.equals("copy")) op.add("from", randomPath(random, doc, false));
         if (name.equals("test")) {

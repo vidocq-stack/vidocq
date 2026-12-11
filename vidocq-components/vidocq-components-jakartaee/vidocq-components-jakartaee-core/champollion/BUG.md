@@ -6,6 +6,43 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261211-33 — JSON-P: a JSON Patch walks a wide array again when one of its deepest items gets shallower
+
+- **Date**: 2026-12-11
+- **Status**: FIXED (branch `fix/champollion-side`) for the walk; the shift in the middle of an array is left as it is
+  (below).
+- **Module**: `champollion-jsonp` (`PatchLimits.KnownLevels`, `PatchLimits.levels`).
+- **Symptom**: 5,000 rounds of `remove /big/<i>/0`, `move /big` to `/c/big` and back, on an array of 100,000 items
+  `[[i],i]`, took 10 to 15 s (BENCH-20261211-02): each round cost the width of the array.
+- **Minimal reproduction**: `PatchCostTest.aWideContainerWhoseDeepestChildGetsShallowerIsNotWalkedAgain` (200
+  rounds over 10,300 items: 2,000,000 values visited, 10,000 now).
+- **Cause**: the levels kept for a container changed in place (BUG-20261210-65) were dropped when the child taken
+  out, or the child that got shallower, was among the deepest: nothing told whether another child was as deep. The
+  remove dropped the levels of the item, then of the array, and the next move one level down, which checks the
+  nesting of what it moves, walked the array whole.
+- **Fix**: each entry of `KnownLevels` carries, with the levels of a container, a lower bound on the number of its
+  children that make them (those one level less, or more under the cap), counted when a walk completes the
+  container. A change takes the child out with its levels before (the bound drops by one when it was among the
+  deepest, or may have been) and puts it back with its levels after (a deeper child raises the levels and is the only
+  one to make them; one as deep adds one to the bound). The levels stay while the bound is above zero, and are
+  dropped, as before, once it reaches zero. A child whose levels after the change cannot be told, but did not rise
+  (one whose deepest child left), no longer drops the levels of its parent. The bound is a lower bound, never more
+  than the children that make the levels: an entry kept wrong would let a patch nest the document past the limit.
+- **Tests**: `theLevelsKeptAfterEachOperationAreTheLevelsCountedAfresh` applies 20,000 random patches operation by
+  operation (`ChampollionJsonPatch.applyOne`, package-private for it) under limits of 3 to 8 levels, and checks after
+  each operation, for each container of the document whose levels are kept, that they are its levels counted afresh
+  and that the bound is no more than the children that make them; it catches a bound off by one either way, which a
+  mutation run confirmed. `theNestingChecksOfAPatchMatchLevelsCountedAfresh` checks 20,000 random patches against
+  their operations applied one by one, each nesting check made on levels counted afresh: same refusals.
+  `aPatchAppliesAsItsOperationsOneByOne` (10,000 random patches) stays green.
+- **Still costs its width**: a container whose last known deepest child gets shallower is walked again when a check
+  next needs its levels: alternating that change with a move one level down of a wide container that has a single
+  deepest child still costs its width per round. Inserting into, or removing from, the middle of a wide array moves
+  the items after it (`ArrayList`): 10,000 such operations take about 60 ms on 100,000 values and about 0.6 s on
+  1,000,000 (BENCH-20261211-02), linear in the width per operation. A gap buffer or a persistent list inside the
+  drafts would remove the shift, but every draft operation, the freeze and the levels walk read the drafts as lists:
+  that change touches all of them for a memory move of a few microseconds per operation, so it is not done.
+
 ## BUG-20261211-32 — JSON-B: a codec that swallows its refusal ends the write in a JsonGenerationException
 
 - **Date**: 2026-12-11
@@ -508,7 +545,8 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   object at each round, so that its rounds still walk it.
 - **Still costs its width**: inserting into, or removing from, the middle of an array moves the items after it
   (`ArrayList`, a memory move); a container a draft replaces and a container whose deepest child is taken out are
-  walked again when the next check needs their levels, as before.
+  walked again when the next check needs their levels, as before (narrowed by BUG-20261211-33: a container keeps its
+  levels while another child is known to be as deep as the one taken out).
 - **Not done**: a JSON Patch has no factory, so the nesting limit configured on a parser or reader factory does not
   reach it; the system property does (`configuration.adoc`).
 
