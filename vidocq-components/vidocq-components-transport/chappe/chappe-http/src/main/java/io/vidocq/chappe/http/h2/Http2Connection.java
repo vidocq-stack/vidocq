@@ -50,6 +50,7 @@ import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.internal.HeaderFields;
 import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
+import io.vidocq.chappe.http.LingeringClose;
 import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.Http2ServerResources;
@@ -186,6 +187,10 @@ public final class Http2Connection {
 
     // Whether the peer sent a GOAWAY: each one after the first is a control frame (connection thread only).
     private boolean goawayReceived;
+
+    // Whether the frame loop ended on a connection error and its GOAWAY went out: the close lingers (connection
+    // thread only, BUG-20261211-05).
+    private boolean lingerOnClose;
 
     // Streams this endpoint reset or refused: frames already in flight on them are ignored (RFC 9113 §5.1)
     private final ResetStreams resetStreams = new ResetStreams(REMEMBERED_RESET_STREAMS);
@@ -401,6 +406,7 @@ public final class Http2Connection {
             frameLoop();
         } catch (Http2ConnectionException e) {
             sendGoaway(e.errorCode());
+            lingerOnClose = goawaySent;
         } catch (IOException _) {
             // Lost connection
         } catch (RuntimeException e) {
@@ -410,6 +416,7 @@ public final class Http2Connection {
             LOG.log(System.Logger.Level.WARNING, frameLoopFailure(e));
             LOG.log(System.Logger.Level.DEBUG, "HTTP/2 frame loop failure", e);
             sendGoaway(Http2ErrorCode.INTERNAL_ERROR);
+            lingerOnClose = goawaySent;
         } finally {
             close();
         }
@@ -2555,6 +2562,9 @@ public final class Http2Connection {
         wakeConnectionWindowWaiters();
         // Before the channels close: once the peer sees the connection end, its handlers are charged.
         orphanRunningHandlers();
+        // The frames of the peer still unread would make the close a reset, which may destroy the GOAWAY before the
+        // peer reads it: half-close, drain for a bounded time, then close (BUG-20261211-05).
+        if (lingerOnClose) LingeringClose.drainBeforeClose(readChannel, readBuffer.clear());
         closeChannels();
     }
 

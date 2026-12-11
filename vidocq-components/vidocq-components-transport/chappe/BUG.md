@@ -5,6 +5,29 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-05 — HTTP/2: the `GOAWAY` of a connection error could be lost in a reset
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-h2spec`
+- **Module**: `chappe-http` (`Http2Connection.run`, `Http2Connection.close`, `LingeringClose`)
+- **Origin**: noticed while reviewing the client `GOAWAY` fix (BUG-20261209-114); reproduced in `chappe-tests`
+- **Symptom**: on a connection error the server wrote its `GOAWAY` and closed the socket at once. With frames of the
+  client still unread in its receive buffer, which is the rule when the client sends on past the faulty frame, the
+  close made the TCP stack answer with a reset, and the client's stack could drop the `GOAWAY` before the client read
+  it: the client saw `Connection reset` and never learnt the error code nor the last stream served (RFC 9113 §6.8).
+- **Minimal repro**: `Http2GoawayLingerTest.theGoawaySurvivesFramesTheServerNeverRead`: the preface, `SETTINGS`, a
+  `RST_STREAM` on stream 0 (a connection error) and 68 KiB of `PING` frames in one write; 300 ms later the client
+  reads, and gets `SocketException: Connection reset` instead of the `GOAWAY`.
+- **Cause**: `Http2Connection.close` closed the channels without the lingering close HTTP/1.1 does (RFC 9112 §9.6,
+  CHAPPE-014).
+- **Fix**: once the frame loop ended on a connection error and its `GOAWAY` went out, `close` runs
+  `LingeringClose.drainBeforeClose` before it closes the channels: over cleartext the socket is half-closed (a FIN
+  follows the `GOAWAY`) and drained until the peer's end, 2 s or 1 MiB, whichever comes first; over TLS
+  `close_notify` is sent first, as for HTTP/1.1. The streams are cancelled and the handlers left running charged
+  before the drain, as before. `LingeringClose` becomes public, with this one public method, in the exported package
+  `io.vidocq.chappe.http`. A `GOAWAY` sent at a deadline, or when the peer keeps the connection window closed, still
+  closes at once: that peer is not reading, or not sending.
+
 ## BUG-20261211-06 — HTTP/2: a client with 100 streams in flight was refused the one it opened after another ended
 
 - **Date**: 2026-12-11

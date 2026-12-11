@@ -21,6 +21,7 @@ package io.vidocq.chappe.http;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SocketChannel;
 import java.time.Duration;
 
@@ -31,7 +32,7 @@ import java.time.Duration;
  * So the server half-closes (its last bytes are followed by a FIN), drains what
  * the client still sends within a bounded budget, and only then closes.
  */
-final class LingeringClose {
+public final class LingeringClose {
 
     /** How long, and how much, the server drains before its full close. */
     static final Duration TIME = Duration.ofSeconds(2);
@@ -39,6 +40,24 @@ final class LingeringClose {
     static final long MAX_BYTES = 1024L * 1024;
 
     private LingeringClose() {}
+
+    /**
+     * The first half of a lingering close of a connection's transport, as {@link HttpConnection} does it: a
+     * {@link SocketChannel} is half-closed and drained, an {@link SslHandler} sends its close_notify first, any other
+     * channel is left as it is. The HTTP/2 connection runs it after the GOAWAY of a connection error, so that the
+     * frames of the peer still unread do not turn the close into a reset that destroys the GOAWAY (BUG-20261211-05).
+     * Does not close the channel: the caller does.
+     *
+     * @param transport the channel the connection reads from
+     * @param buffer    scratch room for the bytes drained, which are dropped
+     */
+    public static void drainBeforeClose(ReadableByteChannel transport, ByteBuffer buffer) {
+        if (transport instanceof SocketChannel channel) {
+            halfCloseAndDrain(channel, buffer);
+        } else if (transport instanceof SslHandler ssl) {
+            ssl.closeNotifyAndDrain(buffer);
+        }
+    }
 
     /**
      * Half-closes {@code channel}, then reads and discards input until the peer's
