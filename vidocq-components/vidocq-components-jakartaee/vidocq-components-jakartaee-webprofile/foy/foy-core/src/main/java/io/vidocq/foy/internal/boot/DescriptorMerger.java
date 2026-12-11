@@ -139,7 +139,7 @@ public final class DescriptorMerger {
         private static void addServlet(Class<?> cls, WebComponentDescriptor d,
                                        BiFunction<Class<?>, Class<?>, ? extends Supplier<?>> instances,
                                        List<ServletDecl> servlets) {
-            if (!Servlet.class.isAssignableFrom(cls)) throw wrongType(cls, "servlet", Servlet.class.getName());
+            if (!Servlet.class.isAssignableFrom(cls)) throw wrongType(cls, SERVLET, Servlet.class.getName());
             servlets.add(new ServletDecl(d.name(), cls.asSubclass(Servlet.class),
                     cast(instances.apply(cls, Servlet.class), Servlet.class), d.urlPatterns(), d.initParams(),
                     d.loadOnStartup(), d.asyncSupported(), d.servletSecurity(), d.multipartConfig(),

@@ -93,9 +93,17 @@ public final class VaubanCdiContextListeners implements CdiContextListeners {
             return proxied;
         }
         Class<?> parent = runtime.getSuperclass();
-        if (parent != null && runtime.getName().equals(parent.getName() + InterceptedShape.SUBCLASS_SUFFIX)) {
-            return Optional.of(parent);
-        }
-        return Optional.of(runtime);
+        return Optional.of(parent != null && isInterceptedSubclass(runtime.getName(), parent.getName())
+                ? parent : runtime);
+    }
+
+    /**
+     * Whether {@code name} is the name Vauban gives the intercepted subclass of the class named {@code parentName}:
+     * that name followed by {@link InterceptedShape#SUBCLASS_SUFFIX}, the one naming rule Vauban documents for it.
+     */
+    private static boolean isInterceptedSubclass(String name, String parentName) {
+        String suffix = InterceptedShape.SUBCLASS_SUFFIX;
+        return name.length() == parentName.length() + suffix.length()
+                && name.startsWith(parentName) && name.endsWith(suffix);
     }
 }
