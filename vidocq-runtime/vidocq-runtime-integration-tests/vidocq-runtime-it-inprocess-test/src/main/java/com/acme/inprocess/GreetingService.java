@@ -31,7 +31,14 @@ public class GreetingService {
     @ConfigProperty(name = "acme.greeting")
     String greeting;
 
+    /** Tells one start from another: the application-scoped instance lives as long as the application. */
+    private final String startId = Long.toString(System.nanoTime());
+
     public String greet() {
         return greeting;
+    }
+
+    public String startId() {
+        return startId;
     }
 }
