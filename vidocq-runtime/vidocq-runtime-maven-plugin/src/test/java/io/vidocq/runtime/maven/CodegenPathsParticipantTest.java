@@ -149,8 +149,8 @@ class CodegenPathsParticipantTest {
 
         new CodegenPathsParticipant().afterProjectsRead(session);
 
-        // The parent's six, the build identity among them.
-        assertEquals(6, vidocq.getExecutions().size(), vidocq.getExecutions().toString());
+        // The parent's seven, the build identity among them.
+        assertEquals(7, vidocq.getExecutions().size(), vidocq.getExecutions().toString());
         assertEquals("25", model.getProperties().getProperty("maven.compiler.release"));
         // What was added is left for checkpom, which asks the pom for what an IDE reads there (the release).
         assertTrue(project.getContextValue(ApplicationBuild.CONTEXT_KEY) instanceof List<?> added
