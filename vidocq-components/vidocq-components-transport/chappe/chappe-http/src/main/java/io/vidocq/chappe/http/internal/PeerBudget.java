@@ -17,22 +17,24 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.chappe.http.h2;
+package io.vidocq.chappe.http.internal;
 
 /**
- * A token bucket of what an HTTP/2 peer may make the server do for nothing in return: {@code burst}
- * tokens, refilled at {@code perSecond} up to {@code burst}. Each costly act of the peer takes one;
- * a peer with none left is abusive (RFC 9113 §10.5). Not thread-safe: the connection thread alone
+ * A token bucket of what a peer may make the server do for nothing in return: {@code burst} tokens, refilled at {@code
+ * perSecond} up to {@code burst}. Each costly act of the peer takes one; a peer with none left is abusive. The HTTP/2
+ * connection keeps three (RFC 9113 §10.5), a WebSocket connection one for the pings of its peer (BUG-20261210-73):
+ * one class, so that both keep in step (BUG-20261210-144). Not thread-safe: the reading thread of the connection alone
  * uses it.
  */
-final class PeerBudget {
+public final class PeerBudget {
 
     private final double burst;
     private final double perNano;
     private double tokens;
     private long refilledAt;
 
-    PeerBudget(int burst, int perSecond) {
+    /** A full bucket of {@code burst} tokens, refilled at {@code perSecond}. */
+    public PeerBudget(int burst, int perSecond) {
         this.burst = burst;
         this.perNano = perSecond / 1e9;
         this.tokens = burst;
@@ -40,7 +42,7 @@ final class PeerBudget {
     }
 
     /** Takes one token: {@code false}, and nothing taken, when none is left. */
-    boolean take() {
+    public boolean take() {
         long now = System.nanoTime();
         tokens = Math.min(burst, tokens + (now - refilledAt) * perNano);
         refilledAt = now;

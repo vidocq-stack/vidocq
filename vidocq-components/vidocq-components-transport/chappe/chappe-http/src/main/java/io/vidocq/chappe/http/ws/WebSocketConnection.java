@@ -43,6 +43,7 @@ import io.vidocq.chappe.api.CloseCodes;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.WebSocket;
 import io.vidocq.chappe.api.WebSocketHandler;
+import io.vidocq.chappe.http.internal.PeerBudget;
 
 /**
  * Active WebSocket connection — implements {@link WebSocket} and the server I/O loop.
@@ -74,9 +75,6 @@ public final class WebSocketConnection implements WebSocket {
 
     /** The pace at which the peer's allowance of pings comes back, up to {@link #PING_BURST}. */
     static final int PINGS_PER_SECOND = 100;
-
-    private static final long PING_INTERVAL_NANOS = 1_000_000_000L / PINGS_PER_SECOND;
-    private static final long PING_TOLERANCE_NANOS = (PING_BURST - 1) * PING_INTERVAL_NANOS;
 
     /** Where the peer's frames are read from: between two frames, and inside one. */
     private final WebSocketFrameReader.FrameChannels frameChannels;
@@ -133,11 +131,10 @@ public final class WebSocketConnection implements WebSocket {
     private String receivedCloseReason = "";
 
     /**
-     * When the peer's next Ping is due, in {@link System#nanoTime()}: each Ping moves it {@link #PING_INTERVAL_NANOS}
-     * on, and one that would take it past {@link #PING_TOLERANCE_NANOS} ahead of now is refused (a generic cell rate
-     * algorithm, the token bucket of {@link #PING_BURST} refilled at {@link #PINGS_PER_SECOND}). Reading thread only.
+     * The pings the peer may still send: {@link #PING_BURST}, refilled at {@link #PINGS_PER_SECOND}, the token bucket
+     * HTTP/2 keeps for its frames that serve no request (BUG-20261210-144). Reading thread only.
      */
-    private long pingDueNanos = System.nanoTime();
+    private final PeerBudget peerPings = new PeerBudget(PING_BURST, PINGS_PER_SECOND);
 
     // Data message being assembled, read by the reading thread only.
     private int currentDataOpcode = -1;
@@ -533,12 +530,9 @@ public final class WebSocketConnection implements WebSocket {
      * the session ends with 1008, as an HTTP/2 connection ends with ENHANCE_YOUR_CALM (BUG-20261210-73).
      */
     private void takePing() throws WebSocketProtocolException {
-        long now = System.nanoTime();
-        long due = pingDueNanos - now < 0L ? now : pingDueNanos;
-        if (due - now > PING_TOLERANCE_NANOS) {
+        if (!peerPings.take()) {
             throw new WebSocketProtocolException(CloseCodes.POLICY_VIOLATION, "Too many pings");
         }
-        pingDueNanos = due + PING_INTERVAL_NANOS;
     }
 
     /**

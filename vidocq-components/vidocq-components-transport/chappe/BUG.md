@@ -5,6 +5,20 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-144 — The WebSocket ping limiter copied the HTTP/2 `PeerBudget`
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-misc-leftovers` (refactor, no defect)
+- **Module**: `chappe-http` (`PeerBudget`, `WebSocketConnection.takePing`)
+- **Origin**: review of the WebSocket ping limit (BUG-20261210-73)
+- **Symptom**: none on the wire. The pings of a WebSocket peer were limited by a generic cell rate algorithm of its
+  own in `WebSocketConnection`, the same token bucket (1,000, refilled at 100 per second) as the package-private
+  `h2.PeerBudget`: two copies to keep in step.
+- **Fix**: `PeerBudget` moves to `io.vidocq.chappe.http.internal`, exported to `io.vidocq.chappe.core` alone, like
+  `Causes` and `HostSyntax`; `Http2Connection` and `WebSocketConnection` both use it. No public API change, no change of
+  behaviour: `WebSocketRefusalTest` (1,000 pings answered, a flood closed with `1008`) and `PeerBudgetTest` pass as
+  they did.
+
 ## BUG-20261210-145 — HTTP/2: a body read interrupted by the stop of the server was taken for a failure of the client
 
 - **Date**: 2026-12-11

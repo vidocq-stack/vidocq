@@ -17,13 +17,15 @@
  *
  * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
  */
-package io.vidocq.chappe.http.h2;
+package io.vidocq.chappe.http.internal;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 import org.junit.jupiter.api.Test;
 
-/** The token bucket of what an HTTP/2 peer may make the server do (BUG-20261204-03). */
+/**
+ * The token bucket of what an HTTP/2 or WebSocket peer may make the server do (BUG-20261204-03, BUG-20261210-144).
+ */
 class PeerBudgetTest {
 
     @Test

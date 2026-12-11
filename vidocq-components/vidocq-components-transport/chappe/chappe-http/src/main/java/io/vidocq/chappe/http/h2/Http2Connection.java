@@ -55,6 +55,7 @@ import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.HttpTokens;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
+import io.vidocq.chappe.http.internal.PeerBudget;
 import io.vidocq.chappe.http.internal.RequestTargets;
 
 /**
