@@ -128,6 +128,20 @@ class RestfulMountInServletModeTest {
                 + "io.vidocq.grimm"), message);
         assertTrue(message.contains("vidocq.rest.mode=chappe"), message);
         assertTrue(message.contains("vidocq.http.mount.api.outside-servlet-security=true"), message);
+        // Removing the mount helps only where Foy serves the resources (BUG-20261210-123).
+        assertTrue(message.contains("@ApplicationPath"), message);
+        assertTrue(message.contains("BUG-20261210-123"), message);
+    }
+
+    /** The opt-in has no effect outside servlet mode: the start says so rather than ignore it without a word. */
+    @Test
+    void theOptInOutsideServletModeIsReportedAsIgnored() {
+        String notice = CassiniMountHandlerProvider.ignoredOptInNotice(MOUNT, RestMode.CHAPPE, true).orElseThrow();
+
+        assertTrue(notice.contains("vidocq.http.mount.api.outside-servlet-security=true has no effect"), notice);
+        assertTrue(notice.contains("vidocq.rest.mode resolves to chappe"), notice);
+        assertEquals(Optional.empty(), CassiniMountHandlerProvider.ignoredOptInNotice(MOUNT, RestMode.SERVLET, true));
+        assertEquals(Optional.empty(), CassiniMountHandlerProvider.ignoredOptInNotice(MOUNT, RestMode.CHAPPE, false));
     }
 
     @Test

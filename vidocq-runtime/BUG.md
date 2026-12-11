@@ -28,10 +28,13 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
   which keeps the mount and logs a WARNING). The operations endpoints are the `@Path` classes of `io.vidocq.knock`,
   `io.vidocq.dirac` and `io.vidocq.grimm`: a health mount (`include-packages=io.vidocq.knock`) still starts and
   answers. A class the index does not know, other than the request scope filter, counts as a resource. The INFO line
-  of `CassiniExtension` named obsolete keys (`vidocq.mount.<n>.type=cassini`): it names `type=restful`.
-- **Docs**: runtime `modules/vidocq-runtime-extensions.adoc#restful-mount-servlet-mode`, `migration.adoc`. Cassini's
-  own page (`vidocq-extension.adoc#rest-as-servlet`) still says the restful mounts stay on Chappe outside the
-  application's security, without the refusal: to update by Cassini's maintainer.
+  of `CassiniExtension` named obsolete keys (`vidocq.mount.<n>.type=cassini`): it names `type=restful`. The way out
+  "remove the mount" holds only with an `Application` subclass that declares an `@ApplicationPath`, and on the class
+  path (BUG-20261210-123): the message and the docs say so. The opt-in set outside servlet mode, where it has no
+  effect, logs a WARNING.
+- **Docs**: runtime `modules/vidocq-runtime-extensions.adoc#restful-mount-servlet-mode`, `migration.adoc`; Cassini's
+  `configuration.adoc` (`rest-mode-explained`) and `vidocq-extension.adoc#rest-as-servlet`, which said the restful
+  mounts stay on Chappe without the refusal (doc only).
 
 ## BUG-20261210-122 — A scoped `restful` mount serves a resource class the Vauban index does not know
 

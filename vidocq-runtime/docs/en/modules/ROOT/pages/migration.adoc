@@ -437,7 +437,9 @@ From 0.6.0, in servlet mode, a `restful` mount that would serve resources of the
 message naming the mount, the resources and the ways out. A mount of the operations endpoints only (MicroProfile
 Health, Metrics and OpenAPI, `include-packages=io.vidocq.knock` for instance) starts as before. An application that
 meant to serve resources on such a mount, outside the security of Foy, sets
-`vidocq.http.mount.<name>.outside-servlet-security=true`, or `vidocq.rest.mode=chappe` for every resource. See
+`vidocq.http.mount.<name>.outside-servlet-security=true`, or `vidocq.rest.mode=chappe` for every resource. Removing
+the mount hands the resources to Foy only when an `Application` subclass declares their `@ApplicationPath`, and only
+on the class path for now: on the module path no resource is served as a Servlet (BUG-20261210-123). See
 xref:modules/vidocq-runtime-extensions.adoc#restful-mount-servlet-mode[a `restful` mount when the resources run inside
 Foy].
 

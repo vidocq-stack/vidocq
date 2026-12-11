@@ -38,6 +38,7 @@ import jakarta.ws.rs.ext.Provider;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -78,6 +79,9 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
      * deployment, when the REST resources are a Servlet of it (BUG-20261210-121).
      */
     static final String OUTSIDE_SERVLET_SECURITY = "outside-servlet-security";
+
+    /** The prefix of the keys of a declarative mount. */
+    private static final String MOUNT_KEYS = "vidocq.http.mount.";
 
     /**
      * The packages of the platform's own operations endpoints, which a mount may serve outside the security of Foy:
@@ -129,6 +133,8 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
             servletModeWarning(cfg.name(), outsideServletSecurity, resources)
                     .ifPresent(warning -> LOG.log(System.Logger.Level.WARNING, warning));
         }
+        ignoredOptInNotice(cfg.name(), mode, outsideServletSecurity)
+                .ifPresent(notice -> LOG.log(System.Logger.Level.WARNING, notice));
 
         CassiniStack stack = CassiniStack.builder()
                 .beanProvider(beanProvider)
@@ -187,14 +193,29 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
             return Optional.of(outside + " " + optInKey(mount) + "=true accepts it.");
         }
         throw new IllegalStateException(outside + " Choose one: remove the mount, and Foy serves them behind its"
-                + " security; restrict it to the operations endpoints (vidocq.http.mount." + mount
+                + " security, provided an Application subclass declares their @ApplicationPath and the application"
+                + " runs on the class path (on the module path no resource is served as a Servlet yet,"
+                + " BUG-20261210-123); restrict it to the operations endpoints (" + MOUNT_KEYS + mount
                 + ".include-packages=" + String.join(",", OPERATIONS_PACKAGES) + "); set " + RestMode.PROPERTY
                 + "=chappe to serve every REST resource on Chappe, without the security of Foy; or set "
                 + optInKey(mount) + "=true to serve them on this mount without the security of Foy.");
     }
 
+    /**
+     * The notice of a mount that sets the opt-in while the REST resources are not a Servlet of Foy, where it has no
+     * effect; empty when the opt-in is not set or the mode is servlet.
+     */
+    static Optional<String> ignoredOptInNotice(String mount, RestMode mode, boolean optedIn) {
+        if (!optedIn || mode == RestMode.SERVLET) {
+            return Optional.empty();
+        }
+        return Optional.of(optInKey(mount) + "=true has no effect: " + RestMode.PROPERTY + " resolves to "
+                + mode.name().toLowerCase(Locale.ROOT) + ", and every REST resource is served on Chappe, with no"
+                + " Servlet deployment to go around.");
+    }
+
     private static String optInKey(String mount) {
-        return "vidocq.http.mount." + mount + "." + OUTSIDE_SERVLET_SECURITY;
+        return MOUNT_KEYS + mount + "." + OUTSIDE_SERVLET_SECURITY;
     }
 
     /**

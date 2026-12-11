@@ -278,7 +278,10 @@ only, those of MicroProfile Health, Metrics and OpenAPI (packages `io.vidocq.kno
 `io.vidocq.grimm`). A mount that would serve any other resource stops the start, with a message naming the mount, the
 resources and the ways out:
 
-* remove the mount: Foy serves the resources, behind its security;
+* remove the mount: Foy serves the resources, behind its security. Foy registers one servlet for each `Application`
+subclass that declares an `@ApplicationPath`: without one, no resource is served as a Servlet. And for now only on
+the class path: on the module path no resource is served as a Servlet (BUG-20261210-123), so choose another way out
+there;
 * restrict the mount to the operations endpoints, `include-packages=io.vidocq.knock` for the health probes:
 +
 [source,properties]
@@ -292,7 +295,8 @@ vidocq.http.mount.health.include-packages=io.vidocq.knock
 of them is protected by Foy;
 * opt in for that mount, `vidocq.http.mount.<name>.outside-servlet-security=true`: the mount serves the resources it
 was given outside the security of Foy, and the start logs a WARNING naming them. Protect them otherwise, with a
-`@Provider` filter or MicroProfile JWT, which apply to every mount.
+`@Provider` filter or MicroProfile JWT, which apply to every mount. Outside servlet mode the key has no effect, and the
+start logs a WARNING saying so.
 
 An operations mount is outside Foy's security too: a `web.xml` constraint on `/health` does not protect the mount. Put
 it on a listener of its own (`vidocq.http.mount.<name>.listener`) when the probes must not be public.

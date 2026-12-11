@@ -134,7 +134,7 @@ vidocq.rest.context-path=/api
 vidocq.rest.mode=servlet
 ----
 
-*What it does not cover.* The declarative `vidocq.http.mount.<name>.type=restful` mounts stay on Chappe, outside the application's security. More: xref:vidocq-extension.adoc#rest-as-servlet[REST as a Servlet].
+*What it does not cover.* The declarative `vidocq.http.mount.<name>.type=restful` mounts stay on Chappe, outside the application's security, so in servlet mode one that would serve a resource of the application stops the start, unless it sets `vidocq.http.mount.<name>.outside-servlet-security=true`; the operations endpoints (Health, Metrics, OpenAPI) may still have one. More: xref:vidocq-extension.adoc#rest-as-servlet[REST as a Servlet].
 ====
 
 [#listener-explained%collapsible]
