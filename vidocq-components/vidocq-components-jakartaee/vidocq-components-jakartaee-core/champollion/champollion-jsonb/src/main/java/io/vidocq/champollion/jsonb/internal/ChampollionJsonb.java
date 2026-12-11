@@ -298,7 +298,7 @@ public final class ChampollionJsonb implements Jsonb {
         try (JsonGenerator g = createGenerator(writer)) {
             writeValue(g, object, runtimeType, calls);
         } catch (JsonGenerationException e) {
-            throw calls.afterRefusal(e);
+            throw calls.withRefusal(e);
         }
     }
 
@@ -331,8 +331,8 @@ public final class ChampollionJsonb implements Jsonb {
      * (BUG-20261206-109). The writers recurse once per level, and nothing bounds the depth of an object graph. The
      * adapters and serializers the write runs are recorded in {@link CodecCalls}, bound here once for the whole write:
      * a codec that meets again the instance it writes is refused at once (BUG-20261210-165). The caller keeps
-     * {@code calls}: a failure of the generator after a refusal, even on its close, names the codec refused
-     * (BUG-20261211-32).
+     * {@code calls}: a failure of the generator after a refusal, even on its close, carries the refusal, which names
+     * the codec (BUG-20261211-32).
      */
     private void writeValue(JsonGenerator g, Object object, Type runtimeType, CodecCalls calls) {
         try {
@@ -393,7 +393,7 @@ public final class ChampollionJsonb implements Jsonb {
                 : createGenerator(stream)) {
             writeValue(g, object, runtimeType, calls);
         } catch (JsonGenerationException e) {
-            throw calls.afterRefusal(e);
+            throw calls.withRefusal(e);
         }
     }
 

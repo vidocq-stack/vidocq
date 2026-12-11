@@ -45,7 +45,6 @@ import java.util.Set;
 import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -317,21 +316,66 @@ class SelfHoldingCodecValueTest {
     /**
      * A codec that catches the refusal and hands the instance back again is refused at once for the rest of the write:
      * 16 tries at each of the 8 levels ran it about 16^8 times over, where it runs 8 times. Having swallowed every
-     * refusal, it wrote nothing: the write fails on the empty document, with the refusal it swallowed, the generator's
-     * failure as its cause (BUG-20261211-32).
+     * refusal, it wrote nothing: the write fails on the empty document, the generator's failure carrying the refusal
+     * it swallowed, which names the codec (BUG-20261211-32).
      */
     @Test
     void aCodecThatSwallowsTheRefusalIsRefusedAtOnceAfterIt() throws Exception {
         SwallowingSerializer serializer = new SwallowingSerializer(16);
         try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(serializer))) {
             Pet pet = new Pet();
-            JsonbException e = assertTimeoutPreemptively(Duration.ofSeconds(10),
-                    () -> assertThrows(JsonbException.class, () -> jsonb.toJson(pet)));
-            refusedAsSelfHolding(() -> { throw e; }, "SwallowingSerializer", "Pet");
-            assertInstanceOf(JsonGenerationException.class, e.getCause());
+            JsonGenerationException e = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                    () -> assertThrows(JsonGenerationException.class, () -> jsonb.toJson(pet)));
+            refusalCarried(e, "SwallowingSerializer", "Pet");
             assertEquals(CodecCalls.MAX_REENTRIES, serializer.runs);
             var stream = new java.io.ByteArrayOutputStream();
-            refusedAsSelfHolding(() -> jsonb.toJson(pet, stream), "SwallowingSerializer", "Pet");
+            refusalCarried(assertThrows(JsonGenerationException.class, () -> jsonb.toJson(pet, stream)),
+                    "SwallowingSerializer", "Pet");
+        }
+    }
+
+    /** {@code failure} carries, as a suppressed exception, the refusal of {@code codec} writing {@code type}. */
+    private static void refusalCarried(JsonGenerationException failure, String codec, String type) {
+        Throwable[] suppressed = failure.getSuppressed();
+        assertEquals(1, suppressed.length, failure::toString);
+        refusedAsSelfHolding(() -> { throw suppressed[0]; }, codec, type);
+    }
+
+    /**
+     * A codec that recovered from its refusal, then a serializer that breaks the generator: the generator's failure,
+     * of its own type and message, not one that blames the codec that recovered (BUG-20261211-32).
+     */
+    @Test
+    void aGeneratorFailureAfterARecoveredRefusalIsTheGenerators() throws Exception {
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig()
+                .withSerializers(new RecoveringSerializer(), new BreakingSerializer()))) {
+            Broken broken = new Broken();
+            String alone = assertThrows(JsonGenerationException.class, () -> jsonb.toJson(broken)).getMessage();
+            PetAndBroken pair = new PetAndBroken();
+            JsonGenerationException e = assertThrows(JsonGenerationException.class, () -> jsonb.toJson(pair));
+            assertEquals(alone, e.getMessage());
+            var stream = new java.io.ByteArrayOutputStream();
+            assertEquals(alone, assertThrows(JsonGenerationException.class, () -> jsonb.toJson(pair, stream))
+                    .getMessage());
+        }
+    }
+
+    public static class Broken {
+        public int x = 1;
+    }
+
+    public static class PetAndBroken {
+        public Pet a = new Pet();
+        public Broken b = new Broken();
+    }
+
+    /** Writes a key and its value where a value is expected: the generator refuses it. */
+    public static class BreakingSerializer implements JsonbSerializer<Broken> {
+        @Override
+        public void serialize(Broken broken, JsonGenerator g, SerializationContext ctx) {
+            g.writeStartArray();
+            g.write("k", "v");
+            g.writeEnd();
         }
     }
 

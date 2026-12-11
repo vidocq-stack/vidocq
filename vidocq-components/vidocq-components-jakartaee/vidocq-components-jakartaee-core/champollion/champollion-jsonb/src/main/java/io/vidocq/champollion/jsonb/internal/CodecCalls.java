@@ -77,15 +77,17 @@ public final class CodecCalls {
     }
 
     /**
-     * What a {@code toJson} that ends with {@code failure} of its generator throws: {@code failure} itself, unless a
-     * codec was refused in this {@code toJson} (BUG-20261211-32). A codec that catches the refusal and goes on leaves
-     * the document incomplete, and the generator fails on it; the write then ends with a {@code JsonbException} that
-     * names the codec, the generator's failure as its cause, not with that failure alone.
+     * Attaches to {@code failure}, the generator's failure that ends a {@code toJson}, the first refusal of that
+     * {@code toJson}, as a suppressed {@code JsonbException} that names the codec (BUG-20261211-32). A codec that
+     * catches the refusal and goes on may leave the document incomplete, and the generator fail on it; but another
+     * codec may break the generator after one that recovered, and nothing tells the two apart: the failure keeps its
+     * type and message, and the refusal comes with it.
      */
-    RuntimeException afterRefusal(JsonGenerationException failure) {
-        if (refusal == null) return failure;
-        return new JsonbException(refusal + "; it went on after the refusal, and left the JSON incomplete: "
-                + failure.getMessage(), failure);
+    JsonGenerationException withRefusal(JsonGenerationException failure) {
+        if (refusal != null) {
+            failure.addSuppressed(new JsonbException("A codec was refused earlier in this write: " + refusal));
+        }
+        return failure;
     }
 
     /** A codec writing an instance, of the calls {@code calls}: equal by the identity of both. */

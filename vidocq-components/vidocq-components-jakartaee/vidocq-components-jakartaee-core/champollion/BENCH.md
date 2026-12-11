@@ -18,9 +18,11 @@ as baselines.
 ## BENCH-20261211-02 — JSON Patch: levels kept for a wide array whose deepest items get shallower (BUG-20261211-33)
 
 - **Date**: 2026-12-11
-- **Commit**: branch `fix/champollion-side`, `da0eab05d` (whose JSON-P code is that of `origin/main`, `3965cafc8`)
-  against the working tree of the next commit; the "before" run restored `PatchLimits.java`,
-  `ChampollionJsonPatch.java` and `PatchCostTest.java` of `da0eab05d`, same JVM, same command, a minute apart.
+- **Commit**: before, the JSON-P sources of `origin/main` at `2d5fa0c45` (the same in `24799ff80`, the commit of the
+  branch below the change); after, those of `4a89b3aa1` (BUG-20261211-33). The runs were made before the branch was
+  rebased onto `2d5fa0c45`, on JSON-P sources identical to these (`git diff` of `champollion-jsonp/src/main` empty):
+  the "before" run restored `PatchLimits.java`, `ChampollionJsonPatch.java` and `PatchCostTest.java` of the commit
+  below the change, same JVM, same command, a minute apart.
 - **JVM**: Temurin 25+36 LTS (`openjdk version "25" 2025-09-16 LTS`)
 - **Hardware**: Apple M5 Max (18 cores, `machdep.cpu.brand_string`, `hw.ncpu`) / 128 GB RAM (`hw.memsize`
   137438953472), not pinned. Other work ran on the machine: load average between 9.6 and 12.7 during the runs
@@ -45,13 +47,13 @@ as baselines.
   ```
 - **Results** (ms per `apply`, runs 1 / 2 / 3; the first run includes the JIT warm-up):
   ```
-  Shape               before (da0eab05d)          after                  delta (runs 2-3)
+  Shape               before (2d5fa0c45)          after (4a89b3aa1)      delta (runs 2-3)
   removeMove-nested   10,131 / 13,357 / 14,715    147 / 92 / 76          about 150x faster
   removeMove-flat     69 / 56 / 43                83 / 50 / 46           unchanged (noise)
   middle              68 / 51 / 52                79 / 58 / 56           unchanged (noise)
   middle-1M           -                           702 / 600 / 629        -
   ```
-  An earlier run of the same probe on `da0eab05d`, under the same load, gave 10,463 / 10,897 / 11,236 ms for
+  An earlier run of the same probe on the "before" sources, under the same load, gave 10,463 / 10,897 / 11,236 ms for
   `removeMove-nested`.
 - **Delta vs previous run**: BENCH-20261211-01 measured appends and replaces, which this change does not touch. Before,
   the remove took out the deepest value of an item: the item, then the array, lost their levels, and the next move

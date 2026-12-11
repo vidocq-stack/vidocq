@@ -43,11 +43,12 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   drafts would remove the shift, but every draft operation, the freeze and the levels walk read the drafts as lists:
   that change touches all of them for a memory move of a few microseconds per operation, so it is not done.
 
-## BUG-20261211-32 — JSON-B: a codec that swallows its refusal ends the write in a JsonGenerationException
+## BUG-20261211-32 — JSON-B: a codec that swallows its refusal ends the write in a JsonGenerationException that does not name it
 
 - **Date**: 2026-12-11
-- **Status**: FIXED (branch `fix/champollion-side`).
-- **Module**: `champollion-jsonb` (`CodecCalls.afterRefusal`, `ChampollionJsonb.toJson`).
+- **Status**: FIXED (branch `fix/champollion-side`): the failure carries the refusal; it stays a
+  `JsonGenerationException` (below).
+- **Module**: `champollion-jsonb` (`CodecCalls.withRefusal`, `ChampollionJsonb.toJson`).
 - **Symptom**: a serializer that hands its instance back and catches the `JsonbException` of BUG-20261210-165 wrote
   nothing, or half a value; the generator then failed on the incomplete document, at its close, and `toJson` threw
   a `JsonGenerationException` ("Generating incomplete JSON") that said nothing of the codec refused.
@@ -56,10 +57,16 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   the generator.
 - **Fix**: `CodecCalls` keeps the message of the first refusal of the `toJson`. Each `toJson` (to a `Writer` or an
   `OutputStream`) catches a `JsonGenerationException`, the generator's close included, and, when a codec was refused
-  in that `toJson`, throws a `JsonbException` with the refusal's message (codec and class named) and the generator's
-  failure as its cause. A generator failure with no refusal before it is thrown as it is
+  in that `toJson`, adds to it, as a suppressed exception, a `JsonbException` with the refusal's message (codec and
+  class named), then throws it. A generator failure with no refusal before it is thrown as it is
   (`aSerializerThatWritesNothingFailsOnTheGenerator`), and a codec that catches the refusal and writes a complete
   value in its place is written (`aCodecThatRecoversFromTheRefusalIsWritten`).
+- **Found in review**: the first version threw, after any refusal, a `JsonbException` blaming the codec refused
+  ("it went on after the refusal, and left the JSON incomplete"). A codec that recovered from its refusal with a
+  complete value, then another serializer that broke the generator on its own, ended in that `JsonbException`, of
+  another type and blaming the wrong codec (`aGeneratorFailureAfterARecoveredRefusalIsTheGenerators`). Nothing tells
+  the codec that left the document incomplete from one that recovered: the generator API does not say what a codec
+  wrote. The failure now keeps the generator's type and message in both cases, with the refusal attached.
 
 ## BUG-20261211-31 — JSON-B codegen: a generated binding does not guard the codecs of its properties
 
