@@ -2138,32 +2138,31 @@ public final class Http2Connection {
      *         {@code :scheme} a scheme, its {@code :authority} and its single {@code host} field, when
      *         it has them, {@code host[:port]}, its {@code :path} an origin-form or the {@code *} of an
      *         {@code OPTIONS} (BUG-20261205-86), and its method one Chappe implements; otherwise the
-     *         status it is answered with on its stream alone, 400 for a malformed request, 501 for a
-     *         method of another name or case (BUG-20261205-104)
+     *         status it is answered with on its stream alone, 400 for a host, an authority, a scheme or a
+     *         path of no form, 501 for a method of another name or case (BUG-20261205-104)
+     * @throws MalformedRequestException for a request RFC 9113 makes malformed, reset on its stream
      */
     private static StatusCode extractPseudoHeaders(HttpRequestImpl request) throws MalformedRequestException {
         // Walk headers: validate ordering, duplicates, forbidden headers (RFC 9113 §8.2.2, §8.3)
         int count = request.headerCount();
         int seen = 0;
-        // A field of an empty name, which HPACK can carry, is malformed (RFC 9113 §8.2.1): 400 on its stream. It
-        // used to fail the frame loop, and with it the connection (BUG-20261209-115). So is a field of another name,
-        // or of a value that is no field value (BUG-20261209-118).
-        boolean fieldsWellFormed = true;
         boolean connect = false;
         for (int i = 0; i < count; i++) {
             String name = request.headerName(i);
             if (name == null) continue;
             String value = request.headerValue(i);
-            if (name.isEmpty()) {
-                fieldsWellFormed = false;
-            } else {
-                seen = checkField(name, value, seen);
-                fieldsWellFormed &= isWellFormedField(name, value);
-                connect |= PSEUDO_METHOD.equals(name) && METHOD_CONNECT.equals(value);
+            // A field of an empty name, which HPACK can carry, is malformed (RFC 9113 §8.2.1); it used to fail the
+            // frame loop, and with it the connection (BUG-20261209-115). So is a field of another name, or of a value
+            // that is no field value (BUG-20261209-118). A malformed request is a stream error PROTOCOL_ERROR
+            // (§8.1.1): such a field was answered 400 instead (BUG-20261211-03).
+            if (name.isEmpty() || !isWellFormedField(name, value)) {
+                throw new MalformedRequestException("A field name or value that is not well-formed");
             }
+            seen = checkField(name, value, seen);
+            connect |= PSEUDO_METHOD.equals(name) && METHOD_CONNECT.equals(value);
         }
         checkRequiredPseudoHeaders(seen, connect);
-        return applyPseudoHeaders(request, count, fieldsWellFormed);
+        return applyPseudoHeaders(request, count);
     }
 
     private static final String METHOD_CONNECT = "CONNECT";
@@ -2190,7 +2189,8 @@ public final class Http2Connection {
     }
 
     /**
-     * A request head RFC 9113 makes malformed (§8.1.1): a connection-specific field or a {@code te} other than
+     * A request head RFC 9113 makes malformed (§8.1.1): a field name that is not a lowercase token, or a value that
+     * is no field value (§8.2.1, BUG-20261211-03), a connection-specific field or a {@code te} other than
      * {@code trailers} (§8.2.2), a pseudo-header unknown, repeated, after a regular field or missing, an empty
      * {@code :path} (§8.3). A stream error PROTOCOL_ERROR, on its stream alone: each used to end the connection and
      * every stream on it (BUG-20261210-32). It never leaves the connection thread, so it carries no stack trace, and
@@ -2306,12 +2306,12 @@ public final class Http2Connection {
      *         not implement, matched case-sensitively: {@code get} was served as {@code GET}, and
      *         {@code BREW} failed the whole connection (BUG-20261205-104)
      */
-    private static StatusCode applyPseudoHeaders(HttpRequestImpl request, int count, boolean fieldsWellFormed) {
+    private static StatusCode applyPseudoHeaders(HttpRequestImpl request, int count) {
         String authority = null;
         String scheme = null;
         String path = null;
         String method = null;
-        boolean wellFormed = fieldsWellFormed;
+        boolean wellFormed = true;
         int write = 0;
         for (int read = 0; read < count; read++) {
             String name = request.headerName(read);

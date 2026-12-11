@@ -5,6 +5,27 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-03 — HTTP/2: a request with an uppercase field name was answered `400` instead of reset
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-h2spec`
+- **Module**: `chappe-http` (`Http2Connection.extractPseudoHeaders`)
+- **Origin**: h2spec 2.6.0 run against `chappe serve` (case 8.1.2/1); reproduced in unit tests
+- **Symptom**: a request with a field name that holds an uppercase letter, is empty or is not a token, or with a field
+  value that holds NUL, CR, LF or another control, or starts or ends with SP or HTAB, is malformed (RFC 9113 §8.2.1),
+  and a malformed request is a stream error `PROTOCOL_ERROR` (§8.1.1). Chappe answered it `400` on its stream, with
+  `END_STREAM`, and never reset it; a client expecting the stream error waited for it.
+- **Minimal repro**: `Http2RequestFieldsUnitTest.aFieldNameThatIsNotALowercaseTokenResetsTheStream` (`X-Upper`, among
+  others): a `HEADERS` frame with `:status 400`, no `RST_STREAM`.
+- **Cause**: BUG-20261209-118 checked the fields of the header section into a flag that made `applyPseudoHeaders`
+  answer `400`, as for a host of no form; the malformed pseudo-header fields of BUG-20261210-32 already reset the
+  stream, and so did the same fields among the trailers.
+- **Fix**: a field that is not well-formed throws `MalformedRequestException` from `extractPseudoHeaders`, which
+  resets the stream, `RST_STREAM(PROTOCOL_ERROR)`, as every other malformed request: no response, no handler, the
+  connection goes on. A `host`, `:authority` or `:scheme` of no form, a `host` that contradicts `:authority`, and a
+  `:path` of no form are still answered `400`. Visible: a client that read the `400` now sees its stream reset
+  (migration page). No API change.
+
 ## BUG-20261211-04 — HTTP/2: a `PUSH_PROMISE` from a client was ignored
 
 - **Date**: 2026-12-11

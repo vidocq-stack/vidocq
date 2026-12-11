@@ -28,6 +28,7 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 
 import io.vidocq.chappe.api.Request;
 import io.vidocq.chappe.api.Response;
@@ -37,6 +38,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -305,11 +307,9 @@ class HostAuthorityValidationTest {
                 "*",
                 "http://h/admin",
                 "example.com:443",
-                // a space or a control byte, as in an HTTP/1.1 target (BUG-20261205-104)
+                // a space or an HTAB, as in an HTTP/1.1 target (BUG-20261205-104)
                 "/a b",
-                "/a\tb",
-                "/a\u0000b",
-                "/a\u007fb"
+                "/a\tb"
             })
     void anHttp2PathOfNoFormIsRefused(String path) throws IOException {
         try (var h2 = H2TestConnection.open(server.port())) {
@@ -345,7 +345,7 @@ class HostAuthorityValidationTest {
 
     /** A {@code :method} that is not a token is malformed (RFC 9113 §8.3.1), on its stream alone (BUG-20261205-104). */
     @ParameterizedTest
-    @ValueSource(strings = {"", "G T", "GE\tT", "G(T", "GE\u0000T"})
+    @ValueSource(strings = {"", "G T", "GE\tT", "G(T"})
     void anHttp2MethodThatIsNotATokenIsRefused(String method) throws IOException {
         try (var h2 = H2TestConnection.open(server.port())) {
             h2.headers(1, true, block(method, "127.0.0.1", TARGET));
@@ -353,6 +353,26 @@ class HostAuthorityValidationTest {
             assertEquals("400", h2.reply(1).status(), method);
         }
         assertEquals(0, calls.get(), "the handler must not run");
+    }
+
+    /**
+     * A NUL or a DEL in a pseudo-header value is no field value (RFC 9113 §8.2.1): the request is malformed, and its
+     * stream is reset, {@code RST_STREAM(PROTOCOL_ERROR)} (§8.1.1); it was answered {@code 400} (BUG-20261211-03).
+     */
+    @ParameterizedTest
+    @MethodSource("methodsAndPathsWithAControlByte")
+    void anHttp2MethodOrPathWithAControlByteResetsTheStream(String method, String path) throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, block(method, "127.0.0.1", path));
+            h2.flush();
+            assertEquals(PROTOCOL_ERROR, h2.await(TYPE_RST_STREAM, 1).errorCode());
+        }
+        assertEquals(0, calls.get(), "the handler must not run");
+    }
+
+    static Stream<Arguments> methodsAndPathsWithAControlByte() {
+        return Stream.of(
+                Arguments.of("GET", "/a\u0000b"), Arguments.of("GET", "/a\u007fb"), Arguments.of("GE\u0000T", "/"));
     }
 
     @Test

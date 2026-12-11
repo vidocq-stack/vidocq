@@ -37,8 +37,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
- * The fields of an HTTP/2 request that RFC 9113 §8.2.1 and §8.3.1 make malformed are answered {@code 400} on their
- * stream alone, before the handler runs; the connection and its other streams go on.
+ * The fields of an HTTP/2 request that RFC 9113 §8.2.1 makes malformed reset their stream alone,
+ * {@code RST_STREAM(PROTOCOL_ERROR)} (§8.1.1, BUG-20261211-03); a {@code host} that contradicts {@code :authority}
+ * (§8.3.1) is answered {@code 400}. Either way before the handler runs; the connection and its other streams go on.
  */
 @Timeout(60)
 class Http2RequestFieldsTest {
@@ -72,7 +73,7 @@ class Http2RequestFieldsTest {
      */
     @Test
     void aFieldOfAnEmptyNameIsRefusedOnItsStreamAlone() throws IOException {
-        assertRefusedThenServed(requestHeaders("GET", "/", "", "value"));
+        assertResetThenServed(requestHeaders("GET", "/", "", "value"));
     }
 
     /**
@@ -83,7 +84,7 @@ class Http2RequestFieldsTest {
     @ParameterizedTest
     @ValueSource(strings = {"X-Upper", "x name", "x:colon", "x\u0000nul", "x\u007fdel", "xé", "x\tname", "x\"q"})
     void aFieldNameThatIsNotALowercaseTokenIsRefused(String name) throws IOException {
-        assertRefusedThenServed(requestHeaders("GET", "/", name, "value"));
+        assertResetThenServed(requestHeaders("GET", "/", name, "value"));
     }
 
     /**
@@ -94,13 +95,13 @@ class Http2RequestFieldsTest {
     @ParameterizedTest
     @ValueSource(strings = {"a\u0000b", "a\rb", "a\nb", "a\u0001b", "a\u007fb", " lead", "trail ", "\tlead", "trail\t"})
     void aFieldValueWithAForbiddenCharacterIsRefused(String value) throws IOException {
-        assertRefusedThenServed(requestHeaders("GET", "/", "x-v", value));
+        assertResetThenServed(requestHeaders("GET", "/", "x-v", value));
     }
 
     /** The same rule holds for a pseudo-header value: a CR in {@code :authority} is malformed (BUG-20261209-118). */
     @Test
     void aPseudoHeaderValueWithACarriageReturnIsRefused() throws IOException {
-        assertRefusedThenServed(request("http", "example.com\r"));
+        assertResetThenServed(request("http", "example.com\r"));
     }
 
     /** Inner SP and HTAB, obs-text and an empty value are field values, served. */
@@ -171,6 +172,24 @@ class Http2RequestFieldsTest {
             h2.headers(1, true, block);
             h2.flush();
             assertEquals("400", h2.reply(1).status());
+            h2.headers(3, true, requestHeaders("GET", "/"));
+            h2.flush();
+            assertEquals("200", h2.reply(3).status());
+        }
+        assertEquals(1, calls.get(), "only the valid request reaches the handler");
+    }
+
+    /**
+     * Sends {@code block} on stream 1, expects {@code RST_STREAM(PROTOCOL_ERROR)} and no response, then a valid GET on
+     * stream 3 served: a malformed request is a stream error (RFC 9113 §8.1.1), it was answered 400
+     * (BUG-20261211-03).
+     */
+    private void assertResetThenServed(byte[] block) throws IOException {
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, block);
+            h2.flush();
+            var first = h2.await(H2TestConnection.TYPE_RST_STREAM, 1);
+            assertEquals(H2TestConnection.PROTOCOL_ERROR, first.errorCode());
             h2.headers(3, true, requestHeaders("GET", "/"));
             h2.flush();
             assertEquals("200", h2.reply(3).status());

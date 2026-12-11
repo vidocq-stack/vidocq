@@ -113,18 +113,37 @@ class Http2RequestFieldsUnitTest {
         assertEquals("example.com", seen.get().header(HOST).orElseThrow());
     }
 
+    /**
+     * A request with such a field is malformed (RFC 9113 §8.2.1): a stream error PROTOCOL_ERROR (§8.1.1), its stream
+     * reset without a response, the connection going on. It was answered 400 (BUG-20261211-03).
+     */
     @ParameterizedTest
     @ValueSource(strings = {"", "X-Upper", "x name", "x:colon", "x\u0000nul", "x\u007fdel", "xé"})
-    void aFieldNameThatIsNotALowercaseTokenIsRefused(String name) {
-        assertEquals(BAD_REQUEST, statusOf(get(name, "v")));
-        assertNull(seen.get(), "the handler must not run");
+    void aFieldNameThatIsNotALowercaseTokenResetsTheStream(String name) {
+        assertMalformed(get(name, "v"));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"a\u0000b", "a\rb", "a\nb", "a\u0001b", " lead", "trail ", "\tlead", "trail\t"})
-    void aFieldValueWithAForbiddenCharacterIsRefused(String value) {
-        assertEquals(BAD_REQUEST, statusOf(get(ECHOED, value)));
-        assertNull(seen.get(), "the handler must not run");
+    void aFieldValueWithAForbiddenCharacterResetsTheStream(String value) {
+        assertMalformed(get(ECHOED, value));
+    }
+
+    @Test
+    void aPseudoHeaderValueWithACarriageReturnResetsTheStream() {
+        assertMalformed(request(GET, HTTP, "example.com\r"));
+    }
+
+    /** Sends {@code block} on stream 1, then a valid GET on stream 3: stream 1 is reset, stream 3 served. */
+    private void assertMalformed(byte[] block) {
+        var frames = exchange(this::echo, 1, headers(1, true, block), headers(3, true, get()));
+        Frame reset = first(frames, TYPE_RST_STREAM);
+        assertNotNull(reset, "the stream is reset");
+        assertEquals(1, reset.streamId());
+        assertEquals(Http2ErrorCode.PROTOCOL_ERROR.code(), reset.errorCode());
+        assertNull(status(frames, 1), "no response on the malformed stream");
+        assertEquals(OK, status(frames, 3), "the next stream is served");
+        assertNull(first(frames, TYPE_GOAWAY), "the connection goes on");
     }
 
     @ParameterizedTest
