@@ -124,7 +124,10 @@ final class ClassFileDeclarations {
         return same;
     }
 
-    /** As {@link RolesAllowedDynamicFeature#readOn}: {@code @DenyAll}, else {@code @RolesAllowed}, else {@code @PermitAll}. */
+    /**
+     * As {@link RolesAllowedDynamicFeature#readOn}: {@code @DenyAll}, else {@code @RolesAllowed},
+     * else {@code @PermitAll}.
+     */
     private static Constraint securityOf(MethodModel declared) {
         List<Annotation> annotations = declared.findAttribute(Attributes.runtimeVisibleAnnotations())
                 .map(RuntimeVisibleAnnotationsAttribute::annotations).orElse(List.of());

@@ -104,7 +104,7 @@ final class OverriddenDeclarations {
         return !Modifier.isPrivate(modifiers) && !Modifier.isStatic(modifiers);
     }
 
-    /** Whether {@code candidate}, generic, takes the parameter types of {@code method} once its type arguments are in. */
+    /** Whether {@code candidate}, generic, takes the parameter types of {@code method} with its type arguments. */
     private boolean implementsGenerically(Method candidate, Method method) {
         if (!candidate.getName().equals(method.getName())
                 || candidate.getParameterCount() != method.getParameterCount()

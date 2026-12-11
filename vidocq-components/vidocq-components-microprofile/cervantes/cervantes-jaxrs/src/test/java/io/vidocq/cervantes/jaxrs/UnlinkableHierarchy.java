@@ -38,7 +38,7 @@ final class UnlinkableHierarchy {
     }
 
     /** Refused by {@link #loader}. */
-    static final class Missing { }
+    enum Missing { INSTANCE }
 
     static class OpenBase {
         public void list() { /* stub: only its security annotations are read */ }
@@ -46,7 +46,7 @@ final class UnlinkableHierarchy {
 
     /** Declares nothing a resource method overrides, but cannot list its declared methods. */
     static class UnlinkableMiddle extends OpenBase {
-        static void optionalFeature(Missing missing) { /* a method of an optional dependency */ }
+        static Missing optionalFeature() { return Missing.INSTANCE; } // a method of an optional dependency
     }
 
     @RolesAllowed("user")
@@ -57,7 +57,7 @@ final class UnlinkableHierarchy {
         public void report() { /* stub: only its security annotations are read */ }
         @DenyAll public void purge() { /* stub: only its security annotations are read */ }
         @RolesAllowed({"auditor", "admin"}) public void audit() { /* stub: only its security annotations are read */ }
-        static void optionalFeature(Missing missing) { /* a method of an optional dependency */ }
+        static Missing optionalFeature() { return Missing.INSTANCE; } // a method of an optional dependency
     }
 
     static class StaffResource extends StaffMiddle {
@@ -68,7 +68,7 @@ final class UnlinkableHierarchy {
 
     static class GenericMiddle<T> {
         @DenyAll public void create(T item) { /* stub: only its security annotations are read */ }
-        static void optionalFeature(Missing missing) { /* a method of an optional dependency */ }
+        static Missing optionalFeature() { return Missing.INSTANCE; } // a method of an optional dependency
     }
 
     static class GenericResource extends GenericMiddle<String> {

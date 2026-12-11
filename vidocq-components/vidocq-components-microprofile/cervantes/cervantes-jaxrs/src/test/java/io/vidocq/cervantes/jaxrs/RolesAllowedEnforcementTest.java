@@ -474,7 +474,7 @@ class RolesAllowedEnforcementTest {
      */
     @Test
     void anUnlinkableIntermediateClass_doesNotRefuseTheRoute() throws Exception {
-        Class<?> resource = UnlinkableHierarchy.load(UnlinkableHierarchy.loader(true), UnlinkableHierarchy.UserResource.class);
+        Class<?> resource = unlinkable(UnlinkableHierarchy.UserResource.class, true);
 
         assertRequires(resource, "list", "user");
     }
@@ -482,7 +482,7 @@ class RolesAllowedEnforcementTest {
     /** The class file of the unlinkable class still says which methods it declares, and with which annotations. */
     @Test
     void theDeclarationsOfAnUnlinkableSuperclass_stillApply() throws Exception {
-        Class<?> resource = UnlinkableHierarchy.load(UnlinkableHierarchy.loader(true), UnlinkableHierarchy.StaffResource.class);
+        Class<?> resource = unlinkable(UnlinkableHierarchy.StaffResource.class, true);
 
         assertRequires(resource, "report", "staff");
         assertDenied(resource, "purge");
@@ -492,7 +492,7 @@ class RolesAllowedEnforcementTest {
 
     @Test
     void aGenericDeclarationOfAnUnlinkableSuperclass_stillApplies() throws Exception {
-        Class<?> resource = UnlinkableHierarchy.load(UnlinkableHierarchy.loader(true), UnlinkableHierarchy.GenericResource.class);
+        Class<?> resource = unlinkable(UnlinkableHierarchy.GenericResource.class, true);
         CapturingFeatureContext ctx = new CapturingFeatureContext();
         new RolesAllowedDynamicFeature()
                 .configure(CassiniTestDoubles.resourceInfo(resource, resource.getMethod("create", String.class)), ctx);
@@ -504,9 +504,14 @@ class RolesAllowedEnforcementTest {
     /** Without its class file, what the unlinkable class declares is unknown: the route is refused. */
     @Test
     void anUnlinkableIntermediateClassWithoutItsClassFile_refusesTheRoute() throws Exception {
-        Class<?> resource = UnlinkableHierarchy.load(UnlinkableHierarchy.loader(false), UnlinkableHierarchy.UserResource.class);
+        Class<?> resource = unlinkable(UnlinkableHierarchy.UserResource.class, false);
 
         assertDenied(resource, "list");
+    }
+
+    /** {@code fixture}, loaded where {@code UnlinkableHierarchy.Missing} is missing. */
+    private static Class<?> unlinkable(Class<?> fixture, boolean classFilesReadable) throws ClassNotFoundException {
+        return UnlinkableHierarchy.load(UnlinkableHierarchy.loader(classFilesReadable), fixture);
     }
 
     private static void assertRefusedWhenReadingFails(Throwable failure) throws Exception {
