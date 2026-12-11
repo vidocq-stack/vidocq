@@ -63,7 +63,7 @@ final class ClassFileDeclarations {
     private static final String ROLES_ALLOWED = RolesAllowed.class.descriptorString();
     private static final String PERMIT_ALL = PermitAll.class.descriptorString();
 
-    private static final System.Logger LOG = System.getLogger(RolesAllowedDynamicFeature.class.getName());
+    private static final System.Logger LOG = System.getLogger(ClassFileDeclarations.class.getName());
 
     private ClassFileDeclarations() {
     }
