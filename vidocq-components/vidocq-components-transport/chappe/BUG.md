@@ -5,6 +5,59 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-55 — HTTP/2: a `content-length` of the application is sent when it is not the length of the DATA
+
+- **Date**: 2026-12-11
+- **Status**: OPEN
+- **Module**: `chappe-http` (`Http2Connection`, response headers)
+- **Origin**: found in review of BUG-20261211-19, which fixed it over HTTP/1.1 only
+- **Symptom**: over HTTP/2, a response with `Content-Length: 5` and a body of 10 bytes goes out with
+  `content-length: 5` and 10 bytes of `DATA`. RFC 9113 §8.1.1 makes such a response malformed: a client (or a proxy
+  that converts it to HTTP/1.1) may reset the stream, or cut or pass the body by the header.
+- **Minimal repro**: an h2 request to a handler returning `Response.builder().header("Content-Length", "5")
+  .body(Body.of(new byte[10]))`: the `HEADERS` frame holds `content-length: 5`, the `DATA` frames 10 bytes.
+- **Cause**: the HTTP/2 response headers copy the application's `content-length` as they are; Chappe writes none of
+  its own.
+- **Fix (proposed)**: as over HTTP/1.1, when the body has a known length that differs from the application's value
+  (or the value is not a number), send the body's length; keep the application's value for `HEAD` and `304`, and drop
+  it on `204`.
+
+## BUG-20261211-56 — HTTP/1.1: a body the application chunked itself was written unchecked on a kept-alive connection
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side` (mitigated: the connection ends after it)
+- **Module**: `chappe-http` (`HttpResponseWriter.closeDelimitsAppCoding`, `HttpConnection.closeDelimits`)
+- **Origin**: found in review of BUG-20261211-20
+- **Symptom**: a handler that sets `Transfer-Encoding: chunked` frames its body itself, and Chappe writes the body as
+  it is given. A body framed otherwise than it says, or holding bytes a client sent (an echo, a proxied upstream),
+  ends where its framing says and leaves the rest on a kept-alive connection, read as the next response: a desync,
+  or a response split by whoever controls the body.
+- **Minimal repro**: `HttpConnectionFramingTest.aBodyTheApplicationChunkedItselfEndsTheConnection`: a body
+  `0\r\n\r\nHTTP/1.1 200 OK…` under `Transfer-Encoding: chunked`, then a pipelined request: both were answered on the
+  same connection.
+- **Cause**: the connection was kept after any body whose last transfer coding is `chunked`, whoever framed it.
+- **Fix**: any `Transfer-Encoding` of the application ends the connection after the response, with
+  `Connection: close`; Chappe's own chunked encoding, for a body of unknown length without one, keeps it. Left as
+  is: the bytes of that one response still go out as the application gives them, so a client that pipelined a request
+  may still read the rest of a misframed body as its answer. Checking or re-framing the body would break handlers
+  that frame correctly; Foy drops the header and lets Chappe frame.
+
+## BUG-20261211-57 — HTTP/1.1: a `Transfer-Encoding` of the application is sent to an HTTP/1.0 client
+
+- **Date**: 2026-12-11
+- **Status**: OPEN
+- **Module**: `chappe-http` (`HttpResponseWriter.write`)
+- **Origin**: found in review of BUG-20261211-20
+- **Symptom**: a handler that sets `Transfer-Encoding` (`chunked`, `gzip`) answers an HTTP/1.0 request with that
+  field. A server must not send `Transfer-Encoding` to a request of HTTP/1.0 (RFC 9112 §6.1): such a client does not
+  decode it, and reads the chunk sizes and the coded bytes as the body. Chappe's own chunking already skips HTTP/1.0
+  (BUG-20261210-72); the connection ends after it since BUG-20261211-20 and -56.
+- **Minimal repro**: `GET / HTTP/1.0` to a handler returning `Transfer-Encoding: chunked` and the body
+  `5\r\nhello\r\n0\r\n\r\n`: the response holds the field, and the client reads the 15 bytes as the body.
+- **Cause**: the writer copies the application's `Transfer-Encoding` whatever the version of the request.
+- **Fix (proposed)**: for an HTTP/1.0 request, refuse such a response (`500`) or decode the application's `chunked`
+  framing and send the bytes delimited by the close; dropping the field alone would leave the framing in the body.
+
 ## BUG-20261211-54 — HTTP/1.1: a `204` and a `304` got `Content-Length: 0`
 
 - **Date**: 2026-12-11
@@ -109,7 +162,7 @@ cause hypothesis, and status.
 - **Cause**: the keep-alive decision only knew the body of unknown length to an HTTP/1.0 request (BUG-20261210-72).
 - **Fix**: `closeDelimits` also ends the connection after a response with a body on the wire whose last transfer
   coding is not `chunked`: the response carries `Connection: close` and the connection closes, lingering, after it.
-  `Transfer-Encoding: gzip, chunked` keeps the connection.
+  Since BUG-20261211-56, any `Transfer-Encoding` of the application does, `chunked` included.
 
 ## BUG-20261211-16 — `StaticFileHandler`: the fallbacks of a path with a sidecar had no `Vary`
 

@@ -208,18 +208,26 @@ class HttpConnectionFramingTest {
         assertTrue(response.endsWith("\r\n\r\ncoded"), response);
     }
 
-    /** A transfer coding of the application that ends with {@code chunked} delimits the body: the connection stays. */
+    /**
+     * A body the application says it chunked is written as the application gives it: Chappe does not check its framing.
+     * A body that is not framed as it says, or framed by bytes a client sent, would end where the client is told and
+     * leave the rest of it read as the next response. The connection ends after it, so nothing of a later response
+     * follows on it; the request pipelined after it is not served (BUG-20261211-56).
+     */
     @Test
-    void aTransferCodingOfTheApplicationThatEndsChunkedKeepsTheConnection() throws IOException {
-        Handler chunked = _ -> Response.builder()
-                .header("Transfer-Encoding", "gzip, chunked")
-                .body(Body.of("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII)))
+    void aBodyTheApplicationChunkedItselfEndsTheConnection() throws IOException {
+        Handler unframed = _ -> Response.builder()
+                .header("Transfer-Encoding", "chunked")
+                .body(Body.of(
+                        "0\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n".getBytes(StandardCharsets.US_ASCII)))
                 .build();
 
         String response =
-                exchange(chunked, KEPT_ALIVE_THEN_CLOSE.formatted("GET").replace("HTTP/1.0", "HTTP/1.1"), false);
+                exchange(unframed, KEPT_ALIVE_THEN_CLOSE.formatted("GET").replace("HTTP/1.0", "HTTP/1.1"), false);
 
-        assertEquals(2, response.split("HTTP/1\\.1 ", -1).length - 1, response);
+        String lower = response.toLowerCase(Locale.ROOT);
+        assertTrue(lower.contains("\r\nconnection: close\r\n"), response);
+        assertEquals(1, lower.split("transfer-encoding: chunked", -1).length - 1, "one answer: " + response);
     }
 
     /** {@code a|b} as the field lines {@code a CRLF b CRLF}. */

@@ -31,7 +31,6 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
-import java.util.List;
 import java.util.Locale;
 
 import io.vidocq.chappe.api.Body;
@@ -314,21 +313,15 @@ public final class HttpResponseWriter {
     }
 
     /**
-     * Whether a transfer coding of the application leaves the end of the connection as the only end of the body sent:
-     * its last coding is not {@code chunked} (RFC 9112 §6.3). Such a response ends its connection: kept alive, the
-     * client waited for an end that never came (BUG-20261211-20).
+     * Whether a body goes out under a {@code Transfer-Encoding} of the application, which ends its connection. A last
+     * coding other than {@code chunked} leaves the end of the connection as the only end of the body (RFC 9112 §6.3):
+     * kept alive, the client waited for an end that never came (BUG-20261211-20). A body the application chunked
+     * itself is written as it is given, its framing unchecked: one framed otherwise than it says, or by bytes a client
+     * sent, would end where the client is told and leave the rest read as the next response (BUG-20261211-56).
      */
     static boolean closeDelimitsAppCoding(Response response, HttpMethod method) {
-        if (suppressesBody(method, response.status().code())) return false;
-        List<String> codings = response.headers().all(TRANSFER_ENCODING);
-        if (codings.isEmpty()) return false;
-        String last = "";
-        for (String line : codings) {
-            for (String coding : line.split(",", -1)) {
-                if (!coding.isBlank()) last = coding.strip();
-            }
-        }
-        return !"chunked".equalsIgnoreCase(last);
+        return !suppressesBody(method, response.status().code())
+                && response.headers().contains(TRANSFER_ENCODING);
     }
 
     /** Whether every {@code Content-Length} of the application is {@code length}. */
