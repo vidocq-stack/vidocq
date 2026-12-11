@@ -76,7 +76,7 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261210-144 — Swagger UI alone shows no document: `openapi-ui-grimm` does not bring `openapi-grimm` (Vidocq/vidocq#1016)
 
 - **Date**: 2026-12-10
-- **Status**: OPEN, fix in progress
+- **Status**: FIXED in `7a7aa9b05` and `e0c45693d` (Vidocq/vidocq#1017)
 - **Module**: `vidocq-runtime-grimm-openapi-ui-extension` (its pom and `extension.properties`),
   `vidocq-runtime-tooling` (`extension-catalog.properties`)
 - **Symptom**: `vidocq create --name lib --group-id com.example -x rest-cassini -x openapi-ui-grimm` writes the UI
@@ -101,7 +101,7 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 ## BUG-20261210-145 — `jwt-cervantes` comes without the REST extension, whose resources it protects (Vidocq/vidocq#1016)
 
 - **Date**: 2026-12-10
-- **Status**: OPEN, fix in progress
+- **Status**: FIXED in `64cdcf136` and `e0c45693d` (Vidocq/vidocq#1017)
 - **Module**: `vidocq-runtime-cervantes-jwt-extension` (its pom and `extension.properties`), `vidocq-runtime-tooling`
   (`extension-catalog.properties`)
 - **Symptom**: `vidocq create -x jwt-cervantes` and `vidocq extension add jwt-cervantes` write JWT and Config, not
