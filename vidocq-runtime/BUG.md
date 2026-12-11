@@ -5,6 +5,71 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261210-121 — A `restful` mount serves the application's resources outside Foy's security in servlet mode
+
+- **Date**: 2026-12-10
+- **Status**: FIXED (CWE-288, authentication bypass by an alternate path)
+- **Module**: `vidocq-runtime-cassini-rest-extension` (`CassiniMountHandlerProvider`)
+- **Symptom**: with the Servlet extension and `cassini-servlet`, `vidocq.rest.mode` resolves to `servlet` and the
+  REST resources are a Servlet of the Foy deployment, behind its filters, `web.xml` constraints and authentication.
+  A declarative `vidocq.http.mount.api.type=restful` mount on `/api` is still served by Chappe, which asks the longest
+  prefix first and, on a shared prefix, the restful mount (`MountOrder.RESTFUL`, 200) before the servlets (300): a
+  resource of `/api/*` reserved to a role in `web.xml` answered an anonymous caller `200`, with no principal.
+  `include-packages` naming the application's packages served exactly those resources outside Foy. Nothing warned.
+- **Minimal reproduction**: `vidocq-runtime-it-cassini-servlet`, `RestfulMountInServletModeTest`: Foy,
+  `cassini-servlet`, a `web.xml` constraint on `/api/*` and the mount. Before the fix the start succeeded, and
+  `GET /api/items` without credentials answered `items for anonymous` (the opt-in test shows that answer now);
+  without the mount it answers `401`.
+- **Cause**: `CassiniMountHandlerProvider.create` built a Cassini stack for every `restful` mount and never read
+  `vidocq.rest.mode`; `CassiniExtension.onStart` returned on a declarative mount before its servlet check.
+- **Fix**: in servlet mode, a `restful` mount that would serve a resource of the application stops the start, naming
+  the mount, the resources and the ways out (remove it; restrict it to the operations endpoints;
+  `vidocq.rest.mode=chappe`; or the new per-mount opt-in `vidocq.http.mount.<name>.outside-servlet-security=true`,
+  which keeps the mount and logs a WARNING). The operations endpoints are the `@Path` classes of `io.vidocq.knock`,
+  `io.vidocq.dirac` and `io.vidocq.grimm`: a health mount (`include-packages=io.vidocq.knock`) still starts and
+  answers. A class the index does not know, other than the request scope filter, counts as a resource. The INFO line
+  of `CassiniExtension` named obsolete keys (`vidocq.mount.<n>.type=cassini`): it names `type=restful`.
+- **Docs**: runtime `modules/vidocq-runtime-extensions.adoc#restful-mount-servlet-mode`, `migration.adoc`. Cassini's
+  own page (`vidocq-extension.adoc#rest-as-servlet`) still says the restful mounts stay on Chappe outside the
+  application's security, without the refusal: to update by Cassini's maintainer.
+
+## BUG-20261210-122 — A scoped `restful` mount serves a resource class the Vauban index does not know
+
+- **Date**: 2026-12-10
+- **Status**: FIXED
+- **Module**: `vidocq-runtime-cassini-rest-extension` (`CassiniMountHandlerProvider.PackageScopedBeanProvider`)
+- **Symptom**: on a mount with `include-packages`/`exclude-packages`, a class the deployment's index does not know
+  counted as a provider, and providers stay on every mount: a `@Path` resource without a readable class file was
+  served on a mount that leaves its package out, with no start failure. It would become general in a native image
+  that does not pack class files. The start-up WARNING about providers from other packages skipped every class of
+  `io.vidocq.`, those of third-party extensions and applications in that namespace included.
+- **Minimal reproduction**: `PackageScopedBeanProviderTest.anotherClassTheIndexDoesNotKnowStopsTheStartOfAScopedMount`
+  (an index that does not know a class that is `@Path`); read in the code first, not met in an application.
+- **Cause**: `provider(c)` answered `true` for any class the index does not know, to keep the Vauban bean provider's
+  request scope filter, the one such class it adds.
+- **Fix**: the request scope filter is recognised by its class; any other class the index does not know stops the
+  start of a scoped mount, naming it. The WARNING leaves out the packages of Vidocq's bricks and runtime extensions
+  only. Not done: a per-mount opt-out of a provider by class name, which would bring back the hole of
+  BUG-20261204-15; a provider stays off resources with `@NameBinding`.
+
+## BUG-20261210-123 — REST as a Servlet serves nothing on the module path: Foy hands `CassiniServletInitializer` no `Application`
+
+- **Date**: 2026-12-10
+- **Status**: OPEN, not investigated (found while writing the test of BUG-20261210-121)
+- **Module**: Foy extension / `cassini-servlet`, in the assembled runtime
+- **Symptom**: an application on the module path (a `module-info.java`, as Vidocq runs it) with Foy and
+  `cassini-servlet`: the start succeeds, `vidocq.rest.mode` resolves to `servlet` and the automatic Chappe mount is
+  not made, but the `servlet` section lists `0 servlet(s)`: no `CassiniServlet` is registered, and `/api/items` (an
+  `@ApplicationPath("/api")` application) answers `404`. With `opens` of the package to `io.vidocq.cassini.servlet` as
+  well. The same application on the class path registers `ItemsApplication → /api/*` and answers.
+- **Minimal reproduction**: `vidocq-runtime-it-cassini-servlet` with a `module-info.java` (requires the Foy, Cassini
+  and Knock extensions and `io.vidocq.cassini.servlet`, provides the generated adapters) instead of the class path.
+  The module now runs on the class path for this reason.
+- **Hypothesis**: the `@HandlesTypes(Application.class)` set comes out empty on the module path:
+  `IndexedHandlesTypesResolver` does not find the application's `META-INF/foy/class-index.list`, or the descriptor of
+  `CassiniServletInitializer`, resolved by reflection (its package is not open to `io.vidocq.foy.core`), carries no
+  handled types. To check before fixing.
+
 ## BUG-20261210-144 — Swagger UI alone shows no document: `openapi-ui-grimm` does not bring `openapi-grimm` (Vidocq/vidocq#1016)
 
 - **Date**: 2026-12-10

@@ -419,6 +419,28 @@ annotation. A class that is both a resource and a provider, in a package a mount
 split it into a resource class and a provider class. See
 xref:modules/vidocq-runtime-extensions.adoc#restful-mount-providers[the providers of a `restful` mount].
 
+The WARNING leaves out the providers Vidocq ships, those of its bricks and runtime extensions; it used to leave out
+every class of `io.vidocq`, the providers of a third-party extension or of an application in that namespace included.
+A mount that sets one of the keys also stops the start on a class the deployment's index does not know, other than the
+request scope filter of the REST extension: it was taken for a provider, and served on every mount even when it was a
+resource of a package the mount leaves out (BUG-20261210-122).
+
+[#restful-mount-servlet-mode]
+== A `restful` mount of the application's resources stops the start in servlet mode
+
+With the Servlet extension and `cassini-servlet`, `vidocq.rest.mode` resolves to `servlet`: the REST resources run
+inside Foy, behind its filters, `web.xml` security constraints and authentication. A declarative
+`vidocq.http.mount.<name>.type=restful` mount stayed on Chappe, which asks it before Foy: a mount on `/api` answered
+the protected resources itself, to anyone (BUG-20261210-121).
+
+From 0.6.0, in servlet mode, a `restful` mount that would serve resources of the application stops the start, with a
+message naming the mount, the resources and the ways out. A mount of the operations endpoints only (MicroProfile
+Health, Metrics and OpenAPI, `include-packages=io.vidocq.knock` for instance) starts as before. An application that
+meant to serve resources on such a mount, outside the security of Foy, sets
+`vidocq.http.mount.<name>.outside-servlet-security=true`, or `vidocq.rest.mode=chappe` for every resource. See
+xref:modules/vidocq-runtime-extensions.adoc#restful-mount-servlet-mode[a `restful` mount when the resources run inside
+Foy].
+
 == Next steps
 
 * xref:getting-started.adoc[Getting started]

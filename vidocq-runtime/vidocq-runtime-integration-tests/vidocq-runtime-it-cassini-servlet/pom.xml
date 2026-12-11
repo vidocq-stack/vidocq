@@ -1,0 +1,122 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+    REST as a Servlet of the Foy deployment (cassini-servlet), next to declarative restful mounts: the test application
+    is compiled with the Servlet and REST codegen bundles, and the test boots the assembled runtime, then talks HTTP to
+    it. On the class path: on the module path, Foy hands CassiniServletInitializer no Application class, and no
+    resource is served as a Servlet (BUG-20261210-123). With cassini-servlet and Foy both there, vidocq.rest.mode resolves to servlet: the
+    resources are served by Foy, behind its security constraints. A restful mount is served by Chappe, before Foy, and
+    outside its security: the runtime refuses one that would serve the application's resources (BUG-20261210-121), and
+    keeps one that serves the platform's operations endpoints (MicroProfile Health).
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <parent>
+        <groupId>io.vidocq.runtime</groupId>
+        <artifactId>vidocq-runtime-integration-tests</artifactId>
+        <version>0.6.0-SNAPSHOT</version>
+    </parent>
+
+    <artifactId>vidocq-runtime-it-cassini-servlet</artifactId>
+    <name>Vidocq Runtime :: IT :: REST as a Servlet (Cassini on Foy) and restful mounts</name>
+
+    <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <maven.javadoc.skip>true</maven.javadoc.skip>
+        <maven.source.skip>true</maven.source.skip>
+        <gpg.skip>true</gpg.skip>
+        <!-- SonarQube: test vehicle, its main code only exists for its own tests (Vidocq/vidocq#284). -->
+        <sonar.skip>true</sonar.skip>
+        <!-- On the class path on purpose: see the description above. -->
+        <vidocq.moduleinfo.failOnMissing>false</vidocq.moduleinfo.failOnMissing>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-core</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+            <artifactId>vidocq-runtime-foy-servlet-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+            <artifactId>vidocq-runtime-cassini-rest-extension</artifactId>
+        </dependency>
+        <!-- With Foy, it makes vidocq.rest.mode=auto resolve to servlet. -->
+        <dependency>
+            <groupId>io.vidocq.cassini</groupId>
+            <artifactId>cassini-servlet</artifactId>
+        </dependency>
+        <!-- The operations endpoint of the test: /health, on a restful mount of its own. -->
+        <dependency>
+            <groupId>io.vidocq.runtime.extensions.microprofile</groupId>
+            <artifactId>vidocq-runtime-knock-health-extension</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.ws.rs</groupId>
+            <artifactId>jakarta.ws.rs-api</artifactId>
+            <version>4.0.0</version>
+        </dependency>
+        <dependency>
+            <groupId>jakarta.enterprise</groupId>
+            <artifactId>jakarta.enterprise.cdi-api</artifactId>
+        </dependency>
+
+        <dependency>
+            <groupId>org.junit.jupiter</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths combine.children="append">
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                            <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                        <path>
+                            <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                            <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
+                            <version>${project.version}</version>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+                <!-- The processors above, as plugin dependencies: Maven orders the reactor by those, not by processor paths. -->
+                <dependencies>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee.web</groupId>
+                        <artifactId>vidocq-runtime-foy-servlet-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                    <dependency>
+                        <groupId>io.vidocq.runtime.extensions.jakartaee.core</groupId>
+                        <artifactId>vidocq-runtime-cassini-rest-extension-codegen</artifactId>
+                        <version>${project.version}</version>
+                        <type>pom</type>
+                        <exclusions><exclusion><groupId>*</groupId><artifactId>*</artifactId></exclusion></exclusions>
+                    </dependency>
+                </dependencies>
+            </plugin>
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <configuration>
+                    <skipPublishing>true</skipPublishing>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

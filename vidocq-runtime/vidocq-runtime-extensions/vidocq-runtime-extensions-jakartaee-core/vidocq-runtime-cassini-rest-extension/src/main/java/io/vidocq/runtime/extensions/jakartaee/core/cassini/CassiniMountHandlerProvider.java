@@ -20,6 +20,7 @@
 package io.vidocq.runtime.extensions.jakartaee.core.cassini;
 
 import io.vidocq.cassini.cdi.vauban.VaubanBeanProvider;
+import io.vidocq.cassini.cdi.vauban.VaubanRequestScopeFilter;
 import io.vidocq.cassini.chappe.ChappeHttpAdapter;
 import io.vidocq.cassini.spi.bean.BeanProvider;
 import io.vidocq.cassini.spi.http.CassiniStack;
@@ -63,14 +64,40 @@ import java.util.function.Function;
  * vidocq.http.mount.<name>.include-packages = io.vidocq.runtime.extensions.microprofile.knock
  * vidocq.http.mount.<name>.exclude-packages = io.vidocq.runtime.extensions.microprofile.knock
  * # Lets e.g. MicroProfile Health mount at /health while the app REST stays at /api.
+ * # When vidocq.rest.mode resolves to servlet, a mount that would serve resources of the application stops the start
+ * # (it is served by Chappe, outside the security of Foy), unless it opts in:
+ * vidocq.http.mount.<name>.outside-servlet-security = true
  * }</pre>
  */
 public final class CassiniMountHandlerProvider implements MountHandlerProvider {
 
     private static final System.Logger LOG = System.getLogger(CassiniMountHandlerProvider.class.getName());
 
-    /** The prefix of the classes of Vidocq: the runtime, its extensions and the bricks. */
-    private static final String VIDOCQ_PACKAGES = "io.vidocq.";
+    /**
+     * The opt-in of a mount to serve resources of the application on Chappe, outside the security of the Foy
+     * deployment, when the REST resources are a Servlet of it (BUG-20261210-121).
+     */
+    static final String OUTSIDE_SERVLET_SECURITY = "outside-servlet-security";
+
+    /**
+     * The packages of the platform's own operations endpoints, which a mount may serve outside the security of Foy:
+     * MicroProfile Health (Knock), Metrics (Dirac) and OpenAPI (Grimm). Every other resource is the application's.
+     */
+    static final List<String> OPERATIONS_PACKAGES = List.of("io.vidocq.knock", "io.vidocq.dirac", "io.vidocq.grimm");
+
+    /**
+     * The packages of the providers Vidocq ships, which apply to every mount by design: those of its bricks and of its
+     * runtime extensions. Not the whole of {@code io.vidocq}, which third-party extensions and applications may use.
+     */
+    static final List<String> VIDOCQ_PROVIDER_PACKAGES = List.of("io.vidocq.bodoni", "io.vidocq.cassini",
+            "io.vidocq.cervantes", "io.vidocq.champollion", "io.vidocq.chappe", "io.vidocq.cyrano", "io.vidocq.dirac",
+            "io.vidocq.erasmus", "io.vidocq.foy", "io.vidocq.grimm", "io.vidocq.heisenberg", "io.vidocq.humboldt",
+            "io.vidocq.ibarra", "io.vidocq.kerckhoffs", "io.vidocq.knock", "io.vidocq.mansart", "io.vidocq.noether",
+            "io.vidocq.peano", "io.vidocq.ravel", "io.vidocq.tassis", "io.vidocq.vauban",
+            "io.vidocq.runtime.extensions");
+
+    private static final String PATH = Path.class.getName();
+    private static final String PROVIDER = Provider.class.getName();
 
     @Override
     public String type() {
@@ -93,6 +120,16 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
             beanProvider = scoped;
         }
 
+        RestMode mode = RestMode.of(cfg.vidocqConfig().getValue(RestMode.PROPERTY, String.class, ""),
+                Thread.currentThread().getContextClassLoader());
+        boolean outsideServletSecurity = cfg.property(OUTSIDE_SERVLET_SECURITY, Boolean.class, false);
+        if (mode == RestMode.SERVLET) {
+            List<String> resources = applicationResources(beanProvider.getResourceClasses(),
+                    container::indexedAnnotationNames);
+            servletModeWarning(cfg.name(), outsideServletSecurity, resources)
+                    .ifPresent(warning -> LOG.log(System.Logger.Level.WARNING, warning));
+        }
+
         CassiniStack stack = CassiniStack.builder()
                 .beanProvider(beanProvider)
                 .build();
@@ -111,14 +148,87 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
     }
 
     /**
+     * The resources of the application among the classes a mount hands Cassini, by name: the {@code @Path} classes
+     * outside {@link #OPERATIONS_PACKAGES}, and every class the deployment's index does not know but the request scope
+     * filter of the Vauban bean provider, since nothing tells it is not a resource.
+     *
+     * @param classes     the resource and provider classes of the mount
+     * @param annotations the names of the annotations declared on a class, empty when the index does not know it
+     */
+    static List<String> applicationResources(Set<Class<?>> classes,
+                                             Function<Class<?>, Optional<Set<String>>> annotations) {
+        List<String> resources = new ArrayList<>();
+        for (Class<?> c : classes) {
+            boolean resource = annotationsOf(c, annotations).map(names -> names.contains(PATH)).orElse(true);
+            if (resource && !inPackages(OPERATIONS_PACKAGES, c.getPackageName())) {
+                resources.add(c.getName());
+            }
+        }
+        return resources;
+    }
+
+    /**
+     * What a mount that serves {@code resources} of the application does when the REST resources are a Servlet of the
+     * Foy deployment (BUG-20261210-121): Chappe asks the mount before Foy, so it would serve them without Foy's
+     * filters, security constraints and authentication. Without the opt-in, the start stops; with it, the start warns.
+     *
+     * @return the warning of a mount that opted in, empty when it serves no resource of the application
+     * @throws IllegalStateException when the mount serves resources of the application and did not opt in
+     */
+    static Optional<String> servletModeWarning(String mount, boolean optedIn, List<String> resources) {
+        if (resources.isEmpty()) {
+            return Optional.empty();
+        }
+        String outside = "Mount '" + mount + "' (type=restful) serves resources of the application on Chappe, before"
+                + " the Servlet deployment and outside its security (servlet filters, security constraints,"
+                + " authentication), while " + RestMode.PROPERTY + " resolves to servlet: " + String.join(", ", resources)
+                + ".";
+        if (optedIn) {
+            return Optional.of(outside + " " + optInKey(mount) + "=true accepts it.");
+        }
+        throw new IllegalStateException(outside + " Choose one: remove the mount, and Foy serves them behind its"
+                + " security; restrict it to the operations endpoints (vidocq.http.mount." + mount
+                + ".include-packages=" + String.join(",", OPERATIONS_PACKAGES) + "); set " + RestMode.PROPERTY
+                + "=chappe to serve every REST resource on Chappe, without the security of Foy; or set "
+                + optInKey(mount) + "=true to serve them on this mount without the security of Foy.");
+    }
+
+    private static String optInKey(String mount) {
+        return "vidocq.http.mount." + mount + "." + OUTSIDE_SERVLET_SECURITY;
+    }
+
+    /**
+     * The names of the annotations declared on {@code c}, from the deployment's index. The request scope filter the
+     * Vauban bean provider adds is a provider the index never reads; empty for any other class the index does not
+     * know.
+     */
+    static Optional<Set<String>> annotationsOf(Class<?> c, Function<Class<?>, Optional<Set<String>>> annotations) {
+        Optional<Set<String>> known = annotations.apply(c);
+        if (known.isPresent() || c != VaubanRequestScopeFilter.class) {
+            return known;
+        }
+        return Optional.of(Set.of(PROVIDER));
+    }
+
+    /** Whether {@code pkg} is one of {@code prefixes} or one of their sub-packages. */
+    static boolean inPackages(List<String> prefixes, String pkg) {
+        for (String p : prefixes) {
+            if (pkg.equals(p) || pkg.startsWith(p + ".")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * The warning of a mount that scopes its resources by package about the providers of the application it does not
-     * serve, which apply to it all the same (BUG-20261204-15); empty when there are none. The providers of Vidocq, in
-     * {@code io.vidocq}, apply to every mount by design, and are left out.
+     * serve, which apply to it all the same (BUG-20261204-15); empty when there are none. The providers Vidocq ships,
+     * in {@link #VIDOCQ_PROVIDER_PACKAGES}, apply to every mount by design, and are left out.
      */
     static Optional<String> outsideProvidersWarning(String mount, List<Class<?>> providersOutside) {
         List<String> names = providersOutside.stream()
+                .filter(c -> !inPackages(VIDOCQ_PROVIDER_PACKAGES, c.getPackageName()))
                 .map(Class::getName)
-                .filter(name -> !name.startsWith(VIDOCQ_PACKAGES))
                 .toList();
         if (names.isEmpty()) {
             return Optional.empty();
@@ -140,7 +250,9 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
      * {@code @Dependent} resource of a filtered mount (BUG-20261118-01).
      *
      * <p>It tells a resource from a provider by the annotations the deployment's index read in the class files
-     * ({@link VaubanContainer#indexedAnnotationNames}), without reflection, as the Vauban bean provider does.</p>
+     * ({@link VaubanContainer#indexedAnnotationNames}), without reflection, as the Vauban bean provider does. A class
+     * the index does not know, but the bean provider's request scope filter, stops the start: taken for a provider, a
+     * resource would be served on a mount that leaves its package out (BUG-20261210-122).</p>
      *
      * @param mount       the name of the mount, for the messages
      * @param annotations the names of the annotations declared on a class, empty when the index does not know it
@@ -150,9 +262,6 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
                                      Function<Class<?>, Optional<Set<String>>> annotations,
                                      List<String> include,
                                      List<String> exclude) implements BeanProvider {
-
-        private static final String PATH = Path.class.getName();
-        private static final String PROVIDER = Provider.class.getName();
 
         @Override
         public <T> T getBean(Class<T> type) {
@@ -213,32 +322,35 @@ public final class CassiniMountHandlerProvider implements MountHandlerProvider {
             return outside;
         }
 
-        /**
-         * Whether {@code c} is a provider, from the annotations the deployment's index read in its class file. A class
-         * the index does not know counts as one, so that it stays on every mount: the bean provider adds such a class,
-         * its request scope filter, which is a provider.
-         */
+        /** Whether {@code c} is a provider, from the annotations the deployment's index read in its class file. */
         private boolean provider(Class<?> c) {
-            return annotations.apply(c).map(names -> names.contains(PROVIDER)).orElse(true);
+            return known(c).contains(PROVIDER);
         }
 
-        /** Whether {@code c} is a resource, from the index; a class the index does not know is not one. */
+        /** Whether {@code c} is a resource, from the index. */
         private boolean resource(Class<?> c) {
-            return annotations.apply(c).map(names -> names.contains(PATH)).orElse(false);
+            return known(c).contains(PATH);
+        }
+
+        /**
+         * The annotations of {@code c}, from the index; the request scope filter of the Vauban bean provider is a
+         * provider.
+         *
+         * @throws IllegalStateException for any other class the index does not know: whether the mount may serve it
+         *                               cannot be told, and a resource taken for a provider would be served on a mount
+         *                               that leaves its package out
+         */
+        private Set<String> known(Class<?> c) {
+            return annotationsOf(c, annotations).orElseThrow(() -> new IllegalStateException("Mount '" + mount
+                    + "': the deployment's index does not know " + c.getName() + ", which the bean provider hands"
+                    + " as a resource or a provider, so the mount cannot tell whether it serves it (include-packages="
+                    + include + ", exclude-packages=" + exclude + "). Make its class file readable by the index, or"
+                    + " remove include-packages and exclude-packages from the mount."));
         }
 
         /** Whether the mount serves the resources of {@code pkg}. */
         private boolean served(String pkg) {
-            return (include.isEmpty() || anyMatches(include, pkg)) && !anyMatches(exclude, pkg);
-        }
-
-        private static boolean anyMatches(List<String> prefixes, String pkg) {
-            for (String p : prefixes) {
-                if (pkg.equals(p) || pkg.startsWith(p + ".")) {
-                    return true;
-                }
-            }
-            return false;
+            return (include.isEmpty() || inPackages(include, pkg)) && !inPackages(exclude, pkg);
         }
     }
 }

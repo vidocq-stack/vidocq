@@ -31,7 +31,7 @@
         execution data make up the report; in test scope, only their execution data counts.
         vidocq-runtime-it-cassini-rest, -it-humboldt-cassini, -it-cervantes-jwt and
         -it-grimm-openapi only hold tests of the other modules, and -it-cyrano-javamodule,
-        -it-foy-servlet, -it-ibarra-pages, -it-bodoni-jstl, -it-naming, -it-noether-persistence,
+        -it-foy-servlet, -it-cassini-servlet, -it-ibarra-pages, -it-bodoni-jstl, -it-naming, -it-noether-persistence,
         -it-noether-mansart-data and -it-ravel-config
         only add the small application their tests run (SonarQube skips it): without this report, these
         tests would not count for the code they exercise (Vidocq/vidocq#284).
@@ -323,6 +323,12 @@
         <dependency>
             <groupId>io.vidocq.runtime</groupId>
             <artifactId>vidocq-runtime-it-foy-servlet</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.runtime</groupId>
+            <artifactId>vidocq-runtime-it-cassini-servlet</artifactId>
             <version>${project.version}</version>
             <scope>test</scope>
         </dependency>

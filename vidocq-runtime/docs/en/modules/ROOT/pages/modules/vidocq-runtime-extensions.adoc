@@ -256,10 +256,46 @@ its checks with it, and a protected method would answer anyone. To keep a provid
 resources, bind it with a `@NameBinding` annotation, or test the matched resource in the provider itself.
 
 At start, a mount that sets one of the keys logs a WARNING naming each provider of the application from a package
-it does not serve, since that provider applies to it all the same; the providers of Vidocq (`io.vidocq`) are not
-named. A class that is both a resource (`@Path`) and a provider (`@Provider`), in a package a mount does not serve,
+it does not serve, since that provider applies to it all the same; the providers Vidocq ships, in the packages of its
+bricks (`io.vidocq.cervantes`, `io.vidocq.cassini`, ...) and of its runtime extensions
+(`io.vidocq.runtime.extensions`), are not named. A class that is both a resource (`@Path`) and a provider (`@Provider`), in a package a mount does not serve,
 stops the start with a message naming the mount and the class: the mount would have to run it as a provider without
-serving it as a resource. Split it into a resource class and a provider class.
+serving it as a resource. Split it into a resource class and a provider class. A class the deployment's index does not
+know, which the mount cannot tell a resource from a provider by, stops the start of a mount that sets one of the keys
+too, with a message naming it.
+
+[#restful-mount-servlet-mode]
+==== A `restful` mount when the resources run inside Foy
+
+With the Servlet extension and `cassini-servlet`, the REST resources are a Servlet of the Foy deployment
+(<<rest-as-servlet>>): the context path, the servlet filters, the `web.xml` security constraints and the
+authentication apply to them. A `restful` mount is not part of that deployment: Chappe serves it itself, and on a
+shared prefix it asks the mount before Foy. A mount that serves the application's resources would answer them without
+Foy's filters, constraints or authentication, and a protected resource would answer anyone.
+
+So when `vidocq.rest.mode` resolves to `servlet`, a `restful` mount may serve the platform's operations endpoints
+only, those of MicroProfile Health, Metrics and OpenAPI (packages `io.vidocq.knock`, `io.vidocq.dirac` and
+`io.vidocq.grimm`). A mount that would serve any other resource stops the start, with a message naming the mount, the
+resources and the ways out:
+
+* remove the mount: Foy serves the resources, behind its security;
+* restrict the mount to the operations endpoints, `include-packages=io.vidocq.knock` for the health probes:
++
+[source,properties]
+----
+vidocq.http.mount.health.type=restful
+vidocq.http.mount.health.path=/health
+vidocq.http.mount.health.strip-prefix=false
+vidocq.http.mount.health.include-packages=io.vidocq.knock
+----
+* set `vidocq.rest.mode=chappe`: every REST resource is served by Chappe, as without the Servlet extension, and none
+of them is protected by Foy;
+* opt in for that mount, `vidocq.http.mount.<name>.outside-servlet-security=true`: the mount serves the resources it
+was given outside the security of Foy, and the start logs a WARNING naming them. Protect them otherwise, with a
+`@Provider` filter or MicroProfile JWT, which apply to every mount.
+
+An operations mount is outside Foy's security too: a `web.xml` constraint on `/health` does not protect the mount. Put
+it on a listener of its own (`vidocq.http.mount.<name>.listener`) when the probes must not be public.
 
 === `servlet`: the web application
 

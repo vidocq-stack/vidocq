@@ -126,8 +126,8 @@ public final class CassiniExtension implements VidocqExtension, StartupReportCon
     public void onStart(ExtensionContext context) {
         if (hasDeclarativeCassiniMount(context)) {
             LOG.log(System.Logger.Level.INFO,
-                    "A declarative vidocq.mount.<n>.type=cassini is configured — "
-                            + "skipping legacy auto-mount.");
+                    "A declarative vidocq.http.mount.<name>.type=restful mount is configured: the automatic REST mount"
+                            + " is not made.");
             return;
         }
 

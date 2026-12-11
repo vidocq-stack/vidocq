@@ -191,6 +191,40 @@ class PackageScopedBeanProviderTest {
         assertEquals(List.of(VaubanRequestScopeFilter.class), scoped.providersOutside());
     }
 
+    /**
+     * Any other class the index does not know stops the start of a scoped mount: taken for a provider, as it was, a
+     * resource would be served on a mount that leaves its package out (BUG-20261210-122).
+     */
+    @Test
+    void anotherClassTheIndexDoesNotKnowStopsTheStartOfAScopedMount() {
+        Set<Class<?>> index = new LinkedHashSet<>(ALL);
+        index.add(ResourceAndFilter.class);
+        Function<Class<?>, Optional<Set<String>>> unknownResource = c -> c == ResourceAndFilter.class
+                ? Optional.empty() : ANNOTATIONS.apply(c);
+        var scoped = new PackageScopedBeanProvider(MOUNT, new Index(index), unknownResource, List.of("java.lang"),
+                List.of());
+
+        var failure = assertThrows(IllegalStateException.class, scoped::getResourceClasses);
+
+        assertTrue(failure.getMessage().contains("'" + MOUNT + "'"), failure.getMessage());
+        assertTrue(failure.getMessage().contains(ResourceAndFilter.class.getName()), failure.getMessage());
+        assertThrows(IllegalStateException.class, scoped::providersOutside);
+    }
+
+    /**
+     * The providers left out of the warning are those Vidocq ships, in the packages of its bricks and runtime
+     * extensions; not every class of {@code io.vidocq}, which a third-party extension or an application may use.
+     */
+    @Test
+    void theProvidersOfVidocqAreThoseOfItsBricksAndRuntimeExtensions() {
+        List<String> vidocq = CassiniMountHandlerProvider.VIDOCQ_PROVIDER_PACKAGES;
+
+        assertTrue(CassiniMountHandlerProvider.inPackages(vidocq, "io.vidocq.cervantes.jaxrs"));
+        assertTrue(CassiniMountHandlerProvider.inPackages(vidocq, "io.vidocq.runtime.extensions.microprofile.knock"));
+        assertFalse(CassiniMountHandlerProvider.inPackages(vidocq, "io.vidocq.vcu.audit"));
+        assertFalse(CassiniMountHandlerProvider.inPackages(vidocq, "io.vidocq.runtime.examples.rest"));
+    }
+
     /** The providers of packages a mount does not serve, which apply to it all the same: what its start warns about. */
     @Test
     void theProvidersOfPackagesTheMountDoesNotServeAreListed() {
