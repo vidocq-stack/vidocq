@@ -682,7 +682,7 @@ public final class Http2Connection {
         // the handler ends (BUG-20261203-19). The handlers the peer left running on its ended
         // connections take places too, past one connection's worth (BUG-20261204-02).
         int max = localSettings.maxConcurrentStreams();
-        boolean overLimit = streams.size() >= max;
+        boolean overLimit = openStreams(max) >= max;
         if (overLimit || runningHandlers.get() >= handlerPlaces(max)) {
             refuseStream(frame, overLimit);
             return;
@@ -697,6 +697,8 @@ public final class Http2Connection {
                 increment -> creditStreamWindow(streamId, increment));
         stream.request().initConnectionInfo(connectionInfo);
         stream.request().initStreamId(streamId);
+        // Its response ended: its handler's place is given back before the peer can see it (BUG-20261211-06).
+        stream.onEndStreamSent(() -> releasePlace(stream));
         // maxRequestSize caps the body; a call routed to a gRPC handler is exempted at dispatch (CHAPPE-025).
         stream.bodyLimit(config.maxRequestSize());
         stream.open();
@@ -924,7 +926,7 @@ public final class Http2Connection {
                     Thread.currentThread().setName("chappe-h2-stream-" + streamId);
                     task.run();
                 } finally {
-                    handlerEnded();
+                    handlerEnded(stream);
                 }
             });
             started = true;
@@ -933,7 +935,7 @@ public final class Http2Connection {
             resetStream(stream, Http2ErrorCode.REFUSED_STREAM);
         } finally {
             // A thread that could not start runs no handler: its place is given back at once.
-            if (!started) handlerEnded();
+            if (!started) handlerEnded(stream);
         }
     }
 
@@ -975,7 +977,19 @@ public final class Http2Connection {
     }
 
     /** A stream's handler ended, or never started: it leaves the running handlers and the streams served. */
-    private void handlerEnded() {
+    private void handlerEnded(Http2Stream stream) {
+        releasePlace(stream);
+        deadlines.streamEnded();
+    }
+
+    /**
+     * Gives the place of {@code stream}'s handler among the running handlers back, once: when its response sends
+     * END_STREAM, or when the handler ends without one. What a handler does after its response ended (its body
+     * released, its stream dropped) does not hold a place: a peer that opens a stream as soon as it reads the
+     * END_STREAM of another is within its limit, and was refused (BUG-20261211-06).
+     */
+    private void releasePlace(Http2Stream stream) {
+        if (!stream.releasePlace()) return;
         handlersLock.lock();
         try {
             runningHandlers.decrementAndGet();
@@ -983,7 +997,21 @@ public final class Http2Connection {
         } finally {
             handlersLock.unlock();
         }
-        deadlines.streamEnded();
+    }
+
+    /**
+     * The streams that count against SETTINGS_MAX_CONCURRENT_STREAMS (RFC 9113 §5.1.2): those open or half-closed.
+     * A stream whose request ended and whose END_STREAM was sent is closed, though its handler's thread may not have
+     * dropped it from the map yet (BUG-20261211-06). The map is walked only once it holds {@code max} streams.
+     */
+    private int openStreams(int max) {
+        int size = streams.size();
+        if (size < max) return size;
+        int open = 0;
+        for (var stream : streams.values()) {
+            if (!stream.isEndStreamSent() || !remoteEnded(stream)) open++;
+        }
+        return open;
     }
 
     /**
@@ -1756,9 +1784,18 @@ public final class Http2Connection {
                 stream.streamId(),
                 () -> {
                     refuseIfReset(stream);
-                    return hpackEncoder.encode(status, headers);
+                    return ending(stream, hpackEncoder.encode(status, headers), endStream);
                 },
                 endStream);
+    }
+
+    /**
+     * {@code block}, once END_STREAM is recorded on {@code stream} when it carries it: called under the write lock
+     * once the block is encoded, before it is written (BUG-20261211-06).
+     */
+    private static byte[] ending(Http2Stream stream, byte[] block, boolean endStream) {
+        if (endStream) stream.endStreamSent();
+        return block;
     }
 
     /**
@@ -1773,7 +1810,7 @@ public final class Http2Connection {
                 stream.streamId(),
                 () -> {
                     refuseIfReset(stream);
-                    return hpackEncoder.encodeTrailers(trailers);
+                    return ending(stream, hpackEncoder.encodeTrailers(trailers), true);
                 },
                 true);
     }
@@ -1802,7 +1839,7 @@ public final class Http2Connection {
                         throw new IOException("stream " + stream.streamId() + " reset before its header block");
                     }
                     refuseIfReset(stream); // the peer's RST_STREAM, read before the cancel that follows it
-                    return encoder.encode();
+                    return ending(stream, encoder.encode(), endStream);
                 },
                 endStream);
     }

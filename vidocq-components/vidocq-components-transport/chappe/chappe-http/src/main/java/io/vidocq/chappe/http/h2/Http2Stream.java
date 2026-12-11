@@ -293,6 +293,38 @@ public final class Http2Stream {
         return resetSent;
     }
 
+    // END_STREAM went out on the stream, or is about to under the frame writer's lock (BUG-20261211-06)
+    private final AtomicBoolean endStreamSent = new AtomicBoolean();
+    private volatile Runnable onEndStreamSent;
+
+    // Whether the stream's handler gave its place among the running handlers back (BUG-20261211-06)
+    private final AtomicBoolean placeReleased = new AtomicBoolean();
+
+    /** Runs {@code listener} once END_STREAM is sent on the stream, before the frame is written. */
+    void onEndStreamSent(Runnable listener) {
+        this.onEndStreamSent = listener;
+    }
+
+    /**
+     * Records that END_STREAM goes out on the stream, under the frame writer's lock and before the frame is written, so
+     * the peer cannot see the stream end before this endpoint counts it ended. The first call runs the listener.
+     */
+    void endStreamSent() {
+        if (!endStreamSent.compareAndSet(false, true)) return;
+        Runnable listener = onEndStreamSent;
+        if (listener != null) listener.run();
+    }
+
+    /** Whether END_STREAM was sent on the stream. */
+    boolean isEndStreamSent() {
+        return endStreamSent.get();
+    }
+
+    /** Gives the place of the stream's handler back: {@code true} the first time only. */
+    boolean releasePlace() {
+        return placeReleased.compareAndSet(false, true);
+    }
+
     // Set by the connection thread when the peer's RST_STREAM arrives
     private volatile boolean resetReceived;
 

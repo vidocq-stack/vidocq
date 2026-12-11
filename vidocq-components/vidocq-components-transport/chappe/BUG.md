@@ -5,6 +5,31 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-06 — HTTP/2: a client with 100 streams in flight was refused the one it opened after another ended
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-h2spec`
+- **Module**: `chappe-http` (`Http2Connection.handleHeaders`, `Http2Stream`, `Http2FrameWriter.writeData`)
+- **Origin**: noticed while reviewing the client `GOAWAY` fix (BUG-20261209-114); reproduced in a unit test
+- **Symptom**: a stream stops counting against `SETTINGS_MAX_CONCURRENT_STREAMS` once it is closed (RFC 9113
+  §5.1.2): its request ended and the server sent `END_STREAM`. A client that keeps 100 streams in flight and opens one
+  as soon as it reads the `END_STREAM` of another was sometimes refused it, `RST_STREAM(REFUSED_STREAM)`, and had to
+  retry. Deterministic when the response body's `release()` takes time: every such stream is refused while it runs.
+- **Minimal repro**: `Http2StreamSlotUnitTest`: 100 streams whose response body's `release()` blocks; once all 100
+  `END_STREAM` are read, a 101st stream gets `RST_STREAM(REFUSED_STREAM)` instead of `200`.
+- **Cause**: the connection counted the streams still in its map (`streams.size()`) and the handlers whose thread had
+  not returned (`runningHandlers`). The handler's thread drops its stream from the map and gives its place back after
+  it wrote `END_STREAM`: after the frame, the stream is dropped, its response body released (application code), then
+  the place is given back. In between the client, which counts the stream closed, may open the next one.
+- **Fix**: `END_STREAM` is recorded on the stream (`Http2Stream.endStreamSent`) under the frame writer's lock, before
+  the frame is written: by `Http2FrameWriter.writeData` for a `DATA` frame, by the header block encoders of
+  `Http2Connection` for `HEADERS` (responses, trailers, gRPC). The first such record gives the handler's place back
+  (`releasePlace`, once per stream, so the end of the handler's thread no longer gives it back a second time, and the
+  orphaned-handler ledger stays balanced). Once the map holds `SETTINGS_MAX_CONCURRENT_STREAMS` streams, `openStreams`
+  walks it and does not count a stream whose request ended and whose `END_STREAM` was sent. What a handler does after
+  its response ended no longer holds a place; a handler still running after its stream was reset still does
+  (BUG-20261203-19). No API change.
+
 ## BUG-20261211-03 — HTTP/2: a request with an uppercase field name was answered `400` instead of reset
 
 - **Date**: 2026-12-11

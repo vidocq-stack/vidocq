@@ -256,6 +256,8 @@ public final class Http2FrameWriter {
             if (guard != null && guard.isReset()) {
                 throw new IOException("stream " + streamId + " was reset: no DATA after RST_STREAM");
             }
+            // Before the frame is written: the peer may open another stream as soon as it reads it (BUG-20261211-06).
+            if (guard != null && endStream) guard.endStreamSent();
             int remaining = len;
             int offset = off;
             int frames = 0;
