@@ -76,8 +76,9 @@ final class TestLayerDirectory {
 
     /**
      * Merges {@code roots} into a directory of {@code merges}: a file of an earlier root wins over the same path in a
-     * later one, except a services file ({@code META-INF/services}), which lists the providers of every root; a root
-     * that does not exist (no test output yet) is skipped.
+     * later one, except a services file ({@code META-INF/services}), which lists the providers of every root, and the
+     * Foy class index, which joins the lines of every root, the earlier root's first; a root that does not exist (no
+     * test output yet) is skipped.
      *
      * @param merges the directory that holds the merges, one per content
      * @return the directory of the merge
@@ -146,7 +147,7 @@ final class TestLayerDirectory {
                 } else if (Files.notExists(copy)) {
                     Files.createDirectories(copy.getParent());
                     Files.copy(file, copy, StandardCopyOption.COPY_ATTRIBUTES);
-                } else if (JOINED.contains(relative.replace('\\', '/'))) {
+                } else if (JOINED.contains(relative)) {
                     join(copy, file);
                 }
             }

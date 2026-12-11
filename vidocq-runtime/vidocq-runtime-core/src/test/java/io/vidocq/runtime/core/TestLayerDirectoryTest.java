@@ -89,6 +89,25 @@ class TestLayerDirectoryTest {
     }
 
     @Test
+    @DisplayName("services files and the Foy class index of the same roots are merged each its own way")
+    void servicesAndClassIndexMergeEachItsOwnWay() throws IOException {
+        String services = "META-INF/services/io.vidocq.cassini.spi.gen.ApplicationDescriptor";
+        String index = "META-INF/foy/class-index.list";
+        write(dir.resolve("main"), services, "app.Api$$CassiniApplication\n");
+        write(dir.resolve("main"), index, "app.Api|x|\n");
+        write(dir.resolve("test"), services, "app.Api$$CassiniApplication\n");
+        write(dir.resolve("test"), index, "app.ApiTest|y|\n");
+        write(dir.resolve("test"), "app/Kept.class", "test");
+        write(dir.resolve("main"), "app/Kept.class", "main");
+
+        var target = TestLayerDirectory.merge(List.of(dir.resolve("test"), dir.resolve("main")), dir.resolve("merged"));
+
+        assertEquals("app.Api$$CassiniApplication\n", Files.readString(target.resolve(services)));
+        assertEquals("app.ApiTest|y|\napp.Api|x|\n", Files.readString(target.resolve(index)));
+        assertEquals("test", Files.readString(target.resolve("app/Kept.class")));
+    }
+
+    @Test
     @DisplayName("the files of both roots are there")
     void theFilesOfBothRootsAreThere() throws IOException {
         write(dir.resolve("main"), "a/A.class", "A");
