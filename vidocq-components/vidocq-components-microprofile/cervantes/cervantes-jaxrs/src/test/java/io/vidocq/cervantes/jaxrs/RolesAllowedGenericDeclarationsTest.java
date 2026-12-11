@@ -110,7 +110,7 @@ class RolesAllowedGenericDeclarationsTest {
 
     record RecordShape(int x) implements Shape<String> {
         @Override public String area(String item) { return item; }
-        public String area(Integer item) { return ""; }
+        public String area(Integer item) { return String.valueOf(item); }
     }
 
     abstract static class Crud<E, I> {
@@ -122,7 +122,7 @@ class RolesAllowedGenericDeclarationsTest {
     static class ItemCrud extends Crud<String, Long> {
         @Override public String find(Long id) { return null; }
         /** By name: an overload of the same arity. */
-        public String find(String name) { return null; }
+        public String find(String name) { return name; }
         @Override public void save(String entity) { /* stub: only its security annotations are read */ }
         /** Of the type of the identifier: an overload. */
         public void save(Long entity) { /* stub: only its security annotations are read */ }
