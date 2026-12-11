@@ -168,6 +168,17 @@ jobs:
             org.apache.maven.plugins:maven-help-plugin:3.5.1:effective-pom -Doutput="$RUNNER_TEMP/effective-pom.xml"
           python3 .forgejo/scripts/check-processor-order.py "$RUNNER_TEMP/effective-pom.xml"
 
+      # The Open Liberty integration tests (*-it-openliberty) run in the nightly build, which says so on Slack when one
+      # fails, as the TCKs do: a pull request runs only those of a component whose poms it changes, or whose test
+      # module it changes, and all of them when it changes the root pom or vidocq-parent (liberty-its.py).
+      - name: Open Liberty integration tests left to the nightly build
+        id: liberty
+        if: steps.changes.outputs.docs-only != 'true'
+        run: |
+          set -euo pipefail
+          git diff --name-only "$(git merge-base "refs/remotes/origin/$BASE" HEAD)" HEAD \
+            | python3 -I -B .forgejo/scripts/liberty-its.py >> "$GITHUB_OUTPUT"
+
       - name: Build and test what the pull request changes
         if: steps.changes.outputs.docs-only != 'true'
         # -am: the upstream of every impacted module, changed or downstream, is built from this tree, its tests
@@ -188,6 +199,7 @@ jobs:
           -Dgib.skipTestsForUpstreamModules=true
           -Dgib.uncommitted=false -Dgib.untracked=false
           -Dgib.logImpactedTo=${{ runner.temp }}/gib-impacted.txt
+          ${{ steps.liberty.outputs.exclude != '' && format('-pl ''{0}''', steps.liberty.outputs.exclude) || '' }}
 
       # The SonarQube analysis of the pull request reads what the build above left in target/: the modules holding a
       # changed file (except a leaf module without sources), and every aggregator above them up to the root (the scanner refuses a reactor without them;

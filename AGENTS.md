@@ -27,6 +27,9 @@ and tested, never released: tassis), `vidocq-runtime/` (the runtime, its extensi
   `run-official-tck-*.sh` script; `ci.tck.modules` / `ci.tck.command` in a component's root POM name what the TCK
   workflow runs: once a day, on demand (`TCK nightly`, dispatched on a branch with the component tags) and for a
   release. A pull request runs no TCK.
+- The Open Liberty integration tests (`*-it-openliberty`) run in the nightly build, which reports a failure on Slack.
+  A pull request runs only those of a component whose poms or test module it changes, and all of them when it changes
+  the root pom or `vidocq-parent` (`.forgejo/scripts/liberty-its.py`).
 - Never install into `~/.m2` from a branch build: `-Dmaven.repo.local=<scratch>/m2
   -Dmaven.repo.local.tail=$HOME/.m2/repository`.
 - An IDE that reads the project through m2e (VS Code, Eclipse) compiles into `target-ide/`, never into `target/`:
