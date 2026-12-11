@@ -13,3 +13,4 @@ If your code sticks to the standard `jakarta.el` API — `ExpressionFactory.newI
 * **Implementation-specific APIs** — Expressly classes (`org.glassfish.expressly.*`) have no Peano equivalent, by design.
 * **Reflective access to non-exported packages** — with the spec's `BeanELResolver`, properties of public types in non-exported packages are unreachable under Java Modules. Peano's generated accessors lift that limit; types without one behave as before.
 * **`java.desktop`** — Peano does not use `java.beans`; custom `BeanInfo` classes are not consulted by Peano's own resolver.
+* **Very large numbers** — Expressly converts a text of any length or exponent to `BigInteger` or `BigDecimal`. Peano refuses more than 1000 digits, or an exponent beyond 1000 places, with an `ELException`; `-Dpeano.maxNumberDigits` raises the bound: xref:configuration.adoc#max-number-digits-explained[Configuration].

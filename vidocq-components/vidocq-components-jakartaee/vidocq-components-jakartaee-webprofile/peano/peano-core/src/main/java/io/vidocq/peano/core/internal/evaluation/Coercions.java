@@ -28,6 +28,11 @@ import jakarta.el.LambdaExpression;
 
 /** Scalar and array conversions from EL 6.0 section 1.25. */
 public final class Coercions {
+    /** The system property that bounds a number coerced to {@code BigInteger} or {@code BigDecimal}. */
+    static final String MAX_DIGITS_PROPERTY = "peano.maxNumberDigits";
+    /** The default of {@link #MAX_DIGITS_PROPERTY}. */
+    static final int DEFAULT_MAX_DIGITS = 1000;
+
     private Coercions() {
     }
 
@@ -173,9 +178,63 @@ public final class Coercions {
         if (type == Long.class) return Long.valueOf(text);
         if (type == Float.class) return Float.valueOf(text);
         if (type == Double.class) return Double.valueOf(text);
-        if (type == BigInteger.class) return new BigInteger(text);
-        if (type == BigDecimal.class) return new BigDecimal(text);
+        if (type == BigInteger.class) return new BigInteger(bounded(text, type));
+        if (type == BigDecimal.class) return scaled(new BigDecimal(bounded(text, type)), type);
         throw failure(type);
+    }
+
+    /**
+     * The text, once its digits are counted: parsing a text of a million digits costs seconds (BUG-20261210-171).
+     * The digits of the exponent are not counted: {@link #scaled} bounds the exponent itself.
+     */
+    private static String bounded(String text, Class<?> type) {
+        int max = maxDigits();
+        int digits = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == 'e' || c == 'E') break;
+            if (Character.digit(c, 10) >= 0 && ++digits > max) throw tooLarge(type, max);
+        }
+        return text;
+    }
+
+    /**
+     * The decimal, once its scale is within the bound: {@code 1e1000000000} is a single digit, but adding it to
+     * {@code 1}, or making it a {@code BigInteger}, writes a billion digits (BUG-20261210-171).
+     */
+    private static BigDecimal scaled(BigDecimal decimal, Class<?> type) {
+        int max = maxDigits();
+        if (Math.abs((long) decimal.scale()) > max) throw tooLarge(type, max);
+        return decimal;
+    }
+
+    /** The integer part of the decimal, once its digits are counted from its precision and scale. */
+    private static BigInteger integerPart(BigDecimal decimal) {
+        int max = maxDigits();
+        if ((long) decimal.precision() - decimal.scale() > max) throw tooLarge(BigInteger.class, max);
+        return decimal.toBigInteger();
+    }
+
+    /**
+     * The bound of {@code peano.maxNumberDigits}: the most digits, and the largest exponent, of a number
+     * coerced to {@code BigInteger} or {@code BigDecimal}. Read at each use, as {@code peano.reflection} is.
+     */
+    private static int maxDigits() {
+        String value = System.getProperty(MAX_DIGITS_PROPERTY);
+        if (value == null) return DEFAULT_MAX_DIGITS;
+        int max;
+        try {
+            max = Integer.parseInt(value.trim());
+        } catch (NumberFormatException _) {
+            max = 0;
+        }
+        if (max <= 0) throw new ELException("Invalid " + MAX_DIGITS_PROPERTY + " value; expected a positive integer");
+        return max;
+    }
+
+    private static ELException tooLarge(Class<?> type, int max) {
+        return new ELException("Cannot coerce to " + type.getTypeName() + ": the number has more than " + max
+                + " digits or an exponent beyond " + max + " (" + MAX_DIGITS_PROPERTY + ")");
     }
 
     private static Number narrowed(Number number, Class<?> type) {
@@ -186,7 +245,7 @@ public final class Coercions {
         if (type == Float.class) return number.floatValue();
         if (type == Double.class) return number.doubleValue();
         if (type == BigInteger.class) {
-            return number instanceof BigDecimal decimal ? decimal.toBigInteger()
+            return number instanceof BigDecimal decimal ? integerPart(decimal)
                     : BigInteger.valueOf(number.longValue());
         }
         if (type == BigDecimal.class) {

@@ -2,7 +2,7 @@
 :description: The settings of Peano: which classes get generated accessors, and whether reflection is allowed for the others.
 
 [.lead]
-Peano has three settings. Two say which of your classes get generated accessors when you compile; one says what happens to the others when the application runs.
+Peano has four settings. Two say which of your classes get generated accessors when you compile; one says what happens to the others when the application runs; one bounds the size of a number converted to `BigInteger` or `BigDecimal`.
 
 [cols="2,3"]
 |===
@@ -23,7 +23,7 @@ An *accessor* is a class Peano generates next to yours. It reads `order.quantity
 [#keys-where]
 == Which keys work where
 
-Peano reads its three settings itself, the same way wherever it runs: two options of the compiler and one system property. The Vidocq extension adds no key of its own, and `vidocq.properties` sets none of them. On Tomcat and Open Liberty, these settings apply when Peano is in the WAR and replaces the engine of the server: xref:integration.adoc#servers[Integration].
+Peano reads its four settings itself, the same way wherever it runs: two options of the compiler and two system properties. The Vidocq extension adds no key of its own, and `vidocq.properties` sets none of them. On Tomcat and Open Liberty, these settings apply when Peano is in the WAR and replaces the engine of the server: xref:integration.adoc#servers[Integration].
 
 [cols="3,2,2,2",options="header"]
 |===
@@ -34,8 +34,8 @@ Peano reads its three settings itself, the same way wherever it runs: two option
 | Yes, the same options, when the WAR is compiled with `peano-processor`
 | Yes, the same options
 
-| `peano.reflection` (<<system-properties>>)
-| Yes, as a system property of the JVM. Not from `vidocq.properties`
+| `peano.reflection` and `peano.maxNumberDigits` (<<system-properties>>)
+| Yes, as system properties of the JVM. Not from `vidocq.properties`
 | Yes, as a system property of the server's JVM: it applies to every application of the server that uses Peano
 | Yes, as a system property
 |===
@@ -132,6 +132,10 @@ They apply however Peano runs: with Vidocq, from a `main`, or on a server, where
 | `peano.reflection`
 | `allow`
 | What happens to a class without an accessor: `allow` reads it by reflection, `deny` refuses. <<reflection-explained,Which one?>>
+
+| `peano.maxNumberDigits` [.tag-new]#NEW#
+| `1000`
+| The most digits, and the largest exponent, of a number converted to `BigInteger` or `BigDecimal`. <<max-number-digits-explained,Why a bound?>>
 |===
 
 [#reflection-explained%collapsible]
@@ -166,6 +170,31 @@ java -Dpeano.reflection=deny ...
 Any other value stops the engine: `Invalid peano.reflection value; expected allow or deny`. With Vidocq, the application does not start.
 
 *What it does not cover.* Maps, lists, arrays and resource bundles are always read directly. The resolvers of your own code do what they want. A mistake in a property name also changes its message: with `deny`, `order.nope` says the reflection is denied for `Order`, not that the property does not exist.
+====
+
+[#max-number-digits-explained%collapsible]
+.peano.maxNumberDigits: why a bound?
+====
+*Why it exists.* `${price + param.amount}`, with `price` a `BigDecimal`, converts the text the client sent to a `BigDecimal`. `1e1000000000` is a single digit, but adding it to `12.50` writes a number of a billion digits: the request runs for minutes and fills the heap. A text of a million digits costs seconds to read as a `BigInteger`.
+
+*What it bounds.* When Peano converts a value to `BigInteger` or `BigDecimal`, for an operator, a comparison, a property it sets or a method argument:
+
+* a text has at most this many digits, the digits of its exponent aside;
+* a `BigDecimal` read from a text has an exponent within this many places of the point: `1e1000` and `1e-1000` pass, `1e1001` does not;
+* a `BigDecimal` made a `BigInteger` has at most this many digits before the point.
+
+Beyond, the expression fails with an `ELException`: `Cannot coerce to java.math.BigDecimal: the number has more than 1000 digits or an exponent beyond 1000 (peano.maxNumberDigits)`.
+
+*What it does not cover.* A value that already has the type asked for, such as a `BigDecimal` your bean returns, is used as it is. A `Double` made a `BigDecimal` takes its exact binary value, up to 1074 places after the point, whatever the bound. The `Long` and `Double` conversions have no such cost and no bound.
+
+*When to change it.* Raise it for an application that computes with larger numbers on purpose:
+
+[source,bash]
+----
+java -Dpeano.maxNumberDigits=5000 ...
+----
+
+A value that is not a positive integer makes each such conversion fail: `Invalid peano.maxNumberDigits value; expected a positive integer`.
 ====
 
 [#caches]

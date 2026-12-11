@@ -4,4 +4,4 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
-_Nothing documented yet for this cycle. Add entries here (and place [.tag-new]#NEW# badges on the relevant pages) as features land on main._
+* **A bound on `BigInteger` and `BigDecimal` conversions** — a text converted to `BigInteger` or `BigDecimal` has at most 1000 digits and an exponent within 1000 places, and a `BigDecimal` made a `BigInteger` at most 1000 integer digits; beyond, an `ELException`. The system property `peano.maxNumberDigits` changes the bound: xref:configuration.adoc#max-number-digits-explained[Configuration].

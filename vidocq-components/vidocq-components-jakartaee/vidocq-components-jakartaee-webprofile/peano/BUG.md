@@ -3,6 +3,27 @@
 Reproducible bugs (internal issue, regression, incorrect behavior not yet fixed).
 Entry format: `short id · date · symptom · minimal repro · cause hypothesis · status`.
 
+## BUG-20261210-171 · 2026-12-10 · A coercion to BigInteger or BigDecimal had no bound
+
+- Symptom: `${price + param.amount}`, with `price` a `BigDecimal` and `amount=1e1000000000` sent by a client, coerces
+  the text to `BigDecimal` (EL 6.0 section 1.7.1): one digit, exponent one billion. Adding it to `12.50` rescales it
+  to a number of a billion digits, and so does coercing such a `BigDecimal` to `BigInteger` (`toBigInteger()`): the
+  thread runs for minutes and the heap fills. A text of a million digits coerced to `BigInteger` costs seconds of
+  parsing. Nothing in the coercion counted digits or bounded the exponent.
+- Repro: `BigNumberBoundsTest` (`peano-core`): `"1e1001"` and a text of 1001 digits coerced to `BigDecimal` or
+  `BigInteger`, `new BigDecimal("1e5000")` coerced to `BigInteger`, and `price + input` with `input` `"1e5000"`
+  returned a value; each now fails with an `ELException`.
+- Cause: `Coercions.parsed` called `new BigInteger(text)` / `new BigDecimal(text)` on a text of any length, and
+  `Coercions.narrowed` called `toBigInteger()` on a `BigDecimal` of any exponent.
+- Status: FIXED on `fix/peano-ibarra-bounds`. A new system property, `peano.maxNumberDigits` (default `1000`, read at
+  each use as `peano.reflection` is), bounds what a coercion to `BigInteger` or `BigDecimal` accepts: at most that
+  many digits in the text (the exponent's own digits aside), a `BigDecimal` scale between `-max` and `max`, and at
+  most that many integer digits for a `BigDecimal` made a `BigInteger`. Beyond, an `ELException` naming the property.
+  A value that already has the target type is not checked, nor a `Double` made a `BigDecimal` (its exact binary
+  value, scale up to 1074). An invalid value of the property fails each such coercion with `Invalid
+  peano.maxNumberDigits value; expected a positive integer`. EL has no power operator; `+`, `-` and `*` on two
+  bounded operands stay within twice the bound.
+
 ## BUG-20261123-58 · 2026-11-23 · The TCK nightly ran no Peano TCK
 
 - Symptom: since the monorepo, the `TCK nightly` workflow (`.forgejo/workflows/tck-nightly.yml`) runs for a
