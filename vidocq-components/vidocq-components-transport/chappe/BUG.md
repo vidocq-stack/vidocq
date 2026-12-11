@@ -5,6 +5,23 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-61 — HTTP/1.1: a body read interrupted by the stop of the server was taken for a failure of the client
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-residuals`
+- **Module**: `chappe-http` (`HttpConnection.bodyReadFailureStatus`)
+- **Origin**: left over by BUG-20261210-147, which fixed it over HTTP/2 only
+- **Symptom**: `Server.stop()` interrupts the handlers. Over HTTP/1.1 the interrupt closes the channel a body read
+  waits on: the read throws a `ClosedByInterruptException`, which the connection took for the client's failure,
+  answered `400` with a `DEBUG` line naming the client. Harmless on the wire (the channel is closed, the `400` never
+  goes out), but the status and the log line named the wrong side.
+- **Minimal repro**: `BodyReadFailureTest.aReadInterruptedByTheServerIsNotTheClients`: a fixed-length body read on an
+  interrupted thread throws `ClosedByInterruptException`, classed `400`.
+- **Cause**: every failed read that escaped the handler was answered `400`.
+- **Fix**: a read failure that is a `ClosedByInterruptException`, or an `InterruptedIOException` other than a
+  `SocketTimeoutException`, is answered `503 Service Unavailable` with the same `DEBUG` line, as over HTTP/2. A read
+  past its deadline and a body cut short stay `400`. No API change.
+
 ## BUG-20261211-55 — HTTP/2: a `content-length` of the application is sent when it is not the length of the DATA
 
 - **Date**: 2026-12-11
@@ -494,7 +511,8 @@ cause hypothesis, and status.
   `clientBodyFailure` answers it `503 Service Unavailable` with the same `DEBUG` line instead of `400`. A read past its
   timeout, a `SocketTimeoutException` (also an `InterruptedIOException`), stays `400`. No API change.
 - **Not changed**: over HTTP/1.1 an interrupt closes the channel (`ClosedByInterruptException`), still recorded as a
-  failed read and answered `400`, which the closed connection never sends (read in the code, not reproduced).
+  failed read and answered `400`, which the closed connection never sends (read in the code, not reproduced). Fixed
+  since by BUG-20261211-61.
 
 ## BUG-20261210-143 — HTTP/1.1: a response could carry both `Content-Length` and `Transfer-Encoding`
 

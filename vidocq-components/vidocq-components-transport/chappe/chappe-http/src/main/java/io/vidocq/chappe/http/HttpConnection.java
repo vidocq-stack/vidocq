@@ -21,7 +21,10 @@ package io.vidocq.chappe.http;
 
 import java.io.Closeable;
 import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.net.SocketTimeoutException;
 import java.nio.ByteBuffer;
+import java.nio.channels.ClosedByInterruptException;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SocketChannel;
 import java.nio.channels.WritableByteChannel;
@@ -446,11 +449,12 @@ public final class HttpConnection {
             // (BUG-20261209-120). Only when the very exception that failed the read escapes, as is or wrapped.
             IOException readFailure = bodyStream == null ? null : bodyStream.readFailure();
             if (Causes.holds(e, readFailure)) {
+                StatusCode status = bodyReadFailureStatus(readFailure);
                 LOG.log(
                         System.Logger.Level.DEBUG,
                         () -> "The " + request.method() + " request body could not be read ("
-                                + readFailure.getClass().getName() + "), answered 400");
-                return Response.of(StatusCode.BAD_REQUEST);
+                                + readFailure.getClass().getName() + "), answered " + status.code());
+                return Response.of(status);
             }
             LOG.log(
                     System.Logger.Level.WARNING,
@@ -466,6 +470,19 @@ public final class HttpConnection {
             // WebSocket takeover) or response writing.
             disarmDisconnectProbe();
         }
+    }
+
+    /**
+     * The status a failed read of the request body is answered with, once it escapes the handler: {@code 400}, the
+     * client's failure (BUG-20261209-120), but for a read interrupted, which is what the server does to its handlers
+     * when it stops: {@code 503}, as over HTTP/2 (BUG-20261210-147). Over HTTP/1.1 the interrupt closes the channel the
+     * read waits on, a {@link ClosedByInterruptException}, which was answered {@code 400}
+     * (BUG-20261211-61). A read past its deadline, a {@link SocketTimeoutException}, stays the client's.
+     */
+    static StatusCode bodyReadFailureStatus(IOException readFailure) {
+        boolean interrupted = readFailure instanceof ClosedByInterruptException
+                || (readFailure instanceof InterruptedIOException && !(readFailure instanceof SocketTimeoutException));
+        return interrupted ? StatusCode.SERVICE_UNAVAILABLE : StatusCode.BAD_REQUEST;
     }
 
     /**
