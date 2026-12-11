@@ -39,10 +39,13 @@ class BigNumberBoundsTest {
         String thousand = "9".repeat(1000);
         assertEquals(new BigInteger(thousand), Coercions.convert(thousand, BigInteger.class));
         assertEquals(new BigDecimal("-" + thousand), Coercions.convert("-" + thousand, BigDecimal.class));
-        var refused = assertThrows(ELException.class, () -> Coercions.convert(thousand + "9", BigInteger.class));
+        String tooLong = thousand + "9";
+        String tooLongFraction = "0." + tooLong;
+        String leadingZeros = "0".repeat(1001) + "1";
+        var refused = assertThrows(ELException.class, () -> Coercions.convert(tooLong, BigInteger.class));
         assertTrue(refused.getMessage().contains(PROPERTY), refused.getMessage());
-        assertThrows(ELException.class, () -> Coercions.convert("0." + thousand + "9", BigDecimal.class));
-        assertThrows(ELException.class, () -> Coercions.convert("0".repeat(1001) + "1", BigInteger.class));
+        assertThrows(ELException.class, () -> Coercions.convert(tooLongFraction, BigDecimal.class));
+        assertThrows(ELException.class, () -> Coercions.convert(leadingZeros, BigInteger.class));
     }
 
     @Test
@@ -58,11 +61,13 @@ class BigNumberBoundsTest {
     @Test
     void aDecimalWithMoreIntegerDigitsThanTheBoundDoesNotBecomeABigInteger() {
         assertEquals(BigInteger.TEN.pow(999), Coercions.convert(new BigDecimal("1e999"), BigInteger.class));
-        var refused = assertThrows(ELException.class,
-                () -> Coercions.convert(new BigDecimal("1e5000"), BigInteger.class));
+        var huge = new BigDecimal("1e5000");
+        var justBeyond = new BigDecimal("1e1000");
+        var negative = new BigDecimal("-1.5e1000");
+        var refused = assertThrows(ELException.class, () -> Coercions.convert(huge, BigInteger.class));
         assertTrue(refused.getMessage().contains(PROPERTY), refused.getMessage());
-        assertThrows(ELException.class, () -> Coercions.convert(new BigDecimal("1e1000"), BigInteger.class));
-        assertThrows(ELException.class, () -> Coercions.convert(new BigDecimal("-1.5e1000"), BigInteger.class));
+        assertThrows(ELException.class, () -> Coercions.convert(justBeyond, BigInteger.class));
+        assertThrows(ELException.class, () -> Coercions.convert(negative, BigInteger.class));
         // A double becomes BigInteger.valueOf(A.longValue()), and BigDecimal its exact binary value: never bounded.
         assertEquals(BigInteger.valueOf(Long.MAX_VALUE), Coercions.convert(Double.MAX_VALUE, BigInteger.class));
         assertEquals(new BigDecimal(Double.MIN_VALUE), Coercions.convert(Double.MIN_VALUE, BigDecimal.class));
@@ -88,7 +93,8 @@ class BigNumberBoundsTest {
             assertEquals(new BigInteger("99999"), Coercions.convert("99999", BigInteger.class));
             assertThrows(ELException.class, () -> Coercions.convert("100000", BigInteger.class));
             assertThrows(ELException.class, () -> Coercions.convert("1e6", BigDecimal.class));
-            assertThrows(ELException.class, () -> Coercions.convert(new BigDecimal("1e5"), BigInteger.class));
+            var sixDigits = new BigDecimal("1e5");
+            assertThrows(ELException.class, () -> Coercions.convert(sixDigits, BigInteger.class));
             System.setProperty(PROPERTY, "5000");
             assertEquals(BigInteger.TEN.pow(1000), Coercions.convert(new BigDecimal("1e1000"), BigInteger.class));
             for (String invalid : new String[] {"0", "-1", "many", ""}) {
