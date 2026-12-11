@@ -5,6 +5,30 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261210-142 — `StaticFileHandler`: a `304` had no `ETag`, `Cache-Control` nor `Vary`, and read one `If-None-Match` line
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-misc-leftovers`
+- **Module**: `chappe-api` (`StaticFileHandler.serveCached`, `serveResource`)
+- **Origin**: review of the `Filter.gzip` fixes (BUG-20261210-71); reproduced in a unit test
+- **Symptom**: a `304 Not Modified` was `Response.of(NOT_MODIFIED)`, with none of the fields RFC 9110 §15.4.5 asks a
+  `304` to carry from its `200`: no `ETag` for a cached file, no `Cache-Control`, so a cache could not refresh the
+  freshness of what it stored. `If-None-Match` was read with `request.header(...)`, the first line alone: a client
+  that sent its tags on two lines got the whole file again. With `preferPrecompressed(true)` the uncompressed answer
+  of a path that may get a sidecar did not carry `Vary: Accept-Encoding`, nor did its `304`.
+- **Minimal repro**: `StaticFileHandlerNotModifiedTest`: a cached file revalidated with its `ETag` gets a `304`
+  without `ETag` nor `Cache-Control`; `If-None-Match: "other"` then `If-None-Match: <etag>` gets `200`.
+- **Cause**: the conditional paths returned before the headers of the `200` were set.
+- **Fix**: the `304` carries the `ETag` (cached file) or the `Last-Modified` (file from its source, its only
+  validator), the `Cache-Control` and the `Vary` of its `200`, no `Content-Type` nor body. The `If-None-Match` lines are
+  joined into one list. With `preferPrecompressed(true)`, every answer of a file path (not a folder, a clean URL or a
+  fallback) carries `Vary: Accept-Encoding`. No API change.
+- **Not changed**: a pre-compressed sidecar is still served without a validator nor conditional handling. Behind
+  `Filter.gzip()`, a `304` (no `Content-Type`, no body) is not touched by the filter, so it carries the strong `ETag`
+  where the compressed `200` carried it weak, and no `Vary`; `If-None-Match` still matches, the weak comparison.
+  `serveResource` still evaluates `If-Modified-Since` when an `If-None-Match` is present (RFC 9110 §13.1.3 says to
+  ignore it then); it has no `ETag` to compare.
+
 ## BUG-20261210-141 — HTTP/2: a flood of valid `PRIORITY` frames was not counted as frames that serve no request
 
 - **Date**: 2026-12-11

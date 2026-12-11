@@ -402,7 +402,7 @@ Behaviour change:: Up to 0.5.0, from `classpath` in a packaged application and i
 ====
 *Why they exist.* `cache-control` speaks to the browser and to the proxies: with `max-age=3600` they do not ask for the file again for an hour. `cache-in-memory` is about the server: it stops reading the file.
 
-*What you observe.* `Cache-Control` is on the files served, not on a `404` nor on a `304`. With `cache-in-memory=true`, the answer carries an `ETag` instead of `Last-Modified`.
+*What you observe.* `Cache-Control` is on the files served and on their `304`, not on a `404`. With `cache-in-memory=true`, the answer carries an `ETag` instead of `Last-Modified`. A `304` carries the `ETag` (or the `Last-Modified`) and the `Cache-Control` of the `200` it stands for, as RFC 9110 §15.4.5 asks, and every `If-None-Match` line of the request counts (BUG-20261210-142).
 
 *When to change them.* `cache-control` with a long `max-age` for files whose name changes with their content (`app.3f9a1c.js`), a short one for the pages. `cache-in-memory` for many small files in the jar.
 
@@ -1107,7 +1107,7 @@ You need it for two things: a folder of the resources whose sub-folders have an 
 ====
 *Why it exists.* A file compressed once, during the build, costs nothing to send afterwards.
 
-*What you observe.* A `StaticFileHandler` built with `preferPrecompressed(true)` sends `app.css.gz`, with `Content-Encoding: gzip`, to a client that accepts it. `chappe serve --gzip` does too.
+*What you observe.* A `StaticFileHandler` built with `preferPrecompressed(true)` sends `app.css.gz`, with `Content-Encoding: gzip`, to a client that accepts it. `chappe serve --gzip` does too. The answer depends on `Accept-Encoding`, so every answer of a file path, `app.css` and its `304` included, carries `Vary: Accept-Encoding` (BUG-20261210-142).
 
 *What it does not cover.* A `static` mount of `vidocq.properties` does not look for them: it sends `app.css`. Mount the files <<single-page-app,in code>>, with `preferPrecompressed(true)`, or use <<http-filters,the compression filter>>. The plugin writes no `.br` file: the JDK has no Brotli. One written by another tool is served.
 ====

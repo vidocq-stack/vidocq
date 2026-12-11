@@ -84,6 +84,8 @@ public final class StaticFileHandler implements Handler {
     private static final String CONTENT_TYPE = "Content-Type";
     private static final String CACHE_CONTROL = "Cache-Control";
     private static final String LAST_MODIFIED = "Last-Modified";
+    private static final String VARY = "Vary";
+    private static final String ACCEPT_ENCODING = "Accept-Encoding";
 
     /** A pre-compressed sidecar: the coding a client must accept, and the suffix of its file. */
     private record Sidecar(String encoding, String suffix) {}
@@ -165,8 +167,8 @@ public final class StaticFileHandler implements Handler {
 
     /** Precompression: tries .br then .gz if the client accepts them; {@code null} when none applies. */
     private Response servePrecompressed(Request request, String relative) {
-        if (!preferPrecompressed || relative.isEmpty() || relative.endsWith("/")) return null;
-        String acceptEnc = request.header("Accept-Encoding").orElse(null);
+        if (!mayServePrecompressed(relative)) return null;
+        String acceptEnc = request.header(ACCEPT_ENCODING).orElse(null);
         for (var sidecar : SIDECARS) {
             if (AcceptEncoding.accepts(acceptEnc, sidecar.encoding())) {
                 var resource = resolveFirst(relative + sidecar.suffix());
@@ -184,18 +186,28 @@ public final class StaticFileHandler implements Handler {
      * entry of {@code /a.js} (BUG-20261210-2).
      */
     private Response serveFromSources(Request request, String relative) throws IOException {
+        boolean varies = mayServePrecompressed(relative);
         if (cache != null) {
             var cached = cache.get(relative);
             if (cached != null) {
-                return serveCached(request, cached, StatusCode.OK);
+                return serveCached(request, cached, varies);
             }
         }
         var resource = resolveFirst(relative);
         if (resource == null) return null;
         var cached = cache != null ? cacheResource(relative, resource) : null;
         return cached != null
-                ? serveCached(request, cached, StatusCode.OK)
-                : serveResource(request, resource, StatusCode.OK);
+                ? serveCached(request, cached, varies)
+                : serveResource(request, resource, StatusCode.OK, varies);
+    }
+
+    /**
+     * Whether a request of {@code relative} may be answered with a pre-compressed sidecar, depending on its {@code
+     * Accept-Encoding}: its answer without one then varies on that field too, 200 and 304 alike (RFC 9110 §12.5.5,
+     * §15.4.5, BUG-20261210-142).
+     */
+    private boolean mayServePrecompressed(String relative) {
+        return preferPrecompressed && !relative.isEmpty() && !relative.endsWith("/");
     }
 
     /**
@@ -252,7 +264,7 @@ public final class StaticFileHandler implements Handler {
         String candidate = relative.endsWith("/") ? relative.substring(0, relative.length() - 1) : relative;
         if (candidate.isEmpty() || !lastSegmentHasNoExtension(candidate)) return null;
         var resource = resolveFirst(candidate + ".html");
-        return resource != null ? serveResource(request, resource, StatusCode.OK) : null;
+        return resource != null ? serveResource(request, resource, StatusCode.OK, false) : null;
     }
 
     /** The SPA fallback (200) or the 404 page, whichever is configured; {@code null} otherwise. */
@@ -279,7 +291,7 @@ public final class StaticFileHandler implements Handler {
                 .status(StatusCode.OK)
                 .header(CONTENT_TYPE, MimeTypes.detect(originalRelative))
                 .header("Content-Encoding", encoding)
-                .header("Vary", "Accept-Encoding");
+                .header(VARY, ACCEPT_ENCODING);
         if (resource.lastModified() != null) {
             builder.header(LAST_MODIFIED, IMF_FIXDATE.format(resource.lastModified()));
         }
@@ -300,38 +312,49 @@ public final class StaticFileHandler implements Handler {
     private Response serveFallback(Request request, String fallbackPath, StatusCode status) {
         String fb = fallbackPath.startsWith("/") ? fallbackPath.substring(1) : fallbackPath;
         var resource = resolveFirst(fb);
-        return resource != null ? serveResource(request, resource, status) : null;
+        return resource != null ? serveResource(request, resource, status, false) : null;
     }
 
     // -- Serve helpers --
 
-    private Response serveResource(Request request, ResolvedResource resource, StatusCode status) {
-        // If-Modified-Since (only for OK responses — fallbacks always serve fresh)
-        if (StatusCode.OK.equals(status) && resource.lastModified() != null) {
-            String ims = request.header("If-Modified-Since").orElse(null);
-            if (ims != null) {
-                try {
-                    Instant clientTime = ZonedDateTime.parse(ims, IMF_FIXDATE).toInstant();
-                    if (!resource.lastModified().isAfter(clientTime)) {
-                        return Response.of(StatusCode.NOT_MODIFIED);
-                    }
-                } catch (Exception _) {
-                    // Malformed If-Modified-Since — ignore and serve resource (RFC 9110 §13.1.3)
-                }
-            }
-        }
-
-        var builder = Response.builder().status(status).header(CONTENT_TYPE, MimeTypes.detect(resource.name()));
-
+    /**
+     * A file served from its source, validated by its {@code Last-Modified}. The {@code 304} carries what its {@code
+     * 200} would: {@code Last-Modified}, its only validator, {@code Cache-Control} and {@code Vary} (RFC 9110 §15.4.5,
+     * BUG-20261210-142).
+     */
+    private Response serveResource(Request request, ResolvedResource resource, StatusCode status, boolean varies) {
+        boolean notModified = StatusCode.OK.equals(status) && notModifiedSince(request, resource.lastModified());
+        var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : status);
+        if (!notModified) builder.header(CONTENT_TYPE, MimeTypes.detect(resource.name()));
         if (resource.lastModified() != null) {
             builder.header(LAST_MODIFIED, IMF_FIXDATE.format(resource.lastModified()));
         }
-        if (cacheControl != null) {
-            builder.header(CACHE_CONTROL, cacheControl);
-        }
-
-        builder.body(resource.toBody());
+        addCachingHeaders(builder, varies);
+        if (!notModified) builder.body(resource.toBody());
         return builder.build();
+    }
+
+    /**
+     * Whether {@code If-Modified-Since} holds a date {@code lastModified} is not after; never when the request has
+     * none, nor when it cannot be parsed (RFC 9110 §13.1.3), nor for a file of no known date. Only for an OK answer:
+     * fallbacks always serve fresh.
+     */
+    private static boolean notModifiedSince(Request request, Instant lastModified) {
+        if (lastModified == null) return false;
+        String ims = request.header("If-Modified-Since").orElse(null);
+        if (ims == null) return false;
+        try {
+            Instant clientTime = ZonedDateTime.parse(ims, IMF_FIXDATE).toInstant();
+            return !lastModified.isAfter(clientTime);
+        } catch (Exception _) {
+            return false; // Malformed If-Modified-Since — ignore and serve resource (RFC 9110 §13.1.3)
+        }
+    }
+
+    /** {@code Cache-Control} when one is set, and {@code Vary: Accept-Encoding} when the answer {@code varies}. */
+    private void addCachingHeaders(Response.Builder builder, boolean varies) {
+        if (cacheControl != null) builder.header(CACHE_CONTROL, cacheControl);
+        if (varies) builder.header(VARY, ACCEPT_ENCODING);
     }
 
     /**
@@ -352,25 +375,19 @@ public final class StaticFileHandler implements Handler {
         return tag.startsWith("W/") ? tag.substring(2) : tag;
     }
 
-    private Response serveCached(Request request, CachedResource cached, StatusCode status) {
-        // ETag / If-None-Match (only for OK responses)
-        if (StatusCode.OK.equals(status)) {
-            String inm = request.header("If-None-Match").orElse(null);
-            if (inm != null && noneMatchHolds(inm, cached.etag)) {
-                return Response.of(StatusCode.NOT_MODIFIED);
-            }
-        }
-
-        var builder = Response.builder()
-                .status(status)
-                .header(CONTENT_TYPE, cached.contentType)
-                .header("ETag", cached.etag);
-
-        if (cacheControl != null) {
-            builder.header(CACHE_CONTROL, cacheControl);
-        }
-
-        builder.body(Body.of(cached.data));
+    /**
+     * A file served from the cache, validated by its {@code ETag}. Every {@code If-None-Match} line counts, as one list
+     * (RFC 9110 §5.3). The {@code 304} carries what its {@code 200} would: {@code ETag}, {@code Cache-Control} and
+     * {@code Vary} (RFC 9110 §15.4.5, BUG-20261210-142).
+     */
+    private Response serveCached(Request request, CachedResource cached, boolean varies) {
+        List<String> inm = request.headers().all("If-None-Match");
+        boolean notModified = !inm.isEmpty() && noneMatchHolds(String.join(",", inm), cached.etag);
+        var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : StatusCode.OK);
+        if (!notModified) builder.header(CONTENT_TYPE, cached.contentType);
+        builder.header("ETag", cached.etag);
+        addCachingHeaders(builder, varies);
+        if (!notModified) builder.body(Body.of(cached.data));
         return builder.build();
     }
 
