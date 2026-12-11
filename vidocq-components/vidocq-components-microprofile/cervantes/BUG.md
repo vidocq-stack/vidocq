@@ -957,4 +957,7 @@ variable nothing gives an argument has the erasure javac wrote. The overrides ke
 (`UnreadableGenericSignaturesTest`). `ClassFileDeclarations` applies the same rule to an unlinkable supertype. Only
 without class files (a native image, a class generated at run time) does a declaration match when its erased parameter
 types are assignable from those of the method, which can only add a constraint
-(`withoutClassFiles_theOverridesKeepTheirConstraint`).
+(`withoutClassFiles_theOverridesKeepTheirConstraint`). For a declaration read from a class file, assignability is
+decided from the descriptors of the parameter type of the method and of its supertypes, which are loaded already: no
+class is loaded by a name read from a class file, and a class missing at run time takes nothing
+(`ClassFileDeclarationsTest`).

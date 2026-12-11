@@ -80,6 +80,21 @@ class UnreadableGenericSignaturesTest {
         assertNone(constraintOf(SigGenRes.class, "find", Integer.class));
     }
 
+    @Test
+    void anArrayOfATypeParameter_takesTheArrayOfItsArgumentOnly() throws Exception {
+        assertRoles(constraintOf(SigRes9.class, "find", String[].class));
+        assertNone(constraintOf(SigRes9.class, "find", Integer[].class));
+        assertRoles(constraintOf(SigGenArrayRes.class, "find", String[].class));
+        assertNone(constraintOf(SigGenArrayRes.class, "find", Integer[].class));
+    }
+
+    /** A type parameter without an argument has the erasure of its bound: the method of that erasure overrides. */
+    @Test
+    void aBoundedTypeParameterWithoutArgument_takesTheErasureOfItsBound() throws Exception {
+        assertRoles(constraintOf(SigRes10.class, "find", CharSequence.class));
+        assertNone(constraintOf(SigRes10.class, "find", String.class));
+    }
+
     /** Without class files, what the unreadable signatures say is unknown: the overrides keep their constraint. */
     @Test
     void withoutClassFiles_theOverridesKeepTheirConstraint() throws Exception {

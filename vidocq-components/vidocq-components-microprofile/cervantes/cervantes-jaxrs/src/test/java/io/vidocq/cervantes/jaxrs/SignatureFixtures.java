@@ -115,3 +115,34 @@ class SigGenRes extends SigGenMid<String> {
     @Override public void find(String item) { /* stub: only its security annotations are read */ }
     public void find(Integer id) { /* stub: only its security annotations are read */ }
 }
+
+class SigBase9<T extends CharSequence> {
+    @RolesAllowed("admin") public void find(T[] items) { /* stub: only its security annotations are read */ }
+}
+
+/** An array of a type parameter, next to an interface that cannot be read. */
+class SigRes9 extends SigBase9<String> implements SigListener<SigMissing> {
+    @Override public void find(String[] items) { /* stub: only its security annotations are read */ }
+    public void find(Integer[] items) { /* stub: only its security annotations are read */ }
+}
+
+class SigBase10 {
+    @RolesAllowed("admin") public <U extends CharSequence> void find(U item) { /* stub: only its security annotations are read */ }
+}
+
+/** {@code U}, a type parameter of the method, has no argument: the erasure of its bound. */
+class SigRes10 extends SigBase10 implements SigListener<SigMissing> {
+    @Override public <U extends CharSequence> void find(U item) { /* stub: only its security annotations are read */ }
+    public void find(String item) { /* stub: only its security annotations are read */ }
+}
+
+/** Cannot list its declared methods, and gives a bounded type parameter an array. */
+class SigGenArrayMid<T extends CharSequence> {
+    @RolesAllowed("admin") public void find(T[] items) { /* stub: only its security annotations are read */ }
+    static SigMissing optionalFeature() { return SigMissing.INSTANCE; } // a method of an optional dependency
+}
+
+class SigGenArrayRes extends SigGenArrayMid<String> {
+    @Override public void find(String[] items) { /* stub: only its security annotations are read */ }
+    public void find(Integer[] items) { /* stub: only its security annotations are read */ }
+}

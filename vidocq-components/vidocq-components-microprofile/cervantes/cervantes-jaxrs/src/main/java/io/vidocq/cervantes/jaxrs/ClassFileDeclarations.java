@@ -71,6 +71,10 @@ final class ClassFileDeclarations {
     private static final String DENY_ALL = DenyAll.class.descriptorString();
     private static final String ROLES_ALLOWED = RolesAllowed.class.descriptorString();
     private static final String PERMIT_ALL = PermitAll.class.descriptorString();
+    private static final String OBJECT = Object.class.descriptorString();
+    /** The supertypes of every array class (JLS 4.10.3). */
+    private static final Set<String> ARRAY_SUPERTYPES = Set.of(OBJECT, Cloneable.class.descriptorString(),
+            java.io.Serializable.class.descriptorString());
 
     private static final System.Logger LOG = System.getLogger(ClassFileDeclarations.class.getName());
 
@@ -128,17 +132,17 @@ final class ClassFileDeclarations {
             return signatures.overriddenBy(type, declared, method);
         } catch (RuntimeException _) {
             // The class file of a supertype cannot be read: the type arguments are unknown.
-            return mayOverride(declared, method, type.getClassLoader());
+            return mayOverride(declared, method);
         }
     }
 
-    private static boolean mayOverride(MethodModel declared, Method method, ClassLoader loader) {
+    private static boolean mayOverride(MethodModel declared, Method method) {
         List<ClassDesc> parameters = declared.methodTypeSymbol().parameterList();
         Class<?>[] actual = method.getParameterTypes();
         boolean generic = declared.findAttribute(Attributes.signature()).isPresent();
         boolean matches = true;
         for (int i = 0; i < actual.length && matches; i++) {
-            matches = generic ? mayTake(parameters.get(i), actual[i], loader) : sameDescriptor(parameters.get(i), actual[i]);
+            matches = generic ? mayTake(parameters.get(i), actual[i]) : sameDescriptor(parameters.get(i), actual[i]);
         }
         return matches;
     }
@@ -149,20 +153,37 @@ final class ClassFileDeclarations {
 
     /**
      * Whether a generic parameter erased to {@code parameter} may take one of the class {@code actual}, its type
-     * arguments unknown: its erasure must take {@code actual} (BUG-20261211-46). A class that cannot be loaded may:
-     * counting the declaration can only add a constraint.
+     * arguments unknown: its erasure must be {@code actual} or one of its supertypes (BUG-20261211-46). Decided from
+     * the descriptors of {@code actual} and its supertypes, which are loaded already: no class is loaded by name, and a
+     * class missing at run time is no supertype of a class that loaded.
      */
-    private static boolean mayTake(ClassDesc parameter, Class<?> actual, ClassLoader loader) {
-        if (sameDescriptor(parameter, actual)) return true;
-        if (parameter.isPrimitive()) return false;
-        String descriptor = parameter.descriptorString();
-        String name = parameter.isArray() ? descriptor.replace('/', '.')
-                : descriptor.substring(1, descriptor.length() - 1).replace('/', '.');
-        try {
-            return Class.forName(name, false, loader).isAssignableFrom(actual);
-        } catch (ClassNotFoundException | LinkageError _) {
-            return true;
+    static boolean mayTake(ClassDesc parameter, Class<?> actual) {
+        String wanted = parameter.descriptorString();
+        if (parameter.isPrimitive() || actual.isPrimitive()) return wanted.equals(actual.descriptorString());
+        if (actual.isArray()) {
+            if (!parameter.isArray()) return ARRAY_SUPERTYPES.contains(wanted);
+            ClassDesc wantedComponent = parameter.componentType();
+            Class<?> component = actual.componentType();
+            return (wantedComponent.isPrimitive() || component.isPrimitive())
+                    ? wantedComponent.descriptorString().equals(component.descriptorString())
+                    : mayTake(wantedComponent, component);
         }
+        return !parameter.isArray() && (OBJECT.equals(wanted) || isSupertype(wanted, actual));
+    }
+
+    /** Whether {@code actual}, a class or an interface, or one of its supertypes has the descriptor {@code wanted}. */
+    private static boolean isSupertype(String wanted, Class<?> actual) {
+        Set<Class<?>> seen = new HashSet<>();
+        Deque<Class<?>> pending = new ArrayDeque<>(List.of(actual));
+        while (!pending.isEmpty()) {
+            Class<?> type = pending.poll();
+            if (wanted.equals(type.descriptorString())) return true;
+            if (seen.add(type)) {
+                if (type.getSuperclass() != null) pending.add(type.getSuperclass());
+                pending.addAll(List.of(type.getInterfaces()));
+            }
+        }
+        return false;
     }
 
     /**
