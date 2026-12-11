@@ -19,13 +19,16 @@
  */
 package io.vidocq.foy.internal.boot;
 
+import io.vidocq.foy.spi.cdi.CdiContextListeners;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.servlet.ServletException;
 
+import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Creates a web component through CDI when its class is a bean of its own, and through {@code delegate} otherwise.
@@ -42,14 +45,25 @@ public final class CdiComponentFactory implements ComponentFactory {
 
     private final BeanManager beanManager;
     private final ComponentFactory delegate;
+    private final List<CdiContextListeners> adapters;
 
     /**
      * @param beanManager the container the beans come from
      * @param delegate    loads the classes, reads their descriptors and creates the components that are no bean
      */
     public CdiComponentFactory(BeanManager beanManager, ComponentFactory delegate) {
+        this(beanManager, delegate, List.of());
+    }
+
+    /**
+     * @param beanManager the container the beans come from
+     * @param delegate    loads the classes, reads their descriptors and creates the components that are no bean
+     * @param adapters    the CDI adapters, asked first which classes the container generated ({@link #componentClass})
+     */
+    public CdiComponentFactory(BeanManager beanManager, ComponentFactory delegate, List<CdiContextListeners> adapters) {
         this.beanManager = Objects.requireNonNull(beanManager, "beanManager");
         this.delegate = Objects.requireNonNull(delegate, "delegate");
+        this.adapters = List.copyOf(adapters);
     }
 
     @Override
@@ -81,15 +95,23 @@ public final class CdiComponentFactory implements ComponentFactory {
     }
 
     /**
-     * The nearest class, from {@code runtime} up its superclasses, that has beans of its own, one or several: the bean
-     * class behind a client proxy or an intercepted subclass the container generated, which has no bean and declares
-     * no annotation of its own (BUG-20261210-113); the delegate's answer when there is none. The walk stops at the first
-     * class with a bean, even two: a class above it would describe it by annotations that are not its own. No
-     * container-neutral mark tells a generated proxy from an application subclass that is no bean, so such a subclass
-     * is described by the bean class above it too.
+     * The class {@code runtime} stands for. First the answer of the adapter of the container
+     * ({@link CdiContextListeners#componentClass}), which knows the classes the container generated: the bean class
+     * behind a client proxy or an intercepted subclass, {@code runtime} itself for any other class, an application
+     * subclass that is no bean included (BUG-20261210-153). Without one, the nearest class, from {@code runtime} up its
+     * superclasses, that has beans of its own, one or several: the bean class behind a client proxy or an intercepted
+     * subclass the container generated, which has no bean and declares no annotation of its own (BUG-20261210-113);
+     * the delegate's answer when there is none. The walk stops at the first class with a bean, even two: a class above
+     * it would describe it by annotations that are not its own. No container-neutral mark tells a generated proxy from
+     * an application subclass that is no bean, so, without an adapter, such a subclass is described by the bean class
+     * above it too.
      */
     @Override
     public Class<?> componentClass(Class<?> runtime) {
+        for (CdiContextListeners adapter : adapters) {
+            Optional<Class<?>> known = adapter.componentClass(beanManager, runtime);
+            if (known.isPresent()) return known.get();
+        }
         Class<?> type = runtime;
         while (type != null && type != Object.class && !hasOwnBean(type)) {
             type = type.getSuperclass();

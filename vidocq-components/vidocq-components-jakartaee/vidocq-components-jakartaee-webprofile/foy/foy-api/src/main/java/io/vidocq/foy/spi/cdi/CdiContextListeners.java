@@ -23,6 +23,7 @@ import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.servlet.ServletRequestListener;
 import java.util.EventListener;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -72,5 +73,24 @@ public interface CdiContextListeners {
      */
     default <T> T aroundSessionImport(BeanManager beanManager, Supplier<T> importer) {
         return importer.get();
+    }
+
+    /**
+     * The class that {@code runtime}, the class of a servlet instance, stands for, as the CDI container that owns
+     * {@code beanManager} sees it: the bean class behind a client proxy or an intercepted subclass that container
+     * generated, and {@code runtime} itself for a class it did not generate, an application subclass that is no bean
+     * included. Foy describes a servlet registered as an instance by the annotations of that class
+     * ({@code @MultipartConfig}, {@code @ServletSecurity}).
+     *
+     * <p>Empty when this adapter does not serve that container or cannot tell, the default: Foy then walks up from
+     * {@code runtime} to the nearest class with a bean of its own, which also describes an application subclass that
+     * is no bean by the bean class above it.</p>
+     *
+     * @param beanManager the container the deployment runs on
+     * @param runtime     the class of a servlet instance
+     * @return the class it stands for, or empty
+     */
+    default Optional<Class<?>> componentClass(BeanManager beanManager, Class<?> runtime) {
+        return Optional.empty();
     }
 }

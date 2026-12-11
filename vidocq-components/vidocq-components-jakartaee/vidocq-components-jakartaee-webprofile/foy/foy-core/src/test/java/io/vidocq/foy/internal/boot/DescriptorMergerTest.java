@@ -618,6 +618,29 @@ class DescriptorMergerTest {
                 misused, factory::descriptor, (cls, base) -> () -> null));
     }
 
+    /** An {@code EventListener} of no Servlet listener interface, which the container never calls. */
+    public static class NoServletListener implements EventListener {}
+
+    /**
+     * BUG-20261210-152: a descriptor (a {@code WebComponent} provider, a companion generated before the class changed)
+     * that gives a class a kind it does not implement fails the deployment, as the reader of class bytes does: the
+     * component was left out silently, its URLs falling to another servlet, and a listener never ran.
+     */
+    @Test
+    void fromDescriptorsRefusesAComponentOfTheWrongType() {
+        var cases = Map.<Class<?>, io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind>of(
+                NotAServlet.class, io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind.SERVLET,
+                FromXml.class, io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind.FILTER,
+                NoServletListener.class, io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind.LISTENER);
+        cases.forEach((type, kind) -> {
+            var classes = List.<Class<?>>of(type);
+            var descriptor = io.vidocq.foy.spi.gen.WebComponentDescriptor.plain().withKind(kind).withName("x");
+            var e = assertThrows(IllegalArgumentException.class, () -> AnnotatedComponents.fromDescriptors(classes,
+                    cls -> descriptor, (cls, base) -> () -> null), () -> type + " as " + kind);
+            assertTrue(e.getMessage().contains(type.getName()), e::getMessage);
+        });
+    }
+
     @Test
     void fourArgumentMergeIsTheMergeWithoutFragments() throws Exception {
         var d = WebXmlParser.parse(new ByteArrayInputStream((HEAD + """

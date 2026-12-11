@@ -368,8 +368,10 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
   `addEndpoint` with a five-level template; a configurator pairing `modifyHandshake` and
   `getEndpointInstance` through a `ThreadLocal` exactly as Atmosphere does; the
   `HttpSession` of the handshake; ordered async sends; a security constraint refusing the
-  handshake; undeploy closing with 1001, and its `onClose` hearing 1006; a connection idle for longer than Chappe's
-  `idleTimeout` staying open; the origin policy (same origin accepted, another refused
+  handshake; undeploy closing with 1001, and its `onClose` hearing 1006; a connection idle for longer than the
+  server's HTTP `idleTimeout` staying open, which an upgraded connection leaves behind (Chappe's own WebSocket idle
+  bound, `WebSocket.idleTimeout`, and the container's default idle timeout, kept alive by pings, are other tests:
+  `TransportIdleTimeoutTest`, `KeepAliveTest`, `theDefaultIdleTimeout*`); the origin policy (same origin accepted, another refused
   with 403, no `Origin` accepted, the init parameter opening a listed origin and `*`); a
   session cookie and a `modifyHandshake` header present on the 101; a peer that stops
   reading or vanishes is cut by the idle timeout and `onClose` fires.

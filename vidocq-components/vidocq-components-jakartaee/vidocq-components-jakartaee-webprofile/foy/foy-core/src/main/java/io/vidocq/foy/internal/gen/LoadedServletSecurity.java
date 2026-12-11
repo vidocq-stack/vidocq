@@ -26,7 +26,8 @@ import jakarta.servlet.annotation.ServletSecurity;
  * The reflective fallback of {@link ClassFileDescriptorReader} for {@code @ServletSecurity}: a class
  * whose bytes cannot be read (a runtime-defined subclass, a class loader that serves no class files,
  * stale bytes) is asked for the annotation it declares, since ignoring it would deploy a protected
- * servlet without its constraint.
+ * servlet without its constraint. So is a class from a directory, whose class file dev mode may already
+ * have compiled anew while the loaded class runs (BUG-20261210-154).
  */
 final class LoadedServletSecurity {
 

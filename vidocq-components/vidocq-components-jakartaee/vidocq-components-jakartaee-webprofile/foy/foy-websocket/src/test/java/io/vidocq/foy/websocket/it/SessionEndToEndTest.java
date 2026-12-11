@@ -555,6 +555,11 @@ class SessionEndToEndTest {
         assertEquals("bye", reason.getReasonPhrase());
     }
 
+    /**
+     * The server's HTTP idle timeout (one second here) does not bound an upgraded connection. Chappe's own WebSocket
+     * idle bound ({@code WebSocket.idleTimeout}, 60 seconds) and the container's default idle timeout are left to
+     * {@code TransportIdleTimeoutTest} and {@code KeepAliveTest}.
+     */
     @Test
     void anIdleConnectionOutlivesChappesIdleTimeout() throws Exception {
         server = WebSocketTestServer.builder(endpoint(EchoEndpoint.class)).idleTimeout(Duration.ofSeconds(1)).start();

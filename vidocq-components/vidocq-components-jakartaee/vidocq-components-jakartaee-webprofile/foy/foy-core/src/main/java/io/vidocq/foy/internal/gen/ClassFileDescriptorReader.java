@@ -23,6 +23,7 @@ import io.vidocq.foy.spi.gen.WebComponentDescriptor;
 import io.vidocq.foy.spi.gen.WebComponentDescriptor.Kind;
 import jakarta.servlet.DispatcherType;
 import jakarta.servlet.Filter;
+import jakarta.servlet.GenericFilter;
 import jakarta.servlet.GenericServlet;
 import jakarta.servlet.HttpConstraintElement;
 import jakarta.servlet.HttpMethodConstraintElement;
@@ -36,6 +37,7 @@ import jakarta.servlet.ServletRequestListener;
 import jakarta.servlet.ServletSecurityElement;
 import jakarta.servlet.annotation.ServletSecurity.EmptyRoleSemantic;
 import jakarta.servlet.annotation.ServletSecurity.TransportGuarantee;
+import jakarta.servlet.http.HttpFilter;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpSessionAttributeListener;
 import jakarta.servlet.http.HttpSessionIdListener;
@@ -50,9 +52,13 @@ import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
 import java.lang.constant.ClassDesc;
+import java.net.URL;
+import java.security.CodeSource;
+import java.security.ProtectionDomain;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -71,7 +77,10 @@ import java.util.Set;
  * resolved along the superclass chain, the nearest declaration replacing any above it (section
  * 13.4.1). Each class is read through its own module and class loader. Only for a class of that chain
  * whose bytes cannot be read is the annotation taken from the loaded class, so that a constraint is
- * never dropped.
+ * never dropped; and for a class from a directory, whose class file dev mode may rewrite while the class
+ * runs, the loaded class's declaration wins over the bytes'. Where the loaded classes may have lost their
+ * annotations (a native image), a servlet that has no readable bytes is refused rather than guessed
+ * unprotected. A class built on another copy of the Servlet API than the container's is refused.
  *
  * <p>Failures fall into two categories:
  * <ul>
@@ -110,6 +119,21 @@ public final class ClassFileDescriptorReader {
     /** The superclasses of the Servlet API, which declare no {@code @ServletSecurity}: the walk up stops there. */
     private static final Set<Class<?>> UNSECURED_ROOTS = Set.of(Object.class, GenericServlet.class, HttpServlet.class);
 
+    /** The container's Servlet types a component extends or implements, by name: another class of one of these names is a second copy. */
+    private static final Map<String, Class<?>> CONTAINER_TYPES = containerTypes();
+
+    private static Map<String, Class<?>> containerTypes() {
+        var types = new HashMap<String, Class<?>>();
+        for (Class<?> c : List.of(Servlet.class, GenericServlet.class, HttpServlet.class, Filter.class,
+                GenericFilter.class, HttpFilter.class, ServletContainerInitializer.class)) {
+            types.put(c.getName(), c);
+        }
+        for (Class<?> c : LISTENERS) {
+            types.put(c.getName(), c);
+        }
+        return Map.copyOf(types);
+    }
+
     private ClassFileDescriptorReader() {
     }
 
@@ -136,24 +160,83 @@ public final class ClassFileDescriptorReader {
      *         documentation)
      */
     public static Optional<WebComponentDescriptor> read(Class<?> type) {
+        return read(type, annotationsMayBeDropped());
+    }
+
+    /**
+     * As {@link #read(Class)}. {@code annotationsMayBeDropped} says that the loaded classes may not keep their
+     * annotations, as in a native image: a class of a servlet's chain whose bytes cannot be read, and whose loaded
+     * class declares no {@code @ServletSecurity}, is then refused, since it may have lost one (BUG-20261210-156).
+     *
+     * @throws IllegalArgumentException as {@link #read(Class)}, and for such a class
+     */
+    static Optional<WebComponentDescriptor> read(Class<?> type, boolean annotationsMayBeDropped) {
+        requireContainerServletApi(type);
         Optional<byte[]> bytes = bytesOf(type);
         if (bytes.isEmpty()) {
-            return securityOnly(type);
+            return securityOnly(type, annotationsMayBeDropped);
         }
         try {
-            return Optional.ofNullable(decode(parse(bytes.get(), type), type));
+            return Optional.ofNullable(decode(parse(bytes.get(), type), type, annotationsMayBeDropped));
         } catch (MalformedBytesException e) {
             LOG.log(System.Logger.Level.DEBUG, e.getMessage(), e.getCause());
-            return securityOnly(type);
+            return securityOnly(type, annotationsMayBeDropped);
         }
+    }
+
+    /**
+     * Whether the running image may have dropped the annotations of its classes: a GraalVM native image, which sets
+     * {@code org.graalvm.nativeimage.imagecode}, keeps them only for the classes its configuration names. A JVM always
+     * keeps them.
+     */
+    private static boolean annotationsMayBeDropped() {
+        return System.getProperty("org.graalvm.nativeimage.imagecode") != null;
+    }
+
+    /**
+     * Fails when {@code type} is built on another copy of the Servlet API than the container's: a class or interface
+     * of its hierarchy has the name of one of the container's Servlet types ({@code Servlet}, {@code HttpServlet},
+     * {@code Filter}, a listener interface, ...) but is another class. Such a class is no servlet, filter or listener
+     * to the container: its superclasses would not be walked for {@code @ServletSecurity}, and its annotations, of
+     * that other copy, could not be read from the loaded class (BUG-20261210-155).
+     *
+     * @param type a class of the application
+     * @throws IllegalArgumentException naming the class and the other copy
+     */
+    public static void requireContainerServletApi(Class<?> type) {
+        Class<?> foreign = foreignServletType(type, new HashSet<>());
+        if (foreign != null) {
+            throw new IllegalArgumentException(type.getName() + " is built on another copy of the Servlet API than"
+                    + " the container's: its " + foreign.getName() + " comes from " + foreign.getClassLoader()
+                    + ", so the container can neither serve it nor read its @ServletSecurity; remove the Servlet API"
+                    + " from the application, the container provides it");
+        }
+    }
+
+    /** The first type of {@code type}'s hierarchy named like a container Servlet type but another class; {@code null}. */
+    private static Class<?> foreignServletType(Class<?> type, Set<Class<?>> seen) {
+        for (Class<?> c = type; c != null && c != Object.class && seen.add(c); c = c.getSuperclass()) {
+            Class<?> own = CONTAINER_TYPES.get(c.getName());
+            if (own != null) {
+                return own == c ? null : c;
+            }
+            for (Class<?> implemented : c.getInterfaces()) {
+                Class<?> foreign = foreignServletType(implemented, seen);
+                if (foreign != null) {
+                    return foreign;
+                }
+            }
+        }
+        return null;
     }
 
     /**
      * For a class whose own bytes cannot be read: a plain descriptor with the {@code @ServletSecurity}
      * a servlet has or inherits; empty without one, or for another class.
      */
-    private static Optional<WebComponentDescriptor> securityOnly(Class<?> type) {
-        ServletSecurityElement security = Servlet.class.isAssignableFrom(type) ? inheritedSecurity(type) : null;
+    private static Optional<WebComponentDescriptor> securityOnly(Class<?> type, boolean annotationsMayBeDropped) {
+        ServletSecurityElement security = Servlet.class.isAssignableFrom(type)
+                ? inheritedSecurity(type, null, annotationsMayBeDropped) : null;
         if (security == null) {
             return Optional.empty();
         }
@@ -173,7 +256,7 @@ public final class ClassFileDescriptorReader {
      */
     static WebComponentDescriptor read(byte[] classBytes, Class<?> type) {
         try {
-            return decode(parse(classBytes, type), type);
+            return decode(parse(classBytes, type), type, annotationsMayBeDropped());
         } catch (MalformedBytesException e) {
             throw new IllegalArgumentException(e.getMessage(), e.getCause());
         }
@@ -293,7 +376,7 @@ public final class ClassFileDescriptorReader {
 
     // ---------------------------------------------------------------- phase 2: values to descriptor
 
-    private static WebComponentDescriptor decode(Parsed p, Class<?> type) {
+    private static WebComponentDescriptor decode(Parsed p, Class<?> type, boolean annotationsMayBeDropped) {
         Kind kind = kind(p, type);
         if (kind == null) {
             return null;
@@ -307,7 +390,7 @@ public final class ClassFileDescriptorReader {
         return new WebComponentDescriptor(kind, e.name(), e.patterns(), e.params(), e.load(), e.async(),
                 e.dispatchers(), e.servletNames(),
                 multipart == null ? null : multipart(multipart),
-                componentSecurity(type, p),
+                componentSecurity(type, p, annotationsMayBeDropped),
                 roles == null ? List.of() : strings(roles, VALUE),
                 runAs == null ? null : string(runAs, VALUE, null),
                 handlesTypes(p, type));
@@ -419,9 +502,9 @@ public final class ClassFileDescriptorReader {
     }
 
     /** The {@code @ServletSecurity} of a component: a servlet inherits it, another class has only its own. */
-    private static ServletSecurityElement componentSecurity(Class<?> type, Parsed p) {
+    private static ServletSecurityElement componentSecurity(Class<?> type, Parsed p, boolean annotationsMayBeDropped) {
         if (Servlet.class.isAssignableFrom(type)) {
-            return inheritedSecurity(type, p);
+            return inheritedSecurity(type, p, annotationsMayBeDropped);
         }
         Map<String, Object> own = p.annotations().get(SECURITY);
         return own == null ? null : security(own, type);
@@ -429,18 +512,27 @@ public final class ClassFileDescriptorReader {
 
     /**
      * The {@code @ServletSecurity} found from {@code type} up: that of the nearest class of its
-     * superclass chain, itself included, which declares one; {@code null} without one.
+     * superclass chain, itself included, which declares one; {@code null} without one. For a component a build-time
+     * record describes: a class whose bytes cannot be read and whose loaded class shows no annotation counts as
+     * declaring none, even where annotations may be dropped, the record standing for the build's view.
      *
-     * @throws IllegalArgumentException when that declaration is misused
+     * @throws IllegalArgumentException when that declaration is misused, or {@code type} is built on another copy of
+     *                                  the Servlet API
      */
     static ServletSecurityElement inheritedSecurity(Class<?> type) {
-        return inheritedSecurity(type, null);
+        requireContainerServletApi(type);
+        return inheritedSecurity(type, null, false);
     }
 
-    /** As {@link #inheritedSecurity(Class)}; {@code own} is the decoded bytes of {@code type}, or {@code null} to read them. */
-    private static ServletSecurityElement inheritedSecurity(Class<?> type, Parsed own) {
+    /**
+     * As {@link #inheritedSecurity(Class)}; {@code own} is the decoded bytes of {@code type}, or {@code null} to read
+     * them; with {@code annotationsMayBeDropped}, a class whose bytes cannot be read and whose loaded class shows no
+     * {@code @ServletSecurity} is refused.
+     */
+    private static ServletSecurityElement inheritedSecurity(Class<?> type, Parsed own, boolean annotationsMayBeDropped) {
         for (Class<?> c = type; c != null && !UNSECURED_ROOTS.contains(c); c = c.getSuperclass()) {
-            ServletSecurityElement declared = declaredSecurity(c, c == type ? own : null);
+            ServletSecurityElement declared = declaredSecurity(c, c == type ? own : null, type,
+                    annotationsMayBeDropped);
             if (declared != null) {
                 return declared;
             }
@@ -448,18 +540,48 @@ public final class ClassFileDescriptorReader {
         return null;
     }
 
-    /** The {@code @ServletSecurity} {@code c} itself declares, {@code null} without one. */
-    private static ServletSecurityElement declaredSecurity(Class<?> c, Parsed parsed) {
+    /**
+     * The {@code @ServletSecurity} {@code c} itself declares, {@code null} without one: from its class bytes, else
+     * from the loaded class. For a class from a directory, whose class file a build may rewrite while the loaded class
+     * runs (dev mode compiles in place), the loaded class's declaration wins over the bytes': bytes of the next version
+     * that drop or weaken the constraint do not apply before that version is loaded (BUG-20261210-154).
+     *
+     * @throws IllegalArgumentException when the declaration is misused; with {@code annotationsMayBeDropped}, when
+     *                                  {@code c} has no readable bytes and its loaded class shows no declaration
+     */
+    private static ServletSecurityElement declaredSecurity(Class<?> c, Parsed parsed, Class<?> servlet,
+                                                           boolean annotationsMayBeDropped) {
         try {
             Parsed p = parsed != null ? parsed : bytesOf(c).map(b -> parse(b, c)).orElse(null);
             if (p != null) {
                 Map<String, Object> m = p.annotations().get(SECURITY);
-                return m == null ? null : security(m, c);
+                ServletSecurityElement fromBytes = m == null ? null : security(m, c);
+                ServletSecurityElement loaded = rewritableInPlace(c) ? LoadedServletSecurity.declaredBy(c) : null;
+                return loaded != null ? loaded : fromBytes;
             }
         } catch (MalformedBytesException e) {
             LOG.log(System.Logger.Level.DEBUG, e.getMessage(), e.getCause());
         }
-        return LoadedServletSecurity.declaredBy(c);
+        ServletSecurityElement loaded = LoadedServletSecurity.declaredBy(c);
+        if (loaded == null && annotationsMayBeDropped) {
+            throw new IllegalArgumentException(servlet.getName() + ": cannot tell whether " + c.getName()
+                    + " declares @ServletSecurity: its class file cannot be read and this image may have dropped its"
+                    + " annotations; build it with foy-processor on the annotation processor path, whose companion"
+                    + " records its constraint, or keep its class file as a resource of the image");
+        }
+        return loaded;
+    }
+
+    /**
+     * Whether the class file of {@code c} may be rewritten while {@code c} runs: {@code c} comes from a directory
+     * ({@code file:} code source ending with {@code /}), where a build or dev mode compiles in place. A class from a
+     * jar, or without code source, is not.
+     */
+    private static boolean rewritableInPlace(Class<?> c) {
+        ProtectionDomain domain = c.getProtectionDomain();
+        CodeSource source = domain == null ? null : domain.getCodeSource();
+        URL location = source == null ? null : source.getLocation();
+        return location != null && "file".equals(location.getProtocol()) && location.getPath().endsWith("/");
     }
 
     private static ServletSecurityElement security(Map<String, Object> m, Class<?> type) {

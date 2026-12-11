@@ -593,8 +593,9 @@ public final class FoyChappeBoot {
             ComponentFactory registered = new RegistryComponentFactory(registry, loader);
             // With a container, a component of web.xml or registered by class is created through CDI when its class
             // is a bean, as an annotated one is: it gets its injection points (Servlet 6.1 §15.5, BUG-20261118-62).
+            // Its adapter tells the container's proxies from application subclasses (BUG-20261210-153).
             ComponentFactory factory = beanManager == null ? registered
-                    : new CdiComponentFactory(beanManager, registered);
+                    : new CdiComponentFactory(beanManager, registered, cdiAdapters(loader));
             AnnotatedComponents annotated;
             try {
                 annotated = beanManager == null

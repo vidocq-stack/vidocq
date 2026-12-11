@@ -157,12 +157,34 @@ public final class VidocqServletContext implements ServletContext {
         return mappedByAnother(dynamicServlets, selfName, pattern) || mappedByAnother(staticServlets, selfName, pattern);
     }
 
-    private static boolean mappedByAnother(Map<String, DynamicServletRegistration> registrations, String selfName,
-                                           String pattern) {
+    private boolean mappedByAnother(Map<String, DynamicServletRegistration> registrations, String selfName,
+                                    String pattern) {
         for (var entry : registrations.entrySet()) {
-            if (!entry.getKey().equals(selfName) && entry.getValue().getMappings().contains(pattern)) return true;
+            String name = entry.getKey();
+            if (!name.equals(selfName) && !containerServlets.contains(name)
+                    && entry.getValue().getMappings().contains(pattern)) return true;
         }
         return false;
+    }
+
+    /** The registrations the container itself made (the page engine's {@code jsp}), whose mappings an application one takes. */
+    private final java.util.Set<String> containerServlets = new java.util.HashSet<>();
+
+    /**
+     * Marks the registration {@code name} as the container's own, as the page engine's {@code *.jsp} and
+     * {@code *.jspx} servlet is: a pattern it holds is no conflict for an application's {@code addMapping}, which
+     * takes it from it, as a {@code web.xml} mapping does, and as Tomcat and Jetty do with the mappings of their
+     * default descriptor (BUG-20261210-151).
+     */
+    public void markContainerServlet(String name) { containerServlets.add(name); }
+
+    /** The application registration {@code taker} mapped {@code patterns}: the container's registrations give them up. */
+    void takeFromContainerServlets(String taker, java.util.Collection<String> patterns) {
+        if (containerServlets.contains(taker)) return;
+        for (String name : containerServlets) {
+            var registration = dynamicServlets.get(name);
+            if (registration != null) registration.removeMappings(patterns);
+        }
     }
 
     public Map<String, DynamicServletRegistration> dynamicServletRegistrations() {

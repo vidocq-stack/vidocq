@@ -144,6 +144,63 @@ class JspEngineLifecycleTest {
         }
     }
 
+    /** Answers its own name. */
+    public static final class Named extends HttpServlet {
+        private final String name;
+        public Named(String name) { this.name = name; }
+        @Override protected void doGet(jakarta.servlet.http.HttpServletRequest q, jakarta.servlet.http.HttpServletResponse r)
+                throws java.io.IOException {
+            r.getWriter().write(name);
+        }
+    }
+
+    /**
+     * BUG-20261210-151: the page engine's {@code *.jsp} and {@code *.jspx} are the container's mappings, which an
+     * application mapping replaces, as a {@code web.xml} one does, and as Tomcat and Jetty let {@code addMapping} do:
+     * {@code addMapping} answered them as conflicts and changed nothing, so the engine kept serving the pages a servlet
+     * of the application was meant to take (a guard that refuses them, say).
+     */
+    @Test
+    void anApplicationMappingInCodeTakesTheEnginesPatterns() throws Exception {
+        var answers = new java.util.concurrent.ConcurrentHashMap<String, String>();
+        JspEngine engine = (context, layer) -> new JspEngine.Application() {
+            @Override public Servlet servlet() { return new Named("engine"); }
+            @Override public Servlet servletFor(String path) { return new Named("engine:" + path); }
+            @Override public void close() { /* nothing held */ }
+        };
+        var model = WebAppModel.builder("/")
+                .servlet(new WebAppModel.ServletDecl("declared", Named.class, () -> new Named("declared"),
+                        List.of("/declared"), java.util.Map.of(), Integer.MIN_VALUE, true))
+                .initializer((types, context) -> {
+                    answers.put("declared", String.valueOf(context.getServletRegistration("declared")
+                            .addMapping("*.jsp")));
+                    answers.put("dynamic", String.valueOf(context.addServlet("dynamic", new Named("dynamic"))
+                            .addMapping("*.jspx")));
+                    answers.put("again", String.valueOf(context.addServlet("again", new Named("again"))
+                            .addMapping("*.jsp")));
+                }).build();
+        try (var deployed = WebAppDeployer.deploy(model, DeployOptions.defaults(getClass().getClassLoader()),
+                ModuleLayer.boot(), engine)) {
+            assertEquals("[]", answers.get("declared"));
+            assertEquals("[]", answers.get("dynamic"));
+            assertEquals("[*.jsp]", answers.get("again"), "an application's mapping is no container mapping");
+            assertEquals(List.of(), List.copyOf(deployed.servletContext().getServletRegistration("jsp").getMappings()));
+            var started = io.vidocq.foy.internal.TestServerLauncherAccess.start(deployed.handler());
+            try {
+                assertEquals("declared", get(started.port(), "/page.jsp"));
+                assertEquals("dynamic", get(started.port(), "/page.jspx"));
+            } finally {
+                started.server().stop();
+            }
+        }
+    }
+
+    private static String get(int port, String path) throws Exception {
+        return java.net.http.HttpClient.newHttpClient().send(java.net.http.HttpRequest.newBuilder(
+                        java.net.URI.create("http://127.0.0.1:" + port + path)).GET().build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString()).body();
+    }
+
     public static final class CountingServlet extends HttpServlet {
         private final String name; private final List<String> events;
         public CountingServlet(String name, List<String> events) { this.name = name; this.events = events; }

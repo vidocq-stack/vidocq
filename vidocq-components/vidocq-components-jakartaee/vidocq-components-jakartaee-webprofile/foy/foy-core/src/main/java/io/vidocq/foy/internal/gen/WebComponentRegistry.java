@@ -60,7 +60,12 @@ import java.util.function.Supplier;
  * loaded.
  *
  * <p>Spec-forbidden annotation misuse detected from class bytes is a deployment failure:
- * the {@link IllegalArgumentException} propagates out of {@link #lookup(Class)}.
+ * the {@link IllegalArgumentException} propagates out of {@link #lookup(Class)}. So is a class built on
+ * another copy of the Servlet API than the container's, whatever the tier.
+ *
+ * <p>A build-time record (tiers 1 and 2) stands for the build's view: where the classes of an image may have
+ * lost their annotations (a native image), its completion still counts a class without readable bytes and
+ * without a visible {@code @ServletSecurity} as declaring none; the class-file tier refuses such a servlet.
  */
 public final class WebComponentRegistry {
 
@@ -155,6 +160,8 @@ public final class WebComponentRegistry {
     }
 
     private Entry resolve(Class<?> type) {
+        // A class of another copy of the Servlet API is no component of this container (BUG-20261210-155).
+        ClassFileDescriptorReader.requireContainerServletApi(type);
         WebComponent provided = providers.get(type);
         if (provided != null) {
             return new Entry(withInheritedSecurity(provided), Tier.SERVICE_LOADER);

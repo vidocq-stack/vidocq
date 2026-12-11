@@ -266,11 +266,15 @@ public final class WebAppDeployer {
         }
     }
 
-    /** Registers the JSP engine's servlet on {@code *.jsp} and {@code *.jspx}, unless that name is taken. */
+    /**
+     * Registers the JSP engine's servlet on {@code *.jsp} and {@code *.jspx}, unless that name is taken. Those are
+     * the container's mappings: an application's {@code addMapping} takes them (BUG-20261210-151).
+     */
     private static void registerJspServlet(VidocqServletContext ctx) {
         var registration = ctx.addServlet(JSP, ctx.jspEngineApplication().servlet());
         if (registration != null) {
             ctx.markJspRegistration(JSP);
+            ctx.markContainerServlet(JSP);
             registration.setLoadOnStartup(1);
             registration.addMapping("*.jsp");
             registration.addMapping("*.jspx");

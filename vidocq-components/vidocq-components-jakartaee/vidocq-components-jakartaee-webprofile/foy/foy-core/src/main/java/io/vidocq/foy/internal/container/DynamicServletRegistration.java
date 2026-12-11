@@ -144,9 +144,13 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
         }
         if (!conflicts.isEmpty()) return conflicts;
         Collections.addAll(mappings, urlPatterns);
+        // A pattern the container's own registration held (the page engine's *.jsp) is now the application's.
+        if (owner != null) owner.takeFromContainerServlets(name, Arrays.asList(urlPatterns));
         return conflicts;
     }
     @Override public Collection<String> getMappings() { return Collections.unmodifiableSet(mappings); }
+    /** Gives up {@code patterns}, which an application registration took from this container registration. */
+    void removeMappings(Collection<String> patterns) { mappings.removeAll(patterns); }
     /** Adds a url-pattern without conflict checks, reserved for the harness
      *  to populate ServletRegistration entries from web.xml / @WebServlet. */
     void addMappingDirect(String pattern) { if (pattern != null) mappings.add(pattern); }

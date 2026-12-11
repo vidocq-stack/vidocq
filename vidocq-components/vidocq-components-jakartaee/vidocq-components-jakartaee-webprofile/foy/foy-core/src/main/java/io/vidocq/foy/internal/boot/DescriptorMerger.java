@@ -89,8 +89,8 @@ public final class DescriptorMerger {
          * The annotated servlets, filters and listeners among {@code classes}, in order, from their
          * static descriptors: names, URL patterns, init params, load-on-startup, async support,
          * security, multipart, filter dispatcher types and servlet names. A class whose descriptor
-         * is of another kind, or that does not implement the interface of its kind, is left out. A
-         * filter without dispatcher types maps {@code REQUEST}.
+         * is of another kind is left out; one that does not implement the interface of its kind fails
+         * (BUG-20261210-152). A filter without dispatcher types maps {@code REQUEST}.
          *
          * @param descriptorOf the static metadata of a class (never runtime annotation reflection)
          * @param instances    the instance supplier of a component class, given the class and its
@@ -98,7 +98,8 @@ public final class DescriptorMerger {
          *                     {@code EventListener}): factory, CDI reference, ...; its instances are
          *                     cast to that interface
          * @throws IllegalArgumentException when {@code descriptorOf} reports a class misusing the
-         *         Servlet annotations; callers fail the deployment
+         *         Servlet annotations, or describes a class as a kind it does not implement; callers fail
+         *         the deployment
          */
         public static AnnotatedComponents fromDescriptors(Iterable<Class<?>> classes,
                                                           Function<Class<?>, WebComponentDescriptor> descriptorOf,
@@ -119,11 +120,26 @@ public final class DescriptorMerger {
             return new AnnotatedComponents(servlets, filters, filterMappings, listeners);
         }
 
-        /** Adds {@code cls}, described by {@code d}, to {@code servlets} when it is a {@link Servlet}. */
+        /**
+         * The misuse of a descriptor that gives {@code cls} the kind {@code kind} without {@code cls} implementing
+         * {@code required}: left out silently, a servlet's URLs fell to another servlet and a listener never ran
+         * (BUG-20261210-152).
+         */
+        private static IllegalArgumentException wrongType(Class<?> cls, String kind, String required) {
+            return new IllegalArgumentException(cls.getName() + " is described as a " + kind + " but does not"
+                    + " implement " + required + "; a stale build-time record (a WebComponent provider or a"
+                    + " $$FoyComponent companion) of a class that changed? Rebuild it");
+        }
+
+        /**
+         * Adds {@code cls}, described by {@code d}, to {@code servlets}.
+         *
+         * @throws IllegalArgumentException when {@code cls} is no {@link Servlet}
+         */
         private static void addServlet(Class<?> cls, WebComponentDescriptor d,
                                        BiFunction<Class<?>, Class<?>, ? extends Supplier<?>> instances,
                                        List<ServletDecl> servlets) {
-            if (!Servlet.class.isAssignableFrom(cls)) return;
+            if (!Servlet.class.isAssignableFrom(cls)) throw wrongType(cls, "servlet", Servlet.class.getName());
             servlets.add(new ServletDecl(d.name(), cls.asSubclass(Servlet.class),
                     cast(instances.apply(cls, Servlet.class), Servlet.class), d.urlPatterns(), d.initParams(),
                     d.loadOnStartup(), d.asyncSupported(), d.servletSecurity(), d.multipartConfig(),
@@ -132,12 +148,14 @@ public final class DescriptorMerger {
 
         /**
          * Adds {@code cls}, described by {@code d}, to {@code filters} with its mappings to
-         * {@code filterMappings} when it is a {@link Filter}.
+         * {@code filterMappings}.
+         *
+         * @throws IllegalArgumentException when {@code cls} is no {@link Filter}
          */
         private static void addFilter(Class<?> cls, WebComponentDescriptor d,
                                       BiFunction<Class<?>, Class<?>, ? extends Supplier<?>> instances,
                                       List<FilterDecl> filters, List<FilterMappingDecl> filterMappings) {
-            if (!Filter.class.isAssignableFrom(cls)) return;
+            if (!Filter.class.isAssignableFrom(cls)) throw wrongType(cls, "filter", Filter.class.getName());
             filters.add(new FilterDecl(d.name(), cls.asSubclass(Filter.class),
                     cast(instances.apply(cls, Filter.class), Filter.class), d.initParams(), d.asyncSupported()));
             Set<DispatcherType> types = d.dispatcherTypes().isEmpty()
@@ -150,11 +168,18 @@ public final class DescriptorMerger {
             }
         }
 
-        /** Adds {@code cls} to {@code listeners} when it is an {@link EventListener}. */
+        /**
+         * Adds {@code cls} to {@code listeners}.
+         *
+         * @throws IllegalArgumentException when {@code cls} implements no Servlet listener interface, which the
+         *                                  container calls ({@link ClassFileDescriptorReader#isServletListener})
+         */
         private static void addListener(Class<?> cls,
                                         BiFunction<Class<?>, Class<?>, ? extends Supplier<?>> instances,
                                         List<ListenerDecl> listeners) {
-            if (!EventListener.class.isAssignableFrom(cls)) return;
+            if (!ClassFileDescriptorReader.isServletListener(cls)) {
+                throw wrongType(cls, "listener", "a Servlet listener interface");
+            }
             listeners.add(new ListenerDecl(cls.asSubclass(EventListener.class),
                     cast(instances.apply(cls, EventListener.class), EventListener.class)));
         }

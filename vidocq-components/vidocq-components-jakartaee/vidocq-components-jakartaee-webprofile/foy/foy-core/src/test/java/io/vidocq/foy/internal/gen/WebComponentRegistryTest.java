@@ -235,8 +235,9 @@ class WebComponentRegistryTest {
                 src.resolve("module-info.java").toString(), src.resolve("m/closed/Closed.java").toString());
         assertEquals(0, rc, "test module must compile");
 
+        // The Servlet API of the boot layer when it has one: a second copy of it is refused (BUG-20261210-155).
         Configuration cfg = ModuleLayer.boot().configuration()
-                .resolve(ModuleFinder.of(out, servletJar), ModuleFinder.of(), Set.of("m.closed"));
+                .resolve(ModuleFinder.of(out), ModuleFinder.of(servletJar), Set.of("m.closed"));
         ModuleLayer layer = ModuleLayer.defineModulesWithOneLoader(cfg, List.of(ModuleLayer.boot()),
                 ClassLoader.getSystemClassLoader()).layer();
         Class<?> closed = layer.findLoader("m.closed").loadClass("m.closed.Closed");

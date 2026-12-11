@@ -20,6 +20,7 @@
 package io.vidocq.foy.internal.boot;
 
 import io.vidocq.foy.internal.Identity;
+import io.vidocq.foy.spi.cdi.CdiContextListeners;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.servlet.ServletException;
@@ -119,6 +120,51 @@ class CdiComponentFactoryTest {
                 .bean(Sub.class, new Sub()).bean(Sub.class, new Sub()).manager(), reflective);
 
         assertEquals(Sub.class, factory.componentClass(Sub.class));
+    }
+
+    /** A subclass of a bean class that the application wrote and that is no bean: it is described by itself. */
+    public static final class ApplicationSubclass extends Component {}
+
+    /** What the adapter of a CDI container knows: the classes it generated, and the class each stands for. */
+    private static CdiContextListeners adapter(BeanManager served) {
+        return new CdiContextListeners() {
+            @Override
+            public java.util.List<java.util.EventListener> listeners(BeanManager beanManager) {
+                return java.util.List.of();
+            }
+
+            @Override
+            public java.util.Optional<Class<?>> componentClass(BeanManager beanManager, Class<?> runtime) {
+                if (beanManager != served) return java.util.Optional.empty();
+                return java.util.Optional.of(runtime == ComponentProxy.class ? Component.class : runtime);
+            }
+        };
+    }
+
+    /**
+     * BUG-20261210-153: when the adapter of the container tells its generated classes apart, an application subclass
+     * that is no bean is described by itself, not by the bean class above it, whose {@code @MultipartConfig} it took;
+     * a proxy still stands for its bean class.
+     */
+    @Test
+    void theAdapterOfTheContainerTellsAProxyFromAnApplicationSubclass() {
+        BeanManager manager = new Beans().bean(Component.class, new Component()).manager();
+        var factory = new CdiComponentFactory(manager, reflective, java.util.List.of(adapter(manager)));
+
+        assertEquals(ApplicationSubclass.class, factory.componentClass(ApplicationSubclass.class));
+        assertEquals(Component.class, factory.componentClass(ComponentProxy.class));
+        assertEquals(Component.class, factory.componentClass(Component.class));
+    }
+
+    /** Without an adapter that serves the container, the walk up to the nearest bean class stays (documented). */
+    @Test
+    void withoutAnAdapterOfTheContainerTheWalkStays() {
+        BeanManager manager = new Beans().bean(Component.class, new Component()).manager();
+        BeanManager another = new Beans().manager();
+        var factory = new CdiComponentFactory(manager, reflective, java.util.List.of(adapter(another)));
+
+        assertEquals(Component.class, factory.componentClass(ApplicationSubclass.class));
+        assertEquals(Component.class, factory.componentClass(ComponentProxy.class));
     }
 
     @Test

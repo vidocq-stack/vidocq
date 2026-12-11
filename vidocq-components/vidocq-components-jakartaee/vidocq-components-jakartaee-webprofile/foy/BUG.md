@@ -1,5 +1,117 @@
 # BUG.md — foy
 
+## BUG-20261210-156 — Where an image keeps no class files, an unrecorded `@ServletSecurity` depends on retained annotations
+
+- Date: 2026-12-11.
+- Symptom: for a class of a servlet's chain whose class file cannot be read, Foy takes `@ServletSecurity` from the
+  loaded class (BUG-20261203-07). An image that serves no class files and keeps annotations only for the classes its
+  configuration names (a GraalVM native image) answers `null` for a class whose annotation it dropped: the servlet was
+  served without its constraint, without an error. Read only: Vidocq builds no native image yet.
+- Repro: `ServletSecurityFailClosedTest.withoutClassBytesInAnImageThatMayDropAnnotationsAnUnrecordedServletIsRefused`
+  (`foy-core`): a servlet without readable bytes and without a visible annotation was read as unprotected, without an
+  error, in an image that may drop annotations.
+- Cause: the reflective fallback cannot tell "no annotation" from "annotation dropped".
+- Status: FIXED (fail-closed) on `fix/foy-leftovers-2`. Where the system property `org.graalvm.nativeimage.imagecode`
+  is set, the Class-File tier (`ClassFileDescriptorReader.read`) refuses such a servlet with an
+  `IllegalArgumentException` (a deployment failure) that says to build it with foy-processor, whose companion records
+  the constraint, or to keep its class file as a resource. A servlet a `WebComponent` provider or a `$$FoyComponent`
+  companion describes is kept: its record stands for the build's view. On a JVM nothing changes. Chosen as the least
+  breaking fail-closed variant: it can only refuse, and only in an image that does not exist yet.
+- Open: in such an image, a CDI client proxy of a servlet bean registered as an instance would be refused (its own
+  class has no record; the deployer replaces it with a 500 stand-in) until proxies carry a record of their own.
+
+## BUG-20261210-155 — A class built on the application's own copy of the Servlet API is not checked for `@ServletSecurity`
+
+- Date: 2026-12-11.
+- Symptom: `Servlet.class.isAssignableFrom` and `getDeclaredAnnotation(ServletSecurity.class)` compare with Foy's
+  `jakarta.servlet` classes. A class built on a second copy of the Servlet API (a WAR that ships it, a layer with its
+  own `jakarta.servlet` module) was read as no servlet: its superclasses were not walked, the reflective fallback
+  answered `null`, and its descriptor came back without constraint, without an error. Low likelihood: such a class
+  cannot be served by Foy and the deployment fails later in most paths.
+- Repro: `ServletSecurityFailClosedTest.aClassBuiltOnAnotherCopyOfTheServletApiIsRefused` (`foy-core`, a second copy
+  of the API jar in a loader of its own): `ClassFileDescriptorReader.read` and `WebComponentRegistry.lookup` answered
+  a descriptor without security.
+- Cause: no check that a component's Servlet types are the container's.
+- Status: FIXED on `fix/foy-leftovers-2`. `ClassFileDescriptorReader.requireContainerServletApi`, called by the reader,
+  by every tier of `WebComponentRegistry` and by the completion of a build-time record, walks the class's superclasses
+  and interfaces: a type named like one of the container's Servlet types (`Servlet`, `GenericServlet`, `HttpServlet`,
+  `Filter`, `GenericFilter`, `HttpFilter`, `ServletContainerInitializer`, the seven listener interfaces) that is another
+  class fails with an `IllegalArgumentException` naming the class and the loader of that copy (a deployment failure).
+
+## BUG-20261210-154 — Dev mode: a class file compiled in place can drop a `@ServletSecurity` still in force
+
+- Date: 2026-12-11.
+- Symptom: dev mode compiles in place, so the class file a loader serves may already be the next version of a class
+  that still runs. The reader's stale-bytes check compares the class name and the enum constants only: a
+  `@ServletSecurity` removed (or weakened) on disk was dropped while the loaded class that declares it served.
+- Repro: `ServletSecurityFailClosedTest.aConstraintRemovedOnDiskWhileItsClassRunsStaysInForce` (`foy-core`): a class
+  loaded with `@ServletSecurity(rolesAllowed = "admin")` from a directory, whose class file no longer has it (or allows
+  another role), was read without constraint (or with the other role), itself and through a subclass.
+- Cause: the bytes alone decide; nothing in a class file ties it to the class a loader defined.
+- Status: FIXED on `fix/foy-leftovers-2`. For a class whose code source is a directory (`file:` ending with `/`), the
+  `@ServletSecurity` the loaded class declares (`LoadedServletSecurity`, the documented reflective fallback) wins over
+  the bytes'; without one, the bytes' applies (a constraint added on disk applies early, as before). A class from a jar
+  is read from its bytes alone, without reflection.
+- Open: a `$$FoyComponent` companion that dev mode recompiled with a weaker constraint than the running class's is
+  kept: a record's constraint is not compared with the loaded class.
+
+## BUG-20261210-153 — An application subclass that is no bean takes the annotations of its bean superclass
+
+- Date: 2026-12-11.
+- Symptom: since BUG-20261210-113, `CdiComponentFactory.componentClass` describes a servlet instance by the nearest
+  class, from its class up, that has a bean of its own. An application subclass of a servlet bean that is no bean
+  (`@Vetoed`, outside a bean archive), registered as an instance, took the bean class's `@MultipartConfig`: multipart
+  parsing was on where the subclass declares none. Not a weakening of security: `@ServletSecurity` is inherited
+  anyway.
+- Repro: `MultipartConfigThroughCdiTest.anApplicationSubclassThatIsNoBeanKeepsItsOwnConfiguration` (`foy-cdi-vauban`,
+  real Vauban): the subclass read its parts (`200`) instead of failing `getParts()` (`500`);
+  `CdiComponentFactoryTest.theAdapterOfTheContainerTellsAProxyFromAnApplicationSubclass` (`foy-core`).
+- Cause: no container-neutral mark tells a generated proxy from an application subclass.
+- Status: FIXED on `fix/foy-leftovers-2`. New default method `CdiContextListeners.componentClass(BeanManager, Class)`
+  (`foy-api`, empty by default: no SPI break): the adapter of the container names the class an instance stands for.
+  Vauban's (`VaubanCdiContextListeners`) answers the bean class of a client proxy (`ClientProxyClass.beanClassOf`,
+  Vauban's API for this) or of an intercepted subclass (`<Bean>$$Intercepted`, `InterceptedShape.SUBCLASS_SUFFIX`, a
+  public constant of `vauban-core`), and the class itself otherwise. `FoyChappeBoot` gives the adapters to
+  `CdiComponentFactory`, which asks them first.
+- Open: under another CDI container (no adapter answers), the walk to the nearest bean class stays, with this limit.
+
+## BUG-20261210-152 — A component whose descriptor names a class of the wrong type is dropped silently
+
+- Date: 2026-12-11.
+- Symptom: `AnnotatedComponents.fromDescriptors` left out, with no log, a class described as a servlet, filter or
+  listener that is no `Servlet`, no `Filter` or no `EventListener`; an `EventListener` of no Servlet listener interface
+  was registered and never called. The reader of class bytes and foy-processor already refuse such a misuse of
+  `@WebServlet`, `@WebFilter` or `@WebListener`, but a `WebComponent` provider, or a `$$FoyComponent` companion
+  generated before the class changed, describes it unchecked: its URLs fell to another servlet, a listener that sets
+  up security never ran.
+- Repro: `DescriptorMergerTest.fromDescriptorsRefusesAComponentOfTheWrongType` (`foy-core`): nothing was thrown.
+- Cause: `addServlet`, `addFilter` and `addListener` of `AnnotatedComponents` returned quietly.
+- Status: FIXED on `fix/foy-leftovers-2`. Such a class fails with an `IllegalArgumentException` that names it and
+  suggests a stale build-time record (a deployment failure), for a listener when it implements none of the seven
+  Servlet listener interfaces (`ClassFileDescriptorReader.isServletListener`). Chosen over a warning for every kind,
+  as the reader does.
+- Open: under a CDI container other than Vauban (no `CdiWebComponents` index), Foy finds the annotated components
+  among the `Servlet`, `Filter` and `EventListener` beans only: an annotated class of none of these types is not seen
+  there (foy-processor reports it at compile time).
+
+## BUG-20261210-151 — `addMapping` cannot take `*.jsp` or `*.jspx` from the page engine
+
+- Date: 2026-12-11.
+- Symptom: with a page engine, the container registers its `jsp` servlet on `*.jsp` and `*.jspx` before the
+  initializers run. An application servlet, declared (`getServletRegistration(name).addMapping`) or added in code,
+  that mapped one of them got it back as a conflict and nothing changed: the engine kept serving the pages the
+  application meant to take, a guard that refuses them for instance. A `web.xml` mapping already won, and Tomcat and
+  Jetty let `addMapping` replace a mapping of their default descriptor.
+- Repro: `JspEngineLifecycleTest.anApplicationMappingInCodeTakesTheEnginesPatterns` (`foy-core`): `addMapping("*.jsp")`
+  answered `[*.jsp]`, and `/page.jsp` reached the engine.
+- Cause: `VidocqServletContext.isUrlPatternMappedElsewhere` counted the container's registration as any other.
+- Status: FIXED on `fix/foy-leftovers-2`. The engine's registration is marked as the container's
+  (`markContainerServlet`): its patterns are no conflict, and an application `addMapping` takes them from it (its
+  `getMappings()` drops them). A pattern another application servlet holds stays a conflict. The `jsp-property-group`
+  patterns still go to the engine first (Pages 4.0 section 3.3). Without an engine nothing changes (BUG-20261210-115).
+  Also in this round: `WEBSOCKET.md` now says which idle timeout `anIdleConnectionOutlivesChappesIdleTimeout` covers
+  (the server's HTTP one, not Chappe's WebSocket bound).
+
 ## BUG-20261210-115 — Without a page engine, a page of the application is sent as its source
 
 - Date: 2026-12-10.
@@ -62,7 +174,7 @@
   (`aMultipartConfigTheInstancesClassDeclaresWins`).
 - Open: no container-neutral mark tells a generated proxy from an application subclass that is not a bean (Vauban's
   `ClientProxyClass` is out of reach of `foy-core`), so such a subclass, of a bean class, registered as an instance,
-  takes the bean class's `@MultipartConfig` when it declares none. A Vauban proxy that does not extend its bean class (a final bean class, or
+  takes the bean class's `@MultipartConfig` when it declares none (FIXED on Vauban by BUG-20261210-153). A Vauban proxy that does not extend its bean class (a final bean class, or
   one past a final method) is not described by it; such a proxy cannot be cast to the bean class, so `createServlet`
   never returns one.
 

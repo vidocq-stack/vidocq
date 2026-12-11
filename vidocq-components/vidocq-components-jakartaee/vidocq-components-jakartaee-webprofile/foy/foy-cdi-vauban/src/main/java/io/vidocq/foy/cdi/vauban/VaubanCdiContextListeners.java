@@ -20,13 +20,16 @@
 package io.vidocq.foy.cdi.vauban;
 
 import io.vidocq.foy.spi.cdi.CdiContextListeners;
+import io.vidocq.vauban.api.ClientProxyClass;
 import io.vidocq.vauban.api.Passivation;
 import io.vidocq.vauban.core.container.VaubanBeanManager;
+import io.vidocq.vauban.core.interceptor.InterceptedShape;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.servlet.ServletRequestListener;
 import java.util.ArrayList;
 import java.util.EventListener;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -71,5 +74,28 @@ public final class VaubanCdiContextListeners implements CdiContextListeners {
             return CdiContextListeners.super.aroundSessionImport(beanManager, importer);
         }
         return Passivation.importInto(beanManager, importer);
+    }
+
+    /**
+     * The bean class behind a client proxy Vauban generated ({@link ClientProxyClass}, Vauban's API for code that
+     * reads the annotations of the class behind an object) or behind an intercepted subclass
+     * ({@code <Bean>$$Intercepted}, {@link InterceptedShape#SUBCLASS_SUFFIX}); {@code runtime} itself for any other
+     * class, an application subclass of a bean class that is no bean included, which Foy described by the bean class
+     * above it (BUG-20261210-153). Nothing for another CDI container.
+     */
+    @Override
+    public Optional<Class<?>> componentClass(BeanManager beanManager, Class<?> runtime) {
+        if (!(beanManager instanceof VaubanBeanManager)) {
+            return Optional.empty();
+        }
+        Optional<Class<?>> proxied = ClientProxyClass.beanClassOf(runtime);
+        if (proxied.isPresent()) {
+            return proxied;
+        }
+        Class<?> parent = runtime.getSuperclass();
+        if (parent != null && runtime.getName().equals(parent.getName() + InterceptedShape.SUBCLASS_SUFFIX)) {
+            return Optional.of(parent);
+        }
+        return Optional.of(runtime);
     }
 }

@@ -156,7 +156,8 @@ final class ArchitectureRules {
      */
     static final Map<String, String> REFLECTIVE_FALLBACKS = Map.of(
             "io.vidocq.foy.internal.gen.LoadedServletSecurity",
-            "the @ServletSecurity of a class whose bytes cannot be read, so that its constraint is never dropped",
+            "the @ServletSecurity of a class whose bytes cannot be read, or may be newer than the loaded class (a"
+                    + " directory dev mode compiles in place), so that its constraint is never dropped",
             "io.vidocq.foy.internal.gen.WebComponentRegistry",
             "the registry tiers: a class loaded by name, the generated companion, the last and logged reflective tier",
             "io.vidocq.foy.internal.boot.ComponentFactory",
