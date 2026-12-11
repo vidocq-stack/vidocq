@@ -161,7 +161,10 @@ public interface Filter {
      * the client as they are written, byte for byte.
      * <p>
      * A strong {@code ETag} of a compressed response is made weak ({@code W/"…"}): it named the uncompressed bytes.
-     * {@code Vary: Accept-Encoding} is added unless the response already varies on it.
+     * {@code Vary: Accept-Encoding} is added unless the response already varies on it. A {@code 304} that stands for a
+     * compressed {@code 200} gets the same weak {@code ETag} and {@code Vary} (RFC 9110 §15.4.5): one whose client
+     * gave back the weak form of its tag in {@code If-None-Match}, or, without a strong tag to tell, any {@code 304}
+     * the filter could have compressed the {@code 200} of.
      */
     static Filter gzip() {
         return gzip(GZIP_DEFAULT_THRESHOLD);
@@ -176,8 +179,46 @@ public interface Filter {
         return next -> request -> {
             String acceptEnc = request.header("Accept-Encoding").orElse(null);
             Response r = next.handle(request);
-            return !keepsAnHttp10Connection(request) && shouldGzip(acceptEnc, r, threshold) ? gzipped(r) : r;
+            if (keepsAnHttp10Connection(request)) return r;
+            if (StatusCode.NOT_MODIFIED.equals(r.status())) {
+                return standsForAGzipped(request, acceptEnc, r) ? gzippedNotModified(r) : r;
+            }
+            return shouldGzip(acceptEnc, r, threshold) ? gzipped(r) : r;
         };
+    }
+
+    /**
+     * Whether the {@code 304} {@code r} stands for a {@code 200} that {@link #gzip(int)} compressed: the filter could
+     * have, and the client gave back the weak form of its strong {@code ETag}, the tag of the compressed {@code 200};
+     * with no strong tag or no {@code If-None-Match} to tell, whenever the filter could have. Its {@code ETag} stayed
+     * strong and it had no {@code Vary}, so a cache could not match it with its stored response (RFC 9111 §4.3.4,
+     * BUG-20261211-17).
+     */
+    private static boolean standsForAGzipped(Request request, String acceptEncoding, Response r) {
+        if (!mayBeGzipped(acceptEncoding, r)) return false;
+        String type = r.headers().firstOrNull("Content-Type");
+        if (type != null && !isCompressible(type)) return false;
+        String etag = r.headers().firstOrNull("ETag");
+        List<String> ifNoneMatch = request.headers().all("If-None-Match");
+        if (etag == null || etag.startsWith("W/") || ifNoneMatch.isEmpty()) return true;
+        String weak = "W/" + etag;
+        for (String line : ifNoneMatch) {
+            for (String element : line.split(",", -1)) {
+                if (element.strip().equals(weak)) return true;
+            }
+        }
+        return false;
+    }
+
+    /** The {@code 304} of a compressed {@code 200}: its {@code ETag} made weak and {@code Vary} added, as for the 200. */
+    private static Response gzippedNotModified(Response r) {
+        Headers.Builder hb = Headers.builder();
+        boolean varies = false;
+        for (Headers.Entry e : r.headers()) {
+            varies |= copyForGzip(e, hb);
+        }
+        if (!varies) hb.add("Vary", "Accept-Encoding");
+        return withHeaders(r, hb.build(), r.body());
     }
 
     /**
@@ -204,13 +245,18 @@ public interface Filter {
      * to be below the threshold.
      */
     private static boolean shouldGzip(String acceptEncoding, Response r, int threshold) {
-        if (!AcceptEncoding.accepts(acceptEncoding, "gzip")) return false;
-        if (r.headers().contains("Content-Encoding")) return false;
-        String cc = r.headers().firstOrNull("Cache-Control");
-        if (cc != null && cc.toLowerCase(Locale.ROOT).contains("no-transform")) return false;
+        if (!mayBeGzipped(acceptEncoding, r)) return false;
         if (!isCompressible(r.headers().firstOrNull("Content-Type"))) return false;
         long len = r.body().contentLength();
         return len < 0 || len >= threshold;
+    }
+
+    /** Whether the client accepts gzip, and the response is not encoded yet and does not forbid transformations. */
+    private static boolean mayBeGzipped(String acceptEncoding, Response r) {
+        if (!AcceptEncoding.accepts(acceptEncoding, "gzip")) return false;
+        if (r.headers().contains("Content-Encoding")) return false;
+        String cc = r.headers().firstOrNull("Cache-Control");
+        return cc == null || !cc.toLowerCase(Locale.ROOT).contains("no-transform");
     }
 
     /**

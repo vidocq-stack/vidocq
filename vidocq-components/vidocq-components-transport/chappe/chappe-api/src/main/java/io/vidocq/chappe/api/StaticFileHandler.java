@@ -85,6 +85,7 @@ public final class StaticFileHandler implements Handler {
     private static final String CACHE_CONTROL = "Cache-Control";
     private static final String LAST_MODIFIED = "Last-Modified";
     private static final String VARY = "Vary";
+    private static final String ETAG = "ETag";
     private static final String ACCEPT_ENCODING = "Accept-Encoding";
 
     /** A pre-compressed sidecar: the coding a client must accept, and the suffix of its file. */
@@ -158,11 +159,17 @@ public final class StaticFileHandler implements Handler {
         // same source, and the cache entry of the path (BUG-20261210-2).
         String relative = canonicalPath(requestPath);
 
+        // Whether the answer depends on Accept-Encoding, a sidecar or not: every answer of the path says so, a fallback
+        // as well, or a shared cache serves it to a client that accepts the sidecar (BUG-20261211-16).
+        boolean varies = mayServePrecompressed(relative);
         Response response = servePrecompressed(request, relative);
-        if (response == null) response = serveFromSources(request, relative);
-        if (response == null) response = serveCleanUrl(request, relative);
-        if (response == null) response = serveConfiguredFallback(request);
-        return response != null ? response : Response.of(StatusCode.NOT_FOUND);
+        if (response == null) response = serveFromSources(request, relative, varies);
+        if (response == null) response = serveCleanUrl(request, relative, varies);
+        if (response == null) response = serveConfiguredFallback(request, varies);
+        if (response != null) return response;
+        var notFound = Response.builder().status(StatusCode.NOT_FOUND);
+        if (varies) notFound.header(VARY, ACCEPT_ENCODING);
+        return notFound.build();
     }
 
     /** Precompression: tries .br then .gz if the client accepts them; {@code null} when none applies. */
@@ -173,7 +180,7 @@ public final class StaticFileHandler implements Handler {
             if (AcceptEncoding.accepts(acceptEnc, sidecar.encoding())) {
                 var resource = resolveFirst(relative + sidecar.suffix());
                 if (resource != null) {
-                    return serveEncoded(resource, relative, sidecar.encoding());
+                    return serveEncoded(request, resource, relative, sidecar.encoding());
                 }
             }
         }
@@ -185,8 +192,7 @@ public final class StaticFileHandler implements Handler {
      * is keyed by the canonical path, which {@link #handle} resolves: {@code /./a.js} and {@code //a.js} find the
      * entry of {@code /a.js} (BUG-20261210-2).
      */
-    private Response serveFromSources(Request request, String relative) throws IOException {
-        boolean varies = mayServePrecompressed(relative);
+    private Response serveFromSources(Request request, String relative, boolean varies) throws IOException {
         if (cache != null) {
             var cached = cache.get(relative);
             if (cached != null) {
@@ -259,18 +265,18 @@ public final class StaticFileHandler implements Handler {
      * and without a per-app redirect. Skipped when the last path segment already carries an
      * extension, so /style.css is never looked up as /style.css.html.
      */
-    private Response serveCleanUrl(Request request, String relative) {
+    private Response serveCleanUrl(Request request, String relative, boolean varies) {
         if (!cleanUrls) return null;
         String candidate = relative.endsWith("/") ? relative.substring(0, relative.length() - 1) : relative;
         if (candidate.isEmpty() || !lastSegmentHasNoExtension(candidate)) return null;
         var resource = resolveFirst(candidate + ".html");
-        return resource != null ? serveResource(request, resource, StatusCode.OK, false) : null;
+        return resource != null ? serveResource(request, resource, StatusCode.OK, varies) : null;
     }
 
     /** The SPA fallback (200) or the 404 page, whichever is configured; {@code null} otherwise. */
-    private Response serveConfiguredFallback(Request request) {
-        if (spaFallback != null) return serveFallback(request, spaFallback, StatusCode.OK);
-        if (notFoundFile != null) return serveFallback(request, notFoundFile, StatusCode.NOT_FOUND);
+    private Response serveConfiguredFallback(Request request, boolean varies) {
+        if (spaFallback != null) return serveFallback(request, spaFallback, StatusCode.OK, varies);
+        if (notFoundFile != null) return serveFallback(request, notFoundFile, StatusCode.NOT_FOUND, varies);
         return null;
     }
 
@@ -285,21 +291,36 @@ public final class StaticFileHandler implements Handler {
         return null;
     }
 
-    /** Serves a pre-compressed sidecar: Content-Type based on original extension, adds Content-Encoding + Vary. */
-    private Response serveEncoded(ResolvedResource resource, String originalRelative, String encoding) {
-        var builder = Response.builder()
-                .status(StatusCode.OK)
-                .header(CONTENT_TYPE, MimeTypes.detect(originalRelative))
-                .header("Content-Encoding", encoding)
-                .header(VARY, ACCEPT_ENCODING);
+    /**
+     * Serves a pre-compressed sidecar: Content-Type based on original extension, adds Content-Encoding + Vary. It is
+     * validated as a file is, by its {@code Last-Modified} and an {@code ETag} of its own, and a conditional request of
+     * it gets {@code 304}; it got the whole sidecar again (BUG-20261211-18).
+     */
+    private Response serveEncoded(
+            Request request, ResolvedResource resource, String originalRelative, String encoding) {
+        String etag = sidecarEtag(resource, encoding);
+        boolean notModified = notModified(request, etag, resource.lastModified());
+        var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : StatusCode.OK);
+        if (!notModified) {
+            builder.header(CONTENT_TYPE, MimeTypes.detect(originalRelative)).header("Content-Encoding", encoding);
+        }
+        if (etag != null) builder.header(ETAG, etag);
         if (resource.lastModified() != null) {
             builder.header(LAST_MODIFIED, IMF_FIXDATE.format(resource.lastModified()));
         }
-        if (cacheControl != null) {
-            builder.header(CACHE_CONTROL, cacheControl);
-        }
-        builder.body(resource.toBody());
+        addCachingHeaders(builder, true);
+        if (!notModified) builder.body(resource.toBody());
         return builder.build();
+    }
+
+    /**
+     * The {@code ETag} of a sidecar, from its modification time, its size and its coding, as a web server tags a file
+     * it does not read: a sidecar is never read into memory. {@code null} when either is unknown.
+     */
+    private static String sidecarEtag(ResolvedResource resource, String encoding) {
+        if (resource.lastModified() == null || resource.size() < 0) return null;
+        return "\"" + Long.toHexString(resource.lastModified().toEpochMilli()) + "-" + Long.toHexString(resource.size())
+                + "-" + encoding + "\"";
     }
 
     /** True when the last path segment has no {@code .ext} suffix (so it is a candidate for clean-URL .html resolution). */
@@ -309,10 +330,10 @@ public final class StaticFileHandler implements Handler {
         return segment.indexOf('.') < 0;
     }
 
-    private Response serveFallback(Request request, String fallbackPath, StatusCode status) {
+    private Response serveFallback(Request request, String fallbackPath, StatusCode status, boolean varies) {
         String fb = fallbackPath.startsWith("/") ? fallbackPath.substring(1) : fallbackPath;
         var resource = resolveFirst(fb);
-        return resource != null ? serveResource(request, resource, status, false) : null;
+        return resource != null ? serveResource(request, resource, status, varies) : null;
     }
 
     // -- Serve helpers --
@@ -323,7 +344,7 @@ public final class StaticFileHandler implements Handler {
      * BUG-20261210-142).
      */
     private Response serveResource(Request request, ResolvedResource resource, StatusCode status, boolean varies) {
-        boolean notModified = StatusCode.OK.equals(status) && notModifiedSince(request, resource.lastModified());
+        boolean notModified = StatusCode.OK.equals(status) && notModified(request, null, resource.lastModified());
         var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : status);
         if (!notModified) builder.header(CONTENT_TYPE, MimeTypes.detect(resource.name()));
         if (resource.lastModified() != null) {
@@ -332,6 +353,18 @@ public final class StaticFileHandler implements Handler {
         addCachingHeaders(builder, varies);
         if (!notModified) builder.body(resource.toBody());
         return builder.build();
+    }
+
+    /**
+     * Whether a {@code GET} of a file tagged {@code etag} ({@code null} for none) and modified at {@code lastModified}
+     * ({@code null} when unknown) gets {@code 304}. {@code If-None-Match} decides when the request has one, every line
+     * of it counting as one list (RFC 9110 §5.3): {@code If-Modified-Since} is then ignored (§13.1.3); it was read as
+     * well, so a tag that did not match got {@code 304} for its date (BUG-20261211-18).
+     */
+    private static boolean notModified(Request request, String etag, Instant lastModified) {
+        List<String> inm = request.headers().all("If-None-Match");
+        if (!inm.isEmpty()) return noneMatchHolds(String.join(",", inm), etag);
+        return notModifiedSince(request, lastModified);
     }
 
     /**
@@ -360,10 +393,11 @@ public final class StaticFileHandler implements Handler {
     /**
      * Whether {@code If-None-Match} names {@code etag}, by the weak comparison RFC 9110 §13.1.2 asks for: {@code *}, or
      * an element equal to it once a {@code W/} prefix is set aside. {@link Filter#gzip()} sends the tag weak, and a
-     * client gives back that weak tag (BUG-20261210-71). Chappe's tags hold no comma.
+     * client gives back that weak tag (BUG-20261210-71). Chappe's tags hold no comma. A file of no tag ({@code etag}
+     * {@code null}) matches {@code *} alone.
      */
     static boolean noneMatchHolds(String ifNoneMatch, String etag) {
-        String opaque = withoutWeakPrefix(etag);
+        String opaque = etag == null ? null : withoutWeakPrefix(etag);
         for (String element : ifNoneMatch.split(",", -1)) {
             String tag = element.strip();
             if (tag.equals("*") || withoutWeakPrefix(tag).equals(opaque)) return true;
@@ -381,11 +415,10 @@ public final class StaticFileHandler implements Handler {
      * {@code Vary} (RFC 9110 §15.4.5, BUG-20261210-142).
      */
     private Response serveCached(Request request, CachedResource cached, boolean varies) {
-        List<String> inm = request.headers().all("If-None-Match");
-        boolean notModified = !inm.isEmpty() && noneMatchHolds(String.join(",", inm), cached.etag);
+        boolean notModified = notModified(request, cached.etag, null); // no date: If-None-Match alone
         var builder = Response.builder().status(notModified ? StatusCode.NOT_MODIFIED : StatusCode.OK);
         if (!notModified) builder.header(CONTENT_TYPE, cached.contentType);
-        builder.header("ETag", cached.etag);
+        builder.header(ETAG, cached.etag);
         addCachingHeaders(builder, varies);
         if (!notModified) builder.body(Body.of(cached.data));
         return builder.build();

@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
 import java.nio.file.Files;
@@ -35,7 +36,8 @@ import org.junit.jupiter.api.io.TempDir;
 /**
  * A {@code 304} of {@link StaticFileHandler} carries the fields of the {@code 200} it stands for that RFC 9110 §15.4.5
  * asks for ({@code ETag}, {@code Cache-Control}, {@code Vary}), and every {@code If-None-Match} line counts
- * (BUG-20261210-142).
+ * (BUG-20261210-142). Every answer that may depend on {@code Accept-Encoding} says so, and a sidecar is validated as
+ * a file is (BUG-20261211-16 to -18).
  */
 class StaticFileHandlerNotModifiedTest {
 
@@ -115,6 +117,125 @@ class StaticFileHandlerNotModifiedTest {
             assertEquals(304, notModified.status().code(), "cached=" + cached);
             assertEquals("Accept-Encoding", notModified.headers().firstOrNull("Vary"), "304, cached=" + cached);
         }
+    }
+
+    /**
+     * With {@code preferPrecompressed}, the answer of a path that has a sidecar depends on {@code Accept-Encoding}, also
+     * when it is the SPA fallback, a clean URL or the 404 page: without {@code Vary}, a shared cache served the
+     * fallback to a client that accepts the sidecar (BUG-20261211-16).
+     */
+    @Test
+    void theFallbacksOfAPathThatMayBeServedPrecompressedVaryOnAcceptEncoding() throws Exception {
+        Files.writeString(root.resolve("index.html"), "<html>");
+        Files.writeString(root.resolve("missing.html"), "missing");
+        Files.writeString(root.resolve("admin.html"), "admin");
+        Files.write(root.resolve("app.js.br"), new byte[] {1, 2});
+        var spa = StaticFileHandler.builder()
+                .addPath(root)
+                .preferPrecompressed(true)
+                .spaFallback("/index.html")
+                .build();
+        var notFound = StaticFileHandler.builder()
+                .addPath(root)
+                .preferPrecompressed(true)
+                .notFoundFile("/missing.html")
+                .build();
+        var cleanUrls = StaticFileHandler.builder()
+                .addPath(root)
+                .preferPrecompressed(true)
+                .cleanUrls(true)
+                .build();
+        var bare = StaticFileHandler.builder()
+                .addPath(root)
+                .preferPrecompressed(true)
+                .build();
+
+        assertVaries(spa.handle(get("/app.js")), 200, "SPA fallback");
+        assertVaries(notFound.handle(get("/app.js")), 404, "404 page");
+        assertVaries(cleanUrls.handle(get("/admin")), 200, "clean URL");
+        assertVaries(bare.handle(get("/app.js")), 404, "404");
+    }
+
+    /**
+     * A sidecar is validated as the file it stands for is: by its {@code Last-Modified} and an {@code ETag} of its own,
+     * and a conditional request of it gets {@code 304}. It got the whole sidecar again (BUG-20261211-18).
+     */
+    @Test
+    void aSidecarAnswersAConditionalRequest() throws Exception {
+        Files.writeString(root.resolve("a.txt"), "hello");
+        Files.write(root.resolve("a.txt.gz"), new byte[] {0x1f, (byte) 0x8b});
+        var handler = handler(false, true);
+        Response ok = handler.handle(get("/a.txt", "Accept-Encoding", "gzip"));
+        assertEquals("gzip", ok.headers().firstOrNull("Content-Encoding"));
+        String etag = ok.headers().firstOrNull("ETag");
+        String lastModified = ok.headers().firstOrNull("Last-Modified");
+        assertNotNull(etag, "a sidecar has an ETag");
+        assertNotNull(lastModified);
+
+        Response byEtag = handler.handle(get("/a.txt", "Accept-Encoding", "gzip", "If-None-Match", etag));
+        Response byDate = handler.handle(get("/a.txt", "Accept-Encoding", "gzip", "If-Modified-Since", lastModified));
+
+        for (Response notModified : new Response[] {byEtag, byDate}) {
+            assertEquals(304, notModified.status().code());
+            assertEquals(etag, notModified.headers().firstOrNull("ETag"));
+            assertEquals(lastModified, notModified.headers().firstOrNull("Last-Modified"));
+            assertEquals("Accept-Encoding", notModified.headers().firstOrNull("Vary"));
+            assertEquals(CACHE_CONTROL, notModified.headers().firstOrNull("Cache-Control"));
+        }
+        Response otherTag = handler.handle(get("/a.txt", "Accept-Encoding", "gzip", "If-None-Match", "\"other\""));
+        assertEquals(200, otherTag.status().code());
+    }
+
+    /**
+     * {@code If-Modified-Since} is ignored when the request has {@code If-None-Match} (RFC 9110 §13.1.3): a tag that
+     * does not match asks for the whole file, whatever the date. It got {@code 304} (BUG-20261211-18).
+     */
+    @Test
+    void ifModifiedSinceIsIgnoredWithIfNoneMatch() throws Exception {
+        Files.writeString(root.resolve("a.txt"), "hello");
+        var handler = handler(false, false);
+        String lastModified = handler.handle(get("/a.txt")).headers().firstOrNull("Last-Modified");
+
+        Response response =
+                handler.handle(get("/a.txt", "If-None-Match", "\"stale\"", "If-Modified-Since", lastModified));
+
+        assertEquals(200, response.status().code());
+    }
+
+    /**
+     * Behind {@link Filter#gzip()}, the {@code 304} of a compressed {@code 200} carries the weak {@code ETag} and the
+     * {@code Vary} that {@code 200} had: it kept the strong tag and had no {@code Vary}, which a cache could not match
+     * with its stored response (RFC 9111 §4.3.4, BUG-20261211-17). The {@code 304} of an uncompressed {@code 200} is
+     * left as it is.
+     */
+    @Test
+    void theNotModifiedOfACompressedResponseCarriesItsWeakETagAndVary() throws Exception {
+        Files.writeString(root.resolve("big.txt"), "x".repeat(4096));
+        Files.writeString(root.resolve("small.txt"), "x");
+        var handler = Filter.gzip().apply(handler(true, false));
+
+        Response ok = handler.handle(get("/big.txt", "Accept-Encoding", "gzip"));
+        String etag = ok.headers().firstOrNull("ETag");
+        assertTrue(etag.startsWith("W/"), etag);
+        assertEquals("Accept-Encoding", ok.headers().firstOrNull("Vary"));
+        Response notModified = handler.handle(get("/big.txt", "Accept-Encoding", "gzip", "If-None-Match", etag));
+        assertEquals(304, notModified.status().code());
+        assertEquals(etag, notModified.headers().firstOrNull("ETag"));
+        assertEquals("Accept-Encoding", notModified.headers().firstOrNull("Vary"));
+
+        Response small = handler.handle(get("/small.txt", "Accept-Encoding", "gzip"));
+        String strong = small.headers().firstOrNull("ETag");
+        assertFalse(strong.startsWith("W/"), strong);
+        Response smallNotModified =
+                handler.handle(get("/small.txt", "Accept-Encoding", "gzip", "If-None-Match", strong));
+        assertEquals(304, smallNotModified.status().code());
+        assertEquals(strong, smallNotModified.headers().firstOrNull("ETag"));
+        assertNull(smallNotModified.headers().firstOrNull("Vary"), "the 200 did not vary");
+    }
+
+    private static void assertVaries(Response response, int status, String what) {
+        assertEquals(status, response.status().code(), what);
+        assertEquals("Accept-Encoding", response.headers().firstOrNull("Vary"), what);
     }
 
     private Handler handler(boolean cached, boolean precompressed) {

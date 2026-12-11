@@ -5,6 +5,60 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-16 — `StaticFileHandler`: the fallbacks of a path with a sidecar had no `Vary`
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-api` (`StaticFileHandler.handle`, `serveCleanUrl`, `serveConfiguredFallback`)
+- **Origin**: noticed while reviewing the `304` fix (BUG-20261210-142); reproduced in a unit test
+- **Symptom**: with `preferPrecompressed(true)`, a path whose only file is a sidecar (`app.js.br`) is answered with
+  the sidecar when the client accepts `br`, and with the SPA fallback, a clean URL, the 404 page or a bare `404`
+  when it does not. Those answers carried no `Vary: Accept-Encoding`: a shared cache could keep `index.html` as the
+  answer of `/app.js` and serve it to every client, those that accept `br` included.
+- **Minimal repro**: `StaticFileHandlerNotModifiedTest.theFallbacksOfAPathThatMayBeServedPrecompressedVaryOnAcceptEncoding`:
+  `GET /app.js` with only `app.js.br` and an SPA fallback: `200` without `Vary`.
+- **Cause**: only the file path itself passed `mayServePrecompressed(relative)` on; the fallbacks were served with
+  `varies` set to `false`.
+- **Fix**: `handle` computes `mayServePrecompressed(relative)` once and passes it to every answer of the path: the
+  file, the clean URL, the SPA fallback, the 404 page and the bare `404`.
+
+## BUG-20261211-17 — `Filter.gzip()`: the `304` of a compressed answer kept its strong `ETag` and had no `Vary`
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-api` (`Filter.gzip`)
+- **Origin**: noticed while reviewing the `304` fix (BUG-20261210-142); reproduced in a unit test
+- **Symptom**: behind `Filter.gzip()`, a compressed `200` carries `W/"tag"` and `Vary: Accept-Encoding`, but the
+  `304` that revalidates it went through the filter untouched: strong `"tag"` and no `Vary`. A cache that updates
+  its stored response from a `304` (RFC 9111 §4.3.4) could not match the two, and RFC 9110 §15.4.5 asks the `304` to
+  carry the `ETag` and `Vary` of the `200`.
+- **Minimal repro**: `StaticFileHandlerNotModifiedTest.theNotModifiedOfACompressedResponseCarriesItsWeakETagAndVary`:
+  a cached 4 KiB text file behind the filter, revalidated with its weak tag: `304` with the strong tag.
+- **Cause**: the filter only looked at responses it could compress; a `304` has no body.
+- **Fix**: a `304` that stands for a compressed `200` gets the weak `ETag` and the `Vary` too. The filter tells by
+  the client's `If-None-Match`, which gives back the weak form of the tag it got compressed; with no strong tag or no
+  `If-None-Match` to tell, it adds them to any `304` whose `200` it could have compressed (gzip accepted, no
+  `Content-Encoding`, no `no-transform`, a compressible or absent `Content-Type`). The `304` of a `200` below the
+  threshold, revalidated with its strong tag, is left as it is.
+
+## BUG-20261211-18 — `StaticFileHandler`: sidecars were not revalidated, and `If-Modified-Since` won over `If-None-Match`
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-api` (`StaticFileHandler.serveEncoded`, `serveResource`, `serveCached`)
+- **Origin**: noticed while reviewing the `304` fix (BUG-20261210-142); reproduced in unit tests
+- **Symptom**: a pre-compressed sidecar carried `Last-Modified` and no `ETag`, and ignored the conditional fields:
+  every revalidation got the whole sidecar again. A file read from its source answered `304` to a request whose
+  `If-None-Match` did not match, when its `If-Modified-Since` did: RFC 9110 §13.1.3 asks a server to ignore
+  `If-Modified-Since` when the request has `If-None-Match`.
+- **Minimal repro**: `StaticFileHandlerNotModifiedTest.aSidecarAnswersAConditionalRequest` (no `ETag` on the
+  sidecar) and `ifModifiedSinceIsIgnoredWithIfNoneMatch` (`304` for `If-None-Match: "stale"` and a matching date).
+- **Cause**: `serveEncoded` never looked at the request; `serveResource` read `If-Modified-Since` alone.
+- **Fix**: one rule, `StaticFileHandler.notModified`, for the three ways a file is served: `If-None-Match` decides
+  when the request has one (a file of no tag matches `*` alone), `If-Modified-Since` otherwise. A sidecar gets an
+  `ETag` of its modification time, its size and its coding, as a web server tags a file it does not read, and its
+  `304` carries that `ETag`, `Last-Modified`, `Cache-Control` and `Vary`.
+
 ## BUG-20261211-15 — HTTP/1.1: a malformed request line with an unknown method was answered `501`, the method echoed
 
 - **Date**: 2026-12-11
