@@ -19,12 +19,14 @@
  */
 package io.vidocq.runtime.junit;
 
+import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.BeforeAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
 import org.junit.jupiter.api.extension.TestInstanceFactory;
 import org.junit.jupiter.api.extension.TestInstanceFactoryContext;
+import org.junit.jupiter.api.extension.TestInstancePreDestroyCallback;
 
 import java.net.URI;
 
@@ -33,11 +35,23 @@ import java.net.URI;
  * it runs already; gives JUnit the container's bean as the test instance; resolves {@link VidocqApplication} and
  * {@link VidocqUrl} parameters. The application stops when the test session ends.
  */
-public final class VidocqTestExtension implements BeforeAllCallback, TestInstanceFactory, ParameterResolver {
+public final class VidocqTestExtension implements BeforeAllCallback, AfterAllCallback, TestInstanceFactory,
+        TestInstancePreDestroyCallback, ParameterResolver {
 
     @Override
     public void beforeAll(ExtensionContext context) {
         InProcessApplications.ensure(context.getRequiredTestClass());
+    }
+
+    @Override
+    public void afterAll(ExtensionContext context) {
+        InProcessApplications.afterClass();
+    }
+
+    @Override
+    public void preDestroyTestInstance(ExtensionContext context) {
+        context.getTestInstance().ifPresent(
+                instance -> InProcessApplications.destroy(context.getRequiredTestClass(), instance));
     }
 
     @Override

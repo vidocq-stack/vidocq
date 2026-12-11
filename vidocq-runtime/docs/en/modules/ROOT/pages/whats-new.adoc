@@ -60,6 +60,10 @@ New in the `{project-version}` development line — everything listed here lande
 * *`@VidocqIntegrationTest`* is the new name of the annotation that starts the application in a JVM of its own and
   tests it over HTTP: a test that relied on the former `@VidocqTest` (a JVM option, `module`) moves to it. See
   xref:testing.adoc#which-annotation[Testing an application].
+* *`@VidocqTest` in the test JVM*: a test instance is destroyed with its test (its `@PreDestroy` runs), the context
+  class loader is restored after each class, `url()` names the listener's host, a start that fails to stop does not
+  fail the next class, `vidocq:generate-tests` follows `-DskipTests`, and a `@Nested` class or a parallel run says
+  what is not supported. See xref:testing.adoc#in-process[Testing an application].
 * xref:testing.adoc#test-freeze[*`vidocq:generate-tests`*] [.tag-new]#NEW#, bound by `vidocq-runtime-parent` to
   `process-test-classes`, freezes the build compatible extensions over the test deployment too.
 * *An application `@VidocqTest` starts is in the launch mode `test`*, no longer `dev`: its startup report is the summary, and the dev console is off. `@VidocqTest(properties = "vidocq.launch.mode=dev")` keeps the former launch (Vidocq/vidocq#950).

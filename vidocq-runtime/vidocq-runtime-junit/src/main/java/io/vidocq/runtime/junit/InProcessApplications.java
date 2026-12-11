@@ -47,6 +47,8 @@ final class InProcessApplications {
     private static Running running;
     private static final Map<TestConfiguration, RuntimeException> FAILED_STARTS = new HashMap<>();
 
+    private static final System.Logger LOG = System.getLogger(InProcessApplications.class.getName());
+
     private InProcessApplications() {
     }
 
@@ -65,11 +67,14 @@ final class InProcessApplications {
     /** Stops the running application and closes the layers: the session is over. */
     static void close() {
         synchronized (LOCK) {
-            stopRunning();
-            FAILED_STARTS.clear();
-            if (facade != null) {
-                facade.close();
-                facade = null;
+            try {
+                stopRunning();
+            } finally {
+                FAILED_STARTS.clear();
+                if (facade != null) {
+                    facade.close();
+                    facade = null;
+                }
             }
         }
     }
@@ -90,6 +95,7 @@ final class InProcessApplications {
             }
             TestConfiguration wanted = configuration.get();
             if (running != null && running.configuration().equals(wanted)) {
+                Thread.currentThread().setContextClassLoader(running.layer().loader());
                 return running;
             }
             RuntimeException failed = FAILED_STARTS.get(wanted);
@@ -97,7 +103,13 @@ final class InProcessApplications {
                 throw new IllegalStateException("The application of " + name + " failed to start, with the"
                         + " properties " + wanted.properties() + ": " + failed, failed);
             }
-            stopRunning();
+            try {
+                stopRunning();
+            } catch (RuntimeException e) {
+                // the previous application's stop failure is its own, not the next class's
+                LOG.log(System.Logger.Level.WARNING, "The application of the previous configuration failed to stop: "
+                        + e, e);
+            }
             running = start(wanted, facade.layerOf(wanted).orElseThrow(), facade.directoryOf(wanted));
             return running;
         }
@@ -110,6 +122,11 @@ final class InProcessApplications {
         if (failure.isPresent()) {
             return new IllegalStateException("The application layer of " + name + " could not be created: "
                     + failure.get().getMessage(), failure.get());
+        }
+        if (TestLayerFacade.neverInALayer(name)) {
+            return new IllegalStateException(name + " is in a package that is never loaded from an application layer"
+                    + " (java., javax., jdk., sun., com.sun., org.junit., org.opentest4j., org.apiguardian.,"
+                    + " io.vidocq.runtime.junit.): move the test class to a package of the application.");
         }
         return new IllegalStateException(name + " was loaded by " + testClass.getClassLoader()
                 + ", outside the application layer: the runner gave JUnit the class instead of its name. Run it"
@@ -132,11 +149,12 @@ final class InProcessApplications {
         properties.put("vidocq.chappe.listener.default.port", "0");
         properties.put(PORT_FILE, portFile.toString());
         properties.putAll(configuration.asMap());
+        String host = properties.get("vidocq.chappe.listener.default.host").strip();
         layer.activate();
         LogCapture log = LogCapture.start();
         try {
             VidocqBootstrap bootstrap = VidocqBootstrap.create().properties(properties).configure().start();
-            URI url = url(portFile);
+            URI url = url(portFile, host);
             Running started = new Running(configuration, layer, bootstrap, log, null, portFile);
             VidocqApplication application = VidocqApplication.inProcess(url, log::text,
                     () -> isRunning(started));
@@ -159,13 +177,47 @@ final class InProcessApplications {
     }
 
     /** The URL of the {@code default} listener, from the port file it wrote; {@code null} without one. */
-    private static URI url(Path portFile) {
+    private static URI url(Path portFile, String host) {
         try {
             String port = Files.readString(portFile).strip();
-            return port.isEmpty() ? null : URI.create("http://127.0.0.1:" + Integer.parseInt(port));
+            return port.isEmpty() ? null : baseUrl(host, Integer.parseInt(port));
         } catch (IOException | NumberFormatException _) {
             return null;
         }
+    }
+
+    /**
+     * The URL of a listener bound to {@code host}: an IPv6 address is bracketed, and a wildcard address is reached on
+     * the loopback.
+     */
+    static URI baseUrl(String host, int port) {
+        String bare = host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host;
+        if (bare.isEmpty() || "0.0.0.0".equals(bare) || "::".equals(bare)) {
+            bare = "127.0.0.1";
+        }
+        return URI.create("http://" + (bare.contains(":") ? "[" + bare + "]" : bare) + ":" + port);
+    }
+
+    /** After a test class: the context class loader of the session, which the next class, plain or not, starts with. */
+    static void afterClass() {
+        synchronized (LOCK) {
+            if (facade != null) {
+                Thread.currentThread().setContextClassLoader(facade);
+            }
+        }
+    }
+
+    /** After a test: the instance is destroyed, so are its dependent objects, and its {@code @PreDestroy} runs. */
+    static void destroy(Class<?> testClass, Object instance) {
+        synchronized (LOCK) {
+            if (running != null) {
+                destroyAs(testClass, instance);
+            }
+        }
+    }
+
+    private static <T> void destroyAs(Class<T> testClass, Object instance) {
+        CDI.current().select(testClass).destroy(testClass.cast(instance));
     }
 
     private static void stopRunning() {
@@ -191,6 +243,10 @@ final class InProcessApplications {
     static Object instance(Class<?> testClass) {
         Instance<?> instance = CDI.current().select(testClass);
         if (instance.isUnsatisfied()) {
+            if (testClass.isMemberClass() && !java.lang.reflect.Modifier.isStatic(testClass.getModifiers())) {
+                throw new IllegalStateException(testClass.getName() + " is a @Nested class, and a @Nested class is not"
+                        + " a bean of the application: keep @VidocqTest tests flat, or use @VidocqIntegrationTest.");
+            }
             throw new IllegalStateException(testClass.getName() + " is not a bean of the application: compile the"
                     + " tests with the Vauban processor, as vidocq-runtime-parent does, and do not veto the class; an"
                     + " annotation of your own that carries @VidocqTest is a @Stereotype too; or use"

@@ -65,7 +65,7 @@ final class TestLayerFacade extends ClassLoader {
 
     @Override
     protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-        if (NEVER_IN_A_LAYER.stream().noneMatch(name::startsWith)) {
+        if (!neverInALayer(name)) {
             Optional<TestConfiguration> configuration = TestConfiguration.of(name, getParent());
             if (configuration.isPresent()) {
                 TestApplicationLayer layer = layer(configuration.get(), name);
@@ -76,6 +76,11 @@ final class TestLayerFacade extends ClassLoader {
             }
         }
         return super.loadClass(name, resolve);
+    }
+
+    /** Whether {@code className} is in a package that is never loaded from an application layer. */
+    static boolean neverInALayer(String className) {
+        return NEVER_IN_A_LAYER.stream().anyMatch(className::startsWith);
     }
 
     /** The layer of {@code configuration}, created for {@code className}; {@code null} when that failed. */
@@ -147,8 +152,9 @@ final class TestLayerFacade extends ClassLoader {
     }
 
     /**
-     * The main output of the module: {@code classes} next to {@code test-classes} (Maven), else the first directory
-     * of the module path that holds a module descriptor (an IDE's own output directories).
+     * The main output of the module: {@code classes} next to {@code test-classes} (Maven), {@code out/production/<m>}
+     * next to {@code out/test/<m>} (IntelliJ IDEA), else the one directory of the module path that holds a module
+     * descriptor. Several of them are not told apart: none is taken, rather than a sibling module's.
      */
     static Optional<Path> mainRoot(Path testRoot) {
         Path name = testRoot.getFileName();
@@ -158,6 +164,15 @@ final class TestLayerFacade extends ClassLoader {
                 return Optional.of(classes);
             }
         }
+        Path out = testRoot.getParent();
+        if (name != null && out != null && out.getFileName() != null && "test".equals(out.getFileName().toString())
+                && out.getParent() != null) {
+            Path production = out.getParent().resolve("production").resolve(name);
+            if (Files.isDirectory(production)) {
+                return Optional.of(production);
+            }
+        }
+        List<Path> candidates = new ArrayList<>();
         String modulePath = System.getProperty("jdk.module.path", "");
         StringTokenizer entries = new StringTokenizer(modulePath, File.pathSeparator);
         while (entries.hasMoreTokens()) {
@@ -167,10 +182,10 @@ final class TestLayerFacade extends ClassLoader {
             }
             Path candidate = Path.of(entry);
             if (!candidate.equals(testRoot) && Files.isRegularFile(candidate.resolve("module-info.class"))) {
-                return Optional.of(candidate);
+                candidates.add(candidate);
             }
         }
-        return Optional.empty();
+        return candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty();
     }
 
     /** The modules the application's module reads and opens its packages to: JUnit, the test libraries, this one. */

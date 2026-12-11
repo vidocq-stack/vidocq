@@ -110,6 +110,11 @@ class HelloResourceTest {
   that phase starts as without a freeze, and the startup report says so (`-Dvidocq.startup.report=detailed`).
 * **Dev services** reach the application as under `@VidocqIntegrationTest`: their keys are system properties of the
   test JVM, which the application reads.
+* **Each test instance is destroyed** with its test, as any `@Dependent` bean is: its `@PreDestroy` runs. After a
+  test class, the context class loader is the one of before the application started, so a plain class that runs next
+  does not see the application's classes.
+* `VidocqApplication.close()` does nothing for this application, which the next classes share; it stops when the
+  test run ends.
 * `VidocqApplication.log()` gives what the application logged since its start (the records of `java.util.logging`,
   which `System.Logger` writes to); the test JVM's own output keeps them as well.
 
@@ -134,8 +139,18 @@ class HelloResourceTest {
   so.
 * The tests run from the build output of their module (`target/test-classes` next to `target/classes`, or the output
   directories of the IDE on the module path), on the JUnit Platform launcher, as Surefire and IntelliJ IDEA run them.
-* One application runs at a time in the test JVM; the test classes of a run are not run in parallel.
-* A `@Nested` class is not a bean: keep `@VidocqTest` tests flat.
+* One application runs at a time in the test JVM, so the test classes of a run do not run in parallel: with
+  `junit.jupiter.execution.parallel.enabled=true`, the session logs a warning, and one configuration starts while
+  another still runs its tests.
+* A `@Nested` class is not a bean: it fails, naming `@Nested`; keep `@VidocqTest` tests flat.
+* The URL of the application names the host its listener is bound to: `127.0.0.1` by default, and the host that
+  `vidocq.chappe.listener.default.host` in `properties` gives (an IPv6 address in brackets, a wildcard address
+  reached on the loopback).
+* The main output of the module is `target/classes` next to `target/test-classes`, `out/production/<module>` next
+  to `out/test/<module>` (IntelliJ IDEA), else the one module output on the module path. Several of them are not
+  told apart: none is taken, rather than a sibling module's.
+* A test class in a package that starts with `java.`, `javax.`, `jdk.`, `sun.`, `com.sun.`, `org.junit.`,
+  `org.opentest4j.`, `org.apiguardian.` or `io.vidocq.runtime.junit.` is never loaded from the application layer.
 * [[composed]]An annotation of your own that carries `@VidocqTest` (`@AcmeTest` on every test class, for instance)
   works one level deep, and is a `@Stereotype` too: CDI makes a class a bean through a stereotype, and an annotation
   that is not one does not pass `@VidocqTest`'s on.

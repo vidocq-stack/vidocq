@@ -142,6 +142,18 @@ class VidocqGenerateTestsMojoTest {
     }
 
     @Test
+    void skipTestsLeavesTheTestOutputAlone() throws Exception {
+        Files.createDirectories(testClasses.resolve("META-INF"));
+        Files.writeString(testClasses.resolve("META-INF/vauban-beans.list"), Hello.class.getName() + "\n");
+        VidocqGenerateTestsMojo mojo = mojo(new RecordingLog(), true);
+        set(mojo, "skipTests", true);
+
+        mojo.execute();
+
+        assertFalse(Files.exists(testClasses.resolve(FrozenExtensions.PATH)), "no tests run: no record is needed");
+    }
+
+    @Test
     void noTestClassesNoRecord() throws Exception {
         RecordingLog log = new RecordingLog();
 

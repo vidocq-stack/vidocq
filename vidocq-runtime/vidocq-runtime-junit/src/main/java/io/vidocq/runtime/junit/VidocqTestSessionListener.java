@@ -37,6 +37,7 @@ import java.util.Properties;
 public final class VidocqTestSessionListener implements LauncherSessionListener {
 
     static final String ORDER = "junit.jupiter.testclass.order.default";
+    static final String PARALLEL = "junit.jupiter.execution.parallel.enabled";
 
     private static int depth;
     private static ClassLoader before;
@@ -61,6 +62,11 @@ public final class VidocqTestSessionListener implements LauncherSessionListener 
         TestLayerFacade facade = new TestLayerFacade(before);
         InProcessApplications.open(facade);
         thread.setContextClassLoader(facade);
+        if (parallelRequested(before)) {
+            System.getLogger(VidocqTestSessionListener.class.getName()).log(System.Logger.Level.WARNING,
+                    "{0} is on: the test classes of @VidocqTest do not run in parallel; one configuration starts"
+                            + " while another still runs its tests.", PARALLEL);
+        }
         if (System.getProperty(ORDER) == null && !setInPlatformProperties(before)) {
             System.setProperty(ORDER, VidocqTestClassOrderer.class.getName());
             orderSet = true;
@@ -83,16 +89,26 @@ public final class VidocqTestSessionListener implements LauncherSessionListener 
         }
     }
 
+    /** Whether the run asks JUnit to execute in parallel, by a system property or {@code junit-platform.properties}. */
+    static boolean parallelRequested(ClassLoader loader) {
+        return "true".equalsIgnoreCase(System.getProperty(PARALLEL))
+                || "true".equalsIgnoreCase(platformProperty(loader, PARALLEL));
+    }
+
     private static boolean setInPlatformProperties(ClassLoader loader) {
+        return platformProperty(loader, ORDER) != null;
+    }
+
+    private static String platformProperty(ClassLoader loader, String key) {
         try (InputStream in = loader == null ? null : loader.getResourceAsStream("junit-platform.properties")) {
             if (in == null) {
-                return false;
+                return null;
             }
             Properties properties = new Properties();
             properties.load(in);
-            return properties.containsKey(ORDER);
+            return properties.getProperty(key);
         } catch (IOException _) {
-            return false;
+            return null;
         }
     }
 }

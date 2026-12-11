@@ -63,6 +63,10 @@ public class VidocqGenerateTestsMojo extends AbstractMojo {
     @Parameter(property = "vidocq.generate.skip", defaultValue = "false")
     private boolean skip;
 
+    /** No test runs ({@code -DskipTests}), so no test record is needed. */
+    @Parameter(property = "skipTests", defaultValue = "false")
+    private boolean skipTests;
+
     /** {@code false} leaves no test record, and removes the one an earlier build left. */
     @Parameter(property = "vidocq.freezeExtensions", defaultValue = "true")
     private boolean freezeExtensions;
@@ -74,6 +78,10 @@ public class VidocqGenerateTestsMojo extends AbstractMojo {
     @Override
     public void execute() {
         if (PomModule.skipped(project, "generate-tests", getLog())) {
+            return;
+        }
+        if (skipTests) {
+            getLog().info("Vidocq - vidocq:generate-tests skipped (skipTests)");
             return;
         }
         if (skip) {
