@@ -35,6 +35,7 @@ import org.eclipse.microprofile.jwt.JsonWebToken;
  * <ul>
  *   <li>{@code GET /secured/admin} — {@code @RolesAllowed("admin")}: 401 without token,
  *       403 if token without the group {@code admin}, 200 otherwise. Returns the name + groups of the injected JWT.</li>
+ *   <li>{@code GET /secured/admin-twice} — {@code @RolesAllowed({"admin", "admin"})}: as {@code /secured/admin}.</li>
  *   <li>{@code GET /secured/public} — {@code @PermitAll}: 200 always, returns the name
  *       of the principal (anonymous if no token).</li>
  * </ul>
@@ -52,6 +53,14 @@ public class SecuredResource {
     @RolesAllowed("admin")
     public String admin() {
         return "admin-ok name=" + jwt.getName() + " groups=" + jwt.getGroups();
+    }
+
+    /** A role named twice is required once (BUG-20261210-134). */
+    @GET
+    @Path("/admin-twice")
+    @RolesAllowed({"admin", "admin"})
+    public String adminTwice() {
+        return "admin-twice-ok";
     }
 
     @GET

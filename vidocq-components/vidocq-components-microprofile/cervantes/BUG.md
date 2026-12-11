@@ -682,3 +682,135 @@ inconsistent non-default values for both the value and standard elements".
 `CervantesClaimExtension` reports an error for such an injection point, with its place and both names. Where Vauban's
 processor runs, the compilation fails; elsewhere the start throws the `DeploymentException`. The same name in both
 members is accepted, as is either one alone.
+
+## BUG-20261210-131 — The class-level `@RolesAllowed` of an interface is ignored
+
+- **Opening date**: 2026-12-10
+- **Status**: FIXED (fix/cervantes-class-roles)
+
+### Symptom
+
+`@RolesAllowed("admin") interface ReportApi { @GET @Path("/report") String report(); }`, implemented by a resource
+class without a security annotation: `GET /report` answers 200 without a token.
+
+### Minimal repro
+
+`RolesAllowedEnforcementTest`, section "class-level annotation of an interface" (3 of its 5 tests failed),
+`CervantesJwtIntegrationTest.classLevelRolesAllowedOfTheInterface_protectsItsImplementation` on the
+assembled runtime: 200 where 401 was expected.
+
+### Cause
+
+`RolesAllowedDynamicFeature` read the method-level annotations of the interface method (BUG-20261204-13 of Cassini),
+but the class-level ones of the resource class only.
+
+### Fix
+
+The class-level annotation of each interface or superclass whose method the method that runs implements or overrides
+counts, when that method carries none, and the most restrictive applies (see BUG-20261210-133).
+
+## BUG-20261210-132 — The class-level `@RolesAllowed` of the superclass that declares an inherited method is ignored
+
+- **Opening date**: 2026-12-10
+- **Status**: FIXED (fix/cervantes-class-roles)
+
+### Symptom
+
+`@RolesAllowed("admin") abstract class AdminBase { @GET @Path("/legacy") public String legacy() {...} }` and
+`@Path("/sub") class AdminSubResource extends AdminBase {}`: `GET /sub/legacy` answers 200 without a token. With a
+class-level `@RolesAllowed("other")` on the subclass, `other` was required instead of `admin`.
+
+### Minimal repro
+
+`RolesAllowedEnforcementTest`, section "class-level annotation of the superclass that declares the method" (5 of its
+7 tests failed), `CervantesJwtIntegrationTest.classLevelRolesAllowedOfTheSuperclass_protectsTheMethodASubclassInherits`.
+
+### Cause
+
+The class-level annotation was read on `ResourceInfo.getResourceClass()` only. Jakarta Annotations 2.1, "Inheritance
+of class-level annotations": a class-level `@RolesAllowed`, `@PermitAll` or `@DenyAll` applies to the methods the class
+declares, the ones a subclass inherits included.
+
+### Fix
+
+The class-level annotation of the class that declares the method that runs counts first. The one of the resource class
+counts too, which Jakarta Annotations does not ask: a method inherited from an unannotated superclass keeps the
+constraint of the resource class, as before and as JAX-RS implementations do. An override without an annotation keeps
+the class-level annotation of the superclass that declares the overridden method.
+
+## BUG-20261210-133 — An inherited `@PermitAll` lifts the class-level `@RolesAllowed` of the resource class
+
+- **Opening date**: 2026-12-10
+- **Status**: FIXED (fix/cervantes-class-roles)
+
+### Symptom
+
+`interface StatusApi { @GET @Path("/status") @PermitAll String status(); }` implemented by
+`@RolesAllowed("user") class UserStatusResource`: `GET /status` answers 200 without a token. An inherited
+`@RolesAllowed` lifted a class-level `@DenyAll` the same way.
+
+### Minimal repro
+
+`RolesAllowedEnforcementTest`, section "an inherited method-level annotation never loosens a class-level one" (3 of
+its 8 tests failed),
+`CervantesJwtIntegrationTest.permitAllOfTheInterfaceMethod_doesNotLiftTheClassLevelRolesAllowedOfTheImplementation`.
+
+### Cause
+
+The first annotation found on the method or on a method it implements or overrides counted as the method level, and
+beat any class-level annotation. Jakarta Annotations says nothing of an annotation on an interface method, which Java
+does not inherit; Jakarta REST 4.0 §3.6 lets the JAX-RS annotations live there, not the security ones.
+
+### Fix
+
+Decided: the annotation on the method that runs still wins over every class-level one. Without one, the annotations of
+the interface or superclass methods and the class-level ones all count, and the most restrictive wins: `@DenyAll` over
+`@RolesAllowed` over `@PermitAll`. Between two `@RolesAllowed`, the method-level one wins, and otherwise the class that
+declares the method that runs. Documented in `usage.adoc#annotation-precedence`.
+
+## BUG-20261210-134 — A role named twice in `@RolesAllowed` opens the method to everyone
+
+- **Opening date**: 2026-12-10
+- **Status**: FIXED (fix/cervantes-class-roles)
+
+### Symptom
+
+`@RolesAllowed({"admin", "admin"})`: the method answers 200 without a token.
+
+### Minimal repro
+
+`RolesAllowedEnforcementTest.aRoleNamedTwice_isRequiredOnce` (an `IllegalArgumentException` out of `configure`),
+`CervantesJwtIntegrationTest.aRoleNamedTwice_isStillRequired` on the assembled runtime: 200 where 401 was expected.
+
+### Cause
+
+`Set.of(roles.value())` throws on a duplicate element, and Cassini's `FilterRegistry.configure` catches a
+`RuntimeException` of a dynamic feature and binds nothing (BUG-20261210-135).
+
+### Fix
+
+`Set.copyOf(Arrays.asList(roles.value()))`.
+
+## BUG-20261210-135 — A method whose security annotations cannot be read is left open
+
+- **Opening date**: 2026-12-10
+- **Status**: FIXED in Cervantes (fix/cervantes-class-roles); the cause in Cassini stays OPEN
+
+### Symptom
+
+Any exception thrown while `RolesAllowedDynamicFeature` reads a method's annotations (BUG-20261210-134, a
+`TypeNotPresentException` from an annotation that names a missing class) leaves the method without a filter: open.
+
+### Minimal repro
+
+`RolesAllowedEnforcementTest.aMethodWhoseAnnotationsCannotBeRead_isRefusedToEveryone`: the exception came out of
+`configure`. On Cassini, `FilterRegistry.configure` catches it ("a failing feature registers nothing").
+
+### Cause
+
+Cassini fails open on a failing dynamic feature. Cervantes is the feature that decides who may call the method.
+
+### Fix
+
+`RolesAllowedDynamicFeature.configure` catches a `RuntimeException`, logs it at `ERROR` and registers the `@DenyAll`
+filter. Open: Cassini still binds nothing for any other dynamic feature that fails, a security one among them.

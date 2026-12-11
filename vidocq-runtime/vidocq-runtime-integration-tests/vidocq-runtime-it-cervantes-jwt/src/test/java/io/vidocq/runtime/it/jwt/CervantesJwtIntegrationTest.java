@@ -98,6 +98,9 @@ class CervantesJwtIntegrationTest {
     public static JavaArchive createDeployment() {
         return ShrinkWrap.create(JavaArchive.class, "cervantes-jwt-it.jar")
                 .addClass(SecuredResource.class)
+                // Class-level annotations of an interface and of a superclass (BUG-20261210-131 to -133).
+                .addClasses(ReportApi.class, ReportResource.class, AdminBase.class, AdminSubResource.class,
+                        StatusApi.class, UserStatusResource.class)
                 // Cervantes classes to include so Cassini/Vauban can scan them in
                 // the isolated Arquillian deployment (they are on the classpath via Maven deps,
                 // but Vidocq Arquillian scoping requires their explicit presence —
@@ -156,6 +159,45 @@ class CervantesJwtIntegrationTest {
         var resp = httpGet("/secured/public", null);
         assertEquals(200, resp.statusCode, "@PermitAll should be accessible without a token: " + resp.body);
         assertTrue(resp.body.startsWith("public-ok"), "Unexpected response: " + resp.body);
+    }
+
+    // ============================================================
+    //  Class-level annotations of an interface and of a superclass
+    // ============================================================
+    @Test
+    void classLevelRolesAllowedOfTheInterface_protectsItsImplementation() throws Exception {
+        assertAdminOnly("/inherited/api/report", "report-ok");
+    }
+
+    @Test
+    void classLevelRolesAllowedOfTheSuperclass_protectsTheMethodASubclassInherits() throws Exception {
+        assertAdminOnly("/inherited/sub/legacy", "legacy-ok");
+    }
+
+    @Test
+    void permitAllOfTheInterfaceMethod_doesNotLiftTheClassLevelRolesAllowedOfTheImplementation() throws Exception {
+        assertEquals(401, httpGet("/inherited/user/status", null).statusCode);
+        String guest = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "carol", List.of("guest"));
+        assertEquals(403, httpGet("/inherited/user/status", guest).statusCode);
+        String user = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "alice", List.of("user"));
+        var resp = httpGet("/inherited/user/status", user);
+        assertEquals(200, resp.statusCode, resp.body);
+        assertEquals("status-ok", resp.body);
+    }
+
+    @Test
+    void aRoleNamedTwice_isStillRequired() throws Exception {
+        assertAdminOnly("/secured/admin-twice", "admin-twice-ok");
+    }
+
+    private void assertAdminOnly(String path, String body) throws Exception {
+        assertEquals(401, httpGet(path, null).statusCode, path + " without a token");
+        String user = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "alice", List.of("user"));
+        assertEquals(403, httpGet(path, user).statusCode, path + " with a token without 'admin'");
+        String admin = TestJwt.signRs256(PRIVATE_KEY, ISSUER, "bob", List.of("admin"));
+        var resp = httpGet(path, admin);
+        assertEquals(200, resp.statusCode, path + " with 'admin': " + resp.body);
+        assertEquals(body, resp.body);
     }
 
     // ============================================================

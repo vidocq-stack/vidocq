@@ -83,6 +83,122 @@ class RolesAllowedEnforcementTest {
         @Override public void delete() { /* stub: only its security annotations are read */ }
     }
 
+    /*
+     * Class-level annotations (Jakarta Annotations 2.1): the one of the type that declares the method applies, an
+     * interface included, and an inherited annotation never loosens a class-level one.
+     */
+
+    @RolesAllowed("api")
+    interface ClassSecuredApi {
+        void list();
+        @PermitAll void health();
+        @RolesAllowed("admin") void purge();
+        @DenyAll void drop();
+    }
+
+    static class ClassSecuredApiResource implements ClassSecuredApi {
+        @Override public void list() { /* stub: only its security annotations are read */ }
+        @Override public void health() { /* stub: only its security annotations are read */ }
+        @Override public void purge() { /* stub: only its security annotations are read */ }
+        @Override public void drop() { /* stub: only its security annotations are read */ }
+    }
+
+    static class OpenedClassSecuredApiResource implements ClassSecuredApi {
+        @Override @PermitAll public void list() { /* stub: only its security annotations are read */ }
+        @Override public void health() { /* stub: only its security annotations are read */ }
+        @Override public void purge() { /* stub: only its security annotations are read */ }
+        @Override public void drop() { /* stub: only its security annotations are read */ }
+    }
+
+    @PermitAll
+    static class PermitAllClassSecuredApiResource extends ClassSecuredApiResource { }
+
+    /** Declares {@code list()} without implementing the interface: its subclass does. */
+    static class ListingBase {
+        public void list() { /* stub: only its security annotations are read */ }
+    }
+
+    static class ListingThroughSuperclass extends ListingBase implements ClassSecuredApi {
+        @Override public void health() { /* stub: only its security annotations are read */ }
+        @Override public void purge() { /* stub: only its security annotations are read */ }
+        @Override public void drop() { /* stub: only its security annotations are read */ }
+    }
+
+    @RolesAllowed("staff")
+    static class StaffBase {
+        public void report() { /* stub: only its security annotations are read */ }
+        @PermitAll public void ping() { /* stub: only its security annotations are read */ }
+        @RolesAllowed("auditor") public void audit() { /* stub: only its security annotations are read */ }
+        public void overridden() { /* stub: only its security annotations are read */ }
+    }
+
+    static class UnannotatedStaffSub extends StaffBase {
+        @Override public void overridden() { /* stub: only its security annotations are read */ }
+    }
+
+    @PermitAll
+    static class PermitAllStaffSub extends StaffBase {
+        public void own() { /* stub: only its security annotations are read */ }
+    }
+
+    @RolesAllowed("admin")
+    static class AdminStaffSub extends StaffBase {
+        public void own() { /* stub: only its security annotations are read */ }
+    }
+
+    @DenyAll
+    static class DeniedBase {
+        public void legacy() { /* stub: only its security annotations are read */ }
+    }
+
+    static class UnannotatedDeniedSub extends DeniedBase { }
+
+    static class PlainBase {
+        public void legacy() { /* stub: only its security annotations are read */ }
+    }
+
+    @RolesAllowed("user")
+    static class UserPlainSub extends PlainBase { }
+
+    @PermitAll
+    static class PermitAllBase {
+        public void legacy() { /* stub: only its security annotations are read */ }
+    }
+
+    @RolesAllowed("user")
+    static class UserPermitAllSub extends PermitAllBase { }
+
+    interface PublicApi {
+        @PermitAll void status();
+        @RolesAllowed("admin") void purge();
+        @DenyAll void wipe();
+        void plain();
+    }
+
+    @RolesAllowed("user")
+    static class UserPublicApiResource implements PublicApi {
+        @Override public void status() { /* stub: only its security annotations are read */ }
+        @Override public void purge() { /* stub: only its security annotations are read */ }
+        @Override public void wipe() { /* stub: only its security annotations are read */ }
+        @Override public void plain() { /* stub: only its security annotations are read */ }
+    }
+
+    @DenyAll
+    static class DeniedPublicApiResource implements PublicApi {
+        @Override public void status() { /* stub: only its security annotations are read */ }
+        @Override public void purge() { /* stub: only its security annotations are read */ }
+        @Override public void wipe() { /* stub: only its security annotations are read */ }
+        @Override @RolesAllowed("ops") public void plain() { /* stub: only its security annotations are read */ }
+    }
+
+    @PermitAll
+    static class PermitAllPublicApiResource implements PublicApi {
+        @Override public void status() { /* stub: only its security annotations are read */ }
+        @Override public void purge() { /* stub: only its security annotations are read */ }
+        @Override public void wipe() { /* stub: only its security annotations are read */ }
+        @Override public void plain() { /* stub: only its security annotations are read */ }
+    }
+
     // --- helpers ---
 
     private static ContainerRequestFilter filterFor(Class<?> clazz, String method) throws Exception {
@@ -90,6 +206,21 @@ class RolesAllowedEnforcementTest {
         new RolesAllowedDynamicFeature()
                 .configure(CassiniTestDoubles.resourceInfo(clazz, clazz.getMethod(method)), ctx);
         return ctx.registered.isEmpty() ? null : (ContainerRequestFilter) ctx.registered.get(0);
+    }
+
+    /** Asserts that {@code method} of {@code clazz} lets a caller with {@code granted} in and refuses the others. */
+    private static void assertRequires(Class<?> clazz, String method, String granted) throws Exception {
+        ContainerRequestFilter filter = filterFor(clazz, method);
+        assertNotNull(filter, clazz.getSimpleName() + "." + method + " must not be open");
+        assertEquals(200, statusFor(filter, user("alice", granted)));
+        assertEquals(403, statusFor(filter, user("bob", "someone-else")));
+        assertEquals(401, statusFor(filter, null));
+    }
+
+    private static void assertDenied(Class<?> clazz, String method) throws Exception {
+        ContainerRequestFilter filter = filterFor(clazz, method);
+        assertNotNull(filter, clazz.getSimpleName() + "." + method + " must not be open");
+        assertEquals(403, statusFor(filter, user("alice", "admin", "user", "staff", "api", "ops", "auditor")));
     }
 
     private static int statusFor(ContainerRequestFilter filter, SecurityContext sc) throws Exception {
@@ -139,6 +270,151 @@ class RolesAllowedEnforcementTest {
         assertNotNull(filter);
         assertEquals(200, statusFor(filter, user("alice", "auditor")));
         assertEquals(403, statusFor(filter, user("bob", "admin")));
+    }
+
+    // --- class-level annotation of an interface (BUG-20261210-131) ---
+
+    @Test
+    void classLevelRolesAllowedOfTheInterface_appliesToTheMethodsItDeclares() throws Exception {
+        assertRequires(ClassSecuredApiResource.class, "list", "api");
+    }
+
+    @Test
+    void methodLevelAnnotationsOfTheInterface_beatItsClassLevelOne() throws Exception {
+        assertNull(filterFor(ClassSecuredApiResource.class, "health"));
+        assertRequires(ClassSecuredApiResource.class, "purge", "admin");
+        assertDenied(ClassSecuredApiResource.class, "drop");
+    }
+
+    @Test
+    void anAnnotationOnTheMethodThatRuns_beatsTheClassLevelOneOfTheInterface() throws Exception {
+        assertNull(filterFor(OpenedClassSecuredApiResource.class, "list"));
+    }
+
+    @Test
+    void classLevelPermitAllOfTheImplementation_doesNotLiftTheClassLevelRolesAllowedOfTheInterface() throws Exception {
+        assertRequires(PermitAllClassSecuredApiResource.class, "list", "api");
+    }
+
+    @Test
+    void classLevelRolesAllowedOfTheInterface_appliesToAMethodInheritedFromASuperclassThatDoesNotImplementIt()
+            throws Exception {
+        assertRequires(ListingThroughSuperclass.class, "list", "api");
+    }
+
+    // --- class-level annotation of the superclass that declares the method (BUG-20261210-132) ---
+
+    @Test
+    void classLevelRolesAllowedOfTheDeclaringSuperclass_appliesToAnInheritedMethod() throws Exception {
+        assertRequires(UnannotatedStaffSub.class, "report", "staff");
+    }
+
+    @Test
+    void classLevelDenyAllOfTheDeclaringSuperclass_appliesToAnInheritedMethod() throws Exception {
+        assertDenied(UnannotatedDeniedSub.class, "legacy");
+    }
+
+    @Test
+    void methodLevelAnnotationsOfTheDeclaringSuperclass_beatItsClassLevelOne() throws Exception {
+        assertNull(filterFor(UnannotatedStaffSub.class, "ping"));
+        assertRequires(UnannotatedStaffSub.class, "audit", "auditor");
+    }
+
+    @Test
+    void classLevelPermitAllOfTheSubclass_doesNotOpenAMethodItInherits() throws Exception {
+        assertRequires(PermitAllStaffSub.class, "report", "staff");
+        assertNull(filterFor(PermitAllStaffSub.class, "own"));
+    }
+
+    /** Jakarta Annotations: the class-level annotation of the class that declares the method applies to it. */
+    @Test
+    void classLevelRolesAllowedOfTheDeclaringSuperclass_beatsTheOneOfTheSubclass() throws Exception {
+        assertRequires(AdminStaffSub.class, "report", "staff");
+        assertRequires(AdminStaffSub.class, "own", "admin");
+    }
+
+    /** Stricter than Jakarta Annotations, as before: the class-level annotation of the resource class still counts. */
+    @Test
+    void classLevelRolesAllowedOfTheSubclass_appliesToAnInheritedMethodItsSuperclassLeavesOpen() throws Exception {
+        assertRequires(UserPlainSub.class, "legacy", "user");
+        assertRequires(UserPermitAllSub.class, "legacy", "user");
+    }
+
+    @Test
+    void anOverrideWithoutAnnotation_keepsTheClassLevelRolesAllowedOfTheSuperclassThatDeclaresIt() throws Exception {
+        assertRequires(UnannotatedStaffSub.class, "overridden", "staff");
+    }
+
+    // --- an inherited method-level annotation never loosens a class-level one (BUG-20261210-133) ---
+
+    @Test
+    void inheritedPermitAll_doesNotLiftTheClassLevelRolesAllowedOfTheImplementation() throws Exception {
+        assertRequires(UserPublicApiResource.class, "status", "user");
+    }
+
+    @Test
+    void inheritedPermitAll_doesNotLiftTheClassLevelDenyAllOfTheImplementation() throws Exception {
+        assertDenied(DeniedPublicApiResource.class, "status");
+    }
+
+    @Test
+    void inheritedRolesAllowed_beatsTheClassLevelRolesAllowedOfTheImplementation() throws Exception {
+        assertRequires(UserPublicApiResource.class, "purge", "admin");
+    }
+
+    @Test
+    void inheritedRolesAllowed_doesNotLiftTheClassLevelDenyAllOfTheImplementation() throws Exception {
+        assertDenied(DeniedPublicApiResource.class, "purge");
+    }
+
+    @Test
+    void inheritedDenyAll_beatsAnyClassLevelAnnotation() throws Exception {
+        assertDenied(UserPublicApiResource.class, "wipe");
+        assertDenied(DeniedPublicApiResource.class, "wipe");
+        assertDenied(PermitAllPublicApiResource.class, "wipe");
+    }
+
+    @Test
+    void inheritedAnnotations_overAClassLevelPermitAll_apply() throws Exception {
+        assertNull(filterFor(PermitAllPublicApiResource.class, "status"));
+        assertRequires(PermitAllPublicApiResource.class, "purge", "admin");
+        assertNull(filterFor(PermitAllPublicApiResource.class, "plain"));
+    }
+
+    @Test
+    void anUnannotatedInterfaceMethod_takesTheClassLevelAnnotationOfTheImplementation() throws Exception {
+        assertRequires(UserPublicApiResource.class, "plain", "user");
+    }
+
+    @Test
+    void anAnnotationOnTheMethodThatRuns_beatsTheClassLevelDenyAllOfItsClass() throws Exception {
+        assertRequires(DeniedPublicApiResource.class, "plain", "ops");
+    }
+
+    // --- a method whose annotations cannot be applied is not left open (BUG-20261210-134, BUG-20261210-135) ---
+
+    static class RepeatedRoles {
+        @RolesAllowed({"admin", "admin"}) public void twice() { /* stub: only its security annotations are read */ }
+    }
+
+    /** A role named twice made {@code Set.of} throw, and Cassini leaves the method of a failing feature open. */
+    @Test
+    void aRoleNamedTwice_isRequiredOnce() throws Exception {
+        assertRequires(RepeatedRoles.class, "twice", "admin");
+    }
+
+    @Test
+    void aMethodWhoseAnnotationsCannotBeRead_isRefusedToEveryone() throws Exception {
+        CapturingFeatureContext ctx = new CapturingFeatureContext();
+        new RolesAllowedDynamicFeature().configure(new jakarta.ws.rs.container.ResourceInfo() {
+            @Override public java.lang.reflect.Method getResourceMethod() {
+                throw new TypeNotPresentException("com.example.Missing", null);
+            }
+            @Override public Class<?> getResourceClass() { return OpenResource.class; }
+        }, ctx);
+
+        assertEquals(1, ctx.registered.size());
+        assertEquals(403, statusFor((ContainerRequestFilter) ctx.registered.get(0), user("alice", "admin")));
     }
 
     // --- method level ---

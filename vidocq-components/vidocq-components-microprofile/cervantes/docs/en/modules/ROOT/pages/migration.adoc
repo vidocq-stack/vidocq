@@ -9,6 +9,16 @@ Cervantes is at `{project-version}`. The MicroProfile JWT 2.2 spec is fully cove
 [.lead]
 On the application code side, migration is trivial: Cervantes strictly consumes the standard `org.eclipse.microprofile.jwt.*` and `jakarta.annotation.security.*` annotations. No proprietary import to replace. The gaps lie in transport/JWE configuration and in the dependency footprint.
 
+[#upgrading-from-0-5-0]
+== Upgrading from Cervantes 0.5.0
+
+[.tag-new]#NEW# Which security annotation applies to a method a resource class inherits, or implements from an interface, follows Jakarta Annotations 2.1 and the most restrictive choice (xref:usage.adoc#annotation-precedence[Which annotation applies]). Methods that were open may now answer 401 or 403:
+
+* *A class-level annotation of an interface applies* to the methods it declares: `@RolesAllowed("api") interface Api { @GET String list(); }` protects `list()` of every class that implements it without an annotation of its own. `0.5.0` left it open.
+* *A class-level annotation of a superclass applies* to the methods it declares that a resource class inherits, or overrides without an annotation. `0.5.0` left them open, or applied the class-level annotation of the resource class instead: `@RolesAllowed("staff")` on the superclass and `@RolesAllowed("admin")` on the resource class now require `staff` for an inherited method, as Jakarta Annotations says, where `0.5.0` required `admin`.
+* *An inherited `@PermitAll` no longer opens a method of an `@RolesAllowed` or `@DenyAll` class*, and an inherited `@RolesAllowed` no longer opens a method of a `@DenyAll` class. Put the annotation on the method of the resource class itself to open it.
+* *`@RolesAllowed({"admin", "admin"})` requires `admin`*: `0.5.0` left the method open to everyone.
+
 [#upgrading-from-0-3-0]
 == Upgrading from Cervantes 0.3.0
 
