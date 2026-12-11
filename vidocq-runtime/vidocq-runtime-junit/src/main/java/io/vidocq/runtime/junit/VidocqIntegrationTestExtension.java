@@ -76,12 +76,13 @@ public final class VidocqIntegrationTestExtension implements BeforeAllCallback, 
 
     /** The test class, or the class enclosing a {@code @Nested} one, that carries the annotation. */
     private static Class<?> annotated(Class<?> testClass) {
+        String name = testClass.getName();
         for (Class<?> c = testClass; c != null; c = c.getEnclosingClass()) {
             if (c.isAnnotationPresent(VidocqIntegrationTest.class) || c.isAnnotationPresent(VidocqTest.class)) {
                 return c;
             }
         }
-        throw new IllegalStateException(testClass.getName() + " is not annotated @VidocqIntegrationTest");
+        throw new IllegalStateException(name + " is not annotated @VidocqIntegrationTest");
     }
 
     /** The attributes of the annotation, whichever of the two the class carries. */
