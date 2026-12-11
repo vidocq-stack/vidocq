@@ -43,8 +43,11 @@ import java.util.function.Function;
  * own, so a deep chain of instances written by a codec (a box holding a box) goes as deep as before. A codec run
  * outside a {@code toJson} of this implementation is not guarded. The same instance written twice one after the other,
  * or two instances along a chain, is no cycle: an instance is the codec's only while it writes it.</p>
+ *
+ * <p>Public for {@code JsonbCodecCalls}, through which the generated bindings guard their codecs too
+ * (BUG-20261211-31): the package is not exported.</p>
  */
-final class CodecCalls {
+public final class CodecCalls {
 
     /** The calls of the {@code toJson} running on this thread. */
     static final ScopedValue<CodecCalls> CURRENT = ScopedValue.newInstance();
@@ -104,7 +107,7 @@ final class CodecCalls {
      *                        call inside the other, or was refused already in this {@code toJson}: the value it hands
      *                        back, or returns, holds the instance it writes
      */
-    static Object enter(Object codec, Class<?> codecClass, Object value) {
+    public static Object enter(Object codec, Class<?> codecClass, Object value) {
         if (!CURRENT.isBound()) return null;
         CodecCalls calls = CURRENT.get();
         if (calls.threadId != Thread.currentThread().threadId()) return null;
@@ -124,7 +127,7 @@ final class CodecCalls {
      * Ends what {@link #enter} recorded; nothing for {@code null}. A refused call stays until the {@code toJson}
      * ends.
      */
-    static void exit(Object entered) {
+    public static void exit(Object entered) {
         if (entered instanceof Call call) {
             call.depth--;
             if (call.depth == 0 && !call.refused) call.calls.running.remove(call);

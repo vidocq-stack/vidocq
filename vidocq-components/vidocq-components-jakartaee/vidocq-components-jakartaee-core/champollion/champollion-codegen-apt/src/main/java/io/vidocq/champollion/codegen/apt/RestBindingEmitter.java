@@ -225,10 +225,16 @@ final class RestBindingEmitter {
         out.append("\n        }\n");
     }
 
-    /** Writes the non-null {@code v} of the property type {@code t}, through its adapter or its format if any. */
+    /**
+     * Writes the non-null {@code v} of the property type {@code t}, through its adapter or its format if any. An
+     * adapter or a serializer runs inside {@code JsonbCodecCalls}, as the runtime runs it: one that hands back, or
+     * returns, a value holding the instance it writes is refused, not followed until the stack overflows
+     * (BUG-20261211-31).
+     */
     private void writeMapped(StringBuilder out, String v, TypeMirror t, Mapping mapping) {
         Adapter adapter = mapping.adapter();
         if (adapter != null) {
+            String call = enterCodec(out, adapter.instance(), v);
             String a = newVariable();
             out.append(I16).append(render(adapter.adapted())).append(' ').append(a).append(";\n");
             out.append(I16).append("try { ").append(a).append(" = ").append(adapter(adapter)).append(".adaptToJson(")
@@ -239,14 +245,35 @@ final class RestBindingEmitter {
             out.append(I16).append("else {\n");
             writeValue(out, a, adapter.adapted(), I16 + "    ");
             out.append(I16).append("}\n");
+            exitCodec(out, call);
         } else if (mapping.custom() != null) {
+            String call = enterCodec(out, mapping.custom(), v);
             out.append(I16).append(instance(mapping.custom())).append(".get().serialize(").append(v)
                     .append(", g, io.vidocq.champollion.jsonb.spi.JsonbContexts.serialization(ctx));\n");
+            exitCodec(out, call);
         } else if (mapping.format() != null) {
             out.append(I16).append(leaf(t, mapping.format())).append(WRITE_G).append(v).append(");\n");
         } else {
             writeValue(out, v, t, I16);
         }
+    }
+
+    /**
+     * Opens the guard of the codec {@code codec} writing {@code v}: the supplier's field stands for the codec, as the
+     * runtime's supplier does. Returns the variable {@link #exitCodec} closes.
+     */
+    private String enterCodec(StringBuilder out, RestBindings.Instance codec, String v) {
+        String call = newVariable();
+        out.append(I16).append("Object ").append(call).append(" = io.vidocq.champollion.jsonb.spi.JsonbCodecCalls.enter(")
+                .append(instance(codec)).append(", ").append(codec.className()).append(".class, ").append(v)
+                .append(");\n");
+        out.append(I16).append("try {\n");
+        return call;
+    }
+
+    private static void exitCodec(StringBuilder out, String call) {
+        out.append(I16).append("} finally { io.vidocq.champollion.jsonb.spi.JsonbCodecCalls.exit(").append(call)
+                .append("); }\n");
     }
 
     /** Writes the non-null {@code expr} of type {@code t}. */
