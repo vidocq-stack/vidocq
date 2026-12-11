@@ -723,7 +723,7 @@ server.start();
 
 | `shutdownGracePeriod(Duration)`
 | 30 s
-| How long `stop()` waits for the requests in progress, HTTP/2 streams included, once it has interrupted them. Before that, it waits as long again for the HTTP/2 streams in flight to complete after their connection's `GOAWAY` [.tag-new]#NEW#: `stop()` may take up to twice this period. xref:reference.adoc#graceful-stop[Details]
+| How long `stop()` waits for the requests in progress, HTTP/2 streams included, once it has interrupted them. Before that, it waits as long again for the HTTP/2 streams in flight to complete after their connection's `GOAWAY` [.tag-new]#NEW#: `stop()` may take up to twice this period, and a stream that does not end on its own holds it for the whole of the first. xref:reference.adoc#graceful-stop[Details]
 
 | `tls(SSLContext)`, `tls(SSLContext, ClientAuth)`
 | plain HTTP

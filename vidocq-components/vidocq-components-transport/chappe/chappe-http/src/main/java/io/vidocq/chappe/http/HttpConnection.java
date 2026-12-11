@@ -91,6 +91,10 @@ public final class HttpConnection {
     private final HttpRequestImpl request;
     private final RequestContext context;
     private volatile boolean open = true;
+    // The server stops (BUG-20261211-67): no request is read after the one in progress. The connection waits for the
+    // first byte of its next request while awaitingRequest holds.
+    private volatile boolean stopping;
+    private volatile boolean awaitingRequest;
 
     /** Set when the loop ends after a response on a live connection: close in stages. */
     private boolean lingerOnClose;
@@ -269,8 +273,10 @@ public final class HttpConnection {
         Response handled = dispatch(bodyStream);
         // A failed body read closes the connection after the response (step 7): the response says so,
         // whatever answered, the handler or a 400 or 413 for a body it let escape.
-        boolean keepAlive =
-                requestKeepAlive && (bodyStream == null || !bodyReadFailed(bodyStream)) && !closeDelimits(handled);
+        boolean keepAlive = requestKeepAlive
+                && !stopping
+                && (bodyStream == null || !bodyReadFailed(bodyStream))
+                && !closeDelimits(handled);
 
         // From here on, the handler's response body is released on every exit: written,
         // failed while writing the head or the body, never read (HEAD, 204, 304), or
@@ -542,6 +548,7 @@ public final class HttpConnection {
                     request.version(),
                     config.writeTimeout());
         } catch (InvalidResponseHeadException e) {
+            // Also a body short of the length its head announces, before a byte of the response went out.
             LOG.log(System.Logger.Level.WARNING, "Refusing an invalid response head: " + e.getMessage());
             sendError(StatusCode.INTERNAL_SERVER_ERROR, "Internal Server Error");
             return false;
@@ -692,6 +699,17 @@ public final class HttpConnection {
         } catch (RuntimeException _) {
             // best-effort: a release failure must not hide the exchange's outcome
         }
+    }
+
+    /**
+     * The server stops (BUG-20261211-67): the request in progress, if any, is answered with {@code Connection: close}
+     * and no request is read after it; a connection that waits for its next request closes now. A request whose first
+     * bytes arrive just as it closes is not answered, as on any kept-alive connection the server closes: the client
+     * may send it again. Any thread.
+     */
+    public void shutdownGracefully() {
+        stopping = true;
+        if (awaitingRequest) close();
     }
 
     /** Closes the connection. */
@@ -855,10 +873,14 @@ public final class HttpConnection {
      */
     private boolean awaitNextRequest() {
         if (readBuffer.hasRemaining()) return true; // pipelined bytes
+        awaitingRequest = true;
         readBuffer.compact();
         try {
-            return readBoundedByIdleTimeout();
+            // Set, then checked: shutdownGracefully() sets stopping, then checks awaitingRequest. One of the two
+            // sees the other, so a connection that waits for a request when the server stops always closes.
+            return !stopping && readBoundedByIdleTimeout();
         } finally {
+            awaitingRequest = false;
             readBuffer.flip(); // a failed read leaves the buffer in read mode (CHAPPE-013)
         }
     }

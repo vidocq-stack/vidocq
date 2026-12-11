@@ -100,7 +100,12 @@ public interface Server extends AutoCloseable {
 ----
 
 [#graceful-stop]
-`stop()` stops accepting connections, then ends each HTTP/2 connection gracefully (RFC 9113 §6.8) [.tag-new]#NEW# (BUG-20261211-65): a `GOAWAY(NO_ERROR)` names the last stream the connection serves, a stream the client opens after it gets `RST_STREAM(REFUSED_STREAM)`, which it may retry elsewhere, and the streams in flight run to their end. Each connection closes once its last stream completed, its close lingering so that the client reads the last frames. `stop()` waits for that up to `shutdownGracePeriod`; a connection with no stream in flight costs no wait. Then it closes every socket left, interrupts the handlers still running and waits up to `shutdownGracePeriod` again for them to return.
+`stop()` stops accepting connections, then ends the connections gracefully [.tag-new]#NEW#:
+
+* Each HTTP/2 connection gets a `GOAWAY(NO_ERROR)` that names the last stream it serves (RFC 9113 §6.8, BUG-20261211-65). A stream the client opens after it gets `RST_STREAM(REFUSED_STREAM)`, which it may retry elsewhere, and the streams in flight run to their end. A connection closes as soon as it serves no stream, its last frames flushed: one with no stream in flight closes at once, whether or not the client closes its side.
+* An HTTP/1.1 connection serves no request that arrives after `stop()` (BUG-20261211-67): one that waits for its next request closes at once, and the request in progress is answered with `Connection: close`. A request whose first bytes arrive just as its connection closes is not answered, as on any kept-alive connection a server closes: the client may send it again.
+
+`stop()` waits for the HTTP/2 connections to close up to `shutdownGracePeriod`. A stream that does not end on its own, a Server-Sent Events stream or a handler that waits, holds `stop()` for the whole period, 30 s by default. Then `stop()` closes every socket left, interrupts the handlers still running and waits up to `shutdownGracePeriod` again for them to return: it may take up to twice the period. A second `stop()` called meanwhile returns at once, before the first is done.
 
 The builder is the nested `Server.Builder` interface. Its methods, with their defaults and when to change them: xref:configuration.adoc#server-builder[Configuration, `Server.builder()`]. What the table there does not say:
 

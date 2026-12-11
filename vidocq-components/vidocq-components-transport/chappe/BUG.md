@@ -5,6 +5,43 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-68 — HTTP/2: a malformed frame that arrives after the response ended gets no `PROTOCOL_ERROR`
+
+- **Date**: 2026-12-11
+- **Status**: OPEN
+- **Module**: `chappe-http` (`Http2Connection`, stream states)
+- **Symptom**: h2spec 2.6.0 fails now and then, one run in a few, on cases that send a request then a malformed frame
+  on the same stream: 8.1/1, 8.1.2.6/1, 8.1.2.1/3 (trailers with a pseudo-header field). The server answers the
+  request first, `HEADERS` with END_STREAM, before the malformed frame arrives; the stream, then closed on its side,
+  gets no `RST_STREAM(PROTOCOL_ERROR)` and no `GOAWAY`, which h2spec expects. Run alone, each case passes.
+- **Minimal repro**: `docker run --rm summerwind/h2spec:2.6.0 -h host.docker.internal -p <port> -o 3` against
+  `chappe serve`, repeated: 145 of 146 most runs (3.5/2 is intended), 144 now and then. It happens on `main` too,
+  before the response framing and graceful stop changes of BUG-20261211-55 to -67.
+- **Cause (hypothesis)**: a handler that answers without reading the request body ends the stream on the server's
+  side while the client still sends; a frame that then arrives on the half-closed (local) stream is checked less than
+  one on an open stream, or the stream is gone from the map and the frame is ignored as on a closed stream
+  (RFC 9113 §5.1).
+- **Fix (proposed)**: keep checking a stream's frames for malformation until the peer's END_STREAM, whatever the
+  server sent, and reset it with `PROTOCOL_ERROR`; or answer only once the request is whole when the body is unread.
+
+## BUG-20261211-67 — HTTP/1.1: a kept-alive connection served requests while `stop()` waited for HTTP/2
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-residuals`
+- **Module**: `chappe-core` (`ChappeServer.stop`), `chappe-http` (`HttpConnection.shutdownGracefully`)
+- **Origin**: brought by BUG-20261211-65, never on `main`
+- **Symptom**: `stop()` waits up to `shutdownGracePeriod` for the HTTP/2 streams in flight before it closes the
+  sockets. Meanwhile, an HTTP/1.1 kept-alive connection went on serving the requests of its client, answered
+  `Connection: keep-alive`, then was cut at the end of the wait. Before BUG-20261211-65 it was closed at once.
+- **Minimal repro**: `Http2GracefulStopTest.stopServesNoNewHttp11RequestWhileHttp2StreamsComplete`: an HTTP/2
+  stream held, `stop()`, then an idle HTTP/1.1 connection still open; a request on it was served `200`.
+- **Cause**: `stop()` did not tell the HTTP/1.x connections it stops: only their sockets were known to it.
+- **Fix**: `ChappeServer` keeps the running `HttpConnection`s and, before it waits for HTTP/2, calls
+  `shutdownGracefully()` on each: a connection that waits for its next request closes at once, and the request in
+  progress is answered with `Connection: close`. A connection that starts while the server stops is told at once. A
+  request whose first bytes arrive just as its connection closes is not answered, as on any kept-alive connection a
+  server closes.
+
 ## BUG-20261211-66 — HTTP/2: the payload of a frame of unknown type is copied before it is dropped
 
 - **Date**: 2026-12-11
@@ -35,9 +72,14 @@ cause hypothesis, and status.
   to end gracefully: `Http2Deadlines.drain()` serves no new stream and returns the last served, which a
   `GOAWAY(NO_ERROR)` names, written on a thread of its own (never before the server's `SETTINGS`). The frame loop
   goes on, since the streams in flight need the peer's frames; a later stream gets `RST_STREAM(REFUSED_STREAM)`. Once
-  no stream is served, the idle deadline is due at once and the connection ends as an idle one, its close lingering.
-  `stop()` waits for every connection to close, up to `shutdownGracePeriod`, then closes the sockets and interrupts
-  the handlers left as before: it may take up to twice the grace period. `Http2ServerStopTest`, which checks the
+  the `GOAWAY` is flushed and no stream is served (`Http2Deadlines.endWhenIdle()`), the idle deadline is due at once
+  and the connection closes its channels: no second `GOAWAY`, no lingering close. A first version ended it as an idle
+  connection, with a second identical `GOAWAY` and a lingering close that held `stop()` `LingeringClose.TIME` (2 s) on
+  a client that keeps its socket open, the JDK `HttpClient` among them; the test bounds that stop to 1 s and checks
+  the connection ends after the one `GOAWAY`. `stop()` waits for every connection to close, up to
+  `shutdownGracePeriod`, then closes the sockets and interrupts the handlers left as before: it may take up to twice
+  the grace period, and a stream that does not end on its own (Server-Sent Events, a handler that waits) holds it for
+  the whole of the first. A second `stop()` meanwhile returns at once. `Http2ServerStopTest`, which checks the
   interrupt, uses a grace period of 1 s.
 
 ## BUG-20261211-64 — HTTP/2: a response to `HEAD`, or a `204` or `304` with a body, sent that body as DATA

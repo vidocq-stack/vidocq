@@ -22,7 +22,12 @@ package io.vidocq.chappe.tests;
 import static io.vidocq.chappe.tests.H2TestConnection.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.Socket;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -90,6 +95,7 @@ class Http2GracefulStopTest {
             Reply reply = h2.reply(1);
             assertEquals("200", reply.status());
             assertEquals("done", reply.body());
+            assertConnectionEnds(h2);
             assertTrue(stopper.join(Duration.ofSeconds(10)), "stop() returns once the stream completed");
         }
     }
@@ -116,7 +122,84 @@ class Http2GracefulStopTest {
             assertNotNull(goaway, "a GOAWAY");
             assertEquals(TYPE_GOAWAY, goaway.type());
             assertEquals(NO_ERROR, goaway.goawayErrorCode());
-            assertTrue(tookMillis < 5_000, "no stream in flight: stop() took " + tookMillis + " ms");
+            assertConnectionEnds(h2);
+            // A client that keeps its socket open after the GOAWAY does not hold the stop: the connection
+            // closes once the GOAWAY is out, no lingering close.
+            assertTrue(tookMillis < 1_000, "no stream in flight: stop() took " + tookMillis + " ms");
         }
+    }
+
+    /**
+     * While the HTTP/2 streams complete, an idle HTTP/1.1 connection is closed, and a request in progress is answered
+     * with {@code Connection: close}: neither serves a request that came after {@code stop()}.
+     */
+    @Test
+    void stopServesNoNewHttp11RequestWhileHttp2StreamsComplete() throws Exception {
+        var entered = new CountDownLatch(2);
+        server = Server.builder()
+                .port(0)
+                .shutdownGracePeriod(Duration.ofSeconds(20))
+                .handler(request -> {
+                    if (request.path().equals("/idle")) return Response.ok("idle");
+                    entered.countDown();
+                    hold.await();
+                    return Response.ok("done");
+                })
+                .build();
+        server.start();
+
+        try (var h2 = H2TestConnection.open(server.port());
+                var idle = http11(server.port());
+                var busy = http11(server.port())) {
+            send(idle, "GET /idle HTTP/1.1\r\nHost: a\r\n\r\n");
+            assertTrue(readHead(idle.getInputStream()).startsWith("HTTP/1.1 200"));
+            assertEquals("idle", new String(idle.getInputStream().readNBytes(4), StandardCharsets.US_ASCII));
+            send(busy, "GET /busy HTTP/1.1\r\nHost: a\r\n\r\n");
+            h2.headers(1, true, requestHeaders("GET", "/"));
+            h2.flush();
+            assertTrue(entered.await(30, TimeUnit.SECONDS), "both handlers must start");
+
+            Thread stopper = Thread.ofVirtual().start(server::stop);
+            assertEquals(TYPE_GOAWAY, h2.poll(10_000).type(), "the HTTP/2 streams are completing");
+
+            assertEquals(-1, idle.getInputStream().read(), "the idle HTTP/1.1 connection is closed");
+
+            hold.countDown();
+            String head = readHead(busy.getInputStream()).toLowerCase(java.util.Locale.ROOT);
+            assertTrue(head.startsWith("http/1.1 200"), head);
+            assertTrue(head.contains("\r\nconnection: close\r\n"), head);
+            assertEquals("done", h2.reply(1).body());
+            assertTrue(stopper.join(Duration.ofSeconds(10)), "stop() returns once the streams completed");
+        }
+    }
+
+    private static Socket http11(int port) throws IOException {
+        var socket = new Socket(InetAddress.getLoopbackAddress(), port);
+        socket.setSoTimeout(10_000);
+        return socket;
+    }
+
+    private static void send(Socket socket, String request) throws IOException {
+        socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+        socket.getOutputStream().flush();
+    }
+
+    /** The response head, up to the empty line. */
+    private static String readHead(InputStream in) throws IOException {
+        var head = new StringBuilder();
+        while (!head.toString().endsWith("\r\n\r\n")) {
+            int b = in.read();
+            if (b < 0) throw new IOException("connection ended in the head: " + head);
+            head.append((char) b);
+        }
+        return head.toString();
+    }
+
+    /** The connection ends after the frames read so far: no second GOAWAY, no other frame. */
+    private static void assertConnectionEnds(H2TestConnection h2) {
+        assertThrows(IOException.class, () -> {
+            Frame next = h2.poll(5_000);
+            throw new AssertionError(next == null ? "the connection stays open" : "one more frame: " + next.type());
+        });
     }
 }

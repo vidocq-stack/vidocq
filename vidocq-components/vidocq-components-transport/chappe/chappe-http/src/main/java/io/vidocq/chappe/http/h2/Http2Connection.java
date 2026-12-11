@@ -255,10 +255,11 @@ public final class Http2Connection {
     private final AtomicBoolean windowStallClosing = new AtomicBoolean();
 
     // The graceful end the server asks when it stops (BUG-20261211-65): asked, then begun once this endpoint's
-    // SETTINGS went out (its GOAWAY may not come before them); open once the connection closed, its last frames
-    // flushed and its close lingered.
+    // SETTINGS went out (its GOAWAY may not come before them); open once the connection closed. The GOAWAY of the
+    // stop flushed, the connection closes as soon as no stream is served, without a lingering close.
     private final AtomicBoolean shutdownAsked = new AtomicBoolean();
     private final AtomicBoolean drainBegun = new AtomicBoolean();
+    private volatile boolean stopGoawaySent;
     private volatile boolean settingsSent;
     private final CountDownLatch drained = new CountDownLatch(1);
 
@@ -2712,6 +2713,13 @@ public final class Http2Connection {
      * retried (RFC 9113 §6.8).
      */
     private void endOnDeadline(Http2Deadlines.Expiry expiry) {
+        if (expiry == Http2Deadlines.Expiry.IDLE && stopGoawaySent) {
+            // The server stops and its GOAWAY(NO_ERROR) is out, flushed, the last stream ended: no second GOAWAY, and
+            // no lingering close, which waited LingeringClose.TIME on a client that keeps its socket open. A peer that
+            // may retry nothing has nothing left to read before the end (BUG-20261211-65).
+            closeChannels();
+            return;
+        }
         if (boundedWrites) {
             var error =
                     expiry == Http2Deadlines.Expiry.IDLE ? Http2ErrorCode.NO_ERROR : Http2ErrorCode.ENHANCE_YOUR_CALM;
@@ -2723,7 +2731,7 @@ public final class Http2Connection {
     /**
      * Ends the connection gracefully, as the server does when it stops (RFC 9113 §6.8, BUG-20261211-65): a {@code
      * GOAWAY(NO_ERROR)} names the last stream served, a stream the peer opens after it is refused, the streams in
-     * flight run to their end, and the connection then ends as at its idle deadline, its close lingering. Returns at
+     * flight run to their end, and the connection then closes at once, with no second {@code GOAWAY}. Returns at
      * once: the {@code GOAWAY} is written by a thread of its own, or by the connection's once its {@code SETTINGS}
      * went out. {@link #awaitDrained} tells when the connection closed. Idempotent.
      */
@@ -2739,7 +2747,7 @@ public final class Http2Connection {
 
     /**
      * Waits up to {@code nanos} until the connection closed after {@link #shutdownGracefully}: its streams completed,
-     * and its close lingered so that the peer reads the last frames before the end.
+     * their last frames flushed.
      *
      * @return whether it did within {@code nanos}
      */
@@ -2753,9 +2761,11 @@ public final class Http2Connection {
         int lastServed = deadlines.drain();
         try {
             frameWriter.writeGoaway(lastServed, Http2ErrorCode.NO_ERROR);
+            stopGoawaySent = true;
         } catch (IOException _) {
             // Connection already broken: its close ends the drain
         }
+        deadlines.endWhenIdle();
     }
 
     /**
@@ -2794,7 +2804,7 @@ public final class Http2Connection {
         orphanRunningHandlers();
         // The frames of the peer still unread would make the close a reset, which may destroy the GOAWAY before the
         // peer reads it: half-close, drain for a bounded time, then close (BUG-20261211-05, BUG-20261211-13).
-        if (goawaySent || drainBegun.get()) LingeringClose.drainBeforeClose(readChannel, readBuffer.clear());
+        if (goawaySent) LingeringClose.drainBeforeClose(readChannel, readBuffer.clear());
         closeChannels();
         drained.countDown();
     }

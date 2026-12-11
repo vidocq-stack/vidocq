@@ -97,6 +97,12 @@ final class ChappeServer implements Server {
     private final Set<Http2Connection> http2Connections = ConcurrentHashMap.newKeySet();
 
     /**
+     * The HTTP/1.x connections running, which {@link #stop()} tells to serve no request after the one in progress, so
+     * that none is served while the HTTP/2 streams complete (BUG-20261211-67).
+     */
+    private final Set<HttpConnection> http1Connections = ConcurrentHashMap.newKeySet();
+
+    /**
      * The HTTP/2 stream handlers still running after their connection ended, by peer, shared by
      * every HTTP/2 connection of this server: a peer cannot escape its handler limit by closing its
      * connection and opening another (BUG-20261204-02). The handlers of the streams run on the server's executor
@@ -274,8 +280,13 @@ final class ChappeServer implements Server {
             }
         }
 
-        // 3. HTTP/2: a GOAWAY(NO_ERROR) to each connection names the last stream it serves; the streams in flight
-        //    run to their end, within shutdownGracePeriod, before the sockets are closed (BUG-20261211-65).
+        // 3. HTTP/1.x: the request in progress is answered with Connection: close, an idle connection closes now
+        //    (BUG-20261211-67). HTTP/2: a GOAWAY(NO_ERROR) to each connection names the last stream it serves; the
+        //    streams in flight run to their end, within shutdownGracePeriod, before the sockets are closed
+        //    (BUG-20261211-65).
+        for (HttpConnection connection : http1Connections) {
+            connection.shutdownGracefully();
+        }
         drainHttp2(config.shutdownGracePeriod());
 
         // 4. Force-close every live client socket. This is what makes any
@@ -535,6 +546,8 @@ final class ChappeServer implements Server {
     private void runHttp2(Http2Connection connection) {
         http2Connections.add(connection);
         try {
+            // A connection that starts while the server stops gets its GOAWAY all the same.
+            if (!running.get()) connection.shutdownGracefully();
             connection.run();
         } finally {
             http2Connections.remove(connection);
@@ -593,7 +606,14 @@ final class ChappeServer implements Server {
             ByteBuffer readBuffer,
             ByteBuffer writeBuffer) {
         var connection = new HttpConnection(channels, connectionInfo, handler, config, readBuffer, writeBuffer);
-        connection.run();
+        http1Connections.add(connection);
+        try {
+            // Told after it was added: a stop that began meanwhile sees it, or it sees the stop.
+            if (!running.get()) connection.shutdownGracefully();
+            connection.run();
+        } finally {
+            http1Connections.remove(connection);
+        }
         return connection.buffersReusable();
     }
 

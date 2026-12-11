@@ -136,7 +136,7 @@ mp.router("dev").get("/api/snapshot", snapshot);
 | Log the `Chappe listener '…' started on …` line at DEBUG, for an extension that prints its own.
 
 | `shutdownGracePeriod`
-| How long stopping the server waits for the requests in flight. `null` keeps Chappe's 30 seconds.
+| How long stopping the server waits for the requests in flight. `null` keeps Chappe's 30 seconds. An HTTP/2 stream that does not end on its own (Server-Sent Events, a handler that waits) holds the stop for the whole period, and the stop may take up to twice it: xref:reference.adoc#graceful-stop[graceful stop].
 
 | `onBound`
 | Called on the boot thread once the server listens, with the address it bound: the real port when the declared one was `0` or taken. Nothing can be mounted any more, and an exception it throws is logged as a WARNING, never fatal.

@@ -45,7 +45,7 @@ public void onStart(ExtensionContext ctx) {
 |---|---|
 | `anyPortWhenTaken` | the port is in use: listen on a free port instead of failing the boot, with a WARNING naming both ports |
 | `quiet` | the `Chappe listener '…' started on …` line is logged at DEBUG, for an extension that prints its own |
-| `shutdownGracePeriod` | how long stopping the server waits for the requests in flight; `null` keeps Chappe's 30 s |
+| `shutdownGracePeriod` | how long stopping the server waits for the requests in flight; `null` keeps Chappe's 30 s. An HTTP/2 stream that does not end on its own (Server-Sent Events, a handler that waits) holds the stop for the whole period, and the stop may take up to twice it |
 | `onBound` | called on the boot thread once the server listens, with the address it bound; it cannot mount any more, and an exception it throws is logged, never fatal |
 
 A name has one owner. The extension's listeners start first, then the configuration's, and

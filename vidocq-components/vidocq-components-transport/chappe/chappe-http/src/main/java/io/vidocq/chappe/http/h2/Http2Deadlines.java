@@ -73,6 +73,7 @@ final class Http2Deadlines {
     private long frameDeadline;
     private boolean expired;
     private boolean draining;
+    private boolean endWhenIdle;
     private boolean stopped;
     private boolean sleeping;
     private long sleepingUntil;
@@ -141,13 +142,13 @@ final class Http2Deadlines {
         }
     }
 
-    /** A stream served ended; once none is left, the idle bound runs from now, or is due at once when draining. */
+    /** A stream served ended; once none is left, the idle bound runs from now, due at once after endWhenIdle(). */
     void streamEnded() {
         lock.lock();
         try {
             servedStreams--;
             if (servedStreams == 0) {
-                if (draining) armNow();
+                if (endWhenIdle) armNow();
                 else armIdle();
             }
         } finally {
@@ -156,8 +157,7 @@ final class Http2Deadlines {
     }
 
     /**
-     * The server stops (BUG-20261211-65): no stream is served from now on, and once none is left the connection ends
-     * as at its idle deadline, at once, whatever {@code idleTimeout}. Any thread.
+     * The server stops (BUG-20261211-65): no stream is served from now on. Any thread.
      *
      * @return the highest stream id served, the last stream id the server's GOAWAY may name (RFC 9113 §6.8)
      */
@@ -165,8 +165,22 @@ final class Http2Deadlines {
         lock.lock();
         try {
             draining = true;
-            if (servedStreams == 0) armNow();
             return lastServedStream;
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * Once no stream is served, now or when the last one ends, the connection ends as at its idle deadline, at once,
+     * whatever {@code idleTimeout}: called once the GOAWAY of the stop is out, so it never ends the connection before
+     * it. Any thread.
+     */
+    void endWhenIdle() {
+        lock.lock();
+        try {
+            endWhenIdle = true;
+            if (servedStreams == 0) armNow();
         } finally {
             lock.unlock();
         }
