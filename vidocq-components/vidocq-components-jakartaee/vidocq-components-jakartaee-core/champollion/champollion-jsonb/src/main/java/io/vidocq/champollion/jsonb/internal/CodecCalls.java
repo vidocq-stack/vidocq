@@ -68,6 +68,11 @@ final class CodecCalls {
         private final Object value;
         /** The calls of {@link #codec} with {@link #value} running, one inside the other. */
         private int depth;
+        /**
+         * Refused once: refused again at once until the {@code toJson} ends. A codec that catches the refusal and
+         * hands the instance back again would otherwise run again 8 levels deep, at each level, for each try.
+         */
+        private boolean refused;
 
         Call(CodecCalls calls, Object codec, Object value) {
             this.calls = calls;
@@ -93,7 +98,8 @@ final class CodecCalls {
      * {@code null} outside a {@code toJson} of this implementation.
      *
      * @throws JsonbException when {@code codec} is writing {@code value} {@link #MAX_REENTRIES} times already, one
-     *                        call inside the other: the value it hands back, or returns, holds the instance it writes
+     *                        call inside the other, or was refused already in this {@code toJson}: the value it hands
+     *                        back, or returns, holds the instance it writes
      */
     static Object enter(Object codec, Class<?> codecClass, Object value) {
         if (!CURRENT.isBound()) return null;
@@ -101,7 +107,8 @@ final class CodecCalls {
         if (calls.thread != Thread.currentThread()) return null;
         if (calls.running == null) calls.running = new HashMap<>();
         Call call = calls.running.computeIfAbsent(new Call(calls, codec, value), Function.identity());
-        if (call.depth == MAX_REENTRIES) {
+        if (call.refused || call.depth == MAX_REENTRIES) {
+            call.refused = true;
             throw new JsonbException(codecClass.getName() + " met again the instance of " + value.getClass().getName()
                     + " it is writing, " + MAX_REENTRIES + " times, one call inside the other: the value it hands back,"
                     + " or returns, holds the instance it writes");
@@ -110,11 +117,11 @@ final class CodecCalls {
         return call;
     }
 
-    /** Ends what {@link #enter} recorded; nothing for {@code null}. */
+    /** Ends what {@link #enter} recorded; nothing for {@code null}. A refused call stays until the {@code toJson} ends. */
     static void exit(Object entered) {
         if (entered instanceof Call call) {
             call.depth--;
-            if (call.depth == 0) call.calls.running.remove(call);
+            if (call.depth == 0 && !call.refused) call.calls.running.remove(call);
         }
     }
 }

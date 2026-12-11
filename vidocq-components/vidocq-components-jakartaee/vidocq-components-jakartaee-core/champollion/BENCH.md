@@ -15,6 +15,41 @@ as baselines.
 
 ---
 
+## BENCH-20261211-01 — JSON Patch: containers changed in place within one `apply` (BUG-20261210-65)
+
+- **Date**: 2026-12-11
+- **Commit**: branch `fix/champollion-leftovers-2` (`52d6343c3` plus the working tree of the next commit, whose
+  JSON-P code is that of `52d6343c3`), against `origin/main` (`077201a82`, the base of the branch)
+- **JVM**: Temurin 25+36 LTS (`openjdk version "25" 2025-09-16 LTS`)
+- **Hardware**: Apple M5 Max (18 cores) / 128 GB RAM, not pinned. Other work ran on the machine: load average
+  between 6.8 and 7.8 during the runs (indicative)
+- **OS**: macOS 27.2.1
+- **Method**: not JMH. A JUnit probe, not committed, run in each checkout, applies each patch three times in one JVM
+  and prints the wall time of each `apply` (`System.nanoTime`). Its two shapes, built through the public API and
+  `ChampollionJsonObject.of` / `ChampollionJsonArray.of`:
+  - `appends`: target `{"a":[0 .. 99999]}`, patch of 50,000 `{"op":"add","path":"/a/-","value":i}`;
+  - `reported`: target `{"x":[0 .. 99999],"o":{"k0":0 .. "k49999":49999}}`, patch of 50,000
+    `{"op":"add","path":"/x/-","value":i}` then 20,000 `{"op":"replace","path":"/o/k<i>","value":true}` (the shape
+    of the report, and of `PatchCostTest.theReportedPatchAppliesInLinearTime`).
+- **Exact command** (in each checkout, the probe copied into
+  `champollion-jsonp/src/test/java/io/vidocq/champollion/jsonp/internal/PatchPerfProbeTest.java`):
+  ```bash
+  ./mvnw -ntp -Dgib.disable=true -Dmaven.repo.local=<scratch>/m2 -Dmaven.repo.local.tail=$HOME/.m2/repository \
+    -pl <champollion>/champollion-api,<champollion>/champollion-jsonp \
+    -Dtest=PatchPerfProbeTest -Dsurefire.failIfNoSpecifiedTests=false test
+  ```
+- **Results** (ms per `apply`, runs 1 / 2 / 3; the first run includes the JIT warm-up):
+  ```
+  Shape       main (077201a82)              branch                 delta (runs 2-3)
+  appends     15,056 / 12,902 / 12,963      58 / 17 / 23           about 650x faster
+  reported    39,737 / 41,697 / 43,069      77 / 34 / 35           about 1,200x faster
+  ```
+  A review run of the `appends` shape, on the same machine, measured 13,114 ms on `main` and about 70 ms on the
+  branch (one run each).
+- **Delta vs previous run**: first entry for JSON Patch. On `main` each `add` or `replace` copies the whole container
+  it changes, so the time grows with the operations times the width; on the branch each container is copied once
+  into a draft per `apply`, then copied into an immutable container at the end.
+
 ## BENCH-20261203-01 — Parsing with the number limits and the split number scan (BUG-20261203-18)
 
 - **Date** : 2026-12-03

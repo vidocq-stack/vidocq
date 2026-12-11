@@ -28,11 +28,13 @@ import jakarta.json.bind.annotation.JsonbTypeAdapter;
 import jakarta.json.bind.annotation.JsonbTypeSerializer;
 import jakarta.json.bind.serializer.JsonbSerializer;
 import jakarta.json.bind.serializer.SerializationContext;
+import jakarta.json.stream.JsonGenerationException;
 import jakarta.json.stream.JsonGenerator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -44,6 +46,7 @@ import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -134,6 +137,28 @@ class SelfHoldingCodecValueTest {
 
     public static class Box {
         public Box inner;
+    }
+
+    /** Hands the pet back {@code tries} times, swallowing each refusal, and counts its runs. */
+    public static class SwallowingSerializer implements JsonbSerializer<Pet> {
+        private final int tries;
+        private int runs;
+
+        SwallowingSerializer(int tries) {
+            this.tries = tries;
+        }
+
+        @Override
+        public void serialize(Pet pet, JsonGenerator g, SerializationContext ctx) {
+            runs++;
+            for (int i = 0; i < tries; i++) {
+                try {
+                    ctx.serialize(pet, g);
+                } catch (JsonbException refused) {
+                    // Swallowed on purpose: the codec tries again.
+                }
+            }
+        }
     }
 
     /** The graph a -> b -> a, written once each, then as a reference. */
@@ -286,6 +311,22 @@ class SelfHoldingCodecValueTest {
             Pet pet = new Pet();
             assertEquals("[{\"name\":\"rex\"},{\"name\":\"rex\"}]", jsonb.toJson(List.of(pet, pet)));
         }
+    }
+
+    /**
+     * A codec that catches the refusal and hands the instance back again is refused at once for the rest of the write:
+     * 16 tries at each of the 8 levels ran it about 16^8 times over, where it runs 8 times. Having swallowed every
+     * refusal, it wrote nothing: the write fails on the empty document.
+     */
+    @Test
+    void aCodecThatSwallowsTheRefusalIsRefusedAtOnceAfterIt() throws Exception {
+        SwallowingSerializer serializer = new SwallowingSerializer(16);
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(serializer))) {
+            Pet pet = new Pet();
+            assertTimeoutPreemptively(Duration.ofSeconds(10),
+                    () -> assertThrows(JsonGenerationException.class, () -> jsonb.toJson(pet)));
+        }
+        assertEquals(CodecCalls.MAX_REENTRIES, serializer.runs);
     }
 
     /** A serializer on the class that meets a node again and writes a reference to it breaks the cycle itself. */

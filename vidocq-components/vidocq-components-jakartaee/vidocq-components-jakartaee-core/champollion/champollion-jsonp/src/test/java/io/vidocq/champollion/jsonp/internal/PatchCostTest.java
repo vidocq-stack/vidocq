@@ -104,7 +104,7 @@ class PatchCostTest {
         assertTrue(copied <= 2L * 50_000 + 10, copied + " references copied");
     }
 
-    /** The shape of the report, timed with a wide margin: about 200 s before, a few tens of milliseconds now. */
+    /** The shape of the report, timed with a wide margin: tens of seconds before, a fraction of a second now. */
     @Test
     void theReportedPatchAppliesInLinearTime() {
         JsonObject doc = ChampollionJsonObject.of(Map.of("x", numbers(100_000), "o", members(50_000)));

@@ -35,6 +35,13 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   a -> b -> a on `main` and was refused on the branch. The guard now counts the calls and refuses past 8:
   `aTypeSerializerThatBreaksACycleItselfIsWritten`, `aConfiguredSerializerThatBreaksACycleItselfIsWritten`,
   `aConfiguredAdapterThatBreaksACycleItselfIsWritten`.
+- **Found in the second review**: a codec that hands its instance back k times and swallows each refusal ran
+  about k^8 times (k = 4: 21,845 calls; k = 16 did not end), where `main` stopped at 3,102 calls with "too deep". A
+  pair refused once is now refused at once until the `toJson` ends: the codec runs 8 times
+  (`aCodecThatSwallowsTheRefusalIsRefusedAtOnceAfterIt`, k = 16, timed out at 10 s before this change).
+- **Not covered**: a cycle of many distinct instances through a codec that does not break it (1,000 nodes or more)
+  overflows the stack before its 8th round, and ends as on `main`, in the `JsonbException` "JSON nested too deeply"
+  of BUG-20261206-109.
 - **Change of behaviour**: the message of the exception, and the write fails after 8 rounds instead of overflowing
   the stack. A cyclic object graph written through a codec that does not break the cycle (a bean whose member,
   written by an adapter, holds the bean) fails the same way, as early. Deserializers are unchanged: one that hands its value back still recurses.
@@ -431,7 +438,7 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   `ChampollionJsonObject`, `ChampollionJsonArray`).
 - **Symptom**: 50,000 operations `{"op":"add","path":"/x/-","value":0}` on an array of 100,000 values, a patch of
   1 to 2 MB, took about 200 s in the review of BUG-20261210-63, on every version; the review of this fix measured
-  13 s for the 50,000 `add` alone on `main`, the time growing with the width of the array.
+  13 s for the 50,000 `add` alone on `main`, the time growing with the width of the array (BENCH-20261211-01).
 - **Minimal reproduction**: the patch above, applied to `{"x":[100000 values]}`; `PatchCostTest`.
 - **Cause**: the containers are immutable: an `add`, `replace` or `remove` copies the whole container it changes,
   and each container above it, so each operation costs the width of the containers on its path.
@@ -444,7 +451,8 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   first. A draft never leaves `apply`, so it is told by its mutable members, with no set that would keep the drafts the
   document dropped. The target is never changed, a failing patch leaves it as it was, what the patch does not change
   is shared with the result as before, and the public `JsonPointer.add`, `replace` and `remove` still copy. The reported
-  patch, with 20,000 `replace` into an object of 50,000 members, applies in 0.2 s; `addsToAWideArrayCopyItOnce` and
+  patch, with 20,000 `replace` into an object of 50,000 members, applies in 34 to 77 ms, against 40 to 43 s on `main`
+  (BENCH-20261211-01); `addsToAWideArrayCopyItOnce` and
   `replacesAndRemovesInAWideObjectCopyItOnce` count the references copied (each container twice, 5,000 and 4,000
   copies of it before). A `copy` inserts an immutable copy, which the next operation that changes it copies again: one
   more copy per `copy` operation, which the copy limit bounds. `aPatchAppliesAsItsOperationsOneByOne` checks 10,000 random patches against their
