@@ -5,6 +5,41 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-66 — HTTP/2: the payload of a frame of unknown type is copied before it is dropped
+
+- **Date**: 2026-12-11
+- **Status**: WON'T FIX (for now)
+- **Module**: `chappe-http` (`Http2FrameReader.readUnknownFrame`, `Http2Frame.UnknownFrame`)
+- **Symptom**: a frame of a type Chappe does not know (RFC 9113 §5.5: ignored) is read into a new `byte[]` of its
+  payload length, wrapped in an `UnknownFrame`, then dropped by the connection. A peer that sends such frames makes
+  the server allocate up to `MAX_FRAME_SIZE` (16 KiB) per frame for nothing.
+- **Why not fixed**: `Http2Frame.UnknownFrame` is a public record of an exported package, and its `payload` is part of
+  its contract: skipping the bytes would hand an empty payload, a change of the API for a gain that is small. Each
+  such frame is bounded by `MAX_FRAME_SIZE` and counted against the budget of frames that serve no request
+  (BUG-20261204-03), so the copy cannot grow without bound. To revisit with the next change of the frame API: a
+  reader option that skips the payload, or an `UnknownFrame` that carries its length alone.
+
+## BUG-20261211-65 — HTTP/2: `Server.stop()` cut the streams in flight with no `GOAWAY`
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-residuals`
+- **Module**: `chappe-core` (`ChappeServer.stop`), `chappe-http` (`Http2Connection.shutdownGracefully`,
+  `Http2Deadlines.drain`)
+- **Symptom**: `stop()` closed every client socket at once. An HTTP/2 client saw its connection end with no `GOAWAY`:
+  its streams in flight were cut, and it could not tell which of its requests the server had processed, nor which it
+  may retry (RFC 9113 §6.8). A handler about to answer lost its response.
+- **Minimal repro**: `Http2GracefulStopTest`: a handler blocked on a latch, `stop()` on another thread; the client
+  reads an end of stream, no `GOAWAY`.
+- **Cause**: `stop()` had no step for HTTP/2: the connections were not known to the server, only their sockets.
+- **Fix**: `ChappeServer` keeps the running `Http2Connection`s. After the listening socket closed, `stop()` asks each
+  to end gracefully: `Http2Deadlines.drain()` serves no new stream and returns the last served, which a
+  `GOAWAY(NO_ERROR)` names, written on a thread of its own (never before the server's `SETTINGS`). The frame loop
+  goes on, since the streams in flight need the peer's frames; a later stream gets `RST_STREAM(REFUSED_STREAM)`. Once
+  no stream is served, the idle deadline is due at once and the connection ends as an idle one, its close lingering.
+  `stop()` waits for every connection to close, up to `shutdownGracePeriod`, then closes the sockets and interrupts
+  the handlers left as before: it may take up to twice the grace period. `Http2ServerStopTest`, which checks the
+  interrupt, uses a grace period of 1 s.
+
 ## BUG-20261211-64 — HTTP/2: a response to `HEAD`, or a `204` or `304` with a body, sent that body as DATA
 
 - **Date**: 2026-12-11

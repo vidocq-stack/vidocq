@@ -99,6 +99,9 @@ public interface Server extends AutoCloseable {
 }
 ----
 
+[#graceful-stop]
+`stop()` stops accepting connections, then ends each HTTP/2 connection gracefully (RFC 9113 §6.8) [.tag-new]#NEW# (BUG-20261211-65): a `GOAWAY(NO_ERROR)` names the last stream the connection serves, a stream the client opens after it gets `RST_STREAM(REFUSED_STREAM)`, which it may retry elsewhere, and the streams in flight run to their end. Each connection closes once its last stream completed, its close lingering so that the client reads the last frames. `stop()` waits for that up to `shutdownGracePeriod`; a connection with no stream in flight costs no wait. Then it closes every socket left, interrupts the handlers still running and waits up to `shutdownGracePeriod` again for them to return.
+
 The builder is the nested `Server.Builder` interface. Its methods, with their defaults and when to change them: xref:configuration.adoc#server-builder[Configuration, `Server.builder()`]. What the table there does not say:
 
 * `maxHeaderSize(int)` — the request header section, 8 KiB by default. HTTP/1.1 counts its raw bytes and answers `431` past it. Over HTTP/2 it also sets the limits on a header list:

@@ -61,7 +61,9 @@ class Http2ServerStopTest {
         var ended = new CountDownLatch(1);
         server = Server.builder()
                 .port(0)
-                .shutdownGracePeriod(Duration.ofSeconds(30))
+                // stop() first lets the stream complete after its GOAWAY, within the grace period
+                // (BUG-20261211-65), then interrupts it: a short one keeps the test short.
+                .shutdownGracePeriod(Duration.ofSeconds(1))
                 .handler(_ -> {
                     entered.countDown();
                     try {

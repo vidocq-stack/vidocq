@@ -27,6 +27,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.ServerSocketChannel;
 import java.nio.channels.SocketChannel;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -88,6 +89,12 @@ final class ChappeServer implements Server {
      * CHAPPE-004.
      */
     private final Set<SocketChannel> activeConnections = ConcurrentHashMap.newKeySet();
+
+    /**
+     * The HTTP/2 connections running, which {@link #stop()} ends gracefully before it closes their sockets: a {@code
+     * GOAWAY(NO_ERROR)}, then their streams in flight complete within {@code shutdownGracePeriod} (BUG-20261211-65).
+     */
+    private final Set<Http2Connection> http2Connections = ConcurrentHashMap.newKeySet();
 
     /**
      * The HTTP/2 stream handlers still running after their connection ended, by peer, shared by
@@ -267,7 +274,11 @@ final class ChappeServer implements Server {
             }
         }
 
-        // 3. Force-close every live client socket. This is what makes any
+        // 3. HTTP/2: a GOAWAY(NO_ERROR) to each connection names the last stream it serves; the streams in flight
+        //    run to their end, within shutdownGracePeriod, before the sockets are closed (BUG-20261211-65).
+        drainHttp2(config.shutdownGracePeriod());
+
+        // 4. Force-close every live client socket. This is what makes any
         //    in-flight `channel.write()` fail with ClosedChannelException —
         //    interrupt alone (via shutdownNow below) does NOT cancel a blocking
         //    write, only closing the channel does. Without this step, a virtual
@@ -283,7 +294,7 @@ final class ChappeServer implements Server {
         }
         activeConnections.clear();
 
-        // 4. Graceful shutdown of handler executor: interrupt the (now writable-
+        // 5. Graceful shutdown of handler executor: interrupt the (now writable-
         //    failing) virtual threads, then wait for draining during the grace
         //    period — by now every blocked write has thrown.
         var exec = executor.getAndSet(null);
@@ -298,7 +309,7 @@ final class ChappeServer implements Server {
             }
         }
 
-        // 5. Release the buffer pool
+        // 6. Release the buffer pool
         bufferPool.clear();
     }
 
@@ -508,8 +519,8 @@ final class ChappeServer implements Server {
             // HTTP/2 via ALPN — no pre-read, Http2Connection handles the preface
             readBuffer.clear();
             readBuffer.flip(); // empty
-            new Http2Connection(sslHandler, sslHandler, connectionInfo, handler, config, readBuffer, http2Resources)
-                    .run();
+            runHttp2(new Http2Connection(
+                    sslHandler, sslHandler, connectionInfo, handler, config, readBuffer, http2Resources));
             return true;
         }
         // HTTP/1.1 — no pre-read: the connection waits for the first request itself, bounded
@@ -518,6 +529,57 @@ final class ChappeServer implements Server {
         readBuffer.clear();
         readBuffer.flip(); // empty
         return runHttp1(HttpConnection.Channels.of(sslHandler), connectionInfo, readBuffer, writeBuffer);
+    }
+
+    /** Runs an HTTP/2 connection to its end, known to {@link #stop()} meanwhile. */
+    private void runHttp2(Http2Connection connection) {
+        http2Connections.add(connection);
+        try {
+            connection.run();
+        } finally {
+            http2Connections.remove(connection);
+        }
+    }
+
+    /**
+     * Ends each running HTTP/2 connection gracefully (RFC 9113 §6.8): its {@code GOAWAY(NO_ERROR)} names the last
+     * stream it serves, a stream opened after it is refused, and the streams in flight complete. Waits until none
+     * serves a stream any more, or {@code grace} passed; the sockets are closed after it. A connection with no stream
+     * in flight costs no wait (BUG-20261211-65).
+     */
+    private void drainHttp2(Duration grace) {
+        var draining = List.copyOf(http2Connections);
+        for (Http2Connection connection : draining) {
+            connection.shutdownGracefully();
+        }
+        long graceNanos = saturatedNanos(grace);
+        long start = System.nanoTime();
+        var remaining = draining.iterator();
+        boolean inTime = true;
+        while (inTime && remaining.hasNext()) {
+            long left = graceNanos - (System.nanoTime() - start);
+            inTime = left > 0 && awaitDrained(remaining.next(), left);
+        }
+    }
+
+    /** Whether {@code connection} serves no stream any more within {@code nanos}; {@code false} once interrupted. */
+    private static boolean awaitDrained(Http2Connection connection, long nanos) {
+        try {
+            return connection.awaitDrained(nanos);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /** {@code duration} in nanoseconds, saturated; 0 for {@code null}, zero or negative. */
+    private static long saturatedNanos(Duration duration) {
+        if (duration == null || duration.isNegative()) return 0;
+        try {
+            return duration.toNanos();
+        } catch (ArithmeticException _) {
+            return Long.MAX_VALUE;
+        }
     }
 
     /**
@@ -575,15 +637,8 @@ final class ChappeServer implements Server {
         readBuffer.flip();
 
         if (isHttp2Preface(readBuffer)) {
-            new Http2Connection(
-                            channel,
-                            channel,
-                            ConnectionInfo.of(channel, null),
-                            handler,
-                            config,
-                            readBuffer,
-                            http2Resources)
-                    .run();
+            runHttp2(new Http2Connection(
+                    channel, channel, ConnectionInfo.of(channel, null), handler, config, readBuffer, http2Resources));
             return true;
         }
         return runHttp1(HttpConnection.Channels.of(channel), ConnectionInfo.of(channel, null), readBuffer, writeBuffer);

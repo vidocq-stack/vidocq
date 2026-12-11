@@ -72,6 +72,7 @@ final class Http2Deadlines {
     private long idleDeadline;
     private long frameDeadline;
     private boolean expired;
+    private boolean draining;
     private boolean stopped;
     private boolean sleeping;
     private long sleepingUntil;
@@ -116,7 +117,7 @@ final class Http2Deadlines {
     boolean streamServed(int streamId) {
         lock.lock();
         try {
-            if (expired) return false;
+            if (expired || draining) return false;
             servedStreams++;
             lastServedStream = Math.max(lastServedStream, streamId);
             // The deadline thread, sleeping towards the idle deadline, finds nothing due when it wakes.
@@ -140,12 +141,32 @@ final class Http2Deadlines {
         }
     }
 
-    /** A stream served ended; once none is left, the idle bound runs from now. Any thread. */
+    /** A stream served ended; once none is left, the idle bound runs from now, or is due at once when draining. */
     void streamEnded() {
         lock.lock();
         try {
             servedStreams--;
-            if (servedStreams == 0) armIdle();
+            if (servedStreams == 0) {
+                if (draining) armNow();
+                else armIdle();
+            }
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    /**
+     * The server stops (BUG-20261211-65): no stream is served from now on, and once none is left the connection ends
+     * as at its idle deadline, at once, whatever {@code idleTimeout}. Any thread.
+     *
+     * @return the highest stream id served, the last stream id the server's GOAWAY may name (RFC 9113 §6.8)
+     */
+    int drain() {
+        lock.lock();
+        try {
+            draining = true;
+            if (servedStreams == 0) armNow();
+            return lastServedStream;
         } finally {
             lock.unlock();
         }
@@ -198,6 +219,13 @@ final class Http2Deadlines {
         } finally {
             lock.unlock();
         }
+    }
+
+    /** The idle deadline is due now. Under lock. */
+    private void armNow() {
+        idleArmed = true;
+        idleDeadline = System.nanoTime();
+        wake(idleDeadline);
     }
 
     private void armIdle() {

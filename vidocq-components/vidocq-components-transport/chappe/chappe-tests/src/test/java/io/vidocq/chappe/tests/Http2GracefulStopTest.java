@@ -1,0 +1,122 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.chappe.tests;
+
+import static io.vidocq.chappe.tests.H2TestConnection.*;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.nio.ByteBuffer;
+import java.time.Duration;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.Server;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+/**
+ * {@code Server.stop()} ends an HTTP/2 connection gracefully (RFC 9113 §6.8): a {@code GOAWAY(NO_ERROR)} names the last
+ * stream it serves, a stream the client opens after it is refused, and the streams in flight complete, within {@code
+ * shutdownGracePeriod}, before the connection closes. The connection was closed at once, its streams cut, with no
+ * {@code GOAWAY}: a client could not tell which requests it may retry (BUG-20261211-65).
+ */
+@Timeout(60)
+class Http2GracefulStopTest {
+
+    private Server server;
+
+    /** What the handler waits for: released by the test, or by {@link #tearDown()}. */
+    private final CountDownLatch hold = new CountDownLatch(1);
+
+    @AfterEach
+    void tearDown() {
+        hold.countDown();
+        if (server != null) server.stop();
+    }
+
+    @Test
+    void stopLetsTheStreamsInFlightCompleteAfterAGoaway() throws Exception {
+        var entered = new CountDownLatch(1);
+        server = Server.builder()
+                .port(0)
+                .shutdownGracePeriod(Duration.ofSeconds(20))
+                .handler(_ -> {
+                    entered.countDown();
+                    hold.await();
+                    return Response.ok("done");
+                })
+                .build();
+        server.start();
+
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, requestHeaders("GET", "/"));
+            h2.flush();
+            assertTrue(entered.await(30, TimeUnit.SECONDS), "the handler must start");
+
+            Thread stopper = Thread.ofVirtual().start(server::stop);
+
+            Frame goaway = h2.poll(10_000);
+            assertNotNull(goaway, "a GOAWAY at once");
+            assertEquals(TYPE_GOAWAY, goaway.type());
+            assertEquals(NO_ERROR, goaway.goawayErrorCode());
+            assertEquals(1, ByteBuffer.wrap(goaway.payload()).getInt() & 0x7FFFFFFF, "the last stream served");
+
+            h2.headers(3, true, requestHeaders("GET", "/"));
+            h2.flush();
+            assertEquals(REFUSED_STREAM, h2.await(TYPE_RST_STREAM, 3).errorCode(), "a stream after the GOAWAY");
+            assertTrue(stopper.isAlive(), "stop() waits for the stream in flight");
+
+            hold.countDown();
+            Reply reply = h2.reply(1);
+            assertEquals("200", reply.status());
+            assertEquals("done", reply.body());
+            assertTrue(stopper.join(Duration.ofSeconds(10)), "stop() returns once the stream completed");
+        }
+    }
+
+    @Test
+    void stopSendsAGoawayToAnIdleConnectionAndDoesNotWait() throws Exception {
+        server = Server.builder()
+                .port(0)
+                .shutdownGracePeriod(Duration.ofSeconds(20))
+                .handler(_ -> Response.ok("done"))
+                .build();
+        server.start();
+
+        try (var h2 = H2TestConnection.open(server.port())) {
+            h2.headers(1, true, requestHeaders("GET", "/"));
+            h2.flush();
+            assertEquals("done", h2.reply(1).body());
+
+            long start = System.nanoTime();
+            server.stop();
+            long tookMillis = (System.nanoTime() - start) / 1_000_000;
+
+            Frame goaway = h2.poll(10_000);
+            assertNotNull(goaway, "a GOAWAY");
+            assertEquals(TYPE_GOAWAY, goaway.type());
+            assertEquals(NO_ERROR, goaway.goawayErrorCode());
+            assertTrue(tookMillis < 5_000, "no stream in flight: stop() took " + tookMillis + " ms");
+        }
+    }
+}

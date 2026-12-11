@@ -254,6 +254,14 @@ public final class Http2Connection {
     // Set once a stalled connection window ends the connection, so a single GOAWAY goes out.
     private final AtomicBoolean windowStallClosing = new AtomicBoolean();
 
+    // The graceful end the server asks when it stops (BUG-20261211-65): asked, then begun once this endpoint's
+    // SETTINGS went out (its GOAWAY may not come before them); open once the connection closed, its last frames
+    // flushed and its close lingered.
+    private final AtomicBoolean shutdownAsked = new AtomicBoolean();
+    private final AtomicBoolean drainBegun = new AtomicBoolean();
+    private volatile boolean settingsSent;
+    private final CountDownLatch drained = new CountDownLatch(1);
+
     // --- Flow control (connection) ---
     private final AtomicInteger connectionRecvWindow = new AtomicInteger(CONNECTION_WINDOW);
     private final AtomicInteger connectionSendWindow = new AtomicInteger(65_535);
@@ -418,6 +426,8 @@ public final class Http2Connection {
             deadlines.start();
             validateClientPreface();
             frameWriter.writeSettings(localSettings);
+            settingsSent = true;
+            if (shutdownAsked.get()) drain();
             readPrefaceSettings();
             frameLoop();
         } catch (Http2ConnectionException e) {
@@ -488,7 +498,9 @@ public final class Http2Connection {
      * GOAWAY of this endpoint is sent on a connection error, which ends the loop, or by another thread: at a deadline
      * or on a connection window the peer keeps closed (BUG-20261211-13). Then the frame read meanwhile is not handled:
      * nothing more is served, and {@link #close()} drains what the peer still sends. Of those, only the GOAWAY of an
-     * idle connection is NO_ERROR, sent while no stream is served: no stream in flight is left to complete.
+     * idle connection is NO_ERROR, sent while no stream is served: no stream in flight is left to complete. The GOAWAY
+     * of a server that stops ({@link #shutdownGracefully}) does not end the loop: the streams in flight need the
+     * peer's frames to complete, and the loop ends at the idle deadline that follows the last (BUG-20261211-65).
      */
     private void frameLoop() throws IOException {
         while (!goawaySent && !peerFailed) {
@@ -943,7 +955,12 @@ public final class Http2Connection {
         // A served stream holds the connection past idleTimeout until its handler ends. Once a deadline
         // passed the connection is ending, its GOAWAY maybe sent: the stream is not served, and the
         // close cancels it (BUG-20261203-23).
-        if (!deadlines.streamServed(streamId)) return;
+        if (!deadlines.streamServed(streamId)) {
+            // The server stops: a stream past the last its GOAWAY named is refused, which a client may retry
+            // (RFC 9113 §6.8, BUG-20261211-65). Otherwise a deadline passed, and the close cancels it.
+            if (drainBegun.get()) resetStream(stream, Http2ErrorCode.REFUSED_STREAM);
+            return;
+        }
         // Counted from here to the end of the handler, whatever happens to the stream (BUG-20261203-19).
         runningHandlers.incrementAndGet();
         stream.takePlace();
@@ -2704,6 +2721,44 @@ public final class Http2Connection {
     }
 
     /**
+     * Ends the connection gracefully, as the server does when it stops (RFC 9113 §6.8, BUG-20261211-65): a {@code
+     * GOAWAY(NO_ERROR)} names the last stream served, a stream the peer opens after it is refused, the streams in
+     * flight run to their end, and the connection then ends as at its idle deadline, its close lingering. Returns at
+     * once: the {@code GOAWAY} is written by a thread of its own, or by the connection's once its {@code SETTINGS}
+     * went out. {@link #awaitDrained} tells when the connection closed. Idempotent.
+     */
+    public void shutdownGracefully() {
+        if (!shutdownAsked.compareAndSet(false, true)) return;
+        if (settingsSent) {
+            Thread.ofVirtual().name("chappe-h2-goaway").start(this::drain);
+        } else {
+            // No stream is served before the preface: nothing to wait for. run() sends the GOAWAY after its SETTINGS.
+            drained.countDown();
+        }
+    }
+
+    /**
+     * Waits up to {@code nanos} until the connection closed after {@link #shutdownGracefully}: its streams completed,
+     * and its close lingered so that the peer reads the last frames before the end.
+     *
+     * @return whether it did within {@code nanos}
+     */
+    public boolean awaitDrained(long nanos) throws InterruptedException {
+        return drained.await(nanos, TimeUnit.NANOSECONDS);
+    }
+
+    /** Stops serving new streams and sends the {@code GOAWAY(NO_ERROR)} that names the last one served, once. */
+    private void drain() {
+        if (!drainBegun.compareAndSet(false, true)) return;
+        int lastServed = deadlines.drain();
+        try {
+            frameWriter.writeGoaway(lastServed, Http2ErrorCode.NO_ERROR);
+        } catch (IOException _) {
+            // Connection already broken: its close ends the drain
+        }
+    }
+
+    /**
      * Ends the connection from a thread other than the frame loop's, once it sent a GOAWAY, or tried to. The GOAWAY
      * lingers as the one of a connection error does (BUG-20261211-13): closed at once, the frames the peer sent before
      * it read the GOAWAY would reach a closed socket, whose reset may destroy the GOAWAY. The frame loop is left
@@ -2739,8 +2794,9 @@ public final class Http2Connection {
         orphanRunningHandlers();
         // The frames of the peer still unread would make the close a reset, which may destroy the GOAWAY before the
         // peer reads it: half-close, drain for a bounded time, then close (BUG-20261211-05, BUG-20261211-13).
-        if (goawaySent) LingeringClose.drainBeforeClose(readChannel, readBuffer.clear());
+        if (goawaySent || drainBegun.get()) LingeringClose.drainBeforeClose(readChannel, readBuffer.clear());
         closeChannels();
+        drained.countDown();
     }
 
     /** Closes the channels, best-effort: close errors are ignored. */
