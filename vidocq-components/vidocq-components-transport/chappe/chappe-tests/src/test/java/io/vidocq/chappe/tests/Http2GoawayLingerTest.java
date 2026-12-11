@@ -29,6 +29,7 @@ import java.net.InetAddress;
 import java.net.Socket;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.locks.LockSupport;
 
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.Server;
@@ -84,7 +85,7 @@ class Http2GoawayLingerTest {
             OutputStream out = socket.getOutputStream();
             out.write(client.toByteArray());
             out.flush();
-            Thread.sleep(300); // the server answers and closes before the client reads
+            pause(300); // the server answers and closes before the client reads
             byte[] received = readToEof(socket.getInputStream());
 
             assertEquals(PROTOCOL_ERROR, goawayError(received), "the client reads the GOAWAY, then the end of stream");
@@ -113,12 +114,23 @@ class Http2GoawayLingerTest {
     }
 
     /** Sends a PING every 20 ms for 15 s from {@code start}, or until a write fails. */
-    private static void keepSending(OutputStream out, long start) throws IOException, InterruptedException {
+    private static void keepSending(OutputStream out, long start) throws IOException {
         byte[] ping = frame(TYPE_PING, 0, new byte[8]);
         while (System.nanoTime() - start < 15_000_000_000L) {
             out.write(ping);
             out.flush();
-            Thread.sleep(20);
+            pause(20);
+        }
+    }
+
+    /**
+     * Lets {@code millis} pass: the client must stay silent while the server acts on its own, and there is no state of
+     * the server to wait for that a client can see without reading, which would hide the reset.
+     */
+    private static void pause(long millis) {
+        long deadline = System.nanoTime() + millis * 1_000_000L;
+        for (long left = millis * 1_000_000L; left > 0; left = deadline - System.nanoTime()) {
+            LockSupport.parkNanos(left);
         }
     }
 

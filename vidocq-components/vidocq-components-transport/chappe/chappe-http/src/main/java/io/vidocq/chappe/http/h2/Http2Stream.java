@@ -295,14 +295,14 @@ public final class Http2Stream {
 
     // END_STREAM went out on the stream, or is about to under the frame writer's lock (BUG-20261211-06)
     private final AtomicBoolean endStreamSent = new AtomicBoolean();
-    private volatile Runnable onEndStreamSent;
+    private final AtomicReference<Runnable> onEndStreamSent = new AtomicReference<>();
 
     // Whether the stream's handler gave its place among the running handlers back (BUG-20261211-06)
     private final AtomicBoolean placeReleased = new AtomicBoolean();
 
     /** Runs {@code listener} once END_STREAM is sent on the stream, before the frame is written. */
     void onEndStreamSent(Runnable listener) {
-        this.onEndStreamSent = listener;
+        onEndStreamSent.set(listener);
     }
 
     /**
@@ -311,7 +311,7 @@ public final class Http2Stream {
      */
     void endStreamSent() {
         if (!endStreamSent.compareAndSet(false, true)) return;
-        Runnable listener = onEndStreamSent;
+        Runnable listener = onEndStreamSent.get();
         if (listener != null) listener.run();
     }
 
