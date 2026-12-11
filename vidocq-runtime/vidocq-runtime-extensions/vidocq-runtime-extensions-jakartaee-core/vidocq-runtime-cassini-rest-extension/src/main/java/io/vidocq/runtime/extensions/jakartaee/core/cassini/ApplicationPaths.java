@@ -24,6 +24,7 @@ import jakarta.enterprise.inject.Any;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.ws.rs.ApplicationPath;
+import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Application;
 
 import java.util.ArrayList;
@@ -76,6 +77,22 @@ final class ApplicationPaths {
             }
         }
         return List.copyOf(found);
+    }
+
+    /**
+     * Whether {@code type} or one of its interfaces carries {@code @Path}: a resource, not a provider. Read from the
+     * loaded class, as the {@code Application} beans above are, for the WARNING of {@link ServletModeApplications}.
+     */
+    static boolean hasPath(Class<?> type) {
+        if (type.isAnnotationPresent(Path.class)) {
+            return true;
+        }
+        for (Class<?> implemented : type.getInterfaces()) {
+            if (implemented.isAnnotationPresent(Path.class)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

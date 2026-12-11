@@ -19,8 +19,6 @@
  */
 package io.vidocq.runtime.extensions.jakartaee.core.cassini;
 
-import jakarta.ws.rs.Path;
-
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -60,29 +58,16 @@ final class ServletModeApplications {
         if (!applications.isEmpty()) {
             return Optional.empty();
         }
-        List<String> paths = resources.stream().filter(ServletModeApplications::hasPath).map(Class::getName)
+        List<String> paths = resources.stream().filter(ApplicationPaths::hasPath).map(Class::getName)
                 .sorted().toList();
         if (paths.isEmpty()) {
             return Optional.empty();
         }
         return Optional.of(RestMode.PROPERTY + " resolves to servlet (Foy and cassini-servlet are there), but no"
                 + " Application subclass carries @ApplicationPath: cassini-servlet registers a Servlet for such a class"
-                + " only, so nothing serves the resources " + paths + ". Add a subclass of jakarta.ws.rs.core.Application"
-                + " annotated with @ApplicationPath (\"/\" for the root), declare the Servlet in web.xml, or set "
-                + CHAPPE_MODE + " to mount them on Chappe.");
-    }
-
-    /** Whether {@code type} or one of its interfaces carries {@code @Path}: a resource, not a provider. */
-    private static boolean hasPath(Class<?> type) {
-        if (type.isAnnotationPresent(Path.class)) {
-            return true;
-        }
-        for (Class<?> implemented : type.getInterfaces()) {
-            if (implemented.isAnnotationPresent(Path.class)) {
-                return true;
-            }
-        }
-        return false;
+                + " only, so no Servlet serves the resources " + paths + ". Add a subclass of"
+                + " jakarta.ws.rs.core.Application annotated with @ApplicationPath (\"/\" for the root), declare the"
+                + " Servlet in web.xml, or set " + CHAPPE_MODE + " to mount them on Chappe.");
     }
 
     /**
