@@ -33,6 +33,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 
 /**
@@ -55,11 +57,18 @@ final class TestLayerDirectory {
 
     private static final String TEMPORARY_PREFIX = ".tmp-";
 
+    /**
+     * The services files, merged rather than shadowed: the test compilation writes its own, with only the providers of
+     * the test sources (a test package without main beans has one), and the main providers must stay listed.
+     */
+    private static final String SERVICES = "META-INF/services/";
+
     private TestLayerDirectory() {}
 
     /**
      * Merges {@code roots} into a directory of {@code merges}: a file of an earlier root wins over the same path in a
-     * later one, and a root that does not exist (no test output yet) is skipped.
+     * later one, except a services file ({@code META-INF/services}), which lists the providers of every root; a root
+     * that does not exist (no test output yet) is skipped.
      *
      * @param merges the directory that holds the merges, one per content
      * @return the directory of the merge
@@ -118,15 +127,36 @@ final class TestLayerDirectory {
     }
 
     private static void copy(List<Path> roots, Path merged) throws IOException {
+        var services = new LinkedHashMap<Path, LinkedHashSet<String>>();
         for (var root : roots) {
             for (var file : files(root)) {
-                var copy = merged.resolve(root.relativize(file).toString());
-                if (Files.notExists(copy)) {
+                var relative = root.relativize(file).toString().replace('\\', '/');
+                var copy = merged.resolve(relative);
+                if (relative.startsWith(SERVICES)) {
+                    services.computeIfAbsent(copy, _ -> new LinkedHashSet<>()).addAll(providers(file));
+                } else if (Files.notExists(copy)) {
                     Files.createDirectories(copy.getParent());
                     Files.copy(file, copy, StandardCopyOption.COPY_ATTRIBUTES);
                 }
             }
         }
+        for (var entry : services.entrySet()) {
+            Files.createDirectories(entry.getKey().getParent());
+            Files.writeString(entry.getKey(), String.join("\n", entry.getValue()) + "\n");
+        }
+    }
+
+    /** The provider names a services file lists, without its comments and blank lines. */
+    private static List<String> providers(Path servicesFile) throws IOException {
+        var names = new ArrayList<String>();
+        for (var line : Files.readAllLines(servicesFile, StandardCharsets.UTF_8)) {
+            var comment = line.indexOf('#');
+            var name = (comment < 0 ? line : line.substring(0, comment)).strip();
+            if (!name.isEmpty()) {
+                names.add(name);
+            }
+        }
+        return names;
     }
 
     /** One line per file of every root: its root's index, its relative path, its size and its last modification. */

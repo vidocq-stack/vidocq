@@ -57,6 +57,23 @@ class TestLayerDirectoryTest {
         assertEquals("test+main", Files.readString(target.resolve("META-INF/vauban-beans.list")));
     }
 
+    /**
+     * A services file is the union of the roots': the test compilation writes one with its own providers only (the
+     * provider of a test package without main beans), which must not hide the main providers.
+     */
+    @Test
+    @DisplayName("a services file holds the providers of every root, the first root's first")
+    void aServicesFileHoldsTheProvidersOfEveryRoot() throws IOException {
+        String services = "META-INF/services/io.vidocq.vauban.api.VaubanComponentProvider";
+        write(dir.resolve("main"), services, "# main\ncom.acme._VaubanComponents\ncom.acme.shared.P\n");
+        write(dir.resolve("test"), services, "com.acme.lonely._VaubanComponents\ncom.acme.shared.P");
+
+        var target = TestLayerDirectory.merge(List.of(dir.resolve("test"), dir.resolve("main")), dir.resolve("merged"));
+
+        assertEquals("com.acme.lonely._VaubanComponents\ncom.acme.shared.P\ncom.acme._VaubanComponents\n",
+                Files.readString(target.resolve(services)));
+    }
+
     @Test
     @DisplayName("the files of both roots are there")
     void theFilesOfBothRootsAreThere() throws IOException {
