@@ -55,6 +55,9 @@ class Http2DeadlineGoawayLingerTest {
     /** How long the client waits once the GOAWAY is there, before it sends: a tenth of the 2 s a server lingers. */
     private static final Duration SETTLE = Duration.ofMillis(200);
 
+    /** How long the frames before the GOAWAY may take to arrive: tens of times the deadlines of the test. */
+    private static final Duration ARRIVAL = Duration.ofSeconds(15);
+
     /** A GOAWAY without debug data: a frame header and 8 bytes. */
     private static final int GOAWAY_BYTES = 9 + 8;
 
@@ -86,9 +89,10 @@ class Http2DeadlineGoawayLingerTest {
         try (var h2 = H2TestConnection.open(port, setting(SETTINGS_INITIAL_WINDOW_SIZE, 1 << 30))) {
             h2.headers(1, true, requestHeaders("GET", "/"));
             h2.flush();
-            // 65,535 bytes of DATA in 5 frames after the HEADERS, then the connection window stays closed past
-            // writeTimeout: the GOAWAY follows them, unread.
-            awaitUnread(h2, HEADERS_BYTES + 65_535 + 5 * 9 + GOAWAY_BYTES);
+            // 65,535 bytes of DATA after the HEADERS, then the connection window stays closed past writeTimeout: the
+            // GOAWAY follows them, unread. The least those take: DATA frames of 16,384 bytes at most, the client's
+            // MAX_FRAME_SIZE, so 4 frame headers at least, whatever the layout the server picks.
+            awaitUnread(h2, HEADERS_BYTES + 65_535 + 4 * 9 + GOAWAY_BYTES);
             sendPings(h2);
 
             assertEquals(ENHANCE_YOUR_CALM, goawayThenEnd(h2), "the client reads the GOAWAY, then the end of stream");
@@ -139,13 +143,19 @@ class Http2DeadlineGoawayLingerTest {
     /**
      * Waits until at least {@code bytes} the server sent wait unread: the client must not read them, or the reset
      * would find nothing to destroy, and must not send before them, or the server reads its frames before its
-     * deadline. Bounded by the timeout of the test, not by a guess of how fast the server is. Then {@link #SETTLE}
-     * more, for a server that closes at once to have closed: well within the 2 s a lingering server waits for the
-     * client's next frame, so that a stalled machine may make the test miss a server that closes at once, never fail
-     * one that lingers.
+     * deadline. Fails with the bytes there after {@link #ARRIVAL}, far past the deadlines of the test, rather than
+     * hang to the timeout of the class. Then {@link #SETTLE} more, for a server that closes at once to have closed:
+     * well within the 2 s a lingering server waits for the client's next frame, so that a stalled machine may make the
+     * test miss a server that closes at once, never fail one that lingers.
      */
     private static void awaitUnread(H2TestConnection h2, int bytes) throws IOException {
-        while (h2.available() < bytes) {
+        long deadline = System.nanoTime() + ARRIVAL.toNanos();
+        int unread;
+        while ((unread = h2.available()) < bytes) {
+            if (System.nanoTime() - deadline > 0) {
+                fail("the server sent " + unread + " bytes in " + ARRIVAL + ", " + bytes
+                        + " expected at least before its GOAWAY: the frames it sends changed");
+            }
             LockSupport.parkNanos(Duration.ofMillis(10).toNanos());
         }
         LockSupport.parkNanos(SETTLE.toNanos());
