@@ -190,7 +190,7 @@ class CreateThenBuildIT {
         assertTrue(Files.isRegularFile(project.resolve("target/classes/META-INF/vidocq/build-info/demo-app.properties")),
                 "vidocq:build-info wrote no build identity:\n" + output);
 
-        assertTrue(output.contains("Tests run: 1, Failures: 0, Errors: 0, Skipped: 0, Time elapsed")
+        assertTrue(output.contains("Tests run: 2, Failures: 0, Errors: 0, Skipped: 0, Time elapsed")
                 && output.contains("in com.acme.demo.app.HelloResourceTest"), "the first test did not run:\n" + output);
         assertTrue(Files.isRegularFile(project.resolve("target/demo-app-1.0.0-SNAPSHOT/bin/demo-app.sh")),
                 "vidocq:package wrote no launcher:\n" + output);

@@ -45,11 +45,13 @@ class ProjectScaffolderFinishedProjectTest {
 
     @Test
     void aRestApplicationGetsAFirstTestOfItsResource(@TempDir Path dir) throws IOException {
-        Path project = scaffold(dir, Set.of("rest-cassini"), null, new RecordingReporter());
+        Path project = scaffold(dir, Set.of("rest-cassini"), "0.6.0", new RecordingReporter());
 
         String test = Files.readString(project.resolve("src/test/java/com/acme/demo/HelloResourceTest.java"));
         assertTrue(test.startsWith("package com.acme.demo;\n"), test);
         assertTrue(test.contains("@VidocqTest\nclass HelloResourceTest {"), test);
+        assertTrue(test.contains("    @Inject\n    HelloResource resource;"), test);
+        assertTrue(test.contains("assertEquals(\"Hello from Vidocq!\", resource.hello());"), test);
         assertTrue(test.contains("application.get(\"/hello\")"), test);
         assertTrue(test.contains("assertEquals(\"Hello from Vidocq!\", response.body());"), test);
 
@@ -83,6 +85,16 @@ class ProjectScaffolderFinishedProjectTest {
         assertFalse(pom.contains("junit"), pom);
         assertTrue(reporter.lines.contains("note: Parent version 0.3.0 predates 0.4.0: no first test, as @VidocqTest"
                 + " (vidocq-runtime-junit) comes with 0.4.0."), reporter.lines.toString());
+    }
+
+    /** Before 0.6.0 {@code @VidocqTest} starts the application in a JVM of its own: the test calls it over HTTP only. */
+    @Test
+    void underAParentBefore060TheFirstTestCallsTheResourceOverHttpOnly(@TempDir Path dir) throws IOException {
+        Path project = scaffold(dir, Set.of("rest-cassini"), "0.5.0", new RecordingReporter());
+
+        String test = Files.readString(project.resolve("src/test/java/com/acme/demo/HelloResourceTest.java"));
+        assertTrue(test.contains("application.get(\"/hello\")"), test);
+        assertFalse(test.contains("@Inject"), test);
     }
 
     /** No blank line before {@code </dependencies>}: {@code vidocq extension add} appends after it. */

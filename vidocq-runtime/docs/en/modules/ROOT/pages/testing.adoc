@@ -1,18 +1,29 @@
 = Testing an application
-:description: @VidocqIntegrationTest starts the application in its own JVM for a test class and sends it HTTP requests.
+:description: @VidocqTest starts the application in the test JVM, test instance a bean; @VidocqIntegrationTest starts it in a JVM of its own.
 
 [.lead]
-`@VidocqIntegrationTest` starts the application before the first test of a class and stops it after the
-last one. A test then sends it HTTP requests, as a client would, through the `VidocqApplication` it receives as a
-parameter. `vidocq create` writes such a test for a REST application (Vidocq/vidocq#350).
+Two annotations start the application for a test class. `@VidocqTest` starts it in the JVM of the test, in its
+Vauban application layer as in production, and makes the test instance one of its beans: `@Inject`, qualifiers and
+`@ConfigProperty` work in the test. `@VidocqIntegrationTest` starts it in a JVM of its own, and the test reaches it
+over HTTP only, as a client would. `vidocq create` writes a `@VidocqTest` for a REST application (Vidocq/vidocq#350).
 
 [[which-annotation]]
-NOTE: `@VidocqIntegrationTest` is the annotation `@VidocqTest` was until now, renamed: the application runs in a JVM
-of its own and the test reaches it from the outside, over HTTP, as a client does; nothing of the application is
-injected into the test. `@VidocqTest` is, for now, an alias of it, with the same attributes and the same behaviour, so
-a test written with it keeps working, and `vidocq create` still writes it. A coming version makes `@VidocqTest` start
-the application in the JVM of the test, with its beans injected into the test class, as `@QuarkusTest` does: a test
-that must keep the application in a JVM of its own says so with `@VidocqIntegrationTest`.
+[cols="1,1,2"]
+|===
+| Annotation | Quarkus | Where the application runs
+
+| `@VidocqTest`
+| `@QuarkusTest`
+| In the test JVM; the test instance is a bean, and HTTP works too.
+
+| `@VidocqIntegrationTest`
+| `@QuarkusIntegrationTest`
+| In a JVM of its own, HTTP only; JVM options (`java.*`, a logging configuration file) apply.
+|===
+
+Until 0.6.0, `@VidocqTest` was what `@VidocqIntegrationTest` is: the out-of-process test was renamed, and the name
+went to the in-process one. A test that relied on the old behaviour (`module`, `startupTimeoutSeconds`, a JVM
+option) moves to `@VidocqIntegrationTest`.
 
 == Setting it up
 
@@ -36,13 +47,110 @@ imports, as xref:migration.adoc#application-parent[`vidocq-runtime-parent`] does
 Nothing goes into `module-info.java`: the tests are patched into the application module, which reads the test
 dependencies on the class path.
 
-== A first test
+[[in-process]]
+== In the test JVM: `@VidocqTest`
+
+=== A first test
 
 [source,java]
 ----
 import io.vidocq.runtime.junit.VidocqApplication;
 import io.vidocq.runtime.junit.VidocqResponse;
+import io.vidocq.runtime.junit.VidocqTest;
+import jakarta.inject.Inject;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+@VidocqTest
+class HelloResourceTest {
+
+    @Inject
+    HelloResource resource;
+
+    @Test
+    void saysHello() {
+        assertEquals("Hello from Vidocq!", resource.hello());
+    }
+
+    @Test
+    void answersOverHttp(VidocqApplication application) {
+        VidocqResponse response = application.get("/hello");
+
+        assertEquals(200, response.status(), application.log());
+        assertEquals("Hello from Vidocq!", response.body());
+    }
+}
+----
+
+`mvn test`, `vidocq test` and IntelliJ IDEA run it alike.
+
+=== What it does
+
+* **The test class is a bean.** `@VidocqTest` is a stereotype that carries `@Dependent`: the Vauban processor makes
+  each annotated class a bean as it compiles the tests, with generated code, no reflection. The test instance is the
+  container's: its fields are injected as any bean's are, `@ConfigProperty` and the beans of every extension included.
+* **The production layer.** A JUnit session listener of `vidocq-runtime-junit` loads each `@VidocqTest` class from a
+  Vauban application layer that holds the application module, its test output over its main output, as Surefire
+  patches them; the `VaubanClassLoader` and its transformers are the ones a packaged application runs with. The
+  libraries stay where Surefire put them, on the module path of the test JVM. The merge of the two outputs is kept in
+  `target/vidocq-test-layer/`, one directory per content, reused while the classes do not change. Plain unit tests
+  and `@VidocqIntegrationTest` classes load as they always did, in the same run.
+* **One start per configuration.** The classes with the same `properties` share one start of the application, in
+  any order; a class with other properties stops it and starts another. A JUnit class orderer runs the classes of
+  one configuration together, unless `junit.jupiter.testclass.order.default` is set already (a system property or
+  `junit-platform.properties`): with an order of your own, each change of configuration restarts the application.
+  The last application stops when the test run ends.
+* **Launch mode `test`**, the `default` Chappe listener on `127.0.0.1` and port `0`: a `vidocq dev` on 8080 in the
+  same shell does not get in the way. `VidocqApplication` and `@VidocqUrl` give the URL of the port the system picked.
+* [[test-freeze]]**The build compatible extensions are frozen for the tests too.** `vidocq:generate` freezes them at
+  `process-classes`, before the tests compile; `vidocq:generate-tests`, which `vidocq-runtime-parent` binds to
+  `process-test-classes`, runs them again over the test output, the main output and the test class path, and writes
+  its record in `target/test-classes`, where the start finds it before the main one. An IDE that runs a test before
+  that phase starts as without a freeze, and the startup report says so (`-Dvidocq.startup.report=detailed`).
+* **Dev services** reach the application as under `@VidocqIntegrationTest`: their keys are system properties of the
+  test JVM, which the application reads.
+* `VidocqApplication.log()` gives what the application logged since its start (the records of `java.util.logging`,
+  which `System.Logger` writes to); the test JVM's own output keeps them as well.
+
+[[settings]]
+=== Settings
+
+[cols="1,3"]
+|===
+| `@VidocqTest` attribute | Effect
+
+| `properties`
+| Configuration properties of the application, `key=value` each, above every other source, `vidocq.properties` and
+  the system properties included; scoped to that start, so the other tests of the JVM do not see them. A key that
+  acts only when a JVM starts (`java.*`, `jdk.*`, `sun.*`, such as `java.util.logging.config.file`) is refused, with
+  a message that points to `@VidocqIntegrationTest`.
+|===
+
+=== Limits
+
+* The test classes must be compiled with the Vauban processor, as `vidocq-runtime-parent` configures it; a class the
+  container has no bean for (a `@Vetoed` one, or tests compiled without the processor) fails with a message that says
+  so.
+* The tests run from the build output of their module (`target/test-classes` next to `target/classes`, or the output
+  directories of the IDE on the module path), on the JUnit Platform launcher, as Surefire and IntelliJ IDEA run them.
+* One application runs at a time in the test JVM; the test classes of a run are not run in parallel.
+* A `@Nested` class is not a bean: keep `@VidocqTest` tests flat.
+
+[[integration]]
+== In a JVM of its own: `@VidocqIntegrationTest`
+
+`@VidocqIntegrationTest` starts the application before the first test of a class and stops it after the last one, in a
+JVM of its own. A test then sends it HTTP requests, as a client would, through the `VidocqApplication` it receives as
+a parameter; nothing of the application is injected into the test.
+
+=== A first test
+
+[source,java]
+----
+import io.vidocq.runtime.junit.VidocqApplication;
 import io.vidocq.runtime.junit.VidocqIntegrationTest;
+import io.vidocq.runtime.junit.VidocqResponse;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -62,7 +170,7 @@ class HelloResourceTest {
 
 `mvn test`, `vidocq test` and the IDE run it alike.
 
-== What it does
+=== What it does
 
 * **Once per test class**, the application starts in a JVM of its own, as `vidocq:run` starts it: the runtime's
   own main boots the application module from the module path of the tests (`jdk.module.path`). Under Surefire
@@ -134,9 +242,10 @@ before.
   process exits first, or after 60 seconds, the class fails with the application's output.
 * **After the last test** the application is stopped as Ctrl+C would stop it, then forcibly after ten seconds.
 
-== The application in a test
+[[parameters]]
+=== The application in a test
 
-A test method declares any of these parameters:
+Under both annotations, a test method declares any of these parameters:
 
 [cols="1,3"]
 |===
@@ -145,7 +254,8 @@ A test method declares any of these parameters:
 | `VidocqApplication application`
 | `get(path)`, `post(path, contentType, body)` and `request(method, path, contentType, body)` send a request and
   return a `VidocqResponse` (`status()`, `body()` read as UTF-8, `header(name)`, `headers()`); `url()` and
-  `url(path)` give the URL; `log()` gives what the application wrote so far.
+  `url(path)` give the URL; `log()` gives what the application wrote so far (in-process, what it logged since its
+  start).
   [[request-headers]]`get(path, headers)` and `request(method, path, headers, contentType, body)` add request
   headers, an `Authorization: Bearer …` for a `@RolesAllowed` endpoint for one. The test cannot send the request
   itself: patched into the application module, it does not read `java.net.http`.
@@ -158,7 +268,8 @@ NOTE: A test patched into the application module reads what that module reads, a
 read `java.net.http`: an `HttpClient` in a test fails with `IllegalAccessError`. `VidocqApplication` sends the
 requests from its own jar, which reads it.
 
-== Settings
+[[integration-settings]]
+=== Settings
 
 [cols="1,3"]
 |===
@@ -176,10 +287,10 @@ requests from its own jar, which reads it.
 | How long the application may take to listen; 60 by default.
 |===
 
-== Limits
+=== Limits
 
 * The application needs an HTTP listener (`vidocq-runtime-chappe-webserver-extension`, which every web extension
   brings): the start waits for its port.
 * The tests run on the module path: an application without `module-info.java`, or a Surefire configured with
   `useModulePath=false`, has no `jdk.module.path` to start from, and `@VidocqIntegrationTest` says so.
-* Each test class starts its own application.
+* Each test class starts its own application, in a JVM of its own.

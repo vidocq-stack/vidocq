@@ -80,8 +80,8 @@ import java.util.Optional;
  *       ({@link ProxySettings}, {@link ForwardedRequests}); none by default</li>
  *   <li>{@code vidocq.http.max-connections} and {@code vidocq.http.stream-idle-timeout} — the connection limit and
  *       the gRPC stream idle bound of every listener, each on its own ({@link ServerLimits}); Chappe's defaults</li>
- *   <li>{@value #PORT_FILE} — internal to the test launcher of {@code @VidocqTest}: the file the default listener
- *       writes the port it bound to</li>
+ *   <li>{@value #PORT_FILE} — internal to the test launchers of {@code @VidocqTest} and
+ *       {@code @VidocqIntegrationTest}: the file the default listener writes the port it bound to</li>
  * </ul>
  */
 public final class ChappeServerBootstrap implements VidocqExtension, Suspendable {
@@ -105,8 +105,9 @@ public final class ChappeServerBootstrap implements VidocqExtension, Suspendable
 
     /**
      * Internal: the file the default listener writes the port it bound to, once it listens and again after each
-     * {@link #resume()}. The test launcher of {@code @VidocqTest} sets it, to learn the port the system picked for
-     * port {@code 0} without depending on the logging configuration of the application.
+     * {@link #resume()}. The test launchers of {@code @VidocqTest} and {@code @VidocqIntegrationTest} set it, to
+     * learn the port the system picked for port {@code 0} without depending on the logging configuration of the
+     * application.
      */
     static final String PORT_FILE = "vidocq.chappe.listener.default.port-file";
 

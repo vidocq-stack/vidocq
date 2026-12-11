@@ -218,8 +218,9 @@ public final class Vidocq {
         }
         String named = System.getProperty(VidocqAppLayer.APP_MODULE_PROPERTY, "").strip();
         if (!named.isEmpty()) {
-            // The application layer first, which looks in the boot layer after its own modules: @VidocqTest names the
-            // module and hands its classes through vidocq.app.path, off the boot layer (BUG-20261114-07).
+            // The application layer first, which looks in the boot layer after its own modules:
+            // @VidocqIntegrationTest names the module and hands its classes through vidocq.app.path, off the boot
+            // layer (BUG-20261114-07).
             ModuleLayer installed = VidocqAppLayer.installedLayer();
             Module module = (installed == null ? ModuleLayer.boot() : installed).findModule(named).orElse(null);
             if (module != null) {

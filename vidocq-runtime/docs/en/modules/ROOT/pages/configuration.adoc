@@ -111,6 +111,13 @@ application that `@VidocqIntegrationTest` starts gets its system properties from
 3+| Each component's Configuration page says in its own "Which keys work where" which keys its Vidocq extension reads and which ones the component reads everywhere.
 |===
 
+[[keys-in-process]]
+NOTE: An application that `@VidocqTest` starts runs in the JVM of the tests [.tag-new]#NEW#, so it reads the sources of
+that JVM: its system properties and environment, the dev service keys, the external file. `@VidocqTest(properties)`
+wins over all of them and stays scoped to that start. The test output comes before the main output in the
+application module, so a `src/test/resources/vidocq.properties` replaces the application's in those tests. A key that
+acts only when a JVM starts (`java.util.logging.config.file`, `java.*`, `jdk.*`) needs `@VidocqIntegrationTest`.
+
 [#where]
 == Where to write a setting
 
@@ -793,33 +800,39 @@ All the rules: xref:dev-services.adoc#configuration-sources[Configuration source
 [#testing]
 == Tests
 
-A test annotated with `@VidocqIntegrationTest` starts the application on a free port, with the profile and the files of
-the application. What a test changes goes in the annotation:
+A test annotated with `@VidocqTest` starts the application in the JVM of the test, and one annotated with
+`@VidocqIntegrationTest` in a JVM of its own; both on a free port, with the profile and the files of the application.
+What a test changes goes in the annotation:
 
 [source,java]
 ----
-@VidocqIntegrationTest(properties = {"acme.greeting=Hi", "vidocq.startup.report=off"})
+@VidocqTest(properties = {"acme.greeting=Hi", "vidocq.startup.report=off"})
 class GreetingTest { }
 ----
 
-[cols="3,2,5"]
+[cols="3,2,2,5"]
 |===
-| Attribute | Default | Description
+| Attribute | Of | Default | Description
 
 | `properties`
+| both
 | none
-| Keys for this test, `key=value` each. They win over the files.
+| Keys for this test, `key=value` each. They win over the files; under `@VidocqTest`, over every source, for that
+  start only (<<keys-in-process>>).
 
 | `startupTimeoutSeconds`
+| `@VidocqIntegrationTest`
 | `60`
 | How long the application may take to start.
 
 | `module`
+| `@VidocqIntegrationTest`
 | the module of the test
 | The application module, when the test is in another one.
 |===
 
-A `src/test/resources/vidocq.properties` is not read: use `properties`. The rest: xref:testing.adoc#settings[Testing an application]. The databases of the tests: xref:dev-services.adoc#in-tests[Dev services in tests].
+Under `@VidocqIntegrationTest`, a `src/test/resources/vidocq.properties` is not read: use `properties`. The rest:
+xref:testing.adoc#settings[Testing an application]. The databases of the tests: xref:dev-services.adoc#in-tests[Dev services in tests].
 
 [#packaging]
 == Packaging

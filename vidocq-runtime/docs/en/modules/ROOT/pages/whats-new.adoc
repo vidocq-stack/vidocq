@@ -54,8 +54,12 @@ New in the `{project-version}` development line — everything listed here lande
 
 == Tests
 
+* xref:testing.adoc#in-process[*`@VidocqTest` starts the application in the JVM of the test*] [.tag-new]#NEW#, as
+  `@QuarkusTest` does: the test class is a bean, `@Inject` and `@ConfigProperty` work in it, and the classes with the
+  same `properties` share one start. Its attributes `module` and `startupTimeoutSeconds` are gone.
 * *`@VidocqIntegrationTest`* is the new name of the annotation that starts the application in a JVM of its own and
-  tests it over HTTP. `@VidocqTest` stays, for now, an alias of it with the same behaviour; a coming version makes it
-  start the application in the JVM of the test, with injection into the test class. See
+  tests it over HTTP: a test that relied on the former `@VidocqTest` (a JVM option, `module`) moves to it. See
   xref:testing.adoc#which-annotation[Testing an application].
+* xref:testing.adoc#test-freeze[*`vidocq:generate-tests`*] [.tag-new]#NEW#, bound by `vidocq-runtime-parent` to
+  `process-test-classes`, freezes the build compatible extensions over the test deployment too.
 * *An application `@VidocqTest` starts is in the launch mode `test`*, no longer `dev`: its startup report is the summary, and the dev console is off. `@VidocqTest(properties = "vidocq.launch.mode=dev")` keeps the former launch (Vidocq/vidocq#950).

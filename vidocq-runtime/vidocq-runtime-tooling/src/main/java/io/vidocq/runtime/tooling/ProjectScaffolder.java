@@ -123,7 +123,8 @@ public final class ProjectScaffolder {
             if (parentPinsItsVersion(parentVersion)) {
                 Path testPkg = root.resolve("src/test/java").resolve(packageToPath(create.pkg()));
                 Files.createDirectories(testPkg);
-                write(testPkg.resolve("HelloResourceTest.java"),     buildHelloResourceTest(create));
+                write(testPkg.resolve("HelloResourceTest.java"),
+                        buildHelloResourceTest(create, runsInTheTestJvm(parentVersion)));
             } else {
                 reporter.note(PARENT_VERSION + parentVersion + " predates 0.4.0: no first test, as @VidocqTest"
                         + " (vidocq-runtime-junit) comes with 0.4.0.");
@@ -553,24 +554,65 @@ public final class ProjectScaffolder {
                 """.formatted(c.pkg());
     }
 
-    /** The first test: {@code @VidocqTest} starts the application and the test calls the resource. */
-    private static String buildHelloResourceTest(ProjectSpec c) {
+    /**
+     * The first test. From 0.6.0 {@code @VidocqTest} starts the application in the test JVM: the test injects the
+     * resource and calls it over HTTP too. Before, the application ran in a JVM of its own: HTTP only.
+     */
+    private static String buildHelloResourceTest(ProjectSpec c, boolean inTheTestJvm) {
+        if (!inTheTestJvm) {
+            return """
+                    package %s;
+
+                    import io.vidocq.runtime.junit.VidocqApplication;
+                    import io.vidocq.runtime.junit.VidocqResponse;
+                    import io.vidocq.runtime.junit.VidocqTest;
+                    import org.junit.jupiter.api.Test;
+
+                    import static org.junit.jupiter.api.Assertions.assertEquals;
+
+                    /** {@code @VidocqTest} starts the application for this class and stops it after the last test. */
+                    @VidocqTest
+                    class HelloResourceTest {
+
+                        @Test
+                        void saysHello(VidocqApplication application) {
+                            VidocqResponse response = application.get("/hello");
+
+                            assertEquals(200, response.status(), application.log());
+                            assertEquals("Hello from Vidocq!", response.body());
+                        }
+                    }
+                    """.formatted(c.pkg());
+        }
         return """
                 package %s;
 
                 import io.vidocq.runtime.junit.VidocqApplication;
                 import io.vidocq.runtime.junit.VidocqResponse;
                 import io.vidocq.runtime.junit.VidocqTest;
+                import jakarta.inject.Inject;
                 import org.junit.jupiter.api.Test;
 
                 import static org.junit.jupiter.api.Assertions.assertEquals;
 
-                /** {@code @VidocqTest} starts the application for this class and stops it after the last test. */
+                /**
+                 * {@code @VidocqTest} starts the application in the JVM of the test, once for every test class of the
+                 * same properties, and makes this class one of its beans: it injects them, and calls the application
+                 * over HTTP as a client would.
+                 */
                 @VidocqTest
                 class HelloResourceTest {
 
+                    @Inject
+                    HelloResource resource;
+
                     @Test
-                    void saysHello(VidocqApplication application) {
+                    void saysHello() {
+                        assertEquals("Hello from Vidocq!", resource.hello());
+                    }
+
+                    @Test
+                    void answersOverHttp(VidocqApplication application) {
                         VidocqResponse response = application.get("/hello");
 
                         assertEquals(200, response.status(), application.log());
@@ -578,6 +620,18 @@ public final class ProjectScaffolder {
                     }
                 }
                 """.formatted(c.pkg());
+    }
+
+    /** Whether {@code @VidocqTest} of {@code parentVersion} starts the application in the test JVM: from 0.6.0. */
+    static boolean runsInTheTestJvm(String parentVersion) {
+        String[] parts = parentVersion.split("[.-]", -1);
+        try {
+            int major = Integer.parseInt(parts[0]);
+            int minor = parts.length > 1 ? Integer.parseInt(parts[1]) : 0;
+            return major > 0 || minor >= 6;
+        } catch (NumberFormatException _) {
+            return true;
+        }
     }
 
     /** What a build or an IDE writes in the project, kept out of version control. */

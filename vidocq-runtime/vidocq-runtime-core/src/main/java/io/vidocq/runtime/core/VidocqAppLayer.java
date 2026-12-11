@@ -279,7 +279,7 @@ public final class VidocqAppLayer {
     /**
      * Checks a launch of the runtime's own main: {@value #APP_MODULE_PROPERTY} names the application's module, it does
      * not load it. The launch hands the application over with {@value #APP_PATH_PROPERTY}, as the launchers of
-     * {@code vidocq:package}, {@code vidocq:run} and {@code @VidocqTest} do, or switches the layer off
+     * {@code vidocq:package}, {@code vidocq:run} and {@code @VidocqIntegrationTest} do, or switches the layer off
      * ({@value LayerSplit#OFF_PROPERTY}), as a jlink image does. A launch with the name alone resolved the module into
      * the boot layer from the module path: the runtime's main loaded it a second time into an application layer, and
      * the startup did not warn of it as it does for a trampoline (BUG-20261118-06, Vidocq/vidocq#663).

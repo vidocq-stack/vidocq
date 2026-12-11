@@ -158,12 +158,12 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | <<build>>
 
 | `@QuarkusTest`, `@QuarkusIntegrationTest`
-| `@VidocqIntegrationTest`
+| `@VidocqTest`, `@VidocqIntegrationTest`
 | Change
 | <<tests>>
 
 | `@InjectMock`, `@TestProfile`, `@QuarkusTestResource`
-| None, `@VidocqIntegrationTest(properties)`, dev services
+| None, `@VidocqTest(properties)`, dev services
 | Change
 | <<tests>>
 
@@ -916,9 +916,10 @@ Vidocq does not build a GraalVM native image yet. Two things are in place instea
 [#tests]
 == Tests
 
-*`@QuarkusTest` with REST Assured* becomes `@VidocqIntegrationTest`. It starts the application in a JVM of its own, on a
-free port, once per test class, closer to `@QuarkusIntegrationTest` than to `@QuarkusTest`. The test sends HTTP requests
-through the `VidocqApplication` parameter.
+*`@QuarkusTest`* becomes `@VidocqTest`. It starts the application in the JVM of the test, on a free port, once for
+every test class of the same properties, and the test class is a bean: `@Inject` and `@ConfigProperty` work in it. The
+test sends HTTP requests through the `VidocqApplication` parameter. *`@QuarkusIntegrationTest`* becomes
+`@VidocqIntegrationTest`, which starts the application in a JVM of its own and tests it over HTTP only.
 
 [source,java]
 ----
@@ -936,8 +937,16 @@ class GreetingResourceTest {
 [source,java]
 ----
 // After (Vidocq)
-@VidocqIntegrationTest
+@VidocqTest
 class GreetingResourceTest {
+    @Inject
+    GreetingService service;
+
+    @Test
+    void greets() {
+        assertEquals("Hello", service.greet());
+    }
+
     @Test
     void hello(VidocqApplication application) {
         VidocqResponse response = application.get("/hello");
@@ -952,17 +961,17 @@ class GreetingResourceTest {
 | Quarkus | Vidocq
 
 | `@TestHTTPResource URL url` | A `@VidocqUrl URI base` parameter
-| `@TestProfile` | `@VidocqIntegrationTest(properties = "key=value")`
+| `@TestProfile` | `@VidocqTest(properties = "key=value")`
 | `%test.` keys | Apply once `vidocq.profile=test` is passed in `properties`
 | `@QuarkusTestResource`, Testcontainers | Dev services (<<dev-mode>>)
-| `@Inject` in the test | None: the test talks to the application over HTTP only
-| `@InjectMock`, `QuarkusMock` | None: the test classes are not part of the application it starts
+| `@Inject` in the test | The same, under `@VidocqTest`; none under `@VidocqIntegrationTest`, which talks HTTP only
+| `@InjectMock`, `QuarkusMock` | None yet: a bean of the application cannot be replaced from a test
 |===
 
 For a bean alone, without HTTP, `@VaubanTest` (`vauban-junit`) starts a CDI container with the beans the test names,
 without the runtime's extensions
 (xref:{page-component-version}@vauban::usage.adoc#junit-tests-with-vaubantest[JUnit tests with `@VaubanTest`]).
-The setup of `@VidocqIntegrationTest` is in xref:testing.adoc[Testing an application].
+The setup of both annotations is in xref:testing.adoc[Testing an application].
 
 [#dev-mode]
 == Dev mode

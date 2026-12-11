@@ -201,7 +201,7 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | <<build>>
 
 | `@SpringBootTest` with a random port
-| `@VidocqIntegrationTest`
+| `@VidocqTest`
 | Change
 | <<tests>>
 
@@ -1045,8 +1045,10 @@ right-click Run in the IDE; it is then an `@VidocqMain` trampoline that calls `V
 [#tests]
 == Tests
 
-*`@SpringBootTest(webEnvironment = RANDOM_PORT)`* becomes `@VidocqIntegrationTest`. It starts the application in a JVM
-of its own, on a free port, once per test class. The test sends HTTP requests through the `VidocqApplication` parameter.
+*`@SpringBootTest(webEnvironment = RANDOM_PORT)`* becomes `@VidocqTest`. It starts the application in the JVM of the
+test, on a free port, once for every test class of the same properties, as Spring caches its context. The test class
+is a bean: `@Inject` replaces `@Autowired`, and the test sends HTTP requests through the `VidocqApplication` parameter.
+`@VidocqIntegrationTest` starts it in a JVM of its own instead, and tests it over HTTP only.
 
 [source,java]
 ----
@@ -1067,8 +1069,16 @@ class OrderControllerTest {
 [source,java]
 ----
 // After (Vidocq)
-@VidocqIntegrationTest
+@VidocqTest
 class OrderResourceTest {
+    @Inject
+    Orders orders;
+
+    @Test
+    void knowsTheFirstOrder() {
+        assertNotNull(orders.find(1));
+    }
+
     @Test
     void findsAnOrder(VidocqApplication application) {
         VidocqResponse response = application.get("/orders/1");
@@ -1077,16 +1087,13 @@ class OrderResourceTest {
 }
 ----
 
-`@VidocqIntegrationTest(properties = "key=value")` replaces `@TestPropertySource`. The setup is in
+`@VidocqTest(properties = "key=value")` replaces `@TestPropertySource`. The setup is in
 xref:testing.adoc[Testing an application].
 
 What has no equivalent yet:
 
-* *Injection into the test.* `@VidocqIntegrationTest` tests from the outside, over HTTP: the test cannot `@Inject` a
-  bean of the application.
-* *`@MockBean` and `@MockitoBean`.* No bean of the application can be replaced from a test: the test classes are
-  not part of the application it starts. Point the application at a stub instead, with
-  `@VidocqIntegrationTest(properties = ...)`: a Rest Client URL, a dev service, a flag that a producer reads
+* *`@MockBean` and `@MockitoBean`.* No bean of the application can be replaced from a test. Point the application
+  at a stub instead, with `@VidocqTest(properties = ...)`: a Rest Client URL, a dev service, a flag that a producer reads
   (<<conditional-beans>>).
 * *Test slices* (`@WebMvcTest`, `@DataJpaTest`). For a bean alone, `@VaubanTest` (`vauban-junit`) starts a CDI
   container with the beans the test names, without the runtime's extensions

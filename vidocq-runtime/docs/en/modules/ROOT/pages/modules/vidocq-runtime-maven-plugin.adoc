@@ -63,6 +63,13 @@
   test an IDE starts. Bound to `process-test-classes` by `vidocq-runtime-parent`.
   xref:testing.adoc#runtime-dependencies[Details].
 
+| `vidocq:generate-tests`
+| Freezes the build compatible extensions over the test deployment (the test output, the main output and the test
+  class path), as `vidocq:generate` does over the application, and writes the record into `target/test-classes`,
+  where an in-process `@VidocqTest` finds it first. Does nothing without test classes. Bound to
+  `process-test-classes` by `vidocq-runtime-parent`, and by the plugin in an application without the parent.
+  xref:testing.adoc#test-freeze[Details].
+
 | `vidocq:build-info`
 | Writes the build identity the startup banner reads, `META-INF/vidocq/build-info/<artifactId>.properties`, the commit read from `.git` without running `git`; without a repository the commit reads `unversionned` and the build goes on. Bound to `initialize` by `vidocq-runtime-parent`, and by the plugin in an application without the parent. See <<build-info,the `vidocq:build-info` goal>>.
 
