@@ -199,30 +199,52 @@ final class PatchLimits {
          *
          * @see ChampollionJsonPointer.InPlaceChange
          */
-        // Identity on purpose: a draft that is not the container it copies replaced it.
-        @SuppressWarnings("ReferenceEquality")
         void changed(List<JsonValue> before, List<JsonValue> drafts, JsonValue removed, JsonValue added, int cap) {
-            int count = drafts.size();
-            Integer[] after = new Integer[count];
-            Integer known = count == 0 ? null : levels.get(before.get(count - 1));
-            if (known != null) {
-                Integer out = levelsOf(removed);
-                Integer in = out == null ? null : levelsOrWalk(added, cap);
-                after[count - 1] = changedLevels(known, out, in, cap);
-            }
-            for (int i = count - 2; i >= 0; i--) {
-                Integer parent = levels.get(before.get(i));
-                Integer child = levels.get(before.get(i + 1));
-                after[i] = parent == null || child == null || after[i + 1] == null ? null
-                        : changedLevels(parent, child, after[i + 1], cap);
-            }
+            Integer[] after = levelsAfter(before, drafts, removed, added, cap);
             for (int i = 0; i < before.size(); i++) {
                 JsonValue old = before.get(i);
-                if (i >= count || drafts.get(i) != old) levels.remove(old);
-                if (i < count) {
-                    if (after[i] == null) levels.remove(drafts.get(i));
-                    else levels.put(drafts.get(i), after[i]);
+                if (i < after.length) {
+                    keep(old, drafts.get(i), after[i]);
+                } else {
+                    levels.remove(old);
                 }
+            }
+        }
+
+        /** The levels of each draft once changed, from the root down, {@code null} where they cannot be told. */
+        private Integer[] levelsAfter(List<JsonValue> before, List<JsonValue> drafts, JsonValue removed,
+                                      JsonValue added, int cap) {
+            int count = drafts.size();
+            Integer[] after = new Integer[count];
+            if (count == 0) return after;
+            Integer known = levels.get(before.get(count - 1));
+            after[count - 1] = known == null ? null : levelsOfChanged(known, removed, added, cap);
+            for (int i = count - 2; i >= 0; i--) {
+                after[i] = levelsOfParent(levels.get(before.get(i)), levels.get(before.get(i + 1)), after[i + 1], cap);
+            }
+            return after;
+        }
+
+        /** The levels of the container the operation changed, of {@code known} levels before it. */
+        private Integer levelsOfChanged(int known, JsonValue removed, JsonValue added, int cap) {
+            Integer out = levelsOf(removed);
+            return out == null ? null : changedLevels(known, out, levelsOrWalk(added, cap), cap);
+        }
+
+        /** The levels of a container whose child of {@code child} levels now has {@code childAfter}. */
+        private static Integer levelsOfParent(Integer parent, Integer child, Integer childAfter, int cap) {
+            return parent == null ? null : changedLevels(parent, child, childAfter, cap);
+        }
+
+        /** Forgets {@code old} when {@code draft} replaced it, and keeps {@code count} for the draft, if told. */
+        // Identity on purpose: a draft that is not the container it copies replaced it.
+        @SuppressWarnings("ReferenceEquality")
+        private void keep(JsonValue old, JsonValue draft, Integer count) {
+            if (draft != old) levels.remove(old);
+            if (count == null) {
+                levels.remove(draft);
+            } else {
+                levels.put(draft, count);
             }
         }
 
@@ -244,7 +266,7 @@ final class PatchLimits {
          */
         private static Integer changedLevels(int levels, Integer out, Integer in, int cap) {
             if (out == null || in == null) return null;
-            if (in >= out) return Math.min(cap, Math.max(levels, in + 1));
+            if (in >= out) return Math.clamp(Math.max(levels, in + 1), 0, cap);
             // A shallower child, or none: the levels stay when another child is as deep as the one taken out was,
             // which holds when that one was a scalar or shallower than the deepest.
             if (out == 0 || out < levels - 1) return levels;

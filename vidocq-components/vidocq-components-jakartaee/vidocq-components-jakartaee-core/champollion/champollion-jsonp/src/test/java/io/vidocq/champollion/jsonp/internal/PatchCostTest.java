@@ -34,6 +34,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -214,10 +215,12 @@ class PatchCostTest {
         assertEquals(read("{\"b\":{\"a\":{\"l\":[0,1,2]}},\"c\":[0,1,2]}"), result);
         JsonArray list = (JsonArray) result.getValue("/b/a/l");
         assertThrows(UnsupportedOperationException.class, () -> list.add(JsonValue.NULL));
-        assertThrows(UnsupportedOperationException.class, () -> list.getValuesAs(JsonValue.class).clear());
+        List<JsonValue> items = list.getValuesAs(JsonValue.class);
+        assertThrows(UnsupportedOperationException.class, items::clear);
         JsonObject inner = (JsonObject) result.getValue("/b/a");
         assertThrows(UnsupportedOperationException.class, () -> inner.put("k", JsonValue.NULL));
-        assertThrows(UnsupportedOperationException.class, () -> result.entrySet().clear());
+        Set<Map.Entry<String, JsonValue>> entries = result.entrySet();
+        assertThrows(UnsupportedOperationException.class, entries::clear);
     }
 
     /** What the patch does not change is shared with the target, as before. */
@@ -268,7 +271,8 @@ class PatchCostTest {
         Thread small = new Thread(null, () -> {
             try {
                 JsonObject same = new ChampollionJsonPatch(equal).apply(doc);
-                var e = assertThrows(JsonException.class, () -> new ChampollionJsonPatch(different).apply(doc));
+                ChampollionJsonPatch failing = new ChampollionJsonPatch(different);
+                var e = assertThrows(JsonException.class, () -> failing.apply(doc));
                 outcome.set(List.of(same, e.getMessage()));
             } catch (Throwable t) {
                 outcome.set(t);

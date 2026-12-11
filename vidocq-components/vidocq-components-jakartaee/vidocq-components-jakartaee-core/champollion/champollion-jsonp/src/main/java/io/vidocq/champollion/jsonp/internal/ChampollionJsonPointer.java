@@ -318,14 +318,14 @@ public final class ChampollionJsonPointer implements JsonPointer {
             owned.add(draft);
             current = draft;
         }
-        JsonValue removed;
-        if (current instanceof ChampollionJsonObject object && object.isDraft()) {
-            removed = mutateMembers(object.draftMembers(), tokens.get(last), op, value);
-        } else if (current instanceof ChampollionJsonArray array && array.isDraft()) {
-            removed = mutateItems(array.draftItems(), tokens.get(last), op, value);
-        } else {
-            throw new JsonException(NOT_STRUCTURAL);
-        }
+        String tok = tokens.get(last);
+        JsonValue removed = switch (current) {
+            case ChampollionJsonObject object when object.isDraft() ->
+                    mutateMembers(object.draftMembers(), tok, op, value);
+            case ChampollionJsonArray array when array.isDraft() ->
+                    mutateItems(array.draftItems(), tok, op, value);
+            default -> throw new JsonException(NOT_STRUCTURAL);
+        };
         changed.changed(before, owned, removed, value);
         return (JsonStructure) owned.getFirst();
     }
