@@ -93,7 +93,9 @@ final class UnlinkableHierarchy {
     static class SetFinder extends ListFinder {
         /** An overload: a {@code Set} is no {@code List}. */
         public void find(Set<String> items) { /* stub: only its security annotations are read */ }
-        /** May override {@code findAll(Collection<Missing>)}: what it overrides cannot be read. */
+        /** Overrides {@code findAll(Collection<Missing>)}: the same erasure. */
+        @Override public void findAll(Collection<Missing> items) { /* stub: only its security annotations are read */ }
+        /** An overload: a {@code List} is a {@code Collection}, but another erasure. */
         public void findAll(List<String> items) { /* stub: only its security annotations are read */ }
     }
 
@@ -123,7 +125,15 @@ final class UnlinkableHierarchy {
      *                           native image or a generated class has none
      */
     static ClassLoader loader(boolean classFilesReadable) {
-        return new HidingLoader(classFilesReadable);
+        return hiding(UnlinkableHierarchy.class.getName(), Missing.class.getName(), classFilesReadable);
+    }
+
+    /**
+     * A fresh loader that defines the classes whose name starts with {@code prefix} itself, from the class files of the
+     * test class path, and refuses the class {@code missing}.
+     */
+    static ClassLoader hiding(String prefix, String missing, boolean classFilesReadable) {
+        return new HidingLoader(prefix, missing, classFilesReadable);
     }
 
     /** The class of this file {@code fixture} names, as {@code loader} defines it. */
@@ -132,23 +142,25 @@ final class UnlinkableHierarchy {
     }
 
     private static final class HidingLoader extends ClassLoader {
-        private static final String PREFIX = UnlinkableHierarchy.class.getName();
-
         static {
             registerAsParallelCapable();
         }
 
+        private final String prefix;
+        private final String missing;
         private final boolean classFilesReadable;
 
-        HidingLoader(boolean classFilesReadable) {
+        HidingLoader(String prefix, String missing, boolean classFilesReadable) {
             super(UnlinkableHierarchy.class.getClassLoader());
+            this.prefix = prefix;
+            this.missing = missing;
             this.classFilesReadable = classFilesReadable;
         }
 
         @Override
         protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
-            if (!name.startsWith(PREFIX)) return super.loadClass(name, resolve);
-            if (name.equals(Missing.class.getName())) throw new ClassNotFoundException(name);
+            if (!name.startsWith(prefix)) return super.loadClass(name, resolve);
+            if (name.equals(missing)) throw new ClassNotFoundException(name);
             synchronized (getClassLoadingLock(name)) {
                 Class<?> defined = findLoadedClass(name);
                 if (defined == null) {
@@ -161,7 +173,7 @@ final class UnlinkableHierarchy {
 
         @Override
         public URL getResource(String name) {
-            return !classFilesReadable && name.startsWith(PREFIX.replace('.', '/')) ? null : super.getResource(name);
+            return !classFilesReadable && name.startsWith(prefix.replace('.', '/')) ? null : super.getResource(name);
         }
 
         private byte[] classFile(String name) throws ClassNotFoundException {

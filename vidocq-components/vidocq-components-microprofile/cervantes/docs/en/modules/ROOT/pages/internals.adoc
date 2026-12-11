@@ -39,7 +39,8 @@ method and class by reflection, once per resource method when Cassini configures
 filter; nothing is read per request. `OverriddenDeclarations` finds, for it, the methods of each supertype the resource
 method overrides or implements, a generic declaration included, by reflection too. When the methods of a supertype
 cannot all be linked, one of them naming a class missing at run time, `ClassFileDeclarations` reads its class file
-with the Class-File API instead. The claim bean creator reads the `@Claim` of the injection point through the
+with the Class-File API instead; so does `ClassFileDeclarations.Signatures` for a generic signature reflection cannot
+read, one that names a missing class: the class file names each class without loading it. The claim bean creator reads the `@Claim` of the injection point through the
 CDI `Annotated` view each time it creates a claim bean (`ClaimResolver`).
 
 === When the fallback runs

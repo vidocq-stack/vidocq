@@ -927,11 +927,18 @@ type arguments of every supertype: `find(Integer)`, an overload of `find(T)` of 
 Read from the class file of an unlinkable supertype (BUG-20261211-41), a generic declaration matched every method of
 its name and arity.
 
+A first fix matched a declaration whose generic signature could not be read when each of its erased parameter types
+was assignable from the parameter of the method, and left unknown only the type arguments of an interface that could
+not be read. Reflection reads the generic interfaces of a class all at once, so one of them still hid the others; and
+an erasure of `Object` or `Collection` takes an overload: `find(Integer)` next to `find(T)` of a `Base<Missing>`, and
+`find(List)` or `find(Set)` next to `find(Collection<Missing>)`, still required `admin`.
+
 ### Minimal repro
 
 `RolesAllowedEnforcementTest.anUnreadableGenericDeclaration_doesNotReachAnOverloadItCannotBe`,
 `anUnreadableGenericInterface_keepsTheTypeArgumentsOfTheSuperclass` and
-`aGenericDeclarationOfAnUnlinkableSuperclass_doesNotReachAnOverload`: a 403 filter where none was expected.
+`aGenericDeclarationOfAnUnlinkableSuperclass_doesNotReachAnOverload`: a 403 filter where none was expected. With
+top-level resource classes, as an application has them: `UnreadableGenericSignaturesTest` (`SignatureFixtures`).
 
 ### Cause
 
@@ -941,10 +948,13 @@ candidate. `ClassFileDeclarations` matched a generic declaration by name and ari
 
 ### Fix
 
-A candidate whose generic parameter types cannot be read matches when each of its erased parameter types is assignable
-from the parameter type of the method: an override always passes that test, so a declaration that may apply still
-does (`anUnreadableGenericDeclaration_stillReachesAMethodItMayBe`). The generic superclass and interfaces of a class
-are read one call each; those that cannot be read count with unknown type arguments, and a type parameter left unknown
-that way takes the same assignability test (`anUnreadableGenericInterface_stillLetsTheOtherInterfacesConstrain`).
-`ClassFileDeclarations` applies the same test to a generic declaration, loading its erased parameter types without
-initialising them; one that cannot be loaded may take the parameter.
+When reflection cannot read a generic signature, `ClassFileDeclarations.Signatures` reads the generic signatures of the
+class files of the resource class and its supertypes, which name each class without loading it, every supertype on its
+own. A declaration matches when, once the type arguments are in, each of its parameters has the erasure of the
+parameter of the method, as an override does: a parameter of a class missing at run time never has the erasure of the
+parameter of a method that loaded; a parameterized one has its own erasure, `List` for `List<Missing>`; a type
+variable nothing gives an argument has the erasure javac wrote. The overrides keep their constraint
+(`UnreadableGenericSignaturesTest`). `ClassFileDeclarations` applies the same rule to an unlinkable supertype. Only
+without class files (a native image, a class generated at run time) does a declaration match when its erased parameter
+types are assignable from those of the method, which can only add a constraint
+(`withoutClassFiles_theOverridesKeepTheirConstraint`).

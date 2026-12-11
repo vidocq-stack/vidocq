@@ -528,12 +528,13 @@ class RolesAllowedEnforcementTest {
         assertNull(filterFor(resource, "find", java.util.Set.class));
     }
 
-    /** What an unreadable declaration takes is unknown: a method it may be is still constrained. */
+    /** An unreadable declaration reaches the method of its erasure, its override, and not an overload of a subtype. */
     @Test
-    void anUnreadableGenericDeclaration_stillReachesAMethodItMayBe() throws Exception {
+    void anUnreadableGenericDeclaration_reachesItsOverride() throws Exception {
         Class<?> resource = unlinkable(UnlinkableHierarchy.SetFinder.class, true);
-        ContainerRequestFilter filter = filterFor(resource, "findAll", java.util.List.class);
+        ContainerRequestFilter filter = filterFor(resource, "findAll", java.util.Collection.class);
 
+        assertNull(filterFor(resource, "findAll", java.util.List.class));
         assertNotNull(filter);
         assertEquals(200, statusFor(filter, user("alice", "admin")));
         assertEquals(403, statusFor(filter, user("bob", "user")));

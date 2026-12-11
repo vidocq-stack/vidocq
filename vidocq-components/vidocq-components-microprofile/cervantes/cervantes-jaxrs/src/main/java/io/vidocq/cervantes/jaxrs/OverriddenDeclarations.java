@@ -47,11 +47,11 @@ import java.util.Set;
  * (BUG-20261211-42). A JAX-RS runtime may hand over that typed implementation, not the interface method nor the
  * bridge.</p>
  *
- * <p>A generic signature that names a class missing at run time cannot be read (BUG-20261211-46). A candidate whose
- * generic parameter types cannot be read matches when each of its erased parameter types takes the parameter type of
- * the method: it may be the declaration, and an override always passes that test. A supertype whose generic
- * supertypes cannot be read leaves only the type arguments it gives unknown; a type parameter left unknown that way
- * takes the same test. Matching more declarations only adds constraints, so a declaration that may apply does.</p>
+ * <p>Reflection cannot read a generic signature that names a class missing at run time (BUG-20261211-46): the generic
+ * signatures are then read from the class files ({@link ClassFileDeclarations.Signatures}), which name each class
+ * without loading it. Without class files either, a candidate matches when each of its erased parameter types takes
+ * the parameter type of the method: an override always passes that test, and matching more declarations only adds
+ * constraints.</p>
  *
  * <p>A type whose declared methods cannot all be linked, one of them naming a class missing at run time, is read from
  * its class file instead ({@link ClassFileDeclarations}, BUG-20261211-41).</p>
@@ -61,12 +61,13 @@ final class OverriddenDeclarations {
     private final Class<?> resourceClass;
     /** The type argument of each type parameter of a supertype of {@link #resourceClass}; computed on first use. */
     private Map<TypeVariable<?>, Type> typeArguments;
-    /** The supertypes whose type arguments cannot be read: listed by a type whose generic supertypes cannot be. */
-    private final Set<Class<?>> unknownArguments = new HashSet<>();
+    /** The same, read from the class files, when reflection cannot read a generic signature. */
+    private final ClassFileDeclarations.Signatures signatures;
 
     /** @param resourceClass the class whose supertypes are searched, the one that gives them their type arguments */
     OverriddenDeclarations(Class<?> resourceClass) {
         this.resourceClass = resourceClass;
+        this.signatures = new ClassFileDeclarations.Signatures(resourceClass);
     }
 
     /**
@@ -79,7 +80,7 @@ final class OverriddenDeclarations {
             declared = declaredIn(type, method);
         } catch (LinkageError unlinkable) {
             // A method of the type names a class missing at run time: its class file still says what it declares.
-            return ClassFileDeclarations.in(type, method, unlinkable);
+            return ClassFileDeclarations.in(type, method, unlinkable, signatures);
         }
         List<Constraint> found = new ArrayList<>();
         for (Method m : declared) found.add(RolesAllowedDynamicFeature.readOn(m));
@@ -118,26 +119,25 @@ final class OverriddenDeclarations {
                 || Arrays.equals(candidate.getParameterTypes(), method.getParameterTypes())) {
             return false;
         }
-        Class<?>[] declared = candidate.getParameterTypes();
         Class<?>[] actual = method.getParameterTypes();
         try {
             Type[] generic = candidate.getGenericParameterTypes();
             boolean same = true;
-            for (int i = 0; i < actual.length && same; i++) same = takes(erasure(generic[i]), declared[i], actual[i]);
+            for (int i = 0; i < actual.length && same; i++) same = erasure(generic[i]) == actual[i];
             return same;
         } catch (RuntimeException | LinkageError _) {
-            // A generic signature that cannot be read: the candidate may be the declaration if its erasure takes the
-            // parameters of the method (BUG-20261211-46).
-            return assignable(declared, actual);
+            // A generic signature names a class missing at run time: its class file names it (BUG-20261211-46).
+            return fromClassFiles(candidate, method);
         }
     }
 
-    /**
-     * Whether a parameter of the class {@code resolved} takes one of the class {@code actual}; when {@code resolved}
-     * is unknown, whether its erasure {@code declared} may.
-     */
-    private static boolean takes(Class<?> resolved, Class<?> declared, Class<?> actual) {
-        return resolved != null ? resolved == actual : declared.isAssignableFrom(actual);
+    private boolean fromClassFiles(Method candidate, Method method) {
+        try {
+            return signatures.overriddenBy(candidate.getDeclaringClass(), candidate, method);
+        } catch (RuntimeException _) {
+            // No class file to read: the candidate may be the declaration if its erasure takes the parameters.
+            return assignable(candidate.getParameterTypes(), method.getParameterTypes());
+        }
     }
 
     private static boolean assignable(Class<?>[] declared, Class<?>[] actual) {
@@ -146,34 +146,18 @@ final class OverriddenDeclarations {
         return all;
     }
 
-    /**
-     * The class {@code type} stands for, once the type arguments of {@link #resourceClass} are in; {@code null} when it
-     * is a type parameter whose type argument cannot be read.
-     */
+    /** The class {@code type} stands for, once the type arguments of {@link #resourceClass} are in. */
     private Class<?> erasure(Type type) {
         return switch (type) {
             case Class<?> c -> c;
             case ParameterizedType parameterized -> erasure(parameterized.getRawType());
-            case GenericArrayType array -> {
-                Class<?> component = erasure(array.getGenericComponentType());
-                yield component == null ? null : component.arrayType();
+            case GenericArrayType array -> erasure(array.getGenericComponentType()).arrayType();
+            case TypeVariable<?> variable -> {
+                Type argument = typeArguments().get(variable);
+                yield erasure(argument != null ? argument : variable.getBounds()[0]);
             }
-            case TypeVariable<?> variable -> argumentOf(variable);
             default -> Object.class; // a wildcard, which is never the type of a parameter
         };
-    }
-
-    /**
-     * The class the type argument of {@code variable} stands for: the bound of {@code variable} when nothing gives it
-     * one, {@code null} when what gives it one cannot be read.
-     */
-    private Class<?> argumentOf(TypeVariable<?> variable) {
-        Type argument = typeArguments().get(variable);
-        if (argument != null) return erasure(argument);
-        if (variable.getGenericDeclaration() instanceof Class<?> declaring && unknownArguments.contains(declaring)) {
-            return null;
-        }
-        return erasure(variable.getBounds()[0]);
     }
 
     /** What {@link #resourceClass} and its supertypes give the type parameters of the types they extend. */
@@ -185,38 +169,14 @@ final class OverriddenDeclarations {
             while (!pending.isEmpty()) {
                 Class<?> type = pending.poll();
                 if (seen.add(type)) {
-                    for (Type parent : genericSupertypes(type)) pending.add(bind(parent, found));
+                    List<Type> parents = new ArrayList<>(List.of(type.getGenericInterfaces()));
+                    if (type.getGenericSuperclass() != null) parents.add(type.getGenericSuperclass());
+                    for (Type parent : parents) pending.add(bind(parent, found));
                 }
             }
             typeArguments = found;
         }
         return typeArguments;
-    }
-
-    /**
-     * The generic superclass and interfaces of {@code type}. Those whose generic signature cannot be read, one naming a
-     * class missing at run time, come as classes, and are recorded in {@link #unknownArguments}: one supertype that
-     * cannot be read does not hide the type arguments of the others.
-     */
-    private List<Type> genericSupertypes(Class<?> type) {
-        List<Type> parents = new ArrayList<>();
-        try {
-            parents.addAll(List.of(type.getGenericInterfaces()));
-        } catch (RuntimeException | LinkageError _) {
-            List<Class<?>> interfaces = List.of(type.getInterfaces());
-            parents.addAll(interfaces);
-            unknownArguments.addAll(interfaces);
-        }
-        Class<?> superclass = type.getSuperclass();
-        if (superclass != null) {
-            try {
-                parents.add(type.getGenericSuperclass());
-            } catch (RuntimeException | LinkageError _) {
-                parents.add(superclass);
-                unknownArguments.add(superclass);
-            }
-        }
-        return parents;
     }
 
     /** Records the type arguments {@code parent} gives, and returns its class. */
