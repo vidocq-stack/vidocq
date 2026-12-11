@@ -35,6 +35,7 @@ import java.util.Locale;
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.HttpMethod;
 import io.vidocq.chappe.api.Response;
+import io.vidocq.chappe.api.StatusCode;
 
 import org.junit.jupiter.api.Test;
 
@@ -137,6 +138,34 @@ class HttpResponseWriterFramingTest {
         String wire = write(response, true, HttpMethod.HEAD);
 
         assertEquals(List.of("content-length: 1234"), fields(head(wire), "content-length"), wire);
+    }
+
+    /**
+     * A {@code 204} never carries {@code Content-Length}, and a {@code 304} only the one the application gives, the
+     * length of the representation a {@code 200} would send (RFC 9110 §8.6). Both got {@code Content-Length: 0}, the
+     * length of their empty body: the {@code 304} of a 3,300-byte file said {@code 0} (BUG-20261211-54).
+     */
+    @Test
+    void aNoContentOrANotModifiedGetsNoContentLengthOfItsOwn() throws IOException {
+        for (StatusCode status : new StatusCode[] {StatusCode.NO_CONTENT, StatusCode.NOT_MODIFIED}) {
+            String wire = write(Response.builder().status(status).build(), true);
+
+            assertEquals(List.of(), fields(head(wire), "content-length"), wire);
+        }
+        String noContent = write(
+                Response.builder()
+                        .status(StatusCode.NO_CONTENT)
+                        .header("Content-Length", "12")
+                        .build(),
+                true);
+        assertEquals(List.of(), fields(head(noContent), "content-length"), "a 204 never: " + noContent);
+        String notModified = write(
+                Response.builder()
+                        .status(StatusCode.NOT_MODIFIED)
+                        .header("Content-Length", "3300")
+                        .build(),
+                true);
+        assertEquals(List.of("content-length: 3300"), fields(head(notModified), "content-length"), notModified);
     }
 
     private static List<String> fields(List<String> head, String name) {

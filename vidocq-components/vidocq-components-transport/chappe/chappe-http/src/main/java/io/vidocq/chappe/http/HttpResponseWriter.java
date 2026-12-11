@@ -222,12 +222,17 @@ public final class HttpResponseWriter {
         boolean chunked = contentLength < 0 && !suppressBody && keepAlive && !appTransferEncoding;
         // A Content-Length of the application that is not the length of the body sent is replaced by it: sent as it
         // was, it left bytes of the body on a kept-alive connection, or kept the client waiting (BUG-20261211-19).
+        // A 204 never has one, and a 304 only the application's, the length of the representation a 200 would send
+        // (RFC 9110 §8.6): the length of their empty body, 0, was written (BUG-20261211-54).
+        boolean noContent = code == 204;
         boolean ownLength = contentLength >= 0
                 && !appTransferEncoding
+                && !noContent
+                && code != 304
                 && (!headers.contains(CONTENT_LENGTH) || (!suppressBody && !declares(headers, contentLength)));
         // Never both framings (RFC 9112 §6.2): a Transfer-Encoding drops the Content-Length the application set
         // (BUG-20261210-143).
-        putHeaders(headers, chunked || appTransferEncoding || ownLength, buffer, channel);
+        putHeaders(headers, chunked || appTransferEncoding || ownLength || noContent, buffer, channel);
         putFraming(contentLength, chunked, ownLength, buffer, channel);
 
         // Connection header

@@ -5,6 +5,22 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-54 — HTTP/1.1: a `204` and a `304` got `Content-Length: 0`
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-side`
+- **Module**: `chappe-http` (`HttpResponseWriter.write`)
+- **Origin**: found in review of BUG-20261211-19
+- **Symptom**: a `204` and a `304` without a `Content-Length` of the application went out with `Content-Length: 0`,
+  the length of their empty body. A server must not send one in a `204`, and in a `304` only the length of the
+  representation a `200` would send (RFC 9110 §8.6): the `304` of a 3,300-byte file said `0`, which a cache may
+  take to update its stored response. A `204` with a `Content-Length` of the application kept it as well.
+- **Minimal repro**: `HttpResponseWriterFramingTest.aNoContentOrANotModifiedGetsNoContentLengthOfItsOwn`.
+- **Cause**: Chappe wrote its own `Content-Length` for any body of known length, an empty one included.
+- **Fix**: no `Content-Length` of Chappe's on a `204` or a `304`; one of the application is dropped on a `204` and
+  kept on a `304`. A `HEAD` is unchanged: its `Content-Length` is the length of the body the handler gives, or the
+  application's.
+
 ## BUG-20261211-52 — Static files: behind `Filter.gzip()`, the `304` of a sidecar got a weak `ETag`
 
 - **Date**: 2026-12-11
