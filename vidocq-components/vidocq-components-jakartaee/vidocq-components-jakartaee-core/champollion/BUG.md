@@ -23,15 +23,21 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Fix**: each `toJson` binds a `CodecCalls` once, in `writeValue`, with a `ScopedValue` (not a `ThreadLocal`, which
   the architecture rules forbid). Each configured serializer and adapter, each type-level serializer
   (`SerializerCodec`) and adapter, and each member serializer and adapter records the instance it writes, by identity,
-  while it writes it; meeting the same codec and instance again throws at once a `JsonbException` that names the codec
-  class and the value class ("... hands back, or returns, a value that holds the instance of ... it is writing: the
-  write would never end"). The instance handed back as it is to a type-level serializer is still written by the
+  while it writes it, and counts its calls with that instance, one inside the other; the ninth throws a
+  `JsonbException` that names the codec class and the value class ("... met again the instance of ... it is writing,
+  8 times, one call inside the other: the value it hands back, or returns, holds the instance it writes"). The instance handed back as it is to a type-level serializer is still written by the
   mapping of its class (BUG-20261210-103): that path does not run the serializer again. A codec call nested in another
   adds no stack frame for the guard: a hash set insert and remove per codec call, and one binding per `toJson`. A
   codec run outside a `toJson` of this implementation is not guarded and behaves as before.
-- **Change of behaviour**: the message of the exception, and the write fails before overflowing the stack. A cyclic
-  object graph written through a codec (a bean whose member, written by an adapter, holds the bean) fails the same
-  way, as early. Deserializers are unchanged: one that hands its value back still recurses.
+- **Found in review**: the first version refused the codec the first time it met the instance again, which broke a
+  codec that breaks a cycle itself: a serializer (on the class, or of the configuration) or an adapter of the
+  configuration that keeps the nodes it has seen and writes `{"$ref":...}` for one it meets again wrote the graph
+  a -> b -> a on `main` and was refused on the branch. The guard now counts the calls and refuses past 8:
+  `aTypeSerializerThatBreaksACycleItselfIsWritten`, `aConfiguredSerializerThatBreaksACycleItselfIsWritten`,
+  `aConfiguredAdapterThatBreaksACycleItselfIsWritten`.
+- **Change of behaviour**: the message of the exception, and the write fails after 8 rounds instead of overflowing
+  the stack. A cyclic object graph written through a codec that does not break the cycle (a bean whose member,
+  written by an adapter, holds the bean) fails the same way, as early. Deserializers are unchanged: one that hands its value back still recurses.
 
 ## BUG-20261210-164 — Docs: links of the What's new page to anchors that do not exist
 
@@ -424,7 +430,8 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Module**: `champollion-jsonp` (`ChampollionJsonPatch`, `ChampollionJsonPointer`, `PatchDrafts`, `PatchLimits`,
   `ChampollionJsonObject`, `ChampollionJsonArray`).
 - **Symptom**: 50,000 operations `{"op":"add","path":"/x/-","value":0}` on an array of 100,000 values, a patch of
-  1 to 2 MB, took about 200 s in the review of BUG-20261210-63, on every version.
+  1 to 2 MB, took about 200 s in the review of BUG-20261210-63, on every version; the review of this fix measured
+  13 s for the 50,000 `add` alone on `main`, the time growing with the width of the array.
 - **Minimal reproduction**: the patch above, applied to `{"x":[100000 values]}`; `PatchCostTest`.
 - **Cause**: the containers are immutable: an `add`, `replace` or `remove` copies the whole container it changes,
   and each container above it, so each operation costs the width of the containers on its path.
@@ -438,8 +445,9 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   document dropped. The target is never changed, a failing patch leaves it as it was, what the patch does not change
   is shared with the result as before, and the public `JsonPointer.add`, `replace` and `remove` still copy. The reported
   patch, with 20,000 `replace` into an object of 50,000 members, applies in 0.2 s; `addsToAWideArrayCopyItOnce` and
-  `replacesAndRemovesInAWideObjectCopyItOnce` count the references copied (each container twice at most, 5,000 and
-  4,000 copies of it before). `aPatchAppliesAsItsOperationsOneByOne` checks 10,000 random patches against their
+  `replacesAndRemovesInAWideObjectCopyItOnce` count the references copied (each container twice, 5,000 and 4,000
+  copies of it before). A `copy` inserts an immutable copy, which the next operation that changes it copies again: one
+  more copy per `copy` operation, which the copy limit bounds. `aPatchAppliesAsItsOperationsOneByOne` checks 10,000 random patches against their
   operations applied one by one through the public pointer: same result, same failures, the target unchanged.
 - **Levels of a draft** (the nesting check of BUG-20261210-63): a container changed in place kept no levels, so a wide
   one changed then moved one level down was walked whole at each such move. The pointer now tells the patch the

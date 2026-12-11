@@ -33,8 +33,14 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -45,7 +51,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * registers that hands back the value itself, or an adapter that returns a value holding the instance it adapts, met
  * the same instance again and again until the stack overflowed: the write ended in the {@code JsonbException} of
  * BUG-20261206-109, "nested too deeply", after a {@code StackOverflowError}. A codec that meets again, in the same
- * write, the instance it is writing now stops at once with a {@code JsonbException} that names it.
+ * write, the instance it is writing, again and again, now stops after a few times with a {@code JsonbException} that
+ * names it; one that meets it once and writes a reference to it, breaking a cycle itself, is written as before.
  */
 @DisplayName("JSON-B — a codec that hands back a value holding the instance it writes (BUG-20261210-165)")
 class SelfHoldingCodecValueTest {
@@ -129,6 +136,93 @@ class SelfHoldingCodecValueTest {
         public Box inner;
     }
 
+    /** The graph a -> b -> a, written once each, then as a reference. */
+    private static final String CYCLE_BROKEN = "{\"name\":\"a\",\"next\":[{\"name\":\"b\",\"next\":[{\"$ref\":\"a\"}]}]}";
+
+    /** A node of a graph, written by a serializer on its class that breaks the cycles itself. */
+    @JsonbTypeSerializer(TypeRefSerializer.class)
+    public static class TypeNode {
+        public final String name;
+        public final List<TypeNode> next = new ArrayList<>();
+
+        TypeNode(String name) {
+            this.name = name;
+        }
+    }
+
+    /** Writes a node the first time, a reference to it after: the nodes seen are the test's, shared by every instance. */
+    public static class TypeRefSerializer implements JsonbSerializer<TypeNode> {
+        static final Set<TypeNode> SEEN = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        @Override
+        public void serialize(TypeNode node, JsonGenerator g, SerializationContext ctx) {
+            if (!SEEN.add(node)) {
+                g.writeStartObject().write("$ref", node.name).writeEnd();
+                return;
+            }
+            g.writeStartObject().write("name", node.name).writeKey("next").writeStartArray();
+            node.next.forEach(child -> ctx.serialize(child, g));
+            g.writeEnd().writeEnd();
+        }
+    }
+
+    /** A node of a graph, written by a serializer or an adapter of the configuration. */
+    public static class Node {
+        public final String name;
+        public final List<Node> next = new ArrayList<>();
+
+        Node(String name) {
+            this.name = name;
+        }
+    }
+
+    /** Writes a node the first time, a reference to it after. */
+    public static class RefSerializer implements JsonbSerializer<Node> {
+        private final Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        @Override
+        public void serialize(Node node, JsonGenerator g, SerializationContext ctx) {
+            if (!seen.add(node)) {
+                g.writeStartObject().write("$ref", node.name).writeEnd();
+                return;
+            }
+            g.writeStartObject().write("name", node.name).writeKey("next").writeStartArray();
+            node.next.forEach(child -> ctx.serialize(child, g));
+            g.writeEnd().writeEnd();
+        }
+    }
+
+    /** Adapts a node to its members the first time, to a reference to it after. */
+    public static class RefAdapter implements JsonbAdapter<Node, Map<String, Object>> {
+        private final Set<Node> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+
+        @Override
+        public Map<String, Object> adaptToJson(Node node) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            if (!seen.add(node)) {
+                map.put("$ref", node.name);
+                return map;
+            }
+            map.put("name", node.name);
+            map.put("next", node.next);
+            return map;
+        }
+
+        @Override
+        public Node adaptFromJson(Map<String, Object> map) {
+            return new Node(String.valueOf(map.get("name")));
+        }
+    }
+
+    /** The graph a -> b -> a. */
+    private static <N> N cycle(Function<String, N> node, Function<N, List<N>> next) {
+        N a = node.apply("a");
+        N b = node.apply("b");
+        next.apply(a).add(b);
+        next.apply(b).add(a);
+        return a;
+    }
+
     /** The write fails at once with a message naming the codec and the class, and no overflow behind it. */
     private static void refusedAsSelfHolding(Executable write, String codec, String type) {
         JsonbException e = assertThrows(JsonbException.class, write);
@@ -191,6 +285,36 @@ class SelfHoldingCodecValueTest {
             assertTrue(json.startsWith("{\"inner\":{\"inner\":"), json);
             Pet pet = new Pet();
             assertEquals("[{\"name\":\"rex\"},{\"name\":\"rex\"}]", jsonb.toJson(List.of(pet, pet)));
+        }
+    }
+
+    /** A serializer on the class that meets a node again and writes a reference to it breaks the cycle itself. */
+    @Test
+    void aTypeSerializerThatBreaksACycleItselfIsWritten() throws Exception {
+        TypeNode a = cycle(TypeNode::new, node -> node.next);
+        TypeRefSerializer.SEEN.clear();
+        try (Jsonb jsonb = JsonbBuilder.create()) {
+            assertEquals(CYCLE_BROKEN, jsonb.toJson(a));
+        } finally {
+            TypeRefSerializer.SEEN.clear();
+        }
+    }
+
+    /** The same, by a serializer of the configuration. */
+    @Test
+    void aConfiguredSerializerThatBreaksACycleItselfIsWritten() throws Exception {
+        Node a = cycle(Node::new, node -> node.next);
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withSerializers(new RefSerializer()))) {
+            assertEquals(CYCLE_BROKEN, jsonb.toJson(a));
+        }
+    }
+
+    /** The same, by an adapter of the configuration. */
+    @Test
+    void aConfiguredAdapterThatBreaksACycleItselfIsWritten() throws Exception {
+        Node a = cycle(Node::new, node -> node.next);
+        try (Jsonb jsonb = JsonbBuilder.create(new JsonbConfig().withAdapters(new RefAdapter()))) {
+            assertEquals(CYCLE_BROKEN, jsonb.toJson(a));
         }
     }
 }

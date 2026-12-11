@@ -21,17 +21,23 @@ package io.vidocq.champollion.jsonb.internal;
 
 import jakarta.json.bind.JsonbException;
 
-import java.util.HashSet;
-import java.util.Set;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.function.Function;
 
 /**
  * The adapters and serializers one {@code toJson} is running, each with the instance it writes (BUG-20261210-165). A
  * codec that hands back a value holding the instance it writes ({@code ctx.serialize(List.of(value), g)}), a
  * serializer of the configuration that hands back the instance itself, or an adapter that returns a value holding it
  * ({@code Map.of("w", value)}) met that instance again, ran again, and so on until the stack overflowed: the write
- * ended in the {@code JsonbException} of BUG-20261206-109, "nested too deeply". A codec that meets again the instance
- * it is writing, while it writes it, would do the same forever: {@link #enter} refuses it at once, naming the codec
- * and the class.
+ * ended in the {@code JsonbException} of BUG-20261206-109, "nested too deeply". {@link #enter} counts the calls of
+ * a codec with an instance it is writing already, one inside the other, and refuses the one past
+ * {@link #MAX_REENTRIES}, naming the codec and the class.
+ *
+ * <p>A codec may meet again, once, the instance it is writing, and stop there: a serializer or an adapter that keeps
+ * the nodes it has seen and writes a reference to a node it meets again breaks a cycle of the graph by itself, and is
+ * written as before. A codec that does not stop meets the instance again at each level, and is refused after a few,
+ * long before the stack overflows.</p>
  *
  * <p>The calls are bound once per {@code toJson}, by {@link #CURRENT}: a nested codec call adds no stack frame of its
  * own, so a deep chain of instances written by a codec (a box holding a box) goes as deep as before. A codec run
@@ -43,17 +49,25 @@ final class CodecCalls {
     /** The calls of the {@code toJson} running on this thread. */
     static final ScopedValue<CodecCalls> CURRENT = ScopedValue.newInstance();
 
+    /**
+     * The calls of one codec with one instance, one inside the other, past which the next is refused: a codec that
+     * breaks a cycle by itself comes back once.
+     */
+    static final int MAX_REENTRIES = 8;
+
     /** The thread of the {@code toJson}: a subtask forked inside a codec inherits the binding, not the calls. */
     private final Thread thread = Thread.currentThread();
 
-    /** The calls running, made at the first one: most writes run no codec. */
-    private Set<Call> running;
+    /** The calls running, each counting its own nested calls, made at the first one: most writes run no codec. */
+    private Map<Call, Call> running;
 
     /** A codec writing an instance, of the calls {@code calls}: equal by the identity of both. */
     private static final class Call {
         private final CodecCalls calls;
         private final Object codec;
         private final Object value;
+        /** The calls of {@link #codec} with {@link #value} running, one inside the other. */
+        private int depth;
 
         Call(CodecCalls calls, Object codec, Object value) {
             this.calls = calls;
@@ -78,24 +92,29 @@ final class CodecCalls {
      * Records that {@code codec}, of class {@code codecClass}, writes {@code value}; returns what {@link #exit} takes,
      * {@code null} outside a {@code toJson} of this implementation.
      *
-     * @throws JsonbException when {@code codec} is writing {@code value} already: the value it handed back, or
-     *                        returned, holds the instance it writes
+     * @throws JsonbException when {@code codec} is writing {@code value} {@link #MAX_REENTRIES} times already, one
+     *                        call inside the other: the value it hands back, or returns, holds the instance it writes
      */
     static Object enter(Object codec, Class<?> codecClass, Object value) {
         if (!CURRENT.isBound()) return null;
         CodecCalls calls = CURRENT.get();
         if (calls.thread != Thread.currentThread()) return null;
-        if (calls.running == null) calls.running = new HashSet<>();
-        Call call = new Call(calls, codec, value);
-        if (!calls.running.add(call)) {
-            throw new JsonbException(codecClass.getName() + " hands back, or returns, a value that holds the instance of "
-                    + value.getClass().getName() + " it is writing: the write would never end");
+        if (calls.running == null) calls.running = new HashMap<>();
+        Call call = calls.running.computeIfAbsent(new Call(calls, codec, value), Function.identity());
+        if (call.depth == MAX_REENTRIES) {
+            throw new JsonbException(codecClass.getName() + " met again the instance of " + value.getClass().getName()
+                    + " it is writing, " + MAX_REENTRIES + " times, one call inside the other: the value it hands back,"
+                    + " or returns, holds the instance it writes");
         }
+        call.depth++;
         return call;
     }
 
     /** Ends what {@link #enter} recorded; nothing for {@code null}. */
     static void exit(Object entered) {
-        if (entered instanceof Call call) call.calls.running.remove(call);
+        if (entered instanceof Call call) {
+            call.depth--;
+            if (call.depth == 0) call.calls.running.remove(call);
+        }
     }
 }
