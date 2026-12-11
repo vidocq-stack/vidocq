@@ -48,6 +48,8 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
     private String pageWithoutEngine;
     private final Map<String, String> initParams = new LinkedHashMap<>();
     private final Set<String> mappings = new LinkedHashSet<>();
+    /** The patterns this container registration gave up to an application one. */
+    private final Set<String> givenUp = new LinkedHashSet<>();
     private int loadOnStartup = -1;
     private boolean asyncSupported;
     private MultipartConfigElement multipart;
@@ -150,7 +152,14 @@ public final class DynamicServletRegistration implements ServletRegistration.Dyn
     }
     @Override public Collection<String> getMappings() { return Collections.unmodifiableSet(mappings); }
     /** Gives up {@code patterns}, which an application registration took from this container registration. */
-    void removeMappings(Collection<String> patterns) { mappings.removeAll(patterns); }
+    void removeMappings(Collection<String> patterns) {
+        for (String p : patterns) if (mappings.remove(p)) givenUp.add(p);
+    }
+    /**
+     * The patterns this container registration gave up to an application one: a {@code ServletSecurityElement} set
+     * on it afterwards still covers them, so that no page it covered is served without it.
+     */
+    Set<String> givenUpMappings() { return Collections.unmodifiableSet(givenUp); }
     /** Adds a url-pattern without conflict checks, reserved for the harness
      *  to populate ServletRegistration entries from web.xml / @WebServlet. */
     void addMappingDirect(String pattern) { if (pattern != null) mappings.add(pattern); }

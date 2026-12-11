@@ -98,6 +98,13 @@ public final class VidocqServletContext implements ServletContext {
                                                             java.util.List<String> patterns,
                                                             java.util.Map<String, String> initParams,
                                                             boolean asyncSupported) {
+        return registerStaticServlet(name, klass, patterns, initParams, asyncSupported, true);
+    }
+
+    private DynamicServletRegistration registerStaticServlet(String name, Class<? extends Servlet> klass,
+                                                             java.util.List<String> patterns,
+                                                             java.util.Map<String, String> initParams,
+                                                             boolean asyncSupported, boolean reservePatterns) {
         DynamicServletRegistration r = new DynamicServletRegistration(name, klass);
         r.attach(this);
         if (initParams != null) r.setInitParameters(new java.util.LinkedHashMap<>(initParams));
@@ -105,7 +112,7 @@ public final class VidocqServletContext implements ServletContext {
         r.setAsyncSupported(asyncSupported);
         staticServlets.put(name, r);
         reservedServletNames.add(name);
-        if (patterns != null) for (String p : patterns) reserveUrlPattern(p);
+        if (reservePatterns && patterns != null) for (String p : patterns) reserveUrlPattern(p);
         return r;
     }
 
@@ -161,7 +168,7 @@ public final class VidocqServletContext implements ServletContext {
                                     String pattern) {
         for (var entry : registrations.entrySet()) {
             String name = entry.getKey();
-            if (!name.equals(selfName) && !containerServlets.contains(name)
+            if (!name.equals(selfName) && !yieldsTo(name, selfName) && !leftToContainer(name, selfName)
                     && entry.getValue().getMappings().contains(pattern)) return true;
         }
         return false;
@@ -170,21 +177,66 @@ public final class VidocqServletContext implements ServletContext {
     /** The registrations the container itself made (the page engine's {@code jsp}), whose mappings an application one takes. */
     private final java.util.Set<String> containerServlets = new java.util.HashSet<>();
 
+    /** The declared servlets that are disabled ({@code <enabled>false</enabled>}): never served. */
+    private final java.util.Set<String> disabledServlets = new java.util.HashSet<>();
+
     /**
      * Marks the registration {@code name} as the container's own, as the page engine's {@code *.jsp} and
      * {@code *.jspx} servlet is: a pattern it holds is no conflict for an application's {@code addMapping}, which
      * takes it from it, as a {@code web.xml} mapping does, and as Tomcat and Jetty do with the mappings of their
-     * default descriptor (BUG-20261210-151).
+     * default descriptor (BUG-20261210-151). It keeps them under a {@code ServletSecurityElement}, and against a
+     * disabled servlet.
      */
     public void markContainerServlet(String name) { containerServlets.add(name); }
 
+    /**
+     * Registers the declared servlet {@code name}, disabled: it is listed, never served. Its patterns keep an
+     * application's {@code addMapping} off them, not the container's own registrations: a page the engine did not
+     * serve was sent as its source by the default servlet (BUG-20261210-157).
+     */
+    public DynamicServletRegistration registerDisabledServlet(String name, Class<? extends Servlet> klass,
+                                                              java.util.List<String> patterns,
+                                                              java.util.Map<String, String> initParams,
+                                                              boolean asyncSupported) {
+        disabledServlets.add(name);
+        return registerStaticServlet(name, klass, patterns, initParams, asyncSupported, false);
+    }
+
+    /**
+     * Whether the container registration {@code container} gives up its patterns to {@code taker}: never to another
+     * container registration, nor to a disabled servlet, which is never served, and never under a
+     * {@code ServletSecurityElement}, which would no longer cover the pages the taker serves.
+     */
+    private boolean yieldsTo(String container, String taker) {
+        if (!containerServlets.contains(container) || containerServlets.contains(taker)
+                || disabledServlets.contains(taker)) return false;
+        var registration = dynamicServlets.get(container);
+        return registration == null || registration.getServletSecurity() == null;
+    }
+
+    /** Whether {@code holder} is a disabled servlet, whose patterns the container registration {@code self} maps still. */
+    private boolean leftToContainer(String holder, String self) {
+        return containerServlets.contains(self) && disabledServlets.contains(holder);
+    }
+
     /** The application registration {@code taker} mapped {@code patterns}: the container's registrations give them up. */
     void takeFromContainerServlets(String taker, java.util.Collection<String> patterns) {
-        if (containerServlets.contains(taker)) return;
         for (String name : containerServlets) {
             var registration = dynamicServlets.get(name);
-            if (registration != null) registration.removeMappings(patterns);
+            if (registration != null && yieldsTo(name, taker)) registration.removeMappings(patterns);
         }
+    }
+
+    /**
+     * The patterns the {@code ServletSecurityElement} of the servlet {@code name} covers: those it serves, and, for a
+     * container registration, those it gave up to an application one before the element was set on it.
+     */
+    public java.util.Collection<String> patternsUnderServletSecurity(String name, java.util.Collection<String> served) {
+        var registration = containerServlets.contains(name) ? dynamicServlets.get(name) : null;
+        if (registration == null || registration.givenUpMappings().isEmpty()) return served;
+        var covered = new java.util.LinkedHashSet<>(served);
+        covered.addAll(registration.givenUpMappings());
+        return covered;
     }
 
     public Map<String, DynamicServletRegistration> dynamicServletRegistrations() {

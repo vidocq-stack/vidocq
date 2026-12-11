@@ -259,7 +259,7 @@ public final class WebAppDeployer {
     private static void registerDisabledServlets(VidocqServletContext ctx, WebAppModel model) {
         for (ServletDecl d : model.servlets()) {
             if (d.enabled() || d.type() == null) continue;
-            var reg = ctx.registerStaticServlet(d.name(), d.type(), d.urlPatterns(), d.initParams(),
+            var reg = ctx.registerDisabledServlet(d.name(), d.type(), d.urlPatterns(), d.initParams(),
                     d.asyncSupported());
             String runAs = model.runAsRoles().get(d.name());
             if (runAs != null) reg.setRunAsRole(runAs);
@@ -344,7 +344,8 @@ public final class WebAppDeployer {
             // setServletSecurity (on a static or a dynamic registration) overrides @ServletSecurity.
             ServletSecurityElement element = ctx.registeredServletSecurity(s.name());
             if (element == null) element = s.security();
-            if (element != null) table.servlet(s.patterns(), element);
+            // A container registration's element also covers the patterns it gave up before it was set.
+            if (element != null) table.servlet(ctx.patternsUnderServletSecurity(s.name(), s.patterns()), element);
         }
         ConstraintTable built = table.build();
         if (!model.denyUncoveredHttpMethods()) {

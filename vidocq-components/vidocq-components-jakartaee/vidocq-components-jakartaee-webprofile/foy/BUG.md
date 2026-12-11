@@ -1,5 +1,20 @@
 # BUG.md — foy
 
+## BUG-20261210-157 — A disabled servlet mapped on `*.jsp` makes the default servlet send the pages as their source
+
+- Date: 2026-12-11.
+- Symptom: with a page engine, a servlet the descriptor declares with `<enabled>false</enabled>` and maps on `*.jsp`
+  reserved the pattern, so the engine's `jsp` servlet did not get it; the disabled servlet is never served, and the
+  default servlet answered `/admin.jsp` with 200 and the page's source (scriptlets and the secrets in them included).
+- Repro: `PageTakeoverTest.aDisabledServletMappedOnThePagesLeavesThemToTheEngine` (`foy-core`): the body was the page
+  source.
+- Cause: `registerDisabledServlets` registered the disabled servlet as an enabled one, its patterns reserved, so the
+  engine's `addMapping("*.jsp")` was a conflict; nothing serves a disabled servlet's patterns.
+- Status: FIXED on `fix/foy-leftovers-2`. A disabled servlet (`VidocqServletContext.registerDisabledServlet`) still
+  lists its patterns and still keeps an application's `addMapping` off them, but no longer keeps the container's own
+  registrations off them: the engine serves the pages. Chosen over Tomcat's 503 stand-in for every disabled servlet,
+  which would change what its other URLs answer; documented in `migration.adoc` (`disabled-servlet-jsp`).
+
 ## BUG-20261210-156 — Where an image keeps no class files, an unrecorded `@ServletSecurity` depends on retained annotations
 
 - Date: 2026-12-11.
@@ -109,6 +124,12 @@
   (`markContainerServlet`): its patterns are no conflict, and an application `addMapping` takes them from it (its
   `getMappings()` drops them). A pattern another application servlet holds stays a conflict. The `jsp-property-group`
   patterns still go to the engine first (Pages 4.0 section 3.3). Without an engine nothing changes (BUG-20261210-115).
+  A review of that change found two ways it served a page unprotected, both fixed on the same branch
+  (`PageTakeoverTest`, `foy-core`). A `ServletSecurityElement` set on the `jsp` registration covers only the patterns
+  it holds at the end, so a take after it served `/admin.jsp` without the constraint (200 where it was 401): the
+  engine's registration keeps its patterns while it carries one (`yieldsTo`), and one set after a take still covers
+  the patterns given up (`patternsUnderServletSecurity`). A disabled servlet that took `*.jsp` in code left it to the
+  default servlet, which sent the page as its source: a disabled servlet takes nothing from the engine.
   Also in this round: `WEBSOCKET.md` now says which idle timeout `anIdleConnectionOutlivesChappesIdleTimeout` covers
   (the server's HTTP one, not Chappe's WebSocket bound).
 
