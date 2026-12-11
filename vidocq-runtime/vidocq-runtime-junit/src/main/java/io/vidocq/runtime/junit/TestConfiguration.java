@@ -27,6 +27,8 @@ import java.lang.classfile.AnnotationValue;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import java.lang.classfile.constantpool.ClassEntry;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -75,11 +77,11 @@ record TestConfiguration(List<String> properties) {
             if (model == null) {
                 return Optional.empty();
             }
-            Optional<TestConfiguration> own = annotationOf(model);
+            Optional<TestConfiguration> own = annotationOf(model, resources);
             if (own.isPresent()) {
                 return own;
             }
-            current = model.superclass().map(entry -> entry.asInternalName()).orElse(null);
+            current = model.superclass().map(ClassEntry::asInternalName).orElse(null);
         }
         return Optional.empty();
     }
@@ -92,9 +94,41 @@ record TestConfiguration(List<String> properties) {
         }
     }
 
-    private static Optional<TestConfiguration> annotationOf(ClassModel model) {
-        return model.findAttribute(Attributes.runtimeVisibleAnnotations()).stream()
-                .flatMap(attribute -> attribute.annotations().stream())
+    /**
+     * The class's own {@code @VidocqTest}, else the one of an annotation of the class that carries it (a composed
+     * annotation, one level deep).
+     */
+    private static Optional<TestConfiguration> annotationOf(ClassModel model, ClassLoader resources) {
+        Optional<TestConfiguration> direct = directAnnotationOf(model);
+        if (direct.isPresent()) {
+            return direct;
+        }
+        for (Annotation annotation : annotations(model)) {
+            String descriptor = annotation.className().stringValue();
+            if (descriptor.startsWith("L") && descriptor.endsWith(";") && !platform(descriptor)) {
+                ClassModel composed = read(descriptor.substring(1, descriptor.length() - 1), resources);
+                Optional<TestConfiguration> found = composed == null ? Optional.empty() : directAnnotationOf(composed);
+                if (found.isPresent()) {
+                    return found;
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean platform(String descriptor) {
+        return descriptor.startsWith("Ljava/") || descriptor.startsWith("Ljakarta/")
+                || descriptor.startsWith("Lorg/junit/");
+    }
+
+    private static List<Annotation> annotations(ClassModel model) {
+        return model.findAttribute(Attributes.runtimeVisibleAnnotations())
+                .map(RuntimeVisibleAnnotationsAttribute::annotations)
+                .orElse(List.of());
+    }
+
+    private static Optional<TestConfiguration> directAnnotationOf(ClassModel model) {
+        return annotations(model).stream()
                 .filter(annotation -> ANNOTATION.equals(annotation.className().stringValue()))
                 .findFirst()
                 .map(TestConfiguration::properties);
@@ -130,13 +164,15 @@ record TestConfiguration(List<String> properties) {
         }
     }
 
-    /** The properties as keys and values; a property without {@code =} has an empty value. */
+    /**
+     * The properties as keys and values, the spaces around {@code =} left out; a property without {@code =} has an
+     * empty value.
+     */
     Map<String, String> asMap() {
         Map<String, String> map = new LinkedHashMap<>();
         for (String property : properties) {
             int equals = property.indexOf('=');
-            map.put(equals < 0 ? property : property.substring(0, equals),
-                    equals < 0 ? "" : property.substring(equals + 1));
+            map.put(key(property), equals < 0 ? "" : property.substring(equals + 1).strip());
         }
         return map;
     }

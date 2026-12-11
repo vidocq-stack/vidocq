@@ -175,6 +175,7 @@ final class InProcessApplications {
         try {
             stopping.bootstrap().shutdown();
         } finally {
+            stopping.application().release();
             stopping.log().close();
             stopping.layer().deactivate();
             delete(stopping.portFile());
@@ -189,8 +190,9 @@ final class InProcessApplications {
         Instance<?> instance = CDI.current().select(testClass);
         if (instance.isUnsatisfied()) {
             throw new IllegalStateException(testClass.getName() + " is not a bean of the application: compile the"
-                    + " tests with the Vauban processor, as vidocq-runtime-parent does, and do not veto the class; or"
-                    + " use @VidocqIntegrationTest.");
+                    + " tests with the Vauban processor, as vidocq-runtime-parent does, and do not veto the class; an"
+                    + " annotation of your own that carries @VidocqTest is a @Stereotype too; or use"
+                    + " @VidocqIntegrationTest.");
         }
         return instance.get();
     }

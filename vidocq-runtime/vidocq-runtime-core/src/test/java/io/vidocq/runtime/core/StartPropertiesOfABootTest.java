@@ -20,6 +20,7 @@
 package io.vidocq.runtime.core;
 
 import io.vidocq.runtime.spi.ExtensionContext;
+import io.vidocq.runtime.spi.VidocqConfiguration;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.config.StartProperties;
 import org.junit.jupiter.api.AfterEach;
@@ -74,11 +75,27 @@ class StartPropertiesOfABootTest {
         assertTrue(StartProperties.current().isEmpty());
     }
 
+    @Test
+    void theStartPropertiesAreGoneAfterAFailedConfiguration() {
+        VidocqBootstrap bootstrap = VidocqBootstrap.create().banner(BannerMode.OFF)
+                .extensions(List.of(new Probe(false) {
+                    @Override
+                    public void configure(VidocqConfiguration configuration) {
+                        throw new IllegalStateException("probe refuses its configuration");
+                    }
+                }))
+                .properties(Map.of(KEY, "start"));
+
+        assertThrows(IllegalStateException.class, bootstrap::configure);
+
+        assertTrue(StartProperties.current().isEmpty());
+    }
+
     private VidocqBootstrap bootstrap(boolean fail) {
         return VidocqBootstrap.create().banner(BannerMode.OFF).extensions(List.of(new Probe(fail)));
     }
 
-    private final class Probe implements VidocqExtension {
+    private class Probe implements VidocqExtension {
 
         private final boolean fail;
 

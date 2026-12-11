@@ -44,37 +44,41 @@ public final class VidocqTestSessionListener implements LauncherSessionListener 
 
     @Override
     public void launcherSessionOpened(LauncherSession session) {
-        synchronized (VidocqTestSessionListener.class) {
-            if (depth++ > 0) {
-                return;
-            }
-            Thread thread = Thread.currentThread();
-            before = thread.getContextClassLoader();
-            TestLayerFacade facade = new TestLayerFacade(before);
-            InProcessApplications.open(facade);
-            thread.setContextClassLoader(facade);
-            if (System.getProperty(ORDER) == null && !setInPlatformProperties(before)) {
-                System.setProperty(ORDER, VidocqTestClassOrderer.class.getName());
-                orderSet = true;
-            }
-        }
+        open();
     }
 
     @Override
     public void launcherSessionClosed(LauncherSession session) {
-        synchronized (VidocqTestSessionListener.class) {
-            if (--depth > 0) {
-                return;
-            }
-            try {
-                InProcessApplications.close();
-            } finally {
-                Thread.currentThread().setContextClassLoader(before);
-                before = null;
-                if (orderSet) {
-                    System.clearProperty(ORDER);
-                    orderSet = false;
-                }
+        close();
+    }
+
+    private static synchronized void open() {
+        if (depth++ > 0) {
+            return;
+        }
+        Thread thread = Thread.currentThread();
+        before = thread.getContextClassLoader();
+        TestLayerFacade facade = new TestLayerFacade(before);
+        InProcessApplications.open(facade);
+        thread.setContextClassLoader(facade);
+        if (System.getProperty(ORDER) == null && !setInPlatformProperties(before)) {
+            System.setProperty(ORDER, VidocqTestClassOrderer.class.getName());
+            orderSet = true;
+        }
+    }
+
+    private static synchronized void close() {
+        if (--depth > 0) {
+            return;
+        }
+        try {
+            InProcessApplications.close();
+        } finally {
+            Thread.currentThread().setContextClassLoader(before);
+            before = null;
+            if (orderSet) {
+                System.clearProperty(ORDER);
+                orderSet = false;
             }
         }
     }

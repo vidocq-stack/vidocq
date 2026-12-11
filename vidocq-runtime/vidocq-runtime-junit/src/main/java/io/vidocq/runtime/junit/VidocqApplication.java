@@ -86,15 +86,20 @@ public final class VidocqApplication implements AutoCloseable {
     }
 
     /**
-     * The application an in-process {@code @VidocqTest} started in the test JVM: its owner stops it at the end of
-     * the session, so {@link #close()} only releases the HTTP client.
+     * The application an in-process {@code @VidocqTest} started in the test JVM, which the test classes of its
+     * configuration share: {@link #close()} does nothing, and its owner calls {@link #release()} as it stops it.
      *
      * @param url   the URL of its {@code default} Chappe listener
      * @param log   what it logged since its start
      * @param alive whether it still runs
      */
     static VidocqApplication inProcess(URI url, Supplier<String> log, BooleanSupplier alive) {
-        return new VidocqApplication(url, log, alive, () -> { });
+        return new VidocqApplication(url, log, alive, null);
+    }
+
+    /** Releases the HTTP client of an in-process application, as its owner stops it. */
+    void release() {
+        http.close();
     }
 
     /**
@@ -246,11 +251,17 @@ public final class VidocqApplication implements AutoCloseable {
         return alive.getAsBoolean();
     }
 
-    /** Stops the application, as Ctrl+C would, then forcibly after a grace period, and deletes its port file. */
+    /**
+     * Stops an application {@code @VidocqIntegrationTest} started, as Ctrl+C would, then forcibly after a grace
+     * period, and deletes its port file. Does nothing for the application of an in-process {@code @VidocqTest}, which
+     * the next test classes share: it stops at the end of the test run.
+     */
     @Override
     public void close() {
-        http.close();
-        stop.run();
+        if (stop != null) {
+            http.close();
+            stop.run();
+        }
     }
 
     private static void stop(Process process, Path portFile) {

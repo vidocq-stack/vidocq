@@ -97,4 +97,16 @@ class TestConfigurationTest {
         assertEquals(java.util.Map.of("a", "1", "b", "x=y"),
                 new TestConfiguration(List.of("a=1", "b=x=y")).asMap());
     }
+
+    @Test
+    void aComposedAnnotationGivesItsConfiguration() {
+        assertEquals(Optional.of(new TestConfiguration(List.of("composed=1"))),
+                TestConfiguration.of(ComposedFixture.class.getName(), loader));
+    }
+
+    @Test
+    void theSpacesAroundTheEqualSignAreNotPartOfTheKeyNorTheValue() {
+        assertEquals(java.util.Map.of("acme.greeting", "Hi"),
+                new TestConfiguration(List.of("acme.greeting = Hi")).asMap());
+    }
 }

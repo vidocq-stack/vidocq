@@ -136,6 +136,19 @@ class HelloResourceTest {
   directories of the IDE on the module path), on the JUnit Platform launcher, as Surefire and IntelliJ IDEA run them.
 * One application runs at a time in the test JVM; the test classes of a run are not run in parallel.
 * A `@Nested` class is not a bean: keep `@VidocqTest` tests flat.
+* [[composed]]An annotation of your own that carries `@VidocqTest` (`@AcmeTest` on every test class, for instance)
+  works one level deep, and is a `@Stereotype` too: CDI makes a class a bean through a stereotype, and an annotation
+  that is not one does not pass `@VidocqTest`'s on.
++
+[source,java]
+----
+@Stereotype
+@VidocqTest(properties = "acme.greeting=hi")
+@Retention(RetentionPolicy.RUNTIME)
+@Target(ElementType.TYPE)
+public @interface AcmeTest {
+}
+----
 
 [[integration]]
 == In a JVM of its own: `@VidocqIntegrationTest`

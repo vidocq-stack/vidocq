@@ -237,6 +237,8 @@ public final class VidocqBootstrap {
         try {
             configure(configuring);
         } catch (RuntimeException | Error e) {
+            // No stop follows a failed configuration: the properties of this boot end here.
+            StartProperties.clear();
             bootFailed(e);
             throw e;
         }
