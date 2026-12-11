@@ -20,7 +20,9 @@
 
 package io.vidocq.runtime.extensions.jakartaee.core.peano;
 
+import jakarta.el.ELException;
 import jakarta.el.ExpressionFactory;
+import io.vidocq.peano.spi.NumberBound;
 import io.vidocq.runtime.spi.ExtensionContext;
 import io.vidocq.runtime.spi.VidocqExtension;
 import io.vidocq.runtime.spi.report.StartupReportContext;
@@ -61,14 +63,10 @@ public final class PeanoElExtension implements VidocqExtension, StartupReportCon
      * {@code ExpressionFactory}, and so {@link #onStart}.
      */
     private static String maxNumberDigits() {
-        String value=System.getProperty("peano.maxNumberDigits");
-        if (value==null) return "1000";
-        int max;
         try {
-            max=Integer.parseInt(value.trim());
-        } catch (NumberFormatException _) {
-            max=0;
+            return Integer.toString(NumberBound.maxDigits());
+        } catch (ELException _) {
+            return "invalid: \""+System.getProperty(NumberBound.PROPERTY)+"\" (expected a positive integer)";
         }
-        return max>0 ? Integer.toString(max) : "invalid: \""+value+"\" (expected a positive integer)";
     }
 }

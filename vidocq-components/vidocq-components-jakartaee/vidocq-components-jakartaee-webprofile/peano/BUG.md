@@ -37,7 +37,8 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
   class runs with `peano-api` alone and does not reach the interpreter's arithmetic.
 - Status: FIXED on `fix/cervantes-peano-side`. The bound moved to `io.vidocq.peano.spi.NumberBound` in `peano-api`,
   exported with the other classes the generated code calls; the interpreter and the generated code call its `add`,
-  `subtract` and `divide`.
+  `subtract` and `divide`. A page compiled by an older `peano-compiler` stays unbounded until it is compiled again; a
+  page compiled by this one needs a `peano-api` that has `NumberBound` (release notes, `whats-new.adoc`).
 
 ## BUG-20261211-45 · 2026-12-11 · An invalid peano.maxNumberDigits failed each conversion instead of the start
 
