@@ -345,14 +345,13 @@ public final class StaticFileHandler implements Handler {
 
     /** The hash of the bytes of {@code resource}, as {@link #computeEtag} gives it; {@code null} when unreadable. */
     private static String contentHash(ResolvedResource resource) {
+        MessageDigest digest = tagDigest();
         try (InputStream in = resource.inputStream()) {
-            // MD5 names the bytes for an HTTP validator, not for integrity, as computeEtag.
-            var md = MessageDigest.getInstance("MD5");
             byte[] buffer = new byte[8192];
             int n;
-            while ((n = in.read(buffer)) > 0) md.update(buffer, 0, n);
-            return HexFormat.of().formatHex(md.digest()).substring(0, 16);
-        } catch (IOException | UncheckedIOException | NoSuchAlgorithmException _) {
+            while ((n = in.read(buffer)) > 0) digest.update(buffer, 0, n);
+            return tagOf(digest);
+        } catch (IOException | UncheckedIOException _) {
             return null;
         }
     }
@@ -503,16 +502,28 @@ public final class StaticFileHandler implements Handler {
         }
     }
 
+    /** The tag of a cached file: the first 8 bytes of the SHA-256 of its bytes, in hex. */
     private static String computeEtag(byte[] data) {
+        MessageDigest digest = tagDigest();
+        digest.update(data);
+        return tagOf(digest);
+    }
+
+    /**
+     * The digest of the tags of files and sidecars: SHA-256, which every Java platform has. A tag names bytes, it
+     * protects nothing, but a weaker digest is flagged by a security review whatever it serves.
+     */
+    private static MessageDigest tagDigest() {
         try {
-            // MD5 is used for HTTP ETag identifier, not for cryptographic integrity.
-            // Content is never validated through this hash — no attack surface.
-            var md = MessageDigest.getInstance("MD5");
-            var hash = md.digest(data);
-            return HexFormat.of().formatHex(hash).substring(0, 16);
-        } catch (NoSuchAlgorithmException _) {
-            return Long.toHexString(data.length);
+            return MessageDigest.getInstance("SHA-256");
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 is required of every Java platform", e);
         }
+    }
+
+    /** The first 8 bytes of the digest, in hex: 16 digits, short enough for a tag, ample to tell versions apart. */
+    private static String tagOf(MessageDigest digest) {
+        return HexFormat.of().formatHex(digest.digest(), 0, 8);
     }
 
     // -- Internal types --

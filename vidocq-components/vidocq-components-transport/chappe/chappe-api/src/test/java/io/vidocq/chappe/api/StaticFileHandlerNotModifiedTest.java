@@ -27,8 +27,11 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
@@ -290,6 +293,33 @@ class StaticFileHandlerNotModifiedTest {
 
         assertNotNull(before);
         assertNotEquals(before, after);
+    }
+
+    /**
+     * A file and a sidecar are tagged by the first 8 bytes of the SHA-256 of their bytes, in hex, the sidecar with its
+     * coding after them: a digest a security review does not flag (BUG-20261211-53).
+     */
+    @Test
+    void aFileAndASidecarAreTaggedByTheSha256OfTheirBytes() throws Exception {
+        byte[] file = "hello".getBytes(StandardCharsets.US_ASCII);
+        byte[] gzipped = {0x1f, (byte) 0x8b, 7};
+        Files.write(root.resolve("a.txt"), file);
+        Files.write(root.resolve("b.txt"), file);
+        Files.write(root.resolve("b.txt.gz"), gzipped);
+
+        String cached = handler(true, false).handle(get("/a.txt")).headers().firstOrNull("ETag");
+        String sidecar = handler(false, true)
+                .handle(get("/b.txt", "Accept-Encoding", "gzip"))
+                .headers()
+                .firstOrNull("ETag");
+
+        assertEquals("\"" + sha256Prefix(file) + "\"", cached);
+        assertEquals("\"" + sha256Prefix(gzipped) + "-gzip\"", sidecar);
+    }
+
+    private static String sha256Prefix(byte[] bytes) throws Exception {
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+        return HexFormat.of().formatHex(digest, 0, 8);
     }
 
     private static void assertVaries(Response response, int status, String what) {

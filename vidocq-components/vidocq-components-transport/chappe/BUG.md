@@ -102,8 +102,10 @@ cause hypothesis, and status.
 - **Minimal repro**: `StaticFileHandlerNotModifiedTest.theETagOfASidecarNamesItsBytes`: two sidecars of the same size
   and time, other bytes, each served by a new handler: same tag.
 - **Cause**: a tag of a file that is never read.
-- **Fix**: the tag is a hash of the bytes and the coding, as a cached file's is (MD5, 16 hex digits, not a security
-  property). It is read once per size and time the sidecar shows, a buffer at a time, and kept per handler, at most
+- **Fix**: the tag is a hash of the bytes and the coding, as a cached file's is: the first 8 bytes of their SHA-256,
+  in 16 hex digits, for a sidecar and a cached file alike (both used a weaker digest, which a security review flags
+  whatever it serves; a cached file's tag changes once with it). It is read once per size and time the sidecar
+  shows, a buffer at a time, and kept per handler, at most
   10,000 tags (past which each request hashes). Left as is: within one handler's life, a file rewritten with the same
   size in the same second keeps its tag, and a request with `If-Modified-Since` alone is still decided by the time,
   which such a jar does not change; both hold for every file served from its source, not only sidecars.
