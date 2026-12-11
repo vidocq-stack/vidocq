@@ -289,6 +289,96 @@ class HttpResponseWriterFramingTest {
         assertFalse(hasField(head(wire), "transfer-encoding"), wire);
     }
 
+    /**
+     * On a connection that ends after the response, a body of unknown length goes out raw; a {@code Content-Length} of
+     * the application next to it was sent as is, whatever the body held. It now bounds the body: no byte past it is
+     * sent, and a body that ends short of it fails the write, the connection ending without the rest
+     * (BUG-20261211-62).
+     */
+    @Test
+    void aContentLengthOfTheApplicationBoundsABodyOfUnknownLengthOnAClosingConnection() throws IOException {
+        var response = Response.builder()
+                .header("Content-Length", "5")
+                .body(Body.of(new ByteArrayInputStream("helloworld".getBytes(StandardCharsets.US_ASCII)), -1))
+                .build();
+
+        String wire = write(response, false);
+
+        assertEquals(List.of("content-length: 5"), fields(head(wire), "content-length"), wire);
+        assertTrue(wire.endsWith("\r\n\r\nhello"), wire);
+    }
+
+    @Test
+    void aBodyOfUnknownLengthShortOfTheContentLengthOfTheApplicationFails() {
+        var response = Response.builder()
+                .header("Content-Length", "20")
+                .body(Body.of(new ByteArrayInputStream(HELLO), -1))
+                .build();
+
+        assertThrows(
+                IOException.class,
+                () -> write(response, false, HttpMethod.GET, HttpVersion.HTTP_1_1, new ByteArrayOutputStream()));
+    }
+
+    /** A {@code Content-Length} of the application that names no length cannot bound the body: it is dropped. */
+    @Test
+    void aContentLengthOfTheApplicationThatIsNoLengthIsDroppedOnAClosingConnection() throws IOException {
+        for (String declared : new String[] {"abc", "5, 6", "-1"}) {
+            var response = Response.builder()
+                    .header("Content-Length", declared)
+                    .body(Body.of(new ByteArrayInputStream(HELLO), -1))
+                    .build();
+
+            String wire = write(response, false);
+
+            assertEquals(List.of(), fields(head(wire), "content-length"), wire);
+            assertTrue(wire.endsWith("\r\n\r\nhello"), wire);
+        }
+    }
+
+    /**
+     * A body of known length whose stream holds more bytes than that length sent them all under {@code Content-Length}
+     * of the length: the client of a kept-alive connection read the rest as the next response. No byte past the length
+     * is sent now; a stream that ends short of it fails the write, and the connection ends (BUG-20261211-63).
+     */
+    @Test
+    void aBodyIsSentNoFurtherThanItsLength() throws IOException {
+        byte[] longer = "helloworld".getBytes(StandardCharsets.US_ASCII);
+        var plain = Response.builder()
+                .header("X-A", "1")
+                .body(Body.of(new ByteArrayInputStream(longer), 5))
+                .build();
+        var fastPath = Response.builder()
+                .header("Content-Type", "text/plain; charset=utf-8")
+                .body(Body.of(new ByteArrayInputStream(longer), 5))
+                .build();
+
+        for (Response response : List.of(plain, fastPath)) {
+            String wire = write(response, true);
+
+            assertEquals(List.of("content-length: 5"), fields(head(wire), "content-length"), wire);
+            assertTrue(wire.endsWith("\r\n\r\nhello"), wire);
+        }
+    }
+
+    @Test
+    void aBodyShortOfItsLengthFails() {
+        var plain = Response.builder()
+                .header("X-A", "1")
+                .body(Body.of(new ByteArrayInputStream(HELLO), 10))
+                .build();
+        var fastPath = Response.builder()
+                .header("Content-Type", "text/plain; charset=utf-8")
+                .body(Body.of(new ByteArrayInputStream(HELLO), 10))
+                .build();
+
+        for (Response response : List.of(plain, fastPath)) {
+            assertThrows(
+                    IOException.class,
+                    () -> write(response, true, HttpMethod.GET, HttpVersion.HTTP_1_1, new ByteArrayOutputStream()));
+        }
+    }
+
     private static List<String> fields(List<String> head, String name) {
         return head.stream().filter(l -> l.startsWith(name + ":")).toList();
     }

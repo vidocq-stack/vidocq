@@ -5,6 +5,45 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-62 — HTTP/1.1: a `Content-Length` of the application next to a body of unknown length was sent as is
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-residuals`
+- **Module**: `chappe-http` (`HttpResponseWriter.Framing`, `HttpResponseWriter.copyBody`)
+- **Origin**: left as is by BUG-20261210-143
+- **Symptom**: on a connection that ends after the response (`Connection: close`, an HTTP/1.0 request, a failed body
+  read), a body of unknown length goes out raw. A `Content-Length` the application set next to it was written as is,
+  whatever the body held: a longer body left bytes that a client which had pipelined a request read as its response;
+  a value that names no length (`abc`, `5, 6`) was sent too.
+- **Minimal repro**: `HttpResponseWriterFramingTest.aContentLengthOfTheApplicationBoundsABodyOfUnknownLengthOnAClosingConnection`:
+  `Content-Length: 5` and a stream of 10 bytes of unknown length, connection not kept: the 10 bytes went out.
+- **Cause**: the length of the application was trusted, and the body copied to its end.
+- **Fix**: enforce rather than drop, the safer of the two: dropped, the header would leave a body cut by a failing
+  producer looking whole to the client. A value that is one decimal number (every line the same) now bounds the body:
+  no byte past it is read nor sent, and a body that ends short of it fails the write, which ends the connection
+  without lingering: the client sees a body short of its announced length. A value that names no length is dropped,
+  and the end of the connection delimits the body. A kept-alive connection is unchanged: such a body goes chunked,
+  the header dropped (BUG-20261210-143).
+
+## BUG-20261211-63 — HTTP/1.1: a body whose stream held more or fewer bytes than its length was sent as it came
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-residuals`
+- **Module**: `chappe-http` (`HttpResponseWriter.copyBody`, `writeFastPath`)
+- **Origin**: noticed while fixing BUG-20261211-62
+- **Symptom**: a body of known length (`Body.of(stream, length)`, or a `Body` of the application) goes out under
+  `Content-Length` of that length, but its stream was copied to its end. A stream longer than the length sent the rest
+  on a kept-alive connection, read by the client as the next response: a handler that proxies an upstream body under
+  the upstream's length controls that "next response". A stream shorter than the length left the client waiting for
+  the missing bytes, then reading the next response as their end.
+- **Minimal repro**: `HttpResponseWriterFramingTest.aBodyIsSentNoFurtherThanItsLength`: `Body.of(stream of 10 bytes, 5)`
+  wrote `Content-Length: 5` and the 10 bytes, on the fast path (`text/plain` alone) and the other; and
+  `aBodyShortOfItsLengthFails`: 5 bytes under a length of 10 went out with no failure.
+- **Cause**: `writeBody` and `writeFastPath` read the stream until it ended. Only a file sent by `sendfile` was bounded
+  by its length (BUG-20261204-08).
+- **Fix**: no byte past the length is read nor sent; a stream that ends short of it fails the write with an
+  `IOException`, and the connection ends. No API change; a body that tells its length right is sent as before.
+
 ## BUG-20261211-61 — HTTP/1.1: a body read interrupted by the stop of the server was taken for a failure of the client
 
 - **Date**: 2026-12-11
@@ -546,7 +585,7 @@ cause hypothesis, and status.
   `Content-Length` as before. No API change.
 - **Not changed**: an application `Content-Length` that differs from a known body length is still sent as is; a body
   of unknown length with an application `Content-Length` on a connection that closes after it (or to HTTP/1.0) is sent
-  raw under that `Content-Length`, the end of the connection ending it.
+  raw under that `Content-Length`, the end of the connection ending it. Fixed since by BUG-20261211-19 and BUG-20261211-62.
 
 ## BUG-20261210-142 — `StaticFileHandler`: a `304` had no `ETag`, `Cache-Control` nor `Vary`, and read one `If-None-Match` line
 

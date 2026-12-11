@@ -256,7 +256,7 @@ public final class HttpResponseWriter {
             } else if (framing.appChunked()) {
                 writeAppChunked(body, !framing.dropTransferEncoding(), buffer, channel);
             } else {
-                writeBody(body, buffer, channel);
+                writeBody(body, framing.bodyLimit(), buffer, channel);
             }
         }
 
@@ -275,13 +275,17 @@ public final class HttpResponseWriter {
      * @param dropContentLength     the application's {@code Content-Length} is not written
      * @param dropTransferEncoding  the application's {@code Transfer-Encoding} is not written: the request is of
      *                              HTTP/1.0 (BUG-20261211-57)
+     * @param bodyLimit             the bytes of the body that go out, exactly, or {@code -1} for every byte it holds:
+     *                              its known length (BUG-20261211-63), or the {@code Content-Length} of the application
+     *                              next to a body of unknown length sent raw (BUG-20261211-62)
      */
     private record Framing(
             boolean chunked,
             boolean appChunked,
             boolean ownLength,
             boolean dropContentLength,
-            boolean dropTransferEncoding) {
+            boolean dropTransferEncoding,
+            long bodyLimit) {
 
         /**
          * The framing of a response with {@code headers}, a body of {@code contentLength}, {@code code}, to a request
@@ -316,10 +320,25 @@ public final class HttpResponseWriter {
                     && !appTransferEncoding
                     && !lengthUnknown
                     && (!headers.contains(CONTENT_LENGTH) || (!suppressBody && !declares(headers, contentLength)));
+            // A body of unknown length sent raw, on a connection that ends after it, under a Content-Length of the
+            // application: that length bounds it, and one that names no length is dropped. Sent as they were, a body
+            // longer than its header left bytes a client that pipelined a request read as its response
+            // (BUG-20261211-62).
+            boolean rawUnderAppLength = contentLength < 0
+                    && !suppressBody
+                    && !chunked
+                    && !appTransferEncoding
+                    && headers.contains(CONTENT_LENGTH);
+            long declared = rawUnderAppLength ? declaredLength(headers) : -1;
+            long bodyLimit = contentLength >= 0 ? contentLength : declared;
             // Never both framings (RFC 9112 §6.2): a Transfer-Encoding drops the Content-Length the application set
             // (BUG-20261210-143).
-            boolean dropContentLength = chunked || appTransferEncoding || ownLength || noContent;
-            return new Framing(chunked, appChunked, ownLength, dropContentLength, http10);
+            boolean dropContentLength = chunked
+                    || appTransferEncoding
+                    || ownLength
+                    || noContent
+                    || (rawUnderAppLength && declared < 0);
+            return new Framing(chunked, appChunked, ownLength, dropContentLength, http10, bodyLimit);
         }
 
         /** Whether the application's field {@code name} is left out of the head. */
@@ -420,6 +439,33 @@ public final class HttpResponseWriter {
         return !codings.isEmpty() && CHUNKED.equals(codings.getLast());
     }
 
+    /** The most digits a length may have: 18 always fit a {@code long}. */
+    private static final int MAX_LENGTH_DIGITS = 18;
+
+    /**
+     * The length every {@code Content-Length} of the application names, or {@code -1} when one is not a single decimal
+     * number of at most {@value #MAX_LENGTH_DIGITS} digits, or two disagree.
+     */
+    private static long declaredLength(Headers headers) {
+        long declared = -1;
+        for (String value : headers.all(CONTENT_LENGTH)) {
+            long length = decimal(value.strip());
+            if (length < 0 || (declared >= 0 && length != declared)) return -1;
+            declared = length;
+        }
+        return declared;
+    }
+
+    /** {@code value} as a decimal number of 1 to {@value #MAX_LENGTH_DIGITS} ASCII digits, {@code -1} otherwise. */
+    private static long decimal(String value) {
+        if (value.isEmpty() || value.length() > MAX_LENGTH_DIGITS) return -1;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') return -1;
+        }
+        return Long.parseLong(value);
+    }
+
     /** Whether every {@code Content-Length} of the application is {@code length}. */
     private static boolean declares(Headers headers, long length) {
         for (String value : headers.all(CONTENT_LENGTH)) {
@@ -467,14 +513,7 @@ public final class HttpResponseWriter {
         // Inline body (everything fits in the 16K buffer)
         if (contentLength > 0) {
             try (InputStream in = body.asInputStream()) {
-                boolean flushPerRead = isLiveStream(body, in);
-                int read;
-                while ((read = in.read(bodyChunk)) != -1) {
-                    putBytes(bodyChunk, 0, read, buffer, channel);
-                    if (flushPerRead && read > 0 && mayBlock(in)) {
-                        flush(buffer, channel);
-                    }
-                }
+                copyBody(body, in, contentLength, buffer, channel);
             }
         }
         // Single flush
@@ -719,7 +758,11 @@ public final class HttpResponseWriter {
         return in.available() <= 0;
     }
 
-    private void writeBody(Body body, ByteBuffer buffer, WritableByteChannel channel) throws IOException {
+    /**
+     * Writes {@code limit} bytes of {@code body}, or every byte it holds for {@code -1}: a file body without a copy
+     * when it can, any other through the write buffer.
+     */
+    private void writeBody(Body body, long limit, ByteBuffer buffer, WritableByteChannel channel) throws IOException {
         if (body.contentLength() == 0) return;
 
         // Zero-copy fast path for file bodies on raw SocketChannel
@@ -741,15 +784,39 @@ public final class HttpResponseWriter {
         // still running (e.g. Servlet flushBuffer() with a declared
         // Content-Length).
         try (InputStream in = body.asInputStream()) {
-            boolean flushPerRead = isLiveStream(body, in);
-            int read;
-            while ((read = in.read(bodyChunk)) != -1) {
-                putBytes(bodyChunk, 0, read, buffer, channel);
-                if (flushPerRead && read > 0 && mayBlock(in)) {
-                    flush(buffer, channel);
-                }
+            copyBody(body, in, limit, buffer, channel);
+        }
+    }
+
+    /**
+     * Copies {@code limit} bytes of {@code in}, the stream of {@code body}, or every byte it holds for {@code -1},
+     * into full write buffers, flushing a live stream whenever its next read could block. No byte past {@code limit} is
+     * read nor sent: under a {@code Content-Length}, a stream longer than its body's length sent the rest, which the
+     * client of a kept-alive connection read as the next response (BUG-20261211-63).
+     *
+     * @throws IOException when the stream ends short of {@code limit}: the response, announced longer, is cut, and the
+     *     connection ends instead of waiting for bytes that never come or leaving the client a desynchronised stream
+     */
+    private void copyBody(Body body, InputStream in, long limit, ByteBuffer buffer, WritableByteChannel channel)
+            throws IOException {
+        boolean flushPerRead = isLiveStream(body, in);
+        long remaining = limit;
+        int read;
+        while (remaining != 0 && (read = in.read(bodyChunk, 0, readSize(remaining))) != -1) {
+            putBytes(bodyChunk, 0, read, buffer, channel);
+            if (remaining > 0) remaining -= read;
+            if (flushPerRead && read > 0 && mayBlock(in)) {
+                flush(buffer, channel);
             }
         }
+        if (remaining > 0) {
+            throw new IOException("Response body shorter than its announced length: the response is truncated");
+        }
+    }
+
+    /** How much the next read of a body may take: a whole chunk, or what is left of it when that is less. */
+    private int readSize(long remaining) {
+        return remaining < 0 ? bodyChunk.length : (int) Math.min(bodyChunk.length, remaining);
     }
 
     /**
