@@ -88,6 +88,7 @@ final class ApplicationBuild {
     private static final List<Execution> EXECUTIONS = List.of(
             new Execution("vidocq-checkpom", "checkpom", "validate"),
             new Execution("vidocq-test-path", "test-path", "process-test-classes"),
+            new Execution("vidocq-generate-tests", "generate-tests", "process-test-classes"),
             new Execution("generate", "generate", "process-classes"),
             new Execution("vidocq-check-module-info", "check-module-info", "process-classes"),
             new Execution("default", "package", null),

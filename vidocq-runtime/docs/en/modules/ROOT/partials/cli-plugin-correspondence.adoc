@@ -91,7 +91,7 @@ build's.
 | They manage the CLI itself.
 
 | none
-| `vidocq:generate`, `vidocq:checkpom`, `vidocq:check-module-info`, `vidocq:test-path`, `vidocq:build-info`
+| `vidocq:generate`, `vidocq:generate-tests`, `vidocq:checkpom`, `vidocq:check-module-info`, `vidocq:test-path`, `vidocq:build-info`
 | Bound to the build: no command needed.
 
 | none

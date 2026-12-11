@@ -132,7 +132,7 @@ class CliGoalAlignmentTest {
 
     /** Goals with no command of their own: bound to the build, build-level reports, or run by vidocq build. */
     private static final Set<String> PLUGIN_ONLY_GOALS = Set.of(
-            "generate", "checkpom", "check-module-info", "test-path", "build-info",
+            "generate", "generate-tests", "checkpom", "check-module-info", "test-path", "build-info",
             "analyze-deps", "complete-module-info",
             "package", "jlink", "jpackage", "docker");
 

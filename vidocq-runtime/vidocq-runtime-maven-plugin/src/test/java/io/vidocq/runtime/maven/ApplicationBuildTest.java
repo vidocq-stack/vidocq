@@ -45,10 +45,11 @@ class ApplicationBuildTest {
 
     private static final String COMPILER = "org.apache.maven.plugins:maven-compiler-plugin";
     private static final String SUREFIRE = "org.apache.maven.plugins:maven-surefire-plugin";
-    /** The parent's six executions, the build identity last (BUG-20261117-06). */
+    /** The parent's seven executions, the build identity last (BUG-20261117-06). */
     private static final List<String> PARENT_EXECUTIONS = List.of(
             "vidocq-checkpom:checkpom@validate",
             "vidocq-test-path:test-path@process-test-classes",
+            "vidocq-generate-tests:generate-tests@process-test-classes",
             "generate:generate@process-classes",
             "vidocq-check-module-info:check-module-info@process-classes",
             "default:package@",
@@ -74,6 +75,7 @@ class ApplicationBuildTest {
         assertEquals(List.of("my-package:package@install",
                 "vidocq-checkpom:checkpom@validate",
                 "vidocq-test-path:test-path@process-test-classes",
+                "vidocq-generate-tests:generate-tests@process-test-classes",
                 "generate:generate@process-classes",
                 "vidocq-check-module-info:check-module-info@process-classes",
                 "vidocq-build-info:build-info@initialize"), executions(vidocq(model)));
@@ -95,7 +97,7 @@ class ApplicationBuildTest {
 
         ApplicationBuild.complete(model);
 
-        assertEquals(PARENT_EXECUTIONS.subList(0, 5), executions(vidocq(model)));
+        assertEquals(PARENT_EXECUTIONS.subList(0, 6), executions(vidocq(model)));
     }
 
     @Test
@@ -236,9 +238,9 @@ class ApplicationBuildTest {
     void aProjectWithTheParentSeesNoChange() {
         Model model = application();
         List<String> firstPass = ApplicationBuild.complete(model);
-        // Six executions, the release, the encoding, the compiler argument, the Surefire property, the m2e switch,
+        // Seven executions, the release, the encoding, the compiler argument, the Surefire property, the m2e switch,
         // two versions.
-        assertEquals(13, firstPass.size(), firstPass.toString());
+        assertEquals(14, firstPass.size(), firstPass.toString());
 
         List<String> secondPass = ApplicationBuild.complete(model);
 

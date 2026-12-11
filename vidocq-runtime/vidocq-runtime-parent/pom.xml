@@ -172,6 +172,15 @@
                             </goals>
                         </execution>
                         <execution>
+                            <!-- Freezes the build compatible extensions over the test deployment (test output first)
+                                 into target/test-classes, for the in-process @VidocqTest. -->
+                            <id>vidocq-generate-tests</id>
+                            <phase>process-test-classes</phase>
+                            <goals>
+                                <goal>generate-tests</goal>
+                            </goals>
+                        </execution>
+                        <execution>
                             <!-- Enriches the dependency jars a brick has code to generate for (repositories, JSON-B
                                  bindings, beans) on every build, as the application's own classes; cheap when none
                                  needs it. -Dvidocq.generate.skip turns it off. "generate": the id the examples and

@@ -52,6 +52,7 @@ class PomModuleTest {
                 arguments("docker", new VidocqDockerMojo()),
                 arguments("generate", new VidocqGenerateMojo()),
                 arguments("test-path", new VidocqTestPathMojo()),
+                arguments("generate-tests", new VidocqGenerateTestsMojo()),
                 arguments("run", new VidocqRunMojo()),
                 arguments("dev", new VidocqDevMojo()),
                 arguments("test", new VidocqTestMojo()),

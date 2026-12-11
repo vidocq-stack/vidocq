@@ -27,6 +27,7 @@ import io.vidocq.vauban.maven.generate.VaubanGenerator;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
+import org.apache.maven.plugin.logging.Log;
 import org.apache.maven.plugins.annotations.Component;
 import org.apache.maven.plugins.annotations.LifecyclePhase;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -200,21 +201,39 @@ public class VidocqGenerateMojo extends AbstractMojo {
         }
         List<Path> deployment = new ArrayList<>();
         deployment.add(classesDir);
+        deployment.addAll(shippedJars(project, buildDirectory.toPath(), false));
+        freeze(deployment, classesDir, orEmpty(startExtensions), getClass().getClassLoader(), getLog());
+    }
+
+    /**
+     * The jars of the path the application starts with: each dependency of the compile and runtime scopes that a
+     * launch ships, its enriched or modularized copy in place of the jar; with {@code tests}, the test scope too, as
+     * the test JVM has them.
+     */
+    static List<Path> shippedJars(MavenProject project, Path buildDirectory, boolean tests) {
+        List<Path> jars = new ArrayList<>();
         for (var artifact : project.getArtifacts()) {
-            boolean shipped = org.apache.maven.artifact.Artifact.SCOPE_COMPILE.equals(artifact.getScope())
-                    || org.apache.maven.artifact.Artifact.SCOPE_RUNTIME.equals(artifact.getScope());
+            String scope = artifact.getScope();
+            boolean shipped = org.apache.maven.artifact.Artifact.SCOPE_COMPILE.equals(scope)
+                    || org.apache.maven.artifact.Artifact.SCOPE_RUNTIME.equals(scope)
+                    || tests && org.apache.maven.artifact.Artifact.SCOPE_TEST.equals(scope);
             if (shipped && artifact.getFile() != null && "jar".equals(artifact.getType())
                     && !DevOnlyJars.isDevOnly(artifact.getFile().toPath())) {
-                deployment.add(EnrichedJars.resolve(buildDirectory.toPath(), artifact.getFile().toPath()));
+                jars.add(EnrichedJars.resolve(buildDirectory, artifact.getFile().toPath()));
             }
         }
-        var outcome = io.vidocq.vauban.maven.generate.ExtensionFreezer.freeze(deployment,
-                getClass().getClassLoader(), classesDir, orEmpty(startExtensions));
+        return jars;
+    }
+
+    /** Runs the build compatible extensions of {@code deployment} and writes what they did into {@code into}. */
+    static void freeze(List<Path> deployment, Path into, List<String> startExtensions, ClassLoader loader, Log log) {
+        var outcome = io.vidocq.vauban.maven.generate.ExtensionFreezer.freeze(deployment, loader, into,
+                startExtensions);
         for (String line : io.vidocq.vauban.maven.generate.ExtensionFreezer.report(outcome)) {
             if (outcome.frozen() || outcome.nothingToFreeze()) {
-                getLog().info(line);
+                log.info(line);
             } else {
-                getLog().warn(line);
+                log.warn(line);
             }
         }
     }
