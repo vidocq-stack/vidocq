@@ -54,10 +54,16 @@ cause hypothesis, and status.
   same connection.
 - **Cause**: the connection was kept after any body whose last transfer coding is `chunked`, whoever framed it.
 - **Fix**: any `Transfer-Encoding` of the application ends the connection after the response, with
-  `Connection: close`; Chappe's own chunked encoding, for a body of unknown length without one, keeps it. Left as
-  is: the bytes of that one response still go out as the application gives them, so a client that pipelined a request
-  may still read the rest of a misframed body as its answer. Checking or re-framing the body would break handlers
-  that frame correctly; Foy drops the header and lets Chappe frame.
+  `Connection: close`; Chappe's own chunked encoding, for a body of unknown length without one, keeps it. The bytes
+  of that one response still went out as the application gave them, so a client that pipelined a request could
+  still read the rest of a misframed body as its answer. Since `fix/chappe-residuals`, a body whose last transfer
+  coding is `chunked` is decoded as strictly as a request body (`ChunkedInputStream`) and framed again by Chappe
+  (`HttpResponseWriter.writeAppChunked`): what follows its last chunk is never read nor sent, a framing that breaks
+  fails the write and ends the connection without a last chunk, its trailers are written after Chappe's last chunk,
+  its chunk extensions are dropped (`HttpResponseWriterFramingTest.aBodyTheApplicationChunkedEndsWithItsLastChunk`,
+  `theTrailersOfABodyTheApplicationChunkedAreKept`, `aBodyTheApplicationChunkedBadlyIsCut`). A handler that frames
+  correctly sends the same message. The connection still ends after it. A coding whose last is not `chunked`
+  (`gzip`) is delimited by the end of the connection, which nothing in the body can forge.
 
 ## BUG-20261211-57 — HTTP/1.1: a `Transfer-Encoding` of the application is sent to an HTTP/1.0 client
 

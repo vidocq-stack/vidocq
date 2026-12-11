@@ -34,6 +34,7 @@ import java.util.Locale;
 
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.HttpMethod;
+import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
 
@@ -182,6 +183,63 @@ class HttpResponseWriterFramingTest {
         assertEquals(List.of("content-length: 3300"), fields(head(notModified), "content-length"), notModified);
     }
 
+    /**
+     * A body the application chunked itself is decoded and framed again by Chappe: the bytes after its last chunk
+     * never reach the wire. Written as given, they were read by a client that pipelined a request as the response to it
+     * (BUG-20261211-56).
+     */
+    @Test
+    void aBodyTheApplicationChunkedEndsWithItsLastChunk() throws IOException {
+        var response = Response.builder()
+                .header("Transfer-Encoding", "chunked")
+                .body(Body.of("5\r\nhello\r\n0\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nforged"
+                        .getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        String wire = write(response, false);
+
+        assertEquals(List.of("transfer-encoding: chunked"), fields(head(wire), "transfer-encoding"), wire);
+        assertTrue(wire.endsWith("\r\n\r\n5\r\nhello\r\n0\r\n\r\n"), wire);
+        assertFalse(wire.contains("forged"), wire);
+    }
+
+    /** The trailers the application wrote after its last chunk are sent after Chappe's (BUG-20261211-56). */
+    @Test
+    void theTrailersOfABodyTheApplicationChunkedAreKept() throws IOException {
+        var response = Response.builder()
+                .header("Transfer-Encoding", "gzip, chunked")
+                .body(Body.of("3;ext=1\r\nabc\r\n2\r\nde\r\n0\r\nX-Sum: 7\r\n\r\n".getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        String wire = write(response, false);
+
+        assertEquals(List.of("transfer-encoding: gzip, chunked"), fields(head(wire), "transfer-encoding"), wire);
+        String body = wire.substring(wire.indexOf("\r\n\r\n") + 4);
+        assertTrue(
+                body.equals("3\r\nabc\r\n2\r\nde\r\n0\r\nX-Sum: 7\r\n\r\n")
+                        || body.equals("5\r\nabcde\r\n0\r\nX-Sum: 7\r\n\r\n"),
+                "framed again, the extension dropped: " + wire);
+    }
+
+    /**
+     * A body the application says it chunked and did not is cut where its framing breaks: the write fails and the
+     * connection ends, nothing of the unframed bytes is sent (BUG-20261211-56).
+     */
+    @Test
+    void aBodyTheApplicationChunkedBadlyIsCut() {
+        var out = new ByteArrayOutputStream();
+        var response = Response.builder()
+                .header("Transfer-Encoding", "chunked")
+                .body(Body.of("5\r\nhello\r\nnot a chunk\r\n".getBytes(StandardCharsets.US_ASCII)))
+                .build();
+
+        assertThrows(IOException.class, () -> write(response, false, HttpMethod.GET, HttpVersion.HTTP_1_1, out));
+
+        String wire = out.toString(StandardCharsets.US_ASCII);
+        assertFalse(wire.contains("not a chunk"), wire);
+        assertFalse(wire.endsWith("0\r\n\r\n"), "no last chunk: " + wire);
+    }
+
     private static List<String> fields(List<String> head, String name) {
         return head.stream().filter(l -> l.startsWith(name + ":")).toList();
     }
@@ -191,7 +249,19 @@ class HttpResponseWriterFramingTest {
     }
 
     private static String write(Response response, boolean keepAlive, HttpMethod method) throws IOException {
+        return write(response, keepAlive, method, HttpVersion.HTTP_1_1);
+    }
+
+    private static String write(Response response, boolean keepAlive, HttpMethod method, HttpVersion version)
+            throws IOException {
         var out = new ByteArrayOutputStream();
+        write(response, keepAlive, method, version, out);
+        return out.toString(StandardCharsets.US_ASCII);
+    }
+
+    private static void write(
+            Response response, boolean keepAlive, HttpMethod method, HttpVersion version, ByteArrayOutputStream out)
+            throws IOException {
         new HttpResponseWriter()
                 .write(
                         response,
@@ -199,8 +269,8 @@ class HttpResponseWriterFramingTest {
                         Channels.newChannel(out),
                         keepAlive,
                         method,
+                        version,
                         Duration.ofSeconds(30));
-        return out.toString(StandardCharsets.US_ASCII);
     }
 
     /** The field lines of the head, lowercased. */

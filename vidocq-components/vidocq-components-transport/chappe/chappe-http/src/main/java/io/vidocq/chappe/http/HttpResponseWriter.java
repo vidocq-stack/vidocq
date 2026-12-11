@@ -23,6 +23,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.channels.WritableByteChannel;
 import java.nio.charset.StandardCharsets;
@@ -31,13 +32,17 @@ import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicReference;
 
 import io.vidocq.chappe.api.Body;
 import io.vidocq.chappe.api.BuildInfo;
 import io.vidocq.chappe.api.FileBody;
 import io.vidocq.chappe.api.Headers;
 import io.vidocq.chappe.api.HttpMethod;
+import io.vidocq.chappe.api.HttpVersion;
 import io.vidocq.chappe.api.Response;
 import io.vidocq.chappe.api.StatusCode;
 import io.vidocq.chappe.api.internal.HeaderFields;
@@ -60,6 +65,7 @@ public final class HttpResponseWriter {
     private static final byte SPACE = ' ';
     private static final String CONTENT_LENGTH = "Content-Length";
     private static final String TRANSFER_ENCODING = "Transfer-Encoding";
+    private static final String CHUNKED = "chunked";
     private static final byte[] CONTENT_LENGTH_PREFIX = "Content-Length: ".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] CONNECTION_CLOSE = "Connection: close\r\n".getBytes(StandardCharsets.US_ASCII);
     private static final byte[] CONNECTION_KEEP_ALIVE =
@@ -176,12 +182,26 @@ public final class HttpResponseWriter {
         this.watchdog = watchdog;
     }
 
+    /** Writes {@code response} to a request of HTTP/1.1. */
     public void write(
             Response response,
             ByteBuffer buffer,
             WritableByteChannel channel,
             boolean keepAlive,
             HttpMethod method,
+            Duration writeTimeout)
+            throws IOException {
+        write(response, buffer, channel, keepAlive, method, HttpVersion.HTTP_1_1, writeTimeout);
+    }
+
+    /** Writes {@code response} to a request of {@code method} and {@code version}. */
+    public void write(
+            Response response,
+            ByteBuffer buffer,
+            WritableByteChannel channel,
+            boolean keepAlive,
+            HttpMethod method,
+            HttpVersion version,
             Duration writeTimeout)
             throws IOException {
         this.writeTimeout = writeTimeout;
@@ -219,6 +239,9 @@ public final class HttpResponseWriter {
         Headers headers = response.headers();
         boolean appTransferEncoding = headers.contains(TRANSFER_ENCODING);
         boolean chunked = contentLength < 0 && !suppressBody && keepAlive && !appTransferEncoding;
+        // A body the application chunked itself is decoded and framed again: written as given, the bytes after its
+        // last chunk reached a client that pipelined a request as the response to it (BUG-20261211-56).
+        boolean appChunked = appTransferEncoding && !suppressBody && lastCodingIsChunked(headers);
         // A Content-Length of the application that is not the length of the body sent is replaced by it: sent as it
         // was, it left bytes of the body on a kept-alive connection, or kept the client waiting (BUG-20261211-19).
         // A 204 never has one, and a 304 only the application's, the length of the representation a 200 would send
@@ -247,6 +270,8 @@ public final class HttpResponseWriter {
         if (!suppressBody) {
             if (chunked) {
                 writeBodyChunked(response, body, buffer, channel);
+            } else if (appChunked) {
+                writeAppChunked(body, buffer, channel);
             } else {
                 writeBody(body, buffer, channel);
             }
@@ -323,6 +348,30 @@ public final class HttpResponseWriter {
     static boolean closeDelimitsAppCoding(Response response, HttpMethod method) {
         return !suppressesBody(method, response.status().code())
                 && response.headers().contains(TRANSFER_ENCODING);
+    }
+
+    /**
+     * The transfer codings the application names, in order, lower-cased and without their parameters, from every
+     * {@code Transfer-Encoding} line.
+     */
+    private static List<String> transferCodings(Headers headers) {
+        var codings = new ArrayList<String>();
+        for (String value : headers.all(TRANSFER_ENCODING)) {
+            for (String element : value.split(",", -1)) {
+                int parameters = element.indexOf(';');
+                String coding = (parameters < 0 ? element : element.substring(0, parameters))
+                        .strip()
+                        .toLowerCase(Locale.ROOT);
+                if (!coding.isEmpty()) codings.add(coding);
+            }
+        }
+        return codings;
+    }
+
+    /** Whether the last transfer coding the application names is {@code chunked}: it framed the body itself. */
+    private static boolean lastCodingIsChunked(Headers headers) {
+        List<String> codings = transferCodings(headers);
+        return !codings.isEmpty() && CHUNKED.equals(codings.getLast());
     }
 
     /** Whether every {@code Content-Length} of the application is {@code length}. */
@@ -525,6 +574,37 @@ public final class HttpResponseWriter {
         }
         // Response.trailers() is queried only now, once the body is fully consumed.
         writeLastChunk(response.trailers(), buffer, channel);
+    }
+
+    /**
+     * Writes a body the application chunked itself (its last transfer coding is {@code chunked}), decoded as a request
+     * body is, strictly (RFC 9112 §7.1), then framed again by Chappe, each decoded read a chunk, followed by the
+     * trailers the application wrote. What follows the application's last chunk is never read nor sent; a framing
+     * that breaks fails the write with an {@link IOException} before a byte past the last whole piece decoded, and the
+     * connection ends without a last chunk, which the client reads as a body cut short (BUG-20261211-56). Chunk
+     * extensions are dropped, which RFC 9112 §7.1.1 lets an intermediary do.
+     */
+    private void writeAppChunked(Body body, ByteBuffer buffer, WritableByteChannel channel) throws IOException {
+        var trailers = new AtomicReference<>(Headers.empty());
+        try (InputStream in = body.asInputStream()) {
+            var decoded = new ChunkedInputStream(
+                    ByteBuffer.allocate(bodyChunk.length).flip(),
+                    Channels.newChannel(in),
+                    trailers::set,
+                    Long.MAX_VALUE);
+            int read;
+            while ((read = decoded.read(bodyChunk)) != -1) {
+                // A chunk of no byte would be the last one.
+                if (read > 0) {
+                    putAsciiHex(read, buffer, channel);
+                    putBytes(CRLF, buffer, channel);
+                    putBytes(bodyChunk, 0, read, buffer, channel);
+                    putBytes(CRLF, buffer, channel);
+                    flush(buffer, channel);
+                }
+            }
+        }
+        writeLastChunk(trailers.get(), buffer, channel);
     }
 
     /**
