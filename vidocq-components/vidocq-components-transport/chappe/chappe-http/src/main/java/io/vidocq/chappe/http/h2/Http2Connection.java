@@ -565,9 +565,18 @@ public final class Http2Connection {
             case Http2Frame.WindowUpdateFrame f -> handleWindowUpdate(f);
             case Http2Frame.ContinuationFrame _ ->
                 throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "Unexpected CONTINUATION frame");
-            case Http2Frame.UnknownFrame _ -> {
-                // an unknown frame type is ignored (RFC 9113 §4.1)
-            }
+            case Http2Frame.UnknownFrame f -> handleOtherFrame(f);
+        }
+    }
+
+    /**
+     * A frame the reader has no type for. A PUSH_PROMISE is a connection error PROTOCOL_ERROR: a client cannot push
+     * (RFC 9113 §8.4); it was ignored as a frame of an unknown type (BUG-20261211-04). A frame of an unknown type is
+     * ignored (§4.1, §5.5).
+     */
+    private static void handleOtherFrame(Http2Frame.UnknownFrame frame) throws Http2ConnectionException {
+        if (frame.type() == Http2Frame.TYPE_PUSH_PROMISE) {
+            throw new Http2ConnectionException(Http2ErrorCode.PROTOCOL_ERROR, "PUSH_PROMISE frame from a client");
         }
     }
 

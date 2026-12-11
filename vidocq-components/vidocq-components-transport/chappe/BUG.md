@@ -5,6 +5,23 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261211-04 — HTTP/2: a `PUSH_PROMISE` from a client was ignored
+
+- **Date**: 2026-12-11
+- **Status**: FIXED on `fix/chappe-h2spec`
+- **Module**: `chappe-http` (`Http2Connection.handleFrame`)
+- **Origin**: h2spec 2.6.0 run against `chappe serve` (case 8.2/1); reproduced in unit tests
+- **Symptom**: a client cannot push; a server treats the receipt of a `PUSH_PROMISE` frame as a connection error
+  `PROTOCOL_ERROR` (RFC 9113 §8.4). Chappe read it as a frame of an unknown type and dropped it, its header block
+  undecoded: the connection went on.
+- **Minimal repro**: `Http2ClientPushPromiseUnitTest`: a `PUSH_PROMISE` on an open stream, an idle stream or stream 0;
+  no `GOAWAY`.
+- **Cause**: `Http2FrameReader` has no record for the type, which it reads as an `UnknownFrame`, and
+  `Http2Connection` ignored every `UnknownFrame` (§4.1).
+- **Fix**: `handleOtherFrame` ends the connection, `GOAWAY(PROTOCOL_ERROR)`, for an `UnknownFrame` of the
+  `PUSH_PROMISE` type; any other unknown type is still ignored. The reader is unchanged, so the gRPC client, which
+  reads with it, is too. No API change.
+
 ## BUG-20261211-02 — HTTP/2: a stream that depends on itself was not refused
 
 - **Date**: 2026-12-11
