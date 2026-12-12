@@ -216,6 +216,29 @@
   role answers that role with `404` instead of `403`, and a `CONFIDENTIAL` guarantee set only on the exact
   directory pattern is not applied there (no content is revealed either way).
 
+## BUG-20261212-16 — A thread the application starts without an async cycle reads the next request of the connection
+
+- Date: 2026-12-12.
+- Symptom: over HTTP/1.x, a servlet that hands its `HttpServletRequest` to a thread of its own without calling
+  `startAsync()`, and returns, leaves that thread reading Chappe's connection-scoped `Request` live. Once the
+  pipeline ended, Chappe resets that `Request` and parses the next request of the connection into it: the thread
+  reads the next request's method, URI and headers (behind a proxy that reuses its connections, another user's
+  `Authorization` or `Cookie`). The pipeline itself (servlet, filters after `chain.doFilter`, async cycles,
+  `requestDestroyed` listeners) is not affected: since BUG-20261205-87 the exchange of a committed response, a
+  `HEAD`, `204` or `304` and a body closed early included, ends only with the pipeline
+  (`ExchangeEndsWithPipelineEndToEndTest`), and a request that opened an async cycle keeps its own copy.
+- Repro: read in the code, not executed. `HttpServletRequestImpl.keepOwnCopy` returns at once for a request that
+  never opened an async cycle; a servlet whose `Thread.ofVirtual().start(() -> { sleep; req.getHeader(
+  "Authorization"); })` runs past `service()`, on a connection that pipelines `GET /next` with `Authorization:
+  Bearer bob-token`, would read `Bearer bob-token`.
+- Cause: only an async request swaps Chappe's `Request` for a copy (or an `EndedRequest`) when the pipeline ends.
+  Swapping every HTTP/1.x request to an `EndedRequest` at that point is not enough on its own: a buffered
+  response's trailer supplier, which Chappe runs after the pipeline and before it recycles the `Request`, may still
+  read the request.
+- Status: Open. Servlet 6.1 section 3.13 leaves the use of a request object outside `service()` (without an async
+  cycle) undefined. Fix: make the request read as ended (`IllegalStateException`) once Chappe released the
+  exchange, from a hook every HTTP/1.x response gets, not at the end of the pipeline.
+
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 
 - Date: 2026-12-11.
