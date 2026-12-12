@@ -82,6 +82,23 @@ final class Fakes {
         final List<jakarta.servlet.http.Cookie> cookies = new ArrayList<>();
         /** The cookies the response asked the client to keep, or to forget. */
         final List<jakarta.servlet.http.Cookie> cookiesSet = new ArrayList<>();
+        /** The attributes of the session cookie of the servlet context; a lookup by name is case-sensitive, as in Foy. */
+        final java.util.Map<String, String> sessionCookieAttributes = new java.util.LinkedHashMap<>();
+        /** Whether the request has a servlet context at all. */
+        boolean hasServletContext = true;
+    }
+
+    private static jakarta.servlet.ServletContext servletContext(Exchange exchange) {
+        var config = (jakarta.servlet.SessionCookieConfig) Proxy.newProxyInstance(Fakes.class.getClassLoader(),
+                new Class<?>[] {jakarta.servlet.SessionCookieConfig.class},
+                (proxy, method, args) -> switch (method.getName()) {
+                    case "getAttribute" -> exchange.sessionCookieAttributes.get((String) args[0]);
+                    case "getAttributes" -> java.util.Map.copyOf(exchange.sessionCookieAttributes);
+                    default -> null;
+                });
+        return (jakarta.servlet.ServletContext) Proxy.newProxyInstance(Fakes.class.getClassLoader(),
+                new Class<?>[] {jakarta.servlet.ServletContext.class},
+                (proxy, method, args) -> "getSessionCookieConfig".equals(method.getName()) ? config : null);
     }
 
     /** The same, over an {@link Exchange}. */
@@ -93,6 +110,7 @@ final class Fakes {
                     case "getAttribute" -> attributes.get((String) args[0]);
                     case "setAttribute" -> attributes.put((String) args[0], args[1]);
                     case "getContextPath" -> exchange.contextPath;
+                    case "getServletContext" -> exchange.hasServletContext ? servletContext(exchange) : null;
                     case "getRequestDispatcher" -> dispatcher((String) args[0], forwarded, exchange);
                     case "getMethod" -> exchange.method;
                     case "getRequestURI" -> exchange.uri;
