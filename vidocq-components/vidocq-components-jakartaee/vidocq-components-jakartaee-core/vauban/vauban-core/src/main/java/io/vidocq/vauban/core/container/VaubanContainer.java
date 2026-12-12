@@ -102,6 +102,10 @@ public final class VaubanContainer implements AutoCloseable {
     }
 
     final Map<BeanId, ManagedBean<?>> beans = new LinkedHashMap<>();
+    /** Whether a test may put an instance behind the client proxies ({@code VaubanContainerBuilder.instanceOverrides}). */
+    final boolean instanceOverridesAllowed;
+    /** The instances put behind the client proxies, read by {@link ContextualInstance#get()}. */
+    final InstanceOverrideTable instanceOverrides = new InstanceOverrideTable();
     final Map<Class<? extends Annotation>, List<Context>> contexts = new ConcurrentHashMap<>();
     private static final ScopedValue<Set<String>> BEANS_BEING_CREATED = ScopedValue.newInstance();
     private final ApplicationContext applicationContext;
@@ -249,7 +253,9 @@ public final class VaubanContainer implements AutoCloseable {
                             VaubanLookup vaubanLookup,
                             ComponentProviders componentProviders,
                             io.vidocq.vauban.core.bean.resolution.QualifierMatcher qualifierMatcher,
-                            java.util.Properties frozenSynthetic) {
+                            java.util.Properties frozenSynthetic,
+                            boolean instanceOverrides) {
+        this.instanceOverridesAllowed = instanceOverrides;
         this.classLoader = classLoader;
         this.frozenProxies = frozenProxies(frozenSynthetic);
         this.index = index;
@@ -1496,6 +1502,7 @@ public final class VaubanContainer implements AutoCloseable {
         running = false;
         
         interceptorWrapper.clearProxyCache();
+        instanceOverrides.clear();
 
         // CDI lifecycle events: fire @Shutdown and @BeforeDestroyed/@Destroyed
         fireAtShutdown("Shutdown", new jakarta.enterprise.event.Shutdown());

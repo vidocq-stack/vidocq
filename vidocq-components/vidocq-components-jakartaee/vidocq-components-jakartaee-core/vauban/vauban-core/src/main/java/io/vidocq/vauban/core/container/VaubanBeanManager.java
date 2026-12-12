@@ -60,7 +60,7 @@ import java.util.function.Predicate;
  * serializable class only.</p>
  */
 @SuppressWarnings("java:S3776") // CDI container logic has inherent complexity
-public final class VaubanBeanManager implements BeanManager, Serializable {
+public final class VaubanBeanManager implements BeanManager, io.vidocq.vauban.api.InstanceOverrides, Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;
@@ -148,6 +148,21 @@ public final class VaubanBeanManager implements BeanManager, Serializable {
         this.beans = new ArrayList<>(beans);
         this.eventDispatcher = eventDispatcher;
         this.interceptorManager = interceptorManager;
+    }
+
+    @Override
+    public java.util.List<Class<?>> overridableTypes(Bean<?> bean) {
+        return java.util.List.of(bean.getBeanClass());
+    }
+
+    @Override
+    public io.vidocq.vauban.api.InstanceOverrides.Handle override(Bean<?> bean, Object instance) {
+        if (!container.instanceOverridesAllowed) {
+            throw new IllegalStateException("instance overrides are off in this container: build it with"
+                    + " instanceOverrides(true) or set io.vidocq.vauban.instanceOverrides");
+        }
+        ManagedBean<?> managed = (ManagedBean<?>) bean;
+        return container.instanceOverrides.put(managed.descriptor().id(), instance, bean.getBeanClass().getName());
     }
 
     /** The container's request context, for the built-in {@code @ActivateRequestContext} interceptor. */

@@ -94,6 +94,7 @@ public final class VaubanContainerBuilder {
     private java.lang.invoke.MethodHandles.Lookup lookup;
     private boolean isBeanArchive = true;
     private boolean strictScannedDiscovery = false;
+    private boolean instanceOverrides = false;
     final Set<Class<?>> forcedDiscoveryClasses = new java.util.LinkedHashSet<>();
     /** The providers the scan found next to a {@code vauban-beans.list} (BUG-20261119-72). */
     final List<io.vidocq.vauban.api.VaubanComponentProvider> listedProviders = new ArrayList<>();
@@ -179,6 +180,16 @@ public final class VaubanContainerBuilder {
      */
     public VaubanContainerBuilder strictScannedDiscovery(boolean strict) {
         this.strictScannedDiscovery = strict;
+        return this;
+    }
+
+    /**
+     * Whether a test may put an instance behind the client proxies of a bean, through
+     * {@link io.vidocq.vauban.api.InstanceOverrides}. Off by default: a deployed application never turns it on. It
+     * changes no class, so it stays out of the deployment fingerprint of a frozen record.
+     */
+    public VaubanContainerBuilder instanceOverrides(boolean allowed) {
+        this.instanceOverrides = allowed;
         return this;
     }
 
@@ -1505,7 +1516,7 @@ public final class VaubanContainerBuilder {
             var beanClassLoader = discoveryClassLoader;
             var vaubanLookup = getBuilderLookup();
             var container = new VaubanContainer(index, descriptors, observers, interceptors, disposers, factories, syntheticDisposers, beanClassLoader, classDefiner, vaubanLookup, componentProviders, qualifierMatcher,
-                    frozen != null ? frozen.synthetic() : null);
+                    frozen != null ? frozen.synthetic() : null, instanceOverrides);
             container.suppliedFactories(suppliedFactories);
 
             installContexts(container, contextRegistrations(discoveryResult,

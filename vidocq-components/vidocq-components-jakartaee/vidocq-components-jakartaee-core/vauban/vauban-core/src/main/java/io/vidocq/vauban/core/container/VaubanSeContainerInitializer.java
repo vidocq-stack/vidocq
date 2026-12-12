@@ -37,6 +37,12 @@ public final class VaubanSeContainerInitializer extends SeContainerInitializer {
     private final List<Class<? extends Annotation>> selectedAlternativeStereotypes = new ArrayList<>();
     private ClassLoader classLoader;
     private boolean discoveryDisabled = false;
+    /**
+     * The property that lets a test put an instance behind the client proxies of a bean
+     * ({@link io.vidocq.vauban.api.InstanceOverrides}): {@code true} or {@code "true"}.
+     */
+    public static final String INSTANCE_OVERRIDES = "io.vidocq.vauban.instanceOverrides";
+
     private final Map<String, Object> properties = new HashMap<>();
 
     /** A package of the synthetic bean archive, with its sub-packages or alone. */
@@ -159,6 +165,8 @@ public final class VaubanSeContainerInitializer extends SeContainerInitializer {
         for (var cls : beanClasses) {
             builder.addSyntheticArchiveClass(cls);
         }
+        Object overrides = properties.get(INSTANCE_OVERRIDES);
+        builder.instanceOverrides(Boolean.TRUE.equals(overrides) || "true".equals(overrides));
         selectedAlternatives.forEach(builder::selectAlternative);
         selectedAlternativeStereotypes.forEach(builder::selectAlternativeStereotype);
 
