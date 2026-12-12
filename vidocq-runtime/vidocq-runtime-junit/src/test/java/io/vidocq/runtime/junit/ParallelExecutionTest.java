@@ -62,12 +62,25 @@ class ParallelExecutionTest {
     @Test
     void theSessionWarnsOfAParallelRun() {
         System.setProperty(KEY, "true");
+
+        assertTrue(warningsOf(getClass().getClassLoader()).stream().anyMatch(PARALLEL_WARNING));
+    }
+
+    @Test
+    void aSequentialRunIsNotWarnedOf() {
+        assertTrue(warningsOf(getClass().getClassLoader()).stream().noneMatch(PARALLEL_WARNING));
+    }
+
+    private static final java.util.function.Predicate<java.util.logging.LogRecord> PARALLEL_WARNING =
+            entry -> java.util.logging.Level.WARNING.equals(entry.getLevel());
+
+    private static java.util.List<java.util.logging.LogRecord> warningsOf(ClassLoader loader) {
         java.util.logging.Logger logger = java.util.logging.Logger.getLogger(VidocqTestSessionListener.class.getName());
-        java.util.List<java.util.logging.LogRecord> records = new java.util.ArrayList<>();
+        java.util.List<java.util.logging.LogRecord> entries = new java.util.ArrayList<>();
         java.util.logging.Handler handler = new java.util.logging.Handler() {
             @Override
-            public void publish(java.util.logging.LogRecord record) {
-                records.add(record);
+            public void publish(java.util.logging.LogRecord entry) {
+                entries.add(entry);
             }
 
             @Override
@@ -82,16 +95,11 @@ class ParallelExecutionTest {
         };
         logger.addHandler(handler);
         try {
-            VidocqTestSessionListener.warnIfParallel(getClass().getClassLoader());
+            VidocqTestSessionListener.warnIfParallel(loader);
         } finally {
             logger.removeHandler(handler);
         }
-        assertTrue(records.stream().anyMatch(r -> r.getLevel() == java.util.logging.Level.WARNING), records.toString());
-    }
-
-    @Test
-    void aSequentialRunIsNotWarnedOf() {
-        VidocqTestSessionListener.warnIfParallel(getClass().getClassLoader());
+        return entries;
     }
 
     @Test
