@@ -63,7 +63,10 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
                 handles.push(mock(testInstance, field));
             }
         } catch (RuntimeException failure) {
-            closeAll(handles, failure);
+            RuntimeException closing = closeAll(handles);
+            if (closing != null) {
+                failure.addSuppressed(closing);
+            }
             throw failure;
         }
         store.put(HANDLES, handles);
@@ -73,8 +76,9 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
     public void afterEach(ExtensionContext context) {
         @SuppressWarnings("unchecked")
         Deque<InstanceOverrides.Handle> handles = context.getStore(NAMESPACE).remove(HANDLES, Deque.class);
-        if (handles != null) {
-            closeAll(handles, null);
+        RuntimeException closing = handles == null ? null : closeAll(handles);
+        if (closing != null) {
+            throw closing;
         }
     }
 
@@ -141,9 +145,9 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
         return Mockito.mock(types.getFirst(), settings);
     }
 
-    /** Closes every handle, the last one set first; the first failure is thrown, or added to {@code pending}. */
-    private static void closeAll(Deque<InstanceOverrides.Handle> handles, RuntimeException pending) {
-        RuntimeException failure = pending;
+    /** Closes every handle, the last one set first; gives the first failure, the others suppressed in it. */
+    private static RuntimeException closeAll(Deque<InstanceOverrides.Handle> handles) {
+        RuntimeException failure = null;
         while (!handles.isEmpty()) {
             try {
                 handles.pop().close();
@@ -155,8 +159,6 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
                 }
             }
         }
-        if (failure != null && failure != pending) {
-            throw failure;
-        }
+        return failure;
     }
 }
