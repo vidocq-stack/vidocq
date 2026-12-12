@@ -196,7 +196,7 @@ to `SHA512`, `SHA256` by default). `generate(char[])` gives `algorithm:iteration
 
 The default `IdentityStoreHandler` makes every store act as one (Jakarta Security 4.0, section 3.2.4):
 
-. The stores are read again at each validation and sorted by `priority()`, lowest first.
+. The stores are read again at each validation and sorted by `priority()`, lowest first. A `@Dependent` store is created for the validation and destroyed at its end.
 . The stores whose `validationTypes()` contain `VALIDATE` are asked in that order, until one answers `VALID`.
 . The groups of the caller are those of that store, if it also declares `PROVIDE_GROUPS`, plus the `getCallerGroups`
 of every store that declares `PROVIDE_GROUPS` alone.

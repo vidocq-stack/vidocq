@@ -27,11 +27,16 @@ import jakarta.security.enterprise.identitystore.CredentialValidationResult.Stat
 import jakarta.security.enterprise.identitystore.IdentityStoreHandler;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * The identity stores of an application reach the {@code IdentityStoreHandler} through CDI
@@ -113,5 +118,63 @@ class IdentityStoreCdiTest {
     @Test
     void an_invalid_definition_stops_the_start() {
         assertThrows(RuntimeException.class, () -> start(BrokenApplication.class));
+    }
+
+    @Test
+    void a_dependent_store_is_destroyed_after_each_validation() {
+        CountingStore.CREATED.set(0);
+        CountingStore.DESTROYED.set(0);
+        try (var container = start(CountingStore.class)) {
+            int createdAtStart = CountingStore.CREATED.get();
+            for (int i = 0; i < 5; i++) {
+                assertEquals(Status.VALID, validate(container, "counted", "x").getStatus());
+            }
+            assertEquals(5, CountingStore.CREATED.get() - createdAtStart, "one instance per validation");
+            assertEquals(5, CountingStore.DESTROYED.get(),
+                    "every instance made for a validation is destroyed after it");
+        }
+    }
+
+    @Test
+    void concurrent_validations_neither_fail_nor_leak_dependent_stores() throws Exception {
+        CountingStore.CREATED.set(0);
+        CountingStore.DESTROYED.set(0);
+        try (var container = start(MemoryApplication.class, CountingStore.class)) {
+            int createdAtStart = CountingStore.CREATED.get();
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            List<Thread> threads = new ArrayList<>();
+            for (int t = 0; t < 8; t++) {
+                threads.add(Thread.ofVirtual().start(() -> {
+                    try {
+                        for (int i = 0; i < 200; i++) {
+                            assertEquals(Status.VALID, validate(container, "reza", "secret1").getStatus());
+                            assertEquals(Status.VALID, validate(container, "counted", "x").getStatus());
+                        }
+                    } catch (Throwable e) {
+                        failure.compareAndSet(null, e);
+                    }
+                }));
+            }
+            for (Thread thread : threads) {
+                thread.join();
+            }
+            assertNull(failure.get());
+            assertTrue(CountingStore.CREATED.get() - createdAtStart >= 1600, "every validation made an instance");
+            assertEquals(CountingStore.CREATED.get() - createdAtStart, CountingStore.DESTROYED.get());
+        }
+    }
+
+    @Test
+    void a_store_of_a_shared_scope_is_not_destroyed_by_a_validation() {
+        SharedCountingStore.CREATED.set(0);
+        SharedCountingStore.DESTROYED.set(0);
+        try (var container = start(SharedCountingStore.class)) {
+            for (int i = 0; i < 5; i++) {
+                assertEquals(Status.VALID, validate(container, "shared", "x").getStatus());
+            }
+            assertEquals(0, SharedCountingStore.DESTROYED.get(), "a shared store outlives the validations");
+            assertEquals(1, SharedCountingStore.CREATED.get(), "and is created once");
+        }
+        assertEquals(1, SharedCountingStore.DESTROYED.get(), "it is destroyed when the container closes");
     }
 }

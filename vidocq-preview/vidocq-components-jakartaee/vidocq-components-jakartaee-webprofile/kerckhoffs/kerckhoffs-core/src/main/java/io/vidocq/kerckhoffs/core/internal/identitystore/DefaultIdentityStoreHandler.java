@@ -32,6 +32,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * The default {@link IdentityStoreHandler} (Jakarta Security 4.0, section 3.2.4): several identity
@@ -40,29 +41,69 @@ import java.util.Set;
  * <p>The handler fails closed. A caller gets in only through a {@code VALID} answer of a store that
  * declared the {@code VALIDATE} type; every other outcome is {@code INVALID} (a store refused the
  * credential) or {@code NOT_VALIDATED} (no store had an opinion). The stores are read again at each
- * call, so the handler follows an {@code Instance<IdentityStore>} that changes.
+ * call, so the handler follows an {@code Instance<IdentityStore>} that changes. A source of stores
+ * lends them for one validation and takes them back at its end, so that a store created for the call
+ * is released with it.
  */
 public final class DefaultIdentityStoreHandler implements IdentityStoreHandler {
 
     private static final Comparator<IdentityStore> BY_PRIORITY = Comparator.comparingInt(IdentityStore::priority);
 
-    private final Iterable<? extends IdentityStore> stores;
+    private final Supplier<Lease> source;
 
     /**
-     * @param stores the identity stores available to the application, read at each validation
+     * The stores lent for one validation. {@link #close()} releases what the source created for it.
+     */
+    public interface Lease extends AutoCloseable {
+
+        /** @return the stores of this validation, in no particular order */
+        List<IdentityStore> stores();
+
+        @Override
+        void close();
+    }
+
+    /**
+     * @param stores the identity stores available to the application, read at each validation; nothing
+     *               is released after a validation
      */
     public DefaultIdentityStoreHandler(Iterable<? extends IdentityStore> stores) {
-        this.stores = Objects.requireNonNull(stores, "stores");
+        Objects.requireNonNull(stores, "stores");
+        this.source = () -> new Lease() {
+            @Override
+            public List<IdentityStore> stores() {
+                List<IdentityStore> list = new ArrayList<>();
+                stores.forEach(list::add);
+                return list;
+            }
+
+            @Override
+            public void close() {
+                // nothing to release: the caller owns these stores
+            }
+        };
+    }
+
+    /**
+     * @param source lends the identity stores for one validation, called once per validation and closed
+     *               at its end
+     */
+    public DefaultIdentityStoreHandler(Supplier<Lease> source) {
+        this.source = Objects.requireNonNull(source, "source");
     }
 
     @Override
     public CredentialValidationResult validate(Credential credential) {
         Objects.requireNonNull(credential, "credential");
 
-        List<IdentityStore> available = new ArrayList<>();
-        stores.forEach(available::add);
-        available.sort(BY_PRIORITY);
+        try (Lease lease = source.get()) {
+            List<IdentityStore> available = new ArrayList<>(lease.stores());
+            available.sort(BY_PRIORITY);
+            return validate(available, credential);
+        }
+    }
 
+    private static CredentialValidationResult validate(List<IdentityStore> available, Credential credential) {
         Validation validation = firstValid(available, credential);
         CredentialValidationResult valid = validation.result();
         if (valid == null) {

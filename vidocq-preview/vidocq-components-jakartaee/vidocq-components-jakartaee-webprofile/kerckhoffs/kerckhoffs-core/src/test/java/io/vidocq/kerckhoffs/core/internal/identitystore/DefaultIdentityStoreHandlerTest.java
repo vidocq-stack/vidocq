@@ -99,6 +99,30 @@ class DefaultIdentityStoreHandlerTest {
     }
 
     @Test
+    void the_lease_of_a_validation_is_closed_after_it_even_when_a_store_throws() {
+        var closed = new java.util.concurrent.atomic.AtomicInteger();
+        var failing = new IdentityStore() {
+            @Override
+            public CredentialValidationResult validate(Credential credential) {
+                throw new IllegalStateException("boom");
+            }
+        };
+        var handler = new DefaultIdentityStoreHandler(() -> new DefaultIdentityStoreHandler.Lease() {
+            @Override
+            public List<IdentityStore> stores() {
+                return List.of(failing);
+            }
+
+            @Override
+            public void close() {
+                closed.incrementAndGet();
+            }
+        });
+        assertThrows(IllegalStateException.class, () -> handler.validate(CREDENTIAL));
+        assertEquals(1, closed.get());
+    }
+
+    @Test
     void no_store_validates_nobody() {
         assertEquals(Status.NOT_VALIDATED, validate(List.of()).getStatus());
     }
