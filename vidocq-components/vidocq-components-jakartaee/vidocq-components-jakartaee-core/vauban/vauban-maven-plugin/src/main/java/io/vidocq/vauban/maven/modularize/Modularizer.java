@@ -29,6 +29,7 @@ import java.lang.module.ModuleDescriptor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -39,7 +40,10 @@ import java.util.TreeSet;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+
+import static io.vidocq.vauban.maven.modularize.ReportText.escape;
 
 /**
  * Patches non-modular dependency jars with a synthesized {@code module-info}: {@code requires}
@@ -157,8 +161,8 @@ public final class Modularizer {
 
         // 7. write the survivors
         StringBuilder report = new StringBuilder("# vauban:modularize report\n");
-        sharedResources.forEach((dir, jars) -> report.append(SHARED_RESOURCE_PREFIX).append(dir).append(" — ")
-                .append(String.join(", ", jars)).append('\n'));
+        sharedResources.forEach((dir, jars) -> report.append(SHARED_RESOURCE_PREFIX).append(escape(dir))
+                .append(" — ").append(joined(jars)).append('\n'));
         List<Path> patched = write(legality, generated, closure, options, outDir, report, log);
 
         // 8. account for everything that was left alone, with the reason when there is one
@@ -191,7 +195,7 @@ public final class Modularizer {
         UsesLegality.Verdict verdict = UsesLegality.of(closure, Set.of(jar), Map.of(jar, first))
                 .check(Map.of(jar, scanned));
         if (verdict.hasUnreadableDrop(jar)) {
-            log.accept(KEPT_AUTOMATIC_PREFIX + jar.getFileName()
+            log.accept(KEPT_AUTOMATIC_PREFIX + escape(jar.getFileName())
                     + " (a ServiceLoader lookup it makes cannot be declared by an explicit module)");
             return Optional.empty();
         }
@@ -286,7 +290,7 @@ public final class Modularizer {
         // artifactId, or a jar an include/exclude filter or the mode leaves automatic.
         for (String artifactId : options.declaredUses().keySet()) {
             if (!artifactIds.containsValue(artifactId)) {
-                log.accept(WARN + "uses declared for " + artifactId + ", which this run does not patch");
+                log.accept(WARN + "uses declared for " + escape(artifactId) + ", which this run does not patch");
             }
         }
         return new Generated(infoByJar, moduleNames, descriptors, scannedServices, artifactIds, declaredUses,
@@ -300,10 +304,18 @@ public final class Modularizer {
     private static ModuleDescriptorSynthesizer.Result synthesize(
             Path jar, String moduleName, List<Path> closure, Options options, Set<String> uses,
             Consumer<String> log) throws IOException {
-        ModuleDescriptorSynthesizer.Result result = ModuleDescriptorSynthesizer.synthesize(
-                new ModuleDescriptorSynthesizer.Request(jar, moduleName, options.openModules(),
-                        closure, uses, versionOf(jar)));
-        result.notes().forEach(log);
+        ModuleDescriptorSynthesizer.Result result;
+        try {
+            result = ModuleDescriptorSynthesizer.synthesize(
+                    new ModuleDescriptorSynthesizer.Request(jar, moduleName, options.openModules(),
+                            closure, uses, versionOf(jar)));
+        } catch (IllegalArgumentException e) {
+            // A name the descriptor builder or the class file reader refuses is quoted in the message as the jar wrote
+            // it: escaped, and the cause left out, since Maven prints the message of every cause.
+            throw new IllegalStateException("vauban:modularize — cannot synthesize a module descriptor for "
+                    + escape(jar.getFileName()) + ": " + escape(e.getMessage()));
+        }
+        result.notes().forEach(note -> log.accept(escape(note)));
         return result;
     }
 
@@ -363,8 +375,8 @@ public final class Modularizer {
         if (!illegal.isEmpty()) {
             StringBuilder sb = new StringBuilder("vauban:modularize — <uses> declares types the module cannot declare:");
             for (UsesLegality.Drop drop : illegal) {
-                sb.append("\n  ").append(generated.artifactIds().get(drop.jar())).append(": uses ")
-                        .append(drop.service()).append(" (").append(drop.reason()).append(')');
+                sb.append("\n  ").append(escape(generated.artifactIds().get(drop.jar()))).append(": uses ")
+                        .append(escape(drop.service())).append(" (").append(escape(drop.reason())).append(')');
             }
             throw new IllegalStateException(sb.toString());
         }
@@ -429,17 +441,17 @@ public final class Modularizer {
                     jar, synthesized.moduleInfo(), outDir, calls);
             patched.add(out);
             if (calls.packages() > 0) {
-                log.accept(jar.getFileName() + ": ServiceLoader lookups declare their service at the call, in "
+                log.accept(escape(jar.getFileName()) + ": ServiceLoader lookups declare their service at the call, in "
                         + calls.packages() + " package(s)");
             }
-            report.append("\n## ").append(jar.getFileName()).append(" → module ").append(name)
+            report.append("\n## ").append(escape(jar.getFileName())).append(" → module ").append(escape(name))
                     .append(" (").append(info.kind()).append(")\n")
                     .append(render(synthesized.descriptor()));
             appendDeclared(report, "uses declared by hand: ", generated.declaredUses().get(jar));
             appendDeclared(report, "uses declared by hand (" + CLOSURE_PROVIDED + "): ",
                     generated.providedUses().get(jar));
             report.append('\n');
-            log.accept("modularized " + jar.getFileName() + " as " + name);
+            log.accept("modularized " + escape(jar.getFileName()) + " as " + escape(name));
         }
         return patched;
     }
@@ -447,18 +459,19 @@ public final class Modularizer {
     /** One report line listing {@code types}, sorted; nothing when there is none. */
     private static void appendDeclared(StringBuilder report, String label, Set<String> types) {
         if (types != null && !types.isEmpty()) {
-            report.append(label).append(String.join(", ", new TreeSet<>(types))).append('\n');
+            report.append(label).append(joined(new TreeSet<>(types))).append('\n');
         }
     }
 
     /**
      * The descriptor as a reader expects to see it. The report is read by humans deciding whether a
-     * patched jar is right, so it shows module-info source rather than a {@code toString}.
+     * patched jar is right, so it shows module-info source rather than a {@code toString}. The names
+     * come from the jar: the module system checks them, but takes a control character in them.
      */
     private static String render(ModuleDescriptor descriptor) {
         StringBuilder sb = new StringBuilder();
-        sb.append(descriptor.isOpen() ? "open module " : "module ").append(descriptor.name());
-        descriptor.rawVersion().ifPresent(v -> sb.append("@").append(v));
+        sb.append(descriptor.isOpen() ? "open module " : "module ").append(escape(descriptor.name()));
+        descriptor.rawVersion().ifPresent(v -> sb.append("@").append(escape(v)));
         sb.append(" {\n");
         descriptor.requires().stream()
                 .sorted(java.util.Comparator.comparing(ModuleDescriptor.Requires::name))
@@ -470,18 +483,18 @@ public final class Modularizer {
                     if (r.modifiers().contains(ModuleDescriptor.Requires.Modifier.STATIC)) {
                         sb.append("static ");
                     }
-                    sb.append(r.name()).append(";\n");
+                    sb.append(escape(r.name())).append(";\n");
                 });
         descriptor.exports().stream().map(ModuleDescriptor.Exports::source).sorted()
-                .forEach(p -> sb.append("    exports ").append(p).append(";\n"));
+                .forEach(p -> sb.append("    exports ").append(escape(p)).append(";\n"));
         descriptor.opens().stream().map(ModuleDescriptor.Opens::source).sorted()
-                .forEach(p -> sb.append("    opens ").append(p).append(";\n"));
+                .forEach(p -> sb.append("    opens ").append(escape(p)).append(";\n"));
         descriptor.uses().stream().sorted()
-                .forEach(u -> sb.append("    uses ").append(u).append(";\n"));
+                .forEach(u -> sb.append("    uses ").append(escape(u)).append(";\n"));
         descriptor.provides().stream()
                 .sorted(java.util.Comparator.comparing(ModuleDescriptor.Provides::service))
-                .forEach(p -> sb.append("    provides ").append(p.service()).append(" with ")
-                        .append(String.join(", ", p.providers())).append(";\n"));
+                .forEach(p -> sb.append("    provides ").append(escape(p.service())).append(" with ")
+                        .append(joined(p.providers())).append(";\n"));
         return sb.append("}\n").toString();
     }
 
@@ -497,30 +510,39 @@ public final class Modularizer {
         allSkipped.addAll(demoted);
         for (Path jar : demoted) {
             List<UsesLegality.Drop> blocking = legality.firstPass().unreadableDrops(jar);
-            String message = KEPT_AUTOMATIC_PREFIX + jar.getFileName() + " — ServiceLoader of "
-                    + blocking.get(0).service() + " from " + generated.moduleNames().get(jar)
+            String message = KEPT_AUTOMATIC_PREFIX + escape(jar.getFileName()) + " — ServiceLoader of "
+                    + escape(blocking.get(0).service()) + " from " + escape(generated.moduleNames().get(jar))
                     + " cannot be declared (module cycle); jlink will reject it, dev mode works";
             report.append('\n').append(message).append('\n');
             log.accept(WARN + message);
             // One jar regularly loses several services the same way; naming only the first would
             // hide how much of its lookup surface the cycle costs.
             for (UsesLegality.Drop drop : blocking) {
-                String detail = "dropped uses: " + jar.getFileName() + " — " + drop.service()
-                        + " (" + drop.reason() + ")";
+                String detail = droppedUses(jar, drop);
                 report.append(detail).append('\n');
                 log.accept(WARN + detail);
             }
         }
         for (UsesLegality.Drop drop : legality.verdict().drops()) {
-            String message = "dropped uses: " + drop.jar().getFileName() + " — " + drop.service()
-                    + " (" + drop.reason() + ")";
+            String message = droppedUses(drop.jar(), drop);
             report.append('\n').append(message).append('\n');
             log.accept(WARN + message);
         }
         for (Path s : selection.skipped()) {
-            report.append("\nskipped: ").append(s.getFileName()).append('\n');
+            report.append("\nskipped: ").append(escape(s.getFileName())).append('\n');
         }
         return allSkipped;
+    }
+
+    /** The report and log line of one {@code uses} dropped from {@code jar}. */
+    private static String droppedUses(Path jar, UsesLegality.Drop drop) {
+        return "dropped uses: " + escape(jar.getFileName()) + " — " + escape(drop.service())
+                + " (" + escape(drop.reason()) + ")";
+    }
+
+    /** {@code values}, each escaped, separated by a comma. */
+    private static String joined(Collection<String> values) {
+        return values.stream().map(ReportText::escape).collect(Collectors.joining(", "));
     }
 
     /** Prefix of the report line naming a resource directory several jars hold (vauban#163). */
@@ -535,8 +557,8 @@ public final class Modularizer {
     private static void warnSharedResources(Map<String, List<String>> shared, Consumer<String> log) {
         shared.forEach((dir, jars) -> {
             log.accept("WARN ------------------------------------------------------------------------");
-            log.accept("WARN jlink refuses " + String.join(", ", jars) + " as they are:");
-            log.accept("WARN   they all hold files under " + dir + ", a split package for the module system,");
+            log.accept("WARN jlink refuses " + joined(jars) + " as they are:");
+            log.accept("WARN   they all hold files under " + escape(dir) + ", a split package for the module system,");
             log.accept("WARN   so none of their descriptors can declare it.");
             log.accept("WARN   Running on the module path is not affected: the directory stays out of the descriptors.");
             log.accept("WARN   For an image, merge that directory into one jar before jlink: Vidocq's vidocq:jlink");
@@ -564,8 +586,8 @@ public final class Modularizer {
         StringBuilder sb = new StringBuilder("vauban:modularize — split package(s) between dependency jars, "
                 + "the module system cannot host them together:\n");
         for (SplitPackage sp : splits) {
-            sb.append("  ").append(sp.packageName()).append(" in ")
-                    .append(String.join(", ", sp.jarFiles())).append('\n');
+            sb.append("  ").append(escape(sp.packageName())).append(" in ")
+                    .append(joined(sp.jarFiles())).append('\n');
         }
         // Not something <excludes> can silence: the guard covers the whole automatic closure,
         // and leaving one side unpatched would not make the packages any less split.

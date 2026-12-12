@@ -273,8 +273,10 @@ final class ServiceUsesScanner {
 
         // Pass 3: harvest the class constants and spread each service along its forwarding chain.
         Map<Path, Set<String>> servicesByJar = new HashMap<>();
+        Map<Path, Integer> notTypes = new LinkedHashMap<>();
         for (Path jar : closure) {
-            recordFailures(unreadable, jar, forEachClass(jar, model -> harvest(model, jar, graph, servicesByJar)));
+            recordFailures(unreadable, jar,
+                    forEachClass(jar, model -> harvest(model, jar, graph, servicesByJar, notTypes)));
         }
         // Pass 4: a jar whose own lookup takes the service type as a parameter (Liquibase's StandardServiceLocator)
         // names no service in its bytecode when the type is held in a variable. The services it ships for its own
@@ -291,8 +293,14 @@ final class ServiceUsesScanner {
         // lookup it cannot see, so a jar whose descriptor is generated from a partial scan may be
         // missing a `uses` — worth a trace when one of its lookups later fails at runtime.
         for (Map.Entry<Path, Integer> e : unreadable.entrySet()) {
-            log.accept("DEBUG " + e.getValue() + " class file(s) of " + e.getKey().getFileName()
+            log.accept("DEBUG " + e.getValue() + " class file(s) of " + ReportText.escape(e.getKey().getFileName())
                     + " could not be parsed — uses scan may be incomplete");
+        }
+        // A class constant pool accepts a line break or an escape sequence in a class name; no type is named so, and
+        // such a name would otherwise reach the descriptor attempt, the build log and the report.
+        for (Map.Entry<Path, Integer> e : notTypes.entrySet()) {
+            log.accept("WARN " + e.getValue() + " class constant(s) of " + ReportText.escape(e.getKey().getFileName())
+                    + " passed to a ServiceLoader lookup name no Java type: not declared as a service");
         }
         return new ServiceUsesScanner(servicesByJar);
     }
@@ -315,7 +323,8 @@ final class ServiceUsesScanner {
     }
 
     /** Harvests the lookups of one class and records them against every jar that needs them. */
-    private static void harvest(ClassModel model, Path jar, CallGraph graph, Map<Path, Set<String>> servicesByJar) {
+    private static void harvest(ClassModel model, Path jar, CallGraph graph, Map<Path, Set<String>> servicesByJar,
+                                Map<Path, Integer> notTypes) {
         for (MethodModel method : model.methods()) {
             // `ServiceLoader.load(Foo.class)` compiles to `ldc Foo.class` then `invokestatic`,
             // with any ClassLoader or ModuleLayer argument loaded around it — and that argument is
@@ -339,7 +348,7 @@ final class ServiceUsesScanner {
                     pending.addLast(cd);
                     constantOnTop[0] = true;
                 } else if (element instanceof InvokeInstruction invoke) {
-                    onInvoke(invoke, afterConstant, pending, jar, graph, servicesByJar);
+                    onInvoke(invoke, afterConstant, pending, jar, graph, servicesByJar, notTypes);
                 } else if (element instanceof ReturnInstruction || element instanceof ThrowInstruction) {
                     pending.clear();
                 }
@@ -349,10 +358,11 @@ final class ServiceUsesScanner {
 
     /**
      * A call: a lookup records the pending candidates as services, any other call removes the candidates it
-     * consumes.
+     * consumes. A candidate whose name is no Java binary name is counted in {@code notTypes} and left out.
      */
     private static void onInvoke(InvokeInstruction invoke, boolean afterConstant, Deque<ClassDesc> pending,
-                                 Path jar, CallGraph graph, Map<Path, Set<String>> servicesByJar) {
+                                 Path jar, CallGraph graph, Map<Path, Set<String>> servicesByJar,
+                                 Map<Path, Integer> notTypes) {
         MethodKey key = keyOf(invoke);
         boolean direct = isServiceLoaderLookup(key);
         if (!direct && !graph.lookups.contains(key)) {
@@ -360,8 +370,14 @@ final class ServiceUsesScanner {
             return;
         }
         for (ClassDesc candidate : pending) {
-            if (candidate.isClassOrInterface()) {
-                recordService(binaryNameOf(candidate), key, direct, jar, graph, servicesByJar);
+            if (!candidate.isClassOrInterface()) {
+                continue;
+            }
+            String service = binaryNameOf(candidate);
+            if (ReportText.isBinaryName(service)) {
+                recordService(service, key, direct, jar, graph, servicesByJar);
+            } else {
+                notTypes.merge(jar, 1, Integer::sum);
             }
         }
         // Reset per lookup: a constant pushed after this call belongs to the next one.
@@ -478,7 +494,7 @@ final class ServiceUsesScanner {
                 String name = entry.getName();
                 if (!entry.isDirectory() && name.startsWith(SERVICES) && name.length() > SERVICES.length()) {
                     String service = name.substring(SERVICES.length());
-                    if (jar.equals(graph.jarOf(service.replace('.', '/')))) {
+                    if (ReportText.isBinaryName(service) && jar.equals(graph.jarOf(service.replace('.', '/')))) {
                         shipped.add(service);
                     }
                 }

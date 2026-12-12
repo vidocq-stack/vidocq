@@ -214,6 +214,12 @@ listed in `report.txt` and logged as a warning naming the jar, the service and t
 `not in closure`, `<module> cannot read <exporter>`, or `not a class literal`. A type declared with
 `<uses>` is checked the same way, but fails the build instead of being dropped.
 
+A class constant whose name is no Java binary name (dot-separated identifiers, without control or
+format characters) is no service at all: a class file may name a class with a line break or an escape
+sequence, no source file can. It is left out without being checked, and the build logs one warning per
+jar: `<n> class constant(s) of <jar> passed to a ServiceLoader lookup name no Java type: not declared as
+a service`.
+
 [[provides-legality]]`provides` follows the same rule. A service file naming a type that no module
 of the closure or of the JDK defines, typically an optional dependency left out (`reactor-core` lists a
 micrometer `ContextAccessor`), gives no `provides`: the build logs `dropped provides: <jar> — <service> (not in
@@ -360,6 +366,14 @@ Every run writes `target/vauban-modularized/report.txt` with, per patched jar, t
 it was selected and the descriptor it received, the `uses` declared with `<uses>`, plus one line per
 jar left as is. The output
 directory is emptied at the start of each run, so the report always describes the jars next to it.
+
+What the report and the build log say about a jar comes from the jar: its file name, its entry names,
+its class and module names, its service files. Every such value is written with its control
+characters escaped as `\uXXXX` (the C0 and C1 controls, DEL, U+2028 and U+2029) and its backslashes
+doubled, so a jar cannot add a line of its own, such as a `kept automatic:` line that `vidocq:jlink`
+reads back, nor send an escape sequence to the terminal. The same goes for the message of a build
+failure: a jar the JDK cannot describe, or whose classes the synthesis cannot read, fails the build
+with a message naming the jar, escaped the same way.
 
 ==== Licence gate (opt-in)
 

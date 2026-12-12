@@ -5,6 +5,37 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261212-33 — A dependency jar can write lines of its own into the `vauban:modularize` log and `report.txt`
+
+- **Date**: 2026-12-12
+- **Status**: FIXED on `fix/vauban-modularize-log-sanitise`
+- **Module**: `vauban-maven-plugin` (`modularize` package)
+- **Symptom**: the goal wrote text read off the dependency jars into the build log and into
+  `target/vauban-modularized/report.txt` as it was: the service names its bytecode scan finds, resource directory
+  names, the module, package and provider names of the descriptors, the notes of the synthesis. A class constant
+  pool accepts a line break, a carriage return or an escape sequence in a class name (the Class-File API refuses
+  `.`, `;` and `[` only), and the JDK takes ESC and the C1 controls in a package or provider name (they are
+  ignorable identifier characters). A jar calling `ServiceLoader.load` on a class constant named
+  `Svc\nkept automatic: victim-1_0-jar — …` got that name dropped as `not in closure`, and the warning wrote a
+  `kept automatic:` line of its own into `report.txt`, which `vidocq:jlink` reads back to explain its failure; ESC
+  sequences reached the terminal.
+- **Minimal repro**: `UntrustedJarTextTest`: a class built with the Class-File API whose lookup loads such a
+  constant, a resource directory, a service provider name and a multi-release package holding ESC and C1 controls,
+  an `Automatic-Module-Name` the JDK refuses, a class file the synthesis cannot read; the report, the log lines and
+  the messages of the exception chain must hold no control character and no forged `kept automatic:` line.
+- **Cause**: `ServiceUsesScanner.harvest` took the name of any class constant passed to a lookup as a service, and
+  `Modularizer` concatenated every jar-derived value into its messages without escaping it.
+- **Fix**: `ReportText.escape` writes the C0 and C1 controls, DEL, U+2028 and U+2029 as `\uXXXX` and doubles a
+  backslash; `Modularizer` applies it to every jar-derived value it logs or reports, to the synthesis notes, and to
+  the jar-derived values of the exceptions it throws: its own (`<uses>`, split packages), the `FindException`
+  message `JarModuleClassifier` passes on (an `Automatic-Module-Name` the JDK refuses is quoted in it), and an
+  `IllegalArgumentException` of the synthesis, now an `IllegalStateException` naming the jar (a build failure, as
+  `vauban:modularize` reports one). Those two leave the original exception out: Maven prints the message of every
+  cause. The scanner keeps a class constant as a service only when its name is a Java binary
+  name (`ReportText.isBinaryName`, which also refuses the ignorable identifier characters), and logs one warning
+  per jar with the count of the others; the services a jar ships are checked the same way. `<uses>` uses the same
+  check, so a configured type with a control character is refused too.
+
 ## BUG-20261210-150 — A test compilation hides the main synthetic metadata and enhancement patch when the tests run
 
 - **Date**: 2026-12-10

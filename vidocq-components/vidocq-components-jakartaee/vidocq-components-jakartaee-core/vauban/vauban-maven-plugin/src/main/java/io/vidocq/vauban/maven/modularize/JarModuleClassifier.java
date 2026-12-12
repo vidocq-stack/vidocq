@@ -52,9 +52,20 @@ public final class JarModuleClassifier {
                     .orElseThrow(() -> new IOException("Not a module or automatic module: " + jar))
                     .descriptor();
         } catch (FindException e) {
+            // The JDK quotes what the jar holds (an Automatic-Module-Name, an entry name): escaped, and the cause left
+            // out, since Maven prints the message of every cause.
             throw new IOException("Cannot derive a module descriptor for "
-                    + jar.getFileName() + ": " + e.getMessage(), e);
+                    + ReportText.escape(jar.getFileName()) + ": " + ReportText.escape(messagesOf(e)));
         }
+    }
+
+    /** The message of {@code e} and of each of its causes, as Maven would print them. */
+    private static String messagesOf(Throwable e) {
+        StringBuilder sb = new StringBuilder(String.valueOf(e.getMessage()));
+        for (Throwable t = e.getCause(); t != null; t = t.getCause()) {
+            sb.append(": ").append(t.getMessage());
+        }
+        return sb.toString();
     }
 
     public static JarModuleInfo classify(Path jar) throws IOException {

@@ -198,9 +198,9 @@ public class ModularizeMojo extends AbstractMojo {
             if (type.isEmpty()) {
                 continue;
             }
-            if (!type.equals(Modularizer.CLOSURE_PROVIDED) && !isTypeName(type)) {
-                throw new MojoFailureException("vauban:modularize: <uses> of " + artifactId + ": '" + type
-                        + "' is not a fully qualified type name");
+            if (!type.equals(Modularizer.CLOSURE_PROVIDED) && !ReportText.isBinaryName(type)) {
+                throw new MojoFailureException("vauban:modularize: <uses> of " + artifactId + ": '"
+                        + ReportText.escape(type) + "' is not a fully qualified type name");
             }
             types.add(type);
         }
@@ -208,17 +208,6 @@ public class ModularizeMojo extends AbstractMojo {
             throw new MojoFailureException("vauban:modularize: <uses> of " + artifactId + " names no type");
         }
         return types;
-    }
-
-    /** Dot-separated Java identifiers, {@code $} included, as in a nested type's binary name. */
-    private static boolean isTypeName(String name) {
-        for (String part : name.split("\\.", -1)) {
-            if (part.isEmpty() || !Character.isJavaIdentifierStart(part.charAt(0))
-                    || !part.chars().allMatch(Character::isJavaIdentifierPart)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /** Fails the build when a patched jar's licence is not in {@code allowedLicenses}. */
