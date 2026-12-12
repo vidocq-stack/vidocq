@@ -3,6 +3,13 @@
 Reproducible bugs (internal issue, regression, incorrect behavior not yet fixed).
 Entry format: `short id · date · symptom · minimal repro · cause hypothesis · status`.
 
+## BUG-20261212-01 · 2026-12-12 · A FORM login redirects to an off-site address when the requested path starts with `//`
+
+- **Symptom:** an anonymous `GET //evil.example/x` on an application protected by `/*` (root context) saves that path; after a valid login the browser gets `Location: //evil.example/x`, a network-path reference that leads to `https://evil.example/x`. Built-in and custom FORM alike.
+- **Minimal repro:** `FormAuthenticationMechanismTest#aRequestedPageThatIsNoPathOfThisContextIsNeverGoneBackTo` and its `CustomForm` twin: `expected: <[redirect /app/]> but was: <[redirect //evil.example/x]>`.
+- **Cause:** `FormAuthenticationMechanism.savedTarget` saved the request URI and query as they came, and the login passed them unchecked to `HttpMessageContext.redirect`.
+- **Status:** fixed 2026-12-12: the page is saved only when it starts with the context path and a single `/`, holds only printable ASCII without a backslash (checked again when the login uses it) and is at most 4096 characters long; otherwise nothing is saved and the login lands on the context root (built-in FORM) or goes on without a redirect (custom FORM, as with no requested page). Not covered end to end on Foy: only the mechanism is tested.
+
 ## BUG-20261205-04 · 2026-12-04 · Several mechanisms, or `@RememberMe` without a store, start and then fail every request
 
 - **Symptom:** an application with two authentication mechanisms and no `HttpAuthenticationMechanismHandler`, or with `@RememberMe` on its mechanism and no `RememberMeIdentityStore`, starts without a message. It then answers 500 to every request, public ones included (`AmbiguousResolutionException`, `UnsatisfiedResolutionException`).

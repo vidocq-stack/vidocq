@@ -106,7 +106,11 @@ public final class FormAuthenticationMechanism implements HttpAuthenticationMech
             return context.notifyContainerAboutLogin(caller, groups);
         }
         if (!context.isProtected()) return context.doNothing();
-        if ("GET".equals(request.getMethod())) request.getSession().setAttribute(REQUESTED, requested(request));
+        if ("GET".equals(request.getMethod())) {
+            String page = savedTarget(request);
+            if (page != null) request.getSession().setAttribute(REQUESTED, page);
+            else if (request.getSession(false) != null) request.getSession(false).removeAttribute(REQUESTED);
+        }
         return go(request, context, loginPage);
     }
 
@@ -158,7 +162,7 @@ public final class FormAuthenticationMechanism implements HttpAuthenticationMech
     private static String remember(HttpServletRequest request, CredentialValidationResult result) {
         HttpSession session = request.getSession();
         request.changeSessionId();
-        String back = session.getAttribute(REQUESTED) instanceof String page ? page : null;
+        String back = session.getAttribute(REQUESTED) instanceof String page ? safe(page, request.getContextPath()) : null;
         session.removeAttribute(REQUESTED);
         session.setAttribute(IDENTITY, new Remembered(result.getCallerPrincipal().getName(), result.getCallerGroups()));
         return back;
@@ -195,9 +199,34 @@ public final class FormAuthenticationMechanism implements HttpAuthenticationMech
         return session != null && session.getAttribute(IDENTITY) instanceof Remembered found ? found : null;
     }
 
-    /** The page the browser asked for, as a path of this server: the only thing a login ever redirects to. */
-    private static String requested(HttpServletRequest request) {
+    /** The longest page a login remembers. */
+    private static final int MAX_TARGET = 4096;
+
+    /**
+     * The page the browser asked for, as a path of this context: the only thing a login ever redirects to. {@code null}
+     * when it is not one (a network-path reference such as {@code //host/x}, a backslash, a control character, too long):
+     * nothing is remembered and the login lands on the context root.
+     */
+    static String savedTarget(HttpServletRequest request) {
         String query = request.getQueryString();
-        return query == null ? request.getRequestURI() : request.getRequestURI() + "?" + query;
+        String uri = request.getRequestURI();
+        if (uri == null) return null;
+        return safe(query == null ? uri : uri + "?" + query, request.getContextPath());
+    }
+
+    /**
+     * {@code target} when it is a path of the context {@code contextPath} (it starts with the context path and a single
+     * {@code /}, holds only printable ASCII without a backslash, and is short enough), {@code null} otherwise. Applied
+     * when a page is saved and again when it is used, so a value put in the session by other means is checked too.
+     */
+    static String safe(String target, String contextPath) {
+        if (target == null || target.length() > MAX_TARGET) return null;
+        String prefix = contextPath + "/";
+        if (!target.startsWith(prefix) || target.startsWith(prefix + "/")) return null;
+        for (int i = 0; i < target.length(); i++) {
+            char c = target.charAt(i);
+            if (c < 0x20 || c > 0x7e || c == '\\') return null;
+        }
+        return target;
     }
 }

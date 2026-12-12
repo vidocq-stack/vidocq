@@ -56,7 +56,10 @@ public class FormApplication {
 it, read as a `GET` whatever was sent; with `useForwardToLogin = false`, the browser is redirected instead.
 * The page posts `j_username` and `j_password` to `j_security_check`. Credentials are read from a `POST` only.
 * A login renews the session id, keeps the caller in the session (later requests of the session are authenticated
-from it) and redirects the browser to the page it asked for with a `GET`, or to the root of the application. A failed
+from it) and redirects the browser to the page it asked for with a `GET`, or to the root of the application. Only a
+path of the application is remembered: a request that does not start with the context path and a single `/` (such as
+`//host/x`), that holds a backslash, a control character or a non-ASCII character, or that is longer than 4096 characters is not saved, and
+the login goes to the root of the application (with the custom FORM mechanism, the login goes on without a redirect, as when no page was asked for). A failed
 login keeps nothing and goes to `errorPage` (default `/login-error`) the way the login page is reached; an empty
 `errorPage` answers `401`.
 * After a login, `getAuthType()` is `FORM`.

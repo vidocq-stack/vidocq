@@ -73,6 +73,7 @@ final class Fakes {
         final List<String> sessionEvents = new ArrayList<>();
         String method = "GET";
         String uri = "/app/servlet";
+        String contextPath = "/app";
         String query;
         boolean hasSession = true;
         /** The method of each forwarded request, in the order of the forwards. */
@@ -91,7 +92,7 @@ final class Fakes {
                     case "getHeader" -> headers.get((String) args[0]);
                     case "getAttribute" -> attributes.get((String) args[0]);
                     case "setAttribute" -> attributes.put((String) args[0], args[1]);
-                    case "getContextPath" -> "/app";
+                    case "getContextPath" -> exchange.contextPath;
                     case "getRequestDispatcher" -> dispatcher((String) args[0], forwarded, exchange);
                     case "getMethod" -> exchange.method;
                     case "getRequestURI" -> exchange.uri;

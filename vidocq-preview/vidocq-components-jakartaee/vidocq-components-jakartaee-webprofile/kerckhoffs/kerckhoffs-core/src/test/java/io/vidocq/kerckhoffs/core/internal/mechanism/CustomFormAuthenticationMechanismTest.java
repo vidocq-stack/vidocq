@@ -136,6 +136,39 @@ class CustomFormAuthenticationMechanismTest {
     }
 
     @Test
+    void aRequestedPageThatIsNoPathOfThisContextIsNeverGoneBackTo() {
+        for (String uri : List.of("//evil.example/x", "/app//evil.example/x", "/app", "/other/x", "/app/a\\b",
+                "/app/a\u0001b", "/app/a\tb", "/app/a\nb", "/app/a\u010ab", "/app/" + "x".repeat(4100))) {
+            exchange.session.clear();
+            sent.clear();
+            reset();
+            exchange.uri = uri;
+            request(true);
+            assertFalse(exchange.session.containsKey(FormAuthenticationMechanism.REQUESTED), uri);
+
+            assertEquals(AuthenticationStatus.SUCCESS, authenticate("reza", "secret1"), uri);
+
+            assertTrue(sent.isEmpty(), uri + " is not saved: no redirect to it");
+        }
+    }
+
+    @Test
+    void inTheRootContextANetworkPathReferenceIsNeverGoneBackTo() {
+        exchange.contextPath = "";
+        for (String uri : List.of("//evil.example/x", "/\t/evil.example", "/\\evil.example")) {
+            exchange.session.clear();
+            sent.clear();
+            reset();
+            exchange.uri = uri;
+            request(true);
+
+            assertEquals(AuthenticationStatus.SUCCESS, authenticate("reza", "secret1"), uri);
+
+            assertTrue(sent.isEmpty(), uri);
+        }
+    }
+
+    @Test
     void validCredentialsGoBackToTheRequestedPage() {
         exchange.query = "a=b";
         request(true);

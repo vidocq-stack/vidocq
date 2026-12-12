@@ -166,6 +166,79 @@ class FormAuthenticationMechanismTest {
     }
 
     @Test
+    void aRequestedPageThatIsNoPathOfThisContextIsNeverGoneBackTo() {
+        for (String uri : List.of("//evil.example/x", "/app//evil.example/x", "/app", "/other/x", "/app/a\\b",
+                "/app/a\u0001b", "/app/a\nb", "/app/a\tb", "/app/a\u010ab", "/app/" + "x".repeat(4100))) {
+            exchange.session.clear();
+            sent.clear();
+            reset();
+            exchange.uri = uri;
+            request(true);
+            submit("reza", "secret1");
+
+            request(false);
+
+            assertEquals(List.of("redirect /app/"), sent, uri);
+        }
+    }
+
+    @Test
+    void inTheRootContextANetworkPathReferenceIsNeverGoneBackTo() {
+        exchange.contextPath = "";
+        for (String uri : List.of("//evil.example/x", "/\t/evil.example", "/\\evil.example")) {
+            exchange.session.clear();
+            sent.clear();
+            reset();
+            exchange.uri = uri;
+            request(true);
+            submit("reza", "secret1");
+            exchange.uri = "/j_security_check";
+
+            request(false);
+
+            assertEquals(List.of("redirect /"), sent, uri);
+        }
+    }
+
+    @Test
+    void inTheRootContextAPathWithItsQueryIsGoneBackTo() {
+        exchange.contextPath = "";
+        exchange.uri = "/x";
+        exchange.query = "a=b";
+        request(true);
+        submit("reza", "secret1");
+        exchange.uri = "/j_security_check";
+
+        request(false);
+
+        assertEquals(List.of("redirect /x?a=b"), sent);
+    }
+
+    @Test
+    void aRejectedPageForgetsTheOneSavedBefore() {
+        exchange.uri = "/app/good";
+        request(true);
+        exchange.uri = "//evil.example/x";
+        request(true);
+        submit("reza", "secret1");
+
+        request(false);
+
+        assertEquals(List.of("redirect /app/"), sent);
+    }
+
+    @Test
+    void aPageLeftInTheSessionByOtherMeansIsCheckedWhenTheLoginUsesIt() {
+        request(true);
+        exchange.session.put(FormAuthenticationMechanism.REQUESTED, "//evil.example/x");
+        submit("reza", "secret1");
+
+        request(false);
+
+        assertEquals(List.of("redirect /app/"), sent);
+    }
+
+    @Test
     void withoutAPageRequestedTheLoginGoesBackToTheApplication() {
         submit("reza", "secret1");
 
