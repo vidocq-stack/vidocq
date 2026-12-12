@@ -19,6 +19,10 @@ over HTTP only, as a client would. `vidocq create` writes a `@VidocqTest` for a 
 | `@VidocqIntegrationTest`
 | `@QuarkusIntegrationTest`
 | In a JVM of its own, HTTP only; JVM options (`java.*`, a logging configuration file) apply.
+
+| `@InjectMock`, on a field
+| `@InjectMock`
+| In the test JVM, with `@VidocqTest` only: a Mockito mock answers in place of a bean (<<inject-mock>>).
 |===
 
 Until 0.6.0, `@VidocqTest` was what `@VidocqIntegrationTest` is: the out-of-process test was renamed, and the name
@@ -166,7 +170,9 @@ class OrderResourceTest {
 ----
 
 It comes with `vidocq-runtime-junit-mockito`, a test dependency that brings `vidocq-runtime-junit` and Mockito
-(`org.mockito:mockito-core` 5, at the version it was built with). Mockito is the one library outside the Jakarta and
+(`org.mockito:mockito-core` 5, at the version it was built with; the Vidocq BOM manages Vidocq artifacts only, so an
+application that wants another Mockito version declares `mockito-core` in its own `<dependencyManagement>`). Mockito
+is the one library outside the Jakarta and
 MicroProfile APIs that a Vidocq module depends on here: it builds the mocks, at test time only, and nothing of it
 ships with the application. Mockito asks to be loaded as an agent; without that, the JDK warns that an agent was
 loaded dynamically. The fix Mockito documents, in the pom of the application; `vidocq-runtime-parent`, or
@@ -201,7 +207,7 @@ Surefire passes `@{argLine}` as is and the test JVM does not start):
 ----
 
 * **A new mock for each test method**, set before the `@BeforeEach` methods run, so they can stub it; the mocks are
-  taken away after the method, the last one first, and the real bean answers again.
+  taken away after the method, in the reverse of the order they were set, and the real bean answers again.
 * **Normal scopes only**: `@ApplicationScoped`, `@RequestScoped` and the other scopes whose bean has a client proxy.
   A `@Dependent` or `@Singleton` bean, a type without a bean and two fields of the same bean fail the test with a
   message that names the field; the mocks already set are taken away.
@@ -212,7 +218,8 @@ Surefire passes `@{argLine}` as is and the test JVM does not start):
   `@VidocqIntegrationTest` or a plain test, fails the test, even while the application of another class still runs.
 * The in-process `@VidocqTest` starts the container with `vauban.instance-overrides=true` (Vauban's
   xref:{page-component-version}@vauban::reference.adoc#instance-overrides[instance overrides]); a deployed
-  application never has it.
+  application never has it. `@VidocqTest(properties = "vauban.instance-overrides=false")` turns it off; the value
+  is read in any letter case.
 
 === Limits
 

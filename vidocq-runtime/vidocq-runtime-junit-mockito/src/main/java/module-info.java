@@ -23,7 +23,8 @@
  * on the class path next to JUnit, where JUnit finds the extension through {@code @ExtendWith}.
  */
 module io.vidocq.runtime.junit.mockito {
-    requires org.junit.jupiter.api;
+    // @InjectMock is meta-annotated with @ExtendWith and its extension implements JUnit types: the test reads them.
+    requires transitive org.junit.jupiter.api;
     requires org.mockito;
     // The application under test has the runtime: CDI and Vauban's InstanceOverrides are there when a test runs.
     requires static jakarta.cdi;

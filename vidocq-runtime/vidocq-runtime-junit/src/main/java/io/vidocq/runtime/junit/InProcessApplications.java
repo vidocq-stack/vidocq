@@ -149,7 +149,7 @@ final class InProcessApplications {
         properties.put("vidocq.chappe.listener.default.port", "0");
         properties.put(PORT_FILE, portFile.toString());
         // @InjectMock puts its mocks behind the client proxies; a test configuration may still say false.
-        properties.put("vauban.instance-overrides", "true");
+        properties.put(VidocqBootstrap.INSTANCE_OVERRIDES, "true");
         properties.putAll(configuration.asMap());
         String host = properties.get("vidocq.chappe.listener.default.host").strip();
         layer.activate();

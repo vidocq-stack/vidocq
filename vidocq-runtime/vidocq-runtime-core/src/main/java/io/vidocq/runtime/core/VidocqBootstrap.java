@@ -104,7 +104,7 @@ import java.util.function.Predicate;
  */
 public final class VidocqBootstrap {
 
-    /** The start property that lets a test put an instance behind the client proxies of a bean. */
+    /** The start property that lets a test put an instance behind the client proxies of a bean: {@code true}. */
     public static final String INSTANCE_OVERRIDES = "vauban.instance-overrides";
 
     private static final System.Logger LOG = System.getLogger(VidocqBootstrap.class.getName());
@@ -391,7 +391,7 @@ public final class VidocqBootstrap {
                 .scanClasspath()
                 // A test may put an instance behind the client proxies of a bean (@InjectMock): only when the start
                 // properties ask for it, as the in-process @VidocqTest does. A deployed application never does.
-                .instanceOverrides("true".equals(StartProperties.current().get(INSTANCE_OVERRIDES)));
+                .instanceOverrides(instanceOverridesAsked());
         // An application built without vidocq:generate, as an IDE builds it: the beans of a dependency compiled
         // without Vauban's processor are in no index, so the boot scans those archives (#241). Never for an
         // embedded deployment, whose classes come through additionalBeanClassNames.
@@ -972,5 +972,11 @@ public final class VidocqBootstrap {
         if (container != null) {
             container.close();
         }
+    }
+
+    /** Whether the start properties say {@link #INSTANCE_OVERRIDES}{@code =true}, in any case. */
+    private static boolean instanceOverridesAsked() {
+        String value = StartProperties.current().get(INSTANCE_OVERRIDES);
+        return value != null && "true".equalsIgnoreCase(value.strip());
     }
 }
