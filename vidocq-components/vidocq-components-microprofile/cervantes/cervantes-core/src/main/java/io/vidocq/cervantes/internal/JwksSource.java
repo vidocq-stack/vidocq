@@ -138,6 +138,30 @@ interface JwksSource {
 
         @Override
         public byte[] fetch() throws JwtValidationException {
+            //HttpRequest.timeout bounds the connection and the headers only: the deadline covers the body too.
+            //The fetch runs on its own virtual thread, abandoned (interrupted) on timeout: an executor's close()
+            //would wait for a task that ignores the interrupt (a blocking DNS lookup), and the deadline would be
+            //only as good as that task.
+            java.util.concurrent.FutureTask<byte[]> task = new java.util.concurrent.FutureTask<>(this::fetchUnbounded);
+            Thread.ofVirtual().name("jwks-fetch").start(task);
+            try {
+                return task.get(timeout.toNanos(), java.util.concurrent.TimeUnit.NANOSECONDS);
+            } catch (java.util.concurrent.TimeoutException e) {
+                throw new JwtValidationException("JWKS fetch timed out after " + timeout + " from " + uri, e);
+            } catch (java.util.concurrent.ExecutionException e) {
+                if (e.getCause() instanceof JwtValidationException jve) {
+                    throw jve;
+                }
+                throw new JwtValidationException("JWKS fetch failed from " + uri, e.getCause());
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new JwtValidationException("JWKS fetch interrupted", e);
+            } finally {
+                task.cancel(true); //no-op once done; interrupts a read in progress and closes its connection
+            }
+        }
+
+        private byte[] fetchUnbounded() throws JwtValidationException {
             try {
                 HttpRequest request = HttpRequest.newBuilder(uri)
                         .timeout(timeout)

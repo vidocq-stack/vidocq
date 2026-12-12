@@ -110,11 +110,11 @@ DeploymentException: invalid MicroProfile JWT configuration (mp.jwt.verify.* / m
   JWKS file unreadable: /keys/issuer.pem
 ----
 
-An address is not called at start, so the application starts while the provider is down. The tokens that arrive meanwhile get a `401`, and the first one after it is back is accepted.
+An address is not called at start, so the application starts while the provider is down. The tokens that arrive meanwhile get a `401`, and the first one after it is back (and after the 15 seconds that follow a failed read) is accepted.
 
-*When the issuer changes its key.* With a JWKS, nothing to do: Cervantes keeps the keys, reads them again after 5 minutes, and earlier when a token names a key (`kid`) it does not know, at most every 15 seconds. When the provider does not answer, the keys already known stay in use. A PEM file is read once: a new key needs a restart, even behind an `https://` address.
+*When the issuer changes its key.* With a JWKS, nothing to do: Cervantes keeps the keys, reads them again after 5 minutes, and earlier when a token names a key (`kid`) it does not know, at most every 15 seconds. When the provider does not answer, the keys already known stay in use, and a failed read is not tried again before 15 seconds have passed, so a provider that is down is not called by every request. While one request reads the keys, the others keep using the ones already known, so a key that has just been rotated can be refused for up to 5 seconds. At the first read, a request that arrives after a failure gets a `401` until the 15 seconds are over. A PEM file is read once: a new key needs a restart, even behind an `https://` address.
 
-*What it does not cover.* Several issuers in one application. A proxy and a private certificate authority are settings of the JVM: `-Dhttps.proxyHost` and `-Djavax.net.ssl.trustStore`. Cervantes waits 5 seconds for the connection and for the answer, does not follow a redirection, and refuses a document over 1 MiB; none of it is configurable.
+*What it does not cover.* Several issuers in one application. A proxy and a private certificate authority are settings of the JVM: `-Dhttps.proxyHost` and `-Djavax.net.ssl.trustStore`. Cervantes waits 5 seconds in all for the connection, the answer and the whole document (a provider that sends its headers and then stalls is cut at 5 seconds), does not follow a redirection, and refuses a document over 1 MiB; none of it is configurable.
 ====
 
 [#accepted-tokens]

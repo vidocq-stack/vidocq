@@ -185,4 +185,125 @@ class JwksKeyResolverTest {
         assertEquals("u-1", validator.validate(token("rskey", rsaA, SignatureAlgorithm.RS256)).getSubject());
         assertEquals("u-1", validator.validate(token("eckey", ec, SignatureAlgorithm.ES256)).getSubject());
     }
+
+    /** A clock the test moves by hand. */
+    private static final class MovableClock extends Clock {
+        private volatile Instant now = NOW;
+
+        void advance(Duration d) {
+            now = now.plus(d);
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+    }
+
+    @Test
+    void aStalledRefresh_doesNotFreezeTheOtherRequests() throws Exception {
+        byte[] jwks = TestJwks.jwksJson("rsa-a", rsaA.getPublic());
+        MovableClock clock = new MovableClock();
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        AtomicInteger fetches = new AtomicInteger();
+        JwksSource source = () -> {
+            if (fetches.incrementAndGet() == 1) {
+                return jwks;
+            }
+            entered.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+            }
+            return jwks;
+        };
+        JwksKeyResolver resolver = new JwksKeyResolver(source, Duration.ofMinutes(5), Duration.ofSeconds(15), clock);
+        assertTrue(resolver.resolve("rsa-a", SignatureAlgorithm.RS256).isPresent());
+        clock.advance(Duration.ofMinutes(6));
+
+        try (var executor = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            var refresher = executor.submit(() -> resolver.resolve("rsa-a", SignatureAlgorithm.RS256));
+            assertTrue(entered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var other = executor.submit(() -> resolver.resolve("rsa-a", SignatureAlgorithm.RS256));
+            try {
+                assertTrue(other.get(5, java.util.concurrent.TimeUnit.SECONDS).isPresent(),
+                        "a request must be served from the old snapshot while another one refreshes");
+            } finally {
+                release.countDown();
+            }
+            assertTrue(refresher.get(5, java.util.concurrent.TimeUnit.SECONDS).isPresent());
+        }
+        assertEquals(2, fetches.get(), "a single request refreshes");
+    }
+
+    @Test
+    void aFailedRefresh_isNotRetriedByEveryRequest() throws Exception {
+        byte[] jwks = TestJwks.jwksJson("rsa-a", rsaA.getPublic());
+        MovableClock clock = new MovableClock();
+        AtomicInteger fetches = new AtomicInteger();
+        JwksSource source = () -> {
+            if (fetches.incrementAndGet() == 1) {
+                return jwks;
+            }
+            throw new JwtValidationException("down");
+        };
+        JwksKeyResolver resolver = new JwksKeyResolver(source, Duration.ofMinutes(5), Duration.ofSeconds(15), clock);
+        assertTrue(resolver.resolve("rsa-a", SignatureAlgorithm.RS256).isPresent());
+        clock.advance(Duration.ofMinutes(6));
+
+        for (int i = 0; i < 10; i++) {
+            assertTrue(resolver.resolve("rsa-a", SignatureAlgorithm.RS256).isPresent());
+            assertTrue(resolver.resolve("unknown", SignatureAlgorithm.RS256).isEmpty());
+        }
+        assertEquals(2, fetches.get(), "one attempt, then the old snapshot serves during the backoff");
+
+        clock.advance(Duration.ofSeconds(16));
+        assertTrue(resolver.resolve("rsa-a", SignatureAlgorithm.RS256).isPresent());
+        assertEquals(3, fetches.get(), "the backoff over, a new attempt is made");
+    }
+
+    @Test
+    void aFailedFirstLoad_isNotRetriedByEveryRequest() {
+        MovableClock clock = new MovableClock();
+        AtomicInteger fetches = new AtomicInteger();
+        JwksSource source = () -> {
+            fetches.incrementAndGet();
+            throw new JwtValidationException("down");
+        };
+        JwksKeyResolver resolver = new JwksKeyResolver(source, Duration.ofMinutes(5), Duration.ofSeconds(15), clock);
+        for (int i = 0; i < 5; i++) {
+            assertThrows(JwtValidationException.class, () -> resolver.resolve("a", SignatureAlgorithm.RS256));
+        }
+        assertEquals(1, fetches.get());
+        clock.advance(Duration.ofSeconds(16));
+        assertThrows(JwtValidationException.class, () -> resolver.resolve("a", SignatureAlgorithm.RS256));
+        assertEquals(2, fetches.get());
+    }
+
+    @Test
+    void aClockThatStepsBackwards_doesNotExtendTheBackoff() {
+        MovableClock clock = new MovableClock();
+        AtomicInteger fetches = new AtomicInteger();
+        JwksSource source = () -> {
+            fetches.incrementAndGet();
+            throw new JwtValidationException("down");
+        };
+        JwksKeyResolver resolver = new JwksKeyResolver(source, Duration.ofMinutes(5), Duration.ofSeconds(15), clock);
+        assertThrows(JwtValidationException.class, () -> resolver.resolve("a", SignatureAlgorithm.RS256));
+        clock.advance(Duration.ofHours(-1));
+        assertThrows(JwtValidationException.class, () -> resolver.resolve("a", SignatureAlgorithm.RS256));
+        assertEquals(2, fetches.get(), "a negative elapsed time ends the backoff");
+    }
 }

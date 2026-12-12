@@ -153,4 +153,86 @@ class JwksSourceTest {
             assertTrue(ex.getMessage().contains("1 MiB"), ex.getMessage());
         }
     }
+
+    @Test
+    void aBodyThatStallsAfterTheHeaders_isCutAtTheDeadline() throws Exception {
+        java.util.concurrent.CountDownLatch released = new java.util.concurrent.CountDownLatch(1);
+        try (java.net.ServerSocket server = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                try (java.net.Socket c = server.accept()) {
+                    java.io.InputStream in = c.getInputStream();
+                    byte[] buf = new byte[4096];
+                    in.read(buf);
+                    java.io.OutputStream out = c.getOutputStream();
+                    out.write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n{"
+                            .getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    c.setSoTimeout(5000);
+                    try {
+                        in.read(); // -1 or a reset: the client closed the connection
+                        released.countDown();
+                    } catch (java.net.SocketTimeoutException _) {
+                        // still open: the connection leaked
+                    } catch (java.io.IOException _) {
+                        released.countDown();
+                    }
+                } catch (java.io.IOException _) {
+                    // the client gave up
+                }
+            });
+            JwksSource source = JwksSource.fromLocation(
+                    "http://127.0.0.1:" + server.getLocalPort() + JWKS_PATH,
+                    java.net.http.HttpClient.newHttpClient(), java.time.Duration.ofMillis(500));
+            long start = System.nanoTime();
+            JwtValidationException ex = assertThrows(JwtValidationException.class, source::fetch);
+            long elapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertTrue(elapsedMs < 5000, "the deadline covers the body: " + elapsedMs + " ms");
+            assertTrue(ex.getMessage().contains("timed out"), ex.getMessage());
+            assertTrue(released.await(6, java.util.concurrent.TimeUnit.SECONDS),
+                    "the cancelled fetch closes its connection");
+        }
+    }
+
+    @Test
+    void aCallerInterruptedWhileWaiting_getsNoWaitOnTheStalledBody() throws Exception {
+        java.util.concurrent.CountDownLatch hold = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch served = new java.util.concurrent.CountDownLatch(1);
+        try (java.net.ServerSocket server = new java.net.ServerSocket(0, 50, java.net.InetAddress.getLoopbackAddress())) {
+            Thread.ofVirtual().start(() -> {
+                try (java.net.Socket c = server.accept()) {
+                    c.getInputStream().read(new byte[4096]);
+                    java.io.OutputStream out = c.getOutputStream();
+                    out.write("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n{".getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                    served.countDown();
+                    hold.await(30, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (java.io.IOException | InterruptedException _) {
+                    // the client gave up
+                }
+            });
+            JwksSource source = JwksSource.fromLocation(
+                    "http://127.0.0.1:" + server.getLocalPort() + JWKS_PATH,
+                    java.net.http.HttpClient.newHttpClient(), java.time.Duration.ofSeconds(20));
+            java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
+            java.util.concurrent.atomic.AtomicBoolean interruptedAfter = new java.util.concurrent.atomic.AtomicBoolean();
+            Thread caller = Thread.ofVirtual().start(() -> {
+                try {
+                    source.fetch();
+                } catch (Throwable t) {
+                    failure.set(t);
+                }
+                interruptedAfter.set(Thread.currentThread().isInterrupted());
+            });
+            assertTrue(served.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            long start = System.nanoTime();
+            caller.interrupt();
+            caller.join(5000);
+            long elapsedMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start);
+            assertTrue(!caller.isAlive() && elapsedMs < 5000, "an interrupted caller returns at once: " + elapsedMs + " ms");
+            assertInstanceOf(JwtValidationException.class, failure.get());
+            assertTrue(interruptedAfter.get(), "the interrupt flag is restored");
+        } finally {
+            hold.countDown();
+        }
+    }
 }

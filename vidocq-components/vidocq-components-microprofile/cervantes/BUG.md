@@ -5,6 +5,44 @@ Entry format: `short id · date · symptom · minimal repro · cause hypothesis 
 
 ---
 
+## BUG-20261212-02 — A JWKS endpoint that stalls its body freezes every validation
+
+- **Opening date**: 2026-12-12
+- **Status**: fixed 2026-12-12
+
+### Symptom
+
+When the JWKS endpoint sent its headers and then stopped sending the body, every token validation hung, not only the
+one that triggered the read. A failed read was also retried by every request, with no pause.
+
+### Minimal repro
+
+`JwksSourceTest.aBodyThatStallsAfterTheHeaders_isCutAtTheDeadline` (a socket that answers `200` with a
+`Content-Length` of 1000, writes one byte, and holds): `fetch()` returned after 30 s, when the server gave up.
+`JwksKeyResolverTest.aStalledRefresh_doesNotFreezeTheOtherRequests`, `aFailedRefresh_isNotRetriedByEveryRequest` and
+`aFailedFirstLoad_isNotRetriedByEveryRequest` and, for an `http://` location,
+`KeyResolversTest.anHttpLocationThatIsDown_isNotCalledByEveryRequest`: a second request waited on the refresh in progress; 31 fetches for 20
+requests after one failure.
+
+### Cause
+
+`JwksSource.Http` read the body from an `InputStream` after `HttpClient.send` had returned; `HttpRequest.timeout`
+bounds the connection and the headers only. `JwksKeyResolver.refresh` fetched under `ReentrantLock.lock()`, so once
+the snapshot was older than the refresh interval every request queued behind one stalled fetch, and nothing recorded
+a failure.
+
+### Fix
+
+The HTTP fetch, body included, runs under one deadline (the 5 s timeout) and is cancelled when it passes. A refresh
+of an existing snapshot takes the lock with `tryLock`: one request fetches, the others keep serving the old snapshot.
+After a failed fetch nobody retries before `minRefreshInterval` (15 s) has passed; a failed first load is refused at
+once during that time. The same single fetch and backoff apply to the first read of an `http(s)://` location, which
+detects the format (JWKS or PEM): the document it fetched seeds the first snapshot, so it is read once, not twice.
+The deadline holds for an interrupted caller too (the fetch is cancelled and not waited for), and a clock that steps
+backwards does not stretch the backoff. Not configurable.
+
+---
+
 ## CERV-001 — JAX-RS security beans fail to wire on the module path (strict Java Modules)
 
 - **Opening date**: 2026-06-02

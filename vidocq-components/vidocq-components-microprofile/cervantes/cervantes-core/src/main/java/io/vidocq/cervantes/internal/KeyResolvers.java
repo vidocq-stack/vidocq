@@ -29,6 +29,7 @@ import java.security.PublicKey;
 import java.util.Base64;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Public factory of {@link KeyResolver} from the MicroProfile JWT configuration
@@ -106,8 +107,16 @@ public final class KeyResolvers {
         /** The config key that holds the actual current URL (may change after rewrite). */
         private final String initialLocation;
         private final Optional<SignatureAlgorithm.Family> family;
-        /** Initialized on first resolve(); reset on URL change. */
+        /** How long a failed detection is refused before the next attempt. */
+        private static final long BACKOFF_NANOS = java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+
+        /** Initialized on first resolve(). */
         private final AtomicReference<KeyResolver> delegate = new AtomicReference<>();
+        /** Single-flight of the detection: one request fetches, the others wait for its outcome. */
+        private final ReentrantLock lock = new ReentrantLock();
+        private long failedAtNanos;
+        private boolean failed;
+        private JwtValidationException failure;
 
         LazyHttpKeyResolver(String initialLocation, Optional<SignatureAlgorithm.Family> family) {
             this.initialLocation = initialLocation;
@@ -118,11 +127,38 @@ public final class KeyResolvers {
         public Optional<PublicKey> resolve(String kid, SignatureAlgorithm algorithm) throws JwtValidationException {
             KeyResolver r = delegate.get();
             if (r == null) {
-                r = detect();
-                delegate.compareAndSet(null, r);
-                r = delegate.get();
+                r = detectOnce();
             }
             return r.resolve(kid, algorithm);
+        }
+
+        /** One detection at a time, and none within the backoff that follows a failure (the issuer may be down). */
+        private KeyResolver detectOnce() throws JwtValidationException {
+            lock.lock();
+            try {
+                KeyResolver r = delegate.get();
+                if (r != null) {
+                    return r;
+                }
+                if (failed && System.nanoTime() - failedAtNanos < BACKOFF_NANOS) {
+                    throw new JwtValidationException("JWKS unavailable: the last fetch failed, next attempt in at"
+                            + " most 15 seconds", failure);
+                }
+                try {
+                    r = detect();
+                } catch (JwtValidationException e) {
+                    failed = true;
+                    failedAtNanos = System.nanoTime();
+                    failure = e;
+                    throw e;
+                }
+                failed = false;
+                failure = null;
+                delegate.set(r);
+                return r;
+            } finally {
+                lock.unlock();
+            }
         }
 
         private KeyResolver detect() throws JwtValidationException {
@@ -132,8 +168,11 @@ public final class KeyResolvers {
             byte[] bytes = source.fetch();
             String content = new String(bytes, StandardCharsets.UTF_8).trim();
             if (content.startsWith("{")) {
-                //JWKS JSON — re-use fresh source for each delegation (supports key rotation)
-                return new JwksKeyResolver(JwksSource.fromLocation(location));
+                //JWKS JSON: the resolver reads the source again for each refresh (supports key rotation), and
+                //starts from the document just fetched.
+                JwksKeyResolver resolver = new JwksKeyResolver(source);
+                resolver.seed(bytes);
+                return resolver;
             }
             // PEM served over HTTP
             return new ConfiguredKeyResolver(parsePem(content, family));

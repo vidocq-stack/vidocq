@@ -168,4 +168,45 @@ class KeyResolversTest {
                 () -> KeyResolvers.fromLocation("http://192.0.2.1/jwks", ANY));
         assertTrue(ex.getMessage().contains("io.vidocq.cervantes.jwks.allowHttp"), ex.getMessage());
     }
+
+    @Test
+    void anHttpLocationThatIsDown_isNotCalledByEveryRequest() throws Exception {
+        try (TestHttpServer server = new TestHttpServer(500, "down")) {
+            KeyResolver resolver = KeyResolvers.fromLocation(server.url(PEM_PATH), ANY);
+            for (int i = 0; i < 10; i++) {
+                assertThrows(JwtValidationException.class, () -> resolver.resolve(KID, SignatureAlgorithm.RS256));
+            }
+            assertEquals(1, server.requests(), "one fetch, then the failure is refused during the backoff");
+        }
+    }
+
+    @Test
+    void anHttpJwksLocation_isFetchedOnceForTheDetectionAndTheFirstLoad() throws Exception {
+        try (TestHttpServer server = new TestHttpServer(200, jwks(rsa.getPublic()))) {
+            KeyResolver resolver = KeyResolvers.fromLocation(server.url("/jwks.json"), ANY);
+            assertTrue(resolver.resolve(KID, SignatureAlgorithm.RS256).isPresent());
+            assertEquals(1, server.requests(), "the bytes read to detect the format seed the first snapshot");
+        }
+    }
+
+    @Test
+    void concurrentRequestsOnADownHttpLocation_shareOneFetch() throws Exception {
+        try (TestHttpServer server = new TestHttpServer(500, "down")) {
+            KeyResolver resolver = KeyResolvers.fromLocation(server.url(PEM_PATH), ANY);
+            java.util.List<Thread> threads = new java.util.ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                threads.add(Thread.ofVirtual().start(() -> {
+                    try {
+                        resolver.resolve(KID, SignatureAlgorithm.RS256);
+                    } catch (JwtValidationException _) {
+                        // expected
+                    }
+                }));
+            }
+            for (Thread t : threads) {
+                t.join();
+            }
+            assertEquals(1, server.requests());
+        }
+    }
 }

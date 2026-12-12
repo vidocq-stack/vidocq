@@ -43,7 +43,11 @@ import java.util.concurrent.locks.ReentrantLock;
  *
  * <p>Concurrency: {@link ReentrantLock} (virtual-thread friendly, no pinning unlike
  * {@code synchronized}) around the refresh, with double-checking; the snapshot is
- * published atomically via {@link AtomicReference}.</p>
+ * published atomically via {@link AtomicReference}. When a snapshot exists, one request refreshes and the others
+ * keep serving it ({@code tryLock}, never a wait), so a slow endpoint never queues the validations. After a failed
+ * fetch no request retries before {@code minRefreshInterval} has passed: the old snapshot serves meanwhile, and the
+ * requests of a first load that failed are refused at once. A request that refreshes can be refused a key that was
+ * just rotated until the fetch ends (at most the source deadline).</p>
  */
 public final class JwksKeyResolver implements KeyResolver {
 
@@ -56,6 +60,8 @@ public final class JwksKeyResolver implements KeyResolver {
 
     private final ReentrantLock lock = new ReentrantLock();
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>();
+    private final java.util.concurrent.atomic.AtomicReference<Failure> lastFailure =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     public JwksKeyResolver(JwksSource source) {
         this(source, Duration.ofMinutes(5), Duration.ofSeconds(15), Clock.systemUTC());
@@ -93,34 +99,86 @@ public final class JwksKeyResolver implements KeyResolver {
         return jwks.all().size() == 1 ? jwks.all().get(0) : null;
     }
 
+    /**
+     * Best-effort refresh of a snapshot that exists: never waits. During the backoff that follows a failed fetch, or
+     * while another request is already fetching, the current snapshot serves.
+     */
     private Snapshot tryRefresh(Snapshot stale) {
+        if (inBackoff()) {
+            return snapshot.get();
+        }
+        if (!lock.tryLock()) {
+            return snapshot.get(); //another request is fetching: serve the keys we have
+        }
         try {
-            return refresh(stale);
+            return refreshLocked(stale);
         } catch (JwtValidationException _) {
             return snapshot.get(); //keeps the existing snapshot in case of transient network failure
-        }
-    }
-
-    // Identity on purpose: a snapshot other than the very stale one means another thread has refreshed.
-    @SuppressWarnings("ReferenceEquality")
-    private Snapshot refresh(Snapshot stale) throws JwtValidationException {
-        lock.lock();
-        try {
-            Snapshot current = snapshot.get();
-            //Another thread may have refreshed while waiting for the lock.
-            if (current != null && current != stale && age(current).compareTo(minRefreshInterval) < 0) {
-                return current;
-            }
-            Jwks jwks = JwkParser.parse(source.fetch());
-            Snapshot fresh = new Snapshot(jwks, clock.instant());
-            snapshot.set(fresh);
-            return fresh;
         } finally {
             lock.unlock();
         }
     }
 
+    /** First load: nothing to serve, so the request waits for the single fetch, which the source bounds in time. */
+    private Snapshot refresh(Snapshot stale) throws JwtValidationException {
+        lock.lock();
+        try {
+            return refreshLocked(stale);
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    // Identity on purpose: a snapshot other than the very stale one means another thread has refreshed.
+    @SuppressWarnings("ReferenceEquality")
+    private Snapshot refreshLocked(Snapshot stale) throws JwtValidationException {
+        Snapshot current = snapshot.get();
+        //Another thread may have refreshed while waiting for the lock.
+        if (current != null && current != stale && age(current).compareTo(minRefreshInterval) < 0) {
+            return current;
+        }
+        if (inBackoff()) { //re-checked under the lock: a failure may have been recorded since the caller looked
+            throw new JwtValidationException("JWKS unavailable: the last fetch failed, next attempt in at most "
+                    + minRefreshInterval, lastFailure.get().cause());
+        }
+        try {
+            Jwks jwks = JwkParser.parse(source.fetch());
+            Snapshot fresh = new Snapshot(jwks, clock.instant());
+            snapshot.set(fresh);
+            lastFailure.set(null);
+            return fresh;
+        } catch (JwtValidationException e) {
+            lastFailure.set(new Failure(clock.instant(), e));
+            throw e;
+        }
+    }
+
+    /** Whether a fetch failed less than {@code minRefreshInterval} ago: no request retries it until then. */
+    private boolean inBackoff() {
+        Failure failure = lastFailure.get();
+        if (failure == null) {
+            return false;
+        }
+        Duration elapsed = Duration.between(failure.at(), clock.instant());
+        //A clock that stepped backwards must not stretch the backoff by the size of the jump.
+        return !elapsed.isNegative() && elapsed.compareTo(minRefreshInterval) < 0;
+    }
+
+    /** The last failed fetch, kept as one immutable value so its time and cause are read together. */
+    private record Failure(Instant at, JwtValidationException cause) {}
+
     private Duration age(Snapshot s) {
-        return Duration.between(s.fetchedAt(), clock.instant());
+        Duration age = Duration.between(s.fetchedAt(), clock.instant());
+        //A clock that stepped backwards makes the snapshot look younger than it is: treat it as stale.
+        return age.isNegative() ? refreshInterval.plus(minRefreshInterval) : age;
+    }
+
+    /**
+     * Seeds the first snapshot with a document already fetched (the format detection of a lazy HTTP location), so the
+     * first request does not fetch it again. Ignored once a snapshot exists.
+     */
+    void seed(byte[] document) throws JwtValidationException {
+        Jwks jwks = JwkParser.parse(document);
+        snapshot.compareAndSet(null, new Snapshot(jwks, clock.instant()));
     }
 }
