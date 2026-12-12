@@ -151,6 +151,103 @@ class RememberMeSupportTest {
     }
 
     @Test
+    void theRememberMeCookieIsSameSiteLaxByDefault() throws Exception {
+        // the cookie alone logs the caller in: without SameSite a browser that does not default to Lax sends it
+        // on cross-site requests
+        request(context(), settings(true), true);
+
+        assertEquals("Lax", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
+    void theSameSiteAttributeOfTheSessionCookieOfTheApplicationWins() throws Exception {
+        exchange.sessionCookieAttributes.put("SameSite", "Strict");
+
+        request(context(), settings(true), true);
+
+        assertEquals("Strict", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
+    void theSameSiteKeyOfTheSessionCookieIsFoundWhateverItsCase() throws Exception {
+        exchange.sessionCookieAttributes.put("samesite", "Strict");
+
+        request(context(), settings(true), true);
+
+        assertEquals("Strict", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
+    void theValueIsNormalised() throws Exception {
+        exchange.sessionCookieAttributes.put("SameSite", "sTrIcT");
+
+        request(context(), settings(true), true);
+
+        assertEquals("Strict", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
+    void aValueThatIsNotStrictLaxOrNoneFallsBackToLax() throws Exception {
+        for (String bad : new String[] {"Stric", "Lax; Domain=example.com", "", " "}) {
+            exchange.cookiesSet.clear();
+            exchange.sessionCookieAttributes.put("SameSite", bad);
+
+            request(context(), settings(true), true);
+
+            assertEquals("Lax", exchange.cookiesSet.getFirst().getAttribute("SameSite"), bad);
+        }
+    }
+
+    @Test
+    void noneIsKeptWhenTheCookieIsSecure() throws Exception {
+        exchange.sessionCookieAttributes.put("SameSite", "None");
+
+        request(context(), settings(true), true);
+
+        assertEquals("None", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
+    void noneWithoutSecureFallsBackToLaxBecauseTheBrowserWouldRefuseTheCookie() throws Exception {
+        exchange.sessionCookieAttributes.put("SameSite", "None");
+        var notSecure = new RememberMeSupport.Settings("JREMEMBERMEID", 3600, false, true, () -> true);
+
+        request(context(), notSecure, true);
+
+        assertEquals("Lax", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
+    void aRequestWithoutServletContextStillGetsSameSiteLax() throws Exception {
+        exchange.hasServletContext = false;
+
+        request(context(), settings(true), true);
+
+        assertEquals("Lax", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
+    void theCookieThatExpiresTheRememberMeCookieCarriesSameSiteToo() {
+        exchange.cookies.add(new Cookie("JREMEMBERMEID", "token-1"));
+        var context = context();
+
+        RememberMeSupport.cleanSubject(context.getRequest(), context.getResponse(), store, settings(true));
+
+        assertEquals(0, exchange.cookiesSet.getFirst().getMaxAge());
+        assertEquals("Lax", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
+    void anUnknownCookieIsDroppedWithSameSiteToo() throws Exception {
+        exchange.sessionCookieAttributes.put("SameSite", "Strict");
+        exchange.cookies.add(new Cookie("JREMEMBERMEID", "forged"));
+
+        request(context(), settings(true), false);
+
+        assertEquals("Strict", exchange.cookiesSet.getFirst().getAttribute("SameSite"));
+    }
+
+    @Test
     void aCallerWhoDidNotAskIsNotRemembered() throws Exception {
         request(context(), settings(false), true);
 

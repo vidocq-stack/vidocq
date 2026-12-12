@@ -286,6 +286,10 @@ Two annotations, on a *mechanism class of yours*. The ones BASIC and FORM use ar
 | `true`
 | The scripts of the page cannot read it. Leave it.
 
+| {nbsp}{nbsp} `SameSite` [.tag-new]#NEW#
+| `Lax`
+| Not an attribute of `@RememberMe`: the cookie takes the `SameSite` attribute of the session cookie of your application (`getServletContext().getSessionCookieConfig().setAttribute("SameSite", "Strict")`, or `<cookie-config>` in `web.xml`), and `Lax` when there is none. It is sent too on the cookie that makes the browser drop it. <<remember-me-samesite-explained,Which value?>>
+
 | {nbsp}{nbsp} `isRememberMe`
 | `true`
 | `false` sets no cookie. Use its expression for a "remember me" box.
@@ -305,6 +309,18 @@ Two annotations, on a *mechanism class of yours*. The ones BASIC and FORM use ar
 *When to change it.* Write a bean that implements `RememberMeIdentityStore`: `generateLoginToken` creates and stores a token, `validate` finds its user, `removeLoginToken` deletes it.
 
 *What it does not cover.* The age of the tokens. `cookieMaxAgeSeconds` is for the browser; a stolen token is good until your store refuses it. Store a date with it.
+====
+
+[#remember-me-samesite-explained%collapsible]
+.SameSite: why does the remember-me cookie follow the session cookie?
+====
+*Why it exists.* The cookie alone logs the caller in. A browser that does not default to `Lax` sends a cookie without `SameSite` on requests started by another site, which is what a cross-site request forgery needs.
+
+*What you observe.* The login answers `Set-Cookie: JREMEMBERMEID=...; Secure; HttpOnly; SameSite=Lax`.
+
+*When to change it.* `Strict` if no other site links to pages that need the login: the cookie then is not sent on the first request that follows a link from another site, and the caller logs in again there. Set it once, on the session cookie, and both cookies follow. `None` gives up the protection, and a browser refuses it on a cookie that is not `Secure`: the remember-me cookie then falls back to `Lax` when `cookieSecureOnly` is off. Only `Strict`, `Lax` and `None` are accepted, in any case; anything else gives `Lax`.
+
+*What it does not cover.* A request forged from a page of your own site, or from a subdomain: `SameSite` treats those as the same site.
 ====
 
 [#secure-cookie-explained%collapsible]

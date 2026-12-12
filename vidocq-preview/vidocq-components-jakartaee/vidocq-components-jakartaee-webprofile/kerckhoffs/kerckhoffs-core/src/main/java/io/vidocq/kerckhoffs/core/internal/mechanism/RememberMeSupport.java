@@ -27,10 +27,13 @@ import jakarta.security.enterprise.authentication.mechanism.http.RememberMe;
 import jakarta.security.enterprise.credential.RememberMeCredential;
 import jakarta.security.enterprise.identitystore.CredentialValidationResult;
 import jakarta.security.enterprise.identitystore.RememberMeIdentityStore;
+import jakarta.servlet.ServletContext;
+import jakarta.servlet.SessionCookieConfig;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -44,6 +47,8 @@ import java.util.function.Supplier;
  * <p>Fail closed: a token the store does not validate is never a login, and the client is told to drop its cookie.
  */
 public final class RememberMeSupport {
+
+    private static final String SAME_SITE_ATTRIBUTE = "SameSite";
 
     /**
      * What the annotation says, once its expressions are evaluated.
@@ -176,6 +181,47 @@ public final class RememberMeSupport {
         cookie.setSecure(settings.secureOnly());
         String path = request.getContextPath();
         cookie.setPath(path == null || path.isEmpty() ? "/" : path);
+        cookie.setAttribute(SAME_SITE_ATTRIBUTE, sameSite(request, settings.secureOnly()));
         response.addCookie(cookie);
+    }
+
+    /**
+     * The {@code SameSite} of the cookie: the one the application set on the session cookie of its servlet context
+     * ({@code SessionCookieConfig.setAttribute("SameSite", ...)}, or {@code <cookie-config>} of {@code web.xml}), so
+     * that one setting covers both cookies, and {@code Lax} when it set none. The cookie alone logs the caller in:
+     * left without the attribute, it is sent on cross-site requests by a browser that does not default to {@code Lax}.
+     * The name is looked up whatever its case (the Servlet API says attribute names are case-insensitive, and not every
+     * container honours it); a value other than {@code Strict}, {@code Lax} or {@code None} (a typo, a value that
+     * would add attributes to the header) gives {@code Lax}; so does {@code None} on a cookie that is not
+     * {@code Secure}, which a browser refuses.
+     */
+    private static String sameSite(HttpServletRequest request, boolean secure) {
+        ServletContext servletContext = request.getServletContext();
+        SessionCookieConfig config = servletContext == null ? null : servletContext.getSessionCookieConfig();
+        String configured = config == null ? null : configuredSameSite(config);
+        if (configured == null) {
+            return "Lax";
+        }
+        return switch (configured.strip().toLowerCase(Locale.ROOT)) {
+            case "strict" -> "Strict";
+            case "none" -> secure ? "None" : "Lax";
+            default -> "Lax";
+        };
+    }
+
+    private static String configuredSameSite(SessionCookieConfig config) {
+        String exact = config.getAttribute(SAME_SITE_ATTRIBUTE);
+        if (exact != null) {
+            return exact;
+        }
+        Map<String, String> attributes = config.getAttributes();
+        if (attributes != null) {
+            for (Map.Entry<String, String> entry : attributes.entrySet()) {
+                if (SAME_SITE_ATTRIBUTE.equalsIgnoreCase(entry.getKey())) {
+                    return entry.getValue();
+                }
+            }
+        }
+        return null;
     }
 }
