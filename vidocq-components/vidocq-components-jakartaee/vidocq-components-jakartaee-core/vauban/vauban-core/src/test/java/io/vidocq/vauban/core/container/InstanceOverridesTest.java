@@ -153,9 +153,12 @@ class InstanceOverridesTest {
     @Test
     void overridesAreOffByDefault() {
         try (var container = VaubanContainer.builder().addBeanClass(Clock.class).build()) {
+            InstanceOverrides overrides = overrides(container.getBeanManager());
+            Bean<?> clock = bean(container.getBeanManager(), Clock.class);
+            StoppedClock stopped = new StoppedClock();
+
             IllegalStateException failure = assertThrows(IllegalStateException.class,
-                    () -> overrides(container.getBeanManager()).override(bean(container.getBeanManager(), Clock.class),
-                            new StoppedClock()));
+                    () -> overrides.override(clock, stopped));
 
             assertTrue(failure.getMessage().contains("instanceOverrides"), failure.getMessage());
         }
@@ -289,8 +292,12 @@ class InstanceOverridesTest {
         try (var container = start(true, Tool.class)) {
             BeanManager beanManager = container.getBeanManager();
 
+            InstanceOverrides overrides = overrides(beanManager);
+            Bean<?> tool = bean(beanManager, Tool.class);
+            Tool instance = new Tool();
+
             IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                    () -> overrides(beanManager).override(bean(beanManager, Tool.class), new Tool()));
+                    () -> overrides.override(tool, instance));
             assertTrue(failure.getMessage().contains("Dependent"), failure.getMessage());
         }
     }
@@ -300,8 +307,11 @@ class InstanceOverridesTest {
         try (var container = start(true)) {
             BeanManager beanManager = container.getBeanManager();
 
+            InstanceOverrides overrides = overrides(beanManager);
+            Bean<?> clock = bean(beanManager, Clock.class);
+
             IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
-                    () -> overrides(beanManager).override(bean(beanManager, Clock.class), "text"));
+                    () -> overrides.override(clock, "text"));
             assertTrue(failure.getMessage().contains(Clock.class.getName()), failure.getMessage());
         }
     }
@@ -311,9 +321,11 @@ class InstanceOverridesTest {
         try (var container = start(true)) {
             BeanManager beanManager = container.getBeanManager();
             Bean<?> clock = bean(beanManager, Clock.class);
-            var first = overrides(beanManager).override(clock, new StoppedClock());
+            InstanceOverrides overrides = overrides(beanManager);
+            var first = overrides.override(clock, new StoppedClock());
+            StoppedClock second = new StoppedClock();
 
-            assertThrows(IllegalStateException.class, () -> overrides(beanManager).override(clock, new StoppedClock()));
+            assertThrows(IllegalStateException.class, () -> overrides.override(clock, second));
 
             first.close();
             assertDoesNotThrow(() -> overrides(beanManager).override(clock, new StoppedClock()).close());
@@ -352,8 +364,10 @@ class InstanceOverridesTest {
         try (var first = start(true); var second = start(true)) {
             Bean<?> foreign = bean(first.getBeanManager(), Clock.class);
 
-            assertThrows(IllegalArgumentException.class,
-                    () -> overrides(second.getBeanManager()).override(foreign, new StoppedClock()));
+            InstanceOverrides overrides = overrides(second.getBeanManager());
+            StoppedClock stopped = new StoppedClock();
+
+            assertThrows(IllegalArgumentException.class, () -> overrides.override(foreign, stopped));
         }
     }
 

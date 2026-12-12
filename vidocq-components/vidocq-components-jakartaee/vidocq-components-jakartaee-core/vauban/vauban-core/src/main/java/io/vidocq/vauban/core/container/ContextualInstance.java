@@ -84,10 +84,6 @@ final class ContextualInstance implements Supplier<Object>, Serializable {
     }
 
     /**
-     * Refuses a stream that carries a contextual instance itself rather than its form: none is ever written, and its
-     * fields would read back {@code null}.
-     */
-    /**
      * The instance override of {@code currentBean}, or {@code null}. It stands for the contextual instance, so it
      * answers only where the bean would: in an active context. Kept out of {@link #get()}, whose size the JIT weighs
      * on every client proxy call (BENCH-20261212-01).
@@ -101,6 +97,10 @@ final class ContextualInstance implements Supplier<Object>, Serializable {
         return override;
     }
 
+    /**
+     * Refuses a stream that carries a contextual instance itself rather than its form: none is ever written, and its
+     * fields would read back {@code null}.
+     */
     @Serial
     private void readObject(ObjectInputStream in) throws InvalidObjectException {
         throw new InvalidObjectException("a contextual instance is read through its serial form only");
