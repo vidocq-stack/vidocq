@@ -163,7 +163,7 @@ code changes shape. *None yet* means Vidocq has no equivalent today; the section
 | <<tests>>
 
 | `@InjectMock`, `@TestProfile`, `@QuarkusTestResource`
-| None, `@VidocqTest(properties)`, dev services
+| `@InjectMock` (`vidocq-runtime-junit-mockito`), `@VidocqTest(properties)`, dev services
 | Change
 | <<tests>>
 
@@ -965,7 +965,8 @@ class GreetingResourceTest {
 | `%test.` keys | Apply once `vidocq.profile=test` is passed in `properties`
 | `@QuarkusTestResource`, Testcontainers | Dev services (<<dev-mode>>)
 | `@Inject` in the test | The same, under `@VidocqTest`; none under `@VidocqIntegrationTest`, which talks HTTP only
-| `@InjectMock`, `QuarkusMock` | None yet: a bean of the application cannot be replaced from a test
+| `@InjectMock` | `@InjectMock` of `vidocq-runtime-junit-mockito`, normal-scoped beans only (xref:testing.adoc#inject-mock[Mocking a bean])
+| `QuarkusMock.installMockForType` | None: an `@InjectMock` field per mocked bean
 |===
 
 For a bean alone, without HTTP, `@VaubanTest` (`vauban-junit`) starts a CDI container with the beans the test names,

@@ -32,6 +32,10 @@ Operational reference for Vidocq Runtime — Maven coordinates, MicroProfile Con
 | `@VidocqTest`, test scope: the application started in the JVM of the test, the test class one of its beans;
   `@VidocqIntegrationTest`: the application started in its own JVM, and HTTP requests to it. See xref:testing.adoc[Testing an application].
 
+| `io.vidocq.runtime:vidocq-runtime-junit-mockito:{project-version}`
+| `@InjectMock`, test scope: a Mockito mock in place of a bean of the application under `@VidocqTest`; brings
+  `vidocq-runtime-junit` and Mockito. See xref:testing.adoc#inject-mock[Mocking a bean].
+
 | `io.vidocq.runtime.extensions:vidocq-runtime-extensions:{project-version}`
 | Aggregator of the shipped extensions, grouped by domain (essentials, jakartaee-core, jakartaee-web, microprofile, module-repackaged). The dev console is `io.vidocq.runtime.extensions.essentials:vidocq-runtime-devconsole-extension` (xref:dev-console.adoc[Dev console]).
 

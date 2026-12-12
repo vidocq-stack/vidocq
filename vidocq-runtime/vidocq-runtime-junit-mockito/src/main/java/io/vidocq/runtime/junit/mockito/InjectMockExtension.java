@@ -31,6 +31,7 @@ import org.mockito.Mockito;
 import org.mockito.MockSettings;
 
 import java.lang.annotation.Annotation;
+import java.lang.invoke.MethodHandles;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
 import java.util.ArrayDeque;
@@ -95,16 +96,25 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
             }
             Object mock = newMock(overrides.overridableTypes(bean), name);
             InstanceOverrides.Handle handle = overrides.override(bean, mock);
-            try {
-                field.setAccessible(true);
-                field.set(testInstance, mock);
-            } catch (IllegalAccessException | RuntimeException failure) {
-                handle.close();
-                throw new IllegalStateException("cannot set the field: " + failure.getMessage(), failure);
-            }
+            set(testInstance, field, mock, handle);
             return handle;
         } catch (RuntimeException failure) {
             throw new IllegalStateException("@InjectMock " + name + ": " + failure.getMessage(), failure);
+        }
+    }
+
+    /**
+     * Sets the field through a private lookup: the in-process {@code @VidocqTest} opens the packages of the test
+     * module to the class path, where this jar is. On a failure the override is closed.
+     */
+    private static void set(Object testInstance, Field field, Object mock, InstanceOverrides.Handle handle) {
+        try {
+            MethodHandles.privateLookupIn(field.getDeclaringClass(), MethodHandles.lookup())
+                    .unreflectVarHandle(field)
+                    .set(testInstance, mock);
+        } catch (IllegalAccessException | RuntimeException failure) {
+            handle.close();
+            throw new IllegalStateException("cannot set the field: " + failure.getMessage(), failure);
         }
     }
 

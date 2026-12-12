@@ -42,7 +42,7 @@ import java.lang.annotation.Target;
  *     @Test
  *     void refusedPaymentGivesA402(VidocqApplication application) {
  *         when(payments.charge(any())).thenReturn(Charge.REFUSED);
- *         assertEquals(402, application.post("/orders", "{}").status());
+ *         assertEquals(402, application.post("/orders", "application/json", "{}").status());
  *     }
  * }
  * }</pre>

@@ -60,6 +60,9 @@ New in the `{project-version}` development line — everything listed here lande
 * *`@VidocqIntegrationTest`* is the new name of the annotation that starts the application in a JVM of its own and
   tests it over HTTP: a test that relied on the former `@VidocqTest` (a JVM option, `module`) moves to it. See
   xref:testing.adoc#which-annotation[Testing an application].
+* xref:testing.adoc#inject-mock[*`@InjectMock` mocks a bean of the application*] [.tag-new]#NEW#, as in Quarkus: a
+  field of a `@VidocqTest` class gets a new Mockito mock before each test method, and every client proxy of the bean
+  delegates to it until the method ends. It comes with the test dependency `vidocq-runtime-junit-mockito`.
 * *`@VidocqTest` in the test JVM*: a test instance is destroyed with its test (its `@PreDestroy` runs), the context
   class loader is restored after each class, `url()` names the listener's host, a start that fails to stop does not
   fail the next class, `vidocq:generate-tests` follows `-DskipTests`, and a `@Nested` class or a parallel run says

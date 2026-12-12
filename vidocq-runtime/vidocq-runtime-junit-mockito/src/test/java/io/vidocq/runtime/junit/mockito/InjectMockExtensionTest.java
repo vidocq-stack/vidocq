@@ -28,6 +28,7 @@ import org.junit.platform.launcher.listeners.TestExecutionSummary;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.platform.engine.discovery.DiscoverySelectors.selectClass;
 
 /** What {@code @InjectMock} says when it cannot mock: the in-process applications are tested in the IT module. */
@@ -65,7 +66,7 @@ class InjectMockExtensionTest {
 
         @Test
         void neverRuns() {
-            // no container in this JVM
+            fail("no container in this JVM: the extension fails before the method");
         }
     }
 
@@ -76,7 +77,7 @@ class InjectMockExtensionTest {
 
         @Test
         void neverRuns() {
-            // a static field is refused first
+            fail("a static field is refused before the method");
         }
     }
 }

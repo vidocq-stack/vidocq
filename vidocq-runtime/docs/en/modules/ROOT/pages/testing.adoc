@@ -132,6 +132,85 @@ class HelloResourceTest {
   a message that points to `@VidocqIntegrationTest`.
 |===
 
+[[inject-mock]]
+=== Mocking a bean: `@InjectMock` [.tag-new]#NEW#
+
+A field annotated `@InjectMock` holds a new Mockito mock before each test method, and the application calls it in
+place of the bean that the field's type and qualifiers select: every client proxy of that bean, in the application
+and in the test, delegates to the mock until the method ends, passed or failed. The application is not restarted.
+
+[source,java]
+----
+import io.vidocq.runtime.junit.VidocqApplication;
+import io.vidocq.runtime.junit.VidocqTest;
+import io.vidocq.runtime.junit.mockito.InjectMock;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+@VidocqTest
+class OrderResourceTest {
+
+    @InjectMock
+    PaymentClient payments;
+
+    @Test
+    void refusedPaymentGivesA402(VidocqApplication application) {
+        when(payments.charge(any())).thenReturn(Charge.REFUSED);
+
+        assertEquals(402, application.post("/orders", "application/json", "{}").status());
+    }
+}
+----
+
+It comes with `vidocq-runtime-junit-mockito`, a test dependency that brings `vidocq-runtime-junit` and Mockito
+(`org.mockito:mockito-core` 5, at the version it was built with). Mockito is the one library outside the Jakarta and
+MicroProfile APIs that a Vidocq module depends on here: it builds the mocks, at test time only, and nothing of it
+ships with the application. Mockito asks to be loaded as an agent; without that, the JDK warns that an agent was
+loaded dynamically. The fix Mockito documents, in the pom of the application:
+
+[source,xml]
+----
+<dependency>
+    <groupId>io.vidocq.runtime</groupId>
+    <artifactId>vidocq-runtime-junit-mockito</artifactId>
+    <scope>test</scope>
+</dependency>
+
+<plugin>
+    <artifactId>maven-dependency-plugin</artifactId>
+    <executions>
+        <execution>
+            <goals>
+                <goal>properties</goal>
+            </goals>
+        </execution>
+    </executions>
+</plugin>
+<plugin>
+    <artifactId>maven-surefire-plugin</artifactId>
+    <configuration>
+        <argLine>@{argLine} -javaagent:${org.mockito:mockito-core:jar}</argLine>
+    </configuration>
+</plugin>
+----
+
+* **A new mock for each test method**, set before the `@BeforeEach` methods run, so they can stub it; the mocks are
+  taken away after the method, the last one first, and the real bean answers again.
+* **Normal scopes only**: `@ApplicationScoped`, `@RequestScoped` and the other scopes whose bean has a client proxy.
+  A `@Dependent` or `@Singleton` bean, a type without a bean and two fields of the same bean fail the test with a
+  message that names the field; the mocks already set are taken away.
+* **The mock answers without the bean's interceptors**: no transaction, security check or fault tolerance around it.
+* **What the bean declares still runs on the real instance**: its observer methods are notified, its producer methods
+  and fields produce, its disposers dispose. A mocked bean that observes an event still reacts to it.
+* **In-process only**: under `@VidocqIntegrationTest` the application runs in another JVM, and a field annotated
+  `@InjectMock` fails the test.
+* The in-process `@VidocqTest` starts the container with `vauban.instance-overrides=true` (Vauban's
+  xref:{page-component-version}@vauban::reference.adoc#instance-overrides[instance overrides]); a deployed
+  application never has it.
+
 === Limits
 
 * The test classes must be compiled with the Vauban processor, as `vidocq-runtime-parent` configures it; a class the

@@ -206,8 +206,8 @@ changes shape. *None yet* means Vidocq has no equivalent today; the section give
 | <<tests>>
 
 | `@MockBean`, `@MockitoBean`, test slices
-| None yet
-| None yet
+| `@InjectMock` (`vidocq-runtime-junit-mockito`); no test slices
+| Change
 | <<tests>>
 
 | Testcontainers, `@ServiceConnection`
@@ -1090,11 +1090,13 @@ class OrderResourceTest {
 `@VidocqTest(properties = "key=value")` replaces `@TestPropertySource`. The setup is in
 xref:testing.adoc[Testing an application].
 
+`@MockitoBean` and `@MockBean` become `@InjectMock`, from the test dependency `vidocq-runtime-junit-mockito`: the
+field holds a new Mockito mock for each test method, and the application calls it in place of the bean
+(xref:testing.adoc#inject-mock[Mocking a bean]). The bean must have a normal scope, such as `@ApplicationScoped`,
+and the mock answers without its interceptors.
+
 What has no equivalent yet:
 
-* *`@MockBean` and `@MockitoBean`.* No bean of the application can be replaced from a test. Point the application
-  at a stub instead, with `@VidocqTest(properties = ...)`: a Rest Client URL, a dev service, a flag that a producer reads
-  (<<conditional-beans>>).
 * *Test slices* (`@WebMvcTest`, `@DataJpaTest`). For a bean alone, `@VaubanTest` (`vauban-junit`) starts a CDI
   container with the beans the test names, without the runtime's extensions
   (xref:{page-component-version}@vauban::usage.adoc#junit-tests-with-vaubantest[JUnit tests with `@VaubanTest`]).
