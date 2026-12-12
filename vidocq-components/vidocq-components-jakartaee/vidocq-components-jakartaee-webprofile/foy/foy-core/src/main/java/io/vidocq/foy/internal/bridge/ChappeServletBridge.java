@@ -43,7 +43,9 @@ import io.vidocq.foy.internal.dispatcher.ServletDispatcher;
 import io.vidocq.foy.internal.async.AsyncContextImpl;
 import io.vidocq.foy.internal.async.AsyncContextImpl.CycleEnd;
 import io.vidocq.foy.internal.dispatcher.VidocqFilterChain;
+import io.vidocq.foy.internal.error.ControlCharacters;
 import io.vidocq.foy.internal.error.ErrorPageRegistry;
+import io.vidocq.foy.internal.error.WarningLimiter;
 import io.vidocq.foy.internal.http.CookieCodec;
 import io.vidocq.foy.internal.http.MultipartLimitException;
 import io.vidocq.foy.internal.http.RequestBodyTooLargeException;
@@ -115,6 +117,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
     private final VidocqServletContext servletContext;
     private final SessionManager sessionManager;
     private final String contextPath;
+    /** Holds back the WARNING lines of a servlet that keeps throwing {@code UnavailableException}. */
+    private final WarningLimiter unavailableWarnings = new WarningLimiter();
 
     public ChappeServletBridge(ServletDispatcher dispatcher,
                                FilterRegistry filterRegistry,
@@ -1205,6 +1209,19 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         return inCauses(thrown, io.vidocq.foy.internal.session.TooManySessionsException.class::isInstance);
     }
 
+    /**
+     * The first {@code UnavailableException} in {@code thrown} and its causes, or {@code null}: the status
+     * ({@link #errorStatus}) and the answer without an error page ({@link #answerWithoutErrorPage}) read the same
+     * one, at any depth of the chain (BUG-20261212-12).
+     */
+    private static UnavailableException unavailableIn(Throwable thrown) {
+        int depth = 0;
+        for (Throwable t = thrown; t != null && depth++ < 16; t = t.getCause()) {
+            if (t instanceof UnavailableException ue) return ue;
+        }
+        return null;
+    }
+
     private static boolean inCauses(Throwable thrown, java.util.function.Predicate<Throwable> test) {
         int depth = 0;
         for (Throwable t = thrown; t != null && depth++ < 16; t = t.getCause()) {
@@ -1245,7 +1262,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         if (location == null) {
             // No error page is mapped: still apply the matching status (404/503 for an
             // UnavailableException) and bypass the handler's generic error().
-            if (thrown != null) answerWithoutErrorPage(req, res, thrown, errorStatus);
+            if (thrown != null) answerWithoutErrorPage(req, res, thrown, errorStatus, servletName);
             return;
         }
         var target = new DispatchResolver(dispatcher).resolve(location).orElse(null);
@@ -1289,11 +1306,8 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * session limit 503.
      */
     private static int errorStatus(Throwable thrown) {
-        Throwable root = thrown;
-        while (root.getCause() != null && !(root instanceof UnavailableException)) {
-            root = root.getCause();
-        }
-        if (root instanceof UnavailableException ue) return ue.isPermanent() ? 404 : 503;
+        UnavailableException unavailable = unavailableIn(thrown);
+        if (unavailable != null) return unavailable.isPermanent() ? 404 : 503;
         if (bodyTooLarge(thrown)) return 413;
         if (tooManySessions(thrown)) return 503;
         return tooManyParameters(thrown) ? 400 : 500;
@@ -1303,14 +1317,27 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * No error page matches {@code thrown}: an {@code UnavailableException} still answers its 404
      * or 503, a request body limit the application did not handle its 413, the parameter count
      * limit its 400 (the client's fault) and the live session limit its 503 (BUG-20261206-110); any
-     * other failure is left to the plain 500.
+     * other failure is left to the plain 500. The message of an {@code UnavailableException} is logged,
+     * its control characters escaped, and never sent to the client (BUG-20261212-12): at {@code WARNING} once a
+     * minute per servlet at most, with the count of the ones held back since, the others at {@code DEBUG}.
      */
-    private static void answerWithoutErrorPage(HttpServletRequestImpl req, HttpServletResponseImpl res,
-                                               Throwable thrown, int errorStatus) {
-        if (thrown instanceof UnavailableException || thrown.getCause() instanceof UnavailableException) {
+    private void answerWithoutErrorPage(HttpServletRequestImpl req, HttpServletResponseImpl res,
+                                        Throwable thrown, int errorStatus, String servletName) {
+        UnavailableException unavailable = unavailableIn(thrown);
+        if (unavailable != null) {
+            String message = "servlet " + ControlCharacters.escape(servletName) + " unavailable, answering "
+                    + errorStatus + ": " + ControlCharacters.escape(unavailable.getMessage());
+            long heldBack = unavailableWarnings.admit(servletName);
+            if (heldBack < 0) {
+                LOG.log(System.Logger.Level.DEBUG, message);
+            } else {
+                LOG.log(System.Logger.Level.WARNING, heldBack == 0 ? message
+                        : message + " (" + heldBack + " more since the previous warning, logged at DEBUG)");
+            }
+            LOG.log(System.Logger.Level.DEBUG, "servlet unavailable", thrown);
             res.clearErrorState();
             res.resetBuffer();
-            try { res.sendError(errorStatus, thrown.getMessage()); }
+            try { res.sendError(errorStatus); }
             catch (IOException _) { /* the response is buffered: sendError cannot fail on I/O */ }
             req.setAttribute(ERROR_HANDLED, true);
         } else if (errorStatus == 413 || errorStatus == 400 || (errorStatus == 503 && tooManySessions(thrown))) {

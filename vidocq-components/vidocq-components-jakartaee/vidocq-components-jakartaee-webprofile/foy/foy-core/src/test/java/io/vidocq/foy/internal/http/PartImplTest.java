@@ -156,6 +156,15 @@ class PartImplTest {
         assertTrue(p.getHeaders("Missing").isEmpty());
     }
 
+    /** The part name comes from the client: the message of a use after delete() escapes it (BUG-20261212-13). */
+    @Test
+    void aDeletedPartNameIsEscapedInTheMessage() throws IOException {
+        var p = PartImpl.inMemory("n\r\n[INFO ] forged", null, null, List.of(), new byte[0], new PartStorage(temp));
+        p.delete();
+        var e = assertThrows(IOException.class, p::getInputStream);
+        assertEquals("the part n\\u000d\\u000a[INFO ] forged was deleted", e.getMessage());
+    }
+
     @Test
     void theCharsetComesFromThePartContentType() throws IOException {
         var p = part(new PartStorage(temp), 64, "h");

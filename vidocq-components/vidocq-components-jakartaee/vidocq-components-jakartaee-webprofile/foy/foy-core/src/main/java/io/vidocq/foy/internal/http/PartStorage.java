@@ -19,6 +19,8 @@
  */
 package io.vidocq.foy.internal.http;
 
+import io.vidocq.foy.internal.error.ControlCharacters;
+
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -173,24 +175,30 @@ public final class PartStorage implements AutoCloseable {
         try {
             requested = Path.of(fileName);
         } catch (InvalidPathException e) {
-            throw new IOException("invalid file name: " + e.getMessage(), e);
+            // The name is often the client's submitted file name: the messages escape its control characters
+            // (BUG-20261212-13).
+            throw new IOException("invalid file name: " + ControlCharacters.escape(e.getMessage()), e);
         }
         if (requested.isAbsolute()) return requested;
         if (location == null) throw new IOException("no multipart location to resolve a relative file name against");
         Path base = location.toAbsolutePath().normalize();
         Path target = base.resolve(requested).normalize();
+        String shown = ControlCharacters.escape(fileName);
         if (!target.startsWith(base) || target.equals(base)) {
-            throw new IOException("the file name leaves the multipart location: " + fileName);
+            throw new IOException("the file name leaves the multipart location: " + shown);
         }
         String last = target.getFileName().toString().toLowerCase(Locale.ROOT);
         if (last.startsWith(PREFIX) && last.endsWith(SUFFIX)) {
-            throw new IOException("the file name is reserved for container temporary files: " + fileName);
+            throw new IOException("the file name is reserved for container temporary files: " + shown);
         }
-        requireRealPathInside(base, target, fileName);
+        requireRealPathInside(base, target, shown);
         return target;
     }
 
-    /** Refuses {@code target} when its deepest existing ancestor below {@code base} is really elsewhere. */
+    /**
+     * Refuses {@code target} when its deepest existing ancestor below {@code base} is really elsewhere;
+     * {@code fileName} is the escaped name the messages show.
+     */
     private static void requireRealPathInside(Path base, Path target, String fileName) throws IOException {
         if (!Files.isDirectory(base)) return; // nothing exists below it: the write fails on its own
         Path realBase = base.toRealPath();

@@ -153,6 +153,16 @@ public final class HttpServletResponseImpl implements HttpServletResponse {
 
     public boolean isErrorTriggered() { return errorTriggered; }
     public String errorMessage() { return errorMessage; }
+
+    /**
+     * Gives the {@code sendError} just triggered the message an error page reads in
+     * {@code jakarta.servlet.error.message}, without writing it into the default body: the container sends a
+     * failure's status without its text, which stays on the server (BUG-20261212-12). No-op when no error is
+     * triggered.
+     */
+    public void errorMessageForErrorPage(String message) {
+        if (errorTriggered) this.errorMessage = message;
+    }
     public void clearErrorState() {
         this.errorTriggered = false;
         this.errorMessage = null;
