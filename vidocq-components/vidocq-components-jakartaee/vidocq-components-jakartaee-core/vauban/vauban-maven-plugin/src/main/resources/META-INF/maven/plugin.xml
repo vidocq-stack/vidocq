@@ -133,11 +133,39 @@
                     <description>Key alias stored in SJAR metadata</description>
                 </parameter>
                 <parameter>
-                    <name>sjarKey</name>
+                    <name>session</name>
+                    <type>org.apache.maven.execution.MavenSession</type>
+                    <required>true</required>
+                    <editable>false</editable>
+                    <description>The Maven session</description>
+                </parameter>
+                <parameter>
+                    <name>settings</name>
+                    <type>org.apache.maven.settings.Settings</type>
+                    <required>true</required>
+                    <editable>false</editable>
+                    <description>The Maven settings</description>
+                </parameter>
+                <parameter>
+                    <name>sjarKeyFile</name>
+                    <type>java.io.File</type>
+                    <required>false</required>
+                    <editable>true</editable>
+                    <description>A file that holds the AES-256 key, 64 hexadecimal digits</description>
+                </parameter>
+                <parameter>
+                    <name>sjarKeyServerId</name>
                     <type>java.lang.String</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Hex-encoded AES-256 key (64 chars)</description>
+                    <description>The id of a server of settings.xml whose password is the AES-256 key, 64 hexadecimal digits</description>
+                </parameter>
+                <parameter>
+                    <name>sjarKey</name>
+                    <type>io.vidocq.vauban.maven.generate.EncryptMojo$HiddenKey</type>
+                    <required>false</required>
+                    <editable>true</editable>
+                    <description>Discouraged: the AES-256 key itself, 64 hexadecimal digits. Use the VAUBAN_SJAR_KEY environment variable, sjarKeyFile or sjarKeyServerId</description>
                 </parameter>
                 <parameter>
                     <name>skip</name>
@@ -150,9 +178,14 @@
             <configuration>
                 <project implementation="org.apache.maven.project.MavenProject"
                          default-value="${project}"/>
+                <session implementation="org.apache.maven.execution.MavenSession"
+                         default-value="${session}"/>
+                <settings implementation="org.apache.maven.settings.Settings"
+                          default-value="${settings}"/>
                 <keyAlias implementation="java.lang.String"
                           default-value="default">${vauban.sjar.keyAlias}</keyAlias>
-                <sjarKey implementation="java.lang.String">${vauban.sjar.key}</sjarKey>
+                <sjarKeyFile implementation="java.io.File">${vauban.sjar.keyFile}</sjarKeyFile>
+                <sjarKeyServerId implementation="java.lang.String">${vauban.sjar.keyServerId}</sjarKeyServerId>
                 <skip implementation="boolean"
                       default-value="false">${vauban.sjar.skip}</skip>
             </configuration>
@@ -160,6 +193,10 @@
                 <requirement>
                     <role>org.apache.maven.project.MavenProject</role>
                     <field-name>project</field-name>
+                </requirement>
+                <requirement>
+                    <role>org.apache.maven.settings.crypto.SettingsDecrypter</role>
+                    <field-name>settingsDecrypter</field-name>
                 </requirement>
             </requirements>
         </mojo>
