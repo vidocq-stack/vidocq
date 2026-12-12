@@ -6,6 +6,30 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 
 ---
 
+## BUG-20261212-35 — JSON-B: a `@JsonbTypeInfo` alias turns the type requested into a sibling subtype
+
+- **Date**: 2026-12-12
+- **Status**: FIXED (branch `fix/champollion-polymorphic-requested-type`).
+- **Module**: `champollion-jsonb` (`RuntimeReadRegistry.polymorphicReader`).
+- **Symptom**: with `Dog` and `Cat` both listed by the `@JsonbTypeInfo` of `Animal`,
+  `fromJson("{\"@t\":\"cat\"}", Dog.class)` returned a `Cat`: the payload chose a class the caller did not ask for,
+  and the caller's `Dog` variable held a `Cat` (a `ClassCastException` later, or code that trusted the type run on
+  another one). The same held for a property, an element of a collection, an array or a map typed `Dog`, and for an
+  intermediate type (`Mammal` read a `Bird`).
+- **Minimal reproduction**: `PolymorphicRequestedTypeTest.aLeafRefusesTheAliasOfASibling`.
+- **Cause**: the reader of any type below a `@JsonbTypeInfo` reads the aliases of the top of the chain and builds the
+  class the alias names; nothing compared that class with the type requested.
+- **Fix**: once the discriminators name the class, the reader refuses it with a `JsonbException` naming both classes
+  unless the type requested is assignable from it. The root accepts every subtype it lists; an intermediate class or
+  interface, or a leaf, only the subtypes assignable to it; a generic type is checked by its raw class, as it is
+  read; a `Class` given as a `Type` takes the same path. The bindings generated at build (`@JsonbStatic` and REST)
+  already refused it: a record subtype checks its own alias, and a base binding is only generated for the top of a
+  single-level hierarchy (`RestBindingsCustomisationsTest` now covers the leaf).
+- **Behaviour change**: a payload whose alias names a class that is not the type requested, nor a subtype of it, is
+  refused where it was read into that class.
+- **Tests**: `PolymorphicRequestedTypeTest` (siblings, intermediate abstract class, intermediate interface, leaf,
+  root unchanged, record subtypes, `Type` target, `List`, array, `Map` and record member).
+
 ## BUG-20261211-33 — JSON-P: a JSON Patch walks a wide array again when one of its deepest items gets shallower
 
 - **Date**: 2026-12-11

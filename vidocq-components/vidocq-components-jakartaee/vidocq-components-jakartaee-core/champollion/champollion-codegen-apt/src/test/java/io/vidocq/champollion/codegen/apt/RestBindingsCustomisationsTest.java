@@ -609,6 +609,9 @@ class RestBindingsCustomisationsTest {
         assertSameAsTheRuntime("fmt.Shape", square);
         assertBothFail("fmt.Shape", "{\"kind\":\"triangle\"}");
         assertBothFail("fmt.Shape", "{\"radius\":1.0,\"kind\":\"circle\"}");
+        // A subtype refuses the alias of a sibling, in its binding as in the runtime (BUG-20261212-35).
+        assertBothFail("fmt.Circle", "{\"kind\":\"square\",\"side\":1.0,\"color\":\"red\"}");
+        assertBothFail("fmt.Drawing", "{\"name\":\"d\",\"circle\":{\"kind\":\"square\",\"side\":1.0}}");
     }
 
     /**

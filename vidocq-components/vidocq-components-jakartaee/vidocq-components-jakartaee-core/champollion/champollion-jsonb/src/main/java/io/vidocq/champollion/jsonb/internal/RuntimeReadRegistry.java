@@ -258,8 +258,20 @@ final class RuntimeReadRegistry {
             if (e != JsonParser.Event.START_OBJECT) {
                 throw new JsonbException("Expected START_OBJECT for polymorphic value, got " + e);
             }
-            return subtypeReaders.get(concreteType(parser, info)).read(parser);
+            return subtypeReaders.get(requestedSubtype(type, concreteType(parser, info))).read(parser);
         };
+    }
+
+    /**
+     * {@code concrete}, the class the discriminators name, when the requested {@code type} accepts it
+     * (BUG-20261212-35). The aliases are those of the top of the chain, so a type below it would otherwise get a
+     * sibling: the root accepts every subtype it lists; an intermediate class or interface, or a leaf, only those
+     * assignable to it. A generic requested type is checked by its raw class, as it is read.
+     */
+    private static Class<?> requestedSubtype(Class<?> type, Class<?> concrete) {
+        if (type.isAssignableFrom(concrete)) return concrete;
+        throw new JsonbException("The @JsonbSubtype alias names " + concrete.getName() + ", which is not a "
+                + type.getName());
     }
 
     private final java.util.concurrent.ConcurrentHashMap<Object, BindingReader> typeCache = new java.util.concurrent.ConcurrentHashMap<>();
