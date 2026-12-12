@@ -1,0 +1,48 @@
+/*
+ * Copyright (c) 2026 Yann Blazart, Antoine Sabot-Durand and the Vidocq contributors
+ *
+ * This program and the accompanying materials are made available under the
+ * terms of the Eclipse Public License 2.0 which is available at
+ * https://www.eclipse.org/legal/epl-2.0/
+ *
+ * This Source Code may also be made available under the following Secondary
+ * Licenses when the conditions for such availability set forth in the Eclipse
+ * Public License, v. 2.0 are satisfied: GNU General Public License, version 2
+ * or any later version, which is available at
+ * https://www.gnu.org/licenses/old-licenses/gpl-2.0.html
+ *
+ * It is also made available under the European Union Public Licence v. 1.2,
+ * which is available at
+ * https://joinup.ec.europa.eu/collection/eupl/eupl-text-eupl-12
+ *
+ * SPDX-License-Identifier: EPL-2.0 OR EUPL-1.2 OR GPL-2.0-or-later
+ */
+package io.vidocq.foy.websocket;
+
+import jakarta.servlet.http.HttpSessionEvent;
+import jakarta.servlet.http.HttpSessionIdListener;
+import jakarta.servlet.http.HttpSessionListener;
+
+/**
+ * Tells the WebSocket container of a web application when one of its HTTP sessions ends or changes its id, so that
+ * the WebSocket sessions authenticated under it close with 1008 when it ends (Jakarta WebSocket 2.2 section 7.2,
+ * BUG-20261212-10). One listener for the whole application: no thread, no polling.
+ */
+final class HttpSessionWatch implements HttpSessionListener, HttpSessionIdListener {
+
+    private final FoyServerContainer container;
+
+    HttpSessionWatch(FoyServerContainer container) {
+        this.container = container;
+    }
+
+    @Override
+    public void sessionDestroyed(HttpSessionEvent event) {
+        container.httpSessionEnded(event.getSession());
+    }
+
+    @Override
+    public void sessionIdChanged(HttpSessionEvent event, String oldSessionId) {
+        container.httpSessionIdChanged(oldSessionId, event.getSession().getId());
+    }
+}

@@ -63,6 +63,7 @@ class HandshakeRequestImplTest {
                     case "getServletPath" -> servletPath;
                     case "getPathInfo" -> pathInfo;
                     case "getQueryString" -> query;
+                    case "getUserPrincipal" -> null;
                     case "isSecure" -> false;
                     case "getLocalAddr" -> null;
                     case "getParameterMap" -> Map.of();

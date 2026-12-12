@@ -20,6 +20,7 @@
 package io.vidocq.foy.websocket;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import jakarta.websocket.Extension;
 import jakarta.websocket.server.HandshakeRequest;
 
@@ -51,6 +52,7 @@ final class HandshakeRequestImpl implements HandshakeRequest {
     private final URI requestUri;
     private final Map<String, List<String>> parameters;
     private final InetSocketAddress localAddress;
+    private final HttpSession authenticatingHttpSession;
 
     /**
      * Reads {@code request}.
@@ -65,6 +67,30 @@ final class HandshakeRequestImpl implements HandshakeRequest {
         this.requestUri = requestUriOf(request, queryString);
         this.parameters = parametersOf(request);
         this.localAddress = localAddressOf(request);
+        this.authenticatingHttpSession = authenticatingHttpSessionOf(request);
+    }
+
+    /**
+     * The HTTP session of {@code request} when the request runs authenticated by something other than credentials
+     * it carries itself, {@code null} otherwise: the container's BASIC and CLIENT-CERT authenticate every request
+     * anew, so an HTTP session the application keeps beside them does not hold their login. Read before the
+     * configurator runs, so that a session it invalidates is still the one that authenticated the handshake.
+     */
+    private static HttpSession authenticatingHttpSessionOf(HttpServletRequest request) {
+        if (request.getUserPrincipal() == null) {
+            return null;
+        }
+        String authType = request.getAuthType();
+        if (HttpServletRequest.BASIC_AUTH.equals(authType) || HttpServletRequest.CLIENT_CERT_AUTH.equals(authType)
+                || HttpServletRequest.DIGEST_AUTH.equals(authType)) {
+            return null;
+        }
+        return request.getSession(false);
+    }
+
+    /** The HTTP session that holds the login of this handshake, {@code null} for none (see the constructor). */
+    HttpSession authenticatingHttpSession() {
+        return authenticatingHttpSession;
     }
 
     /** Every header line, by name ignoring case; read-only. */

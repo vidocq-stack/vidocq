@@ -20,6 +20,7 @@
 package io.vidocq.foy.websocket;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.CloseReason.CloseCodes;
 import jakarta.websocket.Endpoint;
@@ -28,6 +29,8 @@ import jakarta.websocket.Session;
 import jakarta.websocket.server.ServerEndpointConfig;
 
 import java.lang.reflect.Proxy;
+import java.security.Principal;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
@@ -88,6 +91,41 @@ final class TestSessions {
         CloseReason heard = endpoint.closes.getFirst();
         assertEquals(CloseCodes.CLOSED_ABNORMALLY, heard.getCloseCode(), heard::toString);
         assertEquals(reason, heard.getReasonPhrase());
+    }
+
+    /**
+     * A session of {@code endpoint} on {@code container}, not opened yet, whose handshake ran as {@code user} under a
+     * FORM login that {@code httpSession} holds.
+     */
+    static FoySession authenticated(FoyServerContainer container, Endpoint endpoint, String user,
+                                    HttpSession httpSession) {
+        ServerEndpointConfig registered = ServerEndpointConfig.Builder.create(endpoint.getClass(), "/chat").build();
+        HttpServletRequest anonymous = request();
+        Principal principal = () -> user;
+        var request = (HttpServletRequest) Proxy.newProxyInstance(TestSessions.class.getClassLoader(),
+                new Class<?>[] {HttpServletRequest.class}, (proxy, m, args) -> switch (m.getName()) {
+                    case "getUserPrincipal" -> principal;
+                    case "getAuthType" -> HttpServletRequest.FORM_AUTH;
+                    case "getSession" -> httpSession;
+                    default -> m.invoke(anonymous, args);
+                });
+        return new FoySession(container, new ConnectionConfig(registered), endpoint,
+                new HandshakeRequestImpl(request), Map.of(), "", FoySession.CLOSE_ANSWER_WAIT);
+    }
+
+    /** An HTTP session named {@code id}, valid until {@code valid} reads {@code false}. */
+    static HttpSession httpSession(String id, AtomicBoolean valid) {
+        return (HttpSession) Proxy.newProxyInstance(TestSessions.class.getClassLoader(),
+                new Class<?>[] {HttpSession.class}, (proxy, m, args) -> switch (m.getName()) {
+                    case "getId" -> id;
+                    case "getCreationTime" -> {
+                        if (!valid.get()) {
+                            throw new IllegalStateException("session invalidated");
+                        }
+                        yield 0L;
+                    }
+                    default -> throw new UnsupportedOperationException(m.getName());
+                });
     }
 
     /** A handshake request answering only the methods the handshake and the session read. */

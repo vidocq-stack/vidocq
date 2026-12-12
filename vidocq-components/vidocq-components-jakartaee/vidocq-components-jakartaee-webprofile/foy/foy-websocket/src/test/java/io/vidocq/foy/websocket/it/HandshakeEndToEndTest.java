@@ -33,6 +33,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import jakarta.websocket.ClientEndpointConfig;
+import jakarta.websocket.CloseReason;
 import jakarta.websocket.DeploymentException;
 import jakarta.websocket.Endpoint;
 import jakarta.websocket.EndpointConfig;
@@ -67,9 +68,11 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 
+import static java.util.concurrent.TimeUnit.MILLISECONDS;
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -102,17 +105,33 @@ class HandshakeEndToEndTest {
             </security-constraint>
             <login-config><auth-method>BASIC</auth-method></login-config>
             <security-role><role-name>member</role-name></security-role>""";
+    /** {@link #SECURED} under FORM: the HTTP session holds the login. */
+    private static final String SECURED_FORM = """
+            <security-constraint>
+              <web-resource-collection><web-resource-name>rooms</web-resource-name>
+                <url-pattern>/secured/*</url-pattern></web-resource-collection>
+              <auth-constraint><role-name>member</role-name></auth-constraint>
+            </security-constraint>
+            <login-config><auth-method>FORM</auth-method><form-login-config>
+              <form-login-page>/login.html</form-login-page><form-error-page>/error.html</form-error-page>
+            </form-login-config></login-config>
+            <security-role><role-name>member</role-name></security-role>""";
+    private static final String BASIC_ALICE =
+            "Basic " + Base64.getEncoder().encodeToString("alice:secret".getBytes(StandardCharsets.UTF_8));
 
     /** The sessions {@link RecordingEndpoint} opened, in order. */
     static final BlockingQueue<Session> SESSIONS = new LinkedBlockingQueue<>();
     /** How many {@link EchoEndpoint} instances were created. */
     static final AtomicInteger INSTANCES = new AtomicInteger();
+    /** The reasons {@link WatchedEndpoint#onClose} heard, in order. */
+    static final BlockingQueue<CloseReason> CLOSES = new LinkedBlockingQueue<>();
 
     private WebSocketTestServer server;
 
     @BeforeEach
     void reset() {
         SESSIONS.clear();
+        CLOSES.clear();
         INSTANCES.set(0);
     }
 
@@ -143,6 +162,20 @@ class HandshakeEndToEndTest {
         public void onOpen(Session session, EndpointConfig config) {
             super.onOpen(session, config);
             SESSIONS.add(session);
+        }
+    }
+
+    /** A recording endpoint that also hands the test the reason its {@code onClose} heard. */
+    public static final class WatchedEndpoint extends EchoEndpoint {
+        @Override
+        public void onOpen(Session session, EndpointConfig config) {
+            super.onOpen(session, config);
+            SESSIONS.add(session);
+        }
+
+        @Override
+        public void onClose(Session session, CloseReason closeReason) {
+            CLOSES.add(closeReason);
         }
     }
 
@@ -245,6 +278,58 @@ class HandshakeEndToEndTest {
         @Override
         protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
             resp.getWriter().write(req.getSession(true).getId());
+        }
+    }
+
+    /**
+     * Logs alice in with {@code HttpServletRequest.login}, which under FORM keeps the login in the HTTP session it
+     * creates, and answers its id; with the parameter {@code short}, the session's inactive interval is one second.
+     */
+    public static final class SignInServlet extends HttpServlet {
+        @Override
+        protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws ServletException, IOException {
+            req.login("alice", "secret");
+            HttpSession session = req.getSession(true);
+            if (req.getParameter("short") != null) {
+                session.setMaxInactiveInterval(1);
+            }
+            resp.getWriter().write(session.getId());
+        }
+    }
+
+    /** Changes the id of the HTTP session of the request, and answers the new one. */
+    public static final class RotatingServlet extends HttpServlet {
+        @Override
+        protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+            resp.getWriter().write(req.changeSessionId());
+        }
+    }
+
+    /** Invalidates the HTTP session of the handshake while it runs: the session is over before it opens. */
+    public static final class InvalidatingConfigurator extends ServerEndpointConfig.Configurator {
+        @Override
+        public void modifyHandshake(ServerEndpointConfig sec, HandshakeRequest request, HandshakeResponse response) {
+            ((HttpSession) request.getHttpSession()).invalidate();
+        }
+    }
+
+    /** Invalidates the HTTP session of the request, as a logout page does; answers whether there was one. */
+    public static final class InvalidatingServlet extends HttpServlet {
+        @Override
+        protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+            HttpSession session = req.getSession(false);
+            if (session != null) {
+                session.invalidate();
+            }
+            resp.getWriter().write(session == null ? "none" : "invalidated");
+        }
+    }
+
+    /** Answers whether the request has an HTTP session: a request after its expiry ends it. */
+    public static final class SessionCheckServlet extends HttpServlet {
+        @Override
+        protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
+            resp.getWriter().write(req.getSession(false) == null ? "none" : "live");
         }
     }
 
@@ -654,6 +739,118 @@ class HandshakeEndToEndTest {
     }
 
     @Test
+    void anAuthenticatedWebSocketClosesWith1008WhenItsHttpSessionIsInvalidated() throws Exception {
+        server = formServer();
+        String cookie = cookie(get("/signin"));
+        var client = new Client();
+        client.connect("/secured/rooms/r1", "Cookie", cookie);
+        Session session = nextSession();
+        assertEquals("alice", session.getUserPrincipal().getName());
+
+        assertEquals("invalidated", get("/logout", "Cookie", cookie).body());
+
+        assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY.getCode(), client.closeCode());
+        CloseReason heard = CLOSES.poll(WAIT, SECONDS);
+        assertNotNull(heard, "onClose did not run");
+        assertEquals(CloseReason.CloseCodes.CLOSED_ABNORMALLY, heard.getCloseCode(), "a close of the container");
+        assertEquals("the HTTP session ended", heard.getReasonPhrase());
+        assertFalse(session.isOpen());
+        assertEquals(null, session.getUserPrincipal(), "the principal ended with the HTTP session");
+    }
+
+    @Test
+    void anAuthenticatedWebSocketClosesWith1008WhenItsHttpSessionTimesOut() throws Exception {
+        server = formServer();
+        String cookie = cookie(get("/signin?short"));
+        var client = new Client();
+        client.connect("/secured/rooms/r1", "Cookie", cookie);
+        Session session = nextSession();
+
+        // Expiry is lazy: a request past the one-second interval expires the session, one that comes earlier only
+        // touches it. Each round waits for the Close itself, longer than the interval, then sends that request.
+        Integer code = null;
+        String state = "live";
+        for (int attempt = 0; attempt < 5 && code == null; attempt++) {
+            try {
+                code = client.closeCode.get(1_200, MILLISECONDS);
+            } catch (TimeoutException _) {
+                state = get("/check", "Cookie", cookie).body();
+            }
+        }
+        assertEquals("none", state, "the HTTP session expired");
+
+        assertEquals(Integer.valueOf(CloseReason.CloseCodes.VIOLATED_POLICY.getCode()), code);
+        assertEquals(null, session.getUserPrincipal(), "the principal ended with the HTTP session");
+    }
+
+    @Test
+    void anAuthenticatedWebSocketFollowsItsHttpSessionAcrossAnIdChange() throws Exception {
+        server = formServer();
+        String cookie = cookie(get("/signin"));
+        var client = new Client();
+        client.connect("/secured/rooms/r1", "Cookie", cookie);
+        Session session = nextSession();
+
+        String renamed = cookie(get("/rotate", "Cookie", cookie));
+        assertNotEquals(cookie, renamed);
+        assertTrue(session.isOpen(), "an id change does not end the HTTP session");
+        assertEquals("invalidated", get("/logout", "Cookie", renamed).body());
+
+        assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY.getCode(), client.closeCode());
+        assertEquals(null, session.getUserPrincipal());
+    }
+
+    @Test
+    void anAuthenticatedWebSocketWhoseHttpSessionEndedBeforeItOpenedClosesAtOnce() throws Exception {
+        server = formServer();
+        String cookie = cookie(get("/signin"));
+        var client = new Client();
+
+        client.connect("/secured/doomed", "Cookie", cookie);
+
+        assertEquals(CloseReason.CloseCodes.VIOLATED_POLICY.getCode(), client.closeCode());
+        CloseReason heard = CLOSES.poll(WAIT, SECONDS);
+        assertNotNull(heard, "onClose did not run");
+        assertEquals("the HTTP session ended", heard.getReasonPhrase());
+    }
+
+    @Test
+    void aBasicWebSocketStaysOpenWhenAnHttpSessionOfTheApplicationEnds() throws Exception {
+        server = WebSocketTestServer.builder(onStart(ctx -> {
+            ctx.addServlet("login", new LoginServlet()).addMapping("/secured/login");
+            ctx.addServlet("logout", new InvalidatingServlet()).addMapping("/logout");
+            container(ctx).addEndpoint(config(WatchedEndpoint.class, "/secured/rooms/{room}"));
+        })).descriptor(SECURED).user("alice", "secret", "member").start();
+        String cookie = cookie(get("/secured/login", "Authorization", BASIC_ALICE));
+        var client = new Client();
+        WebSocket ws = client.connect("/secured/rooms/r1", "Authorization", BASIC_ALICE, "Cookie", cookie);
+        Session session = nextSession();
+
+        assertEquals("invalidated", get("/logout", "Cookie", cookie).body());
+        ws.sendText("still open", true).get(WAIT, SECONDS);
+
+        assertEquals("still open", client.next(), "BASIC authenticates every request: the session held no login");
+        assertEquals("alice", session.getUserPrincipal().getName());
+    }
+
+    @Test
+    void anAnonymousWebSocketStaysOpenWhenItsHttpSessionIsInvalidated() throws Exception {
+        server = WebSocketTestServer.start(onStart(ctx -> {
+            ctx.addServlet("login", new LoginServlet()).addMapping("/login");
+            ctx.addServlet("logout", new InvalidatingServlet()).addMapping("/logout");
+            container(ctx).addEndpoint(config(EchoEndpoint.class, "/ws"));
+        }));
+        HttpResponse<String> login = login();
+        var client = new Client();
+        WebSocket ws = client.connect("/ws", "Cookie", cookie(login));
+
+        assertEquals("invalidated", get("/logout", "Cookie", cookie(login)).body());
+        ws.sendText("still open", true).get(WAIT, SECONDS);
+
+        assertEquals("still open", client.next());
+    }
+
+    @Test
     void upgradeHttpToWebSocketFromAServlet() throws Exception {
         server = WebSocketTestServer.start(onStart(ctx ->
                 ctx.addServlet("upgrade", new UpgradingServlet()).addMapping("/upgrade")));
@@ -709,6 +906,35 @@ class HandshakeEndToEndTest {
         });
     }
 
+    /**
+     * An application under {@link #SECURED_FORM} with alice: {@link WatchedEndpoint} on {@code /secured/rooms/{room}},
+     * and on {@code /secured/doomed} with {@link InvalidatingConfigurator}; the unsecured {@code /signin}
+     * ({@link SignInServlet}), {@code /logout} ({@link InvalidatingServlet}), {@code /check}
+     * ({@link SessionCheckServlet}) and {@code /rotate} ({@link RotatingServlet}).
+     */
+    private static WebSocketTestServer formServer() throws ServletException {
+        return WebSocketTestServer.builder(onStart(ctx -> {
+            ctx.addServlet("signin", new SignInServlet()).addMapping("/signin");
+            ctx.addServlet("logout", new InvalidatingServlet()).addMapping("/logout");
+            ctx.addServlet("check", new SessionCheckServlet()).addMapping("/check");
+            ctx.addServlet("rotate", new RotatingServlet()).addMapping("/rotate");
+            container(ctx).addEndpoint(config(WatchedEndpoint.class, "/secured/rooms/{room}"));
+            container(ctx).addEndpoint(ServerEndpointConfig.Builder.create(WatchedEndpoint.class, "/secured/doomed")
+                    .configurator(new InvalidatingConfigurator()).build());
+        })).descriptor(SECURED_FORM).user("alice", "secret", "member").start();
+    }
+
+    /** A {@code GET} of {@code path} with the given header name and value pairs. */
+    private HttpResponse<String> get(String path, String... headerPairs) throws IOException, InterruptedException {
+        HttpRequest.Builder request = HttpRequest.newBuilder(server.uri("http", path));
+        for (int i = 0; i < headerPairs.length; i += 2) {
+            request.header(headerPairs[i], headerPairs[i + 1]);
+        }
+        HttpResponse<String> response = HTTP.send(request.build(), HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, response.statusCode(), path + ": " + response.body());
+        return response;
+    }
+
     /** A new HTTP session: its id is the body. */
     private HttpResponse<String> login() throws IOException, InterruptedException {
         return HTTP.send(HttpRequest.newBuilder(server.uri("http", "/login")).build(),
@@ -761,6 +987,18 @@ class HandshakeEndToEndTest {
     private final class Client implements WebSocket.Listener {
         private final BlockingQueue<String> texts = new LinkedBlockingQueue<>();
         private final StringBuilder partial = new StringBuilder();
+        private final CompletableFuture<Integer> closeCode = new CompletableFuture<>();
+
+        @Override
+        public CompletionStage<?> onClose(WebSocket webSocket, int statusCode, String reason) {
+            closeCode.complete(statusCode);
+            return null;
+        }
+
+        /** The code of the Close frame the server sent, waited for. */
+        int closeCode() throws Exception {
+            return closeCode.get(WAIT, SECONDS);
+        }
 
         /** Starts a handshake with the given header name and value pairs. */
         CompletableFuture<WebSocket> attempt(String path, String... headerPairs) {

@@ -86,6 +86,60 @@
   `setAttribute`, and the descriptor's `<cookie-config>`) apply the same rule when called. Space, `','`, `'"'` and
   `'\'` in a value are still emitted as given (no encoding).
 
+## BUG-20261212-11 — `logout()` without an invalidation leaves an authenticated WebSocket open
+
+- Date: 2026-12-12.
+- Symptom: `HttpServletRequest.logout()` clears the identity of the request and of the session, and keeps the
+  session (FORM included). A WebSocket opened under that session while it was logged in stays open, and its
+  `Session.getUserPrincipal()` still answers the user, until the session is invalidated or expires
+  (BUG-20261212-10) or the peer leaves.
+- Repro: a FORM-protected endpoint; log in, open the WebSocket with the session cookie, then call `logout()` in a
+  request of that session without invalidating it: the WebSocket keeps receiving and sending.
+- Cause: a logout fires no event the WebSocket container can observe through the Servlet API: `foy-websocket`
+  depends on the Servlet API and `foy-api` only, and `WebSecurity.loggedOut` (`foy-core`) tells nobody.
+- Status: Open. Workaround: invalidate the session at logout, which closes the WebSocket with 1008. Fix: a
+  container hook through `foy-api` that `loggedOut` calls, which the WebSocket container observes.
+
+## BUG-20261212-10 — A WebSocket keeps its principal and stays open after its HTTP session ends
+
+- Date: 2026-12-12.
+- Symptom: a WebSocket whose handshake ran authenticated within an HTTP session (a FORM login, `login()`, a
+  Jakarta Security mechanism that keeps its caller in the session) stays open when that HTTP session is invalidated
+  or times out, and `Session.getUserPrincipal()` keeps
+  answering the user. Every HTTP request with the session cookie is refused from then on, but the open WebSocket
+  keeps receiving the endpoint's pushes and sending messages as that user, for as long as the peer keeps it open.
+  Jakarta WebSocket 2.2 section 7.2 asks the container to close it with 1008.
+- Repro: `HandshakeEndToEndTest.anAuthenticatedWebSocketClosesWith1008WhenItsHttpSessionIsInvalidated` and
+  `anAuthenticatedWebSocketClosesWith1008WhenItsHttpSessionTimesOut` (`foy-websocket`): no Close frame came, and
+  the principal was still there.
+- Cause: `FoySession` copied the principal of the handshake into a final field and kept no link to the HTTP
+  session; nothing in `foy-websocket` listened to the end of an HTTP session.
+- Status: FIXED on `fix/foy-ws-principal-lifecycle`. `WebSocketInitializer` registers one `HttpSessionWatch`
+  (`HttpSessionListener` and `HttpSessionIdListener`) per application; `FoyServerContainer` keeps the open
+  sessions whose handshake had a principal and an HTTP session, by the id of that session, following
+  `changeSessionId` (`anAuthenticatedWebSocketFollowsItsHttpSessionAcrossAnIdChange`, and an id change that runs
+  while the watch registers moves it). When the session is destroyed, each such WebSocket session answers `null` to
+  `getUserPrincipal()` at once and closes with 1008 `the HTTP session ended`, on a virtual thread of its own so the
+  invalidating thread never waits for a peer; `Endpoint.onClose` hears 1006 with that reason, as for every close of
+  the container. Any `sessionDestroyed` counts: an invalidation, an expiry, an eviction at the live session limit
+  (the least recently used session that holds no login, when no anonymous one can make room), the undeploy.
+  `sessionDestroyed` runs while the HTTP session is still valid, so the id of a session whose end began stays in a
+  small map until the session reads invalid, and a watch that registers meanwhile sees it
+  (`HttpSessionWatchTest.anEndStillRunningWhenTheWatchRegistersClosesTheSession`); a session already invalid when
+  the WebSocket opens closes it at once
+  (`anAuthenticatedWebSocketWhoseHttpSessionEndedBeforeItOpenedClosesAtOnce`). The session of the handshake counts
+  whichever mechanism authenticated it, except the container's BASIC and CLIENT-CERT, which authenticate every
+  request anew (`aBasicWebSocketStaysOpenWhenAnHttpSessionOfTheApplicationEnds`); a Jakarta Security mechanism
+  reports the auth type `HTTP` whatever it is, so its WebSockets are tied to the session of the handshake. A
+  WebSocket without a principal is left open (`anAnonymousWebSocketStaysOpenWhenItsHttpSessionIsInvalidated`).
+  With a clustered or custom `SessionStore`, an invalidation on another node fires no `sessionDestroyed` on this
+  one, and its WebSockets here stay open until this node ends the session. `logout()` without an invalidation is
+  BUG-20261212-11. Still open: `ListenerRegistry` does not isolate a failing listener, so an application
+  `HttpSessionListener` that throws before the watch runs (destroy listeners run in reverse order of registration)
+  or an id listener that throws first leaves the WebSocket open under its old session; a session that leaves
+  through an export or a custom `SessionStore` fires no destroy event, so a closed socket filed under a new id can
+  stay in the index for the container's life (small, and closing it again does nothing).
+
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 
 - Date: 2026-12-11.

@@ -21,6 +21,7 @@ package io.vidocq.foy.websocket;
 
 import io.vidocq.foy.spi.websocket.WebSocketListener;
 import io.vidocq.foy.spi.websocket.WebSocketPeer;
+import jakarta.servlet.http.HttpSession;
 import jakarta.websocket.CloseReason;
 import jakarta.websocket.CloseReason.CloseCodes;
 import jakarta.websocket.EncodeException;
@@ -77,6 +78,10 @@ import java.util.concurrent.locks.ReentrantLock;
  * the application initiates with {@link #close(CloseReason)} keeps the application's code: the spec's rule
  * names the container. The transport applies the same rule to the closes it initiates, the undeploy's
  * among them ({@link WebSocketListener#onClose(int, String)}).
+ *
+ * <p>A session whose handshake ran authenticated within an HTTP session follows that HTTP session (Jakarta WebSocket
+ * 2.2 section 7.2, BUG-20261212-10): when it is invalidated or expires, {@link #getUserPrincipal()} answers
+ * {@code null} and the container closes the session with 1008 ({@link #httpSessionEnded()}).
  */
 final class FoySession implements Session, WebSocketListener {
 
@@ -94,6 +99,9 @@ final class FoySession implements Session, WebSocketListener {
     /** The close of a failed {@code onOpen}, as the peer reads it. */
     private static final CloseReason ON_OPEN_FAILED =
             new CloseReason(CloseCodes.UNEXPECTED_CONDITION, "onOpen failed");
+    /** The close of a session whose authenticating HTTP session ended, as the peer reads it. */
+    private static final CloseReason HTTP_SESSION_ENDED =
+            new CloseReason(CloseCodes.VIOLATED_POLICY, "the HTTP session ended");
     /**
      * How long {@link #onClose} waits at most for the answer of a close in flight. The transport gives that answer
      * once the close gets past the write in progress, if any; with chappe that write can be its automatic Pong of a
@@ -128,6 +136,21 @@ final class FoySession implements Session, WebSocketListener {
     private final Map<String, List<String>> requestParameters;
     private final Map<String, String> pathParameters;
     private final Principal userPrincipal;
+    /**
+     * The HTTP session that holds the login of the handshake, {@code null} for none
+     * ({@link HandshakeRequestImpl#authenticatingHttpSession()}): its end ends this session's principal and closes it
+     * with 1008 (Jakarta WebSocket 2.2 section 7.2).
+     */
+    private final HttpSession authenticatingHttpSession;
+    /**
+     * The id under which the container watches {@link #authenticatingHttpSession}, {@code null} when it does not. It
+     * may lag behind an id change that runs while this session closes: the container then keeps this closed session
+     * under the new id until that HTTP session ends, when ending it again does nothing. Harmless, and bounded by the
+     * life of the HTTP session.
+     */
+    private volatile String watchedUnder;
+    /** The HTTP session that authenticated this session ended: {@link #getUserPrincipal()} answers {@code null}. */
+    private final AtomicBoolean httpSessionEnded = new AtomicBoolean();
     private final String subprotocol;
     private final InetSocketAddress localAddress;
     private final MessageHandlers handlers = new MessageHandlers();
@@ -207,6 +230,7 @@ final class FoySession implements Session, WebSocketListener {
         this.requestParameters = request.getParameterMap();
         this.pathParameters = pathParameters;
         this.userPrincipal = request.getUserPrincipal();
+        this.authenticatingHttpSession = request.authenticatingHttpSession();
         this.subprotocol = subprotocol;
         this.localAddress = request.localAddress();
         this.maxIdleTimeout = container.getDefaultMaxSessionIdleTimeout();
@@ -791,9 +815,42 @@ final class FoySession implements Session, WebSocketListener {
         return config.getUserProperties();
     }
 
+    /**
+     * The principal of the handshake; {@code null} once the HTTP session that authenticated it ended, as the session
+     * then closes with 1008.
+     */
     @Override
     public Principal getUserPrincipal() {
-        return userPrincipal;
+        return httpSessionEnded.get() ? null : userPrincipal;
+    }
+
+    // ---------------------------------------------------------------- the HTTP session of the handshake
+
+    /** The HTTP session that holds the login of the handshake, {@code null} for none. */
+    HttpSession authenticatingHttpSession() {
+        return authenticatingHttpSession;
+    }
+
+    /** The id under which the container watches the HTTP session of the handshake, {@code null} for none. */
+    String watchedUnder() {
+        return watchedUnder;
+    }
+
+    void watchedUnder(String id) {
+        watchedUnder = id;
+    }
+
+    /**
+     * The HTTP session that authenticated this session ended (invalidated or expired): the principal ends at once,
+     * and the session closes with 1008 on a thread of its own, so that the thread ending the HTTP session never waits
+     * for a peer that does not read. {@code Endpoint.onClose} hears 1006 with the same reason, as for every close of
+     * the container. Once: a later call does nothing.
+     */
+    void httpSessionEnded() {
+        if (!httpSessionEnded.compareAndSet(false, true)) {
+            return;
+        }
+        applicationThread("foy-websocket-session-end-", () -> closeByContainer(HTTP_SESSION_ENDED)).start();
     }
 
     /** The open sessions of the same registered endpoint configuration, this one included while it is open. */

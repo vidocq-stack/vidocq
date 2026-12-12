@@ -32,7 +32,8 @@ import java.util.Set;
 /**
  * Publishes the web application's WebSocket container when it starts (WEBSOCKET.md section 5.3
  * step 1): the {@code jakarta.websocket.server.ServerContainer} attribute, which Atmosphere looks
- * for, and the handshake filter on {@code /*}, after the application's own filters.
+ * for, and the handshake filter on {@code /*}, after the application's own filters; and the listener that closes
+ * the WebSocket sessions authenticated under an HTTP session when it ends ({@link HttpSessionWatch}).
  */
 public final class WebSocketInitializer implements ServletContainerInitializer {
 
@@ -54,6 +55,7 @@ public final class WebSocketInitializer implements ServletContainerInitializer {
                 ? i : null;
         var container = new FoyServerContainer(origins, instantiator, SessionLimits.of(context::getInitParameter));
         context.setAttribute(ServerContainer.class.getName(), container);
+        context.addListener(new HttpSessionWatch(container));
         FilterRegistration.Dynamic filter = context.addFilter(FILTER_NAME, new HandshakeFilter(container));
         filter.setAsyncSupported(true);
         filter.addMappingForUrlPatterns(EnumSet.of(DispatcherType.REQUEST), true, "/*");

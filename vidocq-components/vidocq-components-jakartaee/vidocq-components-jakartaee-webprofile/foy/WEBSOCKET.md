@@ -455,4 +455,6 @@ Decided by the maintainer: same-origin by default, opened by configuration only.
 - Annotated endpoints: one model of the endpoint shared by the annotation processor and the
   deployment-time Class-File reader, as Foy already does for servlets
   (`ClassFileDescriptorReader`, hidden factories).
-- `HttpSession` invalidation or logout closing protected endpoints with 1008 (spec §7.2).
+- `logout()` without an invalidation closing protected endpoints with 1008 (spec §7.2,
+  BUG-20261212-11). The invalidation and the expiry of the `HttpSession` of an authenticated
+  handshake close them since BUG-20261212-10.

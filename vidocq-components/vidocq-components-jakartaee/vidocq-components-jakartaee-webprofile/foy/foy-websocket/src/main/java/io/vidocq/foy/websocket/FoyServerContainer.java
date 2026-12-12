@@ -23,6 +23,7 @@ import io.vidocq.foy.spi.gen.ComponentInstantiator;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
 import jakarta.websocket.ClientEndpointConfig;
 import jakarta.websocket.DeploymentException;
 import jakarta.websocket.Endpoint;
@@ -67,6 +68,13 @@ final class FoyServerContainer implements ServerContainer {
     private final ComponentInstantiator instantiator;
     private final AtomicLong sessionIds = new AtomicLong();
     private final Map<ServerEndpointConfig, Set<FoySession>> openSessions = new ConcurrentHashMap<>();
+    /** The open sessions authenticated under an HTTP session, by the current id of that HTTP session. */
+    private final Map<String, Set<FoySession>> authenticated = new ConcurrentHashMap<>();
+    /**
+     * The HTTP sessions whose end began, by id, until they read invalid: {@code sessionDestroyed} runs while the HTTP
+     * session is still valid, so a watch registering meanwhile checks here ({@link #opened}).
+     */
+    private final Map<String, HttpSession> ending = new ConcurrentHashMap<>();
     private volatile long asyncSendTimeout;
     private volatile long maxSessionIdleTimeout;
     /** Whether {@link #maxSessionIdleTimeout} is the container's own, which pings keep live peers within. */
@@ -264,12 +272,42 @@ final class FoyServerContainer implements ServerContainer {
         return Long.toString(sessionIds.incrementAndGet());
     }
 
+    /**
+     * {@code session} is open; one whose login an HTTP session holds is also watched for the end of that HTTP
+     * session ({@link #httpSessionEnded}). An HTTP session that ended, or began to end, before the watch began ends
+     * {@code session} at once.
+     *
+     * <p>The watch is registered first, then checked against what ended: an end that runs after the registration
+     * finds the session in {@link #authenticated}; one that ran before it left its id in {@link #ending} (the HTTP
+     * session's {@code sessionDestroyed} runs while it is still valid) or left the HTTP session invalid. An id change
+     * that ran between the read of the id and the registration moves the watch to the new id.
+     */
     void opened(FoySession session) {
         openSessions.compute(session.config(), (config, sessions) -> {
             Set<FoySession> open = sessions == null ? ConcurrentHashMap.newKeySet() : sessions;
             open.add(session);
             return open;
         });
+        HttpSession httpSession = session.authenticatingHttpSession();
+        if (httpSession == null) {
+            return;
+        }
+        String id = httpSession.getId();
+        authenticated.compute(id, (key, sessions) -> {
+            Set<FoySession> watched = sessions == null ? ConcurrentHashMap.newKeySet() : sessions;
+            watched.add(session);
+            session.watchedUnder(key);
+            return watched;
+        });
+        for (String current = httpSession.getId(); !current.equals(id); current = httpSession.getId()) {
+            httpSessionIdChanged(id, current);
+            id = current;
+        }
+        forgetEnded();
+        if (ending.containsKey(id) || !isValid(httpSession)) {
+            unwatch(session);
+            session.httpSessionEnded();
+        }
     }
 
     void closed(FoySession session) {
@@ -277,6 +315,70 @@ final class FoyServerContainer implements ServerContainer {
             sessions.remove(session);
             return sessions.isEmpty() ? null : sessions;
         });
+        unwatch(session);
+    }
+
+    /**
+     * {@code session} no longer follows its HTTP session, if it did. When an id change moved the watch after
+     * {@link FoySession#watchedUnder()} was read, the closed session stays under the new id: harmless, as ending a
+     * closed session does nothing, and the entry goes when that HTTP session ends.
+     */
+    private void unwatch(FoySession session) {
+        String id = session.watchedUnder();
+        if (id != null) {
+            authenticated.computeIfPresent(id, (key, sessions) -> {
+                sessions.remove(session);
+                return sessions.isEmpty() ? null : sessions;
+            });
+        }
+    }
+
+    /**
+     * {@code httpSession} is ending (its {@code sessionDestroyed}: invalidated, expired, evicted at the live session
+     * limit, or the application undeployed): every WebSocket session whose login it holds loses its principal and
+     * closes with 1008 (Jakarta WebSocket 2.2 section 7.2). Its id stays in {@link #ending} until it reads invalid,
+     * for a watch that registers meanwhile ({@link #opened}).
+     */
+    void httpSessionEnded(HttpSession httpSession) {
+        String id = httpSession.getId();
+        ending.put(id, httpSession);
+        forgetEnded();
+        Set<FoySession> sessions = authenticated.remove(id);
+        if (sessions != null) {
+            sessions.forEach(FoySession::httpSessionEnded);
+        }
+    }
+
+    /**
+     * Drops from {@link #ending} the HTTP sessions that now read invalid: a watch that registers from now on sees it
+     * itself. What stays is the sessions still running their {@code sessionDestroyed}, and the last ended ones until
+     * the next end or watch: a handful of references, no growth.
+     */
+    private void forgetEnded() {
+        ending.values().removeIf(ended -> !isValid(ended));
+    }
+
+    /** The HTTP session {@code oldId} is now {@code newId}: the sessions it authenticated follow it. */
+    void httpSessionIdChanged(String oldId, String newId) {
+        Set<FoySession> sessions = authenticated.remove(oldId);
+        if (sessions == null) {
+            return;
+        }
+        authenticated.merge(newId, sessions, (current, moved) -> {
+            current.addAll(moved);
+            return current;
+        });
+        sessions.forEach(session -> session.watchedUnder(newId));
+    }
+
+    /** Whether {@code session} is still valid: an invalidated one throws on {@code getCreationTime}. */
+    private static boolean isValid(HttpSession session) {
+        try {
+            session.getCreationTime();
+            return true;
+        } catch (IllegalStateException _) {
+            return false;
+        }
     }
 
     /** A snapshot of the open sessions of {@code config}. */
