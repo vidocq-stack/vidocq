@@ -169,9 +169,10 @@ It comes with `vidocq-runtime-junit-mockito`, a test dependency that brings `vid
 (`org.mockito:mockito-core` 5, at the version it was built with). Mockito is the one library outside the Jakarta and
 MicroProfile APIs that a Vidocq module depends on here: it builds the mocks, at test time only, and nothing of it
 ships with the application. Mockito asks to be loaded as an agent; without that, the JDK warns that an agent was
-loaded dynamically. The fix Mockito documents, in the pom of the application; `vidocq-runtime-parent` gives the
-empty `argLine` property and the version of `maven-dependency-plugin` (an application without that parent declares
-`<argLine></argLine>` in its properties, or Surefire passes `@{argLine}` as is and the test JVM does not start):
+loaded dynamically. The fix Mockito documents, in the pom of the application; `vidocq-runtime-parent`, or
+`vidocq-runtime-maven-plugin` declared with `<extensions>true</extensions>`, gives the empty `argLine` property and
+the version of `maven-dependency-plugin` (a build with neither declares `<argLine></argLine>` in its properties, or
+Surefire passes `@{argLine}` as is and the test JVM does not start):
 
 [source,xml]
 ----

@@ -67,6 +67,8 @@ final class ApplicationBuild {
     static final String TEST_RUNTIME_PATH = "vidocq.test.runtimePath";
     static final String M2E_APT = "m2e.apt.activation";
     static final String M2E_APT_MODE = "jdt_apt";
+    /** Empty, as in the parent: Surefire's {@code @{argLine}} needs the property to exist. */
+    static final String ARG_LINE = "argLine";
     /**
      * The key under which the participant leaves what it added to a project ({@code MavenProject.getContextValue}),
      * the list {@link #complete} returns: {@code vidocq:checkpom} reads it to ask the pom for what an IDE reads there.
@@ -154,6 +156,10 @@ final class ApplicationBuild {
             model.getProperties().setProperty(M2E_APT, M2E_APT_MODE);
             added.add(propertyNote(M2E_APT, M2E_APT_MODE));
         }
+        if (!model.getProperties().containsKey(ARG_LINE)) {
+            model.getProperties().setProperty(ARG_LINE, "");
+            added.add(propertyNote(ARG_LINE, ""));
+        }
         return List.copyOf(added);
     }
 
@@ -166,6 +172,7 @@ final class ApplicationBuild {
         versions.put("maven-clean-plugin", "3.4.0");
         versions.put("maven-install-plugin", "3.1.3");
         versions.put("maven-deploy-plugin", "3.1.4");
+        versions.put("maven-dependency-plugin", "3.8.1");
         return Collections.unmodifiableMap(versions);
     }
 
