@@ -35,10 +35,12 @@ import java.util.Set;
  * In-memory model of the decrypted {@code META-INF/vauban.index} blob.
  *
  * <p>Maps each obfuscated original entry path (class or resource of a
- * non-exported package) to the UUID under which its encrypted bytes are stored
- * in {@code META-INF/vauban/<uuid>}, plus the per-entry GCM IV, original size,
- * and kind. The mapping only ever exists inside the encrypted index, never in
- * clear text.
+ * non-exported package, or resource at the root of the jar) to the UUID under
+ * which its encrypted bytes are stored in {@code META-INF/vauban/<uuid>}, plus
+ * the per-entry GCM IV, original size, and kind. The mapping itself only exists
+ * inside the encrypted index; the clear {@code META-INF/} entries the container
+ * and the module system read ({@code vauban-beans.list}, {@code services/*}) and
+ * {@code module-info.class} can still name internal classes.
  */
 public record SjarMetadata(Map<String, EntryMetadata> entries, Set<String> clearPackages, String moduleName) {
 

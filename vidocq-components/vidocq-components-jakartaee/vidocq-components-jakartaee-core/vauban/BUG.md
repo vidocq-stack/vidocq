@@ -5,6 +5,54 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261212-30 — `vauban:encrypt` leaves the resources at the root of the jar in clear
+
+- **Date**: 2026-12-12
+- **Status**: FIXED on `fix/vauban-sjar-clear-entries`
+- **Module**: `vauban-sjar`
+- **Symptom**: in an encrypted jar, a resource at the root of the jar (`application.properties`, a key store, a
+  licence file) is copied as is: `unzip -p app.jar application.properties` prints it without the key. The README and
+  the Javadoc of `SjarEncryptor` say that everything but `module-info.class`, `META-INF/*` and the exported or opened
+  packages is encrypted.
+- **Minimal repro**: `SjarClearEntriesTest.aRootResourceIsEncryptedAndTheReaderServesItDecrypted`: a modular jar
+  with `application.properties` at its root, encrypted, then listed.
+- **Cause**: `SjarEncryptor.shouldEncrypt` answered `false` for every entry name without a `/` (taken as the
+  default package).
+- **Fix**: `shouldEncrypt` encrypts an entry at the root like an entry of an internal package; only
+  `module-info.class` stays clear there. `SjarArchiveReader.readResource` already looks the name up in the encrypted
+  index, so `SjarClassLoader` and `VaubanClassLoader` serve the resource decrypted. Behaviour change: an encrypted jar
+  no longer holds its root resources in clear; they are read through the Vauban class loader, like the resources of
+  internal packages.
+
+## BUG-20261212-31 — An encrypted jar keeps internal class names in clear `META-INF/` entries, and the versioned classes of a multi-release jar
+
+- **Date**: 2026-12-12
+- **Status**: PARTIALLY FIXED on `fix/vauban-sjar-clear-entries` (multi-release jar refused, documentation
+  corrected); the clear bean list stays OPEN
+- **Module**: `vauban-sjar` (`vauban-core`, `vauban-classloader` for the open part)
+- **Symptom**: the README said "no internal package or class name ever appears on disk", and the Javadoc of
+  `SjarMetadata` that the mapping is "never in clear text". But `META-INF/` stays clear: `META-INF/vauban-beans.list`
+  (written by `vauban:generate` before `vauban:encrypt`) lists every bean class by its fully-qualified name, internal
+  ones included; `META-INF/services/*` and the `provides` clauses of `module-info.class` name the internal service
+  implementations. In a multi-release jar, the versioned classes under `META-INF/versions/<N>/` stay plain `.class`
+  files, internal packages included, and `SjarArchiveReader` (a `JarFile` opened without a runtime version) does not
+  serve them.
+- **Open, related**: the listing of resources through the JDK module reader (`ApplicationLayer.list`) reads the raw jar,
+  so it does not see the encrypted resources of an encrypted jar (internal packages before, root resources now).
+- **Minimal repro**: `SjarClearEntriesTest.theClearEntriesAreExactlyModuleInfoTheExportedPackageAndMetaInf` (the
+  exact clear listing of an encrypted jar) and `aMultiReleaseJarIsRefusedAndLeftUntouched`.
+- **Cause**: `shouldEncrypt` keeps every `META-INF/` entry clear, which the module system, the JDK and the container
+  need for `module-info.class`, the manifest, the services files and the bean list.
+- **Fix**: `SjarEncryptor.encryptJar` refuses a jar with a file under `META-INF/versions/` (`IllegalArgumentException`,
+  a build failure in `vauban:encrypt`) before writing anything. The README, the Javadoc of `SjarEncryptor` and
+  `SjarMetadata`, and the `vauban:encrypt` section of the configuration page state exactly what stays clear and why.
+- **Open**: moving `vauban-beans.list` into the encrypted index is not small: `ContainerScanner.addSjarBeans` reads it
+  from the clear jar, `LoadTimeWeaving` and the classpath scan of `ContainerScanner` read it with
+  `ClassLoader.getResources` from every jar, and a jar started on the module path reads it through the JDK's module
+  reader (only `VaubanClassLoader` reads it through the `ArchiveReader`). Each would have to go through the
+  `ArchiveReader`, a change of `vauban-core` and `vauban-classloader`. The
+  `provides` clauses and `META-INF/services/*` cannot be hidden: the module system and `ServiceLoader` read them.
+
 ## BUG-20261210-150 — A test compilation hides the main synthetic metadata and enhancement patch when the tests run
 
 - **Date**: 2026-12-10

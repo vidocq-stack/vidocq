@@ -144,8 +144,9 @@ class SjarEncryptorTest {
         assertFalse(SjarEncryptor.shouldEncrypt("module-info.class", clearPackages));
         // META-INF — never
         assertFalse(SjarEncryptor.shouldEncrypt("META-INF/beans.xml", clearPackages));
-        // default package — never
-        assertFalse(SjarEncryptor.shouldEncrypt("Foo.class", clearPackages));
+        // jar root (no package) — encrypted too: it belongs to no exported or opened package
+        assertTrue(SjarEncryptor.shouldEncrypt("Foo.class", clearPackages));
+        assertTrue(SjarEncryptor.shouldEncrypt("application.properties", clearPackages));
     }
 
     @Test
