@@ -153,6 +153,13 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * a welcome file, a directory redirect. Not served: a path outside the context, under
      * {@code WEB-INF/} or {@code META-INF/}, or one the container default servlet would answer 404.
      * No filter runs: a filter mapped to {@code /*} does not see a request the application does not serve.
+     * A path a security constraint guards for the request method (excluded, role-based or
+     * confidential access, and the FORM login action) is served whether or not a resource exists
+     * there: the bridge then denies it the same way for an existing and a missing file, and a client
+     * cannot learn which protected files exist from which handler answers (BUG-20261212-19). So is a
+     * directory one of whose welcome files a constraint guards, whether or not that file exists: the
+     * handling then answers with the welcome file's constraint, and a 404 to an admitted client. Only the descriptor's constraints
+     * are asked: an {@code AccessControl} or {@code RequestAuthentication} policy beyond them is not.
      */
     public boolean serves(Request request) {
         // The asterisk-form: the bridge answers it (OPTIONS) or refuses it (400) itself.
@@ -165,8 +172,10 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         Optional<ServletDispatcher.Mapping> match = dispatcher.find(path);
         if (match.isEmpty()) return false;
         if (!isContainerDefault(match)) return true;
+        // The constraint before the resource probes, which would tell a protected file's existence.
+        if (servletContext.security().guards(path, request.method().name())) return true;
         if (welcomeRedirect(rawPath, path, null) != null) return true;
-        if (path.endsWith("/")) return welcomeTarget(path) != null;
+        if (path.endsWith("/")) return guardedWelcome(path, request.method().name()) != null || welcomeTarget(path) != null;
         return servletContext.getResourcePaths(path + "/") == null && isReadableResource(path);
     }
 
@@ -514,6 +523,9 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             String redirect = welcomeRedirect(rawPath, path, request.query());
             if (redirect != null) return redirected(incoming, redirect);
             String welcome = path.endsWith("/") ? welcomeTarget(path) : null;
+            // No welcome file exists, but a guarded one could: its constraint answers, as it would
+            // for an existing one, and an admitted client gets the 404 (BUG-20261212-19).
+            if (welcome == null && path.endsWith("/")) welcome = guardedWelcome(path, request.method().name());
             if (welcome != null) {
                 path = welcome;
                 match = dispatcher.find(path);
@@ -951,6 +963,29 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
      * set (Tomcat's internal forward behaves the same).
      */
     private String welcomeTarget(String dir) {
+        for (String candidate : welcomeCandidates(dir)) {
+            if (servesWelcome(candidate)) return candidate;
+        }
+        return null;
+    }
+
+    /**
+     * The first welcome-file candidate of the directory {@code dir} that a security constraint
+     * guards for {@code method}, whether or not it exists, or {@code null}. The re-dispatch to a
+     * welcome file checks its constraint, so a missing guarded welcome file is re-dispatched to
+     * as well: it is denied like an existing one, and an admitted client gets the 404. Neither
+     * {@link #serves} nor the handling then tells whether it exists (BUG-20261212-19).
+     */
+    private String guardedWelcome(String dir, String method) {
+        for (String candidate : welcomeCandidates(dir)) {
+            if (servletContext.security().guards(candidate, method)) return candidate;
+        }
+        return null;
+    }
+
+    /** The welcome-file paths of the directory {@code dir} (ending with a slash), in declaration order. */
+    private List<String> welcomeCandidates(String dir) {
+        var candidates = new ArrayList<String>();
         for (String wf : servletContext.getWelcomeFiles()) {
             String name = wf.startsWith("/") ? wf.substring(1) : wf;
             String candidate = dir + name;
@@ -958,9 +993,9 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
             // welcome file such as "../x.ts" can never leave the directory.
             // The welcome re-entry is a client REQUEST: a candidate under WEB-INF/ or META-INF/ is
             // never resolved, neither as a static resource nor through a servlet (section 10.5).
-            if (!name.isEmpty() && ResourcePaths.isServable(candidate) && servesWelcome(candidate)) return candidate;
+            if (!name.isEmpty() && ResourcePaths.isServable(candidate)) candidates.add(candidate);
         }
-        return null;
+        return candidates;
     }
 
     /**

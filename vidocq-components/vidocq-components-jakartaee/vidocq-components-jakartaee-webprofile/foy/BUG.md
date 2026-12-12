@@ -86,6 +86,34 @@
   `setAttribute`, and the descriptor's `<cookie-config>`) apply the same rule when called. Space, `','`, `'"'` and
   `'\'` in a value are still emitted as given (no encoding).
 
+## BUG-20261212-19 — On a shared prefix, which handler answers tells whether a protected static file exists
+
+- Date: 2026-12-12.
+- Symptom: when the servlets share a prefix with another mount and are asked before it (`vidocq.servlet.order`
+  below the other mount's order), `ChappeServletBridge.serves` decided from the existence of a file, a welcome file or
+  a directory whether the application takes a request, before any security constraint. Under a constraint served only
+  by the container default servlet, an existing file got the constraint's answer (`401`, `403`, the login page) and a
+  missing one went to the next mount (its `404`): an anonymous client could list the names of a protected area. The
+  FORM login action `j_security_check`, which is no file, went to the next mount too.
+- Repro: `ServesRequestTest.aConstrainedPathIsServedWhetherOrNotAResourceExistsThere` (`foy-core`): with
+  `/admin/*` constrained to role `admin`, `serves` answered `true` for `/ctx/admin/secret.txt` and `false` for
+  `/ctx/admin/missing.txt`.
+- Cause: `serves` probed the resources without asking the constraint table.
+- Status: FIXED on `fix/foy-serves-before-constraint`. `WebSecurity.guards` says whether a constraint gives the path
+  and method excluded, role-based or confidential access, or whether it is the FORM login action; `serves` answers
+  `true` for such a path before the resource probes, and the bridge denies it the same way whatever exists there. A
+  directory one of whose welcome-file candidates is guarded is served the same way, and when no welcome file exists
+  the handling re-dispatches to the first guarded candidate: its constraint answers as for an existing file, and an
+  admitted client gets the `404` (`ServesRequestTest.aMissingGuardedWelcomeFileIsDeniedLikeAnExistingOne`).
+  Behaviour change: on a shared prefix, a mount asked after the servlets no longer sees a request for a path the
+  application's constraints guard; with the servlets first, a `/*` constraint hides every REST resource and static
+  file of the prefix, and an extension constraint matching a welcome-file name (`*.html` with `index.html`) sends
+  every path ending in `/` to Foy. An `AccessControl` or `RequestAuthentication` policy beyond the descriptor's constraints is not
+  asked by `serves`. When a directory has no welcome file, the constraint of the first guarded candidate decides,
+  not the one of the directory pattern itself: a directory excluded by an exact pattern while `*.html` is open to a
+  role answers that role with `404` instead of `403`, and a `CONFIDENTIAL` guarantee set only on the exact
+  directory pattern is not applied there (no content is revealed either way).
+
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 
 - Date: 2026-12-11.

@@ -111,6 +111,19 @@ public final class WebSecurity {
     public SecuritySettings settings() { return settings; }
 
     /**
+     * Whether {@link #admit} may do anything else than let a request for {@code canonicalPath} and
+     * {@code method} through: a constraint gives it excluded or role-based access or a transport
+     * guarantee, or it is the FORM login action. Asked before anything depends on whether a
+     * resource exists there, so a protected path gets the same answer either way (BUG-20261212-19).
+     * The fail-closed security of an unconfigured context is left out: it guards nothing in particular.
+     */
+    public boolean guards(String canonicalPath, String method) {
+        if (authenticator instanceof FormAuthenticator form && form.isLoginAction(canonicalPath)) return true;
+        Decision decision = constraints.decide(canonicalPath, method);
+        return decision.access() != Decision.Access.UNCHECKED || decision.confidential();
+    }
+
+    /**
      * Applies the constraint of {@code canonicalPath} and the request method. Returns {@code true}
      * when the request proceeds; otherwise the response is produced (401 challenge, 403, or the
      * mechanism's challenge) and {@code false} is returned. Any exception fails closed: the caller
