@@ -291,6 +291,114 @@ class WebAppDeployerEndToEndTest {
         assertEquals(503, get("/temp").statusCode());
     }
 
+    /** The message of an init() UnavailableException stays on the server: the default body never carries it. */
+    @Test
+    void anInitUnavailableMessageIsNotSentToTheClient() throws Exception {
+        deploy(WebAppModel.builder("/")
+                .servlet(failing("perm", "/perm", new UnavailableException("cannot reach db-internal:5432")))
+                .servlet(failing("temp", "/temp", new UnavailableException("cannot reach db-internal:5432", 30)))
+                .build());
+        var perm = get("/perm");
+        var temp = get("/temp");
+        assertEquals(404, perm.statusCode());
+        assertEquals(503, temp.statusCode());
+        assertFalse(perm.body().contains("db-internal"), perm.body());
+        assertFalse(temp.body().contains("db-internal"), temp.body());
+    }
+
+    /** An error page mapped on the status still reads the message in {@code jakarta.servlet.error.message}. */
+    @Test
+    void anErrorPageStillReadsTheInitUnavailableMessage() throws Exception {
+        var pages = new io.vidocq.foy.internal.error.ErrorPageRegistry().register(503, "/error");
+        deploy(WebAppModel.builder("/")
+                .servlet(failing("temp", "/temp", new UnavailableException("cannot reach db-internal:5432", 30)))
+                .servlet(new ServletDecl("error", ErrorMessage.class, ErrorMessage::new, List.of("/error"),
+                        Map.of(), Integer.MIN_VALUE, true))
+                .errorPages(pages)
+                .build());
+        var response = get("/temp");
+        assertEquals(503, response.statusCode());
+        assertEquals("message=cannot reach db-internal:5432", response.body());
+    }
+
+    public static class ErrorMessage extends HttpServlet {
+        @Override protected void service(HttpServletRequest q, HttpServletResponse r) throws IOException {
+            r.getWriter().write("message=" + q.getAttribute("jakarta.servlet.error.message"));
+        }
+    }
+
+    public static class ThrowsUnavailable extends HttpServlet {
+        @Override protected void doGet(HttpServletRequest q, HttpServletResponse r) throws ServletException {
+            var unavailable = new UnavailableException("cannot reach db-internal:5432\r\n[INFO ] forged", 30);
+            if (q.getParameter("wrapped") != null) throw new ServletException("wrapper of db-internal", unavailable);
+            if (q.getParameter("deep") != null) {
+                throw new ServletException("outer", new ServletException("inner", unavailable));
+            }
+            throw unavailable;
+        }
+    }
+
+    private void deployThrowsUnavailable() {
+        deploy(WebAppModel.builder("/")
+                .servlet(new ServletDecl("down", ThrowsUnavailable.class, ThrowsUnavailable::new, List.of("/down"),
+                        Map.of(), Integer.MIN_VALUE, true))
+                .build());
+    }
+
+    /**
+     * An UnavailableException the servlet throws while serving, or one at any depth of the causes of the exception it
+     * throws, answers 503 without its message in the body.
+     */
+    @Test
+    void aServiceUnavailableMessageIsNotSentToTheClient() throws Exception {
+        deployThrowsUnavailable();
+        for (String path : List.of("/down", "/down?wrapped=1", "/down?deep=1")) {
+            var response = get(path);
+            assertEquals(503, response.statusCode(), path);
+            assertFalse(response.body().contains("db-internal"), response.body());
+        }
+    }
+
+    /** The message is logged escaped, at WARNING once a minute per servlet; the next ones at DEBUG. */
+    @Test
+    void aServiceUnavailableMessageIsLoggedEscapedOncePerMinute() throws Exception {
+        deployThrowsUnavailable();
+        List<String> warnings;
+        try (var log = io.vidocq.foy.internal.LogCapture.of(
+                io.vidocq.foy.internal.bridge.ChappeServletBridge.class.getName())) {
+            assertEquals(503, get("/down").statusCode());
+            assertEquals(503, get("/down").statusCode());
+            assertEquals(503, get("/down").statusCode());
+            warnings = log.warnings();
+        }
+        assertEquals(List.of("servlet down unavailable, answering 503: "
+                + "cannot reach db-internal:5432\\u000d\\u000a[INFO ] forged"), warnings);
+    }
+
+    /** A filter that wraps the response does not cost the error page the message of an init() failure. */
+    @Test
+    void anErrorPageReadsTheInitUnavailableMessageThroughAResponseWrapper() throws Exception {
+        var pages = new io.vidocq.foy.internal.error.ErrorPageRegistry().register(503, "/error");
+        deploy(WebAppModel.builder("/")
+                .servlet(failing("temp", "/temp", new UnavailableException("cannot reach db-internal:5432", 30)))
+                .servlet(new ServletDecl("error", ErrorMessage.class, ErrorMessage::new, List.of("/error"),
+                        Map.of(), Integer.MIN_VALUE, true))
+                .filter(new FilterDecl("wrap", WrappingFilter.class, WrappingFilter::new, Map.of(), true))
+                .filterMapping(new FilterMappingDecl("wrap", "/temp", null, Set.of(DispatcherType.REQUEST)))
+                .errorPages(pages)
+                .build());
+        var response = get("/temp");
+        assertEquals(503, response.statusCode());
+        assertEquals("message=cannot reach db-internal:5432", response.body());
+    }
+
+    public static class WrappingFilter implements Filter {
+        @Override public void doFilter(ServletRequest q, ServletResponse r, FilterChain chain)
+                throws IOException, ServletException {
+            chain.doFilter(q, new jakarta.servlet.http.HttpServletResponseWrapper((HttpServletResponse) r));
+        }
+    }
+
     @Test
     void sciDynamicServletIsServedAndListenerSeesContextInitialized() throws Exception {
         ServletContainerInitializer sci = (classes, ctx) -> {

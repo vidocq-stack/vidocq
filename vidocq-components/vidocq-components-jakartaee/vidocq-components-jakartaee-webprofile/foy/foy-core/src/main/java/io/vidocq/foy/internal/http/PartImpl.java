@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal.http;
 
+import io.vidocq.foy.internal.error.ControlCharacters;
 import jakarta.servlet.http.Part;
 
 import java.io.ByteArrayInputStream;
@@ -120,11 +121,16 @@ public final class PartImpl implements Part {
     public InputStream getInputStream() throws IOException {
         lock.lock();
         try {
-            if (deleted) throw new IOException("the part " + name + " was deleted");
+            if (deleted) throw deletedPart();
             return openContent();
         } finally {
             lock.unlock();
         }
+    }
+
+    /** The failure of a use after {@code delete()}; the part name is the client's, escaped (BUG-20261212-13). */
+    private IOException deletedPart() {
+        return new IOException("the part " + ControlCharacters.escape(name) + " was deleted");
     }
 
     @Override public String getContentType() { return contentType; }
@@ -155,7 +161,7 @@ public final class PartImpl implements Part {
         boolean confined = !Path.of(fileName).isAbsolute(); // writeTarget accepted it: a valid path
         lock.lock();
         try {
-            if (deleted) throw new IOException("the part " + name + " was deleted");
+            if (deleted) throw deletedPart();
             if (memory != null) {
                 writeMemory(target, confined);
             } else if (temporary) {

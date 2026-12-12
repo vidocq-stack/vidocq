@@ -15,6 +15,54 @@
 - Status: Fixed. The strict key lower-cases ASCII `A`-`Z` only; every other character must be the same. Behaviour
   change: a non-ASCII letter of a declared DN must also match in case (`CN=Élise` no longer matches `CN=élise`).
 
+## BUG-20261212-13 — Request field values reach the server log raw, CR and LF included, through exception messages
+
+- Date: 2026-12-12.
+- Symptom: an HTTP/2 client sends field values byte for byte, CR, LF and NUL included (Chappe does not refuse them
+  yet). Foy put such a value into an exception message: the `UnsupportedEncodingException` of `getReader()` for an
+  unknown `Content-Type` charset, the `IllegalArgumentException` of `getDateHeader`, the `NumberFormatException` of
+  `getIntHeader`, the `ServletException` of `getParts()` on a request that is not `multipart/form-data` (its
+  `Content-Type`), the `duplicate parameter` message of a multipart header, the `IOException` of `Part.write` for a
+  refused file name (often the client's submitted file name) and of a deleted part (its name). Unhandled, the
+  exception is logged at `ERROR` with its message, and a value such as `x\r\n[INFO ] login of admin accepted` adds
+  a forged record to the server log.
+- Repro: `HeaderValueInExceptionMessageTest`,
+  `MultipartParameterSyntaxTest.aDuplicateParameterNameIsEscapedInTheMessage`,
+  `PartStorageTest.aRefusedFileNameIsEscapedInTheMessage` and `PartImplTest.aDeletedPartNameIsEscapedInTheMessage`
+  (`foy-core`): the messages held the raw CR and LF.
+- Cause: the request value went into the message unescaped. The bridge logs the throwable, its message included.
+- Status: FIXED on `fix/foy-error-message-disclosure`. `ControlCharacters.escape` turns each C0 control, DEL, C1
+  control and U+2028/U+2029 into a Java Unicode escape (`\u000d`) and doubles a backslash, so the message stays one
+  line, still shows the value, and a literal `\u000d` sent by the client stays apart from an escaped CR; the
+  messages above use it (`setCharacterEncoding` too). A value with no backslash and no such character keeps the
+  message it had. Since BUG-20261210-51, `getContentLengthLong()` never throws on a malformed Content-Length, and
+  Chappe refuses an HTTP/2 `content-length` that is not one decimal value. Still open, in Chappe: an HTTP/2 field
+  value holding CR, LF or NUL is not refused as malformed (RFC 9113 section 8.2.1), so an application that logs a
+  header itself still writes it raw.
+
+## BUG-20261212-12 — The message of an `UnavailableException` is sent to the client in the 404 or 503 body
+
+- Date: 2026-12-12.
+- Symptom: a servlet whose `init()` threw `UnavailableException("cannot reach db-internal:5432")` answered every
+  later request with that message in the default error page (`HTTP Status 503 - cannot reach db-internal:5432`).
+  The same for an `UnavailableException` thrown while serving, or the cause of the exception thrown, with no error
+  page mapped; that one was not logged either. The message is the application's, and often names a back end: host
+  names, accounts, paths, sent to any client, where the plain 500 of any other failure keeps its message on the
+  server.
+- Repro: `WebAppDeployerEndToEndTest.anInitUnavailableMessageIsNotSentToTheClient` and
+  `aServiceUnavailableMessageIsNotSentToTheClient` (`foy-core`): the bodies held `db-internal`.
+- Cause: `InitFailureServlet` and `ChappeServletBridge.answerWithoutErrorPage` called `sendError(status, message)`.
+- Status: FIXED on `fix/foy-error-message-disclosure`. Both send the status alone. An `init()` failure is already
+  logged at `WARNING` at deploy (per request at `DEBUG`); an exception thrown while serving is logged with its
+  message, control characters escaped, at `WARNING` once a minute per servlet at most (`WarningLimiter`, the line
+  gives the count held back since the previous one), the others at `DEBUG`, its stack trace at `DEBUG`
+  (`aServiceUnavailableMessageIsLoggedEscapedOncePerMinute`). An error page mapped on the status still reads the
+  message in `jakarta.servlet.error.message`, also through a response wrapper of a filter
+  (`anErrorPageStillReadsTheInitUnavailableMessage`, `anErrorPageReadsTheInitUnavailableMessageThroughAResponseWrapper`).
+  The answer without an error page now finds the `UnavailableException` at any depth of the causes, as the status
+  did: two levels down, the status said 503 and the client got a plain 500. Documented in `usage.adoc` and
+  `migration.adoc`.
+
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 
 - Date: 2026-12-11.

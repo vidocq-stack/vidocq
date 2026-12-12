@@ -124,6 +124,7 @@ Applications that already embedded Foy through `FoyChappeBoot.builder()` before 
 
 The request, response and session work (Servlet 6.1 sections 3, 5, 7, 9 and 10) changes these behaviours for embedders:
 
+* **The 404 or 503 of an `UnavailableException` no longer carries its message** (BUG-20261212-12). A servlet whose `init()` threw one, or that throws one (or an exception caused by one) while serving, answers the default error page with the status alone; the message is logged on the server, and an error page mapped on the status still reads it in `jakarta.servlet.error.message`. A client that parsed the message out of the body gets an empty one.
 * **The root context path is `""`, not `"/"`.** `getContextPath()` and `ServletContext.getContextPath()` return the empty string for an application mounted at the root (section 3.5); `contextPath("/")` is still accepted as its alias.
 * **Context paths are validated at deploy.** A context path must be empty or start with `/`, must not end with `/`, and must not contain an empty, `.` or `..` segment, a control character, a backslash, `%`, `;`, `?` or `#`; an invalid one fails the deployment with an `IllegalArgumentException`.
 * **Default session tracking modes are `{COOKIE, URL}`.** `encodeURL` and `encodeRedirectURL` now append `;jsessionid=<id>` when a session exists and the client did not send its id in a cookie. Restrict the modes with `<tracking-mode>` or `SessionCookieConfig`/`setSessionTrackingModes` if you do not want URL rewriting.

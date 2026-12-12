@@ -83,6 +83,18 @@ class PartStorageTest {
         assertThrows(IOException.class, () -> new PartStorage(null).createTempFile());
     }
 
+    /** The refused name, often the client's submitted file name, is escaped in the message (BUG-20261212-13). */
+    @Test
+    void aRefusedFileNameIsEscapedInTheMessage() {
+        var storage = new PartStorage(temp);
+        var leaving = assertThrows(IOException.class, () -> storage.writeTarget("../x\r\n[INFO ] forged"));
+        assertEquals("the file name leaves the multipart location: ../x\\u000d\\u000a[INFO ] forged",
+                leaving.getMessage());
+        var invalid = assertThrows(IOException.class, () -> storage.writeTarget("x\r\ny\u0000z"));
+        assertFalse(invalid.getMessage().contains("\r") || invalid.getMessage().contains("\n")
+                || invalid.getMessage().contains("\u0000"), invalid.getMessage());
+    }
+
     @Test
     void writeTargetsStayInsideTheLocation() throws IOException {
         var storage = new PartStorage(temp);

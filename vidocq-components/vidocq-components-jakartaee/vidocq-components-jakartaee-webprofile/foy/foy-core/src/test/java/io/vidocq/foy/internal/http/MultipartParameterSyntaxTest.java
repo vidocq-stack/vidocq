@@ -62,6 +62,15 @@ class MultipartParameterSyntaxTest {
         assertThrows(MalformedMultipartException.class, () -> MultipartParser.parseParameters(value, params));
     }
 
+    /** The duplicated name comes from the client: the message escapes its CR and LF (BUG-20261212-13). */
+    @Test
+    void aDuplicateParameterNameIsEscapedInTheMessage() {
+        Map<String, String> params = new HashMap<>();
+        var e = assertThrows(MalformedMultipartException.class,
+                () -> MultipartParser.parseParameters("form-data; a\r\nb=1; a\r\nb=2", params));
+        assertEquals("duplicate parameter a\\u000d\\u000ab", e.getMessage());
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', quoteCharacter = '"', value = {
             "ISO-8859-1''%E9t%E9.txt | \u00e9t\u00e9.txt",

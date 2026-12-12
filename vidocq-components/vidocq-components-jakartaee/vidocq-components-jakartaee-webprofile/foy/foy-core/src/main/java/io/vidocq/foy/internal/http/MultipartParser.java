@@ -19,6 +19,7 @@
  */
 package io.vidocq.foy.internal.http;
 
+import io.vidocq.foy.internal.error.ControlCharacters;
 import jakarta.servlet.MultipartConfigElement;
 
 import java.io.ByteArrayOutputStream;
@@ -269,7 +270,8 @@ public final class MultipartParser {
             i = end;
         }
         if (params.putIfAbsent(name, parameter) != null) {
-            throw new MalformedMultipartException("duplicate parameter " + name);
+            // The name comes from a header of the client: its control characters are escaped (BUG-20261212-13).
+            throw new MalformedMultipartException("duplicate parameter " + ControlCharacters.escape(name));
         }
         return i < length ? i + 1 : i;
     }

@@ -22,6 +22,7 @@ package io.vidocq.foy.internal.bridge;
 import io.vidocq.chappe.api.Request;
 import io.vidocq.foy.internal.container.ContextLoaderScope;
 import io.vidocq.foy.internal.container.VidocqServletContext;
+import io.vidocq.foy.internal.error.ControlCharacters;
 import io.vidocq.foy.internal.http.BoundedInputStream;
 import io.vidocq.foy.internal.http.CookieCodec;
 import io.vidocq.foy.internal.http.MalformedMultipartException;
@@ -373,7 +374,15 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
     @Override public int getIntHeader(String name) {
         String v = getHeader(name);
         if (v == null) return -1;
-        return Integer.parseInt(v);
+        try {
+            return Integer.parseInt(v);
+        } catch (NumberFormatException e) {
+            // The value reaches the server log through the message: its control characters are escaped
+            // (BUG-20261212-13).
+            String escaped = ControlCharacters.escape(v);
+            if (escaped.equals(v)) throw e;
+            throw new NumberFormatException("For input string: \"" + escaped + "\"");
+        }
     }
     @Override public long getDateHeader(String name) {
         String v = getHeader(name);
@@ -383,7 +392,8 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
             return java.time.ZonedDateTime.parse(v, java.time.format.DateTimeFormatter.RFC_1123_DATE_TIME)
                     .toInstant().toEpochMilli();
         } catch (Exception e) {
-            throw new IllegalArgumentException("Cannot parse date header '" + name + "': " + v, e);
+            throw new IllegalArgumentException("Cannot parse date header '" + ControlCharacters.escape(name) + "': "
+                    + ControlCharacters.escape(v), e);
         }
     }
     @Override public String getContentType() { return getHeader("Content-Type"); }
@@ -823,8 +833,9 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
             try {
                 cs = enc == null ? StandardCharsets.UTF_8 : Charset.forName(enc);
             } catch (RuntimeException _) {
-                // Servlet 6.1 section 3.11: an invalid encoding gives UnsupportedEncodingException.
-                throw new java.io.UnsupportedEncodingException(enc);
+                // Servlet 6.1 section 3.11: an invalid encoding gives UnsupportedEncodingException. The name
+                // comes from the Content-Type of the request: its control characters are escaped (BUG-20261212-13).
+                throw new java.io.UnsupportedEncodingException(ControlCharacters.escape(enc));
             }
             java.io.InputStream source = bodyConsumedByContainer
                     ? java.io.InputStream.nullInputStream()
@@ -886,7 +897,7 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         // Servlet 6.1 section 3.12: a no-op once the body was read (getReader(), getInputStream(), form parameters).
         if (encodingLocked) return;
         if (env != null && !Charset.isSupported(env)) {
-            throw new java.io.UnsupportedEncodingException(env);
+            throw new java.io.UnsupportedEncodingException(ControlCharacters.escape(env));
         }
         this.characterEncoding = env;
     }
@@ -1412,7 +1423,8 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
         if (parsedParts != null) return parsedParts;
         if (partsFailure != null) throw rethrowParts(partsFailure);
         if (!isMultipart()) {
-            throw new ServletException("not a multipart/form-data request (Content-Type: " + getContentType() + ")");
+            throw new ServletException("not a multipart/form-data request (Content-Type: "
+                    + ControlCharacters.escape(getContentType()) + ")");
         }
         MultipartConfigElement config = multipartConfig();
         if (config == null) {
