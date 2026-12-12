@@ -232,6 +232,12 @@ vidocq.servlet.order=50
 ----
 
 *What it does not cover.* The order decides between mounts of the same prefix only. Between two prefixes, the longest wins. With a <<servlet-mount,`servlet` mount>>, the order is the one of the mount.
+
+*Under a security constraint.* A path that a constraint guards for the request method (an `auth-constraint`, an empty one, or a `CONFIDENTIAL`/`INTEGRAL` transport guarantee), and the FORM login action `j_security_check`, belong to the application whether or not it has a file there: it answers them with the constraint (`401`, `403`, the login page, the HTTPS redirect), then `404` for a missing file. So does a directory one of whose welcome files a constraint guards, whether or not that file exists: the welcome file's constraint answers, and a client it admits gets `404` when the file is missing. A mount asked after the servlets does not see them. Otherwise a client could tell an existing protected file (denied) from a missing one (answered by the next mount).
+
+WARNING: With the servlets ordered before other mounts of the same prefix, a common `/*` constraint makes every REST resource and static file of that prefix unreachable: Foy authenticates the request, then answers `404`. Likewise, an extension constraint that matches a welcome-file name (`*.html` with the welcome file `index.html`) sends every path ending in `/` of that prefix to Foy, which hides a REST resource or a static directory that a later mount serves there. Keep the servlets after the other mounts (the default), or narrow the constraint to the servlets' own paths.
+
+Only the constraints of `web.xml` and `@ServletSecurity` decide this. An `AccessControl` or `RequestAuthentication` policy that goes beyond them is not consulted to choose the mount: it still applies to the requests Foy answers.
 ====
 
 [#security-keys]
