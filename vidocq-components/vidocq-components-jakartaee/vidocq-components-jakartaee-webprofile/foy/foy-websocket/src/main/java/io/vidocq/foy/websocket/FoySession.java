@@ -45,6 +45,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.Condition;
@@ -101,6 +103,15 @@ final class FoySession implements Session, WebSocketListener {
     static final Duration CLOSE_ANSWER_WAIT = Duration.ofMillis(250);
 
     /**
+     * How long a close of this side waits for its Close frame to go out before it cuts the connection
+     * ({@link WebSocketPeer#abort()}). The frame waits behind the write in progress, which a peer that reads at a
+     * trickle can hold for as long as it keeps each slice of it within the transport's write timeout: without this
+     * bound the idle timeout, the send timeout and {@code Session.close()} would end nothing meanwhile
+     * (BUG-20261212-18). A close that goes out within it is an orderly close, unchanged.
+     */
+    static final Duration CLOSE_TIMEOUT = Duration.ofSeconds(5);
+
+    /**
      * What the transport's idle bound adds to twice a timeout the application sets: its ping, at half that bound, then
      * comes 5 seconds after this session's timer expired, however short the timeout, even on a loaded machine
      * ({@link #transportIdleTimeout(long, long)}).
@@ -131,6 +142,8 @@ final class FoySession implements Session, WebSocketListener {
     private final ReentrantLock closeLock = new ReentrantLock();
     /** How long {@link #onClose} waits at most for the answer of a close in flight ({@link #CLOSE_ANSWER_WAIT}). */
     private final Duration closeAnswerWait;
+    /** How long a close of this side waits for its Close frame before it cuts the connection ({@link #CLOSE_TIMEOUT}). */
+    private volatile Duration closeTimeout = CLOSE_TIMEOUT;
     /** Signalled when the transport answered a close of this side. */
     private final Condition closeAnswered = closeLock.newCondition();
     /** A close of this side is in flight: the transport has not answered yet whether it sent its Close frame. */
@@ -204,6 +217,11 @@ final class FoySession implements Session, WebSocketListener {
         this.timer = new SessionTimer(this::idleTimedOut, task -> applicationThread("foy-websocket-timer-", task));
         this.basicRemote = new BasicRemote(this);
         this.asyncRemote = new AsyncRemote(this, container.getDefaultAsyncSendTimeout(), container.limits());
+    }
+
+    /** Sets how long a close of this side waits for its Close frame before it cuts the connection: for the tests. */
+    void closeTimeout(Duration timeout) {
+        closeTimeout = timeout;
     }
 
     /** The registered config of the endpoint: the scope of the open sessions. */
@@ -583,12 +601,21 @@ final class FoySession implements Session, WebSocketListener {
      * it leaves no reason behind, so a later close still sends its frame, and the {@link InterruptedIOException}
      * reaches the caller, its interrupt status set. {@link #onClose} waits for the answer when it comes meanwhile;
      * no lock is held while the transport writes.
+     *
+     * <p>A close whose frame has not gone out {@link #closeTimeout} after it started, held behind a send to a peer
+     * that reads at a trickle, cuts the connection ({@link #cutAfterCloseTimeout}): it is then over as a close whose
+     * write failed, so this side closed first and keeps {@code reported}, and the transport reports the cut, which
+     * ends the session. The call returns once the transport lets it go, which the cut does at once.
      */
     private void close(CloseReason wire, CloseReason reported) throws IOException {
         WebSocketPeer current = peer.get();
         if (current == null || !startClose(current, reported)) {
             return;
         }
+        // The first answer settles the close: the transport's, or the cut of the close timeout.
+        AtomicBoolean answered = new AtomicBoolean();
+        CountDownLatch returned = new CountDownLatch(1);
+        cutAfterCloseTimeout(current, answered, returned);
         CloseOutcome outcome = CloseOutcome.FAILED;
         try {
             outcome = current.close(wireCode(wire.getCloseCode().getCode()),
@@ -602,8 +629,39 @@ final class FoySession implements Session, WebSocketListener {
             }
             throw e;
         } finally {
-            settleClose(outcome);
+            returned.countDown();
+            if (answered.compareAndSet(false, true)) {
+                settleClose(outcome);
+            }
         }
+    }
+
+    /**
+     * Starts the watch of a close in flight on a virtual thread of its own: when the close has not returned within
+     * {@link #closeTimeout}, that close is over as one whose write failed, and the connection is cut
+     * ({@link WebSocketPeer#abort()}), which fails the send that held the Close frame and lets the close return. A
+     * close that returned first, or a timeout that is not positive, cuts nothing.
+     */
+    private void cutAfterCloseTimeout(WebSocketPeer current, AtomicBoolean answered, CountDownLatch returned) {
+        Duration timeout = closeTimeout;
+        if (!timeout.isPositive()) {
+            return;
+        }
+        Thread.ofVirtual().name("foy-websocket-close-timeout-" + id).start(() -> {
+            try {
+                if (returned.await(timeout.toNanos(), TimeUnit.NANOSECONDS) || !answered.compareAndSet(false, true)) {
+                    return;
+                }
+            } catch (InterruptedException _) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            settleClose(CloseOutcome.FAILED);
+            LOG.log(System.Logger.Level.WARNING, () -> "The Close frame of the WebSocket session " + id
+                    + " waited " + timeout.toMillis() + " ms behind a send its peer does not read: the connection"
+                    + " is cut without it");
+            current.abort();
+        });
     }
 
     /** How a close of this side ended, for {@link #settleClose}. */

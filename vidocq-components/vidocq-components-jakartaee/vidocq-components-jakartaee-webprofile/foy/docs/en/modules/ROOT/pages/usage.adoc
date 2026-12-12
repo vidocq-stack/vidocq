@@ -258,6 +258,7 @@ A runtime that fills `io.vidocq.foy.websocket.allowed-origins` from its own conf
 * An exception thrown by a message handler reaches `onError`; the session stays open. An exception thrown by `onOpen` reaches `onError`, then the session closes with 1011 (`onClose`: 1006). An `Error` thrown by `onOpen` (a failed static initializer) closes the session with 1011 and runs `onClose` (1006), then propagates to the transport. An `Error` thrown by a message handler reaches `onError`, then the transport closes the session with 1011 (`onClose`: 1006).
 * Once an undeploy has closed a session, an I/O failure of the connection does not reach `onError`: a server that stops before the peer answers the 1001 cuts the connection, which is not an error of the session.
 * A `SendHandler` that throws, even an `Error`, does not stall the sends queued behind it nor the session's timeouts: a send timeout still closes the session with 1001 (`onClose`: 1006).
+* [[websocket-close-timeout]]A close of the session, `Session.close(...)` or one the container initiates (the idle timeout, a send timeout, a full send queue, a message over the limit), waits at most 5 s for its Close frame to go out [.tag-new]#NEW#. The frame waits behind the send being written, which a peer that reads slowly or not at all can hold for long: past 5 s the connection is cut without it, the send fails with an `IOException`, `Session.close(...)` returns, and `onClose` hears the reason of that close (the application's own, or 1006 with `idle timeout`, `send timeout`, ...). A Close that goes out within 5 s is an orderly close, unchanged.
 
 === Limits and close codes
 
@@ -299,11 +300,11 @@ This holds also when a Close of the peer arrives just as the container or the ap
 | 1006, `the application is stopping`
 
 | The idle timeout expired
-| 1001
+| 1001; none when the close cuts a connection whose Close a send holds back past 5 s (<<websocket-close-timeout,close timeout>>)
 | 1006, `idle timeout`
 
 | An asynchronous send timed out
-| 1001
+| 1001; none when the close cuts the connection, as above
 | 1006, `send timeout`
 
 | A message over the limit

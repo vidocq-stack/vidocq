@@ -64,6 +64,8 @@ final class FakePeer implements WebSocketPeer {
     final CountDownLatch writing = new CountDownLatch(1);
     /** Counted down when a close is held ({@link #holdCloseFrames()}, {@link #holdCloseAnswers()}). */
     final CountDownLatch closeHeld = new CountDownLatch(1);
+    /** Counted down when the session cuts the connection ({@link #abort()}). */
+    final CountDownLatch aborted = new CountDownLatch(1);
 
     private final AtomicInteger inFlight = new AtomicInteger();
     private volatile boolean overlapped;
@@ -102,6 +104,17 @@ final class FakePeer implements WebSocketPeer {
         vanished = true;
         open = false;
         releaseWrites();
+    }
+
+    /**
+     * Cuts the connection, as chappe's abort does: no Close frame, the held writes and every later one fail, and a
+     * held close returns without sending its frame. The transport's report of the cut (1006) is the test's to give.
+     */
+    @Override
+    public void abort() {
+        aborted.countDown();
+        vanish();
+        releaseClose();
     }
 
     /**

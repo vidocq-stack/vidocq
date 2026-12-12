@@ -270,7 +270,41 @@ class SessionEndToEndTest {
         }
     }
 
+    /**
+     * Starts an asynchronous send far larger than the socket buffers to a peer that never reads, and sets a short
+     * idle timeout: the timeout's Close waits behind that send.
+     */
+    public static final class StalledIdleEndpoint extends EchoEndpoint {
+        @Override
+        public void onOpen(Session session, EndpointConfig config) {
+            SESSIONS.add(session);
+            session.getAsyncRemote().sendBinary(ByteBuffer.allocate(STALLED_SEND_BYTES), result ->
+                    SEND_OUTCOMES.add(result.isOK() ? new AssertionError("the asynchronous send was written")
+                            : result.getException()));
+            session.setMaxIdleTimeout(300);
+        }
+    }
+
     // ---------------------------------------------------------------- tests
+
+    /**
+     * The idle timeout of a session whose Close waits behind a send its peer does not read cuts the connection once
+     * the close timeout is over, well before the transport's write timeout would fail that send (BUG-20261212-18):
+     * the send fails, and the endpoint hears the idle timeout's 1006.
+     */
+    @Test
+    void anIdleTimeoutCutsAPeerThatDoesNotReadWithinTheCloseTimeout() throws Exception {
+        server = WebSocketTestServer.start(endpoint(StalledIdleEndpoint.class));
+        try (var _ = RawHandshake.connect(server.port(), "/echo")) {
+            assertNotNull(SESSIONS.poll(WAIT, SECONDS), "the endpoint did not open");
+
+            CloseReason heard = CLOSES.poll(3 * WAIT, SECONDS);
+
+            assertClosedByTheContainer(heard, "idle timeout");
+            assertInstanceOf(IOException.class, SEND_OUTCOMES.poll(WAIT, SECONDS), "the stalled send must fail");
+            assertTrue(ERRORS.isEmpty(), () -> "Endpoint.onError ran: " + ERRORS);
+        }
+    }
 
     /**
      * The peer reads the undeploy's 1001, the endpoint hears 1006: the container closed the session (Jakarta

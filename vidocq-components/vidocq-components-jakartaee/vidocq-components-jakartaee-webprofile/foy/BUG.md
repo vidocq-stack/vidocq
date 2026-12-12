@@ -15,6 +15,29 @@
 - Status: Fixed. The strict key lower-cases ASCII `A`-`Z` only; every other character must be the same. Behaviour
   change: a non-ASCII letter of a declared DN must also match in case (`CN=Élise` no longer matches `CN=élise`).
 
+## BUG-20261212-18 — A WebSocket close waits without limit behind a send to a slow reader
+
+- Date: 2026-12-12.
+- Symptom: the idle timeout, the asynchronous send timeout and `Session.close()` end nothing while a send to a peer
+  that reads at a trickle is being written. Their Close frame waits on Chappe's write lock, which that send holds for
+  as long as each 16 KiB slice of it completes within Chappe's write timeout: the session stays open, its single
+  timer thread is parked (no later deadline fires), the thread that called `Session.close()` is held, and the
+  application's further asynchronous sends to that session pile up. Only the undeploy cut such a connection.
+- Repro: an endpoint whose `onOpen` sends 32 MiB asynchronously and sets `setMaxIdleTimeout(300)`; a raw client
+  that completes the handshake and never reads. The idle timeout fires, and `onClose` does not run until Chappe's
+  write timeout (30 s by default) fails a slice; a peer that reads one slice per write timeout keeps it open far
+  longer. `SessionEndToEndTest.anIdleTimeoutCutsAPeerThatDoesNotReadWithinTheCloseTimeout`,
+  `FoySessionCloseTimeoutTest`.
+- Cause: `FoySession.close` calls `WebSocketPeer.close` on the caller's thread with no bound, and the SPI offered no
+  way to cut the connection; the undeploy's own fallback to Chappe's `abort()` was not reachable from the session.
+- Fix: `WebSocketPeer` gains `abort()` (a default no-op; Foy's Chappe bridge calls `WebSocket.abort()`). A close of
+  the session starts a watch on a virtual thread: when its Close has not gone out within 5 s
+  (`FoySession.CLOSE_TIMEOUT`), the close is settled as one whose write failed, so this side closed first and keeps
+  its reason, and the connection is cut. The held send fails, the close returns, Chappe reports the cut and
+  `onClose` hears the close's reason (1006 with `idle timeout`/`send timeout`, or the application's own). A close that
+  goes out within the bound is unchanged.
+- Status: Fixed.
+
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 
 - Date: 2026-12-11.

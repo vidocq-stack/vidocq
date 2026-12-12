@@ -93,6 +93,20 @@ public interface WebSocketPeer {
     boolean close(int code, String reason) throws IOException;
 
     /**
+     * Cuts the connection at once, without a Close frame and without waiting for a write in progress: for a close
+     * that cannot complete in time, because a send to a peer that reads slowly or not at all holds the connection.
+     * A send blocked on that peer fails with an {@link IOException}, and so does every later one; a
+     * {@link #close(int, String)} waiting behind it returns without sending its frame. The transport then reports
+     * the end of the connection to {@link WebSocketListener#onClose(int, String)}, with 1006, unless it had already
+     * ended. Idempotent, never throws, safe from any thread. With Chappe it is the socket's own abort.
+     *
+     * <p>By default it does nothing: a transport that cannot cut a connection leaves the close to end on its own.
+     */
+    default void abort() {
+        // a transport that cannot cut a connection lets the close end on its own
+    }
+
+    /**
      * Whether the connection is still open.
      *
      * @return {@code false} once a close frame was sent or received, or the connection broke

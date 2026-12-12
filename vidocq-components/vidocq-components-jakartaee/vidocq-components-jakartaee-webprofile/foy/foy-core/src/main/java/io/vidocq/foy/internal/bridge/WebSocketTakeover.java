@@ -727,6 +727,7 @@ final class WebSocketTakeover implements WebSocketHandler {
         @Override public boolean close(int code, String reason) throws IOException {
             return ws.sendClose(code, reason);
         }
+        @Override public void abort() { ws.abort(); }
         @Override public boolean isOpen() { return ws.isOpen(); }
         @Override public InetSocketAddress remoteAddress() { return ws.remoteAddress(); }
         @Override public boolean isSecure() { return ws.isSecure(); }
