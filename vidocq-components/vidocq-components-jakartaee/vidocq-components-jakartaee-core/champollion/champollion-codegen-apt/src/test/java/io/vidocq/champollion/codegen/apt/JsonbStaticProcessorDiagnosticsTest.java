@@ -250,6 +250,87 @@ class JsonbStaticProcessorDiagnosticsTest {
                 result.errors()::toString);
     }
 
+    /**
+     * The runtime writes a component through its adapter, serializer or number format, which the binding does not
+     * apply: the binding would write the raw value, a masked card number in clear. The annotation counts on the
+     * component, its accessor or its field (BUG-20261212-34, BUG-20261212-37).
+     */
+    @Test
+    void a_component_with_an_adapter_a_serializer_or_a_number_format_is_a_compile_error(@TempDir Path tmp)
+            throws IOException {
+        String codecs = """
+                package demo;
+                public final class Codecs {
+                    public static final class Mask implements jakarta.json.bind.adapter.JsonbAdapter<String, String> {
+                        @Override public String adaptToJson(String s) { return "****"; }
+                        @Override public String adaptFromJson(String s) { return s; }
+                    }
+                    public static final class Hide implements jakarta.json.bind.serializer.JsonbSerializer<String> {
+                        @Override
+                        public void serialize(String s, jakarta.json.stream.JsonGenerator g,
+                                              jakarta.json.bind.serializer.SerializationContext ctx) {
+                            g.write("****");
+                        }
+                    }
+                    public static final class Read implements jakarta.json.bind.serializer.JsonbDeserializer<String> {
+                        @Override
+                        public String deserialize(jakarta.json.stream.JsonParser p,
+                                                  jakarta.json.bind.serializer.DeserializationContext ctx,
+                                                  java.lang.reflect.Type t) {
+                            return p.getString();
+                        }
+                    }
+                }
+                """;
+        Compilation result = compile(tmp.resolve("out"), "demo.Codecs", codecs, "demo.Card", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Card(@jakarta.json.bind.annotation.JsonbTypeAdapter(Codecs.Mask.class) String pan) {}
+                """, "demo.OwnAccessor", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record OwnAccessor(@jakarta.json.bind.annotation.JsonbTypeAdapter(Codecs.Mask.class) String pan) {
+                    @Override public String pan() { return pan; }
+                }
+                """, "demo.Hidden", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Hidden(@jakarta.json.bind.annotation.JsonbTypeSerializer(Codecs.Hide.class) String pin) {}
+                """, "demo.Read", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Read(@jakarta.json.bind.annotation.JsonbTypeDeserializer(Codecs.Read.class) String v) {}
+                """, "demo.Priced", """
+                package demo;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Priced(@jakarta.json.bind.annotation.JsonbNumberFormat("#0.00") double price) {}
+                """);
+
+        assertFalse(result.success());
+        for (String expected : new String[] {"Card component pan carries @JsonbTypeAdapter",
+                "OwnAccessor component pan carries @JsonbTypeAdapter",
+                "Hidden component pin carries @JsonbTypeSerializer",
+                "Read component v carries @JsonbTypeDeserializer",
+                "Priced component price carries @JsonbNumberFormat"}) {
+            assertTrue(result.errors().stream().anyMatch(e -> e.contains(expected)),
+                    expected + " in " + result.errors());
+        }
+    }
+
+    /** A format the runtime does not apply to the component's type does not stop the binding. */
+    @Test
+    void a_format_that_does_not_apply_to_the_component_compiles(@TempDir Path tmp) throws IOException {
+        Compilation result = compile(tmp.resolve("out"), "demo.Labelled", """
+                package demo;
+                import jakarta.json.bind.annotation.*;
+                @io.vidocq.champollion.jsonb.spi.JsonbStatic
+                public record Labelled(@JsonbNumberFormat("#0.00") String label,
+                                       @JsonbDateFormat("yyyy") String year) {}
+                """);
+
+        assertTrue(result.success(), result.errors()::toString);
+    }
+
     /** A deserializer of an interface does not read a record named as itself: the record keeps its binding. */
     @Test
     void a_record_whose_interface_declares_a_deserializer_only_compiles(@TempDir Path tmp) throws IOException {

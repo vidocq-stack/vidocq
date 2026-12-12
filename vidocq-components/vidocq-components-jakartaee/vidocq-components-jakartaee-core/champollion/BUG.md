@@ -62,6 +62,76 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
   behaviour without a strategy. `InheritedTransientTest` (transient getter or field, `@JsonbTransient` override after
   a creator) stays green.
 
+## BUG-20261212-37 — JSON-B: the serializer or deserializer of a record component is never called
+
+- **Date**: 2026-12-12
+- **Status**: FIXED (branch `fix/champollion-record-transient-field`).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry.componentWriter`, `RuntimeReadRegistry.componentReaders`),
+  `champollion-codegen-apt` (`JsonbStaticProcessor`).
+- **Symptom**: `record Card(@JsonbTypeSerializer(Mask.class) String pan)` wrote `{"pan":"4111..."}`: the masking
+  serializer never ran, nor a `@JsonbTypeDeserializer` on a component, whatever the accessor. The same annotation on
+  a field or a getter of a class is called. The binding generated for the types a JAX-RS resource exchanges left
+  such a record to the runtime ("which the runtime does not call"), so it was ignored there too. A `@JsonbStatic`
+  binding ignored them as well, and also a component's `@JsonbTypeAdapter` and the `@JsonbNumberFormat` of a number
+  component, which the runtime applies: it wrote the raw value, a masked card number in clear; generated bindings are
+  picked up through `ServiceLoader` with no further step.
+- **Minimal reproduction**: `RecordExplicitAccessorTest.aComponentsSerializerAndDeserializerAreCalled`,
+  `RecordExplicitAccessorBindingsTest.aComponentWithASerializerKeepsTheRuntimeWhichCallsIt`,
+  `JsonbStaticProcessorDiagnosticsTest.a_component_with_an_adapter_a_serializer_or_a_number_format_is_a_compile_error`.
+- **Cause**: the writer of a component tried its adapter and its formats, not its serializer; its reader, its
+  adapter and its formats, not its deserializer. `JsonbStaticProcessor` reads no codec or number format on a
+  component.
+- **Fix**: a component's writer tries `@JsonbTypeSerializer` after the adapter, its reader `@JsonbTypeDeserializer`
+  after the adapter, on the accessor or the field, as for a getter or a field (`customSerializerWriter`,
+  `customDeserializerReader`). A `@JsonbStatic` record whose component (not transient) carries `@JsonbTypeAdapter`,
+  `@JsonbTypeSerializer`, `@JsonbTypeDeserializer`, or `@JsonbNumberFormat` on a number, on the component, its
+  accessor or its field, is a compile error naming the record, the component and the annotation, as a record that
+  declares a codec itself (BUG-20261210-26). A `@JsonbNumberFormat` on a component that is no number, or a
+  `@JsonbDateFormat` (no type a `@JsonbStatic` binding maps is a date), still compiles: the runtime ignores them too.
+- **Behaviour change**: a component's serializer and deserializer now run. A `@JsonbStatic` record carrying one of
+  these annotations on a component no longer compiles: remove `@JsonbStatic` to keep the runtime mapping. The REST
+  binding still leaves a component with a serializer or a deserializer to the runtime, which now calls it.
+- **Still open**: a `@JsonbNumberFormat` or `@JsonbNillable` on the record type or its package, which the runtime
+  applies to the components, is neither applied nor refused by a `@JsonbStatic` binding (seen in
+  `JsonbStaticProcessor`, not reproduced by a test).
+
+## BUG-20261212-34 — JSON-B: a record that declares its accessor loses the `@JsonbTransient` of its component
+
+- **Date**: 2026-12-12
+- **Status**: FIXED (branch `fix/champollion-record-transient-field`) for `@JsonbTransient`, `@JsonbProperty`,
+  `@JsonbTypeAdapter` and `@JsonbNillable`; the component annotations a `@JsonbStatic` binding cannot apply are refused
+  at compile time (BUG-20261212-37).
+- **Module**: `champollion-jsonb` (`RuntimeBindingRegistry`, `RuntimeReadRegistry`), `champollion-codegen-apt`
+  (`JsonbStaticProcessor`, `RestBindings`).
+- **Symptom**: `record Account(String login, @JsonbTransient String hash)` that declares `public String hash()`
+  itself: `toJson(new Account("a", "secret"))` gave `{"login":"a","hash":"secret"}`, and
+  `fromJson("{\"login\":\"a\",\"hash\":\"x\"}", Account.class)` read `hash` as `"x"`. The binding generated for a
+  `@JsonbStatic` record, and the one generated for a record a JAX-RS resource exchanges, wrote and read it too. The
+  same record with the accessor the compiler writes hid the component. A component that holds a secret was exposed
+  as soon as its record declared the accessor, for a defensive copy or a Javadoc.
+- **Minimal reproduction**: `RecordExplicitAccessorTest` (`champollion-jsonb`, runtime write and read),
+  `RecordExplicitAccessorBindingsTest` (`champollion-codegen-apt`, both generated bindings).
+- **Cause**: an annotation written on a record component lands on the elements it applies to (JLS 8.10.3).
+  `@JsonbTransient` applies to fields and methods, not to record components: it lands on the private field and on
+  the accessor the compiler writes, and only on the field when the record declares the accessor. The runtime
+  (`RuntimeBindingRegistry.isJsonbTransient`, which `RuntimeReadRegistry` calls), `JsonbStaticProcessor.isJsonbTransient`
+  and `RestBindings.componentProperty` looked at the component and its accessor only. `@JsonbProperty` (runtime and
+  both bindings), `@JsonbTypeAdapter` (runtime and REST binding) and `@JsonbNillable` (`@JsonbStatic` binding) had the
+  same gap; `@JsonbDateFormat`, `@JsonbNumberFormat` and `@JsonbNillable` elsewhere already looked at the field.
+- **Fix**: the annotations of a component are looked for on its accessor, its field, then the component, in one
+  place per model: `RuntimeBindingRegistry.componentMembers` (reflection, shared by the write and read registries)
+  and `RestBindings.componentMembers` (annotation processing, shared by both processors). An annotation the accessor
+  declares wins over the component's: `@JsonbProperty("a")` on the accessor and `@JsonbProperty("b")` on the
+  component name the property `a` in the runtime and in both bindings, as a getter's name wins over its field's. The
+  REST binding takes the component's adapter from the accessor or the field, as the runtime now does.
+- **Tests**: also `theAccessorsNameWinsOverTheComponents` and `aCompactConstructorKeepsTheComponentTransient`
+  (runtime), `theAccessorsNameWinsInTheRuntimeAndBothBindings` and
+  `aCompactConstructorKeepsTheComponentTransientInBothBindings` (bindings) guard that order and a record with a
+  compact constructor.
+- **Behaviour change**: on such a record, a transient component is no longer written nor read, a renamed or adapted
+  one is written and read under its name and through its adapter, and a `@JsonbNillable` one is written `null` by a
+  `@JsonbStatic` binding, as the runtime wrote it.
+
 ## BUG-20261211-33 — JSON-P: a JSON Patch walks a wide array again when one of its deepest items gets shallower
 
 - **Date**: 2026-12-11

@@ -769,8 +769,7 @@ final class RestBindings {
     /** Adds the property of {@code component}, unless it is transient; {@code null}, or why it cannot be mapped. */
     private String componentProperty(TypeElement type, javax.lang.model.element.RecordComponentElement component,
                                      List<Property> properties) {
-        List<Element> members = new ArrayList<>(List.of(component));
-        if (component.getAccessor() != null) members.add(component.getAccessor());
+        List<Element> members = componentMembers(component);
         String annotations = jsonbAnnotations(members);
         if (annotations == null) annotations = interfaceAnnotations(type, component.getAccessor());
         if (annotations != null) return annotations;
@@ -778,17 +777,14 @@ final class RestBindings {
         // A transient component is not a JSON property: the emitter passes its default to the constructor.
         if (isTransient(members)) return null;
         if (hasAnnotation(members, JSONB_TYPE_SERIALIZER) || hasAnnotation(members, JSONB_TYPE_DESERIALIZER)) {
-            return "a serializer or deserializer on a record component, which the runtime does not call";
+            return "a serializer or deserializer on a record component, which only the runtime calls";
         }
         // The runtime looks at the accessor, then at the field, where the component's annotations land.
-        Element field = ElementFilter.fieldsIn(type.getEnclosedElements()).stream()
-                .filter(f -> f.getSimpleName().contentEquals(name)).<Element>map(f -> f).findFirst()
-                .orElse(component);
-        List<Element> lookup = present(component.getAccessor(), field);
-        // The runtime takes a component's adapter from its accessor only.
-        Mapping mapping = mapping(type, component.asType(), lookup, present(component.getAccessor()), null);
+        List<Element> lookup = members.subList(0, members.size() - 1);
+        Mapping mapping = mapping(type, component.asType(), lookup, lookup, null);
         if (mapping == null) return lastReason;
-        properties.add(new Property(jsonName(members, name), component.asType(), new Member(Access.METHOD,
+        // jsonName keeps the last name it meets, the runtime the first of the accessor, the field, the component.
+        properties.add(new Property(jsonName(members.reversed(), name), component.asType(), new Member(Access.METHOD,
                 name + "()"), new Member(Access.COMPONENT, name), nillable(type, lookup), mapping, mapping));
         return null;
     }
@@ -1144,6 +1140,20 @@ final class RestBindings {
             }
         }
         return null;
+    }
+
+    /**
+     * Where the annotations of a record component are found, in the runtime's order: its accessor, its private
+     * field, the component itself, always last. An annotation written on a component lands on the field and on the
+     * accessor the compiler writes (JLS 8.10.3); when the record declares the accessor itself, it lands on the field
+     * only, and an annotation the accessor declares wins over the component's (BUG-20261212-34).
+     */
+    static List<Element> componentMembers(javax.lang.model.element.RecordComponentElement component) {
+        Element field = ElementFilter.fieldsIn(component.getEnclosingElement().getEnclosedElements()).stream()
+                .filter(f -> f.getSimpleName().contentEquals(component.getSimpleName())
+                        && !f.getModifiers().contains(Modifier.STATIC))
+                .findFirst().orElse(null);
+        return present(component.getAccessor(), field, component);
     }
 
     private static List<Element> present(Element... members) {

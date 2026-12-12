@@ -900,11 +900,7 @@ final class RuntimeBindingRegistry {
      *    {@code JsonbAdapter<Original, Adapted>}).
      */
     private java.util.Optional<BindingWriter> customAdapterWriter(RecordComponent c) {
-        var ann = c.getAnnotation(jakarta.json.bind.annotation.JsonbTypeAdapter.class);
-        if (ann == null) {
-            ann = c.getAccessor().getAnnotation(jakarta.json.bind.annotation.JsonbTypeAdapter.class);
-        }
-        return adapterWriterFromAnnotation(ann);
+        return adapterWriterFromAnnotation(componentAnnotation(c, jakarta.json.bind.annotation.JsonbTypeAdapter.class));
     }
 
     /**
@@ -1245,8 +1241,9 @@ final class RuntimeBindingRegistry {
 
     /**
      * The writer of a record component, a property like any other: {@code @JsonbTypeAdapter}, else
-     * {@code @JsonbDateFormat} or {@code @JsonbNumberFormat} on the accessor or the field (where a component's
-     * annotation lands), the record type or its package, else the config's date format, else the type's writer.
+     * {@code @JsonbTypeSerializer} (BUG-20261212-37), else {@code @JsonbDateFormat} or {@code @JsonbNumberFormat}
+     * on the accessor or the field (where a component's annotation lands), the record type or its package, else the
+     * config's date format, else the type's writer.
      */
     private BindingWriter componentWriter(Class<?> type, RecordComponent c) {
         Method accessor = c.getAccessor();
@@ -1254,6 +1251,7 @@ final class RuntimeBindingRegistry {
         var memberForDate = annotatedMember(accessor, field, jakarta.json.bind.annotation.JsonbDateFormat.class);
         var memberForNumber = annotatedMember(accessor, field, jakarta.json.bind.annotation.JsonbNumberFormat.class);
         return customAdapterWriter(c)
+                .or(() -> customSerializerWriter(accessor, field))
                 .or(() -> dateWriter(c.getType(), memberForDate, type))
                 .or(() -> globalDateWriter(c.getType()))
                 .or(() -> numberWriter(c.getType(), memberForNumber, type))
@@ -2033,23 +2031,58 @@ final class RuntimeBindingRegistry {
     }
 
     /**
-     * True if the {@link RecordComponent} or its accessor carries {@code @JsonbTransient}, or the accessor
-     * implements an interface method that does.
+     * True if the {@link RecordComponent}, its accessor or its field carries {@code @JsonbTransient}, or the
+     * accessor implements an interface method that does.
      * Spec §4.7: the annotation may be present on the component itself or on the
      * accessor method (synthetic for records).
      */
     static boolean isJsonbTransient(RecordComponent c) {
-        return c.isAnnotationPresent(jakarta.json.bind.annotation.JsonbTransient.class)
+        return componentAnnotation(c, jakarta.json.bind.annotation.JsonbTransient.class) != null
                 || isTransientAccessor(c.getDeclaringRecord(), c.getAccessor());
+    }
+
+    /**
+     * Where the annotations of a record component are found, in this order: its accessor, its private field, the
+     * component itself. An annotation written on a component lands on the field and on the accessor the compiler
+     * writes (JLS 8.10.3); when the record declares the accessor itself, it lands on the field only, and an
+     * annotation the accessor declares wins over the component's (BUG-20261212-34). The annotation processor looks
+     * in the same order ({@code RestBindings.componentMembers}).
+     */
+    static java.lang.reflect.AnnotatedElement[] componentMembers(RecordComponent c) {
+        Field field;
+        try {
+            field = c.getDeclaringRecord().getDeclaredField(c.getName());
+        } catch (NoSuchFieldException _) {
+            field = null; // every record component has its field: never reached
+        }
+        return field == null
+                ? new java.lang.reflect.AnnotatedElement[] {c.getAccessor(), c}
+                : new java.lang.reflect.AnnotatedElement[] {c.getAccessor(), field, c};
+    }
+
+    /** The first {@code annotationType} annotation of {@link #componentMembers}, or {@code null}. */
+    static <A extends java.lang.annotation.Annotation> A componentAnnotation(RecordComponent c,
+                                                                            Class<A> annotationType) {
+        for (var member : componentMembers(c)) {
+            A a = member.getAnnotation(annotationType);
+            if (a != null) return a;
+        }
+        return null;
+    }
+
+    /** The first non-empty {@code @JsonbProperty} name of {@link #componentMembers}, or {@code null}. */
+    static String componentPropertyName(RecordComponent c) {
+        for (var member : componentMembers(c)) {
+            var prop = member.getAnnotation(jakarta.json.bind.annotation.JsonbProperty.class);
+            if (prop != null && !prop.value().isEmpty()) return prop.value();
+        }
+        return null;
     }
 
     /** Renaming via {@code @JsonbProperty(name)} on a component; fallback {@code defaultName}. */
     private String jsonbName(RecordComponent c, String defaultName) {
-        var prop = c.getAnnotation(jakarta.json.bind.annotation.JsonbProperty.class);
-        if (prop != null && !prop.value().isEmpty()) return applyNamingStrategy(prop.value(), true);
-        var accessorProp = c.getAccessor().getAnnotation(jakarta.json.bind.annotation.JsonbProperty.class);
-        if (accessorProp != null && !accessorProp.value().isEmpty()) return applyNamingStrategy(accessorProp.value(), true);
-        return applyNamingStrategy(defaultName, false);
+        String name = componentPropertyName(c);
+        return name != null ? applyNamingStrategy(name, true) : applyNamingStrategy(defaultName, false);
     }
 
     /** Renaming via {@code @JsonbProperty(name)} on a field; fallback {@code defaultName}. */

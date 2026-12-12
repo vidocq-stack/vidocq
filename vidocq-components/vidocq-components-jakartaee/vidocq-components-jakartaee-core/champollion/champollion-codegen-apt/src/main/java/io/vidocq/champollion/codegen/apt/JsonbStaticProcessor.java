@@ -30,6 +30,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import io.vidocq.champollion.jsonb.spi.JsonbStatic;
 import jakarta.json.bind.annotation.JsonbNillable;
+import jakarta.json.bind.annotation.JsonbNumberFormat;
 import jakarta.json.bind.annotation.JsonbProperty;
 import jakarta.json.bind.annotation.JsonbTransient;
 import jakarta.json.bind.annotation.JsonbTypeAdapter;
@@ -74,6 +75,13 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
 
     /** Suffix of a generated binding's name, after the record's. */
     private static final String BINDING_SUFFIX = "$$Binding";
+
+    /** What precedes the name of the annotation an element carries, in a diagnostic. */
+    private static final String CARRIES = " carries @";
+
+    /** The end of the diagnostic of an annotation only the runtime applies. */
+    private static final String RUNTIME_ONLY = ", which only the runtime applies;"
+            + " remove @JsonbStatic to keep the runtime mapping";
     // Qualified names the component types are matched against.
     private static final String JAVA_LANG_STRING = "java.lang.String";
     private static final String JAVA_LANG_INTEGER = "java.lang.Integer";
@@ -294,8 +302,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         }
         String declared = declaredCodec(recordType);
         if (declared != null) {
-            error(recordType, "@JsonbStatic record carries @" + declared + ", which only the runtime applies;"
-                    + " remove @JsonbStatic to keep the runtime mapping");
+            error(recordType, "@JsonbStatic record" + CARRIES + declared + RUNTIME_ONLY);
             return;
         }
         String inherited = inheritedWriteCodec(recordType);
@@ -312,30 +319,11 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         List<? extends RecordComponentElement> comps = recordType.getRecordComponents();
 
         // Validation: components supported in M5.2.
-        // JSON-B 3.0 §3.7: two properties cannot share a JSON name; the read switch could not tell them apart.
-        java.util.Map<String, String> componentByJsonName = new java.util.HashMap<>();
-        for (var c : comps) {
-            if (isJsonbTransient(c)) continue;
-            String previous = componentByJsonName.putIfAbsent(jsonbName(c), c.getSimpleName().toString());
-            if (previous != null) {
-                error(recordType, "@JsonbStatic components " + previous + " and " + c.getSimpleName()
-                        + " have the same JSON name \"" + jsonbName(c) + "\"");
-                return;
-            }
-        }
-        for (var c : comps) {
-            if (!isSupportedComponentType(c.asType())) {
-                error(recordType,
-                        "@JsonbStatic component type not supported in M5.2: " + c.asType()
-                                + " (only primitives + String supported — containers in M5.3)");
-                return;
-            }
-            String codecEnum = enumWithDeclaredCodec(c.asType());
-            if (codecEnum != null) {
-                error(recordType, "@JsonbStatic component " + c.getSimpleName() + ": " + codecEnum
-                        + ", which only the runtime applies; remove @JsonbStatic to keep the runtime mapping");
-                return;
-            }
+        String refusal = jsonNameClash(comps);
+        for (int i = 0; refusal == null && i < comps.size(); i++) refusal = componentRefusal(simpleName, comps.get(i));
+        if (refusal != null) {
+            error(recordType, refusal);
+            return;
         }
 
         // Single emission mode: Java source compiled by javac (workspace APT-first
@@ -431,7 +419,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         if (isEnum(dt) || isStaticRecord(dt)) {
             String kind = isEnum(dt) ? "enum " : "record ";
             String declared = declaredCodec(element);
-            if (declared != null) return kind + element.getQualifiedName() + " carries @" + declared;
+            if (declared != null) return kind + element.getQualifiedName() + CARRIES + declared;
             String inherited = inheritedWriteCodec(element);
             if (inherited != null) return kind + element.getQualifiedName() + " implements " + inherited;
         }
@@ -463,18 +451,15 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
     }
 
     // ============================================================
-    // JSON-B customization annotations (component or its accessor) —
-    // ported verbatim from the former BindingBytecodeEmitter (CG-03).
+    // JSON-B customization annotations (component, its accessor or its field,
+    // RestBindings.componentMembers) — ported from the former BindingBytecodeEmitter (CG-03).
     // ============================================================
 
-    /** JSON name of a component: @JsonbProperty value if present, otherwise simpleName. */
+    /** JSON name of a component: the first non-empty @JsonbProperty value of its members, otherwise simpleName. */
     private static String jsonbName(RecordComponentElement c) {
-        var prop = c.getAnnotation(JsonbProperty.class);
-        if (prop != null && !prop.value().isEmpty()) return prop.value();
-        var accessor = c.getAccessor();
-        if (accessor != null) {
-            var pa = accessor.getAnnotation(JsonbProperty.class);
-            if (pa != null && !pa.value().isEmpty()) return pa.value();
+        for (var member : RestBindings.componentMembers(c)) {
+            var prop = member.getAnnotation(JsonbProperty.class);
+            if (prop != null && !prop.value().isEmpty()) return prop.value();
         }
         return c.getSimpleName().toString();
     }
@@ -503,7 +488,7 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             TypeElement itf = todo.poll();
             if (seen.add(itf)) {
                 String declared = declaredCodec(itf, WRITE_CODECS);
-                if (declared != null) return "interface " + itf.getQualifiedName() + " carries @" + declared;
+                if (declared != null) return "interface " + itf.getQualifiedName() + CARRIES + declared;
                 for (TypeMirror i : itf.getInterfaces()) todo.add((TypeElement) ((DeclaredType) i).asElement());
             }
         }
@@ -529,14 +514,15 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
             JsonbTypeDeserializer.class.getName());
 
     /**
-     * True if the component or its accessor carry {@code @JsonbTransient}, or the accessor implements an interface
-     * method that does: the runtime hides that component too.
+     * True if the component, its accessor or its field carry {@code @JsonbTransient}, or the accessor implements an
+     * interface method that does: the runtime hides that component too.
      */
     private boolean isJsonbTransient(RecordComponentElement c) {
-        if (c.getAnnotation(JsonbTransient.class) != null) return true;
+        for (var member : RestBindings.componentMembers(c)) {
+            if (member.getAnnotation(JsonbTransient.class) != null) return true;
+        }
         var accessor = c.getAccessor();
         if (accessor == null) return false;
-        if (accessor.getAnnotation(JsonbTransient.class) != null) return true;
         TypeElement recordType = (TypeElement) c.getEnclosingElement();
         java.util.Deque<TypeMirror> todo = new java.util.ArrayDeque<>(recordType.getInterfaces());
         while (!todo.isEmpty()) {
@@ -552,11 +538,83 @@ public final class JsonbStaticProcessor extends AbstractProcessor {
         return false;
     }
 
-    /** True if the component or its accessor carry {@code @JsonbNillable}. */
+    /**
+     * JSON-B 3.0 §3.7: two properties cannot share a JSON name; the read switch could not tell them apart. The
+     * diagnostic of the first two that do, or {@code null}.
+     */
+    private String jsonNameClash(List<? extends RecordComponentElement> comps) {
+        java.util.Map<String, String> componentByJsonName = new java.util.HashMap<>();
+        for (var c : comps) {
+            if (isJsonbTransient(c)) continue;
+            String previous = componentByJsonName.putIfAbsent(jsonbName(c), c.getSimpleName().toString());
+            if (previous != null) {
+                return "@JsonbStatic components " + previous + " and " + c.getSimpleName()
+                        + " have the same JSON name \"" + jsonbName(c) + "\"";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Why the binding of record {@code recordName} cannot map component {@code c}: a type it does not support, an
+     * enum that declares a codec, or an annotation only the runtime applies ({@link #componentCodec}); {@code null}
+     * when it can.
+     */
+    private String componentRefusal(String recordName, RecordComponentElement c) {
+        if (!isSupportedComponentType(c.asType())) {
+            return "@JsonbStatic component type not supported in M5.2: " + c.asType()
+                    + " (only primitives + String supported — containers in M5.3)";
+        }
+        String codecEnum = enumWithDeclaredCodec(c.asType());
+        if (codecEnum != null) {
+            return "@JsonbStatic component " + c.getSimpleName() + ": " + codecEnum + RUNTIME_ONLY;
+        }
+        String componentCodec = isJsonbTransient(c) ? null : componentCodec(c);
+        if (componentCodec != null) {
+            return "@JsonbStatic record " + recordName + " component " + c.getSimpleName() + CARRIES + componentCodec
+                    + RUNTIME_ONLY;
+        }
+        return null;
+    }
+
+    /**
+     * The simple name of the annotation by which the runtime writes or reads component {@code c} otherwise than by
+     * its type, which the binding does not apply, or {@code null}: {@code @JsonbTypeAdapter},
+     * {@code @JsonbTypeSerializer}, {@code @JsonbTypeDeserializer}, and {@code @JsonbNumberFormat} on a number. The
+     * binding would write the raw value, a masked one in clear (BUG-20261212-37). A {@code @JsonbDateFormat} does not
+     * count: no type a binding maps is a date.
+     */
+    private String componentCodec(RecordComponentElement c) {
+        var members = RestBindings.componentMembers(c);
+        for (var annotation : List.of(JsonbTypeAdapter.class, JsonbTypeSerializer.class, JsonbTypeDeserializer.class)) {
+            for (var member : members) {
+                if (member.getAnnotation(annotation) != null) return annotation.getSimpleName();
+            }
+        }
+        if (isNumber(c.asType())) {
+            for (var member : members) {
+                if (member.getAnnotation(JsonbNumberFormat.class) != null) return JsonbNumberFormat.class.getSimpleName();
+            }
+        }
+        return null;
+    }
+
+    /** Whether the runtime formats a value of type {@code t} by {@code @JsonbNumberFormat}: a number, boxed or not. */
+    private boolean isNumber(TypeMirror t) {
+        return switch (t.getKind()) {
+            case INT, LONG, DOUBLE, FLOAT, SHORT, BYTE -> true;
+            case DECLARED -> processingEnv.getTypeUtils().isAssignable(t,
+                    processingEnv.getElementUtils().getTypeElement("java.lang.Number").asType());
+            default -> false;
+        };
+    }
+
+    /** True if the component, its accessor or its field carry {@code @JsonbNillable}. */
     private static boolean isJsonbNillable(RecordComponentElement c) {
-        if (c.getAnnotation(JsonbNillable.class) != null) return true;
-        var accessor = c.getAccessor();
-        return accessor != null && accessor.getAnnotation(JsonbNillable.class) != null;
+        for (var member : RestBindings.componentMembers(c)) {
+            if (member.getAnnotation(JsonbNillable.class) != null) return true;
+        }
+        return false;
     }
 
     /**

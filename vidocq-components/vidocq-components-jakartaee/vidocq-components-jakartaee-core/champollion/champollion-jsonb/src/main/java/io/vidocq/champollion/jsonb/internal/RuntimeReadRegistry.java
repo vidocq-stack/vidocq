@@ -554,8 +554,11 @@ final class RuntimeReadRegistry {
         for (int i = 0; i < comps.length; i++) {
             final RecordComponent comp = comps[i];
             paramTypes[i] = comp.getType();
-            // M4.4f @JsonbTypeAdapter > M4.4d @JsonbDateFormat, @JsonbNumberFormat > M4.7 JSONB_DATE_FORMAT > runtime.
+            // M4.4f @JsonbTypeAdapter > @JsonbTypeDeserializer (BUG-20261212-37) > M4.4d @JsonbDateFormat,
+            // @JsonbNumberFormat > M4.7 JSONB_DATE_FORMAT > runtime.
             readers[i] = customAdapterReader(comp)
+                    .or(() -> customDeserializerReader(comp.getAccessor(), findFieldByName(type, comp.getName()),
+                            GenericTypes.resolve(comp.getGenericType(), type)))
                     .or(() -> componentFormatReader(type, comp))
                     .or(() -> globalDateReader(comp.getType()))
                     .orElseGet(() -> memberReader(comp.getGenericType()));
@@ -2024,17 +2027,15 @@ final class RuntimeReadRegistry {
     }
 
     /**
-     * Si le composant a {@code @JsonbTypeAdapter(class)}, retourne un reader qui :
-     * 1. instancie l'adapter (no-arg ctor),
+     * If the component has {@code @JsonbTypeAdapter(class)} (on the component, its accessor or its field), returns a
+     * reader that:
+     * 1. instantiates the adapter (no-arg ctor),
      * 2. delegates reading to the reader of the {@code Adapted} type,
-     * 3. invoque {@code adaptFromJson(adapted)} pour reconstruire l'Original.
+     * 3. calls {@code adaptFromJson(adapted)} to rebuild the Original.
      */
     private java.util.Optional<BindingReader> customAdapterReader(RecordComponent c) {
-        var direct = c.getAnnotation(jakarta.json.bind.annotation.JsonbTypeAdapter.class);
-        var fromAccessor = direct == null
-                ? c.getAccessor().getAnnotation(jakarta.json.bind.annotation.JsonbTypeAdapter.class)
-                : null;
-        return adapterReaderFromAnnotation(direct != null ? direct : fromAccessor);
+        return adapterReaderFromAnnotation(RuntimeBindingRegistry.componentAnnotation(c,
+                jakarta.json.bind.annotation.JsonbTypeAdapter.class));
     }
 
     /** @JsonbTypeAdapter sur un member (setter, field) avec repli sur underlying field. */
@@ -2107,11 +2108,8 @@ final class RuntimeReadRegistry {
     }
 
     private String jsonbName(RecordComponent c) {
-        var prop = c.getAnnotation(jakarta.json.bind.annotation.JsonbProperty.class);
-        if (prop != null && !prop.value().isEmpty()) return applyNaming(prop.value(), true);
-        var accessorProp = c.getAccessor().getAnnotation(jakarta.json.bind.annotation.JsonbProperty.class);
-        if (accessorProp != null && !accessorProp.value().isEmpty()) return applyNaming(accessorProp.value(), true);
-        return applyNaming(c.getName(), false);
+        String name = RuntimeBindingRegistry.componentPropertyName(c);
+        return name != null ? applyNaming(name, true) : applyNaming(c.getName(), false);
     }
 
     private String jsonbName(Field f) {
