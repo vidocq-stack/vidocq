@@ -54,6 +54,38 @@
   page has no class, so no `@DeclareRoles` or `@RunAs`); the deployer already keys both by servlet name, which the
   page servlet keeps.
 
+## BUG-20261212-15 — Only the first `Cookie` field is read: on HTTP/2 the session cookie can be missed
+
+- Date: 2026-12-12.
+- Symptom: `getCookies()` parsed `getHeader("Cookie")`, the first field only. An HTTP/2 client may send one `Cookie`
+  field per cookie (RFC 9113 section 8.2.3, as browsers do), and Chappe hands the fields over separately. When the
+  session cookie was not in the first field, the request had no session id from a cookie: a `;jsessionid=` of the
+  URL was used instead, which the session cookie should override, `encodeURL` kept rewriting URLs with the id, and
+  cookie sessions did not work for that client.
+- Repro: `CookieFieldsTest` (`foy-core`): a request with the fields `theme=dark` and `JSESSIONID=fromcookie` and the
+  URL id `fromurl` answered `fromurl` to `getRequestedSessionId()`, and `getCookies()` held `theme` only.
+- Cause: `HttpServletRequestImpl.getCookies` read one field.
+- Status: FIXED on `fix/foy-cookie-serialisation`. `getCookies()` parses every `Cookie` field, in the order received,
+  as one header joined with `"; "`. `getHeader("Cookie")` still answers the first field, as for any header.
+
+## BUG-20261212-14 — A `';'` in a cookie value, path, domain or attribute adds `Set-Cookie` attributes
+
+- Date: 2026-12-12.
+- Symptom: `addCookie` and the session cookie refused control characters and characters above U+00FF only, then
+  concatenated the value, path, domain and attribute values into the `Set-Cookie` line. A `';'` in any of them
+  started a new attribute: an application that copies request data into a cookie
+  (`new Cookie("theme", request.getParameter("theme"))`) let a link set `Domain`, `Path`, `Max-Age` or any other
+  attribute of that cookie (`theme=dark; Domain=example.com; Max-Age=31536000`). Other containers refuse such a value.
+- Repro: `CookieCodecSemicolonTest` and `SessionCookieConfigSemicolonTest` (`foy-core`): the cookies were serialised,
+  the session cookie settings accepted.
+- Cause: `CookieCodec.checkSerializable` applied the header value rule only, which allows `';'`; the
+  `SessionCookieConfig` setters checked nothing, so a bad session cookie setting failed only when a response sent it.
+- Status: FIXED on `fix/foy-cookie-serialisation`. `addCookie` (and the serialisation) throws
+  `IllegalArgumentException` for a `';'`, CR, LF or other control character, or a character above U+00FF, in the
+  name, value, path, domain or an attribute; the `SessionCookieConfig` setters (`setPath`, `setDomain`,
+  `setAttribute`, and the descriptor's `<cookie-config>`) apply the same rule when called. Space, `','`, `'"'` and
+  `'\'` in a value are still emitted as given (no encoding).
+
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 
 - Date: 2026-12-11.

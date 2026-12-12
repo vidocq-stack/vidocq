@@ -1105,7 +1105,9 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
 
     @Override public Cookie[] getCookies() {
         if (parsedCookies == null) {
-            parsedCookies = CookieCodec.parseCookieHeader(getHeader("Cookie"))
+            // Every Cookie field, not only the first: an HTTP/2 client may send one per cookie
+            // (RFC 9113 section 8.2.3), and Chappe hands them over as separate fields (BUG-20261212-15).
+            parsedCookies = CookieCodec.parseCookieFields(fromChappe(r -> List.copyOf(r.headers().all("Cookie"))))
                     .toArray(new Cookie[0]);
         }
         return parsedCookies.length == 0 ? null : parsedCookies;

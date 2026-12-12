@@ -355,7 +355,8 @@ class ServletStreamingEndToEndTest {
     void aFailureWhileCommittingSettlesTheHead() throws Exception {
         var flushFailure = new AtomicReference<Throwable>();
         var flushFailed = new CountDownLatch(1);
-        // The session cookie is serialised at the commit; a domain chappe cannot write fails it.
+        // The session cookie is built at the commit; a name that is no cookie name fails it (a bad
+        // domain, path or attribute is refused by the setter already).
         start("/bad-commit", new HttpServlet() {
             @Override protected void doGet(HttpServletRequest req, HttpServletResponse resp) throws IOException {
                 req.getSession(true);
@@ -368,7 +369,7 @@ class ServletStreamingEndToEndTest {
                     throw e;
                 }
             }
-        }, ctx -> ctx.sessionCookieConfigInternal().setDomain("badĀdomain"));
+        }, ctx -> ctx.sessionCookieConfigInternal().setName("badĀname"));
         try (var c = new RawClient(port)) {
             c.send("GET /bad-commit HTTP/1.1\r\nHost: localhost\r\n\r\n");
             // chappe must answer (its plain 500) rather than park on a head nobody settles.

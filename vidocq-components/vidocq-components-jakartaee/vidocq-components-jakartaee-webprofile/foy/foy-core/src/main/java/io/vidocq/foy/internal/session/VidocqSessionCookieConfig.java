@@ -20,6 +20,7 @@
 package io.vidocq.foy.internal.session;
 
 import io.vidocq.foy.internal.container.VidocqServletContext;
+import io.vidocq.foy.internal.http.CookieCodec;
 import jakarta.servlet.SessionCookieConfig;
 
 import java.util.Collections;
@@ -53,9 +54,17 @@ public final class VidocqSessionCookieConfig implements SessionCookieConfig {
     @Override public String getName() { return name; }
     @Override public void setName(String name) { checkNotInitialized(); this.name = name; }
     @Override public String getDomain() { return domain; }
-    @Override public void setDomain(String domain) { checkNotInitialized(); this.domain = domain; }
+    @Override public void setDomain(String domain) {
+        checkNotInitialized();
+        CookieCodec.checkAttributeValue("session cookie domain", domain);
+        this.domain = domain;
+    }
     @Override public String getPath() { return path; }
-    @Override public void setPath(String path) { checkNotInitialized(); this.path = path; }
+    @Override public void setPath(String path) {
+        checkNotInitialized();
+        CookieCodec.checkAttributeValue("session cookie path", path);
+        this.path = path;
+    }
     @Override public int getMaxAge() { return maxAge; }
     @Override public void setMaxAge(int maxAge) { checkNotInitialized(); this.maxAge = maxAge; }
 
@@ -95,6 +104,9 @@ public final class VidocqSessionCookieConfig implements SessionCookieConfig {
     @Override public void setAttribute(String name, String value) {
         checkNotInitialized();
         if (name == null) throw new IllegalArgumentException("name is null");
+        // Refused here rather than when the cookie is serialised, which would fail every response
+        // carrying a session cookie (BUG-20261212-14).
+        CookieCodec.checkAttributeValue("session cookie attribute", value);
         if ("Name".equalsIgnoreCase(name)) { this.name = value; return; }
         if ("Domain".equalsIgnoreCase(name)) { this.domain = value; return; }
         if ("Path".equalsIgnoreCase(name)) { this.path = value; return; }

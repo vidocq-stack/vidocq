@@ -37,6 +37,17 @@ public final class CookieCodec {
 
     private CookieCodec() {}
 
+    /**
+     * Parses every {@code Cookie} field of a request, in order. An HTTP/2 client may split the
+     * cookies into several fields (RFC 9113 section 8.2.3), which count as one joined with
+     * {@code "; "}.
+     */
+    public static List<Cookie> parseCookieFields(Iterable<String> fields) {
+        List<Cookie> out = new ArrayList<>();
+        for (String field : fields) out.addAll(parseCookieHeader(field));
+        return out;
+    }
+
     /** Parse the header {@code Cookie}: {@code name1=v1; name2=v2}. */
     public static List<Cookie> parseCookieHeader(String value) {
         List<Cookie> out = new ArrayList<>();
@@ -82,22 +93,34 @@ public final class CookieCodec {
      * Rejects, with an {@link IllegalArgumentException}, a cookie whose name, value, path, domain
      * or attributes hold CR, LF, NUL or a character above U+00FF: serialised into a
      * {@code Set-Cookie} header, such a character could split the header block (the HTTP/1.1
-     * writer emits one byte per char).
+     * writer emits one byte per char). A {@code ';'} is refused too: it separates the attributes
+     * of the line (RFC 6265 section 4.1.1), so a value such as {@code dark; Domain=example.com}
+     * would add attributes the application never set. The other characters RFC 6265 leaves out of
+     * a cookie value (space, {@code ','}, {@code '"'}, {@code '\'}) are emitted as given.
      */
     public static void checkSerializable(Cookie c) {
-        check("cookie name", c.getName());
-        check("cookie value", c.getValue());
-        check("cookie path", c.getPath());
-        check("cookie domain", c.getDomain());
+        checkAttributeValue("cookie name", c.getName());
+        checkAttributeValue("cookie value", c.getValue());
+        checkAttributeValue("cookie path", c.getPath());
+        checkAttributeValue("cookie domain", c.getDomain());
         for (var e : c.getAttributes().entrySet()) {
-            check("cookie attribute", e.getKey());
-            check("cookie attribute", e.getValue());
+            checkAttributeValue("cookie attribute", e.getKey());
+            checkAttributeValue("cookie attribute", e.getValue());
         }
     }
 
-    /** The Set-Cookie header value follows the response header rule (CHAPPE-008). */
-    private static void check(String what, String text) {
+    /**
+     * The rule of {@link #checkSerializable} for one part of a {@code Set-Cookie} line: the response
+     * header rule (CHAPPE-008), and no {@code ';'}. The message never echoes the text.
+     */
+    public static void checkAttributeValue(String what, String text) {
         HeaderSyntax.checkValue(what, text);
+        if (text == null) return;
+        int i = text.indexOf(';');
+        if (i >= 0) {
+            throw new IllegalArgumentException("illegal character ';' at index " + i + " in the " + what
+                    + ": it would start a new Set-Cookie attribute");
+        }
     }
 
     /** RFC 7231 §7.1.1.1 IMF-fixdate, e.g. {@code Sun, 06 Nov 1994 08:49:37 GMT}. */
