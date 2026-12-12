@@ -349,6 +349,22 @@ class InstanceOverridesTest {
     }
 
     @Test
+    void closingAHandleAgainLeavesALaterOverrideOfTheSameInstance() {
+        try (var container = start(true, ClockReader.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            Bean<?> clock = bean(beanManager, Clock.class);
+            StoppedClock fake = new StoppedClock();
+            var first = overrides(beanManager).override(clock, fake);
+            first.close();
+
+            try (var _ = overrides(beanManager).override(clock, fake)) {
+                first.close();
+                assertEquals(7L, reference(beanManager, ClockReader.class).read());
+            }
+        }
+    }
+
+    @Test
     void aNewContainerStartsWithoutOverrides() {
         try (var container = start(true, ClockReader.class)) {
             BeanManager beanManager = container.getBeanManager();

@@ -34,23 +34,26 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 final class InstanceOverrideTable {
 
-    private final AtomicReference<Map<BeanId, Object>> overrides = new AtomicReference<>();
+    /** Each bean's override, held by its handle: only that handle can remove it. */
+    private final AtomicReference<Map<BeanId, Handle>> overrides = new AtomicReference<>();
 
     /** The override of the bean {@code id}, or {@code null}. */
     Object get(BeanId id) {
-        Map<BeanId, Object> current = overrides.get();
-        return current == null ? null : current.get(id);
+        Map<BeanId, Handle> current = overrides.get();
+        Handle handle = current == null ? null : current.get(id);
+        return handle == null ? null : handle.instance;
     }
 
     synchronized InstanceOverrides.Handle put(BeanId id, Object instance, String beanName) {
-        Map<BeanId, Object> current = overrides.get();
+        Map<BeanId, Handle> current = overrides.get();
         if (current != null && current.containsKey(id)) {
             throw new IllegalStateException(beanName + " already has an instance override: close it first");
         }
-        Map<BeanId, Object> next = current == null ? new HashMap<>() : new HashMap<>(current);
-        next.put(id, instance);
+        Handle handle = new Handle(id, instance);
+        Map<BeanId, Handle> next = current == null ? new HashMap<>() : new HashMap<>(current);
+        next.put(id, handle);
         overrides.set(Map.copyOf(next));
-        return new Handle(id, instance);
+        return handle;
     }
 
     synchronized void clear() {
@@ -71,11 +74,11 @@ final class InstanceOverrideTable {
         @Override
         public void close() {
             synchronized (InstanceOverrideTable.this) {
-                Map<BeanId, Object> current = overrides.get();
-                if (current == null || current.get(id) != instance) {
+                Map<BeanId, Handle> current = overrides.get();
+                if (current == null || current.get(id) != this) {
                     return;
                 }
-                Map<BeanId, Object> next = new HashMap<>(current);
+                Map<BeanId, Handle> next = new HashMap<>(current);
                 next.remove(id);
                 overrides.set(next.isEmpty() ? null : Map.copyOf(next));
             }
