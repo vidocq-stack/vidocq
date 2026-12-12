@@ -58,6 +58,8 @@ java -m io.vidocq.vauban.sjar generate-key
             <goals><goal>encrypt</goal></goals>
             <configuration>
                 <keyAlias>my-key</keyAlias>
+                <!-- a file readable by the build user only, out of the project -->
+                <sjarKeyFile>${user.home}/.vauban/sjar.key</sjarKeyFile>
             </configuration>
         </execution>
     </executions>
@@ -65,9 +67,13 @@ java -m io.vidocq.vauban.sjar generate-key
 ```
 
 ```bash
-mvn package -Dvauban.sjar.key=a4b2c3d4...
+mvn package
 # The JAR is encrypted in-place — one artifact, standard Maven
 ```
+
+The key can also come from the `VAUBAN_SJAR_KEY` environment variable, or from the password of a server of
+`settings.xml` (`<sjarKeyServerId>`). Do not pass it with `-Dvauban.sjar.key`: it would be in the arguments of
+the `mvn` process, which any user of the machine can list (the goal warns when it is used).
 
 ### 4. Consumers compile normally
 
@@ -110,7 +116,7 @@ If the key is missing, Vauban prints a warning:
 | Source | Configuration | Use case |
 |--------|--------------|----------|
 | Environment variable | `VAUBAN_SJAR_KEY` (hex) | Production, CI/CD |
-| System property | `-Dvauban.sjar.key` (hex) | Maven builds |
+| Key file or `settings.xml` server | `<sjarKeyFile>` / `<sjarKeyServerId>` of `vauban:encrypt` | Maven builds |
 | Java Keystore | `-Dvauban.sjar.keystore=path -Dvauban.sjar.keypassword=pass` | Enterprise |
 | Programmatic | `SjarKeyProvider.withKey(secretKey)` | Custom vaults (HashiCorp, AWS KMS) |
 

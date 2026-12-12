@@ -526,13 +526,54 @@ The scripts start the application on the *class path*: `java $JAVA_OPTS … -cp 
 
 Runs in `package`. Encrypts the classes of the jar that are in no exported and no opened package.
 
+The key is 64 hexadecimal digits (a 256-bit AES key). Without one, the build fails. Give it with one of these [.tag-new]#NEW#:
+
+* the environment variable `VAUBAN_SJAR_KEY`, a secret variable of the CI for instance;
+* a file that holds it, named by `<sjarKeyFile>`: readable by the build user only (`chmod 600`), out of the project;
+* the password of a server of `settings.xml`, named by `<sjarKeyServerId>`. Maven decrypts it when it is encrypted with `mvn --encrypt-password`.
+
+[source,xml]
+----
+<!-- ~/.m2/settings.xml -->
+<servers>
+  <server>
+    <id>vauban-sjar</id>
+    <password>the 64 digits, or what mvn --encrypt-password gives for them</password>
+  </server>
+</servers>
+----
+
+[source,bash]
+----
+mvn package -Dvauban.sjar.keyServerId=vauban-sjar
+mvn package -Dvauban.sjar.keyFile=$HOME/.vauban/sjar.key
+VAUBAN_SJAR_KEY=<the 64 digits> mvn package
+----
+
+The goal names the source it read the key from, never the key.
+
+[WARNING]
+====
+Do not give the key itself on the command line: `-Dvauban.sjar.key=<key>` is in the arguments of the `mvn` process, and any user of the machine can read it with `ps`. A key in the POM (`<sjarKey>`, or a `vauban.sjar.key` property) is in the history of the project. Both still work, and the goal warns when it uses them. They come first, ahead of the sources above.
+
+Under `-X`, Maven prints every environment variable and every system property, `VAUBAN_SJAR_KEY` and `-Dvauban.sjar.key` included, and the interpolated POM, `<sjarKey>` included. A build that runs with `-X` takes the key from `<sjarKeyFile>` or `<sjarKeyServerId>`, which Maven never prints. The goal's own configuration, printed under `-X` too, shows `<sjarKey>` as `(hidden)`.
+====
+
 [cols="3,2,5"]
 |===
 | Parameter | Default | Description
 
+| `<sjarKeyFile>` (`-Dvauban.sjar.keyFile`)
+| none
+| A file that holds the key. Spaces and line breaks around it are ignored. A file that cannot be read fails the build. Comes before `<sjarKeyServerId>` and the environment variable. <<encrypt-explained,How does the application read it?>>
+
+| `<sjarKeyServerId>` (`-Dvauban.sjar.keyServerId`)
+| none
+| The `id` of a server of `settings.xml`: its `password` is the key. A server that does not exist fails the build. Comes before the environment variable.
+
 | `<sjarKey>` (`-Dvauban.sjar.key`)
-| the environment variable `VAUBAN_SJAR_KEY`
-| The key, 64 hexadecimal digits. Without one, the build fails. <<encrypt-explained,How does the application read it?>>
+| none
+| *Discouraged*, see the warning above. The key itself. Comes first, with a warning.
 
 | `<keyAlias>` (`-Dvauban.sjar.keyAlias`)
 | `default`

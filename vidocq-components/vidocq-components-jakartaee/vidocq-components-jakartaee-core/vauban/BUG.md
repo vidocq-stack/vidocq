@@ -5,6 +5,35 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261212-32 — `vauban:encrypt` documents the key on the command line, and Maven prints it under `-X`
+
+- **Date**: 2026-12-12
+- **Status**: FIXED on `fix/vauban-encrypt-key-source`
+- **Module**: `vauban-maven-plugin`
+- **Symptom**: the AES-256 key that protects the internal classes of an encrypted jar was a plain `String`
+  parameter bound to `vauban.sjar.key`, documented first, ahead of the `VAUBAN_SJAR_KEY` environment variable
+  (`configuration.adoc`, `plugin.xml`, the quick start of `vauban-sjar/README.md`: `mvn package
+  -Dvauban.sjar.key=…`). Passed that way, the key is in the arguments of the `mvn` process, which any user of the
+  build machine can list with `ps`. Under `-X`, Maven printed the configured mojo fields, `(f) sjarKey = <key>`.
+  The environment variable was the only other source: no key file, no `settings.xml` entry.
+- **Minimal repro**: `EncryptMojoKeySourceTest.debugDumpHidesTheKey` configures the mojo through the Plexus
+  converter Maven uses, with Maven's `DebugConfigurationListener`, and looks for the key in what it prints;
+  `keyFromUserPropertyWarns`, `keyFromParameterWarns` check the warning. By hand: `mvn -X package
+  -Dvauban.sjar.key=<key>` on a project that runs the goal, then `grep <key>` in the output.
+- **Cause**: `EncryptMojo.sjarKey` was a `String` field set by Plexus, which `DebugConfigurationListener` prints
+  with `String.valueOf`; the documentation recommended `-D`.
+- **Fix**: two new sources, `<sjarKeyFile>` (`-Dvauban.sjar.keyFile`, a file that holds the key) and
+  `<sjarKeyServerId>` (`-Dvauban.sjar.keyServerId`, the password of a server of `settings.xml`, decrypted by
+  Maven's `SettingsDecrypter`), ahead of the environment variable. `<sjarKey>` and `vauban.sjar.key` (command line
+  or POM property) still work and still come first, with a warning naming the safe sources. `<sjarKey>` is a
+  `HiddenKey` whose `toString()` is `(hidden)`; `vauban.sjar.key` is no longer bound to a field: the mojo reads it
+  from the session and the project. The key is never logged: the goal names its source, and an invalid key is
+  reported by its length, not quoted. The docs, the plugin descriptor and the example (`example-lib-securized`, a
+  key file now) no longer show `-D`.
+- **Left as is**: under `-X`, Maven itself prints every environment variable, every system property and the
+  interpolated POM, so `VAUBAN_SJAR_KEY`, `-Dvauban.sjar.key` and a `<sjarKey>${…}</sjarKey>` still show there.
+  Only the key file and the `settings.xml` server stay out of a `-X` log; `configuration.adoc` says so.
+
 ## BUG-20261210-150 — A test compilation hides the main synthetic metadata and enhancement patch when the tests run
 
 - **Date**: 2026-12-10
