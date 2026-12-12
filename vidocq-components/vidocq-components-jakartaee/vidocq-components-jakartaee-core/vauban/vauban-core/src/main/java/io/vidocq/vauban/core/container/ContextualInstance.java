@@ -47,9 +47,12 @@ final class ContextualInstance implements Supplier<Object>, Serializable {
     private final transient ManagedBean<?> bean;
     /** The binary name of the type the proxy extends or implements. */
     private final transient String proxiedTypeName;
+    /** The container's {@code instanceOverridesAllowed}, copied: the call path reads a field of this object only. */
+    private final transient boolean overridable;
 
     ContextualInstance(VaubanContainer container, ManagedBean<?> bean, Class<?> proxiedType) {
         this.container = container;
+        this.overridable = container.instanceOverridesAllowed;
         this.bean = bean;
         this.proxiedTypeName = proxiedType.getName();
     }
@@ -71,14 +74,9 @@ final class ContextualInstance implements Supplier<Object>, Serializable {
             throw new ContextNotActiveException("No context registered for scope " + scopeClass.getName()
                     + " (bean " + currentBean.getBeanClass().getName() + ")");
         }
-        if (container.instanceOverridesAllowed) {
-            Object override = container.instanceOverrides.get(currentBean.descriptor().id());
+        if (overridable) {
+            Object override = override(currentBean, ctx);
             if (override != null) {
-                // The override stands for the contextual instance: it answers only where the bean would.
-                if (!ctx.isActive()) {
-                    throw new ContextNotActiveException("The context of scope " + scopeClass.getName()
-                            + " is not active (bean " + currentBean.getBeanClass().getName() + ", overridden)");
-                }
                 return override;
             }
         }
@@ -89,6 +87,20 @@ final class ContextualInstance implements Supplier<Object>, Serializable {
      * Refuses a stream that carries a contextual instance itself rather than its form: none is ever written, and its
      * fields would read back {@code null}.
      */
+    /**
+     * The instance override of {@code currentBean}, or {@code null}. It stands for the contextual instance, so it
+     * answers only where the bean would: in an active context. Kept out of {@link #get()}, whose size the JIT weighs
+     * on every client proxy call (BENCH-20261212-01).
+     */
+    private Object override(ManagedBean<?> currentBean, jakarta.enterprise.context.spi.Context ctx) {
+        Object override = container.instanceOverrides.get(currentBean.descriptor().id());
+        if (override != null && !ctx.isActive()) {
+            throw new ContextNotActiveException("The context of scope " + currentBean.getScope().getName()
+                    + " is not active (bean " + currentBean.getBeanClass().getName() + ", overridden)");
+        }
+        return override;
+    }
+
     @Serial
     private void readObject(ObjectInputStream in) throws InvalidObjectException {
         throw new InvalidObjectException("a contextual instance is read through its serial form only");
