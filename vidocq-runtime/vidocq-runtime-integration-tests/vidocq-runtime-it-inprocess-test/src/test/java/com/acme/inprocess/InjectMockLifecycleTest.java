@@ -48,6 +48,33 @@ class InjectMockLifecycleTest {
     }
 
     @Test
+    void afterAFailedTestTheRealBeanAnswers() {
+        TestExecutionSummary result = run(FailingMockedFixture.class);
+
+        assertAll(() -> assertEquals(1, result.getTotalFailureCount(), () -> failures(result)),
+                () -> assertEquals("hello", service.greet()));
+    }
+
+    @Test
+    void afterAFailedBeforeEachTheRealBeanAnswers() {
+        TestExecutionSummary result = run(FailingBeforeEachFixture.class);
+
+        assertAll(() -> assertEquals(1, result.getTotalFailureCount(), () -> failures(result)),
+                () -> assertEquals("hello", service.greet()));
+    }
+
+    @Test
+    void aClassThatIsNotAVidocqTestIsRefused() {
+        TestExecutionSummary result = run(PlainMockFixture.class);
+
+        String message = failures(result);
+        assertAll(() -> assertEquals(1, result.getTotalFailureCount(), message),
+                () -> assertTrue(message.contains("PlainMockFixture.greetings")
+                        && message.contains("needs the in-process @VidocqTest"), message),
+                () -> assertEquals("hello", service.greet()));
+    }
+
+    @Test
     void aRefusedFieldLeavesNoMockBehind() {
         TestExecutionSummary result = run(TwoMocksOfOneBeanFixture.class);
 

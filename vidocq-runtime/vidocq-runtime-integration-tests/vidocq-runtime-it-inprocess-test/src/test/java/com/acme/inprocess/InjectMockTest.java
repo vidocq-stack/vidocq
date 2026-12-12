@@ -22,6 +22,7 @@ package com.acme.inprocess;
 import io.vidocq.runtime.junit.VidocqApplication;
 import io.vidocq.runtime.junit.VidocqTest;
 import io.vidocq.runtime.junit.mockito.InjectMock;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -36,6 +37,18 @@ class InjectMockTest {
     @InjectMock
     GreetingService greetings;
 
+    @InjectMock
+    Forecast forecast;
+
+    @InjectMock
+    Visitor visitor;
+
+    @Inject
+    GreetingService injected;
+
+    @Inject
+    Forecast injectedForecast;
+
     @Test
     void theFieldHoldsAMock() {
         assertTrue(mockingDetails(greetings).isMock());
@@ -49,5 +62,26 @@ class InjectMockTest {
 
         assertEquals(200, response.status(), application.log());
         assertEquals("mocked", response.body());
+    }
+
+    @Test
+    void anInjectedFieldOfTheTestCallsTheMock() {
+        when(greetings.greet()).thenReturn("mocked");
+
+        assertEquals("mocked", injected.greet());
+    }
+
+    @Test
+    void aProducedInterfaceIsMocked() {
+        when(forecast.today()).thenReturn("rain");
+
+        assertEquals("rain", injectedForecast.today());
+    }
+
+    @Test
+    void aRequestScopedBeanIsMockedInTheRequestsOfTheApplication(VidocqApplication application) {
+        when(visitor.name()).thenReturn("Ada");
+
+        assertEquals("Ada", application.get("/api/greeting/visitor").body(), application.log());
     }
 }

@@ -169,7 +169,9 @@ It comes with `vidocq-runtime-junit-mockito`, a test dependency that brings `vid
 (`org.mockito:mockito-core` 5, at the version it was built with). Mockito is the one library outside the Jakarta and
 MicroProfile APIs that a Vidocq module depends on here: it builds the mocks, at test time only, and nothing of it
 ships with the application. Mockito asks to be loaded as an agent; without that, the JDK warns that an agent was
-loaded dynamically. The fix Mockito documents, in the pom of the application:
+loaded dynamically. The fix Mockito documents, in the pom of the application; `vidocq-runtime-parent` gives the
+empty `argLine` property and the version of `maven-dependency-plugin` (an application without that parent declares
+`<argLine></argLine>` in its properties, or Surefire passes `@{argLine}` as is and the test JVM does not start):
 
 [source,xml]
 ----
@@ -205,8 +207,8 @@ loaded dynamically. The fix Mockito documents, in the pom of the application:
 * **The mock answers without the bean's interceptors**: no transaction, security check or fault tolerance around it.
 * **What the bean declares still runs on the real instance**: its observer methods are notified, its producer methods
   and fields produce, its disposers dispose. A mocked bean that observes an event still reacts to it.
-* **In-process only**: under `@VidocqIntegrationTest` the application runs in another JVM, and a field annotated
-  `@InjectMock` fails the test.
+* **In-process only**: a field annotated `@InjectMock` in a class that is not a bean of the running application, a
+  `@VidocqIntegrationTest` or a plain test, fails the test, even while the application of another class still runs.
 * The in-process `@VidocqTest` starts the container with `vauban.instance-overrides=true` (Vauban's
   xref:{page-component-version}@vauban::reference.adoc#instance-overrides[instance overrides]); a deployed
   application never has it.

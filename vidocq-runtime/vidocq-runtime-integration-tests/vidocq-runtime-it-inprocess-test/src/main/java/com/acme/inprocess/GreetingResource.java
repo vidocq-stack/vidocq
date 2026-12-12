@@ -32,9 +32,19 @@ public class GreetingResource {
     @Inject
     GreetingService service;
 
+    @Inject
+    Visitor visitor;
+
     @GET
     @Produces(MediaType.TEXT_PLAIN)
     public String greeting() {
         return service.greet();
+    }
+
+    @GET
+    @Path("/visitor")
+    @Produces(MediaType.TEXT_PLAIN)
+    public String visitor() {
+        return visitor.name();
     }
 }

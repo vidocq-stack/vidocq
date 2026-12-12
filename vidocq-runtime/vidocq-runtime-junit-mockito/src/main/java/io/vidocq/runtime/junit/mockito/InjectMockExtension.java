@@ -48,16 +48,20 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
     private static final ExtensionContext.Namespace NAMESPACE =
             ExtensionContext.Namespace.create(InjectMockExtension.class);
     private static final String HANDLES = "handles";
+    private static final String NOT_IN_PROCESS = "the test class is not a bean of the application: @InjectMock needs"
+            + " the in-process @VidocqTest, not @VidocqIntegrationTest or a plain test";
 
     @Override
     public void beforeEach(ExtensionContext context) {
         ExtensionContext.Store store = context.getStore(NAMESPACE);
         if (store.get(HANDLES) != null) {
-            return; // JUnit registers the extension once per class; a second call would mock twice
+            return; // also registered with @RegisterExtension: the fields are mocked once
         }
         Object testInstance = context.getRequiredTestInstance();
         List<Field> fields = AnnotationSupport.findAnnotatedFields(testInstance.getClass(), InjectMock.class);
+        // In the store before the first override: whatever stops the loop, even an Error, afterEach closes them.
         Deque<InstanceOverrides.Handle> handles = new ArrayDeque<>();
+        store.put(HANDLES, handles);
         try {
             for (Field field : fields) {
                 handles.push(mock(testInstance, field));
@@ -69,7 +73,6 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
             }
             throw failure;
         }
-        store.put(HANDLES, handles);
     }
 
     @Override
@@ -89,6 +92,10 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
                 throw new IllegalStateException("the field must be neither static nor final");
             }
             BeanManager beanManager = beanManager();
+            if (beanManager.getBeans(testInstance.getClass()).isEmpty()) {
+                // Another class's application, still running in this JVM: its beans are not this test's.
+                throw new IllegalStateException(NOT_IN_PROCESS);
+            }
             if (!(beanManager instanceof InstanceOverrides overrides)) {
                 throw new IllegalStateException("the application under test does not run on Vauban");
             }
@@ -126,8 +133,7 @@ public final class InjectMockExtension implements BeforeEachCallback, AfterEachC
         try {
             return CDI.current().getBeanManager();
         } catch (IllegalStateException noContainer) {
-            throw new IllegalStateException("no application runs in this JVM: @InjectMock needs the in-process"
-                    + " @VidocqTest, not @VidocqIntegrationTest", noContainer);
+            throw new IllegalStateException(NOT_IN_PROCESS, noContainer);
         }
     }
 

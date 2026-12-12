@@ -48,6 +48,9 @@
              its build writes an application with no bean index, which starts without its beans (BUG-20261025-06).
              VS Code's Java extension turns them on by itself. -->
         <m2e.apt.activation>jdt_apt</m2e.apt.activation>
+        <!-- Empty, so that <argLine>@{argLine} -javaagent:...</argLine> (Mockito as an agent for @InjectMock) starts
+             the test JVM without JaCoCo too: without the property, Surefire passes "@{argLine}" as is. -->
+        <argLine></argLine>
     </properties>
 
     <dependencyManagement>
@@ -120,6 +123,12 @@
                             <vidocq.test.runtimePath>${vidocq.test.runtimePath}</vidocq.test.runtimePath>
                         </systemPropertyVariables>
                     </configuration>
+                </plugin>
+                <!-- dependency:properties gives ${org.mockito:mockito-core:jar}, the path of Mockito's agent. -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-dependency-plugin</artifactId>
+                    <version>3.8.1</version>
                 </plugin>
                 <plugin>
                     <groupId>org.apache.maven.plugins</groupId>

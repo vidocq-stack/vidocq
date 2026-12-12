@@ -199,6 +199,22 @@ class ApplicationBomAndParentTest {
     }
 
     /**
+     * {@code @InjectMock}: Mockito runs as an agent through {@code <argLine>@{argLine} -javaagent:...</argLine>}
+     * and {@code dependency:properties}. Without an {@code argLine} property, Surefire passes {@code @{argLine}} as
+     * is and the test JVM does not start.
+     */
+    @Test
+    void theApplicationParentLetsMockitoRunAsAnAgent() throws Exception {
+        Element project = pom(ROOT.resolve("vidocq-runtime-parent")).getDocumentElement();
+
+        assertFalse(elements(project, "properties", "argLine").isEmpty(), "no argLine property");
+        assertTrue(elements(project, "build", "pluginManagement", "plugins", "plugin").stream()
+                        .anyMatch(p -> "maven-dependency-plugin".equals(child(p, "artifactId"))
+                                && !elements(p, "version").isEmpty()),
+                "maven-dependency-plugin has no version");
+    }
+
+    /**
      * An application inherits this parent, and {@code ${project.version}} is then the application's version: a
      * version of the parent's own artifacts written that way names an artifact that does not exist (the build-order
      * dependency of the compiler plugin on {@code vidocq-runtime-core-codegen}, 2026-12-05). Comments aside.
