@@ -19,6 +19,7 @@
  */
 package io.vidocq.vauban.core.container;
 
+import io.vidocq.vauban.api.InstanceOverrides;
 import io.vidocq.vauban.core.annotation.AnnotationKey;
 import io.vidocq.vauban.core.annotation.AnnotationTypes;
 import io.vidocq.vauban.core.context.CreationalContextImpl;
@@ -60,7 +61,7 @@ import java.util.function.Predicate;
  * serializable class only.</p>
  */
 @SuppressWarnings("java:S3776") // CDI container logic has inherent complexity
-public final class VaubanBeanManager implements BeanManager, io.vidocq.vauban.api.InstanceOverrides, Serializable {
+public final class VaubanBeanManager implements BeanManager, InstanceOverrides, Serializable {
 
     @Serial
     private static final long serialVersionUID = 1L;
@@ -151,12 +152,12 @@ public final class VaubanBeanManager implements BeanManager, io.vidocq.vauban.ap
     }
 
     @Override
-    public java.util.List<Class<?>> overridableTypes(Bean<?> bean) {
+    public List<Class<?>> overridableTypes(Bean<?> bean) {
         return container.overridableTypes(bean);
     }
 
     @Override
-    public io.vidocq.vauban.api.InstanceOverrides.Handle override(Bean<?> bean, Object instance) {
+    public InstanceOverrides.Handle override(Bean<?> bean, Object instance) {
         return container.override(bean, instance);
     }
 

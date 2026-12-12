@@ -1504,7 +1504,6 @@ public final class VaubanContainer implements AutoCloseable {
         running = false;
         
         interceptorWrapper.clearProxyCache();
-        instanceOverrides.clear();
 
         // CDI lifecycle events: fire @Shutdown and @BeforeDestroyed/@Destroyed
         fireAtShutdown("Shutdown", new jakarta.enterprise.event.Shutdown());
@@ -1520,6 +1519,8 @@ public final class VaubanContainer implements AutoCloseable {
 
         fireAtShutdown("@Destroyed(ApplicationScoped.class)", new Object(),
                 jakarta.enterprise.context.Destroyed.Literal.of(jakarta.enterprise.context.ApplicationScoped.class));
+        // After the shutdown observers, which still reach an override a test left open, as every call before them did
+        instanceOverrides.clear();
     }
 
     /** See {@link io.vidocq.vauban.api.InstanceOverrides#overridableTypes}. */
@@ -1554,7 +1555,12 @@ public final class VaubanContainer implements AutoCloseable {
             throw new IllegalStateException("instance overrides are off in this container: build it with"
                     + " instanceOverrides(true) or set " + VaubanSeContainerInitializer.INSTANCE_OVERRIDES);
         }
+        if (!running) {
+            throw new IllegalStateException("an instance override needs a running container: this one is closed");
+        }
         ManagedBean<?> managed = ownNormalScoped(bean);
+        java.util.Objects.requireNonNull(instance,
+                () -> "an instance override of " + bean.getBeanClass().getName() + " needs an instance, not null");
         List<Class<?>> types = overridableTypes(managed);
         for (Class<?> type : types) {
             if (!type.isInstance(instance)) {

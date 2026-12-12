@@ -31,18 +31,19 @@ import java.util.Map;
 
 public final class VaubanSeContainerInitializer extends SeContainerInitializer {
 
+    /**
+     * The property that lets a test put an instance behind the client proxies of a bean
+     * ({@link io.vidocq.vauban.api.InstanceOverrides}): {@code true}, or a string that says {@code true} or
+     * {@code false} in any case. Any other value stops the start.
+     */
+    public static final String INSTANCE_OVERRIDES = "io.vidocq.vauban.instanceOverrides";
+
     private final List<Class<?>> beanClasses = new ArrayList<>();
     private final List<SyntheticPackage> packages = new ArrayList<>();
     private final List<Class<?>> selectedAlternatives = new ArrayList<>();
     private final List<Class<? extends Annotation>> selectedAlternativeStereotypes = new ArrayList<>();
     private ClassLoader classLoader;
     private boolean discoveryDisabled = false;
-    /**
-     * The property that lets a test put an instance behind the client proxies of a bean
-     * ({@link io.vidocq.vauban.api.InstanceOverrides}): {@code true} or {@code "true"}.
-     */
-    public static final String INSTANCE_OVERRIDES = "io.vidocq.vauban.instanceOverrides";
-
     private final Map<String, Object> properties = new HashMap<>();
 
     /** A package of the synthetic bean archive, with its sub-packages or alone. */
@@ -165,11 +166,21 @@ public final class VaubanSeContainerInitializer extends SeContainerInitializer {
         for (var cls : beanClasses) {
             builder.addSyntheticArchiveClass(cls);
         }
-        Object overrides = properties.get(INSTANCE_OVERRIDES);
-        builder.instanceOverrides(Boolean.TRUE.equals(overrides) || "true".equals(overrides));
+        builder.instanceOverrides(instanceOverrides(properties.get(INSTANCE_OVERRIDES)));
         selectedAlternatives.forEach(builder::selectAlternative);
         selectedAlternativeStereotypes.forEach(builder::selectAlternativeStereotype);
 
         return new VaubanSeContainer(builder.build());
+    }
+
+    /** The value of {@link #INSTANCE_OVERRIDES}: absent is off, anything but a boolean is an error, not off. */
+    private static boolean instanceOverrides(Object value) {
+        return switch (value) {
+            case null -> false;
+            case Boolean on -> on;
+            case String text when "true".equalsIgnoreCase(text.strip()) -> true;
+            case String text when "false".equalsIgnoreCase(text.strip()) -> false;
+            default -> throw new IllegalArgumentException(INSTANCE_OVERRIDES + " must be true or false, not " + value);
+        };
     }
 }

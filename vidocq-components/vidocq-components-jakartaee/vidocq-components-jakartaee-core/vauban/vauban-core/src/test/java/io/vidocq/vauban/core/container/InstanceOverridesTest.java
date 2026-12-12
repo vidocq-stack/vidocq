@@ -21,10 +21,13 @@ package io.vidocq.vauban.core.container;
 
 import io.vidocq.vauban.api.InstanceOverrides;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.BeforeDestroyed;
 import jakarta.enterprise.context.ContextNotActiveException;
 import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.context.RequestScoped;
 import jakarta.enterprise.context.control.RequestContextController;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.Shutdown;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.Produces;
 import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
@@ -38,8 +41,11 @@ import jakarta.inject.Inject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
@@ -84,6 +90,15 @@ class InstanceOverridesTest {
         @Override
         public String greet(String name) {
             return "real " + name;
+        }
+    }
+
+    /** A final bean class: its client proxy extends the nearest class above it. */
+    @ApplicationScoped
+    public static final class FinalGreeter implements Greeter {
+        @Override
+        public String greet(String name) {
+            return "final " + name;
         }
     }
 
@@ -143,6 +158,23 @@ class InstanceOverridesTest {
         }
     }
 
+    /** Reads the clock from the shutdown observers, after a test left an override open. */
+    @ApplicationScoped
+    public static class ShutdownWitness {
+        static final List<String> SEEN = new CopyOnWriteArrayList<>();
+
+        @Inject
+        Clock clock;
+
+        void onShutdown(@Observes Shutdown shutdown) {
+            SEEN.add("Shutdown " + clock.now());
+        }
+
+        void beforeDestroyed(@Observes @BeforeDestroyed(ApplicationScoped.class) Object event) {
+            SEEN.add("BeforeDestroyed " + clock.now());
+        }
+    }
+
     @Test
     void theBeanManagerOffersOverrides() {
         try (var container = start(false)) {
@@ -196,6 +228,22 @@ class InstanceOverridesTest {
 
             assertEquals(GreeterBean.class,
                     overrides(beanManager).overridableTypes(bean(beanManager, Greeter.class)).getFirst());
+        }
+    }
+
+    @Test
+    void aFinalBeanClassIsOverriddenThroughTheClassAboveIt() {
+        try (var container = start(true, FinalGreeter.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            Bean<?> greeter = bean(beanManager, Greeter.class);
+            Greeter proxy = (Greeter) beanManager.getReference(greeter, Greeter.class,
+                    beanManager.createCreationalContext(greeter));
+
+            assertEquals(List.of(Object.class, Greeter.class), overrides(beanManager).overridableTypes(greeter));
+            try (var _ = overrides(beanManager).override(greeter, (Greeter) name -> "fake " + name)) {
+                assertEquals("fake you", proxy.greet("you"));
+            }
+            assertEquals("final you", proxy.greet("you"));
         }
     }
 
@@ -299,6 +347,136 @@ class InstanceOverridesTest {
             IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
                     () -> overrides.override(tool, instance));
             assertTrue(failure.getMessage().contains("Dependent"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void theInitializerPropertyIgnoresCase() {
+        try (var se = new VaubanSeContainerInitializer().disableDiscovery().addBeanClasses(Clock.class)
+                .addProperty(VaubanSeContainerInitializer.INSTANCE_OVERRIDES, "TRUE").initialize()) {
+            BeanManager beanManager = se.getBeanManager();
+
+            assertDoesNotThrow(() -> overrides(beanManager).override(bean(beanManager, Clock.class), new StoppedClock())
+                    .close());
+        }
+    }
+
+    @Test
+    void anInitializerPropertyThatIsNoBooleanIsRefused() {
+        var initializer = new VaubanSeContainerInitializer().disableDiscovery().addBeanClasses(Clock.class)
+                .addProperty(VaubanSeContainerInitializer.INSTANCE_OVERRIDES, "yes");
+
+        IllegalArgumentException failure = assertThrows(IllegalArgumentException.class, initializer::initialize);
+
+        assertTrue(failure.getMessage().contains(VaubanSeContainerInitializer.INSTANCE_OVERRIDES)
+                && failure.getMessage().contains("yes"), failure.getMessage());
+    }
+
+    @Test
+    void aNullInstanceIsRefusedWithItsBean() {
+        try (var container = start(true)) {
+            BeanManager beanManager = container.getBeanManager();
+            InstanceOverrides overrides = overrides(beanManager);
+            Bean<?> clock = bean(beanManager, Clock.class);
+
+            NullPointerException failure = assertThrows(NullPointerException.class,
+                    () -> overrides.override(clock, null));
+
+            assertTrue(failure.getMessage() != null && failure.getMessage().contains(Clock.class.getName()),
+                    String.valueOf(failure.getMessage()));
+        }
+    }
+
+    @Test
+    void aClosedContainerRefusesAnOverride() {
+        var container = start(true);
+        BeanManager beanManager = container.getBeanManager();
+        InstanceOverrides overrides = overrides(beanManager);
+        Bean<?> clock = bean(beanManager, Clock.class);
+        StoppedClock stopped = new StoppedClock();
+        container.close();
+
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> overrides.override(clock, stopped));
+
+        assertTrue(failure.getMessage().contains("closed"), failure.getMessage());
+    }
+
+    @Test
+    void theShutdownObserversStillSeeAnOverrideLeftOpen() {
+        ShutdownWitness.SEEN.clear();
+        try (var container = start(true, ShutdownWitness.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            overrides(beanManager).override(bean(beanManager, Clock.class), new StoppedClock());
+        }
+
+        List<String> seen = List.copyOf(ShutdownWitness.SEEN);
+        assertEquals(List.of("Shutdown 7", "BeforeDestroyed 7"), seen);
+    }
+
+    @Test
+    void aThreadThatCalledBeforeTheOverrideSeesItOnItsNextCall() throws InterruptedException {
+        try (var container = start(true, ClockReader.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            ClockReader reader = reference(beanManager, ClockReader.class);
+            CountDownLatch calledOnce = new CountDownLatch(1);
+            CountDownLatch overridden = new CountDownLatch(1);
+            AtomicLong before = new AtomicLong();
+            AtomicLong after = new AtomicLong();
+            Thread request = Thread.ofVirtual().start(() -> {
+                before.set(reader.read());
+                calledOnce.countDown();
+                try {
+                    overridden.await();
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                after.set(reader.read());
+            });
+            calledOnce.await();
+
+            try (var _ = overrides(beanManager).override(bean(beanManager, Clock.class), new StoppedClock())) {
+                overridden.countDown();
+                request.join();
+            }
+            assertEquals(42L, before.get());
+            assertEquals(7L, after.get());
+        }
+    }
+
+    @Test
+    void aRequestActiveOnAnotherThreadSeesTheOverride() throws InterruptedException {
+        try (var container = start(true, Visit.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            Visit visit = reference(beanManager, Visit.class);
+            RequestContextController request = beanManager.createInstance().select(RequestContextController.class)
+                    .get();
+            CountDownLatch active = new CountDownLatch(1);
+            CountDownLatch overridden = new CountDownLatch(1);
+            AtomicReference<String> before = new AtomicReference<>();
+            AtomicReference<String> after = new AtomicReference<>();
+            Thread worker = Thread.ofVirtual().start(() -> {
+                request.activate();
+                try {
+                    before.set(visit.who());
+                    active.countDown();
+                    overridden.await();
+                    after.set(visit.who());
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    request.deactivate();
+                }
+            });
+            active.await();
+
+            try (var _ = overrides(beanManager).override(bean(beanManager, Visit.class), new FakeVisit())) {
+                overridden.countDown();
+                worker.join();
+            }
+            assertEquals("real visitor", before.get());
+            assertEquals("fake visitor", after.get());
         }
     }
 

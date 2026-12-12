@@ -50,7 +50,9 @@ public interface InstanceOverrides {
      * @throws IllegalArgumentException when {@code bean} is not a normal-scoped bean of this container, or when
      *                                  {@code instance} is not an instance of every type of
      *                                  {@link #overridableTypes(Bean)}
-     * @throws IllegalStateException    when overrides are off in this container, or when {@code bean} already has one
+     * @throws IllegalStateException    when overrides are off in this container, when the container is closed, or
+     *                                  when {@code bean} already has one
+     * @throws NullPointerException     when {@code instance} is {@code null}
      */
     Handle override(Bean<?> bean, Object instance);
 
