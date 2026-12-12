@@ -152,17 +152,12 @@ public final class VaubanBeanManager implements BeanManager, io.vidocq.vauban.ap
 
     @Override
     public java.util.List<Class<?>> overridableTypes(Bean<?> bean) {
-        return java.util.List.of(bean.getBeanClass());
+        return container.overridableTypes(bean);
     }
 
     @Override
     public io.vidocq.vauban.api.InstanceOverrides.Handle override(Bean<?> bean, Object instance) {
-        if (!container.instanceOverridesAllowed) {
-            throw new IllegalStateException("instance overrides are off in this container: build it with"
-                    + " instanceOverrides(true) or set io.vidocq.vauban.instanceOverrides");
-        }
-        ManagedBean<?> managed = (ManagedBean<?>) bean;
-        return container.instanceOverrides.put(managed.descriptor().id(), instance, bean.getBeanClass().getName());
+        return container.override(bean, instance);
     }
 
     /** The container's request context, for the built-in {@code @ActivateRequestContext} interceptor. */

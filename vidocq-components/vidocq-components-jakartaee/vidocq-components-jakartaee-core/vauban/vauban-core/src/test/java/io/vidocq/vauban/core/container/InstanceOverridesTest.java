@@ -21,12 +21,29 @@ package io.vidocq.vauban.core.container;
 
 import io.vidocq.vauban.api.InstanceOverrides;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.context.ContextNotActiveException;
+import jakarta.enterprise.context.Dependent;
+import jakarta.enterprise.context.RequestScoped;
+import jakarta.enterprise.context.control.RequestContextController;
+import jakarta.enterprise.inject.Instance;
+import jakarta.enterprise.inject.Produces;
+import jakarta.enterprise.inject.build.compatible.spi.BuildCompatibleExtension;
+import jakarta.enterprise.inject.build.compatible.spi.Parameters;
+import jakarta.enterprise.inject.build.compatible.spi.Synthesis;
+import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
+import jakarta.enterprise.inject.build.compatible.spi.SyntheticComponents;
 import jakarta.enterprise.inject.spi.Bean;
 import jakarta.enterprise.inject.spi.BeanManager;
+import jakarta.inject.Inject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,6 +62,84 @@ class InstanceOverridesTest {
         @Override
         public long now() {
             return 7L;
+        }
+    }
+
+    @ApplicationScoped
+    public static class ClockReader {
+        @Inject
+        Clock clock;
+
+        public long read() {
+            return clock.now();
+        }
+    }
+
+    public interface Greeter {
+        String greet(String name);
+    }
+
+    @ApplicationScoped
+    public static class GreeterBean implements Greeter {
+        @Override
+        public String greet(String name) {
+            return "real " + name;
+        }
+    }
+
+    @RequestScoped
+    public static class Visit {
+        public String who() {
+            return "real visitor";
+        }
+    }
+
+    public static class FakeVisit extends Visit {
+        @Override
+        public String who() {
+            return "fake visitor";
+        }
+    }
+
+    @Dependent
+    public static class Tool {
+    }
+
+    @Dependent
+    public static class Producers {
+        @Produces
+        @ApplicationScoped
+        Supplier<String> words() {
+            return () -> "real words";
+        }
+    }
+
+    /** A synthetic bean: no bean defining annotation, {@link GadgetBce} makes it one. */
+    public static class Gadget {
+        public String name() {
+            return "real gadget";
+        }
+    }
+
+    public static class FakeGadget extends Gadget {
+        @Override
+        public String name() {
+            return "fake gadget";
+        }
+    }
+
+    public static class GadgetCreator implements SyntheticBeanCreator<Gadget> {
+        @Override
+        public Gadget create(Instance<Object> lookup, Parameters params) {
+            return new Gadget();
+        }
+    }
+
+    public static class GadgetBce implements BuildCompatibleExtension {
+        @Synthesis
+        public void synthesize(SyntheticComponents components) {
+            components.addBean(Gadget.class).type(Gadget.class).scope(ApplicationScoped.class)
+                    .createWith(GadgetCreator.class);
         }
     }
 
@@ -77,6 +172,191 @@ class InstanceOverridesTest {
         }
     }
 
+    @Test
+    void anApplicationScopedOverrideIsSeenThroughAnInjectedProxy() {
+        try (var container = start(true, ClockReader.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            ClockReader reader = reference(beanManager, ClockReader.class);
+
+            var handle = overrides(beanManager).override(bean(beanManager, Clock.class), new StoppedClock());
+            assertEquals(7L, reader.read());
+
+            handle.close();
+            assertEquals(42L, reader.read());
+        }
+    }
+
+    @Test
+    void theOverridableTypesOfASubclassProxyStartWithTheProxiedClass() {
+        try (var container = start(true, GreeterBean.class)) {
+            BeanManager beanManager = container.getBeanManager();
+
+            assertEquals(GreeterBean.class,
+                    overrides(beanManager).overridableTypes(bean(beanManager, Greeter.class)).getFirst());
+        }
+    }
+
+    @Test
+    void theOverridableTypesOfAProducedInterfaceAreItsInterfaces() {
+        try (var container = start(true, Producers.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            var types = overrides(beanManager).overridableTypes(bean(beanManager, WORDS));
+
+            assertEquals(Object.class, types.getFirst());
+            assertTrue(types.contains(Supplier.class), types.toString());
+        }
+    }
+
+    @Test
+    void aProducedInterfaceCanBeOverridden() {
+        try (var container = start(true, Producers.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            @SuppressWarnings("unchecked")
+            Supplier<String> words = (Supplier<String>) beanManager.getReference(bean(beanManager, WORDS), WORDS,
+                    beanManager.createCreationalContext(null));
+            Supplier<String> fake = () -> "fake words";
+
+            try (var _ = overrides(beanManager).override(bean(beanManager, WORDS), fake)) {
+                assertEquals("fake words", words.get());
+            }
+            assertEquals("real words", words.get());
+        }
+    }
+
+    @Test
+    void aSyntheticBeanCanBeOverridden() {
+        try (var container = start(true, Gadget.class, GadgetCreator.class, GadgetBce.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            Gadget gadget = reference(beanManager, Gadget.class);
+
+            try (var _ = overrides(beanManager).override(bean(beanManager, Gadget.class), new FakeGadget())) {
+                assertEquals("fake gadget", gadget.name());
+            }
+            assertEquals("real gadget", gadget.name());
+        }
+    }
+
+    @Test
+    void aRequestScopedOverrideNeedsAnActiveRequest() {
+        try (var container = start(true, Visit.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            Visit visit = reference(beanManager, Visit.class);
+            RequestContextController request = beanManager.createInstance().select(RequestContextController.class)
+                    .get();
+
+            try (var _ = overrides(beanManager).override(bean(beanManager, Visit.class), new FakeVisit())) {
+                request.activate();
+                try {
+                    assertEquals("fake visitor", visit.who());
+                } finally {
+                    request.deactivate();
+                }
+                assertThrows(ContextNotActiveException.class, visit::who);
+            }
+        }
+    }
+
+    @Test
+    void anOverrideIsSeenFromAnotherThread() throws InterruptedException {
+        try (var container = start(true, ClockReader.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            ClockReader reader = reference(beanManager, ClockReader.class);
+            CountDownLatch started = new CountDownLatch(1);
+            CountDownLatch overridden = new CountDownLatch(1);
+            AtomicLong seen = new AtomicLong();
+            Thread request = Thread.ofVirtual().start(() -> {
+                started.countDown();
+                try {
+                    overridden.await();
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+                seen.set(reader.read());
+            });
+            started.await();
+
+            try (var _ = overrides(beanManager).override(bean(beanManager, Clock.class), new StoppedClock())) {
+                overridden.countDown();
+                request.join();
+            }
+            assertEquals(7L, seen.get());
+        }
+    }
+
+    @Test
+    void aPseudoScopedBeanIsRefused() {
+        try (var container = start(true, Tool.class)) {
+            BeanManager beanManager = container.getBeanManager();
+
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                    () -> overrides(beanManager).override(bean(beanManager, Tool.class), new Tool()));
+            assertTrue(failure.getMessage().contains("Dependent"), failure.getMessage());
+        }
+    }
+
+    @Test
+    void anInstanceOfTheWrongTypeIsRefused() {
+        try (var container = start(true)) {
+            BeanManager beanManager = container.getBeanManager();
+
+            IllegalArgumentException failure = assertThrows(IllegalArgumentException.class,
+                    () -> overrides(beanManager).override(bean(beanManager, Clock.class), "text"));
+            assertTrue(failure.getMessage().contains(Clock.class.getName()), failure.getMessage());
+        }
+    }
+
+    @Test
+    void aSecondOverrideIsRefused() {
+        try (var container = start(true)) {
+            BeanManager beanManager = container.getBeanManager();
+            Bean<?> clock = bean(beanManager, Clock.class);
+            var first = overrides(beanManager).override(clock, new StoppedClock());
+
+            assertThrows(IllegalStateException.class, () -> overrides(beanManager).override(clock, new StoppedClock()));
+
+            first.close();
+            assertDoesNotThrow(() -> overrides(beanManager).override(clock, new StoppedClock()).close());
+        }
+    }
+
+    @Test
+    void closingTwiceDoesNothing() {
+        try (var container = start(true, ClockReader.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            Bean<?> clock = bean(beanManager, Clock.class);
+            var first = overrides(beanManager).override(clock, new StoppedClock());
+            first.close();
+            StoppedClock second = new StoppedClock();
+
+            try (var _ = overrides(beanManager).override(clock, second)) {
+                first.close();
+                assertEquals(7L, reference(beanManager, ClockReader.class).read());
+            }
+        }
+    }
+
+    @Test
+    void aNewContainerStartsWithoutOverrides() {
+        try (var container = start(true, ClockReader.class)) {
+            BeanManager beanManager = container.getBeanManager();
+            overrides(beanManager).override(bean(beanManager, Clock.class), new StoppedClock());
+        }
+        try (var container = start(true, ClockReader.class)) {
+            assertEquals(42L, reference(container.getBeanManager(), ClockReader.class).read());
+        }
+    }
+
+    @Test
+    void aBeanOfAnotherContainerIsRefused() {
+        try (var first = start(true); var second = start(true)) {
+            Bean<?> foreign = bean(first.getBeanManager(), Clock.class);
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> overrides(second.getBeanManager()).override(foreign, new StoppedClock()));
+        }
+    }
+
     static VaubanContainer start(boolean overrides, Class<?>... beans) {
         var builder = VaubanContainer.builder().addBeanClass(Clock.class).instanceOverrides(overrides);
         for (Class<?> bean : beans) {
@@ -89,7 +369,15 @@ class InstanceOverridesTest {
         return (InstanceOverrides) beanManager;
     }
 
-    static Bean<?> bean(BeanManager beanManager, Class<?> type) {
+    private static final java.lang.reflect.Type WORDS = new jakarta.enterprise.util.TypeLiteral<Supplier<String>>() {
+    }.getType();
+
+    static Bean<?> bean(BeanManager beanManager, java.lang.reflect.Type type) {
         return beanManager.resolve(beanManager.getBeans(type));
+    }
+
+    static <T> T reference(BeanManager beanManager, Class<T> type) {
+        Bean<?> bean = bean(beanManager, type);
+        return type.cast(beanManager.getReference(bean, type, beanManager.createCreationalContext(bean)));
     }
 }

@@ -43,12 +43,12 @@ import jakarta.enterprise.context.spi.Context;
 import jakarta.enterprise.context.spi.CreationalContext;
 import jakarta.enterprise.event.Event;
 import jakarta.enterprise.inject.Instance;
-import jakarta.enterprise.inject.spi.BeanManager;
+import jakarta.enterprise.inject.spi.Bean; import jakarta.enterprise.inject.spi.BeanManager;
 import jakarta.enterprise.inject.spi.InjectionPoint;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.ParameterizedType;
-import java.util.LinkedHashMap;
+import java.util.ArrayList; import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -1518,6 +1518,62 @@ public final class VaubanContainer implements AutoCloseable {
 
         fireAtShutdown("@Destroyed(ApplicationScoped.class)", new Object(),
                 jakarta.enterprise.context.Destroyed.Literal.of(jakarta.enterprise.context.ApplicationScoped.class));
+    }
+
+    /** See {@link io.vidocq.vauban.api.InstanceOverrides#overridableTypes}. */
+    List<Class<?>> overridableTypes(Bean<?> bean) {
+        Class<?> proxyClass = interceptorWrapper.getOrCreateProxy(ownNormalScoped(bean)).getClass();
+        Class<?> first = java.lang.reflect.Proxy.isProxyClass(proxyClass) || proxyClass.getSuperclass() == null
+                ? Object.class : proxyClass.getSuperclass();
+        Set<Class<?>> beanTypes = new java.util.HashSet<>();
+        for (java.lang.reflect.Type type : bean.getTypes()) {
+            switch (type) {
+                case Class<?> raw -> beanTypes.add(raw);
+                case java.lang.reflect.ParameterizedType parameterized
+                        when parameterized.getRawType() instanceof Class<?> raw -> beanTypes.add(raw);
+                default -> {
+                    // a type variable or a wildcard names no class a proxy implements
+                }
+            }
+        }
+        List<Class<?>> types = new ArrayList<>(List.of(first));
+        for (Class<?> implemented : proxyClass.getInterfaces()) {
+            if (beanTypes.contains(implemented) && !implemented.isAssignableFrom(first)
+                    && !types.contains(implemented)) {
+                types.add(implemented);
+            }
+        }
+        return List.copyOf(types);
+    }
+
+    /** See {@link io.vidocq.vauban.api.InstanceOverrides#override}. */
+    io.vidocq.vauban.api.InstanceOverrides.Handle override(Bean<?> bean, Object instance) {
+        if (!instanceOverridesAllowed) {
+            throw new IllegalStateException("instance overrides are off in this container: build it with"
+                    + " instanceOverrides(true) or set " + VaubanSeContainerInitializer.INSTANCE_OVERRIDES);
+        }
+        ManagedBean<?> managed = ownNormalScoped(bean);
+        List<Class<?>> types = overridableTypes(managed);
+        for (Class<?> type : types) {
+            if (!type.isInstance(instance)) {
+                throw new IllegalArgumentException("an instance override of " + bean.getBeanClass().getName()
+                        + " must be an instance of " + types + ": " + instance.getClass().getName() + " is no "
+                        + type.getName());
+            }
+        }
+        return instanceOverrides.put(managed.descriptor().id(), instance, bean.getBeanClass().getName());
+    }
+
+    /** {@code bean} as a normal-scoped bean of this container, or an {@code IllegalArgumentException}. */
+    private ManagedBean<?> ownNormalScoped(Bean<?> bean) {
+        if (!(bean instanceof ManagedBean<?> managed) || beans.get(managed.descriptor().id()) != managed) {
+            throw new IllegalArgumentException(bean + " is not a bean of this container");
+        }
+        if (!managed.descriptor().scope().isNormal()) {
+            throw new IllegalArgumentException("an instance override needs a normal-scoped bean: "
+                    + bean.getBeanClass().getName() + " is @" + bean.getScope().getSimpleName());
+        }
+        return managed;
     }
 
     /**

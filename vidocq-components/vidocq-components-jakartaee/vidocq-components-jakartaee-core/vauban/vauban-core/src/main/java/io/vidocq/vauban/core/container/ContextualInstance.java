@@ -71,6 +71,17 @@ final class ContextualInstance implements Supplier<Object>, Serializable {
             throw new ContextNotActiveException("No context registered for scope " + scopeClass.getName()
                     + " (bean " + currentBean.getBeanClass().getName() + ")");
         }
+        if (container.instanceOverridesAllowed) {
+            Object override = container.instanceOverrides.get(currentBean.descriptor().id());
+            if (override != null) {
+                // The override stands for the contextual instance: it answers only where the bean would.
+                if (!ctx.isActive()) {
+                    throw new ContextNotActiveException("The context of scope " + scopeClass.getName()
+                            + " is not active (bean " + currentBean.getBeanClass().getName() + ", overridden)");
+                }
+                return override;
+            }
+        }
         return ctx.get((Contextual<Object>) (Contextual<?>) currentBean, new CreationalContextImpl<>());
     }
 
