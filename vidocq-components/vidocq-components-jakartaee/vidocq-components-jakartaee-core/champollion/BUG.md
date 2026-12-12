@@ -30,6 +30,38 @@ Statuts : `OPEN` → `INVESTIGATING` → `FIXED` (commit hash) → `CLOSED`.
 - **Tests**: `PolymorphicRequestedTypeTest` (siblings, intermediate abstract class, intermediate interface, leaf,
   root unchanged, record subtypes, `Type` target, `List`, array, `Map` and record member).
 
+## BUG-20261212-36 — JSON-B: a class read through a `@JsonbCreator` sets the members a visibility strategy hides
+
+- **Date**: 2026-12-12
+- **Status**: FIXED (branch `fix/champollion-creator-visibility`).
+- **Module**: `champollion-jsonb` (`RuntimeReadRegistry.discoverExtraWriters`).
+- **Symptom**: under a `PropertyVisibilityStrategy` that hides setters (from `JsonbConfig` or `@JsonbVisibility`), a
+  plain bean leaves `{"role":"admin"}` unread, but a class read through a `@JsonbCreator` gets `role = "admin"` from
+  its public setter after the creator. A public field the strategy hides was set too, and a private field it shows
+  was left unset.
+- **Minimal reproduction**: `CreatorVisibilityStrategyTest.a_creator_type_does_not_apply_a_setter_the_strategy_hides`
+  (`@JsonbCreator CreatedAccount(@JsonbProperty("name") String name)` with a public `setRole`, read with a strategy
+  that hides setters and fields).
+- **Cause**: the setters and public fields applied after a creator came from `discoverExtraWriters`, which applied
+  the hidden properties of the plain reader (transient, static, `@JsonbTransient`, non-public setters) but not
+  `applyVisibility`, the step of the plain reader that offers each writer to the strategy and adds the non-public
+  fields it shows.
+- **Fix**: `discoverExtraWriters` calls `applyVisibility` on its writers, as `beanWriters` does, then drops any
+  writer whose JSON name is a creator parameter (a non-public field the strategy shows under that name is left to
+  the creator).
+- **Behaviour change**: under a visibility strategy, a class read through a `@JsonbCreator` sets after its creator
+  exactly what a bean without creator would read, less the creator parameters: a setter is applied when the strategy
+  shows the setter or its field, a public field when it shows the field, and a non-public, non-final instance field
+  it shows is set. Without a strategy nothing changes.
+- **Generated bindings**: no gap. `@JsonbStatic` covers records only, which have no `@JsonbCreator`; `RestBindings`
+  leaves to the runtime a class whose hierarchy or package carries `@JsonbVisibility`, and a `Jsonb` whose
+  configuration sets a visibility strategy does not use generated bindings.
+- **Tests**: `CreatorVisibilityStrategyTest` (8), 4 red before the fix: a setter hidden by the configured strategy,
+  a setter hidden by `@JsonbVisibility`, a public field hidden, a private field shown. The others guard the plain
+  bean, a setter whose field the strategy shows, a creator parameter's private field left to the creator, and the
+  behaviour without a strategy. `InheritedTransientTest` (transient getter or field, `@JsonbTransient` override after
+  a creator) stays green.
+
 ## BUG-20261211-33 — JSON-P: a JSON Patch walks a wide array again when one of its deepest items gets shallower
 
 - **Date**: 2026-12-11

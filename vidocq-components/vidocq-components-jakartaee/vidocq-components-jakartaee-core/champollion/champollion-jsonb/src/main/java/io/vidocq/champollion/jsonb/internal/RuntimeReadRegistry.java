@@ -1404,7 +1404,8 @@ final class RuntimeReadRegistry {
     /**
      * Computes public BeanWriters (setters + fields) for properties that are NOT
      * covered by creator parameters. Used to apply values after construction,
-     * remaining after the creator invocation (JSON-B 3.0 §4.6).
+     * remaining after the creator invocation (JSON-B 3.0 §4.6). The effective
+     * {@code PropertyVisibilityStrategy} filters them as it filters a bean's.
      */
     private Map<String, BeanWriter> discoverExtraWriters(Class<?> type, java.util.Set<String> creatorNames) {
         if (type.isInterface() || type.isPrimitive() || type.isArray()) return Map.of();
@@ -1414,6 +1415,10 @@ final class RuntimeReadRegistry {
         discoverSetters(type, hidden);
         addExtraSetterWriters(type, creatorNames, hidden, out);
         addExtraFieldWriters(type, creatorNames, hidden, out);
+        // The visibility strategy decides as for a bean without creator (BUG-20261212-36): it drops the setters and
+        // public fields it hides, and adds the non-public fields it shows, less those of a creator parameter.
+        applyVisibility(type, hidden, out);
+        out.keySet().removeAll(creatorNames);
         return out;
     }
 
