@@ -6,6 +6,44 @@ Every published number (README, commit, post) must point to an entry here.
 
 ---
 
+## BENCH-20261212-01 — Client proxy call with instance overrides off (`@InjectMock`, Vauban part)
+
+- **Date**: 2026-12-12
+- **Commit**: base `19d9557f` (origin/main), change `feat/vauban-instance-overrides` (this entry's commit)
+- **JVM**: Temurin 25+36-LTS, JMH 1.37
+- **Hardware**: Apple M5 Max / 18 cores / 128 GB RAM, shared with other sessions (load average 5 to 13)
+- **OS**: Darwin 27.2.0 arm64
+- **Command** (from this folder, the before jar built from `origin/main` in a detached worktree):
+  ```bash
+  ./mvnw -o -q -pl vauban-bench -am package -DskipTests
+  java -jar vauban-bench/target/benchmarks.jar \
+      'GeneratedCodeBenchmark.(plainCall|clientProxyCall)$' -f 3 -wi 5 -i 5 -w 2s -r 3s -prof gc
+  ```
+- **Results** (`avgt`, 15 samples, ns/op; allocation ≈ 0 B/op in every run):
+  ```
+  Campaign 1, first version (flag read through the container, override branch inside get()):
+    before   clientProxyCall 5,172 ± 0,094   plainCall 0,379 ± 0,032   (load 13.0)
+    after    clientProxyCall 5,924 ± 0,076   plainCall 0,357 ± 0,032   (load  8.8)
+  Campaign 2, kept version (flag copied into ContextualInstance, override branch out of get()), alternated:
+    before   clientProxyCall 4,972 ± 0,026   plainCall 0,368 ± 0,033   (load 6.7)
+    after    clientProxyCall 5,378 ± 0,295   plainCall 0,362 ± 0,037   (load 5.3)
+    before2  clientProxyCall 5,259 ± 0,124   plainCall 0,367 ± 0,042   (load 6.4)
+    after2   clientProxyCall 5,144 ± 0,149   plainCall 0,350 ± 0,033   (load 8.8)
+  ```
+- **Delta vs the previous run**: campaign 1, +14.5 % on `clientProxyCall`, outside the error: rejected. Campaign
+  2, mean 5.116 ns before, 5.261 ns after (+2.8 %), while the two runs of the same before jar differ by 5.6 %:
+  flat. Against BENCH-20261028-07 (`clientProxyCall` 5.032 ± 0.024 ns): within the same spread.
+- **Notes**:
+  - Instance overrides are off in production (`VaubanContainerBuilder.instanceOverrides`, default `false`); this
+    measures that case, the only one a deployed application has.
+  - The first version read `container.instanceOverridesAllowed` in `ContextualInstance.get()`, one more dependent
+    load, and inlined the override branch with its exception message, which made `get()` larger. Copying the flag
+    into a `final` field of `ContextualInstance` and moving the branch into a method of its own brought the call
+    back to the noise.
+  - The machine was not quiet: alternating the jars is what tells the change from the load.
+
+---
+
 ## BENCH-20261118-01 — Classes loaded by the start of the Cassini bench application, before and after loops on the start path (vauban#347)
 
 - **Date**: 2026-11-18

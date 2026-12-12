@@ -482,6 +482,30 @@ Bean selection:
 
 Both JUnit lifecycles get their `@Inject` fields. With the default `@TestInstance(PER_METHOD)`, each test gets a new instance, injected from the container of the class. With `@TestInstance(PER_CLASS)`, JUnit creates the single instance before the "before all" callbacks run, so the extension starts the container when it injects that instance; either way the class has one container, closed after its last test.
 
+[#instance-overrides]
+== Instance overrides [.tag-new]#NEW#
+
+A test can put an instance of its own behind the client proxies of a normal-scoped bean, a Mockito mock for instance: every call through a client proxy of that bean, an injected field of another bean, the test's own field or a request served on another thread, reaches the instance until the test closes the handle. The container is not restarted. The Vauban `BeanManager` implements `io.vidocq.vauban.api.InstanceOverrides`:
+
+[source,java]
+----
+BeanManager beanManager = CDI.current().getBeanManager();
+InstanceOverrides overrides = (InstanceOverrides) beanManager;
+Bean<?> bean = beanManager.resolve(beanManager.getBeans(PaymentClient.class));
+
+try (InstanceOverrides.Handle _ = overrides.override(bean, fakePayments)) {
+    // every client proxy of the PaymentClient bean delegates to fakePayments
+}
+----
+
+Overrides are off unless the container is built with `VaubanContainer.builder().instanceOverrides(true)`, or started through the `SeContainerInitializer` with the property `io.vidocq.vauban.instanceOverrides` set to `true`. Off, `override` throws an `IllegalStateException`: a deployed application cannot swap one of its beans. Off, a client proxy call reads one more `boolean` field, flat on the client proxy benchmark (BENCH-20261212-01).
+
+* `overridableTypes(bean)` gives the types the instance must be an instance of, all at once: the class the client proxy extends (`Object` for a proxy of interfaces), then the bean types among the interfaces it implements. It is not always the bean class: for a producer bean it is the produced type, for a final bean class the nearest class above it that a proxy can extend. A mock of those types fits; a mock of the injected interface does not fit a proxy of the bean class.
+* A bean of a pseudo-scope (`@Dependent`, `@Singleton`) has no client proxy to redirect: `override` throws an `IllegalArgumentException`. So do a bean of another container and an instance of the wrong type. A second override of the same bean throws an `IllegalStateException` until the first is closed; closing a handle twice does nothing.
+* Interceptors and decorators live in the contextual instance, so an override answers without them: no transaction, security check or fault tolerance around it.
+* The bean's context is still asked whether it is active: an overridden `@RequestScoped` bean called outside a request throws `ContextNotActiveException`, as the real one does.
+* Closing the container drops every override.
+
 [#lite-vs-full]
 == CDI 4.1 Lite vs Full comparison
 
