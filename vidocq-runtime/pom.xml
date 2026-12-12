@@ -57,6 +57,7 @@
         <module>vidocq-runtime-extensions</module>
         <module>vidocq-runtime-devservices</module>
         <module>vidocq-runtime-junit</module>
+        <module>vidocq-runtime-junit-mockito</module>
         <module>vidocq-runtime-test-agent</module>
         <module>vidocq-runtime-maven-plugin</module>
         <module>vidocq-runtime-cli</module>
@@ -539,6 +540,17 @@
                 <groupId>io.vidocq.runtime</groupId>
                 <artifactId>vidocq-runtime-junit</artifactId>
                 <version>0.6.0-SNAPSHOT</version>
+            </dependency>
+            <dependency>
+                <groupId>io.vidocq.runtime</groupId>
+                <artifactId>vidocq-runtime-junit-mockito</artifactId>
+                <version>0.6.0-SNAPSHOT</version>
+            </dependency>
+            <!-- Test only: vidocq-runtime-junit-mockito builds its mocks with it; nothing of it ships. -->
+            <dependency>
+                <groupId>org.mockito</groupId>
+                <artifactId>mockito-core</artifactId>
+                <version>5.24.0</version>
             </dependency>
 
             <!-- Jakarta CDI API -->
