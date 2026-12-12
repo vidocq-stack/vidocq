@@ -12,13 +12,34 @@ The encryption is driven by `module-info.class`:
 - `exports` packages → **clear** (needed for compilation)
 - `opens` packages → **clear** (needed for reflection)
 - `module-info.class`, `META-INF/*` → **clear**
-- **Everything else** (classes **and** resources) → encrypted into opaque
-  `META-INF/vauban/<uuid>` blobs
+- **Everything else** (classes **and** resources, those at the root of the jar
+  such as `application.properties` included) → encrypted into opaque
+  `META-INF/vauban/<uuid>` blobs; the Vauban class loader serves them decrypted
 
 A clear `META-INF/vauban.header` carries the key alias to bootstrap decryption.
 The path→UUID mapping plus per-entry metadata (algorithm, IVs, original sizes,
-clear packages) lives only inside the **encrypted** `META-INF/vauban.index` — so
-no internal package or class name ever appears on disk.
+clear packages) lives only inside the **encrypted** `META-INF/vauban.index`: no
+internal class or resource is stored under its own name.
+
+### What stays readable without the key
+
+The bytes of internal classes and resources are protected; some internal
+**names** are not. These entries stay in clear because the module system, the
+JDK or the container read them before any decryption:
+
+| Entry | Why it stays clear | What it reveals |
+|---|---|---|
+| `module-info.class` | the module system reads it | the module name, the exported/opened packages, and the internal implementations named in `provides … with` |
+| `META-INF/MANIFEST.MF` | the JDK reads it | the main class, if internal |
+| `META-INF/vauban-beans.list` (written by `vauban:generate`) | the container reads it from the jar to find the beans | the fully-qualified name of every bean class, internal ones included |
+| `META-INF/services/*` | `ServiceLoader` reads it | the internal service implementations |
+| `META-INF/beans.xml` and any other `META-INF/` file | read in clear like in any jar | its content: do not put a secret under `META-INF/` |
+
+Do not count on the encryption to hide the name of a bean or service class.
+
+A **multi-release jar** is refused: its versioned classes live under
+`META-INF/versions/<N>/`, which stays in clear, and the reader does not serve
+them.
 
 ```
 my-library.jar

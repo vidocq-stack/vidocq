@@ -45,17 +45,24 @@ import java.util.zip.ZipEntry;
  * Encrypts internal classes and resources of a modular JAR in-place using AES-256-GCM.
  *
  * <p>Entries of {@code exports}/{@code opens} packages (from {@code module-info.class})
- * stay clear for compilation and reflection. Every other class and resource is encrypted
- * and stored under an opaque {@code META-INF/vauban/<uuid>} name; the path→UUID mapping
- * lives only inside the encrypted {@code META-INF/vauban.index}. A tiny clear
+ * stay clear for compilation and reflection, and so do {@code module-info.class} and every
+ * {@code META-INF/} entry. Every other class and resource, those at the root of the jar
+ * included, is encrypted and stored under an opaque {@code META-INF/vauban/<uuid>} name; the
+ * path→UUID mapping lives only inside the encrypted {@code META-INF/vauban.index}. A tiny clear
  * {@code META-INF/vauban.header} carries the key alias to bootstrap decryption.
  *
  * <p>The result is a standard JAR: compilable (exported types visible), distributable
- * via Maven, with internal implementation fully opaque on disk.
+ * via Maven, with the bytes of its internal classes and resources opaque on disk. Internal
+ * class names can still appear in the clear entries: {@code META-INF/vauban-beans.list} names
+ * the bean classes, {@code META-INF/services/*} files and the {@code provides} clauses of
+ * {@code module-info.class} name the service implementations. A multi-release JAR is refused,
+ * as its versioned entries under {@code META-INF/versions/} would stay in clear.
  */
 public final class SjarEncryptor {
 
     private static final SecureRandom RANDOM = new SecureRandom();
+
+    private static final String VERSIONS_DIR = "META-INF/versions/";
 
     private SjarEncryptor() {}
 
@@ -66,7 +73,8 @@ public final class SjarEncryptor {
      * @param jarPath  path to the modular JAR (overwritten in-place)
      * @param key      AES-256 secret key
      * @param keyAlias key alias stored in metadata
-     * @throws IllegalArgumentException if the JAR has no module-info.class
+     * @throws IllegalArgumentException if the JAR has no module-info.class, or has versioned entries under
+     *                                  {@code META-INF/versions/} (a multi-release JAR)
      */
     public static void encryptJar(Path jarPath, SecretKey key, String keyAlias)
             throws IOException, GeneralSecurityException {
@@ -81,6 +89,7 @@ public final class SjarEncryptor {
                 throw new IllegalArgumentException(
                         "JAR has no module-info.class — only modular JARs can be encrypted: " + jarPath);
             }
+            refuseMultiRelease(jar, jarPath);
             try (var is = jar.getInputStream(moduleEntry)) {
                 var result = parseModuleInfo(is.readAllBytes());
                 clearPackages = result.clearPackages();
@@ -193,14 +202,31 @@ public final class SjarEncryptor {
         encryptJar(outputJar, key, keyAlias);
     }
 
+    /**
+     * Refuses a multi-release jar: its versioned entries live under {@code META-INF/versions/<N>/}, which stays in
+     * clear, so the versioned classes of internal packages would be readable without the key. The reader does not
+     * serve versioned entries either.
+     */
+    private static void refuseMultiRelease(JarFile jar, Path jarPath) {
+        jar.stream()
+                .filter(entry -> !entry.isDirectory() && entry.getName().startsWith(VERSIONS_DIR))
+                .findFirst()
+                .ifPresent(entry -> {
+                    throw new IllegalArgumentException("JAR has versioned entries under " + VERSIONS_DIR
+                            + " (" + entry.getName() + ") — a multi-release JAR cannot be encrypted: META-INF/ stays"
+                            + " in clear, so its versioned classes would not be protected; build the jar without Multi-Release: " + jarPath);
+                });
+    }
+
     static boolean shouldEncrypt(String entryName, Set<String> clearPackages) {
-        // Never obfuscate module-info or META-INF
+        // Never obfuscate module-info or META-INF: the module system, the JDK and the container read them in clear
         if (entryName.equals("module-info.class")) return false;
         if (entryName.startsWith("META-INF/")) return false;
 
         // Determine the package/directory of this entry (class OR resource)
         var lastSlash = entryName.lastIndexOf('/');
-        if (lastSlash < 0) return false; // default package — keep clear
+        // The jar root belongs to no exported or opened package: its resources are encrypted like internal ones
+        if (lastSlash < 0) return true;
         var packagePath = entryName.substring(0, lastSlash);
 
         // Obfuscate only if the package is not exported/opened

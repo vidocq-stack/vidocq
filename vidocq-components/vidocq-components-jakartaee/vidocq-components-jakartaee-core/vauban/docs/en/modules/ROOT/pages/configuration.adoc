@@ -524,7 +524,7 @@ The scripts start the application on the *class path*: `java $JAVA_OPTS … -cp 
 [#encrypt-parameters]
 === `vauban:encrypt`
 
-Runs in `package`. Encrypts the classes of the jar that are in no exported and no opened package.
+Runs in `package`. Encrypts the classes and resources of the jar that are in no exported and no opened package, and the resources at its root.
 
 [cols="3,2,5"]
 |===
@@ -563,7 +563,11 @@ Without the key, the start fails with `No SJAR key found. Set VAUBAN_SJAR_KEY en
 
 The scripts of `vauban:dist` start it that way when the jar of the project is encrypted [.tag-new]#NEW#: with the libraries on the module path, so `vauban:encrypt` takes a modular jar only. Up to 0.5.0, they used the class path, and ended with `NoClassDefFoundError`.
 
-*What it does not cover.* The classes of exported or opened packages, which stay in clear text.
+*What it encrypts.* Every class and resource outside the exported and opened packages, the resources at the root of the jar (such as `application.properties`) included. The Vauban class loader serves them decrypted.
+
+*What it does not cover.* The classes and resources of exported or opened packages, `module-info.class` and every `META-INF/` entry, which stay in clear text: the module system, the JDK and the container read them before any decryption. They can name internal classes: `META-INF/vauban-beans.list` lists every bean class, `META-INF/services/*` and the `provides` clauses of `module-info.class` name the service implementations. The encryption protects the bytes of the internal classes, not their names. Do not put a secret under `META-INF/`.
+
+*A multi-release jar is refused* [.tag-new]#NEW#: the build fails with `a multi-release JAR cannot be encrypted`. Its versioned classes live under `META-INF/versions/<N>/`, which stays in clear.
 ====
 
 [#modularize-parameters]
