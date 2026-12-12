@@ -1,5 +1,20 @@
 # BUG.md — foy
 
+## BUG-20261212-20 — A CLIENT-CERT subject with a KELVIN SIGN gets the roles of the declared `k` subject
+
+- Date: 2026-12-12.
+- Symptom: `certificateUser("CN=kate, O=Example, C=FR", "admin")` also authenticates a distinct trusted certificate
+  whose subject is `CN=Kate, O=Example, C=FR` (U+212A KELVIN SIGN), with the role `admin`. The same holds for
+  U+212B ANGSTROM SIGN against `å` and U+2126 OHM SIGN against `ω`.
+- Repro: `CertificateIdentityTest.aKelvinSignLookalikeSubjectIsRefused` (and the Angstrom and Ohm tests) on `main`
+  before `fix/foy-client-cert-subject-fold`: the store accepts the lookalike certificate.
+- Cause: `InMemoryIdentityStore` looks the subject up by its canonical `X500Principal` form, which folds Unicode
+  compatibility characters, then checks a strict key meant to undo that folding. The strict key was the RFC 2253
+  form passed through `String.toLowerCase(Locale.ROOT)`, which maps those three signs to ordinary letters, so both
+  checks agreed.
+- Status: Fixed. The strict key lower-cases ASCII `A`-`Z` only; every other character must be the same. Behaviour
+  change: a non-ASCII letter of a declared DN must also match in case (`CN=Élise` no longer matches `CN=élise`).
+
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 
 - Date: 2026-12-11.

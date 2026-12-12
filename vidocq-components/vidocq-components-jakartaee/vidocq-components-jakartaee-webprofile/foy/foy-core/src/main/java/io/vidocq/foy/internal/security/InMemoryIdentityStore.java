@@ -35,7 +35,6 @@ import java.security.cert.X509Certificate;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -64,7 +63,7 @@ public final class InMemoryIdentityStore implements IdentityStore {
     private static final char[] DECOY_PASSWORD = {'\0'};
     private final byte[] decoyDigest = digest(decoySalt, DECOY_PASSWORD);
 
-    /** A declared subject: its roles, and its RFC 2253 form lower-cased, the strict comparison key. */
+    /** A declared subject: its roles, and its RFC 2253 form with ASCII lower-cased, the strict comparison key. */
     private record CertificateUser(Set<String> roles, String strictName) {}
 
     private final Map<X500Principal, CertificateUser> certificateUsers;
@@ -108,8 +107,19 @@ public final class InMemoryIdentityStore implements IdentityStore {
         return Optional.of(new Identity(new Identity.NamedPrincipal(subject.getName(X500Principal.RFC1779)), declared.roles()));
     }
 
+    /**
+     * The RFC 2253 form with only ASCII {@code A-Z} lower-cased. {@link String#toLowerCase} is not
+     * enough: it maps U+212A KELVIN SIGN to {@code k}, U+212B ANGSTROM SIGN to U+00E5 and U+2126 OHM
+     * SIGN to U+03C9, so a lookalike subject would pass. Every non-ASCII character must be the same.
+     */
     private static String strict(X500Principal dn) {
-        return dn.getName(X500Principal.RFC2253).toLowerCase(Locale.ROOT);
+        String name = dn.getName(X500Principal.RFC2253);
+        char[] chars = name.toCharArray();
+        for (int i = 0; i < chars.length; i++) {
+            char c = chars[i];
+            if (c >= 'A' && c <= 'Z') chars[i] = (char) (c + ('a' - 'A'));
+        }
+        return new String(chars);
     }
 
     private static byte[] salt() {
@@ -166,9 +176,10 @@ public final class InMemoryIdentityStore implements IdentityStore {
 
         /**
          * Declares a certificate user: a TLS client whose leaf certificate has this subject is
-         * authenticated by CLIENT-CERT with these roles. Spacing and the case of attribute names and
-         * values are ignored; otherwise the DN must be the same string: no Unicode folding (a
-         * fullwidth or dotless letter is a different letter), and the same RDN order.
+         * authenticated by CLIENT-CERT with these roles. Spacing and the case of ASCII letters in
+         * attribute names and values are ignored; otherwise the DN must be the same string: no Unicode
+         * folding (a fullwidth, dotless or KELVIN SIGN letter is a different letter, and a non-ASCII
+         * letter must match in case too), and the same RDN order.
          *
          * @throws IllegalArgumentException when the DN is malformed or declared twice
          * @throws NullPointerException when the DN or a role is {@code null}

@@ -84,6 +84,30 @@ class CertificateIdentityTest {
     }
 
     @Test
+    void aKelvinSignLookalikeSubjectIsRefused() {
+        // U+212A KELVIN SIGN lower-cases to an ASCII 'k' with String.toLowerCase.
+        assertFalse(accepts("CN=kate, O=Example, C=FR", "CN=Kate, O=Example, C=FR"));
+    }
+
+    @Test
+    void anAngstromSignLookalikeSubjectIsRefused() {
+        // U+212B ANGSTROM SIGN lower-cases to U+00E5.
+        assertFalse(accepts("CN=åse, O=Example, C=FR", "CN=Åse, O=Example, C=FR"));
+    }
+
+    @Test
+    void anOhmSignLookalikeSubjectIsRefused() {
+        // U+2126 OHM SIGN lower-cases to U+03C9.
+        assertFalse(accepts("CN=ωmega, O=Example, C=FR", "CN=Ωmega, O=Example, C=FR"));
+    }
+
+    @Test
+    void aNonAsciiLetterMustMatchExactly() {
+        assertTrue(accepts("CN=élise, O=Example, C=FR", "CN=élise, O=Example, C=FR"));
+        assertFalse(accepts("CN=élise, O=Example, C=FR", "CN=Élise, O=Example, C=FR"));
+    }
+
+    @Test
     void reorderedRdnsAreRefused() {
         assertFalse(accepts(ADMIN_DN, "O=Example, CN=admin, C=FR"));
     }
