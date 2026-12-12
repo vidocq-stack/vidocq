@@ -477,10 +477,6 @@ The roles are application role names, used as they are by the constraints and by
 | applied with a JSP engine
 | served by the engine plugged into the <<jsp-engine,JSP-engine service>>; without an engine the rest of the deployment proceeds, and the servlet answers 500 on its patterns and by name, under its constraints, after one `WARNING`
 
-| `<run-as>`
-| parsed
-| not applied
-
 | `<filter>`, `<filter-mapping>` (`dispatcher`, `servlet-name`, `url-pattern`)
 | applied
 | `async-supported` is tri-state
@@ -515,7 +511,7 @@ The roles are application role names, used as they are by the constraints and by
 
 | `<security-role-ref>`, `<run-as>`
 | applied
-| `isUserInRole` follows the role-ref of the executing servlet; `run-as` is reported by `getRunAsRole()` only
+| `isUserInRole` follows the role-ref of the executing servlet, a `<jsp-file>` one included; `run-as` is reported by `getRunAsRole()` only
 
 | `<name>`, `<ordering>`, `<absolute-ordering>`
 | applied

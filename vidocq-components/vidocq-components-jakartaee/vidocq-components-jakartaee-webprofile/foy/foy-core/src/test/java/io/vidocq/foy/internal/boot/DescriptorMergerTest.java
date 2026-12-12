@@ -141,6 +141,30 @@ class DescriptorMergerTest {
         assertEquals(Map.of("A", "x"), complete.runAsRoles(), "metadata-complete ignores @RunAs");
     }
 
+    /**
+     * A {@code <jsp-file>} servlet keeps its {@code security-role-ref}s and its {@code run-as}, like a
+     * {@code <servlet-class>} one: dropped, {@code isUserInRole} in the page answered the raw role name and the page
+     * ran without its run-as role (BUG-20261212-21).
+     */
+    @Test
+    void roleRefsAndRunAsOfAJspFileServletReachTheModel() throws Exception {
+        String xml = """
+                >
+                  <servlet><servlet-name>page</servlet-name><jsp-file>/page.jsp</jsp-file>
+                    <run-as><role-name>batch</role-name></run-as>
+                    <security-role-ref><role-name>A</role-name><role-link>auditor</role-link></security-role-ref>
+                  </servlet>
+                  <security-role><role-name>auditor</role-name></security-role>
+                  <security-role><role-name>batch</role-name></security-role>
+                </web-app>""";
+        for (String attrs : List.of("", " metadata-complete=\"true\"")) {
+            var m = merge(HEAD + attrs + xml, AnnotatedComponents.none());
+            assertEquals(Map.of("A", "auditor"), m.securityRoleRefs().get("page"), attrs);
+            assertEquals("batch", m.runAsRoles().get("page"), attrs);
+            assertEquals("/page.jsp", m.servlets().getFirst().jspFile(), attrs);
+        }
+    }
+
     @Test
     void declareRolesOfAnAnnotatedOnlyServletAreDeclared() throws Exception {
         var ann = new AnnotatedComponents(List.of(new ServletDecl("audited", Audited.class, Audited::new,

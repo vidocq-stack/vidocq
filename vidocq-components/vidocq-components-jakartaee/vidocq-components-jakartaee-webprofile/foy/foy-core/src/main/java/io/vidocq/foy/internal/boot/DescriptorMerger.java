@@ -378,6 +378,8 @@ public final class DescriptorMerger {
                                         ComponentFactory factory, WebAppModel.Builder target,
                                         Set<String> declared) throws ServletException {
         if (def.className() == null && def.jspFile() != null) {
+            // A page has no class to read annotations from: its role settings are the descriptor's alone.
+            mergeServletRoles(def, null, target, declared);
             target.servlet(new ServletDecl(def.name(), null, null, webXml.patternsFor(def.name()),
                     def.initParams(), def.loadOnStartup(), Boolean.TRUE.equals(def.asyncSupported()),
                     null, null, def.enabled(), def.jspFile()));
@@ -407,7 +409,7 @@ public final class DescriptorMerger {
      * The role settings of the web.xml servlet {@code def} into {@code target}: its
      * {@code security-role-ref}s and its run-as role, the roles its class's {@code @DeclareRoles}
      * declares into {@code declared}; {@code classDescriptor} is {@code null} under
-     * metadata-complete.
+     * metadata-complete and for a {@code jsp-file} servlet, which has no class.
      */
     private static void mergeServletRoles(WebAppDescriptor.ServletDef def, WebComponentDescriptor classDescriptor,
                                           WebAppModel.Builder target, Set<String> declared) {

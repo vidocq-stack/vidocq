@@ -38,6 +38,22 @@
   goes out within the bound is unchanged.
 - Status: Fixed.
 
+## BUG-20261212-21 — The `security-role-ref`s and `run-as` of a `<jsp-file>` servlet are dropped
+
+- Date: 2026-12-12.
+- Symptom: a `web.xml` servlet declared with `<jsp-file>` loses its `<security-role-ref>`s and its `<run-as>`.
+  `isUserInRole("A")` in the page tests the role `A` as it is instead of its `role-link`: a page that checks a role
+  reference answers for a role the deployer never mapped (a user holding a role literally named `A` passes, a user
+  holding the linked role fails), and `getRunAsRole()` of its registration answers `null`.
+- Repro: on `main` before `fix/foy-jsp-file-security-refs`, a `web.xml` with `<servlet><servlet-name>page</servlet-name>
+  <jsp-file>/page.jsp</jsp-file><run-as><role-name>batch</role-name></run-as><security-role-ref><role-name>A</role-name>
+  <role-link>auditor</role-link></security-role-ref></servlet>`: the merged model has no role-ref and no run-as for
+  `page` (`DescriptorMergerTest.roleRefsAndRunAsOfAJspFileServletReachTheModel`).
+- Cause: `DescriptorMerger.mergeXmlServlet` returns early for a `<jsp-file>` servlet, before `mergeServletRoles`.
+- Status: Fixed. The `<jsp-file>` branch merges the descriptor's role settings like a `<servlet-class>` servlet (a
+  page has no class, so no `@DeclareRoles` or `@RunAs`); the deployer already keys both by servlet name, which the
+  page servlet keeps.
+
 ## BUG-20261211-24 — Two servlets that one `web.xml` maps on the same pattern are accepted
 
 - Date: 2026-12-11.
