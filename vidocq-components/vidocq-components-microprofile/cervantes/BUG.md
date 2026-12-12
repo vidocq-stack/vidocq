@@ -961,3 +961,49 @@ types are assignable from those of the method, which can only add a constraint
 decided from the descriptors of the parameter type of the method and of its supertypes, which are loaded already: no
 class is loaded by a name read from a class file, and a class missing at run time takes nothing
 (`ClassFileDeclarationsTest`).
+
+## BUG-20261212-03 — The class-file fallback loses the annotation of a typed override and of a bounded type variable
+
+- **Opening date**: 2026-12-12
+- **Status**: FIXED (fix/cervantes-classfile-bridge)
+
+### Symptom
+
+When the methods of a supertype cannot all be linked (a method names a class missing at run time), the security
+annotations of its declarations are read from its class file (BUG-20261211-41). Two cases lost them, and the method was
+served open where the annotation required roles or denied it:
+
+- a resource method that is the erased generic declaration, `Api.create(Object)`, implemented by an unlinkable class
+  with a typed override `@DenyAll create(String)`: the override, and the class-level annotation applied through it,
+  were not reached;
+- an unlinkable `Repo<T>` with `@DenyAll create(T)`, extended by `Impl<X extends Number> extends Repo<X>`: the
+  declaration was compared as `create(Object)` with `Impl.create(Number)`, judged not overridden, and dropped.
+
+### Minimal repro
+
+`BridgeDeclarationsTest` (`BridgeFixtures`): `aTypedOverride_isReachedFromTheErasedDeclaration`,
+`theClassLevelAnnotationOfATypedOverride_isReachedFromTheErasedDeclaration`,
+`aBoundedTypeVariableHandedOn_takesTheErasureOfItsBound`,
+`aTypeVariableBoundedByAnother_takesTheErasureOfTheFirstBoundOfEach`,
+`aTypeVariableBoundedByOneOfTheEnclosingClass_isNotTakenForObject`, `theRolesOfTheBridgeAndOfItsTarget_bothApply`, the bridge as resource method
+(`theBridgeOfABoundedOverride_reachesTheDeclarationItOverridesAtTheJvmLevel`), a bridge stripped of its annotations
+(`aBridgeWithoutAnnotations_*`), array, intersection and enclosing-class type variables: a `NONE` constraint where
+`@DenyAll` or `@RolesAllowed` applies.
+
+### Cause
+
+`ClassFileDeclarations` skipped every bridge method and compared a typed override only with the parameter types of the
+resource method, which are the erased ones. `Signatures` gave no erasure to a type variable of the subtype handed on to
+the supertype (the reflection path falls back to its first bound), so the supertype variable kept the erasure javac
+wrote for the supertype itself.
+
+### Fix
+
+A bridge method is matched by its own (erased) descriptor and resolved to the method it calls, whose annotations apply
+(both together when the compiler copied them). A declaration whose erased descriptor is exactly the parameters of the
+resource method (the bridge itself) overrides it at the JVM level, as `OverriddenDeclarations` decides. A type variable of a class that nothing gives an argument has
+the erasure of its first bound, followed through variables, `Object` without a bound; a type variable of the method
+itself keeps the descriptor, and one no class of the hierarchy declares (of an enclosing class), or whose bound is
+one (`X extends T`, `T` of the enclosing class), is unknown: its
+parameter may take any class its descriptor does. A raw extension still gives no argument: the declaration is
+overloaded, not overridden (`aRawExtension_doesNotReachAnOverload`).

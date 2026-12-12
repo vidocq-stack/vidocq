@@ -40,7 +40,7 @@ filter; nothing is read per request. `OverriddenDeclarations` finds, for it, the
 method overrides or implements, a generic declaration included, by reflection too. When the methods of a supertype
 cannot all be linked, one of them naming a class missing at run time, `ClassFileDeclarations` reads its class file
 with the Class-File API instead; so does `ClassFileDeclarations.Signatures` for a generic signature reflection cannot
-read, one that names a missing class: the class file names each class without loading it. The claim bean creator reads the `@Claim` of the injection point through the
+read, one that names a missing class: the class file names each class without loading it. Read from a class file, a typed override of a generic declaration is reached through the bridge method the compiler wrote for it (the annotations of its target apply), and a type variable that nothing gives an argument has the erasure of its first bound, `Object` without one, as in reflection; a declaration whose erased descriptor is the parameters of the resource method overrides it at the JVM level, and a variable of an enclosing class, or one bounded by such a variable, is unknown, so it can only add a match; the annotations of a bridge and of the method it calls both apply. The claim bean creator reads the `@Claim` of the injection point through the
 CDI `Annotated` view each time it creates a claim bean (`ClaimResolver`).
 
 === When the fallback runs

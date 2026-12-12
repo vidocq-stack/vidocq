@@ -24,6 +24,7 @@ import jakarta.annotation.security.RolesAllowed;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.function.UnaryOperator;
 import java.io.UncheckedIOException;
 import java.net.URL;
 import java.util.Collection;
@@ -133,7 +134,15 @@ final class UnlinkableHierarchy {
      * test class path, and refuses the class {@code missing}.
      */
     static ClassLoader hiding(String prefix, String missing, boolean classFilesReadable) {
-        return new HidingLoader(prefix, missing, classFilesReadable);
+        return new HidingLoader(prefix, missing, classFilesReadable, UnaryOperator.identity());
+    }
+
+    /**
+     * As {@link #hiding(String, String, boolean)}, the class files rewritten by {@code rewrite} both where the loader
+     * defines a class and where it serves the class file as a resource.
+     */
+    static ClassLoader hiding(String prefix, String missing, UnaryOperator<byte[]> rewrite) {
+        return new HidingLoader(prefix, missing, true, rewrite);
     }
 
     /** The class of this file {@code fixture} names, as {@code loader} defines it. */
@@ -150,8 +159,11 @@ final class UnlinkableHierarchy {
         private final String missing;
         private final boolean classFilesReadable;
 
-        HidingLoader(String prefix, String missing, boolean classFilesReadable) {
+        private final UnaryOperator<byte[]> rewrite;
+
+        HidingLoader(String prefix, String missing, boolean classFilesReadable, UnaryOperator<byte[]> rewrite) {
             super(UnlinkableHierarchy.class.getClassLoader());
+            this.rewrite = rewrite;
             this.prefix = prefix;
             this.missing = missing;
             this.classFilesReadable = classFilesReadable;
@@ -176,10 +188,23 @@ final class UnlinkableHierarchy {
             return !classFilesReadable && name.startsWith(prefix.replace('.', '/')) ? null : super.getResource(name);
         }
 
+        @Override
+        public InputStream getResourceAsStream(String name) {
+            if (!classFilesReadable && name.startsWith(prefix.replace('.', '/'))) return null;
+            if (!name.startsWith(prefix.replace('.', '/')) || !name.endsWith(".class")) {
+                return super.getResourceAsStream(name);
+            }
+            try (InputStream in = getParent().getResourceAsStream(name)) {
+                return in == null ? null : new java.io.ByteArrayInputStream(rewrite.apply(in.readAllBytes()));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+        }
+
         private byte[] classFile(String name) throws ClassNotFoundException {
             try (InputStream in = getParent().getResourceAsStream(name.replace('.', '/') + ".class")) {
                 if (in == null) throw new ClassNotFoundException(name);
-                return in.readAllBytes();
+                return rewrite.apply(in.readAllBytes());
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

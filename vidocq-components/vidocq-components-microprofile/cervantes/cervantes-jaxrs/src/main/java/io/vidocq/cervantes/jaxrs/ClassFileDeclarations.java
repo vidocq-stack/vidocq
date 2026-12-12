@@ -34,6 +34,8 @@ import java.lang.classfile.AnnotationValue;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.ClassModel;
+import java.lang.classfile.CodeElement;
+import java.lang.classfile.instruction.InvokeInstruction;
 import java.lang.classfile.MethodModel;
 import java.lang.classfile.MethodSignature;
 import java.lang.classfile.Signature;
@@ -76,6 +78,8 @@ final class ClassFileDeclarations {
     private static final Set<String> ARRAY_SUPERTYPES = Set.of(OBJECT, Cloneable.class.descriptorString(),
             java.io.Serializable.class.descriptorString());
 
+    private static final int MAX_BOUND_DEPTH = 16;
+
     private static final System.Logger LOG = System.getLogger(ClassFileDeclarations.class.getName());
 
     private ClassFileDeclarations() {
@@ -92,7 +96,7 @@ final class ClassFileDeclarations {
         ClassModel model = parse(type, unlinkable);
         List<Constraint> found = new ArrayList<>();
         for (MethodModel declared : model.methods()) {
-            if (overriddenBy(type, declared, method, signatures)) found.add(securityOf(declared));
+            if (overriddenBy(type, declared, method, signatures)) found.add(securityOf(model, declared));
         }
         LOG.log(System.Logger.Level.DEBUG, () -> "The methods of " + type.getName() + " cannot all be linked ("
                 + unlinkable + "); its class file says what it declares for " + method);
@@ -124,7 +128,7 @@ final class ClassFileDeclarations {
         AccessFlags flags = declared.flags();
         if (!declared.methodName().equalsString(method.getName())
                 || flags.has(AccessFlag.PRIVATE) || flags.has(AccessFlag.STATIC)
-                || flags.has(AccessFlag.BRIDGE) || flags.has(AccessFlag.SYNTHETIC)
+                || (flags.has(AccessFlag.SYNTHETIC) && !flags.has(AccessFlag.BRIDGE))
                 || declared.methodTypeSymbol().parameterCount() != method.getParameterCount()) {
             return false;
         }
@@ -190,7 +194,46 @@ final class ClassFileDeclarations {
      * As {@link RolesAllowedDynamicFeature#readOn}: {@code @DenyAll}, else {@code @RolesAllowed},
      * else {@code @PermitAll}.
      */
-    private static Constraint securityOf(MethodModel declared) {
+    private static Constraint securityOf(ClassModel model, MethodModel declared) {
+        if (declared.flags().has(AccessFlag.BRIDGE)) return securityOfBridge(model, declared);
+        return securityOnly(declared);
+    }
+
+    /**
+     * A bridge carries the erased signature of the method it calls, the typed override of a generic declaration: that
+     * method is the declaration {@code method} overrides. The annotations of the bridge and of that method both apply,
+     * combined with {@link Constraint#and} (a bridge copies them, but only what the compiler chose to). When the
+     * target cannot be told, the bridge speaks for itself.
+     */
+    private static Constraint securityOfBridge(ClassModel model, MethodModel bridge) {
+        Constraint own = securityOnly(bridge);
+        MethodModel target = targetOf(model, bridge);
+        if (target == null) return own;
+        Constraint onTarget = securityOnly(target);
+        return own.and(onTarget);
+    }
+
+    /** The method of {@code model} the bridge calls, or {@code null} when it calls none. */
+    private static MethodModel targetOf(ClassModel model, MethodModel bridge) {
+        var code = bridge.code();
+        if (code.isEmpty()) return null;
+        for (CodeElement element : code.get()) {
+            if (element instanceof InvokeInstruction call
+                    && call.owner().asSymbol().equals(model.thisClass().asSymbol())
+                    && call.name().equalsString(bridge.methodName().stringValue())) {
+                for (MethodModel candidate : model.methods()) {
+                    if (candidate != bridge && !candidate.flags().has(AccessFlag.BRIDGE)
+                            && candidate.methodName().equals(call.name())
+                            && candidate.methodType().equals(call.type())) {
+                        return candidate;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Constraint securityOnly(MethodModel declared) {
         List<Annotation> annotations = declared.findAttribute(Attributes.runtimeVisibleAnnotations())
                 .map(RuntimeVisibleAnnotationsAttribute::annotations).orElse(List.of());
         Constraint found = Constraint.NONE;
@@ -229,7 +272,11 @@ final class ClassFileDeclarations {
      *
      * <p>A declaration matches when, once the type arguments are in, each of its parameters has the erasure of the
      * parameter of the method: a parameter of a class missing at run time never has the erasure of a parameter of a
-     * method that loaded. A type variable nothing gives an argument has the erasure javac wrote in the descriptor.</p>
+     * method that loaded. A type variable of a class that nothing gives an argument has the erasure of its first bound,
+     * {@code Object} without one; a type variable of the method itself, or one no class of the hierarchy declares (of an
+     * enclosing class), is unknown, and its parameter may take any class its descriptor does. A declaration whose
+     * erased descriptor is exactly the parameters of the method overrides it at the JVM level, whatever its
+     * signature says.</p>
      */
     static final class Signatures {
 
@@ -237,6 +284,9 @@ final class ClassFileDeclarations {
         private final Map<Class<?>, ClassModel> models = new HashMap<>();
         /** The erased descriptor of the type argument of each type parameter; computed on first use. */
         private Map<Variable, String> arguments;
+
+        /** The erasure of a type argument that no class of the hierarchy declares. */
+        private static final String UNKNOWN = "?";
 
         /** A type parameter of a class. */
         private record Variable(Class<?> owner, String name) { }
@@ -282,32 +332,77 @@ final class ClassFileDeclarations {
                 generic = signature.arguments();
                 methodVariables = names(signature.typeParameters());
             }
+            boolean exact = true;
+            for (int i = 0; i < actual.length && exact; i++) {
+                exact = sameDescriptor(erased.get(i), actual[i]);
+            }
+            if (exact) return true; // a JVM-level override, as OverriddenDeclarations.declaredOrNull
             boolean matches = true;
             for (int i = 0; i < actual.length && matches; i++) {
                 String erasure = generic.size() == erased.size()
-                        ? erasure(generic.get(i), type, methodVariables, arguments()) : null;
-                matches = (erasure != null ? erasure : erased.get(i).descriptorString())
-                        .equals(actual[i].descriptorString());
+                        ? erasure(generic.get(i), type, methodVariables, arguments(), 0) : null;
+                if (erasure != null) {
+                    matches = erasure.equals(actual[i].descriptorString());
+                } else if (generic.size() == erased.size() && !ofMethodVariable(generic.get(i), methodVariables)) {
+                    matches = mayTake(erased.get(i), actual[i]);
+                } else {
+                    matches = sameDescriptor(erased.get(i), actual[i]);
+                }
             }
             return matches;
         }
 
+        /** Whether {@code signature} is a type variable of the method, or an array of one: its erasure is the descriptor's. */
+        private static boolean ofMethodVariable(Signature signature, Set<String> methodVariables) {
+            return switch (signature) {
+                case Signature.TypeVarSig variable -> methodVariables.contains(variable.identifier());
+                case Signature.ArrayTypeSig array -> ofMethodVariable(array.componentSignature(), methodVariables);
+                default -> false;
+            };
+        }
+
         /**
          * The descriptor of the erasure of {@code signature}, written in {@code owner}, once the type arguments are in;
-         * {@code null} for a type variable nothing gives an argument, whose erasure is the one javac wrote.
+         * a type variable of {@code owner} that nothing gives an argument has the erasure of its first bound, as in
+         * reflection ({@code Object} without a bound); {@code null} for a type variable of the method itself or of
+         * no class of the hierarchy, whose erasure is unknown.
          */
-        private static String erasure(Signature signature, Class<?> owner, Set<String> methodVariables,
-                Map<Variable, String> arguments) {
+        private String erasure(Signature signature, Class<?> owner, Set<String> methodVariables,
+                Map<Variable, String> arguments, int depth) {
             return switch (signature) {
                 case Signature.BaseTypeSig base -> String.valueOf(base.baseType());
                 case Signature.ClassTypeSig type -> type.classDesc().descriptorString();
                 case Signature.ArrayTypeSig array -> {
-                    String component = erasure(array.componentSignature(), owner, methodVariables, arguments);
+                    String component = erasure(array.componentSignature(), owner, methodVariables, arguments, depth);
                     yield component == null ? null : "[" + component;
                 }
-                case Signature.TypeVarSig variable -> methodVariables.contains(variable.identifier()) ? null
-                        : arguments.get(new Variable(owner, variable.identifier()));
+                case Signature.TypeVarSig variable -> {
+                    if (methodVariables.contains(variable.identifier())) yield null;
+                    String given = arguments.get(new Variable(owner, variable.identifier()));
+                    if (UNKNOWN.equals(given)) yield null;
+                    yield given != null ? given : boundOf(variable.identifier(), owner, arguments, depth);
+                }
             };
+        }
+
+        /**
+     * The erasure of the first bound of the type parameter {@code name} of {@code owner}; {@code Object} without a
+     * bound; {@code null} (unknown) when the parameter, or its bound, is declared by an enclosing class.
+     */
+        private String boundOf(String name, Class<?> owner, Map<Variable, String> arguments, int depth) {
+            if (depth > MAX_BOUND_DEPTH) return OBJECT; // a cycle no compiler accepts
+            Optional<SignatureAttribute> attribute = model(owner).findAttribute(Attributes.signature());
+            if (attribute.isEmpty()) return null;
+            for (Signature.TypeParam parameter : attribute.get().asClassSignature().typeParameters()) {
+                if (!parameter.identifier().equals(name)) continue;
+                Optional<Signature.RefTypeSig> bound = parameter.classBound();
+                if (bound.isEmpty() && !parameter.interfaceBounds().isEmpty()) {
+                    bound = Optional.of(parameter.interfaceBounds().get(0));
+                }
+                // a bound whose erasure is unknown (a variable of an enclosing class) stays unknown: null, never Object
+                return bound.isEmpty() ? OBJECT : erasure(bound.get(), owner, Set.of(), arguments, depth + 1);
+            }
+            return null; // declared by an enclosing class or method: not known here
         }
 
         /** What {@link #resourceClass} and its supertypes give the type parameters of the types they extend. */
@@ -352,8 +447,9 @@ final class ClassFileDeclarations {
             for (int i = 0; i < Math.min(parameters.size(), typeArguments.size()); i++) {
                 if (typeArguments.get(i) instanceof Signature.TypeArg.Bounded bounded
                         && bounded.wildcardIndicator() == Signature.TypeArg.Bounded.WildcardIndicator.NONE) {
-                    String erasure = erasure(bounded.boundType(), type, Set.of(), found);
-                    if (erasure != null) found.put(new Variable(supertype, parameters.get(i)), erasure);
+                    String erasure = erasure(bounded.boundType(), type, Set.of(), found, 0);
+                    // an argument of no known erasure (a variable of an enclosing class) is unknown, not the bound
+                    found.put(new Variable(supertype, parameters.get(i)), erasure != null ? erasure : UNKNOWN);
                 }
             }
         }
