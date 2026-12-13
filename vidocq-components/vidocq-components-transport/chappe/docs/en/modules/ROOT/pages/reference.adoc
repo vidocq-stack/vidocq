@@ -227,6 +227,8 @@ Router.builder()
 
 `new WebSocketUpgrade(handler, subprotocol, handshakeRequest, headers)` takes a `Headers` that Chappe writes on the `101 Switching Protocols` response, and `WebSocketUpgrade.headers()` returns it (it was always empty). Chappe writes some names itself and drops them from `headers`: `Upgrade`, `Connection`, `Server`, `X-Chappe-Build`, `Sec-WebSocket-Accept`, `Sec-WebSocket-Protocol`, `Sec-WebSocket-Extensions`, `Content-Length` and `Transfer-Encoding`. An invalid name or value throws `IllegalArgumentException`, see xref:concepts.adoc#header-validation[Concepts — header and trailer validation].
 
+The header filters (`Filter.addHeader`, `addHeaderIf`, `addHeaderIfEnv`) keep a `WebSocketUpgrade` or a `ConnectionUpgrade` an upgrade [.tag-new]#NEW#: the header reaches the `101`, unless the upgrade drops it, and the connection is handed over. `Filter.gzip()` leaves an upgrade as it is. Up to 0.5.0 they rebuilt it as a plain response: the client got a `101` and its frames were then read as HTTP (BUG-20261213-11). The transport recognises an upgrade by its type, so a filter of your own that rebuilds a response must keep an upgrade as it is, or rebuild one of the same type.
+
 [#websocket-message-size]
 ==== WebSocket message size: `maxMessageSize()`
 

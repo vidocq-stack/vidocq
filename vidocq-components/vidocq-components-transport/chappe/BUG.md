@@ -115,6 +115,59 @@ cause hypothesis, and status.
   read by a subscriber that stops at the limit and cancels the exchange; the call then returns a response of status
   `RESOURCE_EXHAUSTED` that names the limit, with no message.
 
+## BUG-20261213-13 — A header filter turned a gRPC call into an empty `200`
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-api-leftovers`
+- **Module**: `chappe-api` (`Filter.withHeaders`)
+- **Symptom**: a `grpc(...)` or `grpcWeb(...)` route behind `Filter.addHeader` (or `addHeaderIf`, `addHeaderIfEnv`)
+  never reached its handler over HTTP/2: the client got a `200` with no `content-type` and no body, and a gRPC client
+  reported "the response is not gRPC".
+- **Minimal repro**: `GrpcClientTest.a_call_behind_a_header_filter_still_reaches_its_handler`:
+  `Router.builder().filter(Filter.addHeader("X-Frame-Options", "DENY")).grpc("/echo.EchoService/Echo", echo)`, then a
+  unary call. `FilterUpgradeTest` checks the filtered response is the same `GrpcDispatch` / `GrpcWebDispatch`.
+- **Cause**: the HTTP/2 transport dispatches a gRPC call only when the router answers a `GrpcDispatch` or
+  `GrpcWebDispatch` (`instanceof`); `withHeaders` rebuilt it as an anonymous `Response` with status `200`, empty
+  headers and an empty body, which the transport wrote as is.
+- **Fix**: `withHeaders` returns a `GrpcDispatch` or `GrpcWebDispatch` unchanged, without the filter's header: the call
+  writes its own response headers. `Filter.gzip` already left them alone (no `Content-Type`); a test now guards it.
+
+## BUG-20261213-11 — A header filter turned a WebSocket or connection upgrade into a plain `101`
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-api-leftovers`
+- **Module**: `chappe-api` (`Filter.addHeaderIf`, `Filter.gzip`, `Filter.withHeaders`)
+- **Symptom**: a route behind `Filter.addHeader` (or `addHeaderIf`, `addHeaderIfEnv`) that answers a
+  `WebSocketUpgrade` or a `ConnectionUpgrade` sent a `101` without its WebSocket handshake headers, and the connection
+  then went on being read as HTTP: the client's frames were parsed as a request and the handler never got the
+  connection. `Filter.gzip` rebuilt an upgrade the same way when it carried a compressible `Content-Type`.
+- **Minimal repro**: `WebSocketBehindHeaderFilterTest`: `Router.builder().filter(Filter.addHeader("X-Frame-Options",
+  "DENY")).webSocket("/echo", echo)`, handshake, then a text frame: no echo comes back. `FilterUpgradeTest` checks
+  the type of the filtered response.
+- **Cause**: the transport recognises an upgrade by its type (`instanceof WebSocketUpgrade` /
+  `ConnectionUpgrade`); `withHeaders` rebuilt every response as an anonymous `Response` with the same status.
+- **Fix**: `withHeaders` rebuilds an upgrade as an upgrade of the same type, with the new headers and the same
+  handler (subprotocol and handshake request kept for a WebSocket); the upgrade's own header rules still apply, so a
+  header Chappe writes itself on a WebSocket `101` is dropped. `gzip` leaves an upgrade as it is.
+
+## BUG-20261213-10 — Static files: each class path lookup outside the index left a file or jar open
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-api-leftovers`
+- **Module**: `chappe-api` (`StaticFileHandler.ClasspathSource.fileByUrl`)
+- **Symptom**: a class path resource not listed in `META-INF/chappe-static-index.properties` is looked up through a
+  `URLConnection` opened without cache to read its size and date. Each request left that connection's descriptor
+  open: a jar connection without cache opens a `JarFile` of its own, a file connection opens the file as it
+  connects, and both close only with the input stream they hand out, which the lookup never asked for. The
+  descriptors went back only when the garbage collector ran, so a busy server could run out of them.
+- **Minimal repro**: `StaticFileHandlerClasspathReleaseTest`: 20 `GET`s of a class path resource through a class
+  loader whose connections count what they open: 20 streams (file-like connection) or 20 jar files (uncached jar
+  connection) were still open afterwards.
+- **Cause**: `fileByUrl` read the metadata from the connection and dropped it.
+- **Fix**: the lookup releases its connection once the metadata are read: the jar file of an uncached jar connection
+  is closed (a cached one, shared, never is), and the stream of any other connection that connected is closed. The
+  body is still read through a connection of its own.
+
 ## BUG-20261211-68 — HTTP/2: a malformed frame that arrives after the response ended gets no `PROTOCOL_ERROR`
 
 - **Date**: 2026-12-11

@@ -709,10 +709,15 @@ public final class StaticFileHandler implements Handler {
         private ResolvedResource fileByUrl(String path) {
             URL url = loader.getResource(path);
             if (url == null) return null;
+            URLConnection conn = null;
+            boolean connected = false;
             try {
-                URLConnection conn = url.openConnection();
+                conn = url.openConnection();
                 conn.setUseCaches(false); // avoids lock contention on jar files
+                // A jar connection connects to tell a folder, unless the URL already names one.
+                connected = conn instanceof JarURLConnection && !url.getPath().endsWith(SEPARATOR);
                 if (isFolder(url, conn)) return null;
+                connected = true; // reading the metadata connects
                 long size = conn.getContentLengthLong();
                 long lastMod = conn.getLastModified();
                 Instant lastModified =
@@ -733,6 +738,30 @@ public final class StaticFileHandler implements Handler {
                         null); // no filePath for classpath (no zero-copy)
             } catch (IOException _) {
                 return null;
+            } finally {
+                release(conn, connected);
+            }
+        }
+
+        /**
+         * Gives back what the connection of a lookup holds. Without cache, a jar connection opens a jar file of its own
+         * and a file connection opens the file as it connects; both close only with the stream they hand out, which
+         * the lookup never asks for, so each lookup left a descriptor open until the garbage collector came by
+         * (BUG-20261213-10). The body is read through a connection of its own.
+         *
+         * @param connected whether the lookup connected: a connection that never did holds nothing, and asking it for
+         *     its jar file or stream would open one just to close it
+         */
+        private static void release(URLConnection conn, boolean connected) {
+            if (conn == null || !connected) return;
+            try {
+                if (conn instanceof JarURLConnection jar) {
+                    if (!jar.getUseCaches()) jar.getJarFile().close(); // a cached jar file is shared: never closed
+                } else {
+                    conn.getInputStream().close();
+                }
+            } catch (IOException | RuntimeException _) {
+                // nothing was opened, or it is already gone
             }
         }
 

@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import javax.net.ssl.SSLContext;
 
+import io.vidocq.chappe.api.Filter;
 import io.vidocq.chappe.api.GrpcHandler;
 import io.vidocq.chappe.api.GrpcStatus;
 import io.vidocq.chappe.api.Router;
@@ -107,6 +108,26 @@ class GrpcClientTest {
             assertArrayEquals(HELLO, response.message().orElseThrow());
             assertEquals("0", response.trailers().firstOrNull("grpc-status"));
             assertTrue(response.headers().firstOrNull("content-type").startsWith("application/grpc"));
+        }
+    }
+
+    @Test
+    void a_call_behind_a_header_filter_still_reaches_its_handler() throws Exception {
+        server = Server.builder()
+                .port(0)
+                .handler(Router.builder()
+                        .filter(Filter.addHeader("X-Frame-Options", "DENY"))
+                        .grpc("/" + SERVICE + "/Echo", GrpcClientTest::echo)
+                        .build())
+                .build();
+        server.start();
+        URI target = URI.create("http://127.0.0.1:" + server.port());
+        try (var client =
+                GrpcClient.builder(target).deadline(Duration.ofSeconds(5)).build()) {
+            GrpcResponse response = client.unary(SERVICE, "Echo", HELLO);
+
+            assertTrue(response.isOk(), response.toString());
+            assertArrayEquals(HELLO, response.message().orElseThrow());
         }
     }
 
