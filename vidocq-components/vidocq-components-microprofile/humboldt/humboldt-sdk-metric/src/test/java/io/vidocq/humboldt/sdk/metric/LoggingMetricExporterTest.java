@@ -93,6 +93,22 @@ class LoggingMetricExporterTest {
     }
 
     @Test
+    void a_metric_cannot_forge_a_line_of_its_own(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve(METRICS_FILE);
+        LoggingMetricExporter exporter = LoggingMetricExporter.toFile(file);
+        String forged = "\nname=forged, description=x, unit=ms, type=LONG_SUM";
+        MetricData crafted = new MetricData(null, null, "real" + forged, "desc\r" + forged, "ms" + forged,
+                InstrumentType.COUNTER, AggregationTemporality.CUMULATIVE, false, List.of(longPoint()));
+
+        assertTrue(exporter.export(List.of(crafted)).isSuccess());
+        exporter.shutdown();
+
+        String escaped = "\\nname=forged, description=x, unit=ms, type=LONG_SUM";
+        assertEquals(List.of("name=real" + escaped + ", description=desc\\r" + escaped + ", unit=ms" + escaped
+                + ", type=LONG_SUM"), Files.readAllLines(file));
+    }
+
+    @Test
     void a_shut_down_exporter_rejects_exports_and_flushes(@TempDir Path dir) {
         LoggingMetricExporter exporter = LoggingMetricExporter.toFile(dir.resolve(METRICS_FILE));
         assertTrue(exporter.shutdown().isSuccess());

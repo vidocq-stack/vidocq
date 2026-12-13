@@ -20,6 +20,7 @@
 package io.vidocq.humboldt.sdk.log.export;
 
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.LogText;
 import io.vidocq.humboldt.sdk.log.data.LogRecordData;
 
 import java.io.BufferedWriter;
@@ -50,6 +51,8 @@ import java.util.concurrent.locks.ReentrantLock;
  * {@code {"user":"alice","count":3}})
  * — compatible with the MP Telemetry Logs TCK fixture ({@code JulTest})
  * which matches lines via the regex {@code .*INFO.*<msg>.*scopeInfo:.*}.
+ * Each part of a record is written through {@link LogText#escape}: a line break or another control character in a
+ * body, an event name, a severity text or a scope cannot start a line of its own.
  *
  * <p>Used when {@code OTEL_LOGS_EXPORTER=logging} is active.
  * The file path may be:
@@ -169,8 +172,9 @@ public final class LoggingLogRecordExporter implements LogRecordExporter {
         String level = !r.severityText().isEmpty() ? r.severityText() : r.severity().name();
         String scopeName = r.scope() != null ? r.scope().name() : "";
         String scopeVersion = (r.scope() != null && r.scope().version() != null) ? r.scope().version() : "";
-        String event = r.eventName().isEmpty() ? "" : " eventName:" + r.eventName();
-        return ts + " " + level + " " + r.body() + event + " scopeInfo:" + scopeName + ":" + scopeVersion;
+        String event = r.eventName().isEmpty() ? "" : " eventName:" + LogText.escape(r.eventName());
+        return ts + " " + LogText.escape(level) + " " + LogText.escape(String.valueOf(r.body())) + event
+                + " scopeInfo:" + LogText.escape(scopeName) + ":" + LogText.escape(scopeVersion);
     }
 
     private static Writer stdoutWriter() {

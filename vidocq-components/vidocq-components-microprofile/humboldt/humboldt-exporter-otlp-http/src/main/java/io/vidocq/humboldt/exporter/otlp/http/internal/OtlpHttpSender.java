@@ -23,6 +23,7 @@ import io.vidocq.humboldt.sdk.common.Clock;
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
 import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.common.FailureLog;
+import io.vidocq.humboldt.sdk.common.LogText;
 import io.vidocq.humboldt.sdk.common.Releasable;
 
 import java.io.IOException;
@@ -366,24 +367,9 @@ public final class OtlpHttpSender implements Releasable {
     public static String loggable(String text) {
         if (text == null) return "null";
         int kept = Math.min(text.length(), LOGGED_TEXT_LIMIT);
-        StringBuilder out = new StringBuilder(kept + 32);
-        for (int i = 0; i < kept; i++) {
-            char c = text.charAt(i);
-            switch (c) {
-                case '\r' -> out.append("\\r");
-                case '\n' -> out.append("\\n");
-                case '\t' -> out.append("\\t");
-                default -> {
-                    if (Character.isISOControl(c) || c == 0x2028 || c == 0x2029) {
-                        out.append(String.format("\\u%04x", (int) c));
-                    } else {
-                        out.append(c);
-                    }
-                }
-            }
-        }
-        if (text.length() > kept) out.append("... (").append(text.length() - kept).append(" more characters)");
-        return out.toString();
+        String escaped = LogText.escape(text.substring(0, kept));
+        if (text.length() == kept) return escaped;
+        return escaped + "... (" + (text.length() - kept) + " more characters)";
     }
 
     /**

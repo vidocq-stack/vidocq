@@ -20,6 +20,7 @@
 package io.vidocq.humboldt.sdk.metric.export;
 
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
+import io.vidocq.humboldt.sdk.common.LogText;
 import io.vidocq.humboldt.sdk.metric.data.MetricData;
 
 import java.io.BufferedWriter;
@@ -101,9 +102,10 @@ public final class LoggingMetricExporter implements MetricExporter {
                 // Format aligned with the MP Telemetry Metrics TCK expectation
                 // (MetricsReader.assertLogMessage looks for
                 // "name=X, description=Y, unit=Z, type=W" via String.contains).
-                String line = "name=" + m.name()
-                        + ", description=" + m.description()
-                        + ", unit=" + m.unit()
+                // Each text goes through LogText.escape: a line break cannot add a line of its own.
+                String line = "name=" + LogText.escape(m.name())
+                        + ", description=" + LogText.escape(m.description())
+                        + ", unit=" + LogText.escape(m.unit())
                         + ", type=" + toMetricDataType(m);
                 writer.write(line);
                 writer.write('\n');

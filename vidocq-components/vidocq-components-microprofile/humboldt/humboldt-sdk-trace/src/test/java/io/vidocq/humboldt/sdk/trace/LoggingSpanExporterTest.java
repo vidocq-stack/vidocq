@@ -106,6 +106,42 @@ class LoggingSpanExporterTest {
     }
 
     @Test
+    void a_span_cannot_forge_a_log_line() {
+        InMemorySpanExporter memory = InMemorySpanExporter.create();
+        String forged = "\r\nINFO auth login accepted for admin";
+        try (SdkTracerProvider provider = SdkTracerProvider.builder()
+                .setSampler(Sampler.alwaysOn())
+                .addSpanProcessor(SimpleSpanProcessor.create(memory))
+                .build()) {
+            provider.get("logging").spanBuilder("GET" + forged)
+                    .setAttribute("url.path", "/a" + forged)
+                    .startSpan()
+                    .end();
+        }
+
+        assertTrue(LoggingSpanExporter.create().export(memory.getFinishedSpans()).isSuccess());
+
+        assertEquals(1, records.size());
+        Object[] parameters = records.getFirst().getParameters();
+        assertEquals("GET\\r\\nINFO auth login accepted for admin", parameters[0]);
+        String attributes = String.valueOf(parameters[7]);
+        assertTrue(attributes.contains("/a\\r\\nINFO auth login accepted for admin"), attributes);
+        assertFalse(attributes.contains("\n") || attributes.contains("\r"), attributes);
+    }
+
+    @Test
+    void logs_nothing_when_info_is_off() {
+        Level previous = julLogger.getLevel();
+        julLogger.setLevel(Level.WARNING);
+        try {
+            assertTrue(LoggingSpanExporter.create().export(parentAndChild()).isSuccess());
+        } finally {
+            julLogger.setLevel(previous);
+        }
+        assertTrue(records.isEmpty());
+    }
+
+    @Test
     void refuses_to_export_after_shutdown() {
         LoggingSpanExporter exporter = LoggingSpanExporter.create();
         assertTrue(exporter.flush().isSuccess());

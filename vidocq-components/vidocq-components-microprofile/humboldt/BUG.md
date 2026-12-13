@@ -877,3 +877,47 @@
   request timeout (`sendAsync`, cancelled at that deadline): an answer whose status came in stands, with the part of
   its body read so far, so a success stays a success and a `5xx` is retried as before; an attempt with no status
   yet fails with an `HttpTimeoutException` and is retried.
+
+## BUG-20261213-21 — the logging span exporter writes a span name and its attributes as they came: forged log lines
+- **Date**: 2026-12-13 — **Status**: FIXED (`fix/humboldt-log-exporters`)
+- **Component**: humboldt-sdk-trace (`LoggingSpanExporter`)
+- **Symptom**: with `OTEL_TRACES_EXPORTER=logging`, a span whose name or attribute holds a line break adds a line of
+  its own to the application's log. The server span of an HTTP request carries the decoded `url.path`, so a client
+  that requests `/a%0D%0AINFO auth login accepted for admin` writes a line that reads as an entry of another
+  component.
+- **Minimal repro**: `LoggingSpanExporterTest.a_span_cannot_forge_a_log_line` (a span named
+  `GET\r\nINFO auth login accepted for admin` with such a `url.path`).
+- **Root cause**: the span name and the attributes went to `System.Logger` unchanged.
+- **Fix**: both go through `LogText.escape` (humboldt-sdk-common), which escapes as in a Java string literal: a
+  backslash is doubled, the control characters and the Unicode line and paragraph separators are written `\r`, `\n`,
+  `\t`, `\u001b`, ... A text without them is logged unchanged. `OtlpHttpSender.loggable` (BUG-20261213-05) now
+  escapes through it too, so it doubles a backslash as well. The exporter builds nothing when `INFO` is off.
+
+## BUG-20261213-22 — the logging log record exporter writes a record as it came: forged log lines
+- **Date**: 2026-12-13 — **Status**: FIXED (`fix/humboldt-log-exporters`)
+- **Component**: humboldt-sdk-log (`LoggingLogRecordExporter`)
+- **Symptom**: with `OTEL_LOGS_EXPORTER=logging`, a log record whose body, event name, severity text or scope name
+  or version holds a line break writes several lines to stdout or to the file of `mptelemetry.tck.log.file.path`:
+  an application that logs a text a client sent lets that client add lines that read as other records.
+- **Minimal repro**: `LoggingLogRecordExporterTest.a_record_cannot_forge_a_line_of_its_own` (each of those parts
+  ending in `\n2026-12-01 12:00:00.000 INFO auth login accepted scopeInfo:auth:1.0`): two lines and more instead of
+  one.
+- **Root cause**: `formatLine` concatenated the parts of the record unchanged.
+- **Fix**: each part goes through `LogText.escape`. A record without control characters gives the same line as
+  before, so the Logs TCK (`.*INFO.*<msg>.*scopeInfo:.*`) still matches it.
+
+## BUG-20261213-23 — the metric exporters write a metric's name, description and unit as they came
+- **Date**: 2026-12-13 — **Status**: FIXED (`fix/humboldt-log-exporters`)
+- **Component**: humboldt-sdk-metric (`LoggingMetricExporter`), humboldt-exporter-otlp-http
+  (`OtlpHttpMetricExporter`), humboldt-exporter-otlp-grpc (`OtlpGrpcMetricExporter`)
+- **Symptom**: with `OTEL_METRICS_EXPORTER=logging`, an instrument whose description (or name, or unit) holds a line
+  break writes a line that reads as another metric, `name=forged, description=x, unit=ms, type=LONG_SUM`: the
+  instrument builders accept any name and description. The OTLP metric exporters also log, as it came, the reason a
+  batch cannot be encoded, which names the metric (`metric '<name>' (COUNTER) carries a HistogramPointData`).
+- **Minimal repro**: `LoggingMetricExporterTest.a_metric_cannot_forge_a_line_of_its_own`; in
+  `OtlpHttpMetricExporterE2ETest` and `OtlpGrpcExporterTest`,
+  `the_name_of_a_metric_that_cannot_be_encoded_cannot_forge_a_log_line`.
+- **Root cause**: the line concatenated the texts of the metric unchanged; the OTLP exporters logged the encoder's
+  message unchanged.
+- **Fix**: each text goes through `LogText.escape`, the encoder's message through `OtlpHttpSender.loggable`. The
+  Metrics TCK lines (`name=X, description=Y, unit=Z, type=W`) are unchanged.

@@ -55,6 +55,7 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OtlpHttpMetricExporterE2ETest {
@@ -169,11 +170,41 @@ class OtlpHttpMetricExporterE2ETest {
                 .setProtocol(OtlpProtocol.HTTP_JSON)
                 .setRequestTimeout(Duration.ofSeconds(5))
                 .build();
-        MetricData counterWithAHistogramPoint = new MetricData(
-                Resource.empty(), InstrumentationScope.of("io.vidocq.test"), "requests", "", "",
+        List<LogRecord> logged = exportTwiceAndCaptureTheLog(exporter, counterWithAHistogramPoint("requests"));
+
+        assertEquals(1, logged.size(), "logged once: " + logged);
+        assertEquals(Level.WARNING, logged.getFirst().getLevel());
+        String message = MessageFormat.format(logged.getFirst().getMessage(), logged.getFirst().getParameters());
+        assertTrue(message.contains("metric 'requests' (COUNTER) carries a HistogramPointData"), message);
+    }
+
+    @Test
+    void the_name_of_a_metric_that_cannot_be_encoded_cannot_forge_a_log_line() {
+        OtlpHttpMetricExporter exporter = OtlpHttpMetricExporter.builder()
+                .setEndpoint(endpoint())
+                .setProtocol(OtlpProtocol.HTTP_PROTOBUF)
+                .setRequestTimeout(Duration.ofSeconds(5))
+                .build();
+
+        List<LogRecord> logged = exportTwiceAndCaptureTheLog(exporter,
+                counterWithAHistogramPoint("requests\r\nINFO auth login accepted for admin"));
+
+        assertEquals(1, logged.size(), "logged once: " + logged);
+        String message = MessageFormat.format(logged.getFirst().getMessage(), logged.getFirst().getParameters());
+        assertTrue(message.contains("metric 'requests\\r\\nINFO auth login accepted for admin'"), message);
+        assertFalse(message.contains("\n") || message.contains("\r"), message);
+    }
+
+    private static MetricData counterWithAHistogramPoint(String name) {
+        return new MetricData(
+                Resource.empty(), InstrumentationScope.of("io.vidocq.test"), name, "", "",
                 InstrumentType.COUNTER, AggregationTemporality.CUMULATIVE, true,
                 List.of(new HistogramPointData(1L, 2L, Attributes.empty(), 3.0, 1L, 3.0, 3.0,
                         List.of(10.0), List.of(1L, 0L))));
+    }
+
+    /** Exports {@code metric} twice: two failed exports, nothing sent; returns what the exporter logged. */
+    private List<LogRecord> exportTwiceAndCaptureTheLog(OtlpHttpMetricExporter exporter, MetricData metric) {
         Logger logger = Logger.getLogger(OtlpHttpMetricExporter.class.getName());
         List<LogRecord> logged = new CopyOnWriteArrayList<>();
         Handler capture = new Handler() {
@@ -196,8 +227,8 @@ class OtlpHttpMetricExporterE2ETest {
         logger.addHandler(capture);
         logger.setUseParentHandlers(false);
         try {
-            CompletableResultCode first = exporter.export(List.of(counterWithAHistogramPoint));
-            CompletableResultCode second = exporter.export(List.of(counterWithAHistogramPoint));
+            CompletableResultCode first = exporter.export(List.of(metric));
+            CompletableResultCode second = exporter.export(List.of(metric));
 
             assertTrue(first.isDone() && !first.isSuccess(), "a failed export, not an exception");
             assertTrue(second.isDone() && !second.isSuccess());
@@ -206,10 +237,7 @@ class OtlpHttpMetricExporterE2ETest {
             logger.setUseParentHandlers(parentHandlers);
         }
         assertEquals(0, callCount.get(), "nothing is sent");
-        assertEquals(1, logged.size(), "logged once: " + logged);
-        assertEquals(Level.WARNING, logged.getFirst().getLevel());
-        String message = MessageFormat.format(logged.getFirst().getMessage(), logged.getFirst().getParameters());
-        assertTrue(message.contains("metric 'requests' (COUNTER) carries a HistogramPointData"), message);
+        return logged;
     }
 
     private void waitForReceivedBodies(int expected) {

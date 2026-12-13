@@ -63,7 +63,12 @@ final class TestData {
 
     /** A histogram whose point is a long: the encoders refuse it. */
     static List<MetricData> unencodableMetrics() {
-        return List.of(new MetricData(SERVICE, SCOPE, "m", "", "", InstrumentType.HISTOGRAM,
+        return unencodableMetrics("m");
+    }
+
+    /** A histogram named {@code name} whose point is a long: the encoders refuse it. */
+    static List<MetricData> unencodableMetrics(String name) {
+        return List.of(new MetricData(SERVICE, SCOPE, name, "", "", InstrumentType.HISTOGRAM,
                 AggregationTemporality.CUMULATIVE, false,
                 List.of(new LongPointData(1L, 2L, Attributes.empty(), 7L))));
     }

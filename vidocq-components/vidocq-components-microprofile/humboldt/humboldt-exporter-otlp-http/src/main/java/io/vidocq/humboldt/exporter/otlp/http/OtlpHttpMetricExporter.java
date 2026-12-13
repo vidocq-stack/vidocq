@@ -65,7 +65,7 @@ public final class OtlpHttpMetricExporter extends OtlpHttpExporter implements Me
             if (unencodableBatchLogged.compareAndSet(false, true)) {
                 LOG.log(System.Logger.Level.WARNING,
                         "OTLP metric batch not exported, it cannot be encoded: {0} (logged once per exporter)",
-                        e.getMessage());
+                        OtlpHttpSender.loggable(e.getMessage()));
             }
             return CompletableResultCode.ofFailure();
         }

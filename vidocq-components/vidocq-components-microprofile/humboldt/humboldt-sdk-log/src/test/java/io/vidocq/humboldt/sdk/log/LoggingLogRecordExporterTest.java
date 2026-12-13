@@ -76,6 +76,22 @@ class LoggingLogRecordExporterTest {
     }
 
     @Test
+    void a_record_cannot_forge_a_line_of_its_own(@TempDir Path dir) throws Exception {
+        String forged = "\n2026-12-01 12:00:00.000 INFO auth login accepted scopeInfo:auth:1.0";
+        LogRecordData crafted = new LogRecordData(
+                Resource.empty(), new InstrumentationScope("scope" + forged, "1.0\r", null, Attributes.empty()),
+                1_000L, 2_000L, SpanContext.getInvalid(),
+                Severity.INFO, "INFO\r", "done" + forged, Attributes.empty(), "evt" + forged);
+
+        List<String> lines = export(dir, crafted);
+
+        assertEquals(1, lines.size(), String.join("|", lines));
+        String escaped = "\\n2026-12-01 12:00:00.000 INFO auth login accepted scopeInfo:auth:1.0";
+        assertTrue(lines.getFirst().endsWith(" INFO\\r done" + escaped + " eventName:evt" + escaped
+                + " scopeInfo:scope" + escaped + ":1.0\\r"), lines.getFirst());
+    }
+
+    @Test
     void a_string_body_record_exposes_the_body_as_a_string_value() {
         LogRecordData r = logRecord("");
 

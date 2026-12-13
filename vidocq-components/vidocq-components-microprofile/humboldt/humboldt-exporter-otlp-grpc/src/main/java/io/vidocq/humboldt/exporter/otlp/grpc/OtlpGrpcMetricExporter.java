@@ -19,6 +19,7 @@
  */
 package io.vidocq.humboldt.exporter.otlp.grpc;
 
+import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpHttpSender;
 import io.vidocq.humboldt.exporter.otlp.http.internal.OtlpProtoMetricEncoder;
 import io.vidocq.humboldt.sdk.common.CompletableResultCode;
 import io.vidocq.humboldt.sdk.metric.data.MetricData;
@@ -61,7 +62,7 @@ public final class OtlpGrpcMetricExporter extends OtlpGrpcExporter implements Me
                 LOG.log(System.Logger.Level.WARNING,
                         "OTLP metric batch not exported over gRPC, it cannot be encoded: {0} (logged once per"
                                 + " exporter)",
-                        e.getMessage());
+                        OtlpHttpSender.loggable(e.getMessage()));
             }
             return CompletableResultCode.ofFailure();
         }

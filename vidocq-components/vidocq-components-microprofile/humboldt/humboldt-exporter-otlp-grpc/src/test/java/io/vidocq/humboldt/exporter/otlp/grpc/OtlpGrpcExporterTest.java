@@ -32,11 +32,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
 import java.net.InetAddress;
+import java.io.ByteArrayOutputStream;
 import java.net.ServerSocket;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.HexFormat;
 import java.util.concurrent.TimeUnit;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
+import java.util.logging.StreamHandler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -189,6 +194,30 @@ class OtlpGrpcExporterTest {
         assertTrue(first.isDone() && !first.isSuccess(), "a failed export, not an exception");
         assertTrue(second.isDone() && !second.isSuccess());
         assertEquals(0, receiver.pending());
+    }
+
+    @Test
+    void the_name_of_a_metric_that_cannot_be_encoded_cannot_forge_a_log_line() {
+        // The module of the exporter does not read java.logging: the test reads it to capture the JUL output.
+        OtlpGrpcExporterTest.class.getModule().addReads(ModuleLayer.boot().findModule("java.logging").orElseThrow());
+        OtlpGrpcMetricExporter metrics = OtlpGrpcMetricExporter.builder().setEndpoint(receiver.endpoint()).build();
+        Logger logger = Logger.getLogger(OtlpGrpcMetricExporter.class.getName());
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        StreamHandler capture = new StreamHandler(out, new SimpleFormatter());
+        boolean parentHandlers = logger.getUseParentHandlers();
+        logger.addHandler(capture);
+        logger.setUseParentHandlers(false);
+        try {
+            assertFalse(metrics.export(TestData.unencodableMetrics("m\r\nINFO auth login accepted")).isSuccess());
+        } finally {
+            capture.flush();
+            logger.removeHandler(capture);
+            logger.setUseParentHandlers(parentHandlers);
+        }
+
+        String logged = out.toString(StandardCharsets.UTF_8);
+        assertTrue(logged.contains("metric 'm\\r\\nINFO auth login accepted'"), logged);
+        assertFalse(logged.contains("\nINFO auth"), logged);
     }
 
     @Test
