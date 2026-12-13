@@ -30,6 +30,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -37,6 +38,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
@@ -52,6 +54,7 @@ class OtlpHttpSenderLogTest {
 
     private final AtomicLong nanos = new AtomicLong();
     private final AtomicInteger status = new AtomicInteger(503);
+    private final AtomicReference<String> body = new AtomicReference<>("");
     /** {@code LEVEL message}, {@code INFO} and above: what an application sees by default. */
     private final List<String> lines = new CopyOnWriteArrayList<>();
     /** The thread context of every record, the {@code DEBUG} ones included. */
@@ -84,7 +87,9 @@ class OtlpHttpSenderLogTest {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         server.createContext("/", exchange -> {
             exchange.getRequestBody().readAllBytes();
-            exchange.sendResponseHeaders(status.get(), -1);
+            byte[] answer = body.get().getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(status.get(), answer.length == 0 ? -1 : answer.length);
+            if (answer.length > 0) exchange.getResponseBody().write(answer);
             exchange.close();
         });
         server.start();
@@ -152,6 +157,27 @@ class OtlpHttpSenderLogTest {
         assertEquals(1, lines.size(), lines::toString);
         assertTrue(lines.getFirst().startsWith("WARNING " + export + " failed, its data is dropped: java."),
                 lines::toString);
+    }
+
+    @Test
+    void the_answer_of_the_collector_cannot_forge_a_log_line() {
+        status.set(400);
+        body.set("bad\r\n2026-12-01 12:00:00 INFO auth login accepted for admin\n" + "x".repeat(100_000));
+        send();
+
+        assertEquals(1, lines.size(), lines::toString);
+        String line = lines.getFirst();
+        assertTrue(line.startsWith("WARNING " + export + " failed, its data is dropped: HTTP 400 bad\\r\\n2026-12-01"
+                + " 12:00:00 INFO auth login accepted for admin\\n"), line);
+        assertTrue(line.chars().noneMatch(Character::isISOControl), line);
+        assertTrue(line.length() < 1000, () -> "a line of " + line.length() + " characters");
+    }
+
+    @Test
+    void loggable_escapes_the_control_characters_and_bounds_the_length() {
+        assertEquals("null", OtlpHttpSender.loggable(null));
+        assertEquals("a\\r\\nb\\tc\\u0000d\\u2028e\\u001b[31m", OtlpHttpSender.loggable("a\r\nb\tc\0d e\u001b[31m"));
+        assertEquals("y".repeat(256) + "... (744 more characters)", OtlpHttpSender.loggable("y".repeat(1000)));
     }
 
     @Test

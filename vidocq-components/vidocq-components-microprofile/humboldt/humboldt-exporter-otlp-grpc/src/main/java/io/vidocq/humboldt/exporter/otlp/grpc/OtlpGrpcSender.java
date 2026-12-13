@@ -71,6 +71,7 @@ final class OtlpGrpcSender implements Releasable {
     private final AtomicReference<GrpcClient> client = new AtomicReference<>();
     /** The results of the calls made and not answered yet. */
     private final Set<CompletableResultCode> inFlight = ConcurrentHashMap.newKeySet();
+    private final Logger logger;
     private final FailureLog failures;
 
     OtlpGrpcSender(Settings settings) {
@@ -79,7 +80,16 @@ final class OtlpGrpcSender implements Releasable {
 
     /** @param failures what logs the batches lost for good */
     OtlpGrpcSender(Settings settings, FailureLog failures) {
+        this(settings, LOG, failures);
+    }
+
+    /**
+     * @param logger   what logs each attempt
+     * @param failures what logs the batches lost for good
+     */
+    OtlpGrpcSender(Settings settings, Logger logger, FailureLog failures) {
         this.settings = settings;
+        this.logger = logger;
         this.failures = failures;
         this.client.set(newClient());
     }
@@ -120,7 +130,7 @@ final class OtlpGrpcSender implements Releasable {
             for (int attempt = 0; ; attempt++) {
                 GrpcResponse response = call(call);
                 if (response == null) {
-                    LOG.log(Level.WARNING, "OTLP {0} exporter released for a checkpoint: the batch is dropped",
+                    logger.log(Level.WARNING, "OTLP {0} exporter released for a checkpoint: the batch is dropped",
                             settings.signalLabel());
                     result.fail();
                     return;
@@ -132,14 +142,14 @@ final class OtlpGrpcSender implements Releasable {
                 }
                 if (!retryable(response.status()) || attempt >= settings.maxRetries()) {
                     failures.failed(() -> export() + " failed, its data is dropped: gRPC status " + response.status()
-                            + " " + response.statusMessage());
+                            + " " + OtlpHttpSender.loggable(response.statusMessage()));
                     result.fail();
                     return;
                 }
                 long backoffMillis = OtlpHttpSender.computeBackoffMillis(attempt);
-                LOG.log(Level.DEBUG, "OTLP {0} gRPC status {1} (attempt {2}/{3}): {4} - retry in {5}ms",
+                logger.log(Level.DEBUG, "OTLP {0} gRPC status {1} (attempt {2}/{3}): {4} - retry in {5}ms",
                         settings.signalLabel(), response.status(), attempt + 1, settings.maxRetries(),
-                        response.statusMessage(), backoffMillis);
+                        OtlpHttpSender.loggable(response.statusMessage()), backoffMillis);
                 Thread.sleep(backoffMillis);
             }
         } catch (InterruptedException _) {

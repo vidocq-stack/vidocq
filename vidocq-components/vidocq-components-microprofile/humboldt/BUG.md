@@ -837,3 +837,21 @@
   contained `chappe` or `humboldt-exporter-otlp-grpc`; under such a checkout every reactor entry matches.
 - **Fix**: the filter looks at the artifact an entry holds: the jar's file name, or the module directory of a
   `target/classes` entry.
+
+## BUG-20261213-05 — the OTLP exporters log the collector's answer as it came: forged log lines
+- **Date**: 2026-12-13 — **Status**: FIXED (`fix/humboldt-otlp-status-log`)
+- **Component**: humboldt-exporter-otlp-grpc (`OtlpGrpcSender`), humboldt-exporter-otlp-http (`OtlpHttpSender`)
+- **Symptom**: when an export fails, the OTLP/gRPC exporter writes the collector's `grpc-message` (percent-decoded,
+  so `%0D%0A` becomes CR LF) in its warning and in the `DEBUG` line of each retry, and the OTLP/HTTP exporter writes
+  the whole response body in its warning. A collector, or any host on the path to a cleartext `http://` endpoint,
+  can thus add lines to the application's log that read as entries of another component, or flood it with a body
+  of any size.
+- **Minimal repro**: a collector answering `UNAVAILABLE` with the message
+  `down\r\n2026-12-01 12:00:00 INFO auth login accepted for admin\n` followed by 3000 characters
+  (`OtlpGrpcSenderLogTest.the_status_message_of_the_collector_cannot_forge_a_log_line`), or `HTTP 400` with such a
+  body (`OtlpHttpSenderLogTest.the_answer_of_the_collector_cannot_forge_a_log_line`): the log gets a second line,
+  and the whole text.
+- **Root cause**: the text received from the collector went to the logger unchanged.
+- **Fix**: `OtlpHttpSender.loggable` keeps the first 256 characters of such a text, says how many it dropped, and
+  escapes the control characters and the Unicode line and paragraph separators (`\r`, `\n`, `\t`, `\u001b`, ...).
+  Both senders log the collector's text through it only.

@@ -187,7 +187,7 @@ public final class OtlpHttpSender implements Releasable {
                 return;
             }
             failures.failed(() -> exportTo(signalLabel, endpoint) + " failed, its data is dropped: HTTP " + sc + " "
-                    + resp.body());
+                    + loggable(resp.body()));
             result.fail();
         } catch (Exception e) {
             if (attempt < maxRetries) {
@@ -218,6 +218,41 @@ public final class OtlpHttpSender implements Releasable {
         String port = endpoint.getPort() < 0 ? "" : ":" + endpoint.getPort();
         return "OTLP " + signalLabel + " export to " + endpoint.getScheme() + "://" + endpoint.getHost() + port
                 + endpoint.getRawPath();
+    }
+
+    /** How many characters of a text the collector sent a log message keeps. */
+    static final int LOGGED_TEXT_LIMIT = 256;
+
+    /**
+     * A text the collector sent (a response body, a gRPC status message), made fit for a log line: its first
+     * {@value #LOGGED_TEXT_LIMIT} characters, each control character and line separator escaped as in a Java string
+     * literal (carriage return, line feed and tab by their letter, the others by their code), so that it cannot start
+     * a line of its own or flood the log.
+     *
+     * @param text the text received, {@code null} included
+     * @return the text to log
+     */
+    public static String loggable(String text) {
+        if (text == null) return "null";
+        int kept = Math.min(text.length(), LOGGED_TEXT_LIMIT);
+        StringBuilder out = new StringBuilder(kept + 32);
+        for (int i = 0; i < kept; i++) {
+            char c = text.charAt(i);
+            switch (c) {
+                case '\r' -> out.append("\\r");
+                case '\n' -> out.append("\\n");
+                case '\t' -> out.append("\\t");
+                default -> {
+                    if (Character.isISOControl(c) || c == 0x2028 || c == 0x2029) {
+                        out.append(String.format("\\u%04x", (int) c));
+                    } else {
+                        out.append(c);
+                    }
+                }
+            }
+        }
+        if (text.length() > kept) out.append("... (").append(text.length() - kept).append(" more characters)");
+        return out.toString();
     }
 
     /**

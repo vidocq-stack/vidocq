@@ -53,6 +53,7 @@ final class OtlpGrpcReceiver implements AutoCloseable {
 
     private final BlockingQueue<Call> calls = new LinkedBlockingQueue<>();
     private final Deque<Integer> statuses = new ArrayDeque<>();
+    private volatile String statusMessage;
     private final Server server;
     private final String scheme;
 
@@ -90,8 +91,14 @@ final class OtlpGrpcReceiver implements AutoCloseable {
             call.send(new byte[0]);
             call.complete(GrpcStatus.OK, "");
         } else {
-            call.complete(status, "scripted status " + status);
+            String scripted = statusMessage;
+            call.complete(status, scripted != null ? scripted : "scripted status " + status);
         }
+    }
+
+    /** The message of the statuses other than {@code OK} answered from now on, instead of the scripted one. */
+    void statusMessage(String message) {
+        this.statusMessage = message;
     }
 
     /** Answers the next calls with {@code codes}, in order, then {@code OK}. */
