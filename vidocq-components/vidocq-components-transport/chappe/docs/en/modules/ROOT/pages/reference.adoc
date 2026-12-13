@@ -537,9 +537,11 @@ Format: extended Apache Combined Log Format, one line per request on `System.out
 
 Field resolution:
 
-* Client IP: `X-Forwarded-For` (first hop) → `X-Real-IP` → `Request.remoteAddress()` → `-`.
+* Client IP: `X-Forwarded-For` → `X-Real-IP` → `Request.remoteAddress()` → `-`.
 * User: `X-Forwarded-User` → `Gap-Auth` (oauth2-proxy) → `-`.
-* These four headers are read only when the direct peer is a loopback, private or link-local address, or matches a CIDR given to `Filter.accessLog(Consumer<String>, Collection<String>)`: any other client is logged with its socket address and no user.
+* These four headers are read only when the direct peer is a trusted proxy: by default a loopback, private or link-local address. A non-empty CIDR list given to `Filter.accessLog(Consumer<String>, Collection<String>)` replaces that default: only those networks are trusted, a loopback or private peer outside them included. Any other client is logged with its socket address and no user.
+* In `X-Forwarded-For`, the client is the rightmost entry that is not a trusted proxy: each proxy appends the address it saw, and the entries to the left of it are whatever the client sent. The walk stops at an entry that is not an IP address, and the proxy to its right is logged; when every entry is a trusted proxy, the leftmost one is. Several `X-Forwarded-For` lines are read as one list, in order, so a proxy that adds its own line instead of appending is followed too. An entry may carry a port (`203.0.113.9:5678`, `[2001:db8::1]:443`), which is left out. `X-Real-IP` is used only when it is an IP address. The address is logged in its canonical form. Up to 0.5.0, the leftmost entry was logged, which the client chooses behind a proxy that appends, and a CIDR list added to the private-range default instead of replacing it.
+* Quotes, backslashes and every character outside printable ASCII are escaped (`\"`, `\\`, `\uXXXX`), and so is the space in the unquoted IP and user fields: a request cannot forge a field of its line. Up to 0.5.0, spaces in the user and C1 controls anywhere were written as they came.
 * Size: `Response.body().contentLength()` (or `-` for streamed/chunked bodies).
 * Duration: nanoseconds measured by the outermost filter wrapper, captures the final status even if the handler throws.
 

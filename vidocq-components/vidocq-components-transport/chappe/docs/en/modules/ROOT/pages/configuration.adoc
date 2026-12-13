@@ -644,7 +644,7 @@ The client's address, the user, the date, the request, the status, the size of t
 
 *The path* is the one the client sent [.tag-new]#NEW#: with the REST resources on `/api`, `GET /api/orders/42` is logged as `GET /api/orders/42`. Up to 0.5.0, the line held the path inside the mount, `GET /orders/42`, and two mounts could not be told apart.
 
-*The address behind a proxy.* It is read from `X-Forwarded-For` or `X-Real-IP`, when the request comes from a private address or from the machine itself. A client that calls the server directly from the internet cannot choose the address you read in the log. With xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], the log shows the address the runtime decided.
+*The address behind a proxy.* It is read from `X-Forwarded-For` or `X-Real-IP`, when the request comes from a private address or from the machine itself, or, when you give `Filter.accessLog(sink, trustedProxyCidrs)` a list of networks, only from those. In `X-Forwarded-For` it is the rightmost address that is not one of these proxies [.tag-new]#NEW#: a proxy appends the address it saw, so what stands to its left was written by the client. A client that calls the server directly from the internet cannot choose the address you read in the log, nor forge a field of the line: spaces, quotes and control characters are escaped. With xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`], the log shows the address the runtime decided.
 
 *The user* is the one an authenticating proxy gives, in `X-Forwarded-User` or `Gap-Auth`, not the one your application authenticated: `-` without such a proxy.
 

@@ -325,17 +325,21 @@ public interface Filter {
      * <ul>
      *   <li>The path is the one the client asked for, the prefix of a
      *       {@linkplain Router.Builder#mount(String, Handler) mount} included.</li>
-     *   <li>The client IP is read from {@code X-Forwarded-For} (first hop) or
-     *       {@code X-Real-IP}, but only when the direct peer is a trusted proxy: a loopback,
-     *       private or link-local address, or a CIDR given to
-     *       {@link #accessLog(Consumer, Collection)}. A client talking to chappe directly cannot
-     *       forge its IP with those headers.</li>
+     *   <li>The client IP is read from {@code X-Forwarded-For} or {@code X-Real-IP}, but only
+     *       when the direct peer is a trusted proxy: by default a loopback, private or link-local
+     *       address; with {@link #accessLog(Consumer, Collection)}, only the CIDRs given there.
+     *       The client is the rightmost {@code X-Forwarded-For} entry that is not a trusted proxy,
+     *       since each proxy appends the address it saw and what stands to its left comes from the
+     *       client. An entry that is not an IP address is never logged. A client talking to chappe
+     *       directly cannot forge its IP with those headers.</li>
      *   <li>The user is read from {@code X-Forwarded-User} or {@code Gap-Auth}
      *       (oauth2-proxy), under the same trusted-proxy condition, otherwise {@code "-"}.</li>
      *   <li>The body size is the one declared by {@code Response.body().contentLength()}
      *       (may be {@code -1} for streamed/chunked bodies, indicated as {@code "-"}).</li>
-     *   <li>Quotes, backslashes and control characters in the logged values are escaped, so one
-     *       request can never forge extra fields in a log line.</li>
+     *   <li>Quotes, backslashes and every character outside printable ASCII in the logged values
+     *       are escaped ({@code \"}, {@code \\}, {@code \}{@code uXXXX}), and so is the space in the
+     *       unquoted address and user fields, so one request can never forge extra fields in a log
+     *       line.</li>
      * </ul>
      */
     static Filter accessLog() {
@@ -351,13 +355,15 @@ public interface Filter {
      * Variant of {@link #accessLog(Consumer)} with an explicit list of trusted proxies in CIDR
      * notation (e.g. {@code "10.0.0.0/8"}, {@code "192.168.1.7"}). The forwarding headers
      * {@code X-Forwarded-For}, {@code X-Real-IP}, {@code X-Forwarded-User} and {@code Gap-Auth}
-     * are honored only when the direct peer matches one of these CIDRs (or is a loopback/private/
-     * link-local address, the default of {@link #accessLog(Consumer)}); any other client gets its
-     * socket address in the log, so it cannot spoof its IP or user.
+     * are honored only when the direct peer matches one of these CIDRs; any other client, a
+     * loopback, private or link-local one included, gets its socket address in the log, so it
+     * cannot spoof its IP or user. The list replaces the loopback/private/link-local default of
+     * {@link #accessLog(Consumer)}, and also tells which {@code X-Forwarded-For} entries are
+     * proxies to skip when looking for the client.
      *
      * @param sink              log line sink
      * @param trustedProxyCidrs trusted proxy networks in CIDR notation; empty keeps the default
-     *                          loopback/private/link-local heuristic
+     *                          loopback/private/link-local heuristic, a non-empty list replaces it
      */
     static Filter accessLog(Consumer<String> sink, Collection<String> trustedProxyCidrs) {
         Objects.requireNonNull(sink, "sink");
@@ -392,7 +398,7 @@ public interface Filter {
         String ip = clientIp(req, trustedCidrs);
         String user = clientUser(req, trustedCidrs);
         String sizeStr = size < 0 ? "-" : Long.toString(size);
-        sink.accept(logSafe(ip) + " - " + logSafe(user) + " [" + ts + "] \""
+        sink.accept(logToken(ip) + " - " + logToken(user) + " [" + ts + "] \""
                 + logSafe(req.method().toString()) + " " + logSafe(requestedPath(req)) + " "
                 + logSafe(req.version().wireFormat()) + "\" "
                 + status + " " + sizeStr + " " + durMs + "ms");
@@ -410,27 +416,45 @@ public interface Filter {
         return original.path();
     }
 
-    /** Escapes a value interpolated into the log line: quotes, backslashes and control chars. */
+    /**
+     * Escapes a value written between the quotes of the request field: quotes, backslashes and every
+     * char outside printable ASCII (C0 and C1 controls, line separators...).
+     */
     private static String logSafe(String s) {
+        return escapeForLog(s, false);
+    }
+
+    /**
+     * Escapes a value written as an unquoted field (address, user): as {@link #logSafe}, and the space
+     * too, so the value stays one field of the line whatever it holds.
+     */
+    private static String logToken(String s) {
+        return escapeForLog(s, true);
+    }
+
+    private static String escapeForLog(String s, boolean escapeSpace) {
         if (s == null) return "-";
         var sb = new StringBuilder(s.length() + 8);
         for (int i = 0; i < s.length(); i++) {
             char c = s.charAt(i);
             if (c == '"') sb.append("\\\"");
             else if (c == '\\') sb.append("\\\\");
-            else if (c < 0x20 || c == 0x7F) sb.append(String.format("\\u%04x", (int) c));
+            else if (c < 0x20 || c > 0x7E || (escapeSpace && c == ' ')) sb.append(String.format("\\u%04x", (int) c));
             else sb.append(c);
         }
         return sb.toString();
     }
 
-    /** Whether the direct peer of this request is a trusted proxy for the forwarding headers. */
-    private static boolean trustsForwardingHeaders(Request req, List<Cidr> trustedCidrs) {
-        var ra = req.remoteAddress();
-        if (ra == null || ra.getAddress() == null) return false;
-        InetAddress addr = ra.getAddress();
-        for (var cidr : trustedCidrs) {
-            if (cidr.matches(addr)) return true;
+    /**
+     * Whether {@code addr} is a trusted proxy: one of the configured CIDRs when a list is given (it replaces
+     * the default), otherwise a loopback, private or link-local address.
+     */
+    private static boolean isTrustedProxy(InetAddress addr, List<Cidr> trustedCidrs) {
+        if (!trustedCidrs.isEmpty()) {
+            for (var cidr : trustedCidrs) {
+                if (cidr.matches(addr)) return true;
+            }
+            return false;
         }
         return addr.isLoopbackAddress()
                 || addr.isAnyLocalAddress()
@@ -438,18 +462,80 @@ public interface Filter {
                 || addr.isLinkLocalAddress();
     }
 
-    private static String clientIp(Request req, List<Cidr> trustedCidrs) {
-        if (trustsForwardingHeaders(req, trustedCidrs)) {
-            String xff = req.header("X-Forwarded-For").orElse(null);
-            if (xff != null && !xff.isEmpty()) {
-                int comma = xff.indexOf(',');
-                return (comma < 0 ? xff : xff.substring(0, comma)).trim();
-            }
-            String xri = req.header("X-Real-IP").orElse(null);
-            if (xri != null && !xri.isEmpty()) return xri.trim();
-        }
+    /** Whether the direct peer of this request is a trusted proxy for the forwarding headers. */
+    private static boolean trustsForwardingHeaders(Request req, List<Cidr> trustedCidrs) {
         var ra = req.remoteAddress();
-        return ra != null && ra.getAddress() != null ? ra.getAddress().getHostAddress() : "-";
+        return ra != null && ra.getAddress() != null && isTrustedProxy(ra.getAddress(), trustedCidrs);
+    }
+
+    /**
+     * The client address: from a trusted peer, the rightmost {@code X-Forwarded-For} entry that is not a trusted
+     * proxy. Each proxy appends the address it saw, so the entries to the left of it are whatever the client sent.
+     * The walk stops at an entry that is not an IP address, and the proxy to its right is the client; when every
+     * entry is a trusted proxy, the leftmost one is. Without {@code X-Forwarded-For}, {@code X-Real-IP} when it is
+     * an IP address; otherwise the socket address of the peer. Several {@code X-Forwarded-For} lines are one list
+     * (RFC 9110, section 5.3): a proxy may add its own line after the client's one instead of appending to it.
+     */
+    private static String clientIp(Request req, List<Cidr> trustedCidrs) {
+        var ra = req.remoteAddress();
+        InetAddress peer = ra != null ? ra.getAddress() : null;
+        if (peer == null) return "-";
+        if (trustsForwardingHeaders(req, trustedCidrs)) {
+            String xff = String.join(",", req.headers().all("X-Forwarded-For"));
+            if (!xff.isBlank()) {
+                return forwardedClient(xff, peer, trustedCidrs).getHostAddress();
+            }
+            InetAddress xri = ipLiteral(req.header("X-Real-IP").orElse(null));
+            if (xri != null) return xri.getHostAddress();
+        }
+        return peer.getHostAddress();
+    }
+
+    private static InetAddress forwardedClient(String xff, InetAddress peer, List<Cidr> trustedCidrs) {
+        String[] entries = xff.split(",", -1);
+        InetAddress client = peer;
+        for (int i = entries.length - 1; i >= 0; i--) {
+            InetAddress hop = ipLiteral(entries[i]);
+            if (hop == null) return client;
+            client = hop;
+            if (!isTrustedProxy(hop, trustedCidrs)) return hop;
+        }
+        return client;
+    }
+
+    /**
+     * {@code s} as an IP address literal, or {@code null}: never a name lookup. An IPv6 address may be in brackets,
+     * and a port after the address ({@code 1.2.3.4:5678}, {@code [2001:db8::1]:443}) is left out.
+     */
+    private static InetAddress ipLiteral(String s) {
+        if (s == null) return null;
+        String v = s.strip();
+        int lastColon = v.lastIndexOf(':');
+        if (v.startsWith("[")) {
+            int close = v.indexOf(']');
+            boolean bare = close == v.length() - 1;
+            boolean withPort = close >= 0 && lastColon == close + 1 && isPort(v.substring(lastColon + 1));
+            if (!bare && !withPort) return null;
+            v = v.substring(1, close);
+        } else if (lastColon > 0 && v.indexOf(':') == lastColon) {
+            // One colon: an IPv4 address with a port. A bare IPv6 address holds several.
+            if (!isPort(v.substring(lastColon + 1))) return null;
+            v = v.substring(0, lastColon);
+        }
+        if (v.isEmpty()) return null;
+        try {
+            return InetAddress.ofLiteral(v);
+        } catch (IllegalArgumentException _) {
+            return null;
+        }
+    }
+
+    private static boolean isPort(String s) {
+        if (s.isEmpty() || s.length() > 5) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) < '0' || s.charAt(i) > '9') return false;
+        }
+        return true;
     }
 
     private static String clientUser(Request req, List<Cidr> trustedCidrs) {

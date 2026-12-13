@@ -29,6 +29,52 @@ cause hypothesis, and status.
   (`anHttpOriginOfTheSameHostGets101OnTlsByDefault`, `requireSameSchemeRefusesAnHttpOriginOnTls`,
   `requireSameSchemeRefusesAnHttpsOriginOnCleartext`).
 
+## BUG-20261213-03 — Access log: the client of `X-Forwarded-For` was the leftmost entry, and a CIDR list could not narrow the trusted peers
+
+- **Date**: 2026-12-13
+- **Status**: FIXED
+- **Module**: `chappe-api` (`Filter.accessLog`)
+- **Symptom**: behind a proxy that appends the address it saw to `X-Forwarded-For` (nginx `$proxy_add_x_forwarded_for`,
+  most load balancers), a client that sends `X-Forwarded-For: 198.51.100.66` is logged as `198.51.100.66`, not as its
+  own address. And `Filter.accessLog(sink, List.of("10.0.0.0/8"))` still trusted the forwarding headers of a loopback,
+  private or link-local peer outside `10.0.0.0/8`: any host of the local network could choose the address and user of
+  its log line. An entry that was not an address (`evil - forged`) was logged as it came.
+- **Minimal repro**:
+  ```java
+  Handler h = Filter.accessLog(lines::add).apply(_ -> Response.ok("ok"));
+  // peer 127.0.0.1, X-Forwarded-For: 198.51.100.66, 203.0.113.9  -> logged 198.51.100.66
+  Handler n = Filter.accessLog(lines::add, List.of("10.0.0.0/8")).apply(_ -> Response.ok("ok"));
+  // peer 192.168.1.20, X-Forwarded-For: 203.0.113.9              -> logged 203.0.113.9
+  ```
+- **Cause**: the filter took the first entry of the header, the one the client writes; the configured CIDRs were added
+  to the loopback/private/link-local default instead of replacing it; the entries were not parsed.
+- **Fix**: the client is the rightmost `X-Forwarded-For` entry that is not a trusted proxy; the walk stops at an entry
+  that is not an IP literal (parsed with `InetAddress.ofLiteral`, never a lookup) and logs the proxy to its right; when
+  every entry is trusted, the leftmost one is logged. Several `X-Forwarded-For` lines are joined into one list first
+  (only the first line was read, so a client's line still won behind a proxy that adds its own line), and an entry
+  with a port (`1.2.3.4:5678`, `[2001:db8::1]:443`) is read without it. `X-Real-IP` is used only when it is an IP
+  literal. A non-empty CIDR list replaces the default; with none, the default is unchanged. The address is logged in
+  its canonical form. Tests: `AccessLogTrustedProxyTest` (`theForwardedClientAddress`, one case per rule above,
+  `theRightmostUntrustedEntryIsFoundAcrossAnExplicitProxyChain`, `anExplicitTrustedProxyListReplacesThePrivateRangeDefault`,
+  `noPeerAddressIsLoggedAsADash`).
+
+## BUG-20261213-04 — Access log: a forwarded user, or a C1 control, could forge fields of its log line
+
+- **Date**: 2026-12-13
+- **Status**: FIXED
+- **Module**: `chappe-api` (`Filter.accessLog`)
+- **Symptom**: the address and user fields are written without quotes, and the escaping left spaces and every character
+  above `0x7F` as they came. From a trusted peer, `X-Forwarded-User: alice [01/Jan/2000:00:00:00 +0000] "GET /admin
+  HTTP/1.1" 200 1 1ms` gave a line whose first fields read as a request to `/admin` at another date; a `U+0085` (NEL)
+  or `U+2028` in the user or the path ends the line for a reader that splits on them.
+- **Minimal repro**: `Filter.accessLog(lines::add)`, a request from `127.0.0.1` with the user above: the line does not
+  match `^\S+ - \S+ \[date\] "..." status size Nms$`.
+- **Cause**: `logSafe` escaped only quotes, backslashes, C0 controls and DEL, and the same escaping served the quoted
+  request field and the unquoted address and user fields.
+- **Fix**: every character outside printable ASCII is escaped as `\uXXXX` in every field, and the space too in the
+  address and user fields, so each stays one field. Tests: `AccessLogTrustedProxyTest`
+  (`aForwardedUserCannotForgeTheFieldsOfItsLine`, `c1ControlsAndLineSeparatorsInThePathAreEscaped`).
+
 ## BUG-20261211-68 — HTTP/2: a malformed frame that arrives after the response ended gets no `PROTOCOL_ERROR`
 
 - **Date**: 2026-12-11

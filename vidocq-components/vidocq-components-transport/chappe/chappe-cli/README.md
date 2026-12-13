@@ -123,7 +123,7 @@ The content (Maven version, short Git commit hash, ISO-8601 UTC build timestamp)
 1.2.3.4 - yann.blazart@gmail.com [09/May/2026:18:50:54 +0000] "GET /a.png HTTP/1.1" 200 877719 12ms
 ```
 
-- Client IP: `X-Forwarded-For` (first hop) → `X-Real-IP` → `Request.remoteAddress()`
+- Client IP: `X-Forwarded-For` (rightmost entry that is not a loopback, private or link-local proxy) → `X-Real-IP` → `Request.remoteAddress()`, the headers read only from such a peer
 - User: `X-Forwarded-User` → `Gap-Auth` (oauth2-proxy) → `-`
 - Size: `Response.body().contentLength()` (`-` if streamed/chunked)
 - Duration: nanoseconds measured in the outermost wrapper (captures final status even on exception)
