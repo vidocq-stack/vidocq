@@ -30,6 +30,7 @@ import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -89,9 +90,14 @@ final class ClientConnection implements Closeable {
     private static final GrpcResponse NOT_SENT =
             GrpcResponses.failure(GrpcStatus.UNAVAILABLE, "The connection closed before the call started", null);
 
+    /** How long {@link #close()} waits for its GOAWAY to be written before it closes the TCP socket under it. */
+    private static final Duration CLOSE_GRACE = Duration.ofSeconds(1);
+
     private final Socket socket;
+    private final Socket raw;
     private final String scheme;
     private final String authority;
+    private final Duration writeTimeout;
     private final Http2FrameReader reader;
     private final Http2FrameWriter writer;
     private final HpackEncoder encoder = new HpackEncoder();
@@ -117,17 +123,29 @@ final class ClientConnection implements Closeable {
     /** Reader thread only: what was read on the connection and not yet given back. */
     private int connectionUnacknowledged;
 
-    private ClientConnection(Socket socket, String scheme, String authority) throws IOException {
+    /**
+     * @param socket the socket the frames go through: {@code raw} itself, or the TLS socket layered on it
+     * @param raw the TCP socket: closing it wakes a write blocked on a server that stopped reading, which closing a
+     *     TLS socket may not, as it may first wait for that write to send its close_notify
+     * @param writeTimeout bounds each blocking write; past it, {@code raw} is closed and the connection ends
+     */
+    private ClientConnection(Socket socket, Socket raw, String scheme, String authority, Duration writeTimeout)
+            throws IOException {
         this.socket = socket;
+        this.raw = raw;
         this.scheme = scheme;
         this.authority = authority;
+        this.writeTimeout = writeTimeout;
         this.reader = new Http2FrameReader(
                 ByteBuffer.allocate(Http2FrameReader.FRAME_HEADER_SIZE + MAX_FRAME_SIZE * 2)
                         .flip(),
                 Channels.newChannel(socket.getInputStream()));
         this.writer = new Http2FrameWriter(
                 ByteBuffer.allocate(Http2FrameReader.FRAME_HEADER_SIZE + MAX_FRAME_SIZE),
-                Channels.newChannel(socket.getOutputStream()));
+                Channels.newChannel(socket.getOutputStream()),
+                MAX_FRAME_SIZE,
+                writeTimeout,
+                raw);
     }
 
     /**
@@ -143,7 +161,16 @@ final class ClientConnection implements Closeable {
      *     if the setup took longer than {@code timeoutMillis}
      */
     static ClientConnection open(URI target, SSLContext sslContext, int timeoutMillis) throws IOException {
-        return open(target, sslContext, timeoutMillis, InetAddress::getByName);
+        return open(target, sslContext, timeoutMillis, GrpcClient.DEFAULT_WRITE_TIMEOUT);
+    }
+
+    /**
+     * {@link #open(URI, SSLContext, int)} with each blocking write of the connection bounded by {@code writeTimeout}:
+     * a write the server does not take within it closes the connection.
+     */
+    static ClientConnection open(URI target, SSLContext sslContext, int timeoutMillis, Duration writeTimeout)
+            throws IOException {
+        return open(target, sslContext, timeoutMillis, writeTimeout, InetAddress::getByName);
     }
 
     /**
@@ -160,6 +187,12 @@ final class ClientConnection implements Closeable {
      * bounded by {@code timeoutMillis} with the rest of the setup (BUG-20261210-77).
      */
     static ClientConnection open(URI target, SSLContext sslContext, int timeoutMillis, Resolver resolver)
+            throws IOException {
+        return open(target, sslContext, timeoutMillis, GrpcClient.DEFAULT_WRITE_TIMEOUT, resolver);
+    }
+
+    private static ClientConnection open(
+            URI target, SSLContext sslContext, int timeoutMillis, Duration writeTimeout, Resolver resolver)
             throws IOException {
         boolean tls = HTTPS.equalsIgnoreCase(target.getScheme());
         String host = target.getHost();
@@ -178,7 +211,7 @@ final class ClientConnection implements Closeable {
             // the watchdog cannot cut it by closing the socket.
             raw.connect(new InetSocketAddress(setup.resolve(host, resolver), port), timeoutMillis);
             Socket socket = tls ? handshake(sslContext, raw, host, port, timeoutMillis) : raw;
-            connection = new ClientConnection(socket, tls ? HTTPS : "http", authority);
+            connection = new ClientConnection(socket, raw, tls ? HTTPS : "http", authority, writeTimeout);
             connection.start(target, timeoutMillis);
             setup.done();
             return connection;
@@ -362,10 +395,17 @@ final class ClientConnection implements Closeable {
         }
     }
 
-    /** Gives the stream its id and sends its HEADERS; {@code false} if the call ended first. */
-    private boolean openStream(ClientStream stream) throws IOException {
+    /**
+     * Gives the stream its id and sends its HEADERS; {@code false} if the call ended first. The wait for
+     * {@link #openLock}, held by a call whose write may be blocked, is bounded by the call's deadline: a call that
+     * gives up leaves no thread parked behind it.
+     */
+    private boolean openStream(ClientStream stream) throws IOException, InterruptedException {
         Headers fields = requestFields(stream);
-        openLock.lock();
+        if (!lockOpen(stream.deadline)) {
+            finish(stream, deadlineExceeded());
+            return false;
+        }
         try {
             lock.lock();
             try {
@@ -396,6 +436,18 @@ final class ClientConnection implements Closeable {
         } finally {
             openLock.unlock();
         }
+    }
+
+    /**
+     * Takes {@link #openLock} within {@code deadline}; without a deadline, until it is free, which the write timeout
+     * bounds: a write that blocks past it closes the connection, and the holder then lets go.
+     */
+    private boolean lockOpen(Deadline deadline) throws InterruptedException {
+        if (!deadline.set()) {
+            openLock.lockInterruptibly();
+            return true;
+        }
+        return openLock.tryLock(Math.max(0L, deadline.remainingNanos()), TimeUnit.NANOSECONDS);
     }
 
     private static Headers requestFields(ClientStream stream) {
@@ -454,9 +506,15 @@ final class ClientConnection implements Closeable {
         }
         if (id > 0) {
             // Off the caller's thread: the write may wait behind a stalled one. Under openLock, so the reset never
-            // reaches the wire before the HEADERS of its stream.
+            // reaches the wire before the HEADERS of its stream. The wait for it is bounded by the write timeout: a
+            // write that blocks longer closes the connection, and the reset is then moot.
             Thread.ofVirtual().name("chappe-grpc-client-cancel").start(() -> {
-                openLock.lock();
+                try {
+                    if (!openLock.tryLock(writeTimeout.toNanos(), TimeUnit.NANOSECONDS)) return;
+                } catch (InterruptedException _) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
                 try {
                     writer.writeRstStream(id, Http2ErrorCode.CANCEL);
                 } catch (IOException _) {
@@ -880,7 +938,11 @@ final class ClientConnection implements Closeable {
         closeQuietly(socket);
     }
 
-    /** Closes the connection: the calls in flight end with {@code UNAVAILABLE}. */
+    /**
+     * Closes the connection: the calls in flight end with {@code UNAVAILABLE}. It sends GOAWAY first, but waits for
+     * that write {@link #CLOSE_GRACE} at most: behind a write blocked on a server that stopped reading, it closes the
+     * TCP socket instead, which ends that write too.
+     */
     @Override
     public void close() {
         lock.lock();
@@ -891,7 +953,17 @@ final class ClientConnection implements Closeable {
         } finally {
             lock.unlock();
         }
-        sendGoaway(Http2ErrorCode.NO_ERROR);
+        Thread goaway = Thread.ofVirtual()
+                .name("chappe-grpc-client-goaway-" + authority)
+                .start(() -> sendGoaway(Http2ErrorCode.NO_ERROR));
+        boolean sent;
+        try {
+            sent = goaway.join(CLOSE_GRACE.compareTo(writeTimeout) < 0 ? CLOSE_GRACE : writeTimeout);
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            sent = false;
+        }
+        if (!sent) closeQuietly(raw);
         terminate(GrpcResponses.failure(GrpcStatus.UNAVAILABLE, "The gRPC client was closed", null));
     }
 

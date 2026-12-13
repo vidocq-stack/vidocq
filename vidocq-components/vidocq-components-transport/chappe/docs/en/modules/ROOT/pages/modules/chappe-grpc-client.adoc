@@ -55,7 +55,7 @@ A call does not throw because of the network: it returns a `GrpcResponse` whose 
 | the server's `grpc-status`
 | from the trailers, or from the headers of a trailers-only response; `grpc-message` is percent-decoded as UTF-8
 | `UNAVAILABLE`
-| the server cannot be reached, the TLS handshake fails, the server does not speak HTTP/2, the connection drops, a `GOAWAY` leaves the call unprocessed, `RST_STREAM(REFUSED_STREAM)`, or HTTP status 429, 502, 503 or 504
+| the server cannot be reached, the TLS handshake fails, the server does not speak HTTP/2, the connection drops or a write to it passes `writeTimeout`, a `GOAWAY` leaves the call unprocessed, `RST_STREAM(REFUSED_STREAM)`, or HTTP status 429, 502, 503 or 504
 | `DEADLINE_EXCEEDED`
 | the deadline expires first; the stream is reset with `RST_STREAM(CANCEL)` and the connection serves the next call
 | `RESOURCE_EXHAUSTED`
@@ -92,6 +92,7 @@ The client opens one HTTP/2 connection on its first call and runs every call on 
 | `connectTimeout(Duration)` | 10 s | bounds the resolution of the host name, the TCP connect, the TLS handshake and the wait for the server's `SETTINGS`, all together [.tag-new]#NEW#, and never passes the deadline of the call: a server that sends its bytes one at a time is cut when it has passed, and so is a DNS resolution that does not answer (the resolution itself runs on to the system resolver's own timeout, on a virtual thread of its own; BUG-20261210-77). One call opens a connection at a time; another call that needs it waits for it within its own deadline, and `close()` does not wait for it
 | `deadline(Duration)` | none | the deadline of a call whose `GrpcRequest` names none
 | `maxResponseMessageSize(int)` | 4 MiB | the largest response message accepted
+| `writeTimeout(Duration)` [.tag-new]#NEW# | 30 s | bounds each blocking write to the server. A server that stops reading fills the socket buffers; a write it does not take within the timeout closes the connection: its calls end with `UNAVAILABLE` and the next call opens a new connection (BUG-20261213-06). `close()` waits for its `GOAWAY` one second at most, then closes the socket under a stalled write
 |===
 
 The target is `scheme://host:port` and nothing else: a path, a query or user information is refused, since the call names the method.

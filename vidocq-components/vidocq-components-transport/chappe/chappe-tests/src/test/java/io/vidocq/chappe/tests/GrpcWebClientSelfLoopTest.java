@@ -22,6 +22,7 @@ package io.vidocq.chappe.tests;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.URI;
@@ -36,6 +37,8 @@ import io.vidocq.chappe.api.client.GrpcWebClient;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Self-loop: a Chappe server with a {@code grpcWeb} endpoint ↔ the
@@ -148,6 +151,67 @@ class GrpcWebClientSelfLoopTest {
         assertEquals(GrpcWebClient.Status.PERMISSION_DENIED, resp.status());
         assertEquals("nope", resp.message());
         assertEquals(0, resp.messages().size(), "aucun message en cas d'erreur immédiate");
+    }
+
+    @ParameterizedTest
+    @EnumSource(GrpcWebClient.Mode.class)
+    void aResponseBodyOverTheLimitEndsTheCallWithResourceExhausted(GrpcWebClient.Mode mode) throws Exception {
+        var router = Router.builder()
+                .grpcWeb("/svc/Big", call -> {
+                    call.receive();
+                    call.send(new byte[2 * 1024 * 1024]);
+                    call.complete(GrpcStatus.OK, "");
+                })
+                .build();
+        server = Server.builder().port(0).handler(router).build();
+        server.start();
+
+        var client = GrpcWebClient.builder()
+                .baseUri(URI.create("http://127.0.0.1:" + server.port()))
+                .mode(mode)
+                .maxResponseSize(1024 * 1024)
+                .httpClient(http1Client())
+                .build();
+        var resp = client.unary("/svc/Big", new byte[] {1});
+
+        assertEquals(GrpcWebClient.Status.RESOURCE_EXHAUSTED, resp.status(), String.valueOf(resp.message()));
+        assertTrue(resp.message().contains("1048576"), resp.message());
+        assertEquals(0, resp.messages().size());
+    }
+
+    @ParameterizedTest
+    @EnumSource(GrpcWebClient.Mode.class)
+    void aResponseBodyWithinTheLimitIsRead(GrpcWebClient.Mode mode) throws Exception {
+        // Framed, a multiple of 3 bytes: the Base64 of the message carries no padding in TEXT mode.
+        byte[] message = new byte[512 * 1024 - 1];
+        message[message.length - 1] = 7;
+        var router = Router.builder()
+                .grpcWeb("/svc/Big", call -> {
+                    call.receive();
+                    call.send(message);
+                    call.complete(GrpcStatus.OK, "");
+                })
+                .build();
+        server = Server.builder().port(0).handler(router).build();
+        server.start();
+
+        var client = GrpcWebClient.builder()
+                .baseUri(URI.create("http://127.0.0.1:" + server.port()))
+                .mode(mode)
+                .maxResponseSize(1024 * 1024)
+                .httpClient(http1Client())
+                .build();
+        var resp = client.unary("/svc/Big", new byte[] {1});
+
+        assertTrue(resp.isOk(), "status=" + resp.status() + " msg=" + resp.message());
+        assertArrayEquals(message, resp.firstMessage());
+    }
+
+    @Test
+    void theMaximumResponseSizeMustBePositive() {
+        var builder = GrpcWebClient.builder();
+        assertThrows(IllegalArgumentException.class, () -> builder.maxResponseSize(0));
+        assertThrows(IllegalArgumentException.class, () -> builder.maxResponseSize(-1));
     }
 
     /**

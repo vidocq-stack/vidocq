@@ -65,10 +65,14 @@ public final class GrpcClient implements AutoCloseable {
     /** The largest response message accepted by default, as most gRPC implementations do: 4 MiB. */
     public static final int DEFAULT_MAX_RESPONSE_MESSAGE_SIZE = 4 * 1024 * 1024;
 
+    /** How long one blocking write to the server may take by default, as for Chappe's server: 30 s. */
+    public static final Duration DEFAULT_WRITE_TIMEOUT = Duration.ofSeconds(30);
+
     private final URI target;
     private final SSLContext sslContext;
     private final Duration connectTimeout;
     private final Duration deadline;
+    private final Duration writeTimeout;
     private final int maxResponseMessageSize;
 
     /** Guards {@link #connection} and {@link #closed}; never held while a connection opens (BUG-20261210-5). */
@@ -85,6 +89,7 @@ public final class GrpcClient implements AutoCloseable {
         this.sslContext = builder.sslContext;
         this.connectTimeout = builder.connectTimeout;
         this.deadline = builder.deadline;
+        this.writeTimeout = builder.writeTimeout;
         this.maxResponseMessageSize = builder.maxResponseMessageSize;
     }
 
@@ -164,7 +169,7 @@ public final class GrpcClient implements AutoCloseable {
             if (current != null) return current;
             long connectMillis = Math.clamp(connectTimeout.toMillis(), 1L, Integer.MAX_VALUE);
             int timeout = (int) Math.clamp(callDeadline.remainingNanos() / 1_000_000L, 1L, connectMillis);
-            return install(ClientConnection.open(target, sslContext, timeout));
+            return install(ClientConnection.open(target, sslContext, timeout, writeTimeout));
         } finally {
             openLock.unlock();
         }
@@ -249,6 +254,7 @@ public final class GrpcClient implements AutoCloseable {
         private SSLContext sslContext;
         private Duration connectTimeout = Duration.ofSeconds(10);
         private Duration deadline;
+        private Duration writeTimeout = DEFAULT_WRITE_TIMEOUT;
         private int maxResponseMessageSize = DEFAULT_MAX_RESPONSE_MESSAGE_SIZE;
 
         private Builder(URI target) {
@@ -290,6 +296,16 @@ public final class GrpcClient implements AutoCloseable {
          */
         public Builder deadline(Duration deadline) {
             this.deadline = requirePositive("deadline", deadline);
+            return this;
+        }
+
+        /**
+         * Bounds each blocking write to the server; 30 s by default, as the write timeout of Chappe's server. A write
+         * the server does not take within it (it stopped reading) closes the connection: its calls end with
+         * {@code UNAVAILABLE} and the next call opens another connection.
+         */
+        public Builder writeTimeout(Duration writeTimeout) {
+            this.writeTimeout = requirePositive("writeTimeout", writeTimeout);
             return this;
         }
 

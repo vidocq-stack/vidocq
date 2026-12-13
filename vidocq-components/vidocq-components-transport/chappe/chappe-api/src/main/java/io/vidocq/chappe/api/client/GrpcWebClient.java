@@ -19,19 +19,25 @@
  */
 package io.vidocq.chappe.api.client;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Flow;
 
 /**
  * Java <b>gRPC-Web</b> client, zero external dependencies (based on the JDK's {@link HttpClient}).
@@ -71,10 +77,14 @@ public final class GrpcWebClient {
         TEXT
     }
 
+    /** The largest response body accepted by default: 4 MiB, the default largest message of gRPC implementations. */
+    public static final int DEFAULT_MAX_RESPONSE_SIZE = 4 * 1024 * 1024;
+
     private final HttpClient httpClient;
     private final URI baseUri;
     private final Mode mode;
     private final Duration timeout;
+    private final int maxResponseSize;
 
     private GrpcWebClient(Builder b) {
         this.httpClient = b.httpClient != null
@@ -86,6 +96,7 @@ public final class GrpcWebClient {
         this.baseUri = Objects.requireNonNull(b.baseUri, "baseUri");
         this.mode = b.mode;
         this.timeout = b.timeout;
+        this.maxResponseSize = b.maxResponseSize;
     }
 
     public static Builder builder() {
@@ -127,16 +138,80 @@ public final class GrpcWebClient {
                 .header("te", "trailers")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(bodyOnWire))
                 .build();
-        HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
+        // In TEXT mode the body on the wire is Base64: 4 bytes for 3, and a few more for the padding of each chunk.
+        long wireLimit = mode == Mode.TEXT ? ((long) maxResponseSize + 2) / 3 * 4 + 16 : maxResponseSize;
+        HttpResponse<byte[]> resp = httpClient.send(req, info -> new BoundedBody(wireLimit));
 
         if (resp.statusCode() != 200) {
             throw new IOException("HTTP " + resp.statusCode() + " from gRPC-Web endpoint " + uri);
         }
         byte[] body = resp.body();
+        if (body == null) return tooLarge();
         if (mode == Mode.TEXT && body.length > 0) {
             body = Base64.getDecoder().decode(body);
+            if (body.length > maxResponseSize) return tooLarge();
         }
         return parseBody(body);
+    }
+
+    private GrpcWebResponse tooLarge() {
+        return new GrpcWebResponse(
+                List.of(),
+                Status.RESOURCE_EXHAUSTED,
+                "The gRPC-Web response body is larger than the limit of " + maxResponseSize + " bytes",
+                Map.of());
+    }
+
+    /**
+     * Collects a response body up to {@code limit} bytes. Past it, it stops reading, cancels the exchange and gives
+     * {@code null}: the body is never buffered whole, whatever the server sends.
+     */
+    private static final class BoundedBody implements HttpResponse.BodySubscriber<byte[]> {
+
+        private final long limit;
+        private final ByteArrayOutputStream body = new ByteArrayOutputStream();
+        private final CompletableFuture<byte[]> result = new CompletableFuture<>();
+        private Flow.Subscription subscription;
+
+        BoundedBody(long limit) {
+            this.limit = limit;
+        }
+
+        @Override
+        public CompletionStage<byte[]> getBody() {
+            return result;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription subscription) {
+            this.subscription = subscription;
+            subscription.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            if (result.isDone()) return;
+            for (ByteBuffer buffer : buffers) {
+                if (body.size() + (long) buffer.remaining() > limit) {
+                    subscription.cancel();
+                    result.complete(null);
+                    return;
+                }
+                byte[] bytes = new byte[buffer.remaining()];
+                buffer.get(bytes);
+                body.writeBytes(bytes);
+            }
+        }
+
+        @Override
+        public void onError(Throwable failure) {
+            result.completeExceptionally(failure);
+        }
+
+        @Override
+        public void onComplete() {
+            result.complete(body.toByteArray());
+        }
     }
 
     /**
@@ -230,6 +305,7 @@ public final class GrpcWebClient {
         private Mode mode = Mode.BINARY;
         private Duration timeout = Duration.ofSeconds(30);
         private Duration connectTimeout = Duration.ofSeconds(10);
+        private int maxResponseSize = DEFAULT_MAX_RESPONSE_SIZE;
 
         public Builder httpClient(HttpClient httpClient) {
             this.httpClient = httpClient;
@@ -253,6 +329,22 @@ public final class GrpcWebClient {
 
         public Builder connectTimeout(Duration connectTimeout) {
             this.connectTimeout = Objects.requireNonNull(connectTimeout);
+            return this;
+        }
+
+        /**
+         * The largest response body accepted, in bytes, once decoded from Base64 in {@link Mode#TEXT}: every message
+         * with its 5-byte prefix, and the trailers; {@value #DEFAULT_MAX_RESPONSE_SIZE} by default, the default
+         * largest message of gRPC implementations. A larger body is not read past the limit: the call returns
+         * {@link Status#RESOURCE_EXHAUSTED}.
+         *
+         * @throws IllegalArgumentException if {@code maxResponseSize} is not positive
+         */
+        public Builder maxResponseSize(int maxResponseSize) {
+            if (maxResponseSize <= 0) {
+                throw new IllegalArgumentException("maxResponseSize must be positive, not " + maxResponseSize);
+            }
+            this.maxResponseSize = maxResponseSize;
             return this;
         }
 

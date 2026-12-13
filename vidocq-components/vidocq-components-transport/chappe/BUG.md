@@ -75,6 +75,46 @@ cause hypothesis, and status.
   address and user fields, so each stays one field. Tests: `AccessLogTrustedProxyTest`
   (`aForwardedUserCannotForgeTheFieldsOfItsLine`, `c1ControlsAndLineSeparatorsInThePathAreEscaped`).
 
+## BUG-20261213-06 — gRPC client: a server that stops reading blocked its writes for ever, and `close()` with them
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-grpc-client-bounds`
+- **Module**: `chappe-grpc-client` (`ClientConnection`, `GrpcClient.Builder`)
+- **Symptom**: a server (or a host on the path of an `http://` target) that completes the HTTP/2 preface, then
+  stops reading while it keeps the connection open, lets the client's socket buffers fill. The next write blocks
+  without limit while it holds the frame writer's lock: a large request, or the reader thread's `PING` or `SETTINGS`
+  acknowledgement. Every later call then parks its sending thread on `openLock`, which it took without limit; the
+  caller gets `DEADLINE_EXCEEDED` at its deadline, but the thread and its request stay behind, and the connection
+  still takes new calls, so each call leaks one more. `GrpcClient.close()` blocked too: it writes `GOAWAY` first,
+  behind the same lock, and never reached the socket.
+- **Minimal repro**: `GrpcClientStalledServerTest`: a scripted server opens its windows to 2^31-1, then never reads;
+  a call of a 32 MiB message waited out its deadline, and `close()` never returned (thread dump: `close()` parked in
+  `Http2FrameWriter.writeGoaway`).
+- **Cause**: the client built its frame writer without a write timeout, unlike Chappe's server; `openLock` was taken
+  with `lock()`; `close()` wrote `GOAWAY` before it closed anything.
+- **Fix**: `GrpcClient.Builder.writeTimeout(Duration)`, 30 s by default as on the server: each blocking write of the
+  frame writer is bounded by it, and past it the TCP socket is closed (the raw socket, so a TLS socket does not wait
+  for the stalled write to send its close_notify). The stalled call, and every call of the connection, ends with
+  `UNAVAILABLE`, and the next call opens a new connection. A call waits for `openLock` until its deadline at most, and
+  a cancellation's `RST_STREAM` until the write timeout at most. `close()` waits for its `GOAWAY` one second at most
+  (less if the write timeout is shorter), then closes the socket under the stalled write.
+
+## BUG-20261213-07 — gRPC-Web client: a response body was buffered whole, without limit
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-grpc-client-bounds`
+- **Module**: `chappe-api` (`client.GrpcWebClient`)
+- **Symptom**: `GrpcWebClient` read the response with `BodyHandlers.ofByteArray()`: the whole body on the heap before
+  any check, then a second copy in TEXT mode (Base64), and a third, message by message. A server that answers `200`
+  with an endless or very large body made the application run out of memory.
+- **Minimal repro**: `GrpcWebClientSelfLoopTest.aResponseBodyOverTheLimitEndsTheCallWithResourceExhausted`: a
+  `grpcWeb` handler sends a 2 MiB message to a client limited to 1 MiB; the client read it all and returned `OK`.
+- **Cause**: no limit on the response body, where `GrpcClient` has `maxResponseMessageSize`.
+- **Fix**: `GrpcWebClient.Builder.maxResponseSize(int)`, 4 MiB by default (`DEFAULT_MAX_RESPONSE_SIZE`, the default
+  largest message of gRPC implementations): the limit of the whole body, decoded from Base64 in TEXT mode. The body is
+  read by a subscriber that stops at the limit and cancels the exchange; the call then returns a response of status
+  `RESOURCE_EXHAUSTED` that names the limit, with no message.
+
 ## BUG-20261211-68 — HTTP/2: a malformed frame that arrives after the response ended gets no `PROTOCOL_ERROR`
 
 - **Date**: 2026-12-11
