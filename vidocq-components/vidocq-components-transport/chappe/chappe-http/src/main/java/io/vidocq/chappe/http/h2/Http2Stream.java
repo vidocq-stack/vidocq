@@ -191,6 +191,24 @@ public final class Http2Stream {
     }
 
     /**
+     * {@link #cancel() Cancels} the stream for its deadline: this endpoint ends it, no reset was sent or received.
+     * Its handler is woken as by any cancel, but the call's final status may still go out, if the send windows hold
+     * it without a wait, and the connection then ends the stream on the wire and keeps its id, so the frames the
+     * client sent before it saw the end never fail the connection (BUG-20261213-09).
+     */
+    public void expire() {
+        expired = true;
+        cancel();
+    }
+
+    /** Whether the stream was {@link #expire() cancelled for its deadline}. */
+    public boolean isExpired() {
+        return expired;
+    }
+
+    private volatile boolean expired;
+
+    /**
      * {@link #cancel() Cancels} the stream but leaves the release of its response body to the caller,
      * which runs {@link #releaseResponseBody()} once it holds no lock: {@link Body#release()} is
      * application code, and one that blocks must not stall the threads waiting on that lock.

@@ -1559,6 +1559,7 @@ public final class Http2Connection {
                 var call = new io.vidocq.chappe.http.grpc.GrpcCallImpl(stream, request, this);
                 io.vidocq.chappe.http.grpc.GrpcCallImpl.run(call, grpcHandler);
                 endIdleStream(stream);
+                endExpiredStream(stream);
                 completed = true;
                 return; // GrpcCallImpl handles initial headers, DATA, trailers, half-close
             }
@@ -1576,6 +1577,7 @@ public final class Http2Connection {
                 var call = new io.vidocq.chappe.http.grpc.GrpcWebCallImpl(stream, request, this, mode);
                 io.vidocq.chappe.http.grpc.GrpcWebCallImpl.run(call, grpcWebHandler);
                 endIdleStream(stream);
+                endExpiredStream(stream);
                 completed = true;
                 return;
             }
@@ -1750,6 +1752,23 @@ public final class Http2Connection {
         }
     }
 
+    /**
+     * Ends on the wire the stream of a gRPC call cancelled for its deadline, and keeps its id, so the DATA and trailers
+     * its client sent before it saw the end are ignored instead of failing the connection (§5.1, BUG-20261213-09):
+     * RST_STREAM(CANCEL) when its status did not go out, RST_STREAM(NO_ERROR) when it did and the request is still
+     * open (CHAPPE-023). A stream either side reset is left as it is.
+     */
+    private void endExpiredStream(Http2Stream stream) {
+        if (!stream.isExpired() || stream.isReset()) return;
+        boolean ended = stream.isEndStreamSent();
+        if (ended && remoteEnded(stream)) return;
+        try {
+            resetStream(stream, ended ? Http2ErrorCode.NO_ERROR : Http2ErrorCode.CANCEL);
+        } catch (IOException _) {
+            // the connection is gone: nothing more reaches the client
+        }
+    }
+
     /** {@link Body#release() Releases} the body of a response the handler returned; never throws. */
     private static void releaseBody(Response response) {
         try {
@@ -1907,7 +1926,7 @@ public final class Http2Connection {
         int remaining = len;
         try {
             while (remaining > 0) {
-                int chunk = reserveSendWindow(stream, remaining);
+                int chunk = reserveSendWindow(stream, remaining, endStream);
                 boolean last = chunk == remaining;
                 writeReserved(stream, data, off, chunk, last && endStream);
                 stream.sent(chunk, last);
@@ -2058,17 +2077,26 @@ public final class Http2Connection {
      * while waiting: a stream whose share of the connection window was taken first gives its stream
      * reservation back and waits for the connection window again.
      *
+     * @param endStream whether the write ends the stream: on a stream {@link Http2Stream#expire() cancelled for its
+     *     deadline}, only such a write is still sent, and only with the windows open
      * @return the bytes reserved on both windows, at least one
      */
-    private int reserveSendWindow(Http2Stream stream, int remaining) throws InterruptedException, IOException {
+    private int reserveSendWindow(Http2Stream stream, int remaining, boolean endStream)
+            throws InterruptedException, IOException {
         while (true) {
-            if (stream.isCancelled()) throw new IOException("stream " + stream.streamId() + " reset");
             int maxFrame = remoteSettings.maxFrameSize();
             // Only a frame size of 0 or less stops a send with both windows open, which no wait
             // would change. Http2Settings refuses such a size (RFC 9113 §6.5.2); this keeps the
             // loop from spinning if one ever got through (BUG-20261203-15).
             if (maxFrame <= 0) {
                 throw new IOException("no DATA frame can be sent: the peer's max frame size is " + maxFrame);
+            }
+            if (stream.isCancelled()) {
+                // A stream cancelled for its deadline still sends the write that ends it, the call's status in
+                // gRPC-Web, if the windows hold it now: it never waits for them (BUG-20261213-09).
+                int taken = endStream && stream.isExpired() ? reserveOpenSendWindow(stream, remaining, maxFrame) : 0;
+                if (taken > 0) return taken;
+                throw new IOException("stream " + stream.streamId() + " reset");
             }
             int taken = tryReserveSendWindow(stream, remaining, maxFrame);
             if (taken > 0) return taken;
@@ -2096,6 +2124,19 @@ public final class Http2Connection {
             if (!awaitStreamWindow(stream, remaining)) streamStalled(stream);
             return 0;
         }
+        int taken = reserveConnectionWindow(streamTaken);
+        if (taken < streamTaken) stream.returnSendWindow(streamTaken - taken);
+        return taken;
+    }
+
+    /**
+     * {@link #tryReserveSendWindow} without its waits: what both windows hold now, at least {@link #sendFloor the
+     * floor} of the stream window; 0 when either is closed.
+     */
+    private int reserveOpenSendWindow(Http2Stream stream, int remaining, int maxFrame) {
+        if (connectionSendWindow.get() <= 0) return 0;
+        int streamTaken = stream.reserveSendWindow(sendFloor(remaining), Math.min(remaining, maxFrame));
+        if (streamTaken == 0) return 0;
         int taken = reserveConnectionWindow(streamTaken);
         if (taken < streamTaken) stream.returnSendWindow(streamTaken - taken);
         return taken;

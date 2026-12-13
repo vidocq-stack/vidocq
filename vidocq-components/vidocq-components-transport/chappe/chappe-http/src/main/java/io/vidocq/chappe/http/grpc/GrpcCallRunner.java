@@ -21,7 +21,8 @@ package io.vidocq.chappe.http.grpc;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -104,7 +105,10 @@ final class GrpcCallRunner {
      * <p>
      * With a deadline ({@code deadlineNanoTime >= 0}), a watchdog virtual thread runs in parallel:
      * on expiry it cancels the stream (unblocking {@link GrpcCall#receive()}) and then attempts
-     * {@link GrpcCall#complete} with {@link GrpcStatus#DEADLINE_EXCEEDED}.
+     * {@link GrpcCall#complete} with {@link GrpcStatus#DEADLINE_EXCEEDED}. Once the handler is done, the watchdog is
+     * told so, never interrupted: an interrupt that reached it while it writes the status would close an
+     * interruptible channel, and with it the whole connection (BUG-20261213-08). This method returns once the
+     * watchdog ended, its status written: the connection then ends the stream after it, never before.
      * <p>
      * Once the handler is done, however it ended, the call's share of the connection's
      * {@link GrpcInflateBudget} is given back, before the status this method sends.
@@ -120,8 +124,10 @@ final class GrpcCallRunner {
             String watchdogName,
             GrpcHandler handler,
             GrpcInflation inflation) {
-        Thread watchdog =
-                deadlineNanoTime >= 0L ? startWatchdog(call, completed, stream, deadlineNanoTime, watchdogName) : null;
+        var handlerDone = new CountDownLatch(1);
+        CompletableFuture<Void> watchdogEnded = deadlineNanoTime >= 0L
+                ? startWatchdog(call, completed, stream, deadlineNanoTime, watchdogName, handlerDone)
+                : null;
         try {
             handle(handler, call, inflation);
             if (!completed.get()) {
@@ -134,7 +140,9 @@ final class GrpcCallRunner {
             boolean pastDeadline = deadlineNanoTime >= 0L && System.nanoTime() - deadlineNanoTime >= 0L;
             handlerFailed(call, completed, stream, e, pastDeadline);
         } finally {
-            if (watchdog != null) watchdog.interrupt();
+            handlerDone.countDown();
+            // join() waits without being interrupted: an interrupt of this thread stays set for its caller
+            if (watchdogEnded != null) watchdogEnded.join();
         }
     }
 
@@ -231,26 +239,39 @@ final class GrpcCallRunner {
         }
     }
 
-    private static Thread startWatchdog(
-            GrpcCall call, AtomicBoolean completed, Http2Stream stream, long deadline, String watchdogName) {
-        return Thread.ofVirtual()
-                .name(watchdogName + stream.streamId())
-                .start(() -> enforceDeadline(call, completed, stream, deadline));
+    /** Starts the watchdog of {@code call}; the future completes once it ended, whatever it did. */
+    private static CompletableFuture<Void> startWatchdog(
+            GrpcCall call,
+            AtomicBoolean completed,
+            Http2Stream stream,
+            long deadline,
+            String watchdogName,
+            CountDownLatch handlerDone) {
+        var ended = new CompletableFuture<Void>();
+        Thread.ofVirtual().name(watchdogName + stream.streamId()).start(() -> {
+            try {
+                enforceDeadline(call, completed, stream, deadline, handlerDone);
+            } finally {
+                ended.complete(null);
+            }
+        });
+        return ended;
     }
 
-    /** Waits for the deadline, then ends a call still open; an interrupt means the handler is done. */
-    private static void enforceDeadline(GrpcCall call, AtomicBoolean completed, Http2Stream stream, long deadline) {
+    /** Waits for the deadline, then ends a call still open, unless the handler is done first. */
+    private static void enforceDeadline(
+            GrpcCall call, AtomicBoolean completed, Http2Stream stream, long deadline, CountDownLatch handlerDone) {
         try {
-            long sleepNanos = deadline - System.nanoTime();
-            if (sleepNanos > 0L) Thread.sleep(Duration.ofNanos(sleepNanos));
+            long waitNanos = deadline - System.nanoTime();
+            if (waitNanos > 0L && handlerDone.await(waitNanos, TimeUnit.NANOSECONDS)) return;
         } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return;
         }
         if (completed.get()) return;
         // Cancel the stream first: it unblocks a handler stuck in receive() and toggles
-        // isCancelled() for polling loops.
-        stream.cancel();
+        // isCancelled() for polling loops. A cancel for the deadline, not a reset: the status still goes out.
+        stream.expire();
         completeQuietly(call, GrpcStatus.DEADLINE_EXCEEDED, DEADLINE_EXCEEDED_MESSAGE);
     }
 }

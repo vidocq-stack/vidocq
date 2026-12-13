@@ -168,6 +168,43 @@ cause hypothesis, and status.
   is closed (a cached one, shared, never is), and the stream of any other connection that connected is closed. The
   body is still read through a connection of its own.
 
+## BUG-20261213-09 — gRPC: a call past its deadline lost its status (gRPC-Web) and its stream id, so the client's late frames failed the connection
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-grpc-deadline-watchdog`
+- **Module**: `chappe-http` (`GrpcCallRunner`, `Http2Connection`, `Http2Stream`)
+- **Symptom**: a gRPC-Web call whose `grpc-timeout` expired was never ended on the wire: its client never got
+  `DEADLINE_EXCEEDED`, nor an END_STREAM or a `RST_STREAM`. For gRPC and gRPC-Web alike, the server then forgot the
+  stream: trailers the client sent on it afterwards (HEADERS on a stream id below the last one) were a connection
+  error, and the server ended the whole connection with `GOAWAY(PROTOCOL_ERROR)`, every other call on it with it.
+- **Minimal repro**: `Http2GrpcDeadlineTest`: a call with `grpc-timeout: 100m` whose handler waits for a message
+  the client never sends; once it ends, the client sends DATA and trailers on that stream, then a new call.
+- **Cause**: the deadline watchdog cancels the stream with `Http2Stream.cancel()`, the cancel of a peer's reset or of
+  a lost connection. Every DATA write then fails at once, the gRPC-Web status included; and once the handler
+  returned, the dispatch skipped both the reset of a failed response and the `RST_STREAM(NO_ERROR)` that stops a
+  request body still open (CHAPPE-023), both meant for a stream the peer reset: the id was not remembered.
+- **Fix**: the watchdog cancels with `Http2Stream.expire()`, a cancel for the deadline. The status DATA of such a
+  stream goes out if both send windows hold it now; it never waits for them. Once the call ran, the connection
+  ends the stream and remembers its id: `RST_STREAM(CANCEL)` when its status did not go out, `RST_STREAM(NO_ERROR)`
+  when it did and the request is still open. Late DATA and trailers are then ignored.
+
+## BUG-20261213-08 — gRPC: the deadline watchdog was interrupted while it could be writing the status
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-grpc-deadline-watchdog`
+- **Module**: `chappe-http` (`GrpcCallRunner`)
+- **Symptom**: once its handler was done, a call with a `grpc-timeout` interrupted its deadline watchdog, whatever
+  that thread was doing. A watchdog that had just started to write the `DEADLINE_EXCEEDED` status (the handler woken
+  by its cancel returns at once) could be interrupted during the write: an interruptible channel closes on an
+  interrupt, and a failed header block write closes the transport, so the whole HTTP/2 connection ended, with every
+  other call it carried.
+- **Minimal repro**: `GrpcDeadlineWatchdogTest`: a call whose status write lasts past the end of its handler; the
+  watchdog saw the interrupt during the write.
+- **Cause**: `GrpcCallRunner.run` stopped the watchdog with `Thread.interrupt()` in its `finally` block, meant to
+  wake it from its sleep, without knowing whether it was still sleeping.
+- **Fix**: the watchdog waits on a latch the handler's end counts down, and is never interrupted. `run` then waits
+  for the watchdog to end, so the connection ends the stream after the watchdog's status, never before.
+
 ## BUG-20261211-68 — HTTP/2: a malformed frame that arrives after the response ended gets no `PROTOCOL_ERROR`
 
 - **Date**: 2026-12-11
