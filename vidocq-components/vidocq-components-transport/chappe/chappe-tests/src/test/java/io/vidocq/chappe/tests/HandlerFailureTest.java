@@ -96,17 +96,24 @@ class HandlerFailureTest {
             assertEquals(200, next.statusCode(), "the server stops answering after " + path);
             assertEquals("still serving", next.body());
         }
+        // One line at WARNING, rationed across the JVM, and the stack trace at DEBUG (BUG-20261213-01).
         boolean logged = CapturingLoggerFinder.RECORDS.stream()
-                .anyMatch(r -> r.level() == System.Logger.Level.WARNING
+                .anyMatch(r -> r.level() == System.Logger.Level.DEBUG
                         && r.thrown() != null
                         && message.equals(r.thrown().getMessage())
                         && r.message().contains(path));
         assertTrue(
                 logged,
-                () -> "the failure of " + path + " must be logged at WARNING; warnings="
+                () -> "the failure of " + path + " must be logged with its stack trace at DEBUG; debug="
                         + CapturingLoggerFinder.RECORDS.stream()
-                                .filter(r -> r.level() == System.Logger.Level.WARNING)
+                                .filter(r -> r.level() == System.Logger.Level.DEBUG && r.thrown() != null)
                                 .toList());
+        assertTrue(
+                CapturingLoggerFinder.RECORDS.stream()
+                        .noneMatch(r -> r.level() == System.Logger.Level.WARNING
+                                && r.thrown() != null
+                                && message.equals(r.thrown().getMessage())),
+                "no stack trace at WARNING");
     }
 
     private HttpResponse<String> get(HttpClient client, String path) throws IOException, InterruptedException {

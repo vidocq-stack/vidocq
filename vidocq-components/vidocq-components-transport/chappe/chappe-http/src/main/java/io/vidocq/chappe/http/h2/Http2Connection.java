@@ -54,10 +54,12 @@ import io.vidocq.chappe.http.ConnectionInfo;
 import io.vidocq.chappe.http.HttpRequestImpl;
 import io.vidocq.chappe.http.internal.Causes;
 import io.vidocq.chappe.http.internal.ContentLengths;
+import io.vidocq.chappe.http.internal.HandlerFailureLog;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.Http2ServerResources;
 import io.vidocq.chappe.http.internal.HttpTokens;
 import io.vidocq.chappe.http.internal.LingeringClose;
+import io.vidocq.chappe.http.internal.LogText;
 import io.vidocq.chappe.http.internal.OrphanedHandlers;
 import io.vidocq.chappe.http.internal.PeerBudget;
 import io.vidocq.chappe.http.internal.RequestTargets;
@@ -462,32 +464,8 @@ public final class Http2Connection {
         String message = e.getMessage();
         if (message == null) return line.toString();
         line.append(": ");
-        int end = Math.min(message.length(), LOGGED_MESSAGE_MAX);
-        for (int i = 0; i < end; i++) {
-            appendEscaped(line, message.charAt(i));
-        }
-        if (end < message.length()) line.append("...");
+        LogText.appendEscaped(line, message, LOGGED_MESSAGE_MAX);
         return line.toString();
-    }
-
-    private static void appendEscaped(StringBuilder line, char c) {
-        switch (c) {
-            case '\r' -> line.append("\\r");
-            case '\n' -> line.append("\\n");
-            case '\t' -> line.append("\\t");
-            case '\\' -> line.append("\\\\");
-            default -> {
-                if (c >= 0x20 && c < 0x7F) line.append(c);
-                else if (c <= 0xFF) line.append("\\x").append(hex(c, 2));
-                else line.append("\\u").append(hex(c, 4));
-            }
-        }
-    }
-
-    /** {@code c} as {@code digits} lowercase hex digits. */
-    private static String hex(char c, int digits) {
-        String hex = Integer.toHexString(c);
-        return "0".repeat(digits - hex.length()) + hex;
     }
 
     // -------------------------------------------------------------------------
@@ -1498,10 +1476,8 @@ public final class Http2Connection {
                                 + bodyReadFailure.getClass().getName() + "), answered " + clientFailure.code());
                 return Response.of(clientFailure);
             }
-            LOG.log(
-                    System.Logger.Level.WARNING,
-                    "The handler of " + request.method() + " " + request.path() + " failed, answered 500",
-                    e);
+            // The path escaped and cut, the stack trace at DEBUG, the WARNING lines rationed (BUG-20261213-01).
+            HandlerFailureLog.log(LOG, request.method(), request.path(), e);
             return Response.of(StatusCode.INTERNAL_SERVER_ERROR);
         }
     }

@@ -205,6 +205,45 @@ cause hypothesis, and status.
 - **Fix**: the watchdog waits on a latch the handler's end counts down, and is never interrupted. `run` then waits
   for the watchdog to end, so the connection ends the stream after the watchdog's status, never before.
 
+## BUG-20261213-01 — A handler failure logged its raw path and a stack trace at WARNING, once per request
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-handler-failure-log`
+- **Module**: `chappe-http` (`HttpConnection.dispatch`, `Http2Connection.invokeHandler`)
+- **Symptom**: a handler that throws is answered `500` and was logged at `WARNING` as
+  `The handler of GET <path> failed, answered 500` with its stack trace. The path was written as the client sent it:
+  the bytes above `0x7F` it may hold (`0x9B` is the CSI of an 8-bit terminal) reached the log as they were, and a
+  path of several kilobytes went whole into the line. A client that can make a handler fail (BUG-20261213-02, or any
+  handler that fails on its input) wrote kilobytes of log per request of a few dozen bytes, pipelined over HTTP/1.1
+  or on new HTTP/2 streams, with no limit.
+- **Minimal repro**: `HandlerFailureLogTest` (chappe-tests): a route `/boom/{x}` that throws, requested with the
+  path `/boom/` + `0x9B 2J 0xE9` + 1000 × `a`, over HTTP/1.1 and HTTP/2: the WARNING held the raw bytes, the whole
+  path and the stack trace.
+- **Cause**: the line concatenated `request.path()` unescaped and passed the exception to the WARNING.
+- **Fix**: `HandlerFailureLog` writes one line at `WARNING`: the method, the path escaped (each character outside
+  printable ASCII as `\xHH` or `\uHHHH`, the escaper of the frame loop line of BUG-20261210-33, now `LogText`) and
+  cut after 256 characters, and the class of the failure with its message, escaped the same way and cut after 256
+  characters (the message may quote the request; the operator still reads it). The stack trace goes to `DEBUG`, with
+  the same line. The `WARNING` lines are rationed across the JVM: ten at once, then one per second; a failure past
+  them is at `DEBUG` only, and the next `WARNING` line says how many were. Tests: `HandlerFailureLogTest` in
+  chappe-http (escape, cut, ration) and in chappe-tests (both protocols).
+
+## BUG-20261213-02 — A malformed percent escape in a routed path segment threw out of the router: 500 and a stack trace
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-handler-failure-log`
+- **Module**: `chappe-api` (`DefaultRouterBuilder.CompiledRouter`)
+- **Symptom**: with a route `/users/{id}`, `GET /users/%zz` was answered `500` and logged as a handler failure, at
+  `WARNING` with a stack trace (BUG-20261213-01), before any filter ran. A client forced it at will, per pipelined
+  request or per HTTP/2 stream, and the connection stayed open for more.
+- **Minimal repro**: `HandlerFailureLogTest` (chappe-tests): five pipelined `GET /users/%zz<n>` over HTTP/1.1, and
+  the same on five HTTP/2 streams: each `500` and a WARNING with an `IllegalArgumentException` of `URLDecoder`.
+- **Cause**: `matchSegments` decoded a captured segment with `URLDecoder.decode`, whose `IllegalArgumentException`
+  on a malformed escape escaped `Router.handle`.
+- **Fix**: a malformed escape in a captured segment is the client's error: the router answers `400 Bad Request`
+  without running the handler, and logs nothing. Only the path segments a route captures are decoded; the others
+  are compared as they are, as before.
+
 ## BUG-20261211-68 — HTTP/2: a malformed frame that arrives after the response ended gets no `PROTOCOL_ERROR`
 
 - **Date**: 2026-12-11

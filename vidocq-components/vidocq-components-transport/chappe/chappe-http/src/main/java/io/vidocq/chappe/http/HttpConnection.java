@@ -36,6 +36,7 @@ import java.util.concurrent.TimeUnit;
 
 import io.vidocq.chappe.api.*;
 import io.vidocq.chappe.http.internal.Causes;
+import io.vidocq.chappe.http.internal.HandlerFailureLog;
 import io.vidocq.chappe.http.internal.HostSyntax;
 import io.vidocq.chappe.http.internal.LingeringClose;
 import io.vidocq.chappe.http.internal.RequestTargets;
@@ -462,10 +463,8 @@ public final class HttpConnection {
                                 + readFailure.getClass().getName() + "), answered " + status.code());
                 return Response.of(status);
             }
-            LOG.log(
-                    System.Logger.Level.WARNING,
-                    "The handler of " + request.method() + " " + request.path() + " failed, answered 500",
-                    e);
+            // The path escaped and cut, the stack trace at DEBUG, the WARNING lines rationed (BUG-20261213-01).
+            HandlerFailureLog.log(LOG, request.method(), request.path(), e);
             return Response.builder()
                     .status(StatusCode.INTERNAL_SERVER_ERROR)
                     .body("Internal Server Error")

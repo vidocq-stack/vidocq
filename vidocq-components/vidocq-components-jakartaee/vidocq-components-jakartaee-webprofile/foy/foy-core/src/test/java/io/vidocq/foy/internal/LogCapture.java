@@ -40,6 +40,7 @@ public final class LogCapture implements AutoCloseable {
         private final List<LogRecord> records = new CopyOnWriteArrayList<>();
         private final Logger logger;
         private final boolean useParentHandlers;
+        private final Level level;
         private final Consumer<Throwable> onThrown;
         private final Handler handler = new Handler() {
             @Override public void publish(LogRecord r) {
@@ -60,6 +61,9 @@ public final class LogCapture implements AutoCloseable {
             // Captured records are the test's to assert: keep them off the console.
             useParentHandlers = logger.getUseParentHandlers();
             logger.setUseParentHandlers(false);
+            // A DEBUG record is a FINE one: lower the threshold so the capture sees it too.
+            level = logger.getLevel();
+            logger.setLevel(Level.ALL);
             logger.addHandler(handler);
         }
 
@@ -85,6 +89,7 @@ public final class LogCapture implements AutoCloseable {
         void close() {
             logger.removeHandler(handler);
             logger.setUseParentHandlers(useParentHandlers);
+            logger.setLevel(level);
         }
     }
 
