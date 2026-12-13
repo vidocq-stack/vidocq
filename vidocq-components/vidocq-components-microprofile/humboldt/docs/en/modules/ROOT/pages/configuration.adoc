@@ -123,7 +123,7 @@ otel.exporter.otlp.protocol=http/protobuf
 
 | `otel.exporter.otlp.timeout`
 | `10000`
-| Milliseconds, for each attempt. Zero, or not a number, stops the start.
+| Milliseconds, for each attempt, the collector's answer included: an attempt still running past it is cut. Zero, or not a number, stops the start.
 
 | `otel.exporter.otlp.traces.endpoint`, `.metrics.endpoint`, `.logs.endpoint`
 | the general endpoint

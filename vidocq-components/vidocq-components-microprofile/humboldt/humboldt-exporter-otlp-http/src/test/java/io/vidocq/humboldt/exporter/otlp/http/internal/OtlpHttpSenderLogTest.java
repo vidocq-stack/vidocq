@@ -27,6 +27,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -35,6 +36,9 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -47,7 +51,8 @@ import java.util.logging.Logger;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** What the OTLP/HTTP sender writes in the application's log while the collector is down (BUG-20261205-65). */
+/** What the OTLP/HTTP sender writes in the application's log while the collector is down (BUG-20261205-65), and how
+ * much of its answer it reads (BUG-20261213-19). */
 class OtlpHttpSenderLogTest {
 
     private static final Logger LOG = Logger.getLogger(OtlpHttpSender.class.getName());
@@ -78,6 +83,24 @@ class OtlpHttpSenderLogTest {
             // nothing to release
         }
     };
+    /** What the collector sends after its status line and headers. */
+    private enum Body {
+        /** The text of the {@code body} field, with its length. */
+        SIZED,
+        /** A chunked body of {@code ENDLESS_LIMIT} bytes, as fast as the client reads it. */
+        ENDLESS,
+        /** One byte of a chunked body, then nothing until the test ends. */
+        STALLED
+    }
+
+    /** Where the endless body stops if the client reads it all: far more than any client should keep. */
+    private static final long ENDLESS_LIMIT = 64L * 1024 * 1024;
+
+    private final AtomicReference<Body> answerBody = new AtomicReference<>(Body.SIZED);
+    /** How many bytes of the endless body the collector wrote before the client went away. */
+    private final AtomicLong written = new AtomicLong();
+    private final CountDownLatch testEnded = new CountDownLatch(1);
+    private final ExecutorService handlers = Executors.newVirtualThreadPerTaskExecutor();
     private HttpServer server;
     private OtlpHttpSender sender;
     private String export;
@@ -85,11 +108,31 @@ class OtlpHttpSenderLogTest {
     @BeforeEach
     void start() throws IOException {
         server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.setExecutor(handlers);
         server.createContext("/", exchange -> {
             exchange.getRequestBody().readAllBytes();
-            byte[] answer = body.get().getBytes(StandardCharsets.UTF_8);
-            exchange.sendResponseHeaders(status.get(), answer.length == 0 ? -1 : answer.length);
-            if (answer.length > 0) exchange.getResponseBody().write(answer);
+            switch (answerBody.get()) {
+                case SIZED -> {
+                    byte[] answer = body.get().getBytes(StandardCharsets.UTF_8);
+                    exchange.sendResponseHeaders(status.get(), answer.length == 0 ? -1 : answer.length);
+                    if (answer.length > 0) exchange.getResponseBody().write(answer);
+                }
+                case ENDLESS -> {
+                    exchange.sendResponseHeaders(status.get(), 0);
+                    OutputStream out = exchange.getResponseBody();
+                    byte[] chunk = "x".repeat(16 * 1024).getBytes(StandardCharsets.US_ASCII);
+                    while (written.get() < ENDLESS_LIMIT) {
+                        out.write(chunk);
+                        written.addAndGet(chunk.length);
+                    }
+                }
+                case STALLED -> {
+                    exchange.sendResponseHeaders(status.get(), 0);
+                    exchange.getResponseBody().write('x');
+                    exchange.getResponseBody().flush();
+                    awaitTheEndOfTheTest();
+                }
+            }
             exchange.close();
         });
         server.start();
@@ -99,6 +142,7 @@ class OtlpHttpSenderLogTest {
                 .setEndpoint(URI.create("http://user:secret@" + target + "?key=secret"))
                 .setSignalLabel("traces")
                 .setMaxRetries(1)
+                .setRequestTimeout(Duration.ofSeconds(2))
                 .setLogClock(new Clock() {
                     @Override
                     public long now() {
@@ -117,14 +161,91 @@ class OtlpHttpSenderLogTest {
 
     @AfterEach
     void stop() {
+        testEnded.countDown();
         LOG.removeHandler(handler);
         LOG.setLevel(null);
         sender.release();
         server.stop(0);
+        handlers.close();
+    }
+
+    private void awaitTheEndOfTheTest() {
+        try {
+            if (!testEnded.await(1, TimeUnit.MINUTES)) {
+                LOG.fine("the test did not end within a minute");
+            }
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private boolean send() {
         return sender.send(new byte[0]).join(30, TimeUnit.SECONDS).isSuccess();
+    }
+
+    /** The result of one export, once it is done, and how long it took. */
+    private record Sent(boolean done, boolean success, Duration took) {
+    }
+
+    private Sent sendOnce() {
+        long start = System.nanoTime();
+        var result = sender.send(new byte[0]).join(20, TimeUnit.SECONDS);
+        return new Sent(result.isDone(), result.isSuccess(), Duration.ofNanos(System.nanoTime() - start));
+    }
+
+    @Test
+    void an_endless_error_body_is_read_no_further_than_its_first_bytes() {
+        status.set(400);
+        answerBody.set(Body.ENDLESS);
+        Sent sent = sendOnce();
+
+        assertTrue(sent.done() && !sent.success(), sent::toString);
+        assertTrue(written.get() < ENDLESS_LIMIT, () -> "the client read " + written.get() + " bytes");
+        assertEquals(1, lines.size(), lines::toString);
+        assertTrue(lines.getFirst().startsWith("WARNING " + export + " failed, its data is dropped: HTTP 400 xxx"),
+                lines::toString);
+    }
+
+    @Test
+    void an_endless_success_body_is_not_kept() {
+        status.set(200);
+        answerBody.set(Body.ENDLESS);
+        Sent sent = sendOnce();
+
+        assertTrue(sent.done() && sent.success(), sent::toString);
+        assertTrue(written.get() < ENDLESS_LIMIT, () -> "the client read " + written.get() + " bytes");
+    }
+
+    @Test
+    void an_error_body_that_never_ends_is_cut_at_the_request_timeout() {
+        status.set(400);
+        answerBody.set(Body.STALLED);
+        Sent sent = sendOnce();
+
+        assertTrue(sent.done() && !sent.success(), sent::toString);
+        assertTrue(sent.took().compareTo(Duration.ofSeconds(10)) < 0, sent::toString);
+        assertEquals(List.of("WARNING " + export + " failed, its data is dropped: HTTP 400 x"), lines);
+    }
+
+    @Test
+    void a_success_whose_body_never_ends_is_a_success_at_the_request_timeout() {
+        status.set(200);
+        answerBody.set(Body.STALLED);
+        Sent sent = sendOnce();
+
+        assertTrue(sent.done() && sent.success(), sent::toString);
+        assertTrue(sent.took().compareTo(Duration.ofSeconds(10)) < 0, sent::toString);
+    }
+
+    @Test
+    void a_server_error_whose_body_never_ends_is_retried() {
+        status.set(503);
+        answerBody.set(Body.STALLED);
+        Sent sent = sendOnce();
+
+        assertTrue(sent.done() && !sent.success(), sent::toString);
+        assertTrue(sent.took().compareTo(Duration.ofSeconds(4)) > 0, () -> "two attempts of 2 s: " + sent);
+        assertEquals(List.of("WARNING " + export + " failed, its data is dropped: HTTP 503 x"), lines);
     }
 
     @Test

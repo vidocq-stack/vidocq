@@ -25,20 +25,29 @@ import io.vidocq.humboldt.sdk.common.ExportContext;
 import io.vidocq.humboldt.sdk.common.FailureLog;
 import io.vidocq.humboldt.sdk.common.Releasable;
 
+import java.io.IOException;
 import java.lang.System.Logger;
 import java.lang.System.Logger.Level;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -51,6 +60,9 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>Async: each {@link #send(byte[])} launches a virtual thread that executes
  * the HTTP request + retry. Returns a {@link CompletableResultCode} that completes
  * at the end (success / definitive failure after {@code maxRetries}).</p>
+ *
+ * <p>Each attempt, the collector's answer included, lasts no longer than the request timeout, and keeps at most the
+ * first {@value ResponsePrefix#ERROR_BODY_LIMIT} bytes of an error body; the body of a success is discarded.</p>
  *
  * <p>The threads of an export run under {@link ExportContext}: what they and the client log is not exported. Each
  * attempt is logged at {@code DEBUG}; a batch lost for good is a warning, at a bounded rate ({@link FailureLog}).</p>
@@ -170,7 +182,7 @@ public final class OtlpHttpSender implements Releasable {
             return;
         }
         try {
-            HttpResponse<String> resp = current.send(req, HttpResponse.BodyHandlers.ofString());
+            Answer resp = exchange(current, req);
             int sc = resp.statusCode();
             if (sc >= 200 && sc < 300) {
                 failures.recovered(() -> exportTo(signalLabel, endpoint) + " works again");
@@ -207,6 +219,125 @@ public final class OtlpHttpSender implements Releasable {
             LOG.log(Level.DEBUG, "OTLP " + signalLabel + " send permanently failed", e);
             failures.failed(() -> exportTo(signalLabel, endpoint) + " failed, its data is dropped: " + e);
             result.fail();
+        }
+    }
+
+    /** The status of an answer, and the start of its body: only kept for an error, whose message shows it. */
+    private record Answer(int statusCode, String body) {
+    }
+
+    /**
+     * One attempt, bounded as a whole by the request timeout: the client's own timeout stops once the status line and
+     * headers are in, and a collector could then send its body for ever. Past that deadline the attempt is cut; an
+     * answer whose status came in stands, with the part of its body read so far.
+     */
+    private Answer exchange(HttpClient current, HttpRequest req) throws IOException, InterruptedException {
+        AtomicReference<ResponsePrefix> reading = new AtomicReference<>();
+        CompletableFuture<HttpResponse<String>> pending = current.sendAsync(req, info -> {
+            ResponsePrefix prefix = ResponsePrefix.forStatus(info.statusCode());
+            reading.set(prefix);
+            return prefix;
+        });
+        try {
+            HttpResponse<String> response = pending.get(requestTimeout.toNanos(), TimeUnit.NANOSECONDS);
+            return new Answer(response.statusCode(), response.body());
+        } catch (TimeoutException _) {
+            ResponsePrefix started = reading.get();
+            if (started == null) {
+                throw new HttpTimeoutException("no answer within " + requestTimeout.toMillis() + " ms");
+            }
+            return new Answer(started.statusCode(), started.text());
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException io) throw io;
+            if (cause instanceof Error error) throw error;
+            throw new IOException(cause);
+        } finally {
+            pending.cancel(true);
+        }
+    }
+
+    /**
+     * Reads a response body without keeping more than a bound of it. The body of a success is discarded; that of an
+     * error keeps its first {@value #ERROR_BODY_LIMIT} bytes, for the warning. Past its bound (those bytes, or
+     * {@value #DISCARDED_BODY_LIMIT} bytes of a success) the body is not read any further: the connection is closed.
+     */
+    static final class ResponsePrefix implements HttpResponse.BodySubscriber<String> {
+
+        /** How many bytes of an error body are kept. */
+        static final int ERROR_BODY_LIMIT = 4096;
+        /** How many bytes of a success body are read, and discarded, before the connection is closed. */
+        static final long DISCARDED_BODY_LIMIT = 64L * 1024;
+
+        private final int statusCode;
+        private final int keep;
+        private final long readLimit;
+        private final byte[] kept;
+        private final CompletableFuture<String> result = new CompletableFuture<>();
+        private int keptLength;
+        private long read;
+        private Flow.Subscription subscription;
+
+        private ResponsePrefix(int statusCode, int keep, long readLimit) {
+            this.statusCode = statusCode;
+            this.keep = keep;
+            this.readLimit = readLimit;
+            this.kept = new byte[keep];
+        }
+
+        static ResponsePrefix forStatus(int statusCode) {
+            return statusCode >= 200 && statusCode < 300
+                    ? new ResponsePrefix(statusCode, 0, DISCARDED_BODY_LIMIT)
+                    : new ResponsePrefix(statusCode, ERROR_BODY_LIMIT, ERROR_BODY_LIMIT);
+        }
+
+        int statusCode() {
+            return statusCode;
+        }
+
+        /** What the body kept so far, as UTF-8 text. */
+        synchronized String text() {
+            return new String(kept, 0, keptLength, StandardCharsets.UTF_8);
+        }
+
+        @Override
+        public CompletionStage<String> getBody() {
+            return result;
+        }
+
+        @Override
+        public void onSubscribe(Flow.Subscription s) {
+            this.subscription = s;
+            s.request(Long.MAX_VALUE);
+        }
+
+        @Override
+        public void onNext(List<ByteBuffer> buffers) {
+            boolean full;
+            synchronized (this) {
+                for (ByteBuffer buffer : buffers) {
+                    int size = buffer.remaining();
+                    int n = Math.min(size, keep - keptLength);
+                    buffer.get(kept, keptLength, n);
+                    keptLength += n;
+                    read += size;
+                }
+                full = read > readLimit;
+            }
+            if (full) {
+                subscription.cancel();
+                result.complete(text());
+            }
+        }
+
+        @Override
+        public void onError(Throwable throwable) {
+            result.completeExceptionally(throwable);
+        }
+
+        @Override
+        public void onComplete() {
+            result.complete(text());
         }
     }
 

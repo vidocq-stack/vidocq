@@ -855,3 +855,25 @@
 - **Fix**: `OtlpHttpSender.loggable` keeps the first 256 characters of such a text, says how many it dropped, and
   escapes the control characters and the Unicode line and paragraph separators (`\r`, `\n`, `\t`, `\u001b`, ...).
   Both senders log the collector's text through it only.
+
+## BUG-20261213-19 — the OTLP/HTTP exporter reads the collector's whole answer, with no bound on its size or its time
+- **Date**: 2026-12-13 — **Status**: FIXED (`fix/humboldt-otlp-response`)
+- **Component**: humboldt-exporter-otlp-http (`OtlpHttpSender`)
+- **Symptom**: each export read the collector's answer whole into a `String` (`BodyHandlers.ofString()`), whatever
+  its status and size, and the request timeout stopped counting once the status line and headers were in. A
+  collector, or any host on the path to a cleartext `http://` endpoint, that answers with a body of gigabytes fills
+  the application's heap; one that sends its headers and then a body that never ends holds the export, its batch
+  and its virtual thread for ever, and with them the exporter's `flush()` and `shutdown()`.
+- **Minimal repro**: `OtlpHttpSenderLogTest`: a collector answering `HTTP 400` or `HTTP 200` with a chunked body of
+  64 MiB (`an_endless_error_body_is_read_no_further_than_its_first_bytes`, `an_endless_success_body_is_not_kept`:
+  the client read all of it), or with one byte of a body and then nothing
+  (`an_error_body_that_never_ends_is_cut_at_the_request_timeout`,
+  `a_success_whose_body_never_ends_is_a_success_at_the_request_timeout`,
+  `a_server_error_whose_body_never_ends_is_retried`: a request timeout of 2 s, the export still running after 20 s).
+- **Root cause**: the body handler buffered everything, and `HttpRequest.timeout` covers the wait for the
+  response headers only.
+- **Fix**: the body of a success is discarded (and the connection closed past 64 KiB); that of an error keeps its
+  first 4 KiB, for the warning, and the connection is closed past them. Each attempt is bounded as a whole by the
+  request timeout (`sendAsync`, cancelled at that deadline): an answer whose status came in stands, with the part of
+  its body read so far, so a success stays a success and a `5xx` is retried as before; an attempt with no status
+  yet fails with an `HttpTimeoutException` and is retried.
