@@ -217,7 +217,7 @@ final class DefaultRouterBuilder implements Router.Builder {
                 return badRequest("Sec-WebSocket-Key must be the base64 encoding of 16 bytes");
             }
             var origin = headers.firstOrNull("Origin");
-            if (!origins.allows(origin, headers.firstOrNull("Host"))) {
+            if (!origins.allows(origin, headers.firstOrNull("Host"), request.isSecure())) {
                 LOG.log(
                         System.Logger.Level.WARNING,
                         "WebSocket handshake from origin {0} refused on {1}: not the server''s origin"

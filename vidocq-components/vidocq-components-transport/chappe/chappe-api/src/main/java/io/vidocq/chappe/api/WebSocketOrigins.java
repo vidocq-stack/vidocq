@@ -41,9 +41,11 @@ import io.vidocq.chappe.api.internal.HeaderFields;
  *   <li>an {@code Origin} that is not {@code http(s)://host[:port]} is refused: the {@code null}
  *       origin of a sandboxed page or of a {@code file:} document among them;</li>
  *   <li>the server's own origin is allowed: the same host, ignoring case, and the same port. A
- *       {@code Host} without a port stands for the origin's scheme default, so the scheme never
- *       decides: a page served over HTTPS by a TLS-terminating proxy that keeps {@code Host} still
- *       reaches a server listening on plain HTTP;</li>
+ *       {@code Host} without a port stands for the origin's scheme default. By default the scheme
+ *       never decides: a page served over HTTPS by a TLS-terminating proxy that keeps {@code Host}
+ *       still reaches a server listening on plain HTTP, and a page served over plain HTTP from the
+ *       same host and port reaches a TLS server. {@link #requireSameScheme()} makes the scheme
+ *       decide too: {@code https} on a secure connection, {@code http} on a cleartext one;</li>
  *   <li>a {@linkplain #parse listed} origin is allowed: the same scheme, host and port;</li>
  *   <li>any other origin is refused.</li>
  * </ol>
@@ -63,9 +65,9 @@ public final class WebSocketOrigins {
     /** The setting the refusal WARNING names when the caller did not say which one configured the policy. */
     private static final String DEFAULT_SETTING = "Router.Builder.webSocketOrigins";
 
-    private static final WebSocketOrigins SAME_ORIGIN = new WebSocketOrigins(false, List.of(), DEFAULT_SETTING);
+    private static final WebSocketOrigins SAME_ORIGIN = new WebSocketOrigins(false, List.of(), DEFAULT_SETTING, false);
 
-    private static final WebSocketOrigins ANY = new WebSocketOrigins(true, List.of(), DEFAULT_SETTING);
+    private static final WebSocketOrigins ANY = new WebSocketOrigins(true, List.of(), DEFAULT_SETTING, false);
 
     /** An origin with a lower-case scheme and host, and its port: the scheme's default when it has none. */
     private record Origin(String scheme, String host, int port) {
@@ -79,11 +81,13 @@ public final class WebSocketOrigins {
     private final boolean anyOrigin;
     private final List<Origin> listed;
     private final String setting;
+    private final boolean sameScheme;
 
-    private WebSocketOrigins(boolean anyOrigin, List<Origin> listed, String setting) {
+    private WebSocketOrigins(boolean anyOrigin, List<Origin> listed, String setting, boolean sameScheme) {
         this.anyOrigin = anyOrigin;
         this.listed = listed;
         this.setting = setting;
+        this.sameScheme = sameScheme;
     }
 
     /** The default: the server's own origin only, and handshakes without {@code Origin}. */
@@ -122,16 +126,40 @@ public final class WebSocketOrigins {
         if (star) {
             return ANY;
         }
-        return origins.isEmpty() ? SAME_ORIGIN : new WebSocketOrigins(false, List.copyOf(origins), DEFAULT_SETTING);
+        return origins.isEmpty()
+                ? SAME_ORIGIN
+                : new WebSocketOrigins(false, List.copyOf(origins), DEFAULT_SETTING, false);
     }
 
     /**
-     * Whether a handshake may open a WebSocket.
+     * Whether a handshake may open a WebSocket, the scheme left aside: the rule of
+     * {@link #allows(String, String, boolean)} without the scheme check of
+     * {@link #requireSameScheme()}, which needs to know the connection.
      *
      * @param origin the handshake's {@code Origin} header, {@code null} when it has none
      * @param host the handshake's {@code Host} header, {@code null} when it has none
      */
     public boolean allows(String origin, String host) {
+        return allows(origin, host, false, false);
+    }
+
+    /**
+     * Whether a handshake that arrived on a secure or a cleartext connection may open a WebSocket.
+     * This is the rule the native WebSocket routes apply, with {@code secure} the request's
+     * {@link Request#isSecure()}: {@code true} for TLS, or for a request a trusted proxy forwarded
+     * as {@code https}. {@code secure} decides only when {@link #requiresSameScheme()}: the
+     * server's own origin must then be {@code https} on a secure connection and {@code http} on a
+     * cleartext one.
+     *
+     * @param origin the handshake's {@code Origin} header, {@code null} when it has none
+     * @param host the handshake's {@code Host} header, {@code null} when it has none
+     * @param secure whether the handshake arrived on a secure connection
+     */
+    public boolean allows(String origin, String host, boolean secure) {
+        return allows(origin, host, sameScheme, secure);
+    }
+
+    private boolean allows(String origin, String host, boolean checkScheme, boolean secure) {
         if (origin == null || anyOrigin) {
             return true;
         }
@@ -139,7 +167,31 @@ public final class WebSocketOrigins {
         if (parsed == null) {
             return false;
         }
-        return isServerOrigin(parsed, host) || listed.contains(parsed);
+        boolean serverScheme = !checkScheme || "https".equals(parsed.scheme()) == secure;
+        return (serverScheme && isServerOrigin(parsed, host)) || listed.contains(parsed);
+    }
+
+    /**
+     * A policy that allows what this one allows, except the server's own origin on another scheme
+     * than the connection's: an {@code http://} origin of the server's host and port is refused on a
+     * secure connection, and an {@code https://} one on a cleartext connection. A page served over
+     * plain HTTP, which a network attacker can alter, then cannot open a WebSocket to the TLS server
+     * of the same host with the user's cookies.
+     * <p>
+     * It is off by default, because a TLS-terminating proxy that forwards to a server listening on
+     * plain HTTP makes every browser handshake an {@code https://} origin on a cleartext
+     * connection: with it, such a proxy must be named as trusted, so that the request it forwards
+     * as {@code https} is {@linkplain Request#isSecure() secure}. The {@linkplain #parse listed}
+     * origins always match their scheme, and {@link #any()} stays {@link #any()}. This instance is
+     * not changed.
+     */
+    public WebSocketOrigins requireSameScheme() {
+        return new WebSocketOrigins(anyOrigin, listed, setting, true);
+    }
+
+    /** Whether this policy compares the scheme of the server's own origin: {@link #requireSameScheme()}. */
+    public boolean requiresSameScheme() {
+        return sameScheme;
     }
 
     /** Whether this policy allows every origin: {@link #any()}, or a {@link #parse parsed} list holding {@code *}. */
@@ -171,7 +223,7 @@ public final class WebSocketOrigins {
         if (name.chars().anyMatch(Character::isISOControl)) {
             throw new IllegalArgumentException("The setting name must not hold a control character");
         }
-        return new WebSocketOrigins(anyOrigin, listed, name);
+        return new WebSocketOrigins(anyOrigin, listed, name, sameScheme);
     }
 
     /** The name of the setting this policy was configured by, for the refusal warning. */
@@ -185,6 +237,9 @@ public final class WebSocketOrigins {
             return "WebSocketOrigins[*]";
         }
         var text = new StringBuilder("WebSocketOrigins[same origin");
+        if (sameScheme) {
+            text.append(" and scheme");
+        }
         listed.forEach(origin -> text.append(", ").append(origin));
         return text.append(']').toString();
     }

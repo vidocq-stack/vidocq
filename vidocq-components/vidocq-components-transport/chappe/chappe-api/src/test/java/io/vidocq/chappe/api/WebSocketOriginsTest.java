@@ -50,6 +50,67 @@ class WebSocketOriginsTest {
     }
 
     @Test
+    void theSchemeIsIgnoredByDefault() {
+        var origins = WebSocketOrigins.sameOrigin();
+
+        assertFalse(origins.requiresSameScheme());
+        assertTrue(origins.allows("http://a:8443", "a:8443", true));
+        assertTrue(origins.allows("https://a:8080", "a:8080", false));
+        assertTrue(origins.allows("http://a:8443", "a:8443"));
+    }
+
+    @Test
+    void requireSameSchemeRefusesAnHttpOriginOnASecureConnection() {
+        var origins = WebSocketOrigins.sameOrigin().requireSameScheme();
+
+        assertTrue(origins.requiresSameScheme());
+        assertFalse(origins.allows("http://a:8443", "a:8443", true));
+        assertFalse(origins.allows("http://a", "a", true));
+        assertTrue(origins.allows("https://a:8443", "a:8443", true));
+        assertTrue(origins.allows("https://a", "a", true));
+    }
+
+    @Test
+    void requireSameSchemeRefusesAnHttpsOriginOnACleartextConnection() {
+        var origins = WebSocketOrigins.sameOrigin().requireSameScheme();
+
+        assertTrue(origins.allows("http://a:8080", "a:8080", false));
+        assertFalse(origins.allows("https://a:8080", "a:8080", false));
+        assertFalse(origins.allows("https://app.example.com", "app.example.com", false));
+    }
+
+    @Test
+    void requireSameSchemeLeavesTheOtherRulesAlone() {
+        var origins = WebSocketOrigins.parse(LISTED).requireSameScheme();
+
+        assertTrue(origins.allows(null, "a:8443", true));
+        assertTrue(origins.allows("http://localhost:5173", "a:8443", true));
+        assertFalse(origins.allows("http://evil.example", "a:8443", true));
+        assertTrue(WebSocketOrigins.any().requireSameScheme().allows("http://evil.example", "a", true));
+    }
+
+    @Test
+    void requireSameSchemeKeepsTheSettingAndConfiguredByKeepsTheScheme() {
+        var origins =
+                WebSocketOrigins.parse(LISTED).configuredBy("app.ws.origins").requireSameScheme();
+        assertEquals("app.ws.origins", origins.setting());
+
+        var named = WebSocketOrigins.sameOrigin().requireSameScheme().configuredBy("s");
+        assertTrue(named.requiresSameScheme());
+        assertFalse(named.allows("http://a", "a", true));
+    }
+
+    @Test
+    void requireSameSchemeDoesNotChangeTheInstanceItIsCalledOn() {
+        var origins = WebSocketOrigins.sameOrigin();
+
+        origins.requireSameScheme();
+
+        assertFalse(origins.requiresSameScheme());
+        assertTrue(origins.allows("http://a", "a", true));
+    }
+
+    @Test
     void anotherPortIsRefused() {
         assertFalse(WebSocketOrigins.sameOrigin().allows("http://localhost:5173", "localhost:8080"));
     }

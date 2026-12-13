@@ -532,7 +532,7 @@ vidocq.websocket.allowed-origins=https://shop.example,http://localhost:5173
 
 An entry without a scheme, `shop.example`, stops the start. `*` allows every site, which turns the protection off.
 
-*What it does not cover.* A reverse proxy that replaces the `Host` header: every page then looks like another site. Make the proxy keep `Host`, or name it in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`]. The exact rule: xref:reference.adoc#websocket-origins[Reference, origin policy].
+*What it does not cover.* A reverse proxy that replaces the `Host` header: every page then looks like another site. Make the proxy keep `Host`, or name it in xref:https.adoc#trusted-proxies[`vidocq.http.proxy.trusted`]. The scheme of a page of the application itself: by default a page served over `http://` from the same host and port may open a WebSocket of the TLS server too. A Chappe router can refuse it with `WebSocketOrigins.requireSameScheme()`; no key sets it yet. The exact rule: xref:reference.adoc#websocket-origins[Reference, origin policy].
 ====
 
 [#vidocq-limits]

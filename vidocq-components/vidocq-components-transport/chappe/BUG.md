@@ -5,6 +5,30 @@ cause hypothesis, and status.
 
 ---
 
+## BUG-20261213-12 — WebSocket routes: the same-origin check could not refuse an `http://` page on a TLS server
+
+- **Date**: 2026-12-13
+- **Status**: FIXED on `fix/chappe-ws-origin-scheme` (opt-in; the default is unchanged)
+- **Module**: `chappe-api` (`WebSocketOrigins`, `DefaultRouterBuilder.WebSocketRoute`)
+- **Symptom**: on a server that terminates TLS itself, a native WebSocket route (`Router.Builder.webSocket`) accepts a
+  handshake whose `Origin` is `http://` with the server's host and port. A page served over plain HTTP from that host,
+  which anyone on the network path can alter, can then open a WebSocket to the TLS server with the user's cookies.
+  No policy could refuse it: the same-origin rule compares host and port only.
+- **Minimal repro**: a TLS server with `Router.builder().webSocket("/ws", h)`, a handshake over TLS with
+  `Origin: http://127.0.0.1:<port>`: `101`.
+- **Cause**: `WebSocketOrigins.isServerOrigin` ignores the scheme on purpose, so that a TLS-terminating proxy that
+  keeps `Host` and forwards over plain HTTP (an `https://` origin on a cleartext connection) works with the default
+  policy; the policy did not know the connection, so it could not compare the scheme even when asked.
+- **Fix**: `WebSocketOrigins.requireSameScheme()` returns a policy whose server origin must also have the connection's
+  scheme (`https` when `Request.isSecure()`, `http` otherwise; a request a trusted proxy forwards as `https` is
+  secure). `allows(origin, host, secure)` is the rule with the connection, and the WebSocket route calls it with
+  `request.isSecure()`; `allows(origin, host)` keeps the rule without the scheme check. Listed origins already matched
+  their scheme, and `any()` is unchanged. The default policy still ignores the scheme: no behaviour change unless the
+  option is set. Not exposed as a Vidocq configuration key, and the Jakarta WebSocket origin check of Foy has no such
+  option. Tests: `WebSocketOriginsTest` (`requireSameScheme*`, `theSchemeIsIgnoredByDefault`), `WebSocketOriginTest`
+  (`anHttpOriginOfTheSameHostGets101OnTlsByDefault`, `requireSameSchemeRefusesAnHttpOriginOnTls`,
+  `requireSameSchemeRefusesAnHttpsOriginOnCleartext`).
+
 ## BUG-20261211-68 — HTTP/2: a malformed frame that arrives after the response ended gets no `PROTOCOL_ERROR`
 
 - **Date**: 2026-12-11

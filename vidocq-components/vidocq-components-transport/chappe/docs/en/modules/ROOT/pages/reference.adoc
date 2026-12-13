@@ -200,10 +200,11 @@ A browser sends the `Origin` header on a WebSocket handshake, and nothing else s
 * `WebSocketOrigins.sameOrigin()` is the default. `WebSocketOrigins.any()` allows every origin. `WebSocketOrigins.parse(String)` reads a comma-separated list of `http://host[:port]` or `https://host[:port]` entries, or `*`.
 * `configuredBy(String setting)` returns the same policy and names the setting it came from. The refusal `WARNING` ends with `not allowed by <setting>`, and by default that is `Router.Builder.webSocketOrigins`, which sends a reader to a Java API. When the origins come from your own configuration, name the key instead: `WebSocketOrigins.parse(config.get("app.ws.origins")).configuredBy("app.ws.origins")`. The name is stripped, `null` throws `NullPointerException` and a blank name or one holding a control character (line break, tab) throws `IllegalArgumentException`.
 * `parse` is strict: every entry is checked and a bad one throws `IllegalArgumentException`. Scheme and host are lower-cased, and a trailing slash is refused.
-* `allows(origin, host)` is the rule Chappe applies, with `host` the request's `Host` header:
+* `allows(origin, host, secure)` is the rule Chappe applies, with `host` the request's `Host` header and `secure` its `isSecure()`; `allows(origin, host)` is the same rule without the scheme check of `requireSameScheme()`:
 ** a request without `Origin` is allowed (not a browser, or not a cross-site call);
-** same-origin means the same host and port as `Host`. The scheme is not compared: a page served over `http://` from the same host and port may open the route too. When `Host` has no port, the port is the default of the origin's scheme, so a TLS-terminating proxy that keeps the `Host` header works with the default policy;
+** same-origin means the same host and port as `Host`. By default the scheme is not compared: a page served over `http://` from the same host and port may open the route of a TLS server too. When `Host` has no port, the port is the default of the origin's scheme, so a TLS-terminating proxy that keeps the `Host` header works with the default policy;
 ** a listed origin must match scheme, host and port.
+* `requireSameScheme()` [.tag-new]#NEW# returns the same policy, except that the server's own origin must also have the scheme of the connection: `https://` on a secure connection, `http://` on a cleartext one. Use it on a server that terminates TLS itself, so that a page served over plain HTTP, which anyone on the network path can alter, cannot open a WebSocket to the TLS server of the same host with the user's cookies. It is off by default, because a TLS-terminating proxy that forwards to Chappe over plain HTTP sends `https://` origins on a cleartext connection: with it, name such a proxy in xref:https.adoc#trusted-proxies[the trusted proxies], so that the request it forwards as `https` is secure. Listed origins and `any()` are not affected. `requiresSameScheme()` tells whether a policy has it, and `configuredBy` keeps it (BUG-20261213-12).
 * A reverse proxy that rewrites `Host` (for example nginx's default, `proxy_set_header Host $proxy_host`) makes every browser handshake cross-origin, so each one gets `403`: list the public origin with `webSocketOrigins`, or make the proxy keep the `Host` header.
 * A `Sec-WebSocket-Key` that does not decode to 16 bytes is answered `400 Bad Request`.
 
@@ -211,6 +212,12 @@ A browser sends the `Origin` header on a WebSocket handshake, and nothing else s
 ----
 Router.builder()
     .webSocketOrigins(WebSocketOrigins.parse("https://app.example.com, https://admin.example.com"))
+    .webSocket("/chat", chatHandler)
+    .build();
+
+// A server that terminates TLS itself: its own origin must be https://, not http://
+Router.builder()
+    .webSocketOrigins(WebSocketOrigins.sameOrigin().requireSameScheme())
     .webSocket("/chat", chatHandler)
     .build();
 ----

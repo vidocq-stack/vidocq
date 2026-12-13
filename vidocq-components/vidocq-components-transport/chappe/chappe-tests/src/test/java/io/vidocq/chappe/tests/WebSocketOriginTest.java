@@ -24,10 +24,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.security.KeyStore;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.function.Consumer;
+
+import javax.net.ssl.SSLContext;
 
 import io.vidocq.chappe.api.Router;
 import io.vidocq.chappe.api.Server;
@@ -36,6 +39,7 @@ import io.vidocq.chappe.api.WebSocketOrigins;
 import io.vidocq.chappe.tests.log.CapturingLoggerFinder;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -48,7 +52,18 @@ class WebSocketOriginTest {
 
     private static final String ROUTER_LOGGER = "io.vidocq.chappe.api.DefaultRouterBuilder";
 
+    private static SSLContext serverContext;
+    private static SSLContext clientContext;
+
     private Server server;
+
+    @BeforeAll
+    static void tls() throws Exception {
+        KeyStore serverKeys = TlsFixtures.selfSigned("server", "CN=localhost", "ip:127.0.0.1");
+        KeyStore trustServer = TlsFixtures.trustStore(TlsFixtures.certificate(serverKeys, "server"));
+        serverContext = TlsFixtures.context(serverKeys, trustServer);
+        clientContext = TlsFixtures.context(null, trustServer);
+    }
 
     @AfterEach
     void tearDown() {
@@ -121,6 +136,37 @@ class WebSocketOriginTest {
     }
 
     @Test
+    void anHttpOriginOfTheSameHostGets101OnTlsByDefault() throws Exception {
+        int port = start(Router.builder().webSocket("/ws", HANDLER).build(), serverContext);
+
+        var headers = Map.of("Origin", "http://127.0.0.1:" + port);
+        assertEquals(101, status(clientContext, port, "/ws", headers));
+    }
+
+    @Test
+    void requireSameSchemeRefusesAnHttpOriginOnTls() throws Exception {
+        int port = start(sameSchemeRouter(), serverContext);
+
+        assertEquals(403, status(clientContext, port, "/ws", Map.of("Origin", "http://127.0.0.1:" + port)));
+        assertEquals(101, status(clientContext, port, "/ws", Map.of("Origin", "https://127.0.0.1:" + port)));
+    }
+
+    @Test
+    void requireSameSchemeRefusesAnHttpsOriginOnCleartext() throws Exception {
+        int port = start(sameSchemeRouter());
+
+        assertEquals(101, status(port, "/ws", Map.of("Origin", "http://127.0.0.1:" + port)));
+        assertEquals(403, status(port, "/ws", Map.of("Origin", "https://127.0.0.1:" + port)));
+    }
+
+    private static Router sameSchemeRouter() {
+        return Router.builder()
+                .webSocket("/ws", HANDLER)
+                .webSocketOrigins(WebSocketOrigins.sameOrigin().requireSameScheme())
+                .build();
+    }
+
+    @Test
     void aListedOriginGets101EvenWhenSetAfterTheRoute() throws Exception {
         int port = start(Router.builder()
                 .webSocket("/ws", HANDLER)
@@ -181,14 +227,25 @@ class WebSocketOriginTest {
     }
 
     private int start(Router router) {
-        server = Server.builder().port(0).handler(router).build();
+        return start(router, null);
+    }
+
+    private int start(Router router, SSLContext tls) {
+        var builder = Server.builder().port(0).handler(router);
+        if (tls != null) builder.tls(tls);
+        server = builder.build();
         server.start();
         return server.port();
     }
 
     /** The status of a handshake on {@code path} with {@code headers} over the defaults of {@link RawWebSocket}. */
     private static int status(int port, String path, Map<String, String> headers) throws IOException {
-        try (var socket = RawWebSocket.open(port, path, headers, 0)) {
+        return status(null, port, path, headers);
+    }
+
+    /** {@link #status(int, String, Map)} over TLS when {@code tls} is not {@code null}. */
+    private static int status(SSLContext tls, int port, String path, Map<String, String> headers) throws IOException {
+        try (var socket = RawWebSocket.open(tls, port, path, headers, 0)) {
             return socket.status();
         }
     }
