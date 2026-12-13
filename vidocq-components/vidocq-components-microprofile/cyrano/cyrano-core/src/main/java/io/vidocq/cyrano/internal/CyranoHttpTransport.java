@@ -32,6 +32,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Flow;
 
+import io.vidocq.cyrano.internal.sse.SseEventParser;
+
 /**
  * Cyrano HTTP Transport — uses {@link HttpClient} from the JDK with a
  * {@code VirtualThreadPerTaskExecutor}. Zero external network dependency.
@@ -42,21 +44,45 @@ import java.util.concurrent.Flow;
  * <p>Thread-safe: {@link HttpClient} is documented as thread-safe. No
  * {@code synchronized}, no {@code ThreadLocal} — virtual-thread-friendly.</p>
  *
+ * <p>What a response may hold in memory is bounded: a body read whole, at most
+ * {@link #DEFAULT_MAX_RESPONSE_BODY_BYTES} bytes unless the client property
+ * {@value #MAX_RESPONSE_BODY_BYTES_PROPERTY} sets another maximum, and one event of an event stream, at most
+ * {@link SseEventParser#DEFAULT_MAX_EVENT_CHARS} characters unless {@value #MAX_SSE_EVENT_CHARS_PROPERTY} does.
+ * Both properties take a positive number, or its text, through {@code RestClientBuilder.property}.</p>
+ *
  * <p>Not final so that tests can stand in a transport that answers without a network (internal package, not
  * exported).</p>
  */
 public class CyranoHttpTransport implements AutoCloseable {
 
+    /** The client property that sets the maximum number of bytes of a response body read whole. */
+    public static final String MAX_RESPONSE_BODY_BYTES_PROPERTY = "io.vidocq.cyrano.max-response-body-bytes";
+
+    /** The maximum number of bytes of a response body when the client sets none: 16 MiB. */
+    public static final long DEFAULT_MAX_RESPONSE_BODY_BYTES = 16L * 1024 * 1024;
+
+    /** The client property that sets the maximum number of characters of one event of an event stream. */
+    public static final String MAX_SSE_EVENT_CHARS_PROPERTY = SseEventParser.MAX_EVENT_CHARS_PROPERTY;
+
     private final HttpClient client;
     /** {@code null}: none. */
     private final Duration readTimeout;
     private final WatchedExchange.Timer timer;
+    private final long maxResponseBodyBytes;
+    private final int maxSseEventChars;
 
     public CyranoHttpTransport() {
         this(new CyranoClientConfiguration());
     }
 
+    /**
+     * @throws IllegalArgumentException if a maximum property of the configuration is not a positive number
+     */
     public CyranoHttpTransport(CyranoClientConfiguration configuration) {
+        this.maxResponseBodyBytes = maximum(configuration, MAX_RESPONSE_BODY_BYTES_PROPERTY,
+                DEFAULT_MAX_RESPONSE_BODY_BYTES, Long.MAX_VALUE);
+        this.maxSseEventChars = (int) maximum(configuration, MAX_SSE_EVENT_CHARS_PROPERTY,
+                SseEventParser.DEFAULT_MAX_EVENT_CHARS, Integer.MAX_VALUE);
         var executor = configuration.getExecutorService() != null
                 ? configuration.getExecutorService()
                 : Executors.newVirtualThreadPerTaskExecutor();
@@ -99,11 +125,50 @@ public class CyranoHttpTransport implements AutoCloseable {
         this.client = client;
         this.readTimeout = readTimeout;
         this.timer = timer;
+        this.maxResponseBodyBytes = DEFAULT_MAX_RESPONSE_BODY_BYTES;
+        this.maxSseEventChars = SseEventParser.DEFAULT_MAX_EVENT_CHARS;
     }
 
-    /** Synchronous send — blocks the current virtual thread. */
+    /** A positive maximum read from a client property, the default when it is absent. */
+    private static long maximum(CyranoClientConfiguration configuration, String name, long defaultValue,
+                                long ceiling) {
+        Object value = configuration.getProperty(name);
+        if (value == null) {
+            return defaultValue;
+        }
+        long parsed;
+        try {
+            parsed = switch (value) {
+                case Byte _, Short _, Integer _, Long _ -> ((Number) value).longValue();
+                case CharSequence text -> Long.parseLong(text.toString().strip());
+                default -> -1L;
+            };
+        } catch (NumberFormatException _) {
+            parsed = -1L;
+        }
+        if (parsed <= 0 || parsed > ceiling) {
+            throw new IllegalArgumentException("The client property " + name + " must be a positive whole number"
+                    + " no greater than " + ceiling + ": " + value);
+        }
+        return parsed;
+    }
+
+    /** The maximum number of bytes of a response body read whole. */
+    public long maxResponseBodyBytes() {
+        return maxResponseBodyBytes;
+    }
+
+    /** The maximum number of characters of one event of an event stream. */
+    public int maxSseEventChars() {
+        return maxSseEventChars;
+    }
+
+    /**
+     * Synchronous send — blocks the current virtual thread. A body longer than {@link #maxResponseBodyBytes()}
+     * fails the call with an {@link IOException}.
+     */
     public HttpResponse<String> send(HttpRequest req) throws IOException, InterruptedException {
-        return send(req, HttpResponse.BodyHandlers.ofString());
+        return send(req, new BoundedStringBody(maxResponseBodyBytes));
     }
 
     <T> HttpResponse<T> send(HttpRequest req, HttpResponse.BodyHandler<T> body)
@@ -114,9 +179,12 @@ public class CyranoHttpTransport implements AutoCloseable {
         return new WatchedExchange<>(client, req, body, readTimeout, timer).await();
     }
 
-    /** Asynchronous send — for {@link java.util.concurrent.CompletionStage} return types. */
+    /**
+     * Asynchronous send — for {@link java.util.concurrent.CompletionStage} return types. A body longer than
+     * {@link #maxResponseBodyBytes()} fails the future with an {@link IOException}.
+     */
     public CompletableFuture<HttpResponse<String>> sendAsync(HttpRequest req) {
-        return sendAsync(req, HttpResponse.BodyHandlers.ofString());
+        return sendAsync(req, new BoundedStringBody(maxResponseBodyBytes));
     }
 
     <T> CompletableFuture<HttpResponse<T>> sendAsync(HttpRequest req, HttpResponse.BodyHandler<T> body) {

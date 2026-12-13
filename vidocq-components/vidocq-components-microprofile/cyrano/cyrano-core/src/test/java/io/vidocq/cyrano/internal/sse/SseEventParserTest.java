@@ -19,16 +19,19 @@
  */
 package io.vidocq.cyrano.internal.sse;
 
+import jakarta.ws.rs.ProcessingException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.util.List;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -181,5 +184,71 @@ class SseEventParserTest {
         var parser = new SseEventParser();
         var events = parser.feed("data: x\n\n\n\n");
         assertEquals(1, events.size());
+    }
+
+    @Test
+    void default_parser_uses_the_documented_maximum() {
+        assertEquals(SseEventParser.DEFAULT_MAX_EVENT_CHARS, new SseEventParser().maxEventChars());
+    }
+
+    @Test
+    void maximum_must_be_positive() {
+        assertThrows(IllegalArgumentException.class, () -> new SseEventParser(0));
+    }
+
+    @Test
+    void line_without_terminator_longer_than_the_maximum_fails() {
+        var parser = new SseEventParser(16);
+        parser.feed("data: 0123456789"); // 16 characters: still accepted
+        var failure = assertThrows(ProcessingException.class, () -> parser.feed("A"));
+        assertTrue(failure.getMessage().contains("16"), failure.getMessage());
+    }
+
+    @Test
+    void line_split_across_many_chunks_is_bounded_too() {
+        var parser = new SseEventParser(64);
+        assertThrows(ProcessingException.class, () -> {
+            for (int i = 0; i < 1000; i++) {
+                parser.feed("xxxxxxxx");
+            }
+        });
+    }
+
+    @Test
+    void data_lines_of_one_event_are_bounded_together() {
+        // The kept data and the line being read count together: 20 + 16, then 30 + 16.
+        var parser = new SseEventParser(40);
+        parser.feed("data: 0123456789\n"); // 10 data characters kept
+        parser.feed("data: 0123456789\n");
+        parser.feed("data: 0123456789\n");
+        assertThrows(ProcessingException.class, () -> parser.feed("data: 0123456789\n"));
+    }
+
+    @Test
+    void comment_lines_of_one_event_are_bounded_too() {
+        var parser = new SseEventParser(32);
+        assertThrows(ProcessingException.class, () -> {
+            for (int i = 0; i < 10; i++) {
+                parser.feed(": 0123456789\n");
+            }
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"data\n", "data:\n", ":\n", "data: \n"})
+    void empty_kept_lines_of_one_event_are_bounded_too(String line) {
+        var parser = new SseEventParser(64);
+        String chunk = line.repeat(100);
+        assertThrows(ProcessingException.class, () -> parser.feed(chunk));
+    }
+
+    @Test
+    void the_maximum_applies_per_event_and_is_reset_on_dispatch() {
+        var parser = new SseEventParser(32);
+        int dispatched = 0;
+        for (int i = 0; i < 100; i++) {
+            dispatched += parser.feed("data: 0123456789\n\n").size();
+        }
+        assertEquals(100, dispatched);
     }
 }

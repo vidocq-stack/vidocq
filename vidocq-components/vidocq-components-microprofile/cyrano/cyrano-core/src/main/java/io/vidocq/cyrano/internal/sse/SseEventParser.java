@@ -19,6 +19,8 @@
  */
 package io.vidocq.cyrano.internal.sse;
 
+import jakarta.ws.rs.ProcessingException;
+
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,10 +43,23 @@ import java.util.List;
  * stripped; a line without a colon is a field name with an empty value;
  * unknown field names are ignored. Line terminators: CRLF, LF, or CR.</p>
  *
+ * <p>Memory is bounded: the characters of the event being read (its data and
+ * comment lines, and the line not yet terminated) may not exceed a maximum,
+ * {@link #DEFAULT_MAX_EVENT_CHARS} unless the client sets
+ * {@value #MAX_EVENT_CHARS_PROPERTY}. Past it, {@link #feed} throws a
+ * {@link ProcessingException}, which ends the stream: a server that never
+ * terminates a line, or never ends an event, cannot fill the heap.</p>
+ *
  * <p>Not thread-safe by design: one parser per connection, fed from the
  * single-threaded response-body subscriber.</p>
  */
 public final class SseEventParser {
+
+    /** The client property that sets the maximum number of characters of one event. */
+    public static final String MAX_EVENT_CHARS_PROPERTY = "io.vidocq.cyrano.max-sse-event-chars";
+
+    /** The maximum number of characters of one event when the client sets none: 1 Mi characters. */
+    public static final int DEFAULT_MAX_EVENT_CHARS = 1024 * 1024;
 
     /**
      * One parsed SSE event, immutable.
@@ -68,9 +83,35 @@ public final class SseEventParser {
     private boolean sawField;
     private boolean sawCarriageReturn;
     private boolean atStreamStart = true;
+    private final int maxEventChars;
+    /** Characters of the data and comment lines kept for the pending event. */
+    private long keptChars;
+
+    /** A parser bounded by {@link #DEFAULT_MAX_EVENT_CHARS}. */
+    public SseEventParser() {
+        this(DEFAULT_MAX_EVENT_CHARS);
+    }
+
+    /**
+     * @param maxEventChars the maximum number of characters of one event, line being read included
+     * @throws IllegalArgumentException if it is not positive
+     */
+    public SseEventParser(int maxEventChars) {
+        if (maxEventChars <= 0) {
+            throw new IllegalArgumentException("The maximum size of an event must be positive: " + maxEventChars);
+        }
+        this.maxEventChars = maxEventChars;
+    }
+
+    /** The maximum number of characters of one event. */
+    public int maxEventChars() {
+        return maxEventChars;
+    }
 
     /**
      * Feeds a chunk of decoded characters and returns the events completed by it.
+     *
+     * @throws ProcessingException if the event being read grows past the maximum
      */
     public List<SseEventData> feed(CharSequence chunk) {
         List<SseEventData> out = new ArrayList<>();
@@ -83,11 +124,38 @@ public final class SseEventParser {
                         sawCarriageReturn = true;
                     }
                     case '\n' -> processLine(out);
-                    default -> lineBuffer.append(c);
+                    default -> append(c);
                 }
             }
         }
         return out;
+    }
+
+    private void append(char c) {
+        lineBuffer.append(c);
+        if (keptChars + lineBuffer.length() > maxEventChars) {
+            throw tooLarge();
+        }
+    }
+
+    /**
+     * Counts a kept data or comment line: its characters and the {@code \n} that joins it to the next one, so that
+     * a stream of empty lines ({@code data}, {@code data:}, {@code :}) is bounded too.
+     */
+    private void keep(String value) {
+        keptChars += value.length() + 1L;
+        if (keptChars > maxEventChars) {
+            throw tooLarge();
+        }
+    }
+
+    /** Drops the pending event and returns the failure that ends the stream. */
+    private ProcessingException tooLarge() {
+        lineBuffer.setLength(0);
+        lineBuffer.trimToSize();
+        resetEvent();
+        return new ProcessingException("An event of the event stream exceeds the maximum of " + maxEventChars
+                + " characters (client property " + MAX_EVENT_CHARS_PROPERTY + ")");
     }
 
     /**
@@ -121,7 +189,9 @@ public final class SseEventParser {
             return;
         }
         if (line.charAt(0) == ':') {
-            commentLines.add(stripLeadingSpace(line.substring(1)));
+            String comment = stripLeadingSpace(line.substring(1));
+            commentLines.add(comment);
+            keep(comment);
             sawField = true;
             return;
         }
@@ -131,6 +201,7 @@ public final class SseEventParser {
         switch (field) {
             case "data" -> {
                 dataLines.add(value);
+                keep(value);
                 sawField = true;
             }
             case "event" -> {
@@ -173,6 +244,7 @@ public final class SseEventParser {
     private void resetEvent() {
         dataLines.clear();
         commentLines.clear();
+        keptChars = 0;
         eventName = null;
         retryMillis = null;
         sawField = false;

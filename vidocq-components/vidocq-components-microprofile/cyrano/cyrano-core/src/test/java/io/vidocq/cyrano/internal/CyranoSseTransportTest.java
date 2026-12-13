@@ -23,6 +23,7 @@ import com.sun.net.httpserver.HttpServer;
 import jakarta.json.JsonObject;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.Path;
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.Produces;
 import jakarta.ws.rs.WebApplicationException;
 import jakarta.ws.rs.core.MediaType;
@@ -87,6 +88,11 @@ class CyranoSseTransportTest {
         @Path("/partial")
         @Produces(MediaType.SERVER_SENT_EVENTS)
         Publisher<String> partialEvent();
+
+        @GET
+        @Path("/endless-line")
+        @Produces(MediaType.SERVER_SENT_EVENTS)
+        Publisher<String> endlessLine();
 
         @GET
         @Path("/missing")
@@ -202,6 +208,21 @@ class CyranoSseTransportTest {
             }
             ex.close();
         });
+        server.createContext("/sse/endless-line", ex -> {
+            ex.getResponseHeaders().set("Content-Type", "text/event-stream");
+            ex.sendResponseHeaders(200, 0);
+            String piece = "x".repeat(8192);
+            try (OutputStream os = ex.getResponseBody()) {
+                writeAndFlush(os, "data: ");
+                //No line terminator, ever: bounded here only so that a broken client cannot hang the build.
+                for (int i = 0; i < 4096; i++) {
+                    writeAndFlush(os, piece);
+                }
+            } catch (java.io.IOException _) {
+                //the client cancelled the stream
+            }
+            ex.close();
+        });
         server.createContext("/sse/missing", ex -> {
             byte[] payload = "not found".getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(404, payload.length);
@@ -295,6 +316,23 @@ class CyranoSseTransportTest {
 
         assertNull(subscriber.error.get(), "Unexpected error: " + subscriber.error.get());
         assertEquals(List.of("complete"), subscriber.items);
+    }
+
+    @Test
+    void line_longer_than_the_maximum_fails_the_stream_with_processingException() throws Exception {
+        var subscriber = new CollectingSubscriber<String>(0);
+        new CyranoRestClientBuilder()
+                .baseUri(baseUri)
+                .property(CyranoHttpTransport.MAX_SSE_EVENT_CHARS_PROPERTY, 4096)
+                .build(SseService.class)
+                .endlessLine()
+                .subscribe(subscriber);
+        subscriber.await();
+
+        assertTrue(subscriber.items.isEmpty());
+        Throwable error = subscriber.error.get();
+        assertInstanceOf(ProcessingException.class, error);
+        assertTrue(error.getMessage().contains("4096"), error.getMessage());
     }
 
     @Test

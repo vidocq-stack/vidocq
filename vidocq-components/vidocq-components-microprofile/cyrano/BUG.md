@@ -79,6 +79,22 @@ descriptor. Most likely the failure dated from the Maven 4 RC / compiler-plugin 
 back with compiler plugin 3.13 either). Workaround removed; the shared execution in vidocq-parent goes next
 (Vidocq/vidocq-parent#13).
 
+## BUG-20261213-14 — a response body is read into memory without any size limit
+
+- **Date**: 2026-12-13
+- **Symptom**: every call that reads its answer (synchronous and `CompletionStage` methods) collected the whole body into a `String` with `HttpResponse.BodyHandlers.ofString()`, however long it was. A service, or a man in the middle of an `http://` address, that answers with a huge `Content-Length` or an endless chunked body grew the heap until `OutOfMemoryError`, which takes down the whole application, not only the call. The read timeout does not help: it measures silence, and a fast endless body is never silent.
+- **Repro**: `ResponseBodyLimitTest` (cyrano-core): a server that declares a body longer than the maximum, one that streams past it, one that streams without end, synchronously and asynchronously; the four failure tests failed before the fix (the calls returned, or kept reading).
+- **Cause**: `CyranoHttpTransport.send` and `sendAsync` used `BodyHandlers.ofString()`, whose subscriber requests without bound and keeps every byte; nothing on the path checked a length.
+- **Status**: FIXED — both read through `BoundedStringBody`, a body subscriber that counts the bytes before handing them to the JDK's string subscriber: a `Content-Length` over the maximum, or a body that goes past it, cancels the exchange and fails it with an `IOException` naming the maximum (a `ProcessingException` for a synchronous call). The maximum is 16 MiB, `CyranoHttpTransport.DEFAULT_MAX_RESPONSE_BODY_BYTES`; the client property `io.vidocq.cyrano.max-response-body-bytes` sets another. The charset of the `Content-Type` is still honoured, UTF-8 by default.
+
+## BUG-20261213-15 — an event stream line, or event, is buffered without any size limit
+
+- **Date**: 2026-12-13
+- **Symptom**: for a method that returns a `Publisher`, `SseEventParser` appended every character that is not a line terminator to its line buffer, and every `data:` and comment line to the pending event, until a line terminator, or a blank line, came. A server that never sends one grew the heap until `OutOfMemoryError`; the error is no `RuntimeException`, so the stream was not even closed. The read timeout ends with the headers of an event stream.
+- **Repro**: `SseEventParserTest.line_without_terminator_longer_than_the_maximum_fails`, `line_split_across_many_chunks_is_bounded_too`, `data_lines_of_one_event_are_bounded_together`, `comment_lines_of_one_event_are_bounded_too`, `empty_kept_lines_of_one_event_are_bounded_too` (endless `data`, `data:` or `:` lines), and `CyranoSseTransportTest.line_longer_than_the_maximum_fails_the_stream_with_processingException` (a server that sends `data: ` and then 32 MiB without a line terminator); all failed before the fix.
+- **Cause**: no bound on the line buffer nor on the lines kept for the pending event.
+- **Status**: FIXED — the parser counts the characters of the pending event, its data and comment lines (each one more, for the `\n` that joins it, so that empty lines count too) and the line being read, and throws a `ProcessingException` naming the maximum once they pass it; `SseEventPublisher` then cancels the HTTP exchange and fails the stream with it. The count restarts with each event. The maximum is 1 Mi characters, `SseEventParser.DEFAULT_MAX_EVENT_CHARS`; the client property `io.vidocq.cyrano.max-sse-event-chars` sets another.
+
 ## BUG-20261128-09 — an empty element of a list header becomes an entry
 
 - **Date**: 2026-11-28

@@ -87,7 +87,8 @@ public final class SseReturnSupport {
                 raw -> new InboundSseEventImpl(raw, deserializer);
         Function<InboundSseEvent, Object> mapper = mapperFor(elementType, deserializer);
         var publisher = new SseEventPublisher<>(
-                () -> transport.sendForSse(request), eventFactory, mapper, onResponse, onFailure);
+                () -> transport.sendForSse(request), eventFactory, mapper, onResponse, onFailure,
+                transport.maxSseEventChars());
         return FlowAdapters.toPublisher(publisher);
     }
 

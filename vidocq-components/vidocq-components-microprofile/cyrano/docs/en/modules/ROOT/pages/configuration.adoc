@@ -149,8 +149,40 @@ The value is a number of milliseconds, nothing else: `5s` fails with `invalid MP
 
 [.tag-new]#NEW# *The body too.* A service that sends its headers, then stops in the middle of its body for longer than `readTimeout`, fails the call the same way, and the exchange is cancelled. On 0.5.0 `readTimeout` ended when the headers arrived, and such a service blocked its caller for ever. With `followRedirects`, the wait for the headers covers the whole chain of redirections.
 
-*What it does not cover.* The length of the whole call: a download that keeps coming, a piece at a time, may last longer than `readTimeout`. An event stream (a method that returns a `Publisher`) is bounded until its headers only. To bound the whole call, and to try again, put xref:{page-component-version}@heisenberg::index.adoc[`@Timeout` and `@Retry`] on the method that calls the client.
+*What it does not cover.* The length of the whole call: a download that keeps coming, a piece at a time, may last longer than `readTimeout`. An event stream (a method that returns a `Publisher`) is bounded until its headers only. To bound the whole call, and to try again, put xref:{page-component-version}@heisenberg::index.adoc[`@Timeout` and `@Retry`] on the method that calls the client. An event stream's size is bounded, event by event: <<size-limits>>.
 ====
+
+[#size-limits]
+=== Size limits [.tag-new]#NEW#
+
+A client reads the body of an answer into memory, and one event of an event stream before it hands it over. Both have a maximum, so that a service, or whoever sits between you and a service on `http://`, cannot fill the heap of your application with one answer.
+
+[cols="4,2,5"]
+|===
+| Client property | Default | Description
+
+| `io.vidocq.cyrano.max-response-body-bytes`
+| 16 MiB (`16777216`)
+| The most bytes a body may have, as it arrives on the wire. A longer `Content-Length` fails the call before the body is read; a body that goes on past it is cut there and the exchange cancelled.
+
+| `io.vidocq.cyrano.max-sse-event-chars`
+| 1 Mi characters (`1048576`)
+| The most characters one event of a `Publisher` method may have: its `data:` and comment lines together, one more for each of them, and the line being read. A server that never ends a line, or an event, fails the stream.
+|===
+
+The event limit is per event, not per stream. A stream also holds the events it has read and its subscriber has not taken yet, up to 256 of them (`Flow.defaultBufferSize()`), before it stops reading from the server: a slow subscriber may keep up to 256 times the maximum event size in memory. Lower `io.vidocq.cyrano.max-sse-event-chars` when your events are small.
+
+*What you observe.* A call whose body is too long fails like a lost connection, and a stream gets `onError`:
+
+[source,text]
+----
+jakarta.ws.rs.ProcessingException: java.io.IOException: The response body has more bytes than the maximum of 16777216 bytes (client property io.vidocq.cyrano.max-response-body-bytes)
+jakarta.ws.rs.ProcessingException: An event of the event stream exceeds the maximum of 1048576 characters (client property io.vidocq.cyrano.max-sse-event-chars)
+----
+
+An asynchronous method fails its `CompletionStage` with the `IOException`.
+
+*When to change it.* When a service of yours really answers more. They are not MicroProfile Config keys: give them to the builder, `property("io.vidocq.cyrano.max-response-body-bytes", 64 * 1024 * 1024)`, or to every client, injected ones included, from a `RestClientListener`: xref:usage.adoc#listeners[Builder and client listeners]. The value is a positive whole number, or its text; anything else fails `build()` with an `IllegalArgumentException`.
 
 [#sent]
 === What is sent
@@ -376,7 +408,7 @@ PriceClient prices = RestClientBuilder.newBuilder()
 
 | `property(String, Object)`
 | none
-| `microprofile.rest.client.disable.default.mapper` is the only one Cyrano reads
+| Cyrano reads `microprofile.rest.client.disable.default.mapper` and [.tag-new]#NEW# the <<size-limits,size limits>>
 |===
 
 Build one client and keep it, rather than one for each call: each has its own pool of connections. [.tag-new]#NEW# Closing the client, `((AutoCloseable) client).close()`, ends that pool at once; the calls in progress end normally. On 0.5.0 `close()` left it open until the garbage collector found the client.

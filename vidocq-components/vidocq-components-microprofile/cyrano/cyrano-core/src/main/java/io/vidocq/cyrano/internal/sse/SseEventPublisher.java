@@ -77,6 +77,7 @@ public final class SseEventPublisher<T> implements Flow.Publisher<T> {
     private final ToIntFunction<HttpResponse<?>> onResponse;
     private final Consumer<Throwable> onFailure;
     private final AtomicBoolean started = new AtomicBoolean();
+    private final int maxEventChars;
 
     public SseEventPublisher(
             Supplier<CompletableFuture<HttpResponse<Flow.Publisher<List<ByteBuffer>>>>> connection,
@@ -97,6 +98,25 @@ public final class SseEventPublisher<T> implements Flow.Publisher<T> {
             Function<InboundSseEvent, T> mapper,
             ToIntFunction<HttpResponse<?>> onResponse,
             Consumer<Throwable> onFailure) {
+        this(connection, eventFactory, mapper, onResponse, onFailure, SseEventParser.DEFAULT_MAX_EVENT_CHARS);
+    }
+
+    /**
+     * @param maxEventChars the maximum number of characters of one event: an event that grows past it fails the
+     *                      stream with a {@link jakarta.ws.rs.ProcessingException} and cancels the HTTP exchange
+     * @see #SseEventPublisher(Supplier, Function, Function, ToIntFunction, Consumer)
+     */
+    public SseEventPublisher(
+            Supplier<CompletableFuture<HttpResponse<Flow.Publisher<List<ByteBuffer>>>>> connection,
+            Function<SseEventParser.SseEventData, InboundSseEvent> eventFactory,
+            Function<InboundSseEvent, T> mapper,
+            ToIntFunction<HttpResponse<?>> onResponse,
+            Consumer<Throwable> onFailure,
+            int maxEventChars) {
+        if (maxEventChars <= 0) {
+            throw new IllegalArgumentException("The maximum size of an event must be positive: " + maxEventChars);
+        }
+        this.maxEventChars = maxEventChars;
         //Virtual-thread executor: SubmissionPublisher delivery tasks are cheap,
         //possibly blocking (subscriber code) — one virtual thread per task.
         this.delegate = new SubmissionPublisher<>(
@@ -189,7 +209,7 @@ public final class SseEventPublisher<T> implements Flow.Publisher<T> {
      */
     private final class EventStreamSubscriber implements Flow.Subscriber<List<ByteBuffer>> {
 
-        private final SseEventParser parser = new SseEventParser();
+        private final SseEventParser parser = new SseEventParser(maxEventChars);
         private final CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPLACE)
                 .onUnmappableCharacter(CodingErrorAction.REPLACE);
