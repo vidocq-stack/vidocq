@@ -90,7 +90,9 @@ NOTE: `cyrano-tck` is **in-reactor, gated behind the `tck` Maven profile** (TCK 
 | JAX-RS — HTTP method + path template. Custom verbs meta-annotated with `@jakarta.ws.rs.HttpMethod` are honoured too.
 
 | `@PathParam`, `@QueryParam`, `@HeaderParam`, `@CookieParam`, `@MatrixParam`, `@FormParam`, `@DefaultValue`, `@BeanParam`
-| JAX-RS — parameters.
+| JAX-RS — parameters. A `@PathParam` value fills one path segment: `/` is sent as `%2F`, and a value with a `.` or
+`..` piece (between `/` or `\`) is refused. A `@CookieParam` value must be a valid cookie value. A refused value
+throws `IllegalArgumentException` before any request (see xref:usage.adoc#_parameters[Parameters]).
 
 | `@Consumes`, `@Produces`
 | JAX-RS — content negotiation (request side / response side).

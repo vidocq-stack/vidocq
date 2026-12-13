@@ -58,6 +58,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletionStage;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -134,6 +135,22 @@ class CyranoInvocationHandlerRequestTest {
         @GET
         @Path("/p/{id}")
         String path(@PathParam("id") String id);
+
+        @GET
+        @Path("/d/{a}{b}")
+        String adjacent(@PathParam("a") String a, @PathParam("b") String b);
+
+        @GET
+        @Path("/e/.{a}")
+        String dotPrefix(@PathParam("a") String a);
+
+        @GET
+        @Path("/p/{id}")
+        CompletionStage<String> pathAsync(@PathParam("id") String id);
+
+        @GET
+        @Path("/c")
+        CompletionStage<String> cookieAsync(@CookieParam("c1") String c1);
 
         @GET
         @Path("/c")
@@ -389,7 +406,102 @@ class CyranoInvocationHandlerRequestTest {
 
         client.path("a b/é:@");
 
-        assertEquals(BASE + "/p/a%20b/%C3%A9:@", last().rawPath());
+        assertEquals(BASE + "/p/a%20b%2F%C3%A9:@", last().rawPath());
+    }
+
+    @Test
+    void path_param_value_cannot_add_segments_or_climb_out_of_its_own() {
+        ParamApi client = builder().build(ParamApi.class);
+
+        client.path("a/b");
+        assertEquals(BASE + "/p/a%2Fb", last().rawPath());
+
+        client.path("..x");
+        assertEquals(BASE + "/p/..x", last().rawPath());
+
+        client.path("x..\\.y");
+        assertEquals(BASE + "/p/x..%5C.y", last().rawPath());
+    }
+
+    @Test
+    void path_param_value_with_a_dot_piece_between_slashes_or_backslashes_is_refused() {
+        ParamApi client = builder().build(ParamApi.class);
+
+        for (String bad : List.of("../admin", "a/..", "a/./b", "..\\x", "a\\.", "a/..;x=y/b", "a//..")) {
+            assertThrows(IllegalArgumentException.class, () -> client.path(bad), bad);
+        }
+        assertNull(last());
+    }
+
+    @Test
+    void async_method_refuses_a_bad_path_or_cookie_value_synchronously() {
+        ParamApi client = builder().build(ParamApi.class);
+
+        assertThrows(IllegalArgumentException.class, () -> client.pathAsync("../admin"));
+        assertThrows(IllegalArgumentException.class, () -> client.cookieAsync("x; role=admin"));
+        assertNull(last());
+    }
+
+    @Test
+    void path_param_value_that_is_a_dot_segment_is_refused_before_any_request() {
+        ParamApi client = builder().build(ParamApi.class);
+
+        assertThrows(IllegalArgumentException.class, () -> client.path(".."));
+        assertThrows(IllegalArgumentException.class, () -> client.path("."));
+        assertThrows(IllegalArgumentException.class, () -> client.path("..;x=y"));
+        assertThrows(IllegalArgumentException.class, () -> client.sub(".."));
+        assertThrows(IllegalArgumentException.class, () -> client.adjacent(".", "."));
+        assertNull(last());
+
+        client.adjacent("a.", ".b");
+        assertEquals(BASE + "/d/a..b", last().rawPath());
+
+        assertThrows(IllegalArgumentException.class, () -> client.dotPrefix(""));
+        client.dotPrefix("x");
+        assertEquals(BASE + "/e/.x", last().rawPath());
+    }
+
+    @Test
+    void cookie_param_value_with_a_separator_or_control_character_is_refused_before_any_request() {
+        ParamApi client = builder().build(ParamApi.class);
+
+        for (String bad : List.of("x; role=admin", "a,b", "a b", "a\"b", "\"open", "\"", "back\\slash",
+                "tab\tbed", "é")) {
+            assertThrows(IllegalArgumentException.class, () -> client.cookies(bad, null), bad);
+        }
+        assertNull(last());
+
+        client.cookies("aZ0!#$%&'()*+-./:<=>?@[]^_`{|}~", "");
+        assertEquals("c1=aZ0!#$%&'()*+-./:<=>?@[]^_`{|}~; c2=", last().header(COOKIE));
+
+        client.cookies("\"quoted\"", null);
+        assertEquals("c1=\"quoted\"", last().header(COOKIE));
+    }
+
+    @Path(BASE)
+    public interface BadCookieNameApi {
+        @GET
+        @Path("/c")
+        String cookie(@CookieParam("a=b") String value);
+    }
+
+    @Test
+    void cookie_name_that_is_not_a_token_is_refused_before_any_request() {
+        BadCookieNameApi client = builder().build(BadCookieNameApi.class);
+
+        assertThrows(IllegalArgumentException.class, () -> client.cookie("v"));
+        assertNull(last());
+    }
+
+    @Test
+    void bean_param_cookie_field_is_checked_like_a_cookie_param() {
+        ParamApi client = builder().build(ParamApi.class);
+        AllKindsBean bean = new AllKindsBean();
+        bean.id = "7";
+        bean.cookie = "c; injected=1";
+
+        assertThrows(IllegalArgumentException.class, () -> client.bean(bean));
+        assertNull(last());
     }
 
     @Test

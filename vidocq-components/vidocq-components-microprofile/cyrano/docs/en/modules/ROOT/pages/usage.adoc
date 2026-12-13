@@ -53,7 +53,7 @@ public interface BlogClient {
 | Annotation | Client-side semantics
 
 | `@PathParam("id")`
-| Replaces `\{id}` in the path template.
+| Replaces `\{id}` in the path template. The value stays in one segment: `/` is sent as `%2F`.
 
 | `@QueryParam("limit")`
 | Appends `?limit=...` to the URL.
@@ -76,6 +76,18 @@ public interface BlogClient {
 | `@BeanParam`
 | Aggregates several parameters into one object (`record` recommended).
 |===
+
+Some values are refused: the call throws `IllegalArgumentException` and sends no request.
+
+* A `@PathParam` value in which a piece between `/` or `\` (up to any `;`) is `.` or `..`, such as `..`, `../admin`
+  or `a\..`. The server, or a proxy in front of it, could otherwise read it as a step up the path and reach another
+  resource. A value that should keep `/` as a separator cannot be passed in one `@PathParam`: declare one parameter
+  per segment.
+* A `@CookieParam` value (or a `@BeanParam` cookie field) holding a `;`, a `,`, a double quote, a backslash, a space,
+  a control character or a non-ASCII character: the server would read the rest as other cookies. A value wholly
+  between double quotes is allowed. The cookie name must be a token (no separator, no space).
+
+Both apply to a method that returns a `CompletionStage` too: the exception is thrown by the call itself.
 
 `@BeanParam` example:
 

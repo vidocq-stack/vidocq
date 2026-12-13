@@ -823,3 +823,95 @@ qualifiers, so keeping the two makes the injection ambiguous as soon as the scop
 
 Not done in Cyrano: the extension could find the interfaces again from the generated `ClientProxyFactory` services and
 register an alternative, by reflection and at each start, for the same gap any other extension has.
+
+---
+
+## BUG-20261213-16 — a `@PathParam` value keeps `/` and can be `..`, so it leaves its path segment
+
+- **Opened**: 2026-12-13
+- **Status**: FIXED (fix/cyrano-param-encoding)
+
+### Symptom
+
+`@GET @Path("/users/{id}") User get(@PathParam("id") String id)` called with `../admin/secrets` requests
+`/users/../admin/secrets`: the server resolves the dot-segment and answers `/admin/secrets`, with the credentials and
+headers of the client. A `/` in a value adds segments (`x/delete`), and a value `..` alone climbs one level.
+
+### Minimal Repro
+
+`CyranoInvocationHandlerRequestTest.path_param_value_cannot_add_segments_or_climb_out_of_its_own` and
+`path_param_value_that_is_a_dot_segment_is_refused_before_any_request`,
+`path_param_value_with_a_dot_piece_between_slashes_or_backslashes_is_refused`.
+
+### Root Cause
+
+`CyranoInvocationHandler.isPathParamByteAllowed` kept `/` unencoded on purpose, for sub-paths, and nothing checked the
+segments the values made. `URI.create` does not normalise, and the JDK `HttpClient` sends the raw path.
+
+### Fix
+
+A path parameter value is encoded as one segment: `/` becomes `%2F`, as Jakarta REST `UriBuilder` does for template
+values. A value in which a piece between `/` or `\` (up to any `;`) is `.` or `..` throws `IllegalArgumentException`
+before any request: some servers and proxies decode `%2F`, or read `\` as a separator, before they resolve
+dot-segments, so `../admin` sent as `..%2Fadmin` could still climb. `..;x` is refused too, as some servers read it as
+`..`, and so is a call whose values make a `.` or `..` segment with the template around them (`/.{a}` with an empty
+value). A value that carried a sub-path on purpose now reaches the server as one segment with `%2F` in it.
+
+---
+
+## BUG-20261213-17 — a `@CookieParam` value with `;` adds cookies to the request
+
+- **Opened**: 2026-12-13
+- **Status**: FIXED (fix/cyrano-param-encoding)
+
+### Symptom
+
+`call(@CookieParam("session") String session)` with `abc; isAdmin=true` sends `Cookie: session=abc; isAdmin=true`:
+the server reads two cookies. The same goes for a `@BeanParam` cookie field.
+
+### Minimal Repro
+
+`CyranoInvocationHandlerRequestTest.cookie_param_value_with_a_separator_or_control_character_is_refused_before_any_request`.
+
+### Root Cause
+
+`CyranoInvocationHandler.addCookieHeader` joined `name=value` pairs with `; ` and checked neither the names nor the
+values.
+
+### Fix
+
+A cookie name must be an RFC 9110 token and a value an RFC 6265 `cookie-value` (cookie-octets, optionally between
+double quotes): no `;`, `,`, `"`, `\`, space, control or non-ASCII character. Otherwise the call throws
+`IllegalArgumentException` before any request. Values are not encoded: the server would not decode them.
+
+---
+
+## BUG-20261213-18 — with `QueryParamStyle.ARRAY_PAIRS`, every `%` of the request URI is encoded a second time
+
+- **Opened**: 2026-12-13
+- **Status**: OPEN
+
+### Symptom
+
+A client built with `queryParamStyle(QueryParamStyle.ARRAY_PAIRS)` and a list `@QueryParam("v")` holding `é&50%`
+should send `?v[]=%C3%A9%2650%25`. It sends `?v[]=%25C3%25A9%252650%2525`, and the server reads the value
+`%C3%A9%2650%25`. An escape in the path (a `@PathParam` value with a space, `%20`) is encoded again the same way as
+soon as the query holds `[]`.
+
+### Minimal Repro
+
+```java
+String raw = "http://h:1/inv/q?v[]=" + URLEncoder.encode("é&50%", StandardCharsets.UTF_8);
+new URI("http", raw.substring(5), null).getRawQuery();   // v[]=%25C3%25A9%252650%2525
+```
+
+### Root Cause
+
+`CyranoInvocationHandler.buildUri` encodes the values first, then `buildFinalUri` tries `URI.create`, which refuses
+the `[` and `]` of the array keys. Its fallback `new URI(scheme, ssp, null)` quotes the characters that are not legal,
+and the multi-argument `URI` constructors always quote `%`, so each escape made before becomes `%25..`.
+
+### Fix
+
+Not done. Encoding `[` and `]` as `%5B` / `%5D` in the array keys, or building the URI with `URI.create` once every
+part is encoded, would avoid the second pass.

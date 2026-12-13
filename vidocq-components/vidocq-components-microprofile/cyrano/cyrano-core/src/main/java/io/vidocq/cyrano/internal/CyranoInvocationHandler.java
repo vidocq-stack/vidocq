@@ -580,12 +580,23 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
     //Step 2: Construction of URI
     // ============================================================
     private URI buildUri(RequestSpec spec, ResolvedBindings r) {
-        String path = spec.pathTemplate();
+        String template = spec.pathTemplate();
+        String path = template;
         for (var e : r.pathParams().entrySet()) {
             String token = "{" + e.getKey() + "}";
+            //A server or proxy may decode %2F, or read '\' as a separator, before it resolves dot-segments.
+            if (e.getValue() != null && hasDotPiece(e.getValue())) {
+                throw new IllegalArgumentException(
+                        "@PathParam \"" + e.getKey() + "\" value holds a '.' or '..' piece: " + spec.method());
+            }
             String enc = e.getValue() == null ? "" : encodePathParam(e.getValue());
-            //PathParam: Keeps valid pchars (including ':') and '/' for subpaths.
+            //PathParam: keeps the pchars (including ':'); '/' is encoded, so a value stays in its segment.
             path = path.replace(token, enc);
+        }
+        //A value must not make a '.' or '..' segment: the server would resolve it out of the template.
+        if (!r.pathParams().isEmpty() && dotSegments(path) > dotSegments(template)) {
+            throw new IllegalArgumentException(
+                    "A @PathParam value makes a '.' or '..' path segment: " + spec.method());
         }
         //Matrix params: added to the last segment of the path (before ?query)
         if (!r.matrixParams().isEmpty()) {
@@ -664,13 +675,54 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
     }
 
     private static boolean isPathParamByteAllowed(int c) {
-        // RFC 3986 pchar = unreserved / sub-delims / ':' / '@'.
-        //Cyrano also keeps '/' to allow @PathParam subpaths.
+        // RFC 3986 pchar = unreserved / sub-delims / ':' / '@'. '/' is not a pchar: a value stays one segment.
         if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) return true;
         return c == '-' || c == '.' || c == '_' || c == '~'
                 || c == '!' || c == '$' || c == '&' || c == '\'' || c == '(' || c == ')'
                 || c == '*' || c == '+' || c == ',' || c == ';' || c == '='
-                || c == ':' || c == '@' || c == '/';
+                || c == ':' || c == '@';
+    }
+
+    /**
+     * Whether a raw value has a piece, between {@code /} or {@code \} and before any {@code ;}, that is
+     * {@code .} or {@code ..}.
+     */
+    private static boolean hasDotPiece(String value) {
+        int start = 0;
+        int length = value.length();
+        while (start <= length) {
+            int end = start;
+            while (end < length && value.charAt(end) != '/' && value.charAt(end) != '\\') end++;
+            int stop = end;
+            int semicolon = value.indexOf(';', start);
+            if (semicolon >= 0 && semicolon < stop) stop = semicolon;
+            int size = stop - start;
+            if ((size == 1 && value.charAt(start) == '.') || (size == 2 && value.startsWith("..", start))) {
+                return true;
+            }
+            start = end + 1;
+        }
+        return false;
+    }
+
+    /** The number of {@code .} and {@code ..} segments of a path (the part before any {@code ;} counts). */
+    private static int dotSegments(String path) {
+        int count = 0;
+        int start = 0;
+        int length = path.length();
+        while (start <= length) {
+            int slash = path.indexOf('/', start);
+            int end = slash < 0 ? length : slash;
+            int semicolon = path.indexOf(';', start);
+            if (semicolon >= 0 && semicolon < end) end = semicolon;
+            int size = end - start;
+            if ((size == 1 && path.charAt(start) == '.') || (size == 2 && path.startsWith("..", start))) {
+                count++;
+            }
+            if (slash < 0) break;
+            start = slash + 1;
+        }
+        return count;
     }
 
     /**
@@ -809,11 +861,49 @@ public class CyranoInvocationHandler implements io.vidocq.cyrano.spi.gen.ClientI
         StringBuilder sb = new StringBuilder();
         for (var e : cookies.entrySet()) {
             if (e.getValue() != null) {
+                checkCookie(e.getKey(), e.getValue());
                 if (!sb.isEmpty()) sb.append("; ");
                 sb.append(e.getKey()).append('=').append(e.getValue());
             }
         }
         if (!sb.isEmpty()) headers.putSingle("Cookie", sb.toString());
+    }
+
+    /**
+     * Refuses a cookie that the server would not read as the one cookie it is: a name that is not an
+     * RFC 9110 token, or a value that is not RFC 6265 {@code cookie-value} (a {@code ;} would start another cookie).
+     */
+    private static void checkCookie(String name, String value) {
+        boolean nameOk = !name.isEmpty();
+        for (int i = 0; nameOk && i < name.length(); i++) {
+            nameOk = isTokenChar(name.charAt(i));
+        }
+        if (!nameOk) {
+            throw new IllegalArgumentException("@CookieParam name is not a token: " + name);
+        }
+        int from = 0;
+        int to = value.length();
+        if (to >= 2 && value.charAt(0) == '"' && value.charAt(to - 1) == '"') {
+            from = 1;
+            to--;
+        }
+        for (int i = from; i < to; i++) {
+            if (!isCookieOctet(value.charAt(i))) {
+                throw new IllegalArgumentException(
+                        "@CookieParam \"" + name + "\" value holds a character a cookie value cannot carry");
+            }
+        }
+    }
+
+    /** RFC 6265 cookie-octet: visible US-ASCII except DQUOTE, comma, semicolon and backslash. */
+    private static boolean isCookieOctet(char c) {
+        return c >= 0x21 && c <= 0x7E && c != '"' && c != ',' && c != ';' && c != '\\';
+    }
+
+    /** RFC 9110 tchar. */
+    private static boolean isTokenChar(char c) {
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) return true;
+        return "!#$%&'*+-.^_`|~".indexOf(c) >= 0;
     }
 
     /**
