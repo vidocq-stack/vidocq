@@ -4,6 +4,7 @@
 [.lead]
 New in the `{project-version}` development line — everything listed here landed **after the {release-version} release** and is not part of it. Every entry links to the section that documents it, and those sections carry the [.tag-new]#NEW# badge. Each brick of the suite keeps its own page of this kind; xref:home::whats-new.adoc[the ecosystem index] gathers them. When the next release train ships, this page is frozen with it and restarts empty on the dev line.
 
+* xref:usage.adoc#link-params[Link parameters escaped]: each parameter of a `Link` is a quoted-string with its `\` and `"` escaped, and a name that is no token or a value with a control character is refused; a `"` in a title added parameters or links (BUG-20261214-23).
 * xref:reference.adoc#body-limits[Limits on request bodies]: on the JDK and servlet transports, a request body holds at most 10 MiB, one more byte is answered `413`; a system property raises the bound. They read it whole with no bound (BUG-20261214-24).
 * xref:usage.adoc#sse-concurrent-send[One SSE event at a time]: threads sending to one `SseEventSink` no longer mix their events on the JDK and servlet transports; each event is written and flushed whole (BUG-20261214-22).
 * xref:usage.adoc#malformed-requests[A request Cassini cannot read is a `400`]: a `Content-Type` or an `Accept` that is no media type, and a request target that is no URI, are answered `400` through a `BadRequestException`; each gave a `500` and an ERROR stack trace (BUG-20261214-21).

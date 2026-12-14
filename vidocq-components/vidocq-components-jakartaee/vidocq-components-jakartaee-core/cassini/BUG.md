@@ -1860,3 +1860,20 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `413` before anything is read, a longer body a `413` at the first byte past it. `CassiniHttpExchange` gains
   `boundsRequestBody()`, false by default, true for Chappe; a stream a request filter set is bounded whatever the
   transport.
+
+## BUG-20261214-23 — A quote in a Link parameter added parameters or link-values
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-link-param-quoting)
+- **Severity**: low (header injection limited to `Link`; vidocq-security-scans#130, scan finding `20261203-F33`)
+- **Symptom**: `CassiniRuntimeDelegate.LinkDelegate.toString` and `StubLink.toString` wrote each parameter as
+  `name="value"` without escaping `"` or `\` and without checking the name: a `"` in a title an application took from
+  a client ended the quoted string, and the rest added parameters, a `rel` say, or whole link-values that the
+  receiving client may follow. The readers split on `;` whatever the quotes, so a quoted `;` was cut too. Chappe
+  refuses CR and LF in a header.
+- **Minimal repro**: `LinkHeaderTest`.
+- **Cause**: the writers quoted without escaping, and the readers did not know quoted-strings.
+- **Fix**: one helper writes the parameters of both: each name a token, each value a quoted-string with `\` and `"`
+  escaped; a name that is no token or a value with a control character other than a tab is refused with an
+  `IllegalArgumentException` that names the parameter, never the value. One reader, shared by `LinkDelegate` and
+  `Link.Builder.link(String)`, reads a value as a token or a quoted-string and undoes its escapes.

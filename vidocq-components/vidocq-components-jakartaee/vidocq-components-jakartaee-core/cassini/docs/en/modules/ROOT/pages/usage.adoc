@@ -180,6 +180,13 @@ The name of a cookie must be a token, and its value and attributes must hold nei
 
 Behaviour change:: Up to 0.5.0, `SameSite` and `Expires` were dropped, so the browser applied its default, and a `;` in a quoted value or attribute was written as it was (BUG-20261214-04).
 
+[#link-params]
+== Link headers [.tag-new]#NEW#
+
+A `Link`, from `Link.toString()` or a `Link` response header, writes each parameter as `;name="value"`: the value a quoted-string with its `\` and `"` escaped (RFC 8288 §3, RFC 9110 §5.6.4). A parameter whose name is no token, or whose value holds a control character other than a tab, is refused with an `IllegalArgumentException` that names the parameter, never the value. Read back, by `Link.valueOf` or `Link.Builder.link(String)`, a quoted value loses its escapes and keeps its `;` and its spaces.
+
+Behaviour change:: Up to 0.5.0, a value was written in quotes without escaping, and a parameter name as it was: a `"` in a title the client supplied ended the quoted string, and the rest added parameters or link-values of its own, a relation the receiving client may follow (BUG-20261214-23).
+
 == Filters and interceptors
 
 [source,java]

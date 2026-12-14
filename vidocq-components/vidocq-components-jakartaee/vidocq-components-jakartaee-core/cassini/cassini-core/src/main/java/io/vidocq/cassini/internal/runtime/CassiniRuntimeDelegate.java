@@ -414,23 +414,14 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
             String uri = trimmed.startsWith("<") && gt > 0 ? trimmed.substring(1, gt) : trimmed;
             jakarta.ws.rs.core.Link.Builder b = jakarta.ws.rs.core.Link.fromUri(uri);
             if (gt > 0 && gt < trimmed.length() - 1) {
-                String rest = trimmed.substring(gt + 1);
-                for (String p : rest.split(";", -1)) {
-                    String pp = p.trim();
-                    int eq = pp.indexOf('=');
-                    if (eq < 0) continue;
-                    b.param(pp.substring(0, eq).trim(),
-                            stripQuotes(pp.substring(eq + 1).trim()));
-                }
+                forEachLinkParam(trimmed.substring(gt + 1), b::param);
             }
             return b.build();
         }
         @Override public String toString(jakarta.ws.rs.core.Link l) {
             if (l == null) throw new IllegalArgumentException("value is null");
             StringBuilder sb = new StringBuilder("<").append(l.getUri()).append('>');
-            for (var e : l.getParams().entrySet()) {
-                sb.append(";").append(e.getKey()).append("=\"").append(e.getValue()).append('"');
-            }
+            appendLinkParams(sb, l.getParams());
             return sb.toString();
         }
     }
@@ -480,6 +471,91 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
     }
     /** The characters a token excludes besides the controls and the space (RFC 9110 §5.6.2). */
     private static final String SEPARATORS = "()<>@,;:\\\"/[]?={}";
+
+    /**
+     * The parameters of a link-value (RFC 8288 §3), as {@code ;name="value"}: each name a token, each value a
+     * quoted-string with its {@code \} and {@code "} escaped (RFC 9110 §5.6.4). Refused: a name that is no token, and a
+     * value holding a control character other than a tab. A {@code "} in a value ended the quoted string, so a client's
+     * title could add parameters or link-values of its own (vidocq-security-scans#130); the message names the part,
+     * never the value.
+     */
+    private static void appendLinkParams(StringBuilder sb, java.util.Map<String, String> params) {
+        for (var e : params.entrySet()) {
+            String name = e.getKey();
+            if (!isToken(name)) throw new IllegalArgumentException("The name of a link parameter is no token");
+            sb.append(';').append(name).append('=');
+            appendQuoted(sb, name, e.getValue() == null ? "" : e.getValue());
+        }
+    }
+
+    /** Appends {@code value} as a quoted-string; a control character other than a tab is refused. */
+    private static void appendQuoted(StringBuilder sb, String name, String value) {
+        sb.append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if ((c < ' ' && c != '\t') || c == 0x7f) {
+                throw new IllegalArgumentException("The link parameter " + name + " holds a control character");
+            }
+            if (c == '"' || c == '\\') sb.append('\\');
+            sb.append(c);
+        }
+        sb.append('"');
+    }
+
+    /**
+     * Reads the {@code ;name=value} parameters that follow the URI of a link-value: a value is a token or a
+     * quoted-string, whose {@code \} escapes are undone, so a {@code ;} or a {@code "} it holds stays in it. A
+     * parameter with no value is skipped.
+     */
+    private static void forEachLinkParam(String rest, java.util.function.BiConsumer<String, String> put) {
+        int i = rest.indexOf(';');
+        while (i >= 0 && i < rest.length()) {
+            i = readLinkParam(rest, i + 1, put);
+        }
+    }
+
+    /** Reads the parameter that starts at {@code start}; returns the index of the {@code ;} after it, or -1. */
+    private static int readLinkParam(String rest, int start, java.util.function.BiConsumer<String, String> put) {
+        int end = start;
+        while (end < rest.length() && rest.charAt(end) != '=' && rest.charAt(end) != ';') end++;
+        if (end >= rest.length()) return -1;
+        if (rest.charAt(end) == ';') return end;
+        String name = rest.substring(start, end).trim();
+        int from = end + 1;
+        while (from < rest.length() && (rest.charAt(from) == ' ' || rest.charAt(from) == '\t')) from++;
+        StringBuilder value = new StringBuilder();
+        int next = from < rest.length() && rest.charAt(from) == '"'
+                ? readQuoted(rest, from + 1, value)
+                : readToken(rest, from, value);
+        if (!name.isEmpty()) put.accept(name, value.toString());
+        return next;
+    }
+
+    /** Reads a quoted-string from past its opening quote, its escapes undone; returns the next {@code ;}, or -1. */
+    private static int readQuoted(String rest, int from, StringBuilder value) {
+        int v = from;
+        while (v < rest.length() && rest.charAt(v) != '"') {
+            if (rest.charAt(v) == '\\' && v + 1 < rest.length()) v++;
+            value.append(rest.charAt(v++));
+        }
+        return rest.indexOf(';', v);
+    }
+
+    /** Reads a token, its spaces stripped; returns the next {@code ;}, or -1. */
+    private static int readToken(String rest, int from, StringBuilder value) {
+        int next = rest.indexOf(';', from);
+        value.append(rest.substring(from, next < 0 ? rest.length() : next).strip());
+        return next;
+    }
+
+    private static boolean isToken(String name) {
+        if (name == null || name.isEmpty()) return false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c <= ' ' || c >= 0x7f || SEPARATORS.indexOf(c) >= 0) return false;
+        }
+        return true;
+    }
 
     /**
      * RFC 6265 §4.1.1: the name of a cookie is a token. Refused otherwise: a {@code ;} or a {@code =} in it would end
@@ -600,11 +676,7 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
         }
         /** Adds the {@code ;name=value} parameters that follow the URI of a Link header. */
         private void putParams(String rest) {
-            for (String p : rest.split(";", -1)) {
-                String pp = p.trim();
-                int eq = pp.indexOf('=');
-                if (eq >= 0) params.put(pp.substring(0, eq).trim(), stripQuotes(pp.substring(eq + 1).trim()));
-            }
+            forEachLinkParam(rest, params::put);
         }
         @Override public Link.Builder uri(java.net.URI uri) {
             if (uri == null) throw new IllegalArgumentException("uri");
@@ -740,7 +812,7 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
         @Override public java.util.Map<String, String> getParams() { return params; }
         @Override public String toString() {
             StringBuilder sb = new StringBuilder("<").append(uri).append('>');
-            for (var e : params.entrySet()) sb.append(';').append(e.getKey()).append("=\"").append(e.getValue()).append('"');
+            appendLinkParams(sb, params);
             return sb.toString();
         }
         @Override public boolean equals(Object o) {
