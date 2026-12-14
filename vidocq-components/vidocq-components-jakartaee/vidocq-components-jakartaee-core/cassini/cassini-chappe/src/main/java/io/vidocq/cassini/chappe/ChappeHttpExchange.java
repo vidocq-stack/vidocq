@@ -277,6 +277,9 @@ public final class ChappeHttpExchange implements CassiniHttpExchange {
         return body == null ? InputStream.nullInputStream() : body.asInputStream();
     }
 
+    /** Chappe refuses a body larger than its {@code maxRequestSize} (10 MiB by default) before Cassini reads it. */
+    @Override public boolean boundsRequestBody() { return true; }
+
     @Override public long contentLength() {
         var body = request.body();
         return body == null ? -1L : body.contentLength();

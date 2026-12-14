@@ -174,6 +174,17 @@ public final class InMemoryExchange implements CassiniHttpExchange {
         return this;
     }
 
+    /** Whether this exchange stands for a transport that bounds the request body by itself, as Chappe. */
+    private boolean transportBoundsBody;
+
+    /** Stands for a transport that bounds the request body by itself, as Chappe does with its maxRequestSize. */
+    InMemoryExchange transportBoundsBody() {
+        this.transportBoundsBody = true;
+        return this;
+    }
+
+    @Override public boolean boundsRequestBody() { return transportBoundsBody; }
+
     @Override public String requestUriRaw() { return rawTarget != null ? rawTarget : uri.toString(); }
     @Override public Map<String, List<String>> requestHeaders() { return requestHeaders; }
     @Override public InputStream requestBody() {

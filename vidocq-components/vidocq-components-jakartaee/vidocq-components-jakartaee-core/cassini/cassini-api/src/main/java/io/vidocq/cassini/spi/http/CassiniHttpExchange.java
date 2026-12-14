@@ -99,6 +99,14 @@ public interface CassiniHttpExchange {
         try { return Long.parseLong(raw.trim()); } catch (NumberFormatException _) { return -1L; }
     }
 
+    /**
+     * Whether the transport bounds the request body by itself, as Chappe does with its {@code maxRequestSize}: Cassini
+     * then reads the body with no bound of its own. When it does not, the default, Cassini reads at most the bytes of
+     * the system property {@code io.vidocq.cassini.maxEntitySize} (10 MiB by default) and answers {@code 413} past
+     * them.
+     */
+    default boolean boundsRequestBody() { return false; }
+
     /** Application prefix (e.g. {@code "/api"}). Empty or {@code "/"} if there is no context. */
     default String contextPath() { return ""; }
 

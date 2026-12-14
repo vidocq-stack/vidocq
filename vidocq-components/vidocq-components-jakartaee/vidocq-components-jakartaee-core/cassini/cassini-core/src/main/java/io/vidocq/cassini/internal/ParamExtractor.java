@@ -490,8 +490,7 @@ public final class ParamExtractor {
         try {
             byte[] bytes = (byte[]) request.getAttribute(FieldInjector.ATTR_BODY_CACHE);
             if (bytes == null) {
-                var body = request.requestBody();
-                bytes = body == null ? new byte[0] : body.readAllBytes();
+                bytes = RequestBodies.readWhole(request);
                 request.setAttribute(FieldInjector.ATTR_BODY_CACHE, bytes);
             }
             if (encoded) {

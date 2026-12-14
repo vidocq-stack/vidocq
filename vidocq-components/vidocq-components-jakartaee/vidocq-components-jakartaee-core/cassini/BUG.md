@@ -1842,3 +1842,21 @@ The 500 is empty, and the log line names the exception's class only, with a mess
 - **Fix**: `CassiniSseEventSink` holds a lock around the write and the flush of one event, and around the flush of a
   commit; the next send waits until the event is on the transport. `close` takes no lock: closing the stream is what
   ends a write blocked on a client that reads nothing.
+
+## BUG-20261214-24 — A request body had no size limit on the JDK and servlet transports
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-entity-size-limit)
+- **Severity**: medium (heap exhaustion by one request; vidocq-security-scans#131, scan finding `20261203-F7`)
+- **Symptom**: `ResponsePipeline.readWhole` read every request entity whole, `InputStream` parameters included, with
+  no bound, and so did the form readers of `FieldInjector` and `ParamExtractor`; `cassini-jdk-http` and
+  `cassini-servlet` hand the raw stream over, and the container's `maxPostSize` applies to `getParameter` only. One
+  request of a few gigabytes exhausted the heap. `reference.adoc` said the body was bounded by the transport, which only
+  Chappe does (`maxRequestSize`, 10 MiB by default).
+- **Minimal repro**: `RequestEntityLimitTest`.
+- **Cause**: Cassini relied on the transport to bound the body.
+- **Fix**: one helper, `RequestBodies.readWhole`, reads every body. On a transport that does not bound it by itself it
+  reads at most `io.vidocq.cassini.maxEntitySize` bytes (10 MiB by default): a `Content-Length` over the bound is a
+  `413` before anything is read, a longer body a `413` at the first byte past it. `CassiniHttpExchange` gains
+  `boundsRequestBody()`, false by default, true for Chappe; a stream a request filter set is bounded whatever the
+  transport.

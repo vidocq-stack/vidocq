@@ -133,6 +133,8 @@ public final class FilteredExchange implements CassiniHttpExchange {
 
     /** Unknown for a stream a filter set: the entity is read to its end. */
     @Override public long contentLength() { return body != null ? -1L : delegate.contentLength(); }
+    /** A stream a filter set (a decompressing one, say) is bounded by Cassini, whatever the transport bounds. */
+    @Override public boolean boundsRequestBody() { return body == null && delegate.boundsRequestBody(); }
 
     /**
      * The path of the base URI a pre-matching filter set, without its trailing {@code /}, as a transport gives its

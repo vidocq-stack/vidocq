@@ -576,6 +576,10 @@ They apply however Cassini runs: with Vidocq, standalone, or on another server. 
 | `8192`
 | The bytes of the header section of one part. xref:reference.adoc#multipart-limits[Limits on multipart bodies]
 
+| `io.vidocq.cassini.maxEntitySize` [.tag-new]#NEW#
+| `10485760`
+| The bytes of one request body on a transport that does not bound it by itself (`cassini-jdk-http`, `cassini-servlet`). xref:reference.adoc#body-limits[Limits on request bodies]
+
 | `io.vidocq.cassini.form.maxFields` [.tag-new]#NEW#
 | `1000`
 | The fields of one `application/x-www-form-urlencoded` body. xref:reference.adoc#form-limits[Limits on form bodies]
