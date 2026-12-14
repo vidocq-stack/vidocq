@@ -60,6 +60,11 @@ public final class RequestContext implements AlterableContext {
         volatile boolean active = false;
     }
 
+    private static final System.Logger LOG = System.getLogger(RequestContext.class.getName());
+
+    /** How many times deactivation destroys what the previous round of {@code @PreDestroy} created. */
+    static final int DESTRUCTION_ROUNDS = 8;
+
     private static final ScopedValue<RequestContextState> STATE = ScopedValue.newInstance();
 
     /** The state of an imperative activation, per thread. Removed on deactivation. */
@@ -185,6 +190,26 @@ public final class RequestContext implements AlterableContext {
         fire(Initialized.Literal.REQUEST);
     }
 
+    /** Destroys the instances of a request, then those their destruction created, round after round. */
+    private static void destroyAll(RequestContextState state) {
+        for (int round = 0; round < DESTRUCTION_ROUNDS; round++) {
+            var contextuals = instancesOf(state);
+            if (contextuals.isEmpty()) {
+                return;
+            }
+            for (var contextual : contextuals) {
+                destroy(state, contextual);
+            }
+        }
+        var left = instancesOf(state);
+        if (!left.isEmpty()) {
+            LOG.log(System.Logger.Level.WARNING,
+                    "The request context ends with {0} instance(s) still created by the @PreDestroy of others"
+                            + " after {1} rounds of destruction; they are discarded without their @PreDestroy: {2}",
+                    left.size(), DESTRUCTION_ROUNDS, left);
+        }
+    }
+
     private static List<Contextual<?>> instancesOf(RequestContextState state) {
         state.lock.lock();
         try {
@@ -194,7 +219,13 @@ public final class RequestContext implements AlterableContext {
         }
     }
 
-    /** Destroys the instances of the current request and deactivates the context. */
+    /**
+     * Destroys the instances of the current request and deactivates the context. A {@code @PreDestroy}
+     * may use a request bean that has no instance yet, or one destroyed before it: that instance is
+     * created while the request ends, and destroyed with it too (CDI 4.1 §6.3, Vidocq/vidocq#919). Two
+     * beans that create each other in their {@code @PreDestroy} would never let the request end: after
+     * {@value #DESTRUCTION_ROUNDS} rounds, what is left is discarded with a warning.
+     */
     public void deactivate() {
         var state = currentState();
         if (state == null) {
@@ -204,9 +235,7 @@ public final class RequestContext implements AlterableContext {
             if (state.active) {
                 fire(BeforeDestroyed.Literal.REQUEST);
             }
-            for (var contextual : instancesOf(state)) {
-                destroy(state, contextual);
-            }
+            destroyAll(state);
         } finally {
             boolean wasActive = state.active;
             state.lock.lock();

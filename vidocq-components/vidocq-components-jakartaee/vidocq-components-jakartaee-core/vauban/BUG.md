@@ -5,10 +5,61 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261214-18 — The `@Dependent` instances an injected `Instance` obtains are never destroyed with its holder
+
+- **Date**: 2026-12-14
+- **Status**: OPEN, reproduced (found while writing the test of BUG-20261214-14)
+- **Module**: `vauban-core` (`InstanceImpl`, `BeanInjector`, `VaubanContainer.builtInInstance`)
+- **Symptom**: a bean holds an injected `Instance<Part>`, `Part` being `@Dependent`. Every `Part` that `get()` or the
+  iterator returns and that the caller does not destroy itself is never destroyed: its `@PreDestroy` does not run when
+  the holder is destroyed, nor when the container closes. CDI 4.1 §6.4.1 makes the `Instance` a dependent object of
+  its holder, and the `@Dependent` instances it obtains dependent objects of the `Instance`: they are destroyed with
+  the holder. Weld does destroy them. A holder that lives as long as the application only leaks at shutdown, but a
+  `@RequestScoped` or `@Dependent` holder leaks the parts of every request.
+- **Minimal repro**: an `@ApplicationScoped` `Holder` with `@Inject Instance<Part> parts`; one thread calls
+  `parts.get()` 2,000 times and `parts.destroy(part)` on every other one; then `container.close()`.
+  `@PostConstruct` ran 2,000 times, `@PreDestroy` 1,000 times: only the parts the caller destroyed.
+- **Cause**: the `Instance` the container injects has no parent creational context:
+  `InstanceImpl.injected(…)` passes `null`, from `BeanInjector.builtInValue` (a field) and from
+  `VaubanContainer.builtInInstance(…).asInjected()` (a parameter). `get()` then tracks the part only in its own
+  `dependentInstances`, which only `releaseAllDependents()` releases, and only the invoker calls that.
+- **Fix**: none yet. Tie the injected `Instance` to the creational context of its holder, so that releasing the
+  holder calls `releaseAllDependents()`, on every injection path (reflection, generated injectors, parameters, a
+  session bean's `InjectionPointReference`), without registering each part in the parent context as well (a part the
+  caller destroyed would then be destroyed twice). Its own pull request, with the CDI TCK.
+
+---
+
+## BUG-20261214-17 — A request bean first used in another one's `@PreDestroy` is never destroyed
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (`fix/vauban-request-context-late-instances`)
+- **Module**: `vauban-core` (`io.vidocq.vauban.core.context.RequestContext`)
+- **Reported by**: Vidocq/vidocq#919, found through Vidocq/tassis#25 (a `JMSContext` first used in a `@PreDestroy` was
+  never closed).
+- **Symptom**: a `@RequestScoped` instance created while the request context is being destroyed, typically a bean
+  first used in the `@PreDestroy` of another request bean, is dropped without its `@PreDestroy`. The same happens with
+  `activate()` / `deactivate()`, and, depending on the destruction order, with a bean used during the request and
+  recreated by the `@PreDestroy` of a bean destroyed after it.
+- **Minimal repro**: `RequestContextLateInstancesTest` (`vauban-core`): `Farewell`'s `@PreDestroy` uses `Late`, which
+  the request never used; `Late` is created once and destroyed zero times.
+- **Cause**: `RequestContext.deactivate()` destroyed a copy of the instances taken before the destruction started,
+  then cleared the map: what the `@PreDestroy` methods created meanwhile was in the map, not in the copy.
+- **Fix**: `deactivate()` destroys the instances round after round, until a round leaves none, at most
+  `DESTRUCTION_ROUNDS` (8) times: two beans that recreate each other in their `@PreDestroy` would never let the
+  request end. What is left after the last round is discarded with a warning that names it. Weld 6.0.3 drops these
+  instances too (two of the three cases of #919); CDI 4.1 §6.3 says that destroying a context destroys all the
+  instances mapped in it, and Vauban follows it. `ApplicationContext.deactivate()` has a similar loop, but it marks
+  the context inactive before destroying, so a `@PreDestroy` cannot create an application bean there: not changed.
+
+---
+
 ## BUG-20261214-14 — The dependent instances an `Instance` obtains are kept in a non-thread-safe map
 
 - **Date**: 2026-12-14
-- **Status**: OPEN, not reproduced yet (a hypothesis read off the code; a concurrency test in `vauban-core` decides it)
+- **Status**: OPEN, not reproduced: 16 virtual threads × 2,000 calls of `get()` / `destroy()` and of the iterator threw
+  nothing and lost no explicit destruction. The count of `@PreDestroy` calls cannot decide it until
+  BUG-20261214-18 is fixed, since the parts nobody destroys are never destroyed at all. The test waits for that fix.
 - **Module**: `vauban-core` (`io.vidocq.vauban.core.container.InstanceImpl`)
 - **Symptom**: an `Instance<T>` injected into a long-lived bean (`@ApplicationScoped`, `@Singleton`) is called by many
   requests at once. Each `get()` of a `@Dependent` bean puts its result into `dependentInstances` (an
