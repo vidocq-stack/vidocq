@@ -84,7 +84,7 @@ Factory.create() → BeanProvider
 
 When a `BeanProvider` is active:
 
-- `BeanProvider.getResourceClasses()` is merged with `Application.getClasses()` and `getSingletons()` — the user can therefore pass an empty `new Application() {}`.
+- `BeanProvider.getResourceClasses()` is merged with an `Application` that lists nothing, so the user can pass an empty `new Application() {}`. An `Application` whose `getClasses()` or `getSingletons()` lists something serves those resources alone (Jakarta REST 4.0 §2.3.2), with every `@Provider` bean.
 - The internal resolver first tries `beanProvider.getBean(cls)`. If the class is not managed (`IllegalArgumentException`), it falls back to `ResourceFactory` then to `newInstance()`.
 - Auto-discovery can be disabled via `CassiniStack.builder().beanProvider(null)`.
 

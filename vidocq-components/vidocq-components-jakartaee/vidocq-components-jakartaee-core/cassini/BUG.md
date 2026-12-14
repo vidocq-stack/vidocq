@@ -1786,3 +1786,24 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   partial file at once. A file the reader returns outside a request is still the caller's, deleted when the JVM exits.
   The size of a file is the size of the body, which `ResponsePipeline` reads whole before any reader: bounding the
   body on every transport is vidocq-security-scans#131.
+
+## BUG-20261214-20 — Every Application served every CDI resource, whatever it listed
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-application-scoped-beans)
+- **Severity**: medium (a resource reachable outside the URL space its constraint protects; vidocq-security-scans#126,
+  scan finding `20261203-F19`)
+- **Symptom**: `CassiniStackBuilderImpl.build` added every class `BeanProvider.getResourceClasses()` returned to the
+  classes of the `Application`, even when its `getClasses()` or `getSingletons()` listed something, and
+  `CassiniStack.builder()` picks a bean provider by itself whenever `cassini-cdi-vauban` or `cassini-cdi` is on the
+  path. `CassiniServletInitializer` registers one servlet per `@ApplicationPath` class, so each of them also served the
+  `@Path` beans of the others, outside the URL space a security constraint protected. Same for two `SeBootstrap`
+  instances with a bean provider. Jakarta REST 4.0 §2.3.2 publishes only what an `Application` returns when either set
+  is not empty.
+- **Minimal repro**: `ApplicationBeanResourcesTest`.
+- **Cause**: the merge of the bean provider's classes ignored what the `Application` listed.
+- **Fix**: an `Application` that lists nothing gets every bean, as before. One that lists classes or singletons gets
+  the `@Path` beans it lists and every `@Provider` bean: the platform's extensions register their filters so, the JWT
+  and `@RolesAllowed` filters of Cervantes among them, and dropping them would remove security checks. A bean that is
+  both a `@Provider` and a `@Path` resource the `Application` does not list is registered as a provider, and is no
+  route.

@@ -359,6 +359,11 @@ Response r = client.target(base).path("/orders")
 
 With `cassini-cdi-vauban` on the classpath (or `cassini-cdi` under another CDI container, see xref:reference.adoc#other-containers[Other CDI containers]), `VaubanBeanProvider.getResourceClasses()` walks the `BeanManager` and exposes all `@Path` / `@Provider` classes to the stack. No manual list of singletons is required.
 
+[#application-beans]
+An `Application` that lists nothing, as `new Application() {}`, serves every `@Path` bean [.tag-new]#NEW#. One whose `getClasses()` or `getSingletons()` lists something serves those resources and no other (Jakarta REST 4.0 §2.3.2), so that each `@ApplicationPath` of a servlet deployment serves its own: it still gets every `@Provider` bean, which the platform's extensions register, the JWT and `@RolesAllowed` filters of Cervantes among them. A bean that is both a `@Provider` and a `@Path` resource the `Application` does not list is a provider there, and no route.
+
+Behaviour change:: Up to 0.5.0, every `@Path` bean was added to every `Application`, whatever it listed: with several `@ApplicationPath` classes, each served the resources of the others, outside the URL space a security constraint protected (BUG-20261214-20). List a resource in the `Application` that serves it, or list nothing.
+
 [source,java]
 ----
 // From cassini-examples-vauban (Main.java):

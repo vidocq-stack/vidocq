@@ -85,18 +85,14 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
         Set<Class<?>> resourceClasses = new LinkedHashSet<>();
         Map<Class<?>, Object> resourceSingletons = new LinkedHashMap<>();
         collectApplication(resourceClasses, resourceSingletons);
-
-        // Merge the classes known to the BeanProvider (annotated @Path/@Provider).
-        if (beanProvider != null) {
-            beanProvider.getResourceClasses().forEach(c -> resourceClasses.add(jaxrsAnnotatedClass(c)));
-        }
+        Set<Class<?>> providersOnly = mergeBeanClasses(resourceClasses);
 
         Set<Class<?>> pathClasses = new LinkedHashSet<>();
         Registries providers = new Registries(new FilterRegistry(), new MessageBodyRegistry(),
                 new ExceptionMapperRegistry());
 
         for (Class<?> c : resourceClasses) {
-            if (c.isAnnotationPresent(jakarta.ws.rs.Path.class)) pathClasses.add(c);
+            if (c.isAnnotationPresent(jakarta.ws.rs.Path.class) && !providersOnly.contains(c)) pathClasses.add(c);
             if (c.isAnnotationPresent(jakarta.ws.rs.ext.Provider.class)) {
                 Object inst = resourceSingletons.computeIfAbsent(c, this::instantiateProvider);
                 // Its annotations are c's: a bean provider may hand out a client proxy that does not extend c.
@@ -143,6 +139,37 @@ final class CassiniStackBuilderImpl implements CassiniStack.Builder {
             if (inst instanceof jakarta.ws.rs.ext.MessageBodyWriter<?> w) bodies.addWriter(w, registeredClass);
             mappers.register(inst, registeredClass);
         }
+    }
+
+    /**
+     * Adds the classes the {@link BeanProvider} discovers ({@code @Path} and {@code @Provider} beans). An
+     * {@link Application} that lists classes or singletons publishes those and no other resource (Jakarta REST 4.0
+     * §2.3.2): it gets the {@code @Provider} beans alone, which the platform's extensions register, their security
+     * filters included. One that lists nothing gets every bean. Up to 0.5.0 every {@code @Path} bean was added to every
+     * {@code Application}, so a resource an application restricted to one answered under the path of another
+     * (vidocq-security-scans#126, scan finding {@code 20261203-F19}).
+     *
+     * @return the classes added for their {@code @Provider} role alone: a bean that is also a {@code @Path} resource
+     *         the {@code Application} does not list is no route
+     */
+    private Set<Class<?>> mergeBeanClasses(Set<Class<?>> resourceClasses) {
+        if (beanProvider == null) return Set.of();
+        boolean listed = !resourceClasses.isEmpty();
+        Set<Class<?>> providersOnly = new LinkedHashSet<>();
+        for (Class<?> bean : beanProvider.getResourceClasses()) {
+            Class<?> jaxrsClass = jaxrsAnnotatedClass(bean);
+            if (!listed || resourceClasses.contains(jaxrsClass)) {
+                resourceClasses.add(jaxrsClass);
+            } else if (isProvider(jaxrsClass)) {
+                resourceClasses.add(jaxrsClass);
+                providersOnly.add(jaxrsClass);
+            }
+        }
+        return providersOnly;
+    }
+
+    private static boolean isProvider(Class<?> c) {
+        return c != null && c.isAnnotationPresent(jakarta.ws.rs.ext.Provider.class);
     }
 
     /** The classes and singletons of the {@link Application}, singletons keyed by their JAX-RS class. */
