@@ -1,6 +1,6 @@
 # BUG.md — Ibarra
 
-## BUG-20261214-04 · 2026-12-14 · A tag file's jsp:element wrote a computed name that is not an XML name
+## BUG-20261214-07 · 2026-12-14 · A tag file's jsp:element wrote a computed name that is not an XML name
 
 - Symptom: in a tag file, `<jsp:element name="${tag}">body</jsp:element>` wrote the value of `tag` as it came.
   A page that passed a request value to the tag (`<t:wrap tag="${param.level}"/>`) let the client choose the
