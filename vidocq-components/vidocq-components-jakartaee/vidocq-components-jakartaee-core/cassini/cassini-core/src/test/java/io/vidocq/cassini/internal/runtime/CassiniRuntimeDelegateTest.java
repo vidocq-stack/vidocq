@@ -336,8 +336,8 @@ class CassiniRuntimeDelegateTest {
     void newCookie_serialises_only_the_set_attributes_and_quotes_when_needed() {
         HeaderDelegate<NewCookie> hd = headerDelegate(NewCookie.class);
         NewCookie full = new NewCookie.Builder("n").value("a b").path("/p").domain("d").maxAge(5)
-                .comment("c;d").version(1).secure(true).httpOnly(true).build();
-        assertEquals("n=\"a b\";Version=1;Path=/p;Domain=d;Max-Age=5;Comment=\"c;d\";Secure;HttpOnly",
+                .comment("c,d").version(1).secure(true).httpOnly(true).build();
+        assertEquals("n=\"a b\";Version=1;Path=/p;Domain=d;Max-Age=5;Comment=\"c,d\";Secure;HttpOnly",
                 hd.toString(full));
         NewCookie bare = new NewCookie.Builder("n").version(0).build();
         assertEquals("n=", hd.toString(bare));

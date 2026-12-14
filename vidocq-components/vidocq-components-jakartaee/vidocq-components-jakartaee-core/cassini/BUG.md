@@ -1709,3 +1709,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   types of such an `Accept`; so is a base URI whose key is longer. The values of a deployment and of real clients are
   shorter and stay cached; the caches of `@Produces` and `@Consumes` values, keyed on what the deployment declares, are
   unchanged.
+
+## BUG-20261214-04 — Set-Cookie dropped SameSite and Expires, and a ";" in data added attributes
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-set-cookie)
+- **Severity**: medium (lost cross-site protection, cookie attribute injection; vidocq-security-scans#129, scan
+  findings `20261203-F14` and `F34`)
+- **Symptom**: `CassiniRuntimeDelegate.NewCookieDelegate.toString` wrote `Version`, `Path`, `Domain`, `Max-Age`,
+  `Comment`, `Secure` and `HttpOnly`, never `SameSite` nor `Expires`, and `fromString` read neither: a cookie the
+  application marked `SameSite=Strict` left without the attribute, and the browser applied its default. The name was
+  written as it was, and the value, `Path`, `Domain` and `Comment` were quoted when they held a space, `;` or `,`,
+  without escaping a `"`; a user agent splits `Set-Cookie` on `;` whatever the quotes (RFC 6265 §5.2), so a `;` in data
+  added `Domain`, `Path`, `Max-Age` or `SameSite` attributes. `CookieDelegate` wrote a `Cookie` the same way.
+- **Minimal repro**: `SetCookieHeaderTest`.
+- **Cause**: the serializer followed RFC 2109 quoting, which user agents do not honour, and predated `SameSite` in
+  Jakarta REST 3.1.
+- **Fix**: `Expires` (IMF-fixdate) and `SameSite` (`Strict`, `Lax`, `None`) are written and read back. A name that is
+  no token, and a value, `Path`, `Domain` or `Comment` that holds a `;` or a control character, are refused with an
+  `IllegalArgumentException` that names the part, never the value; a space or a comma is still quoted. The same check
+  applies to a `Cookie`. `CassiniRuntimeDelegateTest` serialised a comment `c;d` as `Comment="c;d"`: it now uses `c,d`.

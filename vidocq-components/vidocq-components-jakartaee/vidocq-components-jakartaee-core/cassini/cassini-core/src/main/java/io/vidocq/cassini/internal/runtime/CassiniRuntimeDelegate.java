@@ -188,6 +188,23 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
     }
 
     private static final class NewCookieDelegate implements HeaderDelegate<jakarta.ws.rs.core.NewCookie> {
+        /** The {@code SameSite} attribute as written (RFC 6265bis): {@code Strict}, {@code Lax} or {@code None}. */
+        private static String sameSite(jakarta.ws.rs.core.NewCookie.SameSite sameSite) {
+            return switch (sameSite) {
+                case STRICT -> "Strict";
+                case LAX -> "Lax";
+                case NONE -> "None";
+            };
+        }
+
+        /** The {@code SameSite} attribute read, in any case; {@code null} for a value it does not name. */
+        private static jakarta.ws.rs.core.NewCookie.SameSite sameSite(String value) {
+            for (jakarta.ws.rs.core.NewCookie.SameSite candidate : jakarta.ws.rs.core.NewCookie.SameSite.values()) {
+                if (candidate.name().equalsIgnoreCase(value)) return candidate;
+            }
+            return null;
+        }
+
         @Override public jakarta.ws.rs.core.NewCookie fromString(String s) {
             if (s == null) throw new IllegalArgumentException("value is null");
             // Parsing basique name=value; attr=val; ...
@@ -201,6 +218,8 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
             boolean secure = false;
             boolean httpOnly = false;
             int version = 1;
+            java.util.Date expiry = null;
+            jakarta.ws.rs.core.NewCookie.SameSite sameSite = null;
             for (int i = 0; i < parts.length; i++) {
                 String p = parts[i].trim();
                 int eq = p.indexOf('=');
@@ -215,24 +234,28 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
                     case "version" -> version = parseIntOr(v, version);
                     case "secure" -> secure = true;
                     case "httponly" -> httpOnly = true;
+                    case "expires" -> expiry = new DateDelegate().fromString(v);
+                    case "samesite" -> sameSite = sameSite(v);
                     default -> { /* unknown attribute: ignored, like before */ }
                 }
             }
             return new jakarta.ws.rs.core.NewCookie.Builder(name).value(value).path(path)
                     .domain(domain).comment(comment).maxAge(maxAge).version(version)
-                    .secure(secure).httpOnly(httpOnly).build();
+                    .secure(secure).httpOnly(httpOnly).expiry(expiry).sameSite(sameSite).build();
         }
         @Override public String toString(jakarta.ws.rs.core.NewCookie c) {
             if (c == null) throw new IllegalArgumentException("value is null");
             StringBuilder sb = new StringBuilder();
-            sb.append(c.getName()).append('=').append(quoteIfNeeded(c.getValue()));
+            sb.append(cookieName(c.getName())).append('=').append(cookieText("value", c.getValue()));
             if (c.getVersion() > 0) sb.append(";Version=").append(c.getVersion());
-            if (c.getPath() != null) sb.append(";Path=").append(quoteIfNeeded(c.getPath()));
-            if (c.getDomain() != null) sb.append(";Domain=").append(quoteIfNeeded(c.getDomain()));
+            if (c.getPath() != null) sb.append(";Path=").append(cookieText("Path", c.getPath()));
+            if (c.getDomain() != null) sb.append(";Domain=").append(cookieText("Domain", c.getDomain()));
             if (c.getMaxAge() != -1) sb.append(";Max-Age=").append(c.getMaxAge());
-            if (c.getComment() != null) sb.append(";Comment=").append(quoteIfNeeded(c.getComment()));
+            if (c.getComment() != null) sb.append(";Comment=").append(cookieText("Comment", c.getComment()));
             if (c.isSecure()) sb.append(";Secure");
             if (c.isHttpOnly()) sb.append(";HttpOnly");
+            if (c.getExpiry() != null) sb.append(";Expires=").append(new DateDelegate().toString(c.getExpiry()));
+            if (c.getSameSite() != null) sb.append(";SameSite=").append(sameSite(c.getSameSite()));
             return sb.toString();
         }
     }
@@ -276,9 +299,9 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
             if (c == null) throw new IllegalArgumentException("value is null");
             StringBuilder sb = new StringBuilder();
             if (c.getVersion() > 0) sb.append("$Version=").append(c.getVersion()).append(";");
-            sb.append(c.getName()).append('=').append(quoteIfNeeded(c.getValue()));
-            if (c.getPath() != null) sb.append(";$Path=").append(quoteIfNeeded(c.getPath()));
-            if (c.getDomain() != null) sb.append(";$Domain=").append(quoteIfNeeded(c.getDomain()));
+            sb.append(cookieName(c.getName())).append('=').append(cookieText("value", c.getValue()));
+            if (c.getPath() != null) sb.append(";$Path=").append(cookieText("Path", c.getPath()));
+            if (c.getDomain() != null) sb.append(";$Domain=").append(cookieText("Domain", c.getDomain()));
             return sb.toString();
         }
     }
@@ -455,6 +478,41 @@ public class CassiniRuntimeDelegate extends RuntimeDelegate {
         }
         return v;
     }
+    /** The characters a token excludes besides the controls and the space (RFC 9110 §5.6.2). */
+    private static final String SEPARATORS = "()<>@,;:\\\"/[]?={}";
+
+    /**
+     * RFC 6265 §4.1.1: the name of a cookie is a token. Refused otherwise: a {@code ;} or a {@code =} in it would end
+     * the pair early, and the rest would be read as attributes (vidocq-security-scans#129).
+     */
+    private static String cookieName(String name) {
+        if (name == null || name.isEmpty()) throw new IllegalArgumentException("A cookie has no name");
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (c <= ' ' || c >= 0x7f || SEPARATORS.indexOf(c) >= 0) {
+                throw new IllegalArgumentException("The name of a cookie is no token");
+            }
+        }
+        return name;
+    }
+
+    /**
+     * The value or an attribute of a cookie, quoted when it holds a space or a comma, as before. Refused when it holds
+     * a {@code ;} or a control character: a user agent splits {@code Set-Cookie} on {@code ;} whatever the quotes
+     * (RFC 6265 §5.2), so the rest would be read as attributes of its own ({@code Domain}, {@code Path},
+     * {@code SameSite}); the message names the part, never the value (vidocq-security-scans#129).
+     */
+    private static String cookieText(String part, String v) {
+        if (v == null) return "";
+        for (int i = 0; i < v.length(); i++) {
+            char c = v.charAt(i);
+            if (c == ';' || c < ' ' || c == 0x7f) {
+                throw new IllegalArgumentException("The " + part + " of a cookie holds a ';' or a control character");
+            }
+        }
+        return quoteIfNeeded(v);
+    }
+
     private static String quoteIfNeeded(String v) {
         if (v == null) return "";
         if (v.contains(" ") || v.contains(";") || v.contains(",")) return "\"" + v + "\"";

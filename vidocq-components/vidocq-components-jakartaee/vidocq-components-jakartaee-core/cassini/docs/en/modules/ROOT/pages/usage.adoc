@@ -171,6 +171,15 @@ return Response.ok(file)
 
 `URLEncoder` also percent-encodes a few characters that RFC 8187 allows as they are, such as `!` or `~`. Clients decode them all the same.
 
+[#response-cookies]
+== Response cookies [.tag-new]#NEW#
+
+A `NewCookie` is written as one `Set-Cookie` header with every attribute it sets: `Version`, `Path`, `Domain`, `Max-Age`, `Comment`, `Secure`, `HttpOnly`, `Expires` (an IMF-fixdate) and `SameSite` (`Strict`, `Lax` or `None`); a response filter that reads the cookies back gets them all. A value or an attribute that holds a space or a comma is quoted.
+
+The name of a cookie must be a token, and its value and attributes must hold neither a `;` nor a control character: a user agent splits `Set-Cookie` on `;` whatever the quotes (RFC 6265 §5.2), so a `;` in data that reaches a cookie would add attributes of its own, a `Domain`, a `Path` or a `SameSite`. Such a cookie is refused with an `IllegalArgumentException` when the response is written, which answers `500`; the same holds for a `Cookie` a client sends. Encode the data that goes in a cookie (Base64 URL-safe, percent-encoding) before setting it.
+
+Behaviour change:: Up to 0.5.0, `SameSite` and `Expires` were dropped, so the browser applied its default, and a `;` in a quoted value or attribute was written as it was (BUG-20261214-04).
+
 == Filters and interceptors
 
 [source,java]
