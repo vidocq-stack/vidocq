@@ -241,6 +241,13 @@ A part whose header section does not end before the next delimiter is dropped, a
 
 Behaviour change:: Up to 0.5.0, the reader had none of these limits, and the time it took could grow with the square of the body length (BUG-20261204-14). Raise a limit with its system property if your clients send more parts or longer part headers.
 
+[#form-limits]
+== Limits on form bodies [.tag-new]#NEW#
+
+An `application/x-www-form-urlencoded` body holds at most `1000` fields, whether a `@FormParam` parameter or field, or a `MultivaluedMap<String, String>` entity, reads it. Each non-empty pair counts, a repeated name each time; one more is answered `413`, before the fields are kept. The system property `io.vidocq.cassini.form.maxFields` changes the bound; it is read when a body is read, and a value that is no positive integer is ignored. A query string is not counted: the request target bounds it.
+
+Behaviour change:: Up to 0.5.0, a form body had no such limit: a 10 MiB body of distinct names kept about 30 times its size in memory, as many map entries and lists (BUG-20261214-01). Raise the limit with its system property if your clients send more fields.
+
 == Bugs and benchmarks
 
 * link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/cassini/BUG.md[`BUG.md`] — reproducible issues.

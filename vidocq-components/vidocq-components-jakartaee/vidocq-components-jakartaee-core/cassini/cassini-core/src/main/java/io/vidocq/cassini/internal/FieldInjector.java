@@ -416,7 +416,7 @@ public final class FieldInjector {
                 request.setAttribute(ATTR_BODY_CACHE, bytes);
             }
             if (encoded) {
-                Map<String, List<String>> parsed = FormDecoder.parse(
+                Map<String, List<String>> parsed = FormDecoder.parseBody(
                         new String(bytes, java.nio.charset.StandardCharsets.UTF_8), false);
                 request.setAttribute(ATTR_FORM_CACHE_ENCODED, parsed);
                 return parsed;
@@ -426,6 +426,8 @@ public final class FieldInjector {
                 request.setAttribute(ATTR_FORM_CACHE, parsed);
                 return parsed;
             }
+        } catch (WebApplicationException e) {
+            throw e; // a form with too many fields keeps its 413
         } catch (Exception e) {
             throw new WebApplicationException("Failed to read form body: " + e.getMessage(), 400);
         }

@@ -496,7 +496,7 @@ public final class ParamExtractor {
             }
             if (encoded) {
                 String s = new String(bytes, StandardCharsets.UTF_8);
-                Map<String, List<String>> parsed = FormDecoder.parse(s, false);
+                Map<String, List<String>> parsed = FormDecoder.parseBody(s, false);
                 request.setAttribute(FieldInjector.ATTR_FORM_CACHE_ENCODED, parsed);
                 return parsed;
             } else {
@@ -505,6 +505,8 @@ public final class ParamExtractor {
                 request.setAttribute(FieldInjector.ATTR_FORM_CACHE, parsed);
                 return parsed;
             }
+        } catch (WebApplicationException e) {
+            throw e; // a form with too many fields keeps its 413
         } catch (Exception e) {
             throw new WebApplicationException("Failed to read form body: " + e.getMessage(), 400);
         }

@@ -575,6 +575,10 @@ They apply however Cassini runs: with Vidocq, standalone, or on another server. 
 | `io.vidocq.cassini.multipart.maxPartHeaderSize` [.tag-new]#NEW#
 | `8192`
 | The bytes of the header section of one part. xref:reference.adoc#multipart-limits[Limits on multipart bodies]
+
+| `io.vidocq.cassini.form.maxFields` [.tag-new]#NEW#
+| `1000`
+| The fields of one `application/x-www-form-urlencoded` body. xref:reference.adoc#form-limits[Limits on form bodies]
 |===
 
 [#max-number-length-explained%collapsible]

@@ -1653,3 +1653,21 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   result against the former regex on 240,000 paths. A template with an expression of its own keeps the regex, over a
   `CharSequence` that allows 64 reads per character (plus 4,096): past that, the template does not match. A match
   reads each character a few times.
+
+## BUG-20261214-01 — A form body with millions of fields kept about 30 times its size in memory
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-form-field-limit)
+- **Severity**: medium (denial of service before authentication; vidocq-security-scans#133, scan finding
+  `20261203-F27`)
+- **Symptom**: `FormDecoder` split a whole `application/x-www-form-urlencoded` body on `&` and kept a map entry and a
+  list for each name, cached on the exchange; no field count was bounded, in Cassini, Chappe or Foy (Foy's bound
+  covers `getParameter` only). Measured on a 10 MiB body, within Chappe's default limit: 1.7 to 2 million distinct
+  names retained 314 to 363 MB. A few concurrent requests to any form endpoint, the runtime's included, exhausted the
+  heap before authentication.
+- **Minimal repro**: `FormFieldLimitTest`.
+- **Cause**: the decoder bounded neither the fields of a body nor the work done before it kept them.
+- **Fix**: a form body holds at most 1000 fields (`io.vidocq.cassini.form.maxFields`), counted in one pass with
+  `indexOf('&')` before each is kept; one more is a `413`, as for the parts of a multipart body. The `@FormParam`
+  readers of `FieldInjector` and `ParamExtractor` no longer turn that `413` into their `400`. A query string, which the
+  request target bounds, goes through `FormDecoder.parse` and is not counted.
