@@ -23,6 +23,7 @@ import static io.vidocq.noether.validation.core.constraint.TestSupport.annotatio
 import static io.vidocq.noether.validation.core.constraint.TestSupport.pattern;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import jakarta.validation.constraints.AssertFalse;
 import jakarta.validation.constraints.AssertTrue;
@@ -31,6 +32,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Null;
 import jakarta.validation.constraints.Pattern;
+
+import java.time.Duration;
 
 import org.junit.jupiter.api.Test;
 
@@ -100,6 +103,54 @@ class BasicConstraintsTest {
         var v = new EmailValidatorForCharSequence();
         assertThat(pattern(v, a, "a".repeat(64) + "@example.com", "a".repeat(65) + "@example.com",
                 "a@" + "b".repeat(63) + ".com", "a@" + "b".repeat(64) + ".com")).isEqualTo("TFTF");
+    }
+
+    @Test
+    void emailDomainAndAddressLengthBoundaries() {
+        var a = annotation(F.class, "email", Email.class);
+        String label = "b".repeat(63);
+        String domain255 = label + '.' + label + '.' + label + '.' + label;
+        String domain256 = label + '.' + label + '.' + label + '.' + "b".repeat(61) + ".cc";
+        assertThat(domain255).hasSize(255);
+        assertThat(domain256).hasSize(256);
+        String local64 = "a".repeat(64);
+        assertThat(local64 + '@' + domain255).hasSize(320);
+        assertThat(pattern(new EmailValidatorForCharSequence(), a,
+                "a@" + domain255, "a@" + domain256, local64 + '@' + domain255, local64 + '@' + domain256))
+                .isEqualTo("TFTF");
+    }
+
+    @Test
+    void emailRefusesAHugeInternationalizedDomainQuickly() {
+        var a = annotation(F.class, "email", Email.class);
+        var v = new EmailValidatorForCharSequence();
+        v.initialize(a);
+        StringBuilder value = new StringBuilder("a@");
+        for (int i = 0; i < 2_000_000; i++) {
+            value.appendCodePoint(0x4E00 + i % 4_000);
+        }
+        assertTimeoutPreemptively(Duration.ofSeconds(2), () -> assertThat(v.isValid(value, TestSupport.CONTEXT)).isFalse());
+        // under the raw bound, but past 1000 UTF-16 code units in one label: IDN.toASCII throws a bare RuntimeException
+        assertThat(v.isValid("a@" + "例".repeat(1001), TestSupport.CONTEXT)).isFalse();
+        assertThat(v.isValid("a@" + "例".repeat(256), TestSupport.CONTEXT)).isFalse();
+    }
+
+    @Test
+    void emailRefusesAShortDomainThatNormalizationMakesTooLong() {
+        var a = annotation(F.class, "email", Email.class);
+        // U+FDFA expands to 18 code units and U+3300 to 4 under NFKC: past 1000 in one label once normalized
+        assertThat(pattern(new EmailValidatorForCharSequence(), a,
+                "a@" + "ﷺ".repeat(56), "a@" + "㌀".repeat(255))).isEqualTo("FF");
+    }
+
+    @Test
+    void emailAcceptsADomainOfSupplementaryCharactersLongerThan255CodeUnits() {
+        var a = annotation(F.class, "email", Email.class);
+        String label = new String(Character.toChars(0x20000)).repeat(40);
+        String domain = label + '.' + label + '.' + label + '.' + label;
+        assertThat(domain).hasSize(323);
+        assertThat(pattern(new EmailValidatorForCharSequence(), a, "a@" + domain, "a".repeat(64) + '@' + domain))
+                .isEqualTo("TT");
     }
 
     @Test

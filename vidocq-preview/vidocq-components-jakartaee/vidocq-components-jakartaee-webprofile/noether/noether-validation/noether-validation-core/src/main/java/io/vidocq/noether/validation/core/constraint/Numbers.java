@@ -51,7 +51,8 @@ final class Numbers {
 
     /** Returns {@code true} when the number has at most {@code maxInteger} integral and {@code maxFraction} fractional digits. */
     static boolean fits(BigDecimal number, int maxInteger, int maxFraction) {
-        int integerDigits = number.precision() - number.scale();
+        // in long: precision - scale leaves the int range for a scale near Integer.MIN_VALUE (1E+2147483647)
+        long integerDigits = (long) number.precision() - number.scale();
         int fractionDigits = Math.max(number.scale(), 0);
         return integerDigits <= maxInteger && fractionDigits <= maxFraction;
     }

@@ -40,9 +40,11 @@ import java.util.regex.Matcher;
  *       letters, digits and {@code !#$%&'*+/=?^_`{|}~-}, separated by single dots (no leading,
  *       trailing or doubled dot);</li>
  *   <li>the domain is converted with {@link IDN#toASCII(String)} (so internationalized domain
- *       names are accepted), has at most 255 characters and is made of dot-separated labels of at
+ *       names are accepted), has at most 255 characters once converted and is made of dot-separated labels of at
  *       most 63 letters, digits or hyphens, none starting or ending with a hyphen. A single label
- *       such as {@code localhost} is accepted;</li>
+ *       such as {@code localhost} is accepted. A domain the conversion refuses is invalid, and so is,
+ *       before any conversion, a domain of more than 1020 UTF-16 code units (four times
+ *       255) or a value of more than 1085, so that a huge value is never normalized whole;</li>
  *   <li>when the annotation sets a {@code regexp} other than {@code ".*"} or any {@code flags}, the
  *       whole value must additionally match that expression.</li>
  * </ul>
@@ -56,6 +58,9 @@ public final class EmailValidatorForCharSequence implements ConstraintValidator<
     private static final int MAX_LOCAL_LENGTH = 64;
     private static final int MAX_DOMAIN_LENGTH = 255;
     private static final int MAX_LABEL_LENGTH = 63;
+    /** Bound on the domain before conversion, in UTF-16 code units: supplementary characters take two each. */
+    private static final int MAX_RAW_DOMAIN_LENGTH = 4 * MAX_DOMAIN_LENGTH;
+    private static final int MAX_RAW_ADDRESS_LENGTH = MAX_LOCAL_LENGTH + 1 + MAX_RAW_DOMAIN_LENGTH;
     private static final String ATOM_CHARS = "!#$%&'*+/=?^_`{|}~-";
 
     private java.util.regex.Pattern extra;
@@ -82,6 +87,9 @@ public final class EmailValidatorForCharSequence implements ConstraintValidator<
     public boolean isValid(CharSequence value, ConstraintValidatorContext context) {
         if (value == null || value.isEmpty()) {
             return true;
+        }
+        if (value.length() > MAX_RAW_ADDRESS_LENGTH) {
+            return false;
         }
         String address = value.toString();
         int at = address.lastIndexOf('@');
@@ -117,13 +125,16 @@ public final class EmailValidatorForCharSequence implements ConstraintValidator<
     }
 
     private static boolean validDomain(String domain) {
-        if (domain.isEmpty()) {
+        if (domain.isEmpty() || domain.length() > MAX_RAW_DOMAIN_LENGTH) {
+            // a generous bound on the raw input, so that a huge value is never normalized whole
             return false;
         }
         String ascii;
         try {
             ascii = IDN.toASCII(domain);
-        } catch (IllegalArgumentException _) {
+        } catch (RuntimeException _) {
+            // IllegalArgumentException for a malformed domain, and a bare RuntimeException ("input too long")
+            // for a label past 1000 UTF-16 code units once normalized, which a short input reaches (U+FDFA)
             return false;
         }
         if (ascii.isEmpty() || ascii.length() > MAX_DOMAIN_LENGTH) {

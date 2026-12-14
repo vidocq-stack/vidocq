@@ -126,4 +126,21 @@ class NumericRangeTest {
         var zero = annotation(F.class, "digits0", Digits.class);
         assertThat(pattern(new DigitsValidatorForBigDecimal(), zero, new BigDecimal("99"), new BigDecimal("99.1"), new BigDecimal("100"))).isEqualTo("TFF");
     }
+
+    @Test
+    void digitsRejectsNumbersWithAnExtremeExponent() {
+        var a = annotation(F.class, "digits", Digits.class);
+        // integer=3, fraction=2: precision - scale exceeds the int range for these values
+        assertThat(pattern(new DigitsValidatorForBigDecimal(), a,
+                new BigDecimal("1E+2147483647"),
+                new BigDecimal("-9E+2147483647"),
+                new BigDecimal(BigInteger.ONE, Integer.MIN_VALUE),
+                new BigDecimal(BigInteger.valueOf(123), Integer.MIN_VALUE),
+                new BigDecimal(BigInteger.ONE, Integer.MIN_VALUE + 1),
+                new BigDecimal("1E-2147483647"),
+                new BigDecimal(BigInteger.ONE, Integer.MAX_VALUE),
+                new BigDecimal("1E+2"))).isEqualTo("FFFFFFFT");
+        assertThat(pattern(new DigitsValidatorForCharSequence(), a,
+                "1E2147483647", "1E+2147483647", "-1E+2147483647", "1E-2147483647", "1.5E+1")).isEqualTo("FFFFT");
+    }
 }
