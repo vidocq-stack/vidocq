@@ -95,6 +95,8 @@ final class Fakes {
         int status = 200;
         boolean committed;
         int flushes;
+        /** The container cannot send the response, as when the client is gone. */
+        boolean failFlush;
         final Map<String, List<String>> headers = new LinkedHashMap<>();
         final ByteArrayOutputStream body = new ByteArrayOutputStream();
 
@@ -105,7 +107,12 @@ final class Fakes {
                 case "addHeader" -> { headers.computeIfAbsent((String) a[0], k -> new ArrayList<>()).add((String) a[1]); yield null; }
                 case "setHeader" -> { headers.put((String) a[0], new ArrayList<>(List.of((String) a[1]))); yield null; }
                 case "getOutputStream" -> new TestOutput(body, this);
-                case "flushBuffer" -> { flushes++; committed = true; yield null; }
+                case "flushBuffer" -> {
+                    if (failFlush) throw new java.io.IOException("Broken pipe");
+                    flushes++;
+                    committed = true;
+                    yield null;
+                }
                 case "isCommitted" -> committed;
                 default -> throw new UnsupportedOperationException(m.getName());
             };

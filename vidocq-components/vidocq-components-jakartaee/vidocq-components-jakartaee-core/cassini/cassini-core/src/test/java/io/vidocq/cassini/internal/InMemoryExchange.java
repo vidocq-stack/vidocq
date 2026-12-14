@@ -185,6 +185,23 @@ public final class InMemoryExchange implements CassiniHttpExchange {
 
     @Override public boolean boundsRequestBody() { return transportBoundsBody; }
 
+    /** What the dispatch asked to run when the client goes away, or null. */
+    private volatile Runnable onDisconnect;
+
+    @Override public boolean onClientDisconnect(Runnable callback) {
+        this.onDisconnect = callback;
+        return true;
+    }
+
+    /** Whether the dispatch asked to hear that the client goes away. */
+    boolean watchesDisconnect() { return onDisconnect != null; }
+
+    /** The client goes away: runs what the dispatch asked to run then. */
+    void disconnect() {
+        Runnable callback = onDisconnect;
+        if (callback != null) callback.run();
+    }
+
     @Override public String requestUriRaw() { return rawTarget != null ? rawTarget : uri.toString(); }
     @Override public Map<String, List<String>> requestHeaders() { return requestHeaders; }
     @Override public InputStream requestBody() {

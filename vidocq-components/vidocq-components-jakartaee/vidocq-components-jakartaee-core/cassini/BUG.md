@@ -1877,3 +1877,19 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   escaped; a name that is no token or a value with a control character other than a tab is refused with an
   `IllegalArgumentException` that names the parameter, never the value. One reader, shared by `LinkDelegate` and
   `Link.Builder.link(String)`, reads a value as a token or a quoted-string and undoes its escapes.
+
+## BUG-20261214-25 — An SSE sink of a transport that cannot stream held every event and waited forever
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-sse-buffered-bounds)
+- **Severity**: low (memory and a parked request per client; vidocq-security-scans#139, scan finding `20261203-F25`)
+- **Symptom**: when the transport gave no streaming sink, `CassiniSseEventSink.send` appended to an unbounded buffer
+  and never failed, so a broadcaster never dropped the sink, and the request waited in `awaitClose` with no bound for
+  the application to close it; no client disconnect closed it. `cassini-servlet` fell back to it when the container's
+  `flushBuffer` threw, the client gone most likely. Chappe, Foy and the JDK transport always stream.
+- **Minimal repro**: `SseBufferedModeTest`, `ServletHttpExchangeTest.aStreamThatCannotStartIsClosed`.
+- **Cause**: the buffered mode had no bound and no way out but the application.
+- **Fix**: `ServletHttpExchange.openForStreaming` gives a closed sink when the headers cannot be sent, so a send fails
+  and a broadcaster drops it. The buffered mode holds at most `io.vidocq.cassini.sse.maxBufferedSize` bytes (1 MiB by
+  default): a send past it fails with an `IOException` and closes the sink, whose events are then sent. The `Invoker`
+  closes a buffered sink when the transport says the client went away.

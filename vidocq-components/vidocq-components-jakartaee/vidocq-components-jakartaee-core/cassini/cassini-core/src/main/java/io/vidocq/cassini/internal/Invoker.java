@@ -833,6 +833,9 @@ public final class Invoker {
         streamingHeaders.put("Cache-Control", List.of("no-cache"));
         var streamingSink = inv.request.openForStreaming(200, streamingHeaders);
         inv.sseSink = new CassiniSseEventSink(registry, streamingSink);
+        // A transport that cannot stream: the response waits for the sink to close, which a client that went away
+        // does too, where the request waited for the application forever (vidocq-security-scans#139).
+        if (streamingSink == null) inv.request.onClientDisconnect(inv.sseSink::closeBuffered);
         inv.args[index] = inv.sseSink;
         ParamExtractor.setCurrentSink(inv.sseSink);
     }

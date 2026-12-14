@@ -58,6 +58,11 @@ public final class CassiniSseEventSink implements SseEventSink {
      */
     private static final java.util.regex.Pattern LINE_END = java.util.regex.Pattern.compile("\r\n|\r|\n");
 
+    /** The system property that bounds, in bytes, the events a sink holds for a transport that cannot stream. */
+    static final String MAX_BUFFERED = "io.vidocq.cassini.sse.maxBufferedSize";
+    /** Default of {@link #MAX_BUFFERED}: 1 MiB. */
+    static final int DEFAULT_MAX_BUFFERED = 1024 * 1024;
+
     private final MessageBodyRegistry registry;
     /** Mode bufferisé (Chappe ou transport sans streaming). */
     private final ByteArrayOutputStream buffer = new ByteArrayOutputStream();
@@ -104,6 +109,13 @@ public final class CassiniSseEventSink implements SseEventSink {
             byte[] chunk = serializeEvent(event);
             if (streamingSink != null) {
                 return write(chunk);
+            }
+            if (buffer.size() + (long) chunk.length > maxBuffered()) {
+                // Held until the application closes the sink, the events of a transport that cannot stream grew
+                // with every send of a broadcaster, and never failed it (vidocq-security-scans#139).
+                closeBuffered();
+                return CompletableFuture.failedFuture(new IOException("The SSE events held for a transport that "
+                        + "cannot stream exceed " + maxBuffered() + " bytes (system property " + MAX_BUFFERED + ")"));
             }
             buffer.write(chunk);
         } catch (IOException e) {
@@ -172,6 +184,20 @@ public final class CassiniSseEventSink implements SseEventSink {
         }
         out.write('\n');
         return out.toByteArray();
+    }
+
+    private static int maxBuffered() {
+        Integer configured = Integer.getInteger(MAX_BUFFERED);
+        return configured == null || configured <= 0 ? DEFAULT_MAX_BUFFERED : configured;
+    }
+
+    /**
+     * Closes a sink that holds its events for a transport that cannot stream: the events held so far are sent. Run
+     * when the client goes away, and when the events outgrow their bound.
+     */
+    public void closeBuffered() {
+        closed = true;
+        closeFuture.complete(null);
     }
 
     @Override

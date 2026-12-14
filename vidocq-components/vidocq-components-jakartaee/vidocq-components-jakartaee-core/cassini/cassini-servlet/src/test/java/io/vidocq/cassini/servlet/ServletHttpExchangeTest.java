@@ -144,4 +144,21 @@ class ServletHttpExchangeTest {
         sink.close().toCompletableFuture().get();
         assertFalse(sink.isOpen());
     }
+
+    /**
+     * A container that cannot send the headers gives a closed sink, so that a send fails and a broadcaster drops it:
+     * no sink made Cassini hold every event until the application closed it (vidocq-security-scans#139).
+     */
+    @Test
+    void aStreamThatCannotStartIsClosed() {
+        res.failFlush = true;
+        ServletHttpExchange e = exchange();
+
+        CassiniStreamingSink sink = e.openForStreaming(200, Map.of("Content-Type", List.of("text/event-stream")));
+
+        assertNotNull(sink);
+        assertFalse(sink.isOpen());
+        var write = sink.writeChunk("data: 1\n\n".getBytes(StandardCharsets.UTF_8)).toCompletableFuture();
+        assertTrue(write.isCompletedExceptionally());
+    }
 }

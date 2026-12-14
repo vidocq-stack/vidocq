@@ -215,9 +215,36 @@ public final class ServletHttpExchange implements CassiniHttpExchange {
             streaming = true;
             return new Sink(out);
         } catch (IOException _) {
-            return null;
+            // The container cannot send the headers, the client gone most likely: a closed sink, so that a send
+            // fails and a broadcaster drops it. No sink made Cassini hold every event in memory until the
+            // application closed it, which nothing told it to do (vidocq-security-scans#139).
+            streaming = true;
+            return CLOSED;
         }
     }
+
+    /** The sink of a response whose headers could not be sent: closed from the start. */
+    private static final CassiniStreamingSink CLOSED = new CassiniStreamingSink() {
+        @Override
+        public CompletionStage<Void> writeChunk(byte[] data) {
+            return CompletableFuture.failedFuture(new IOException("The response cannot be sent"));
+        }
+
+        @Override
+        public CompletionStage<Void> flush() {
+            return CompletableFuture.failedFuture(new IOException("The response cannot be sent"));
+        }
+
+        @Override
+        public CompletionStage<Void> close() {
+            return CompletableFuture.completedFuture(null);
+        }
+
+        @Override
+        public boolean isOpen() {
+            return false;
+        }
+    };
 
     private final class Sink implements CassiniStreamingSink {
         private final OutputStream out;
