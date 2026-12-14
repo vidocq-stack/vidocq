@@ -265,6 +265,11 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
         activeTransactions.remove(transaction);
     }
 
+    /** The resource-local transactions begun on this factory and not ended yet, which it rolls back when closed. */
+    int activeTransactionCount() {
+        return activeTransactions.size();
+    }
+
     private void checkOpen() {
         if (!open.get()) {
             throw new IllegalStateException("The EntityManagerFactory of persistence unit " + settings.unitName() + " is closed");
@@ -452,12 +457,45 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
                 throw failure;
             }
             if (transaction.isActive()) {
-                transaction.commit();
+                commitOrRollBack(transaction);
             } else if (!isOpen()) {
                 // the factory was closed meanwhile and rolled the work back: that is not a success
                 throw new IllegalStateException("The EntityManagerFactory was closed during the transaction, which was rolled back");
             }
             return result;
+        }
+    }
+
+    /**
+     * Commits {@code transaction}. A commit that fails without ending the transaction must not leave it, and its
+     * connection, behind: the guard rolls it back, and a failure of that rollback is added to the commit's.
+     */
+    static void commitOrRollBack(EntityTransaction transaction) {
+        try (RollbackUnlessCommitted guard = new RollbackUnlessCommitted(transaction)) {
+            transaction.commit();
+            guard.committed();
+        }
+    }
+
+    /** Rolls back a transaction still active when it is closed before its commit completed. */
+    private static final class RollbackUnlessCommitted implements AutoCloseable {
+
+        private final EntityTransaction transaction;
+        private boolean committed;
+
+        RollbackUnlessCommitted(EntityTransaction transaction) {
+            this.transaction = transaction;
+        }
+
+        void committed() {
+            committed = true;
+        }
+
+        @Override
+        public void close() {
+            if (!committed && transaction.isActive()) {
+                transaction.rollback();
+            }
         }
     }
 }

@@ -6,6 +6,43 @@
 
 Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED → CLOSED.
 
+## BUG-20261214-08 — A flush that fails with an `IllegalStateException` or an `Error` leaves the transaction and its connection held
+
+- **Date**: 2026-12-14
+- **Status**: FIXED on branch `fix/noether-commit-failure-leak`
+- **Affected module**: `noether-jpa-core`, `ResourceLocalTransaction.flushBeforeCommit`,
+  `EntityManagerFactoryImpl.callInTransaction`
+- **Symptom**: the commit of a resource-local transaction whose flush throws an `IllegalStateException` (a new
+  instance in a relationship that does not cascade `PERSIST`, §3.2.4) or an `Error` (a `PreUpdate` callback) throws
+  that exception as it is, not a `RollbackException`, and leaves the transaction active: its connection is never
+  rolled back nor given back, and the factory keeps the transaction in its set of active transactions until it is
+  closed. `runInTransaction` and `callInTransaction` did not roll it back either. Every such request holds one more
+  connection, with its locks: a few of them exhaust the pool of the unit.
+- **Minimal reproduction**: `FailedFlushBeforeCommitTest`, 4 failures before the fix: persist, through
+  `runInTransaction` or `EntityTransaction.commit`, an owner whose `@ManyToOne` without cascade points to a new
+  entity, more times than the data source has connections; the same with an entity whose `PreUpdate` throws an
+  `Error`.
+  ```sh
+  ./mvnw -ntp -pl vidocq-preview/vidocq-components-jakartaee/vidocq-components-jakartaee-webprofile/noether/noether-persistence/noether-jpa-core \
+    -Dtest=FailedFlushBeforeCommitTest -Dsurefire.failIfNoSpecifiedTests=false test
+  ```
+- **Confirmed cause**: `flushBeforeCommit` caught `IllegalStateException` to re-throw it as "no active transaction",
+  which the connection lookup throws, but the flush inside the same `try` throws it too: that failure skipped the
+  rollback and the release. An `Error` was not caught at all. `callInTransaction` rolled back a failure of the work,
+  not one of the commit.
+- **Fix**: the transaction looks its connection up before the flush, so only a transaction that is not active is
+  refused with an `IllegalStateException`. A runtime exception of the flush rolls the transaction back, ends it,
+  gives the connection back and fails the commit with a `RollbackException` whose cause is that exception. An
+  `Error` of the flush is not caught: a cleanup closed when the flush did not complete (`try`-with-resources) ends the
+  transaction the same way, and the `Error` goes on unchanged, with any failure of the cleanup suppressed in it.
+  `callInTransaction` and `runInTransaction` also roll back, the same way, a transaction that a failed commit left
+  active.
+- **Visible change**: a commit whose flush throws an `IllegalStateException` now throws `RollbackException` (cause:
+  that exception), as for any other runtime exception of the flush before the commit. An `Error` is still thrown as
+  it is, but the transaction is over.
+- **Left as is**: `rollback()` tells the listener (`afterRollback`) before it rolls the connection back, so a failure
+  of the listener would skip the rollback and the release; the listener only clears in-memory state, the risk is low.
+
 ## BUG-20261204-60 — A `Serializable` attribute gets a character column from schema generation
 
 - **Date**: 2026-12-04 (found on 0.5.0, Vidocq/vidocq#942)

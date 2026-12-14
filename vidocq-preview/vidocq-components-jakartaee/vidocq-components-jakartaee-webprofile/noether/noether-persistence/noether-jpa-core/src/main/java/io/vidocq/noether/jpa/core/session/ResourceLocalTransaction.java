@@ -116,22 +116,66 @@ final class ResourceLocalTransaction implements SessionTransaction {
         }
     }
 
-    /** The listener's flush before the commit; when it fails, the transaction is rolled back and ended. */
+    /**
+     * The listener's flush before the commit. Only a transaction that is not active is refused with an
+     * {@link IllegalStateException}, before the flush. Whatever the flush throws, an {@code IllegalStateException}
+     * included, rolls the transaction back and ends it, then fails the commit with a {@link RollbackException}. An
+     * {@link Error} ends it the same way and goes on unchanged.
+     */
     private void flushBeforeCommit() {
-        try {
-            listener.beforeCommit(activeConnection());
-        } catch (IllegalStateException e) {
-            throw e; // no active transaction
+        Connection active = activeConnection();
+        // the cleanup runs when the flush throws, before the catch below, and adds its own failures to the flush's
+        try (FailedFlushCleanup cleanup = new FailedFlushCleanup()) {
+            listener.beforeCommit(active);
+            cleanup.flushed();
         } catch (RuntimeException e) {
-            Connection current = takeConnection();
+            throw new RollbackException("The flush before the commit failed: " + e.getMessage(), e);
+        }
+    }
+
+    /** Rolls back and ends the transaction when it is closed before its flush completed. */
+    private final class FailedFlushCleanup implements AutoCloseable {
+
+        private boolean flushed;
+
+        void flushed() {
+            flushed = true;
+        }
+
+        @Override
+        public void close() {
+            Connection current = flushed ? null : connection.getAndSet(null);
+            if (current == null) {
+                return; // flushed, or the flush ended the transaction itself
+            }
+            RuntimeException failure = null;
             try {
                 current.rollback();
             } catch (SQLException rollbackFailure) {
-                e.addSuppressed(rollbackFailure);
+                failure = new PersistenceException("The rollback failed: " + rollbackFailure.getMessage(), rollbackFailure);
             }
-            listener.afterRollback();
-            throw end(current, new RollbackException("The flush before the commit failed: " + e.getMessage(), e));
+            try {
+                listener.afterRollback();
+            } catch (RuntimeException listenerFailure) {
+                failure = withSuppressed(failure, listenerFailure);
+            }
+            try {
+                end(current, null);
+            } catch (RuntimeException releaseFailure) {
+                failure = withSuppressed(failure, releaseFailure);
+            }
+            if (failure != null) {
+                throw failure;
+            }
         }
+    }
+
+    private static RuntimeException withSuppressed(RuntimeException first, RuntimeException next) {
+        if (first == null) {
+            return next;
+        }
+        first.addSuppressed(next);
+        return first;
     }
 
     /** Rolls back and ends a transaction marked for rollback only; the failure its commit throws. */
