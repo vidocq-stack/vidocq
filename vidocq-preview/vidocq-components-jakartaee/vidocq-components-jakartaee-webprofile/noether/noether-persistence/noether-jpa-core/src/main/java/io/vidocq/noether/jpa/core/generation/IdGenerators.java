@@ -47,15 +47,18 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * The identifier generators of a factory (§11.1.20, §11.1.51, §11.1.52): one per sequence or table row, shared by its
  * entity managers. Values are handed out from blocks of {@code allocationSize} without a lock: a block is an immutable
- * range swapped by compare-and-set, and the database round trip that fetches the next block runs outside any critical
- * section — two threads that fetch at once each keep their own block (identifiers may have gaps, never duplicates).
+ * range swapped by compare-and-set. The next block is fetched by one caller at a time, under a lock of its generator
+ * that the other callers wait on (BUG-20261214-12): concurrent callers share one new block instead of each fetching
+ * its own (identifiers may have gaps, never duplicates).
  *
  * <p>{@code AUTO} is a table generator on the defaults of the reference implementation — table {@code SEQUENCE},
  * columns {@code SEQ_NAME} and {@code SEQ_COUNT}, row {@code SEQ_GEN}, blocks of 50 — or {@code UUID} for a
@@ -64,7 +67,11 @@ import java.util.concurrent.atomic.AtomicReference;
  * <p>A table generator allocates on a connection of its own, as Hibernate and EclipseLink do: the generator row stays
  * locked only for the allocation, and a block shared by the whole factory is safe because its allocation is committed
  * on its own, whatever becomes of the transaction that asked for it. A unit with a table generator therefore needs at
- * least two connections at once (BUG-20261018-04, {@link #checkConnections}). A JTA unit allocates through its
+ * least two connections at once (BUG-20261018-04, {@link #checkConnections}). The table generators of a factory
+ * allocate one at a time, on one connection the factory takes when it starts and keeps until it closes
+ * ({@link AllocationConnection}, BUG-20261214-12): transactions that hold every other connection of the pool still
+ * get their identifiers, where
+ * each of them used to wait for one more connection until its acquisition timed out. A JTA unit allocates through its
  * non-JTA data source instead: the container enlists every connection of the JTA data source in the transaction and
  * refuses the allocation's own commit (BUG-20261111-04, {@link #checkAllocations}).
  */
@@ -99,12 +106,16 @@ public final class IdGenerators {
         }
     }
 
-    /** Hands out the values of blocks, lock-free. */
+    /**
+     * Hands out the values of blocks, lock-free while a block lasts. One caller at a time fetches the next block; the
+     * others wait for it instead of each fetching one of their own (BUG-20261214-12).
+     */
     private static final class Blocks implements Generator {
         private record Block(long next, long last) {
         }
 
         private final AtomicReference<Block> current = new AtomicReference<>();
+        private final ReentrantLock refill = new ReentrantLock();
         private final String source;
         private final String kind;
         private final Fetch fetch;
@@ -122,22 +133,36 @@ public final class IdGenerators {
         }
 
         private long nextValue(Connection caller) {
+            OptionalLong taken = take();
+            if (taken.isPresent()) {
+                return taken.getAsLong();
+            }
+            refill.lock();
+            try {
+                taken = take(); // another caller fetched a block while this one waited
+                if (taken.isPresent()) {
+                    return taken.getAsLong();
+                }
+                long[] fresh = fetch.block(caller);
+                current.set(new Block(fresh[0] + 1, fresh[1]));
+                return fresh[0];
+            } catch (SQLException e) {
+                throw new AllocationFailure(source, kind, e);
+            } finally {
+                refill.unlock();
+            }
+        }
+
+        /** The next value of the current block, empty when there is none left. */
+        private OptionalLong take() {
             while (true) {
                 Block block = current.get();
-                if (block != null && block.next() <= block.last()) {
-                    if (current.compareAndSet(block, new Block(block.next() + 1, block.last()))) {
-                        return block.next();
-                    }
-                    continue;
+                if (block == null || block.next() > block.last()) {
+                    return OptionalLong.empty();
                 }
-                long[] fresh;
-                try {
-                    fresh = fetch.block(caller); // the round trip, outside any critical section
-                } catch (SQLException e) {
-                    throw new AllocationFailure(source, kind, e);
+                if (current.compareAndSet(block, new Block(block.next() + 1, block.last()))) {
+                    return OptionalLong.of(block.next());
                 }
-                current.compareAndSet(block, new Block(fresh[0] + 1, fresh[1])); // else another block won: keep ours
-                return fresh[0];
             }
         }
 
@@ -166,20 +191,33 @@ public final class IdGenerators {
     }
 
     private final Dialect dialect;
-    /** Where the table generators allocate: {@link ConnectionSources#allocations}. */
-    private final ConnectionSource allocations;
+    /** Where the table generators allocate: the connection the factory keeps from {@link ConnectionSources#allocations}. */
+    private final AllocationConnection allocations;
     private final java.util.function.Function<String, Identifier> identifiers;
     private final Map<String, Generator> generators = new ConcurrentHashMap<>();
 
+    /** Generators that allocate on a connection of {@code allocations}, which they take now. */
     public IdGenerators(Dialect dialect, ConnectionSource allocations) {
-        this(dialect, allocations, Identifier::of);
+        this(dialect, reserved(allocations), Identifier::of);
     }
 
-    public IdGenerators(Dialect dialect, ConnectionSource allocations,
+    /** Generators that allocate on {@code allocations}, the connection the factory keeps for them. */
+    public IdGenerators(Dialect dialect, AllocationConnection allocations,
             java.util.function.Function<String, Identifier> identifiers) {
         this.dialect = dialect;
         this.allocations = allocations;
         this.identifiers = identifiers;
+    }
+
+    private static AllocationConnection reserved(ConnectionSource source) {
+        AllocationConnection connection = new AllocationConnection(source);
+        connection.reserve();
+        return connection;
+    }
+
+    /** Whether a generator table allocates identifiers of {@code entities}: the factory then keeps a connection for it. */
+    public static boolean allocatesFromTables(List<EntityModel> entities) {
+        return !tableGenerators(entities).isEmpty();
     }
 
     /**
@@ -195,7 +233,8 @@ public final class IdGenerators {
      * Refuses, when the factory is created, a unit whose table generators could not allocate (BUG-20261018-04): a
      * pool of fewer than two connections, which the transaction would hold while the allocation waits for a second one
      * until its acquisition times out. A source whose size Noether does not know ({@link ConnectionSource#limit()}) is
-     * not checked; it needs two connections as well.
+     * not checked; it needs two connections as well. The table generators keep one of them for the life of the factory
+     * (BUG-20261214-12): on a pool of two, the transactions of the unit share the other one.
      *
      * @throws PersistenceException naming the unit, its table generators and the setting of the pool
      */
@@ -351,9 +390,9 @@ public final class IdGenerators {
     }
 
     /**
-     * A row of a generator table moved forward by {@code allocationSize} in a transaction of its own, on a connection of
-     * its own from {@link #allocations} (a rollback of the caller must not hand the same values out again); a missing
-     * row is created at {@code initialValue}.
+     * A row of a generator table moved forward by {@code allocationSize} in a transaction of its own, on the connection
+     * the generators keep from {@link #allocations} (a rollback of the caller must not hand the same values out again);
+     * a missing row is created at {@code initialValue}.
      */
     private Generator table(TableGeneratorModel model) {
         String tableName = model.table() != null ? model.table() : "SEQUENCE";
@@ -370,19 +409,8 @@ public final class IdGenerators {
         String insert = dialect.render(new Insert(table, List.of(key, value), null));
         int allocation = Math.max(1, model.allocationSize());
         int initial = model.initialValue();
-        return generators.computeIfAbsent("table:" + increment + "/" + row, k -> new Blocks(source, "table", caller -> {
-            try (Connection own = allocations.acquire()) {
-                own.setAutoCommit(false);
-                try {
-                    long[] block = tableBlock(own, increment, select, insert, row, initial, allocation);
-                    own.commit();
-                    return block;
-                } catch (SQLException | RuntimeException e) {
-                    own.rollback();
-                    throw e;
-                }
-            }
-        }));
+        return generators.computeIfAbsent("table:" + increment + "/" + row, k -> new Blocks(source, "table",
+            caller -> allocations.allocate(own -> tableBlock(own, increment, select, insert, row, initial, allocation))));
     }
 
     /** The generator row: {@code pkColumnValue}, else the generator name, else the default {@code SEQ_GEN}. */
@@ -419,5 +447,10 @@ public final class IdGenerators {
 
     private Identifier identifier(String name) {
         return name == null || name.isBlank() ? null : identifiers.apply(name);
+    }
+
+    /** Gives back the connection the table generators allocate on; an allocation fails afterwards. */
+    public void close() {
+        allocations.close();
     }
 }

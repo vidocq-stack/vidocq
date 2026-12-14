@@ -47,7 +47,9 @@ xref:configuration.adoc#unit-properties[the properties of a unit], the same ever
 === Noether properties
 
 The `io.vidocq.noether.jpa.*` properties: xref:configuration.adoc#pool[the connection pool],
-xref:configuration.adoc#batches[batch and fetch sizes], xref:configuration.adoc#dialect[the dialect]. The system
+xref:configuration.adoc#batches[batch and fetch sizes], xref:configuration.adoc#caches[the size of the shared cache],
+xref:configuration.adoc#identifiers-explained[the connection a unit with TABLE identifiers keeps for its blocks],
+xref:configuration.adoc#dialect[the dialect]. The system
 property `io.vidocq.noether.serialization.allow`: xref:configuration.adoc#system-properties[System properties].
 
 === Standard properties

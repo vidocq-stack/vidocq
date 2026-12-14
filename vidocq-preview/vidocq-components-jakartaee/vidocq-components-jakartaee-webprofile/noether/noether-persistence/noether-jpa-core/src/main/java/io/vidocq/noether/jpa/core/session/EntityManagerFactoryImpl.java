@@ -26,6 +26,7 @@ import io.vidocq.noether.jpa.core.flush.Dialects;
 import io.vidocq.noether.jpa.core.flush.EntityLoader;
 import io.vidocq.noether.jpa.core.flush.FlushEngine;
 import io.vidocq.noether.jpa.core.flush.Locks;
+import io.vidocq.noether.jpa.core.generation.AllocationConnection;
 import io.vidocq.noether.jpa.core.generation.IdGenerators;
 import io.vidocq.noether.jpa.core.mapping.MappedEntity;
 import io.vidocq.noether.jpa.core.mapping.MappedUnit;
@@ -66,7 +67,7 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
     private final BeanValidation.Validator validator;
     private final ConnectionSource connections;
     /** Where the table generators allocate (BUG-20261111-04): see {@code ConnectionSources.allocations}. */
-    private final ConnectionSource allocations;
+    private final AllocationConnection allocations;
     private final MappedUnit mapping;
     private final AtomicReference<FlushEngine> flushEngine = new AtomicReference<>();
     private final AtomicReference<IdGenerators> idGenerators = new AtomicReference<>();
@@ -128,9 +129,10 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
         this.settings = settings;
         this.validator = validator;
         this.connections = connections;
-        this.allocations = allocations;
+        this.allocations = new AllocationConnection(allocations);
         this.mapping = mapping;
-        this.cache = new SecondLevelCache(mapping, settings.sharedCacheMode());
+        this.cache = new SecondLevelCache(mapping, settings.sharedCacheMode(),
+            positiveInteger(settings, CACHE_MAX_ENTITIES, SecondLevelCache.DEFAULT_MAX_STATES));
         this.cacheRetrieveMode = settings.cacheRetrieveMode();
         this.cacheStoreMode = settings.cacheStoreMode();
         this.namedQueries = new NamedQueries(mapping);
@@ -145,9 +147,14 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
 
     /** The batch size the unit sets, checked when the factory is created rather than at the first flush. */
     private static int batchSize(UnitSettings settings) {
-        String value = settings.string(BATCH_SIZE);
+        return positiveInteger(settings, BATCH_SIZE, DEFAULT_BATCH_SIZE);
+    }
+
+    /** The value of {@code property}, {@code byDefault} when the unit does not set it; refused unless it is positive. */
+    private static int positiveInteger(UnitSettings settings, String property, int byDefault) {
+        String value = settings.string(property);
         if (value == null || value.isBlank()) {
-            return DEFAULT_BATCH_SIZE;
+            return byDefault;
         }
         try {
             int size = Integer.parseInt(value.strip());
@@ -156,9 +163,16 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
             }
             return size;
         } catch (NumberFormatException e) {
-            throw new PersistenceException("The property " + BATCH_SIZE + " must be a positive integer, not '" + value + "'", e);
+            throw new PersistenceException("The property " + property + " must be a positive integer, not '" + value + "'", e);
         }
     }
+
+    /**
+     * The most entity states the shared cache holds (BUG-20261214-13), {@value SecondLevelCache#DEFAULT_MAX_STATES} by
+     * default: an entity counts once in each cached graph that holds it, its own and those of the entities that reach it
+     * through a loaded association. Past them the cache evicts the graphs read least recently.
+     */
+    public static final String CACHE_MAX_ENTITIES = "io.vidocq.noether.jpa.cache.max-entities";
 
     /** The batch size of the flush, {@value #DEFAULT_BATCH_SIZE} unless the unit sets {@value #BATCH_SIZE}. */
     public static final String BATCH_SIZE = "io.vidocq.noether.jpa.jdbc.batch-size";
@@ -339,10 +353,22 @@ public final class EntityManagerFactoryImpl implements EntityManagerFactory {
         }
         // after the transactions: their connections are back in the pool (or closed) before it closes
         try {
-            connections.close();
+            try {
+                allocations.close(); // the connection the table generators keep, before its pool closes
+            } finally {
+                connections.close();
+            }
         } finally {
             validator.close();
         }
+    }
+
+    /**
+     * Takes, when the factory starts, the connection its table generators allocate on (BUG-20261214-12): the
+     * transactions of the unit hold none of the pool yet.
+     */
+    public void reserveAllocations() {
+        allocations.reserve();
     }
 
     @Override

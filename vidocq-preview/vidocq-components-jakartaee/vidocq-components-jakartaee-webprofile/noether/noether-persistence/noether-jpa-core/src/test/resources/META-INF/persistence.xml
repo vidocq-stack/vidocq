@@ -37,6 +37,8 @@
         <exclude-unlisted-classes/>
         <properties>
             <property name="jakarta.persistence.jdbc.url" value="jdbc:h2:mem:core-tests;DB_CLOSE_DELAY=-1"/>
+            <!-- the database of the h2 unit: whichever unit opens it first sets its user -->
+            <property name="jakarta.persistence.jdbc.user" value="sa"/>
         </properties>
     </persistence-unit>
     <persistence-unit name="unmappable">

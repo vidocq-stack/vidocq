@@ -229,7 +229,8 @@ class SynchronizationRegistryIntegrationTest {
 
     /**
      * BUG-20261111-04: the server enlists every connection of the JTA data source and refuses their commit, so a JTA unit
-     * allocates its TABLE identifiers on a connection of its non-JTA data source, which it commits on its own.
+     * allocates its TABLE identifiers on a connection of its non-JTA data source, which it commits on its own. The
+     * generators keep that connection until the factory closes (BUG-20261214-12).
      */
     @Test
     void aJtaUnitAllocatesTableIdentifiersOnAConnectionOfItsNonJtaDataSource() throws Exception {
@@ -240,8 +241,10 @@ class SynchronizationRegistryIntegrationTest {
             assertThat(id).isEqualTo(1);
             assertThat(committedVouchers("registry-table")).containsExactly(1L);
             assertThat(nonJta.handedOut).as("the allocation").singleElement()
-                .satisfies(connection -> assertThat(connection.isClosed()).isTrue());
+                .satisfies(connection -> assertThat(connection.isClosed()).isFalse());
         }
+        assertThat(nonJta.handedOut).as("given back with the factory").singleElement()
+            .satisfies(connection -> assertThat(connection.isClosed()).isTrue());
     }
 
     /** §11.1.52: the block an allocation committed stays allocated when the business transaction rolls back. */
@@ -256,7 +259,7 @@ class SynchronizationRegistryIntegrationTest {
             assertThat(handedOut).doesNotHaveDuplicates().hasSize(12);
             assertThat(committedVouchers("registry-table-rollback"))
                 .containsExactly(2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L, 11L, 12L);
-            assertThat(nonJta.handedOut).as("two blocks of 10").hasSize(2);
+            assertThat(nonJta.handedOut).as("two blocks of 10, on the connection the generators keep").hasSize(1);
         }
     }
 

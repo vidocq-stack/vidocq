@@ -184,6 +184,9 @@ public final class NoetherPersistenceProvider implements PersistenceProvider {
         try {
             IdGenerators.checkAllocations(unitName, mapping.model().entities(), allocations);
             IdGenerators.checkConnections(unitName, mapping.model().entities(), connections);
+            if (IdGenerators.allocatesFromTables(mapping.model().entities())) {
+                factory.reserveAllocations(); // BUG-20261214-12: before any transaction holds a connection
+            }
             ((io.vidocq.noether.jpa.core.bootstrap.SchemaGeneration) factory.getSchemaManager()).generate();
             return factory;
         } catch (RuntimeException | Error failure) {

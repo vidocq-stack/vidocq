@@ -194,7 +194,9 @@ public void add(Book book) {
 ====
 *Why it exists.* `@GeneratedValue` without a strategy takes its numbers from a table, `SEQUENCE`, by blocks of 50. A block is taken on a connection of its own and committed at once, so that two transactions never wait for each other. While your transaction holds one connection, the block needs another one.
 
-*What you observe.* Nothing, as long as the pool has a free connection. With `vidocq.pool.maxSize=1`, or the `maxSize` of the named pool of the unit, the start stops [.tag-new]#NEW#: _Persistence unit library is on a pool with vidocq.pool.maxSize=1, but a TABLE identifier generator needs at least 2 connections ... Set vidocq.pool.maxSize to 2 or more._ Up to 0.5.0 the application started, and the first `persist` waited five seconds, then failed: _no connection available within PT5S_. Under load, count one more connection than you have transactions at once: that one is not checked.
+*What you observe.* Nothing, as long as the pool has a free connection. With `vidocq.pool.maxSize=1`, or the `maxSize` of the named pool of the unit, the start stops [.tag-new]#NEW#: _Persistence unit library is on a pool with vidocq.pool.maxSize=1, but a TABLE identifier generator needs at least 2 connections ... Set vidocq.pool.maxSize to 2 or more._ Up to 0.5.0 the application started, and the first `persist` waited five seconds, then failed: _no connection available within PT5S_. [.tag-new]#NEW# The factory takes that second connection when it starts and keeps it as long as it is open; its generators take their blocks on it, one at a time. The transactions of the unit share the other connections: with `maxSize=2` they have one left, so count one connection more than you have transactions at once. Up to 0.5.0 each block took a connection of the pool for a moment, so that transactions holding every connection of the pool waited for each other until the acquisition timed out, then failed.
+
+*The connection kept for the blocks.* It is an ordinary connection of the pool, held for the life of the factory. With `vidocq.pool.leakDetectionThreshold` set, the pool logs _Pool connection leak suspected_ once for it; it does not take it back, and nothing else follows from the warning. Noether turns its autocommit off and commits each block on it; the pool gives it back with autocommit on, as any connection, when the factory closes. A connection that no longer answers is replaced at the next block, outside the lock the other generators wait on. On Open Liberty (a `non-jta-datasource` with `transactional="false"`) and on Quarkus (Agroal), the integration tests take blocks over several requests on that one handle; other containers, which may reclaim a handle held across requests, are not tested.
 
 The check needs the size in `vidocq.properties` (or another configuration source), next to the URL of that pool. It is not made for a JTA unit whose `non-jta-datasource` names another pool: the blocks are then taken there.
 
@@ -702,6 +704,10 @@ The persistence context, the first level, has no setting: it lives as long as it
 | `jakarta.persistence.cache.retrieveMode`, `jakarta.persistence.cache.storeMode`
 | `USE`, `USE`
 | How the entity managers use it. On the unit [.tag-new]#NEW#, the modes each entity manager of the unit starts with; an entity manager, a `find` or a query can still change them: <<hints>>. A value that is no mode refuses the factory: _Invalid value 'SOMETIMES' for jakarta.persistence.cache.retrieveMode_. Up to 0.5.0 they were ignored on the unit.
+
+| `io.vidocq.noether.jpa.cache.max-entities` [.tag-new]#NEW#
+| `100000`
+| The most entity states the second level holds. Past them it evicts the oldest entries not read lately (an approximation of least recently read). At least `1`; another value refuses the factory: _The property io.vidocq.noether.jpa.cache.max-entities must be a positive integer, not '0'_. <<cache-size-explained,How are they counted?>>
 |===
 
 [#shared-cache-explained%collapsible]
@@ -723,7 +729,19 @@ The persistence context, the first level, has no setting: it lives as long as it
 
 *When it is wrong.* The cache is in the memory of one process. A change made by another instance of the application, by a script or by `psql` is not seen: `find` keeps returning the old values until `factory.getCache().evictAll()`, or a restart. Keep it for what never changes, or changes through this application alone.
 
-*What it does not cover.* It has no size limit and no expiry: do not put a table of millions of rows in it. It connects to no external cache.
+*What it does not cover.* It has no expiry, and its size is bounded by `io.vidocq.noether.jpa.cache.max-entities` alone: do not put a table of millions of rows in it. It connects to no external cache.
+====
+
+[#cache-size-explained%collapsible]
+.io.vidocq.noether.jpa.cache.max-entities: how are the entity states counted?
+====
+*Why it exists.* The second level keeps, for each entity it caches, a copy of that entity and of every entity it reaches through an association that was loaded. Up to 0.5.0 nothing bounded it: a parent with thousands of children, each with the parent's collection loaded, filled the memory of the process with a copy of the whole family for each child.
+
+*How they are counted.* One state for each entity of each copy. A `find` of an order with its 10 lines loaded keeps 11 states; each line found on its own, with its order and the 10 lines reached through it, keeps 11 more.
+
+*What you observe.* Nothing, as long as the cache holds fewer states. Past the bound, the oldest entries not read since the eviction last passed them are evicted, which comes close to least recently read: a `find` of one of them runs its SQL again, and `Cache.contains` answers `false`. A single entry larger than the bound is not kept at all.
+
+*When to change it.* Raise it when the cache hit rate drops on a large data set and memory allows; lower it to hold fewer entities. It counts entity states, not bytes: the size of each state, a large `@Lob` or a long element collection, is not bounded. A commit that changes an entity evicts the entries that hold it, whatever their number.
 ====
 
 [#timeouts]

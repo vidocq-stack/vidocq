@@ -192,7 +192,7 @@ class IdGenerationTest {
     }
 
     @Test
-    void concurrentEntityManagersNeverShareAnIdentifier() throws Exception { // no lock across the round trip
+    void concurrentEntityManagersNeverShareAnIdentifier() throws Exception { // one caller at a time fetches a block
         Set<Long> ids = ConcurrentHashMap.newKeySet();
         try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
             List<Future<?>> futures = new ArrayList<>();

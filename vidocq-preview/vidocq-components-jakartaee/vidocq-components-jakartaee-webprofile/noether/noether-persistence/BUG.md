@@ -98,6 +98,62 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
   entry (a trailing comma), a single segment, an empty segment, a JDK package or an unknown JDK class stops the unit
   from starting. The configuration page lists what is accepted.
 
+## BUG-20261214-12 — Transactions that hold every connection of the pool stall on the next block of a TABLE generator
+
+- **Date**: 2026-12-14 (found on 0.5.0)
+- **Status**: FIXED on branch `fix/noether-id-and-cache-bounds`
+- **Symptom**: with a pool of N connections and N transactions that persist entities with a TABLE identifier
+  (`GenerationType.TABLE`, or `AUTO` on a non-UUID identifier without a named sequence), the transactions that need a
+  new block at the same time all wait, then fail after the acquire timeout of the pool (`PT5S` by default):
+  _Unable to generate the identifier of …, which failed: no connection available within PT5S_, and roll back. Every
+  other request of the unit waits meanwhile. It comes back at each block boundary (every 50 identifiers by default).
+- **Repro**: `TableAllocationTest.transactionsHoldingWhatThePoolLeavesThemStillGetANewBlock` (a pool of 3
+  connections, the transactions take every connection it hands out, and each needs a block at once) and
+  `TableAllocationTest.concurrentCallersWaitForOneNewBlockInsteadOfEachFetchingOne` (16 callers, one block of 50).
+- **Cause**: a block is committed on a connection of its own (BUG-20261018-04), which `IdGenerators` took from the pool
+  of the unit at each block, while the persisting transaction kept its own connection. Nothing serialised the refills:
+  every caller that found the block exhausted fetched one, each asking the pool for one more connection, which none of
+  the waiting transactions gave back.
+- **Fix**: one caller at a time fetches the next block of a generator, under a `ReentrantLock` (virtual threads park on
+  it); the others wait and take their values from that block. The table generators of a factory allocate on one
+  connection (`AllocationConnection`), taken when the factory starts, kept until it closes (closed before its pool).
+  An allocation rolls back whatever stops it, an error included. One that fails on a connection that no longer answers
+  runs once more on a new connection, acquired outside the lock that the generators share; a connection that could not
+  be taken at start, whatever the data source threw, is taken the same way by the first allocation: a unit that
+  started without a connection still does (the pool-size check of BUG-20261018-04 is unchanged).
+- **What users notice**: a unit with a table generator keeps one connection of its pool (or of its non-JTA data source
+  for a JTA unit) for the life of the factory; its transactions share the others: with a pool of 2, they have one.
+  The minimum of two connections (BUG-20261018-04) is unchanged. With `vidocq.pool.leakDetectionThreshold` set, the
+  Mansart pool logs one leak warning for the kept connection and does not take it back. Autocommit is off on it while
+  Noether keeps it; the pool turns it back on when the factory gives it back. Taking blocks over several requests on
+  that handle is tested on Open Liberty (`TableGeneratorIT`) and Quarkus (`TableGeneratorTest`); other containers are
+  not.
+
+## BUG-20261214-13 — The shared cache grows without a bound and walks every graph at each write commit
+
+- **Date**: 2026-12-14 (found on 0.5.0)
+- **Status**: FIXED on branch `fix/noether-id-and-cache-bounds`
+- **Symptom**: the second-level cache keeps, for each cached root, a copy of every entity reachable through a loaded
+  association. A component of N entities connected both ways (a parent and its children, the collection loaded) keeps
+  N copies of N + 1 entities, never released but by a conflicting write or `evictAll()`: an application whose users
+  create related rows can exhaust the heap. Each commit that changes something, and each `evict`, walked every node
+  of every cached graph.
+- **Repro**: `SecondLevelCacheBoundTest`: 20 entries stored in a cache bounded to 5 entity states all stayed;
+  `aGraphReadSinceItWasStoredIsEvictedAfterTheOthers`, `aGraphLargerThanTheBoundIsNotStored`,
+  `concurrentStoresReadsEvictionsAndCommitsKeepTheBoundAndTheirCount`, `theBoundIsAPropertyOfTheUnit`.
+- **Cause**: `SecondLevelCache.entries` was a plain `ConcurrentHashMap` with no size, no eviction, and invalidation by
+  `removeIf` over the whole map.
+- **Fix**: the cache holds at most `io.vidocq.noether.jpa.cache.max-entities` entity states (100 000 by default, an
+  entity counted once in each graph that holds it); past them it evicts the oldest graphs, a graph read since the
+  eviction last passed it getting a second chance (a clock, an approximation of least recently read). A graph larger
+  than the bound is not stored, and its copy stops as soon as it would be. An index from each cached entity to the
+  roots of the graphs that hold it replaces the walks of a write commit, `evict(Class, Object)` and `invalidate`;
+  `evict(Class)` walks that index. Reads take no lock; stores and evictions take one `ReentrantLock`. A value that is
+  not a positive integer refuses the factory. The bound counts entity states, not bytes: a large `@Lob` or element
+  collection in a state is not bounded.
+- **Left as is**: each graph still copies its closure, so a connected component costs up to N × (N + 1) states until
+  the bound evicts it; sharing the nodes between graphs would remove the square, at the price of reference counting.
+
 ## BUG-20261204-60 — A `Serializable` attribute gets a character column from schema generation
 
 - **Date**: 2026-12-04 (found on 0.5.0, Vidocq/vidocq#942)

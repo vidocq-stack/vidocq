@@ -40,19 +40,28 @@ import java.util.Calendar;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.SequencedSet;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.UnaryOperator;
 
-/** A factory-scoped, thread-safe cache of immutable entity-state graphs (§3.10). */
+/**
+ * A factory-scoped, thread-safe cache of immutable entity-state graphs (§3.10). Reads take no lock; stores and
+ * evictions take one lock, under which an index from each cached entity to the graphs that hold it finds what a
+ * change evicts without walking the whole cache. The graphs hold a bounded number of entity states together
+ * (BUG-20261214-13); past it, an approximation of least recently read (a second chance) picks what goes.
+ */
 final class SecondLevelCache implements Cache {
 
     private static final System.Logger LOG = System.getLogger(SecondLevelCache.class.getName());
@@ -77,13 +86,48 @@ final class SecondLevelCache implements Cache {
     record Publication(Map<EntityKey, Graph> graphs, Set<EntityKey> changed, long expectedGeneration) {
     }
 
+    /** A cached graph, and whether it was read since the eviction last passed it: its second chance. */
+    private static final class Entry {
+        private final Graph graph;
+        private volatile boolean read;
+
+        Entry(Graph graph) {
+            this.graph = graph;
+        }
+    }
+
+    /** The entity states the cache holds when the unit does not set {@code io.vidocq.noether.jpa.cache.max-entities}. */
+    static final int DEFAULT_MAX_STATES = 100_000;
+
     private final MappedUnit mapping;
     private final SharedCacheMode mode;
     private final boolean holdsEntities;
-    private final ConcurrentMap<EntityKey, Graph> entries = new ConcurrentHashMap<>();
+    /** The most entity states the cached graphs hold together: an entity counts once in each graph that holds it. */
+    private final int maxStates;
+    /** The cached graphs by their root: read without a lock, changed under {@link #writes} only. */
+    private final ConcurrentMap<EntityKey, Entry> entries = new ConcurrentHashMap<>();
     private final AtomicLong generation = new AtomicLong();
+    private final ReentrantLock writes = new ReentrantLock();
+    /** The roots of the cached graphs, oldest first, which the eviction passes in turn (guarded by writes). */
+    private final SequencedSet<EntityKey> order = new LinkedHashSet<>();
+    /** For each entity a cached graph holds, the roots of the graphs that hold it (guarded by writes). */
+    private final Map<EntityKey, Set<EntityKey>> holders = new HashMap<>();
+    /** The entity states the cached graphs hold together (guarded by writes). */
+    private int states;
 
     SecondLevelCache(MappedUnit mapping, SharedCacheMode mode) {
+        this(mapping, mode, DEFAULT_MAX_STATES);
+    }
+
+    /**
+     * BUG-20261214-13: a cache that holds at most {@code maxStates} entity states. Past them it evicts the oldest graphs
+     * that were not read since the eviction last passed them; a graph larger than that is not stored.
+     */
+    SecondLevelCache(MappedUnit mapping, SharedCacheMode mode, int maxStates) {
+        if (maxStates < 1) {
+            throw new IllegalArgumentException("maxStates must be positive: " + maxStates);
+        }
+        this.maxStates = maxStates;
         this.mapping = mapping;
         this.mode = mode == SharedCacheMode.UNSPECIFIED ? SharedCacheMode.ENABLE_SELECTIVE : mode;
         boolean any = false;
@@ -128,15 +172,18 @@ final class SecondLevelCache implements Cache {
             return Optional.empty();
         }
         EntityKey key = new EntityKey(requested.root(), id);
-        Graph graph = entries.get(key);
-        if (graph == null || !matches(requested, graph) || reachesUnloadedReference(graph, context)) {
+        Entry entry = entries.get(key);
+        if (entry == null || !matches(requested, entry.graph) || reachesUnloadedReference(entry.graph, context)) {
             return Optional.empty();
         }
         try {
-            Object result = restoreGraph(graph, context);
+            Object result = restoreGraph(entry.graph, context);
+            if (!entry.read) {
+                entry.read = true; // a volatile write once per pass of the eviction, not on every hit
+            }
             return result != null && requested.model().javaType().isInstance(result) ? Optional.of(result) : Optional.empty();
         } catch (UnsupportedState unsupported) {
-            entries.remove(key, graph);
+            discard(key, entry);
             LOG.log(System.Logger.Level.DEBUG, "Discarding unsupported cached state for " + key, unsupported);
             return Optional.empty();
         }
@@ -235,12 +282,104 @@ final class SecondLevelCache implements Cache {
         return new Graph(key(type, instance), Map.copyOf(nodes));
     }
 
+    /**
+     * Stores {@code graph} unless the cache changed since {@code expectedGeneration}. Every change increments the
+     * generation before it takes the lock to evict, so a graph stored first is evicted by that change if it holds what
+     * changed.
+     */
     private void store(Graph graph, long expectedGeneration) {
-        if (generation.get() == expectedGeneration) {
-            entries.put(graph.root(), graph);
+        writes.lock();
+        try {
             if (generation.get() != expectedGeneration) {
-                entries.remove(graph.root(), graph);
+                return;
             }
+            removeRoot(graph.root()); // capture refuses a graph larger than the bound: the eviction below ends
+            entries.put(graph.root(), new Entry(graph));
+            order.add(graph.root());
+            for (EntityKey node : graph.nodes().keySet()) {
+                holders.computeIfAbsent(node, k -> new HashSet<>()).add(graph.root());
+            }
+            states += graph.nodes().size();
+            evictBeyondBound();
+        } finally {
+            writes.unlock();
+        }
+    }
+
+    /**
+     * Evicts the oldest graphs until the bound holds again; a graph read since the eviction last passed it gets a
+     * second chance, once per call. Called under the lock.
+     */
+    private void evictBeyondBound() {
+        int secondChances = order.size();
+        while (states > maxStates) {
+            EntityKey oldest = order.getFirst();
+            Entry entry = entries.get(oldest);
+            if (entry.read && secondChances > 0) {
+                secondChances--;
+                entry.read = false;
+                order.removeFirst();
+                order.addLast(oldest);
+            } else {
+                removeRoot(oldest);
+            }
+        }
+    }
+
+    /** Removes the graph of {@code root} and its bookkeeping, if one is cached. Called under the lock. */
+    private void removeRoot(EntityKey root) {
+        Entry removed = entries.remove(root);
+        if (removed == null) {
+            return;
+        }
+        order.remove(root);
+        for (EntityKey node : removed.graph.nodes().keySet()) {
+            Set<EntityKey> roots = holders.get(node);
+            roots.remove(root);
+            if (roots.isEmpty()) {
+                holders.remove(node);
+            }
+        }
+        states -= removed.graph.nodes().size();
+    }
+
+    /** Removes every graph that holds {@code node}. Called under the lock. */
+    private void removeHolders(EntityKey node) {
+        Set<EntityKey> roots = holders.get(node);
+        if (roots != null) {
+            List.copyOf(roots).forEach(this::removeRoot);
+        }
+    }
+
+    /** Removes {@code entry} if it is still the graph cached for {@code root}. */
+    private void discard(EntityKey root, Entry entry) {
+        writes.lock();
+        try {
+            if (entries.get(root) == entry) {
+                removeRoot(root);
+            }
+        } finally {
+            writes.unlock();
+        }
+    }
+
+    /** The entity states the cached graphs hold together. */
+    int heldStates() {
+        writes.lock();
+        try {
+            return states;
+        } finally {
+            writes.unlock();
+        }
+    }
+
+    /** The sizes of the index of the cached entities, of the eviction order and of the cached graphs. */
+    int[] bookkeeping() {
+        writes.lock();
+        try {
+            return new int[] {holders.size(), order.size(), entries.size()};
+        } finally {
+            writes.unlock();
         }
     }
 
@@ -272,8 +411,12 @@ final class SecondLevelCache implements Cache {
         }
         if (!publication.changed().isEmpty()) {
             generation.incrementAndGet();
-            entries.entrySet().removeIf(entry -> entry.getValue().nodes().keySet().stream()
-                .anyMatch(publication.changed()::contains));
+            writes.lock();
+            try {
+                publication.changed().forEach(this::removeHolders);
+            } finally {
+                writes.unlock();
+            }
         }
         long publishGeneration = publication.expectedGeneration() + (publication.changed().isEmpty() ? 0 : 1);
         publication.graphs().values().forEach(graph -> store(graph, publishGeneration));
@@ -281,12 +424,25 @@ final class SecondLevelCache implements Cache {
 
     void invalidate(EntityKey key) {
         generation.incrementAndGet();
-        entries.entrySet().removeIf(entry -> entry.getValue().nodes().containsKey(key));
+        writes.lock();
+        try {
+            removeHolders(key);
+        } finally {
+            writes.unlock();
+        }
     }
 
     void invalidateAll() {
         generation.incrementAndGet();
-        entries.clear();
+        writes.lock();
+        try {
+            entries.clear();
+            order.clear();
+            holders.clear();
+            states = 0;
+        } finally {
+            writes.unlock();
+        }
     }
 
     @Override
@@ -295,8 +451,8 @@ final class SecondLevelCache implements Cache {
         if (type == null || primaryKey == null || !enabled(type)) {
             return false;
         }
-        Graph graph = entries.get(new EntityKey(type.root(), type.key(primaryKey)));
-        return graph != null && matches(type, graph);
+        Entry entry = entries.get(new EntityKey(type.root(), type.key(primaryKey)));
+        return entry != null && matches(type, entry.graph);
     }
 
     private boolean matches(MappedEntity requested, Graph graph) {
@@ -321,8 +477,12 @@ final class SecondLevelCache implements Cache {
         }
         Class<?> root = type.root();
         generation.incrementAndGet();
-        entries.entrySet().removeIf(entry -> entry.getValue().nodes().keySet().stream()
-            .anyMatch(key -> key.root() == root));
+        writes.lock();
+        try {
+            holders.keySet().stream().filter(key -> key.root() == root).toList().forEach(this::removeHolders);
+        } finally {
+            writes.unlock();
+        }
     }
 
     @Override
@@ -358,6 +518,9 @@ final class SecondLevelCache implements Cache {
         EntityKey key = key(type, instance);
         if (nodes.containsKey(key)) {
             return;
+        }
+        if (nodes.size() >= maxStates) {
+            throw new UnsupportedState(); // a graph larger than the cache: it would not be stored, stop copying it
         }
         List<Object> values = new ArrayList<>(type.model().attributes().size());
         for (int i = 0; i < type.model().attributes().size(); i++) {
