@@ -1,5 +1,22 @@
 # BUG.md — Ibarra
 
+## BUG-20261214-04 · 2026-12-14 · A tag file's jsp:element wrote a computed name that is not an XML name
+
+- Symptom: in a tag file, `<jsp:element name="${tag}">body</jsp:element>` wrote the value of `tag` as it came.
+  A page that passed a request value to the tag (`<t:wrap tag="${param.level}"/>`) let the client choose the
+  markup: `level=img src=x onerror=alert(1)` wrote `<img src=x onerror=alert(1)>body</img src=x onerror=alert(1)>`,
+  a script in the page. The same action in a page already refused such a name with `Invalid XML name`. A
+  `jsp:attribute` of a tag file's `jsp:element` also wrote its name without a check (`name='a onclick'`).
+- Repro: `TagGenerationTest.dynamicElementRejectsAComputedNameThatIsNotAnXmlName` and
+  `TagGenerationTest.dynamicElementRejectsANamedAttributeThatIsNotAnXmlName` (`ibarra-compiler`).
+- Cause: `TagFileCompiler.dynamicElement` wrote the value of the `name` expression (EL or scriptlet) straight into
+  the response, without the XML name check that `PageGenerator` applies through its generated `_jspxXmlName`, and
+  wrote the names of its `jsp:attribute` children without the translation check that pages apply.
+- Status: FIXED on `fix/ibarra-tagfile-element-name`. The check lives in one class, `XmlNames`, that both generators
+  use. A tag file's `jsp:element` name goes through the generated `_jspxXmlName` before it is written, which throws
+  `IllegalArgumentException("Invalid XML name: …")` from `doTag()`, as a page does; a `jsp:attribute` name that is not
+  an XML name fails translation of the tag file.
+
 ## BUG-20261210-172 · 2026-12-10 · A relative page dispatch split on a decoded '?' of the request path
 
 - Symptom: a page served by a `jsp-file` servlet on `/p/*` includes the relative `view`; `/p/admin` is another

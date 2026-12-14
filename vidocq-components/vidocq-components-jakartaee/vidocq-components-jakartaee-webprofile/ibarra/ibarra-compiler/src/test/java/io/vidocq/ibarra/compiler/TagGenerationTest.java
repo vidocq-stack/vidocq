@@ -1534,6 +1534,26 @@ class TagGenerationTest {
         assertTrue(output.contains("<element1>body</element1>"), output);
     }
 
+    @Test void dynamicElementRejectsAComputedNameThatIsNotAnXmlName() throws Exception {
+        var options = new GenerationOptions(List.of(), Map.of(), false, Map.of(
+                "/WEB-INF/tags/sample.tag", "<%@ attribute name='tag' %><jsp:element name=\"${tag}\">body</jsp:element>"
+                        .getBytes(StandardCharsets.UTF_8)), Map.of());
+
+        var output = render("<%@ taglib prefix='t' tagdir='/WEB-INF/tags' %>"
+                + "<% try { %><t:sample tag='img src=x onerror=alert(1)'/><% } catch (IllegalArgumentException rejected) {"
+                + " out.write(rejected.getMessage()); } %>", false, options);
+
+        assertEquals("Invalid XML name: img src=x onerror=alert(1)", output);
+    }
+
+    @Test void dynamicElementRejectsANamedAttributeThatIsNotAnXmlName() {
+        var tag = compileTagFile("<jsp:element name='p'><jsp:attribute name='a onclick'>v</jsp:attribute></jsp:element>")
+                .libraries().get("urn:jsptagdir:/WEB-INF/tags").tags().get("sample");
+
+        assertTrue(tag.unsupportedMetadata(), tag.unsupportedReason());
+        assertTrue(tag.unsupportedReason().contains("Invalid element attribute: a onclick"), tag.unsupportedReason());
+    }
+
     @Test void bufferedIterationsRetainContentUntilTheHandlerClearsIt() throws Exception {
         assertEquals("[ia][iaa]",render("<x:bufferedRepeat>a</x:bufferedRepeat>"));
     }

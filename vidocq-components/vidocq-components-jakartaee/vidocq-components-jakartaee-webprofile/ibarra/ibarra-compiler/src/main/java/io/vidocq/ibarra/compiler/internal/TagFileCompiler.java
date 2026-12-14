@@ -916,11 +916,13 @@ public final class TagFileCompiler {
         }
         if (explicitBody != null) content = explicitBody;
         String name = "_jspxTagFileElementName" + index;
-        var source = new StringBuilder("String ").append(name).append(" = ").append(actionValue(rawName, action.location())).append(";\n")
+        var source = new StringBuilder("String ").append(name).append(" = ").append(XmlNames.checked(actionValue(rawName, action.location()))).append(";\n")
                 .append("out.write(\"<\"); out.write(").append(name).append(");\n");
         for (var attribute : attributes) {
             String attrName = attribute.attributes().get("name");
             if (attrName == null || attrName.isBlank()) throw new PageParseException(attribute.location(), "jsp:attribute requires a name");
+            if (!XmlNames.isName(attrName))
+                throw new PageParseException(attribute.location(), "Invalid element attribute: " + attrName);
             String value = literalAttributeValue(attribute.children(), attribute.location());
             source.append(OUT_WRITE).append(JavaSource.quote(" " + attrName + "=\"")).append(");\n")
                     .append(OUT_WRITE).append(JavaSource.quote(value.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;"))).append(");\n")
@@ -1431,6 +1433,7 @@ public final class TagFileCompiler {
         if (tag.dynamicAttributesName() != null)
             source.append("@Override public void setDynamicAttribute(String uri, String localName, Object value) throws JspException {\n")
                     .append("if (uri == null || uri.isEmpty()) ").append(tag.dynamicAttributesName()).append(".put(localName, value);\n}\n");
+        if (tag.body().contains(XmlNames.CHECK_METHOD + "(")) source.append(XmlNames.CHECK_METHOD_SOURCE);
         source.append(tag.declarations())
                 .append("@Override public void doTag() throws java.io.IOException, jakarta.servlet.jsp.JspException {\n")
                 .append("var jspContext = getJspContext();\n")

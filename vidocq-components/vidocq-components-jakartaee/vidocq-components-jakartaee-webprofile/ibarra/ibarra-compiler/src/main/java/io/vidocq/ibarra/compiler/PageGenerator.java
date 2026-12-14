@@ -285,7 +285,7 @@ public final class PageGenerator {
             result.add("private static String _jspxText(Object value) { return value == null ? \"\" : String.valueOf(value); }\n");
             result.add("private static Object _jspxBean(jakarta.servlet.jsp.PageContext context, String name) throws jakarta.servlet.ServletException { Object bean = context.findAttribute(name); if (bean == null) throw new jakarta.servlet.ServletException(\"No bean named \" + name); return bean; }\n");
             result.add("private static String _jspxAttribute(String value) { return value.replace(\"&\", \"&amp;\").replace(\"\\\"\", \"&quot;\").replace(\"<\", \"&lt;\"); }\n");
-            result.add("private static String _jspxXmlName(String value) { if (!value.matches(\"[\\\\p{L}_][\\\\p{L}\\\\p{N}\\\\p{M}_.:-]*\")) throw new IllegalArgumentException(\"Invalid XML name: \" + value); return value; }\n");
+            result.add(XmlNames.CHECK_METHOD_SOURCE);
             result.add("private static String _jspxParameter(String path, String name, Object value) { return path + (path.contains(\"?\") ? \"&\" : \"?\") + java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8) + \"=\" + java.net.URLEncoder.encode(_jspxText(value), java.nio.charset.StandardCharsets.UTF_8); }\n");
             if (needsBeanNameSupport) result.add("private static Object _jspxInstantiateBean(ClassLoader loader, String name) throws java.io.IOException, jakarta.servlet.ServletException { try { return Class.forName(name, true, loader).getConstructor().newInstance(); } catch (ClassNotFoundException missingClass) { String resource = name.replace('.', '/') + \".ser\"; try (var stream = loader.getResourceAsStream(resource)) { if (stream == null) throw new jakarta.servlet.ServletException(missingClass); try (var input = new java.io.ObjectInputStream(stream) { @Override protected Class<?> resolveClass(java.io.ObjectStreamClass descriptor) throws java.io.IOException, ClassNotFoundException { try { return Class.forName(descriptor.getName(), false, loader); } catch (ClassNotFoundException missingType) { return super.resolveClass(descriptor); } } }) { return input.readObject(); } catch (ClassNotFoundException failure) { throw new jakarta.servlet.ServletException(failure); } } } catch (ReflectiveOperationException failure) { throw new jakarta.servlet.ServletException(failure); } }\n");
         }
@@ -1495,7 +1495,7 @@ public final class PageGenerator {
         private void dynamicElement(PageNode.Element node) {
             allowed(node, Set.of("name"));
             String variable = "_jspxElement" + serial++;
-            body.add(STRING_DECLARATION + variable + " = _jspxXmlName(_jspxText(" + value(required(node, "name"), node.location(), false) + CLOSE_CALL, node.location());
+            body.add(STRING_DECLARATION + variable + " = " + XmlNames.CHECK_METHOD + "(_jspxText(" + value(required(node, "name"), node.location(), false) + CLOSE_CALL, node.location());
             body.add("out.write(\"<\" + " + variable + ");\n", node.location());
             var content = new ArrayList<PageNode>();
             var names = new HashSet<String>();
@@ -1523,7 +1523,7 @@ public final class PageGenerator {
         private void dynamicElementAttribute(PageNode.Element attribute, Set<String> names) {
             allowed(attribute, Set.of("name", "trim"));
             String name = required(attribute, "name");
-            if (!name.matches("[\\p{L}_][\\p{L}\\p{N}\\p{M}_.:-]*") || !names.add(name))
+            if (!XmlNames.isName(name) || !names.add(name))
                 throw error(attribute.location(), "Invalid or duplicate element attribute: " + name);
             String captured = "_jspxAttribute" + serial++;
             String writer = "_jspxBody" + serial++;
