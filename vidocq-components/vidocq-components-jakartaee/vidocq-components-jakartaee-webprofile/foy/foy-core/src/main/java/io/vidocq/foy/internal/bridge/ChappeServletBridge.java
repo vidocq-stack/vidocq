@@ -555,6 +555,16 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         return new Resolution(path, 0);
     }
 
+    /**
+     * Begins the access of the session the request names (section 7.6). The form of a FORM login action is read
+     * first (BUG-20261214-27): a session in use never makes room at the live session limit, and a login form sent
+     * slowly on each of many anonymous sessions would keep every new visitor out for as long as it arrives.
+     */
+    private void accessRequestedSession(HttpServletRequestImpl req, String requestPath) {
+        if (servletContext.security().readsLoginFormFirst(requestPath, req.isSecure())) req.readFormBodyFirst();
+        req.accessRequestedSession();
+    }
+
     /** The directory redirect of the container default servlet (section 10.10). */
     private Response redirected(Incoming incoming, String redirect) {
         HttpServletResponseImpl res = incoming.res();
@@ -564,7 +574,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         redirected.bindResponse(res);
         // A client tracked by URL keeps its session across the redirect.
         redirected.setUrlSessionId(incoming.urlSessionId());
-        redirected.accessRequestedSession();
+        accessRequestedSession(redirected, incoming.requestPath());
         // Inside the request listeners: a denial may dispatch an error page or a login page
         // (BUG-20261011-07).
         return insideRequestListeners(redirected, () -> {
@@ -589,7 +599,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         req.setCanonicalPath(path);
         req.bindResponse(res);
         req.setUrlSessionId(incoming.urlSessionId());
-        req.accessRequestedSession();
+        accessRequestedSession(req, incoming.requestPath());
         String requestPath = incoming.requestPath();
         try (var listeners = new RequestListeners(req)) {
             // The original path, then the welcome target it may have resolved to, as in the main branch.
@@ -650,7 +660,7 @@ public final class ChappeServletBridge implements Handler, RequestDispatcherImpl
         FilterRegistry.Chain requestChain = filterRegistry.chain(path, DispatcherType.REQUEST, m.servletName());
         req.setAsyncSupported(m.asyncSupported() && requestChain.asyncSupported());
         req.setUrlSessionId(incoming.urlSessionId());
-        req.accessRequestedSession();
+        accessRequestedSession(req, incoming.requestPath());
 
         // requestDestroyed fires exactly once on every way out, an Error thrown by the application
         // included (the CDI request and session scope listeners unbind there).

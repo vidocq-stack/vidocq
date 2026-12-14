@@ -19,25 +19,37 @@
  */
 package io.vidocq.foy.internal.security;
 
+import io.vidocq.chappe.api.Body;
+import io.vidocq.chappe.api.Headers;
+import io.vidocq.chappe.api.HttpMethod;
+import io.vidocq.chappe.api.HttpVersion;
+import io.vidocq.chappe.api.Request;
 import io.vidocq.foy.internal.LogCapture;
 import io.vidocq.foy.internal.boot.DeployOptions;
 import io.vidocq.foy.internal.boot.WebAppModel;
 import io.vidocq.foy.internal.http.RequestLimits;
+import io.vidocq.foy.internal.boot.WebAppModel.ListenerDecl;
 import io.vidocq.foy.internal.boot.WebAppModel.ServletDecl;
 import io.vidocq.foy.internal.session.SessionManager;
 import io.vidocq.foy.internal.webxml.SecurityDefs.LoginConfigDef;
 import io.vidocq.foy.internal.webxml.SecurityDefs.SecurityConstraintDef;
 import io.vidocq.foy.spi.security.IdentityStore;
+import jakarta.servlet.ServletRequestEvent;
+import jakarta.servlet.ServletRequestListener;
 import jakarta.servlet.http.HttpServlet;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -471,6 +483,167 @@ class FormAuthenticationEndToEndTest {
             assertEquals(3, app.deployment.sessionManager().store().size());
             assertEquals("user=alice type=FORM cart=null", app.get("/secure/page").body());
         }
+    }
+
+    /**
+     * BUG-20261214-27: a login form whose body arrives slowly does not hold its session in use while it is read. At
+     * the limit, a session in use never makes room; a client that trickled the body of a login on each of its
+     * anonymous sessions kept every new visitor out ({@code 503}) for as long as it kept sending.
+     */
+    @Test
+    void aLoginFormStillArrivingDoesNotHoldItsSessionInUse() throws Exception {
+        // The body closes first: it releases a read still waiting before the executor waits for its task.
+        try (var app = formAppWithSessionLimit(1); var executor = Executors.newVirtualThreadPerTaskExecutor();
+             var body = new TrickledBody("j_username=alice&j_password=a-secret")) {
+            app.get("/secure/page");
+            String session = app.sessionId();
+            var login = executor.submit(() -> app.deployment.handler().handle(new LoginRequest(session, body)));
+            assertTrue(body.reading.await(10, TimeUnit.SECONDS), "the container reads the login form");
+
+            var visitor = app.getWithoutCookies("/secure/page");
+
+            assertEquals(200, visitor.statusCode(), "a new visitor gets a session while the form arrives");
+            assertEquals("LOGIN PAGE", visitor.body());
+            body.release.countDown();
+            assertEquals(302, login.get(10, TimeUnit.SECONDS).status().code(), "the login itself succeeds");
+        }
+    }
+
+    /**
+     * BUG-20261214-27: a login form above maxFormBodySize is refused as before, the credentials never validated,
+     * although the container now reads it before the session access. The refusal fails the security check closed,
+     * which answers {@code 500}, as it did when the form was read inside the check.
+     */
+    @Test
+    void aLoginFormAboveTheFormBodyLimitIsStillRefused() throws Exception {
+        var calls = new AtomicInteger();
+        IdentityStore counting = (user, password) -> {
+            calls.incrementAndGet();
+            return SecureApp.USERS.validate(user, password);
+        };
+        var model = formModel(List.of(constraint(List.of("/secure/*"), List.of(), List.of(), List.of("admin"), null)));
+        try (var app = new SecureApp(model, DeployOptions.defaults(SecureApp.class.getClassLoader())
+                .withSecurity(SecuritySettings.DEFAULTS.withIdentityStore(counting))
+                .withRequestLimits(RequestLimits.DEFAULTS.withMaxFormBodySize(64)))) {
+            app.get("/secure/page");
+            var refused = app.postForm("/j_security_check", "j_username=alice&j_password=a-secret&f=" + "x".repeat(64));
+            assertEquals(500, refused.statusCode());
+            assertEquals(0, calls.get(), "the credentials are never validated");
+            assertEquals("LOGIN PAGE", app.get("/secure/page").body(), "not logged in");
+            assertEquals(302, app.postForm("/j_security_check", "j_username=alice&j_password=a-secret").statusCode());
+        }
+    }
+
+    /** Sets UTF-8 as the request encoding of every request, as a listener may before any parameter is read. */
+    public static class Utf8Requests implements ServletRequestListener {
+        @Override public void requestInitialized(ServletRequestEvent event) {
+            try {
+                event.getServletRequest().setCharacterEncoding("UTF-8");
+            } catch (java.io.UnsupportedEncodingException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    /**
+     * BUG-20261214-27: the login form is read before the request listeners run, but decoded only when the
+     * credentials are asked for: an encoding a listener sets still applies to non-ASCII credentials.
+     */
+    @Test
+    void anEncodingARequestListenerSetsStillAppliesToTheLoginForm() throws Exception {
+        try (var app = nonAsciiUserApp(true)) {
+            app.get("/secure/page");
+            var login = app.postForm("/j_security_check", NON_ASCII_LOGIN);
+            assertEquals(302, login.statusCode(), "decoded as ISO-8859-1, the credentials would not match: "
+                    + login.body());
+            String page = app.get("/secure/page").body();
+            assertTrue(page.startsWith("user=zo") && page.endsWith(" type=FORM cart=null"), page);
+        }
+    }
+
+    /** Without the listener, the same form is decoded as ISO-8859-1 and the credentials do not match. */
+    @Test
+    void withoutTheListenerTheSameLoginFormIsDecodedAsIso88591() throws Exception {
+        try (var app = nonAsciiUserApp(false)) {
+            app.get("/secure/page");
+            assertEquals("LOGIN ERROR", app.postForm("/j_security_check", NON_ASCII_LOGIN).body());
+        }
+    }
+
+    /** The credentials of the user {@code zoé}, password {@code päss}, encoded in UTF-8. */
+    private static final String NON_ASCII_LOGIN = "j_username=zo%C3%A9&j_password=p%C3%A4ss";
+
+    /** A FORM application whose one user has a non-ASCII name and password, with {@link Utf8Requests} or not. */
+    private static SecureApp nonAsciiUserApp(boolean utf8Listener) {
+        var builder = WebAppModel.builder("/")
+                .servlet(new ServletDecl("page", Page.class, Page::new, List.of("/login", "/error", "/secure/*"),
+                        Map.of(), -1, false))
+                .securityConstraints(List.of(constraint(List.of("/secure/*"), List.of(), List.of(), List.of("admin"),
+                        null)))
+                .loginConfig(new LoginConfigDef("FORM", null, "/login", "/error"));
+        if (utf8Listener) builder.listener(new ListenerDecl(Utf8Requests.class, Utf8Requests::new));
+        IdentityStore users = InMemoryIdentityStore.builder()
+                .user("zoé", "päss".toCharArray(), "admin").build();
+        return new SecureApp(builder.build(), SecuritySettings.DEFAULTS.withIdentityStore(users));
+    }
+
+    /** A form body that signals its first read, then delivers nothing until released. */
+    private static final class TrickledBody extends InputStream {
+        final CountDownLatch reading = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        private final InputStream content;
+        final int length;
+
+        TrickledBody(String form) {
+            byte[] bytes = form.getBytes(StandardCharsets.ISO_8859_1);
+            this.content = new ByteArrayInputStream(bytes);
+            this.length = bytes.length;
+        }
+
+        private void awaitRelease() throws IOException {
+            reading.countDown();
+            try {
+                if (!release.await(10, TimeUnit.SECONDS)) throw new IOException("the body was never released");
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException(e.getMessage());
+            }
+        }
+
+        @Override public int read() throws IOException {
+            awaitRelease();
+            return content.read();
+        }
+
+        @Override public int read(byte[] b, int off, int len) throws IOException {
+            awaitRelease();
+            return content.read(b, off, len);
+        }
+
+        /** Releases a read still waiting: the test never leaves the container's thread parked. */
+        @Override public void close() {
+            release.countDown();
+        }
+    }
+
+    /** {@code POST /j_security_check} with the session cookie {@code session} and the body {@code form}. */
+    private record LoginRequest(String session, TrickledBody form) implements Request {
+        @Override public HttpMethod method() { return HttpMethod.POST; }
+        @Override public URI uri() { return URI.create("/j_security_check"); }
+        @Override public String path() { return "/j_security_check"; }
+        @Override public String query() { return null; }
+        @Override public HttpVersion version() { return HttpVersion.HTTP_1_1; }
+        @Override public Headers headers() {
+            return Headers.builder()
+                    .add("Host", "localhost")
+                    .add("Content-Type", "application/x-www-form-urlencoded")
+                    .add("Content-Length", Integer.toString(form.length))
+                    .add("Cookie", SessionManager.COOKIE_NAME + "=" + session)
+                    .build();
+        }
+        @Override public Body body() { return Body.of(form, form.length); }
+        @Override public Map<String, String> pathParams() { return Map.of(); }
+        @Override public Map<String, String> queryParams() { return Map.of(); }
     }
 
     /** BUG-20261206-110: a target longer than 4,096 characters is not saved, so no session is made for it. */

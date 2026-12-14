@@ -124,6 +124,21 @@ public final class WebSecurity {
     }
 
     /**
+     * Whether a request for {@code canonicalPath} is a login action whose form the container should read before the
+     * request begins the access of its session (BUG-20261214-27): the FORM login action, {@code j_security_check},
+     * whenever the container's FORM mechanism or any {@link RequestAuthentication} runtime is installed (Jakarta
+     * Security, whatever its mechanism: its FORM mechanism answers there; an application servlet mapped there then
+     * gets an empty body). A session in use never makes room at the live session limit, so a login form
+     * read while its session is in use would let a client that sends it slowly hold that session as long as it
+     * likes. A login action refused for want of a confidential transport is not read: its credentials stay unread.
+     */
+    public boolean readsLoginFormFirst(String canonicalPath, boolean secure) {
+        if (refuseAll || !canonicalPath.endsWith(FormAuthenticator.LOGIN_ACTION)) return false;
+        if (!(authenticator instanceof FormAuthenticator) && settings.requestAuthentication() == null) return false;
+        return secure || !constraints.decide(canonicalPath, "POST").confidential();
+    }
+
+    /**
      * Applies the constraint of {@code canonicalPath} and the request method. Returns {@code true}
      * when the request proceeds; otherwise the response is produced (401 challenge, 403, or the
      * mechanism's challenge) and {@code false} is returned. Any exception fails closed: the caller

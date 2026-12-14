@@ -494,6 +494,10 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
             appendPartFields(out, count);
             return true;
         }
+        if (formBodyReadFirst != null || formBodyReadFirstFailure != null) {
+            decodeInto(out, formBodyReadFirst(), formBodyCharset(), count);
+            return true;
+        }
         if (inputStream != null || reader != null || bodyConsumedByContainer) return true;
         if (isFormPost()) {
             decodeInto(out, readFormBody(), formBodyCharset(), count);
@@ -561,6 +565,41 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
             throw new IllegalStateException("the form body exceeds maxFormBodySize (" + cap + " bytes)");
         }
         return new String(raw, StandardCharsets.ISO_8859_1);
+    }
+
+    /** The urlencoded body {@link #readFormBodyFirst()} read, or {@code null}. */
+    private String formBodyReadFirst;
+    /** What {@link #readFormBodyFirst()} failed with, thrown when the parameters are first asked for. */
+    private RuntimeException formBodyReadFirstFailure;
+
+    /**
+     * Reads the urlencoded body of a form POST now, before the request begins the access of its session: a FORM
+     * login action (BUG-20261214-27). A session in use never makes room at the live session limit, and a body sent
+     * slowly would keep it in use for as long as its client likes. Only the bytes are read: they are decoded when the
+     * parameters are first asked for, so a request character encoding set before then (a request listener) still
+     * applies, and a failure of the read (the body over maxFormBodySize, a read that fails or times out) propagates
+     * then, as it would have. From now on the body belongs to the container (section 3.1.1).
+     */
+    public void readFormBodyFirst() {
+        if (formBodyReadFirst != null || formBodyReadFirstFailure != null || bodyConsumedByContainer
+                || inputStream != null || reader != null || !isFormPost()) {
+            return;
+        }
+        boolean locked = encodingLocked;
+        try {
+            formBodyReadFirst = readFormBody();
+        } catch (RuntimeException e) {
+            formBodyReadFirstFailure = e;
+        } finally {
+            encodingLocked = locked;
+        }
+    }
+
+    /** The body {@link #readFormBodyFirst()} read, or its failure; the request encoding no longer changes. */
+    private String formBodyReadFirst() {
+        encodingLocked = true;
+        if (formBodyReadFirstFailure != null) throw formBodyReadFirstFailure;
+        return formBodyReadFirst;
     }
 
     /** Body charset for form parameters; unknown or illegal names fall back to ISO-8859-1. */

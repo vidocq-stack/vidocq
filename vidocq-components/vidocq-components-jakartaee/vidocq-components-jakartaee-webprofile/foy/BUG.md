@@ -1,5 +1,49 @@
 # BUG.md — foy
 
+## BUG-20261214-27 — Login forms sent slowly hold anonymous sessions in use, and new sessions answer `503`
+
+- Date: 2026-12-14.
+- Symptom: a request uses the session it names from the moment the container handles it, before anything reads its
+  body, until its pipeline ends; a session in use never makes room at the live session limit (`maxActiveSessions`,
+  10,000 by default). The container's own FORM login action reads its form in that span. A client without any
+  account opens as many anonymous sessions as the limit (plain GETs of a FORM-protected URL, keeping the cookies),
+  then sends, on each, `POST /j_security_check` with a large `Content-Length` and a body trickled one byte every few
+  seconds (a few HTTP/2 connections with many streams each are enough). Every session stays in use, so every new
+  visitor's challenge or login answers `503` until the client stops. Chappe's `readTimeout` bounds each read, not the
+  whole body, so a byte now and then keeps the read alive. The per-caller bound (BUG-20261214-16) does not apply:
+  these sessions are anonymous and in use.
+- Repro: `FormAuthenticationEndToEndTest.aLoginFormStillArrivingDoesNotHoldItsSessionInUse` (foy-core), on `main`
+  before `fix/foy-anonymous-session-pin`: a FORM application with `maxActiveSessions(1)`, one anonymous session, a
+  login `POST` on it whose body blocks once read; a new visitor then gets `503`.
+- Cause: `ChappeServletBridge` calls `HttpServletRequestImpl.accessRequestedSession()` before the security check,
+  and `FormAuthenticator.processLogin` (or a Jakarta Security FORM mechanism, through `RequestAuthentication`) reads
+  `j_username`/`j_password` afterwards, with the session in use.
+- Fix: the form of a FORM login action is read before the request uses its session. `WebSecurity.readsLoginFormFirst`
+  says when (a path ending in `/j_security_check`, with the container's FORM mechanism or any installed
+  `RequestAuthentication` runtime, such as Jakarta Security whatever its mechanism, and not a plain request a
+  CONFIDENTIAL constraint refuses, whose credentials stay unread); the
+  bridge then calls `HttpServletRequestImpl.readFormBodyFirst()` before `accessRequestedSession()`. Only the bytes
+  are read, under `maxFormBodySize` as before; they are decoded when the parameters are first asked for, so the
+  request encoding a listener sets still applies, and a failure of the read propagates then, once, as before.
+  Alternatives considered: a deadline on the whole form read (Chappe has none; Foy can only check it between reads,
+  each bounded by `readTimeout`) does not close the hole, since the client sends a new request on the same session
+  as soon as one is cut, and the session is free only for that instant; a cap of in-use anonymous sessions per
+  remote address is defeated by many addresses and wrong behind a proxy. `FormAuthenticationEndToEndTest`,
+  `FormAuthenticatorTest.theLoginFormIsReadFirstOnlyAtALoginActionThatAMechanismAnswers`, `RequestBodyStateTest`.
+- Behaviour change: on a `POST` to `j_security_check`, a `ServletRequestListener` that calls `getInputStream()` or
+  `getReader()` gets an empty body (the container consumed it), and so does an application servlet mapped at
+  `*/j_security_check` while the container's FORM mechanism or any Jakarta Security runtime is installed.
+- Not covered (the same exposure, other ways in): a request still uses its session while the application reads its
+  body slowly (an upload, a form posted to a servlet), and so does a login posted to the application's own URL (a
+  Jakarta Security custom FORM mechanism, or a `loginToContinue` whose form posts elsewhere than `j_security_check`).
+  A response larger than the response buffer is written inside the pipeline (`ChappeServletBridge`, before
+  `endRequests`), so a client that reads a large public resource slowly (a trickled TCP window, or HTTP/2
+  `WINDOW_UPDATE`) keeps its anonymous session in use: Chappe's write timeout follows progress, not the whole
+  write. Bounding the total time of a body read or of a response, or rate limiting, stays with the operator, in
+  front of the server. Separately, a login form above `maxFormBodySize` answers `500` (the security check fails
+  closed), not `413`, before and after this fix.
+- Status: Fixed.
+
 ## BUG-20261214-16 — One account fills the live session limit with logged-in sessions, and new sessions answer `503`
 
 - Date: 2026-12-14.

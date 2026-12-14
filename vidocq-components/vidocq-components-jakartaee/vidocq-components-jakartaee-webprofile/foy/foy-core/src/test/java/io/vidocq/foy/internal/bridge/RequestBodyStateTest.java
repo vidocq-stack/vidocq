@@ -133,4 +133,109 @@ class RequestBodyStateTest {
         assertNull(req.getParameter("a"));
         assertEquals(-1, req.getInputStream().read(), "the half-read body is not offered again");
     }
+
+    // ---- The form read before the session access of a FORM login action (BUG-20261214-27) ----
+
+    @Test
+    void aFormReadFirstIsDecodedWhenTheParametersAreAskedFor() throws Exception {
+        var req = form("q=1", "a=1".getBytes(US_ASCII), true);
+        req.readFormBodyFirst();
+        req.readFormBodyFirst();
+        assertEquals("1", req.getParameter("a"), "read once, decoded later");
+        assertEquals("1", req.getParameter("q"));
+        assertEquals(-1, req.getInputStream().read(), "the body belongs to the container");
+    }
+
+    @Test
+    void anEncodingSetAfterTheFormWasReadFirstStillApplies() throws Exception {
+        var req = form(null, "a=%C3%A9".getBytes(US_ASCII), true);
+        req.readFormBodyFirst();
+        req.setCharacterEncoding("UTF-8");
+        assertEquals("UTF-8", req.getCharacterEncoding(), "nothing was decoded yet");
+        assertEquals("é", req.getParameter("a"));
+        req.setCharacterEncoding("ISO-8859-1");
+        assertEquals("UTF-8", req.getCharacterEncoding(), "locked once decoded (section 3.12)");
+    }
+
+    @Test
+    void aFormReadFirstAboveTheCapIsRefusedOnceWhenTheParametersAreAskedFor() throws Exception {
+        ctx.setRequestLimits(RequestLimits.DEFAULTS.withMaxFormBodySize(8));
+        var req = form("q=1", "a=0123456789".getBytes(US_ASCII), true);
+        req.readFormBodyFirst();
+        req.readFormBodyFirst();
+        var e = assertThrows(IllegalStateException.class, () -> req.getParameter("a"));
+        assertTrue(e.getMessage().contains("maxFormBodySize"), e.getMessage());
+        assertEquals("1", req.getParameter("q"), "the query string is still there");
+        assertNull(req.getParameter("a"), "no retry: the refused body stays refused");
+        assertEquals(-1, req.getInputStream().read());
+    }
+
+    @Test
+    void aChunkedFormReadFirstAboveTheCapIsRefusedOnce() {
+        ctx.setRequestLimits(RequestLimits.DEFAULTS.withMaxFormBodySize(8));
+        var req = form(null, "a=0123456789".getBytes(US_ASCII), false);
+        req.readFormBodyFirst();
+        assertThrows(IllegalStateException.class, () -> req.getParameter("a"));
+        assertNull(req.getParameter("a"));
+    }
+
+    @Test
+    void aFailedReadFirstPropagatesOnceWhenTheParametersAreAskedFor() {
+        InputStream failing = new InputStream() {
+            @Override public int read() throws IOException { throw new IOException("connection reset"); }
+            @Override public int read(byte[] b, int off, int len) throws IOException { return read(); }
+        };
+        var headers = Headers.builder().add("Host", "localhost")
+                .add("Content-Type", "application/x-www-form-urlencoded").add("Content-Length", "100").build();
+        var req = new HttpServletRequestImpl(new FakeRequest(HttpMethod.POST, "q=1", headers, Body.of(failing)),
+                ctx, "/", "/f", null);
+        req.readFormBodyFirst();
+        req.readFormBodyFirst();
+        assertThrows(UncheckedIOException.class, () -> req.getParameter("a"));
+        assertEquals("1", req.getParameter("q"));
+        assertNull(req.getParameter("a"));
+    }
+
+    @Test
+    void aGetIsNotReadFirst() throws Exception {
+        var req = new HttpServletRequestImpl(new FakeRequest(HttpMethod.GET, null, Headers.builder()
+                .add("Host", "localhost").add("Content-Type", "application/x-www-form-urlencoded")
+                .add("Content-Length", "3").build(), Body.of(new ByteArrayInputStream("a=1".getBytes(US_ASCII)))),
+                ctx, "/", "/f", null);
+        req.readFormBodyFirst();
+        assertEquals('a', req.getInputStream().read(), "the body is left to the application");
+    }
+
+    @Test
+    void aBodyThatIsNotAFormIsNotReadFirst() throws Exception {
+        for (String type : new String[] {"multipart/form-data; boundary=x", "application/json"}) {
+            var req = new HttpServletRequestImpl(new FakeRequest(HttpMethod.POST, null, Headers.builder()
+                    .add("Host", "localhost").add("Content-Type", type).add("Content-Length", "3").build(),
+                    Body.of(new ByteArrayInputStream("a=1".getBytes(US_ASCII)))), ctx, "/", "/f", null);
+            req.readFormBodyFirst();
+            assertEquals('a', req.getInputStream().read(), type);
+        }
+        var none = new HttpServletRequestImpl(new FakeRequest(HttpMethod.POST, null,
+                Headers.of("Host", "localhost"), Body.empty()), ctx, "/", "/f", null);
+        none.readFormBodyFirst();
+        assertNull(none.getParameter("a"), "no body, nothing read");
+    }
+
+    @Test
+    void aBodyAlreadyReadIsNotReadFirst() throws Exception {
+        var streamed = form(null, "a=1".getBytes(US_ASCII), true);
+        assertEquals('a', streamed.getInputStream().read());
+        streamed.readFormBodyFirst();
+        assertEquals('=', streamed.getInputStream().read(), "the application keeps reading its stream");
+
+        var read = form(null, "a=1".getBytes(US_ASCII), true);
+        assertEquals('a', read.getReader().read());
+        read.readFormBodyFirst();
+        assertEquals('=', read.getReader().read());
+
+        var parsed = form(null, "a=1".getBytes(US_ASCII), true);
+        assertEquals("1", parsed.getParameter("a"));
+        parsed.readFormBodyFirst();
+        assertEquals("1", parsed.getParameter("a"), "the parameters stay as parsed");
+    }
 }
