@@ -3,6 +3,34 @@
 Reproducible bugs (internal issue, regression, incorrect behavior not yet fixed).
 Entry format: `short id · date · symptom · minimal repro · cause hypothesis · status`.
 
+## BUG-20261214-06 · 2026-12-14 · The `fmt:` actions take every `Accept-Language` locale of a request
+
+- Symptom: a client could list hundreds of distinct locales in one `Accept-Language` header (`xqa, xqb, …`,
+  `en-US-vaaxyz, en-US-vabxyz, …`) ahead of a real one. On a page whose `fmt:` actions determine a bundle from the
+  browser-based locales (§8.3.2), each of them was a `ResourceBundle.getBundle` call: class and `.properties` probes
+  of the class loader, and a miss the JDK keeps in its bundle cache for the life of that class loader, so the cache
+  grew with every request. Each format action without a bundle locale also matched every one of them against the
+  ~1000 available locales in up to three linear passes (§9.3.2).
+- Minimal repro: `I18nTest#hundredsOfBogusTagsNeverReachTheBundleLookup` (a class loader records the names the JDK
+  probes), `#bogusCountriesAndScriptsOfOneLanguageProbeTheLanguageAlone`,
+  `#manyDistinctRealLocalesMakeABoundedNumberOfBundleLookups`, `#theNumberOfPreferredLocalesIsCapped`.
+- Cause: `I18n.preferredLocales` returned `request.getLocales()` in full, and `I18n.match` walked the available
+  locale list for each candidate.
+- Status: FIXED (branch `fix/bodoni-accept-language`). Each browser-based locale is reduced to one the JDK knows
+  before it is used: a locale whose language is neither a two-letter ISO 639 code (`Locale.getISOLanguages()`) nor a
+  language the JDK has locale data for (which brings the three-letter codes it knows) is skipped; the variant and the
+  extensions are dropped (`ja-JP-u-ca-japanese` is `ja-JP`, `ca-ES-valencia` is `ca-ES`, `th-TH-u-nu-thai` is
+  `th-TH`, `de-DE-1996` is `de-DE`); the script and the country are kept only when the JDK has locale data for that
+  combination with the language, else the locale falls back to its language (`fr-JP` is `fr`; `fr-CA`, `es-419` and
+  `zh-Hant-TW` stay); the root locale is kept. The reduced locales are then de-duplicated, and no more than
+  `I18n.MAX_PREFERRED_LOCALES` (16) are kept. The configured `jakarta.servlet.jsp.jstl.fmt.locale` and
+  `.fallbackLocale` are not reduced. The formatting locale match goes through maps built once per available locale
+  set, with the same first-match order (`#formattingMatchIsTheLinearMatchOfThePreviousAlgorithm`).
+- Still not bounded: the JDK still caches every miss of `ResourceBundle.getBundle`. A client can no longer make an
+  unbounded number of distinct locales reach it, but over many requests the fixed set of locales a browser-based
+  locale can be reduced to (about 1,200 on JDK 25: each known language, and each combination the JDK has data for)
+  can each leave one miss per base name in that cache, for the life of the class loader.
+
 ## BUG-20261128-06 · 2026-11-28 · `fn:containsIgnoreCase` ignores the default locale, unlike `fn:toUpperCase`
 
 - Symptom: under the `tr-TR` default locale, `fn:containsIgnoreCase('file', 'FILE')` was `true`, while
