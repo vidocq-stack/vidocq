@@ -42,7 +42,9 @@ public final class MediaTypes {
      * of a deployment come back on every request, and a parsed {@link MediaType} is immutable
      * (its parameter map is unmodifiable), so it can be shared. Bounded: at the bound the cache is
      * emptied and starts over, so that a client flooding new headers neither grows it nor keeps
-     * the deployment's own strings out of it.
+     * the deployment's own strings out of it. Bounded in size too: a value longer than
+     * {@link #MAX_CACHED_LENGTH} is parsed each time it comes and kept by no cache, nor are the media types of such an
+     * {@code Accept}; 1024 entries of an 8 KiB header each kept about 736 MB (vidocq-security-scans#134).
      */
     private static final java.util.concurrent.ConcurrentHashMap<String, MediaType> PARSED =
             new java.util.concurrent.ConcurrentHashMap<>();
@@ -51,12 +53,18 @@ public final class MediaTypes {
     private static final java.util.concurrent.ConcurrentHashMap<List<String>, List<MediaType>> DECLARED =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final int MAX_CACHED = 1024;
+    /**
+     * The longest raw value a cache keeps: the values of a deployment and of real clients are shorter (a browser's
+     * {@code Accept} has about 135 characters).
+     */
+    static final int MAX_CACHED_LENGTH = 256;
 
     private MediaTypes() {}
 
     /** Parse "type/subtype;p1=v1;q=0.8" en {@link MediaType}. Défaut wildcard. */
     public static MediaType parse(String raw) {
         if (raw == null || raw.isBlank()) return WILDCARD;
+        if (raw.length() > MAX_CACHED_LENGTH) return parseUncached(raw);
         MediaType cached = PARSED.get(raw);
         if (cached != null) return cached;
         return remember(PARSED, raw, parseUncached(raw));
@@ -112,13 +120,17 @@ public final class MediaTypes {
     /** Parses a comma-separated header ({@code Accept}) into a read-only list. */
     public static List<MediaType> parseList(String raw) {
         if (raw == null || raw.isBlank()) return List.of(WILDCARD);
-        List<MediaType> cached = PARSED_LISTS.get(raw);
-        if (cached != null) return cached;
+        boolean cacheable = raw.length() <= MAX_CACHED_LENGTH;
+        if (cacheable) {
+            List<MediaType> cached = PARSED_LISTS.get(raw);
+            if (cached != null) return cached;
+        }
         List<MediaType> out = new ArrayList<>();
         for (String tok : raw.split(",", -1)) {
-            if (!tok.isBlank()) out.add(parse(tok));
+            if (!tok.isBlank()) out.add(cacheable ? parse(tok) : parseUncached(tok));
         }
-        return remember(PARSED_LISTS, raw, List.copyOf(out));
+        List<MediaType> parsed = List.copyOf(out);
+        return cacheable ? remember(PARSED_LISTS, raw, parsed) : parsed;
     }
 
     /** True if {@code a} and {@code b} are compatible (wildcard included). */

@@ -1690,3 +1690,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `405` with the `Allow` header of the path; only `HEAD` falls back on a `@GET` method and only `OPTIONS` gets the
   automatic answer. The transports still pass the method as sent: upper-casing it there would re-create the bypass,
   the container having decided on the original spelling.
+
+## BUG-20261214-03 — The caches of parsed media types kept hundreds of megabytes of request headers
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-media-type-cache)
+- **Severity**: medium (denial of service before authentication; vidocq-security-scans#134, scan finding
+  `20261203-F12`)
+- **Symptom**: `MediaTypes.parse` and `parseList` kept up to 1024 parsed values each, keyed on the raw
+  `Content-Type` and `Accept` of the request, with no bound on the size of an entry; `Invoker.negotiate` parses both
+  before any post-matching filter. Measured on Chappe HTTP/1.1 (8 KiB of headers): an `Accept` of distinct media types
+  retained about 472 KB, and the two caches filled held about 736 MB after about 17 MB of requests; on
+  `cassini-jdk-http` (380 KiB of headers) one request pinned about 22 MB. The base URIs of `CassiniUriInfo`, keyed on
+  the `Host` of the request, had the same bound on their count only (256 entries).
+- **Minimal repro**: `ClientValueCacheTest`.
+- **Cause**: the caches were bounded by their count, not by the size of what a client puts in an entry.
+- **Fix**: a value longer than 256 characters is parsed each time it comes and kept by no cache, nor are the media
+  types of such an `Accept`; so is a base URI whose key is longer. The values of a deployment and of real clients are
+  shorter and stay cached; the caches of `@Produces` and `@Consumes` values, keyed on what the deployment declares, are
+  unchanged.

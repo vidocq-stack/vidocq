@@ -42,11 +42,14 @@ public final class CassiniUriInfo implements UriInfo {
      * Base URIs by {@code scheme://authority/base}: in practice one per listener and host, and
      * the same for every request of a listener. Bounded: at the bound the cache is emptied and
      * starts over, so that a client sending a new {@code Host} header on each request neither
-     * grows it nor keeps the listener's own hosts out of it.
+     * grows it nor keeps the listener's own hosts out of it. A key longer than {@link #MAX_CACHED_KEY_LENGTH} is kept
+     * by no cache, as a long media type is not (vidocq-security-scans#134).
      */
     private static final java.util.concurrent.ConcurrentHashMap<String, URI> BASE_URIS =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final int MAX_CACHED_BASE_URIS = 256;
+    /** The longest key kept: a real host, port and context path are shorter. */
+    private static final int MAX_CACHED_KEY_LENGTH = 256;
 
     private final CassiniHttpExchange exchange;
     private final String contextPath;
@@ -59,6 +62,7 @@ public final class CassiniUriInfo implements UriInfo {
     public static URI baseUri(String scheme, String authority, String contextPath) throws java.net.URISyntaxException {
         String base = contextPath == null || contextPath.isEmpty() || "/".equals(contextPath) ? "/" : contextPath + "/";
         String key = scheme + "://" + authority + base;
+        if (key.length() > MAX_CACHED_KEY_LENGTH) return new URI(scheme, authority, base, null, null);
         URI cached = BASE_URIS.get(key);
         if (cached != null) return cached;
         URI built = new URI(scheme, authority, base, null, null);

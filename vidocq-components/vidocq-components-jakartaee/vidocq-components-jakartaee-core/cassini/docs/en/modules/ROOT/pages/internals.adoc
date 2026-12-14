@@ -144,6 +144,11 @@ sequenceDiagram
   T-->>C: 200 OK
 ....
 
+[#client-value-caches]
+=== Caches of client values [.tag-new]#NEW#
+
+The parsed `Content-Type` and `Accept` values, and the base URIs of the requests, keyed on their `Host`, are kept in caches: the few values of a deployment and of its clients come back on every request. Each cache keeps at most 1024 entries (256 for the base URIs) and starts over at the bound, so that a client sending new values neither grows it nor keeps the deployment's own out of it. A value longer than 256 characters, which no deployment and no real client sends (a browser's `Accept` has about 135), is parsed each time it comes and kept by no cache, nor are the media types of such an `Accept`: 1024 entries of an 8 KiB header each kept about 736 MB (BUG-20261214-03).
+
 [#template-matching]
 === Matching a template [.tag-new]#NEW#
 
