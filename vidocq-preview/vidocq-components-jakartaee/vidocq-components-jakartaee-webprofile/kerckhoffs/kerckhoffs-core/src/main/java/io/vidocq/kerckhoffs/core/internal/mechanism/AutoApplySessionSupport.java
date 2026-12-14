@@ -71,6 +71,11 @@ public final class AutoApplySessionSupport {
         if (session != null) session.removeAttribute(IDENTITY);
     }
 
+    /** The name of the caller kept in {@code session}, or {@code null} when it keeps none. */
+    public static String keptCallerName(HttpSession session) {
+        return session.getAttribute(IDENTITY) instanceof SessionCaller(var name, _) ? name : null;
+    }
+
     private static Object keptCaller(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
         return session == null ? null : session.getAttribute(IDENTITY);

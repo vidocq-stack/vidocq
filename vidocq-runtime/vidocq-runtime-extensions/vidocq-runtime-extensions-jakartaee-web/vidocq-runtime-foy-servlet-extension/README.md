@@ -36,6 +36,7 @@ adds both.
 | `vidocq.servlet.max-multipart-parts` | `50` | Parts of one multipart body; `-1`: no limit |
 | `vidocq.servlet.max-multipart-part-header-size` | `8192` | Bytes of the header section of one part |
 | `vidocq.servlet.max-active-sessions` | `10000` | Live HTTP sessions; at the limit the oldest session holding nothing, or never joined by its client, makes room, else the least recently used one without a login; `503` when every session is in use or logged in; `-1`: no limit |
+| `vidocq.servlet.max-sessions-per-principal` | `10` | Live sessions that hold the login of one caller; one more login ends that caller's oldest idle one, so one account cannot fill `max-active-sessions`; `-1`: no limit |
 
 Security constraints authenticate against the application's `IdentityStore` bean
 (`io.vidocq.foy.spi.security`) when it has one, else against the configured users; both together

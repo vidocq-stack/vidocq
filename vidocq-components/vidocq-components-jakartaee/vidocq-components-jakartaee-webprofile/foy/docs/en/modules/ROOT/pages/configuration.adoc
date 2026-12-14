@@ -67,10 +67,10 @@ The `vidocq.servlet.*`, `vidocq.websocket.*` and `vidocq.http.mount.*` keys are 
 | Yes, the methods of the builder
 | Yes, the methods of the builder
 
-| The live session limit (<<session-limit>>) [.tag-new]#NEW#
-| Yes, the key `vidocq.servlet.max-active-sessions`
-| Yes, `maxActiveSessions(int)` of the builder
-| Yes, `maxActiveSessions(int)` of the builder
+| The live session limit and the logged-in sessions per caller (<<session-limit>>) [.tag-new]#NEW#
+| Yes, the keys `vidocq.servlet.max-active-sessions` and `vidocq.servlet.max-sessions-per-principal`
+| Yes, `maxActiveSessions(int)` and `maxSessionsPerPrincipal(int)` of the builder
+| Yes, `maxActiveSessions(int)` and `maxSessionsPerPrincipal(int)` of the builder
 
 | `Session.setMaxIdleTimeout(...)` and the other calls of the WebSocket API (<<websocket>>)
 | Yes
@@ -733,12 +733,19 @@ Each session costs memory, and a client that never sends the session cookie back
 | `vidocq.servlet.max-active-sessions`
 | `10000`
 | The most live HTTP sessions. At the limit, a new session takes the place of the oldest idle session that holds no login and either holds no attribute or was never joined by its client; without one, of the least recently used idle session that holds no login, its attributes lost. When every session is in use or holds a login, `getSession(true)` throws an `IllegalStateException`, a `503` when nobody catches it. `-1`: no limit.
+
+| `maxSessionsPerPrincipal(int)` [.tag-new]#NEW#
+| `vidocq.servlet.max-sessions-per-principal`
+| `10`
+| The most live sessions that hold the login of one caller, counted by the name of its principal (`getRemoteUser()`). A login that makes a caller hold one more invalidates the oldest idle session that holds that caller's login, as `invalidate()` would: `sessionDestroyed` and `valueUnbound` fire, and the client of that session must log in again. A session in use by a request is never ended this way. The sessions of other callers and the anonymous sessions are untouched. `-1`: no limit. `0`, a value below `-1` or a value that is not a number stops the start, the key in the message.
 |===
 
 [source,properties]
 ----
 # An application that keeps more than 10,000 clients in session at once
 vidocq.servlet.max-active-sessions=50000
+# A caller logged in on more than 10 browsers or devices at once
+vidocq.servlet.max-sessions-per-principal=20
 ----
 
 [#session-limit-explained%collapsible]
@@ -752,7 +759,9 @@ vidocq.servlet.max-active-sessions=50000
 
 *When it refuses.* When every live session is in use or holds a login, a new one is refused, and one WARNING line a minute at most says so. The clients already in keep their sessions; new ones get `503` until sessions expire or log out. Raise the limit if the application really serves that many clients in one session timeout.
 
-*What it does not stop.* A logged-in session never makes room, so one valid account is enough to fill the limit: a client that logs in 10,000 times without sending the cookie back holds every place for a whole session timeout, at the cost of 10,000 password checks. Foy sets no limit per account: rate-limit the login in front of the server (per client address, per account), or shorten the session timeout.
+*Logged-in sessions per caller* [.tag-new]#NEW#. A logged-in session never makes room at the limit, so, without a bound per account, one valid account would be enough to fill it: a client that logs in 10,000 times without sending the cookie back (each FORM login, or each request of a Jakarta Security mechanism with `@AutoApplySession` that sends its credential, creates one) would hold every place for a whole session timeout. Foy therefore keeps at most `maxSessionsPerPrincipal` sessions per caller, 10 by default: one more login ends the oldest idle one of that caller, as Spring Security's `maximumSessions` does when the newest login wins. A session a request is using is spared: a shared or service account that runs more requests at once than the bound (BASIC without cookies, each request creating a session) stays above it while they run, and the end of its next request applies the bound again. A session is counted for its caller from the end of the request that logged in, and its count follows it through a session id change; a logout, an invalidation or an expiry removes it. A login whose caller the authentication runtime does not name (a `RequestAuthentication` that answers no `loginCaller`) is not counted. Raise the bound if one person really keeps more browsers or devices logged in at once; `-1` lifts it, and with it the protection.
+
+*What it does not stop.* Anonymous sessions make room, but each request still costs the work it causes, and many accounts can still hold `maxSessionsPerPrincipal` sessions each. Rate limiting of anonymous requests and of logins (per client address, per account) stays with the operator, in front of the server; a shorter session timeout also helps.
 
 *Why 10,000.* An empty session costs about 600 bytes, and one that saves a FORM target of 4 KiB about 4.7 KiB: 10,000 sessions of a flood hold at most about 47 MiB. A FORM challenge saves no target longer than 4,096 characters (xref:reference.adoc#security[Reference, Security]).
 

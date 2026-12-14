@@ -58,13 +58,26 @@ public interface RequestAuthentication {
      * Whether {@code session} remembers a caller this runtime logged in, for instance the identity a FORM
      * mechanism keeps there between its login and the redirect that follows. Asked when a request that used the
      * session ends: a session that holds a login is never ended to make room for another at the container's live
-     * session limit, until the application logs out ({@code HttpServletRequest.logout}) or invalidates it. A
+     * session limit, until the application logs out ({@code HttpServletRequest.logout}) or invalidates it, or a
+     * newer login of the same caller ({@link #loginCaller}) takes its place. A
      * request that ends authenticated marks its session that way too, whatever this method answers.
      *
      * @return {@code false} by default
      */
     default boolean holdsLogin(HttpSession session) {
         return false;
+    }
+
+    /**
+     * The name of the caller whose login {@code session} {@linkplain #holdsLogin holds}, asked when a request that
+     * used the session ends without a caller of its own (the login request of a FORM mechanism, which answers with a
+     * redirect). The container bounds the sessions that hold the login of one caller: beyond its limit, the oldest
+     * one ends. A session whose caller is not named is not counted.
+     *
+     * @return {@code null} by default: the caller is not named
+     */
+    default String loginCaller(HttpSession session) {
+        return null;
     }
 
     /** What an installed {@link RequestAuthentication} made of a request. */

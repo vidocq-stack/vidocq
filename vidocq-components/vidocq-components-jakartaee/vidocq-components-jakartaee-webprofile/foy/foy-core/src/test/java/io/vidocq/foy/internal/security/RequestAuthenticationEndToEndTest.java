@@ -205,7 +205,7 @@ class RequestAuthenticationEndToEndTest {
     }
 
     /** {@link Remembering}, which also tells Foy which sessions hold its login. */
-    private static final class TellingLogins extends Remembering {
+    private static class TellingLogins extends Remembering {
         @Override public boolean holdsLogin(HttpSession session) {
             return session.getAttribute("caller") != null;
         }
@@ -244,6 +244,71 @@ class RequestAuthenticationEndToEndTest {
             assertEquals(403, app.getWithoutCookies("/admin/x").statusCode(),
                     "logged out, the session makes room: the new caller is anonymous, not refused");
             assertEquals(1, app.deployment.sessionManager().store().size());
+        }
+    }
+
+    /** {@link TellingLogins}, which also names the caller whose login a session holds. */
+    private static final class NamingLogins extends TellingLogins {
+        @Override public String loginCaller(HttpSession session) {
+            return (String) session.getAttribute("caller");
+        }
+    }
+
+    /** {@link TellingLogins}, whose naming of the caller fails. */
+    private static final class FailingToName extends TellingLogins {
+        @Override public String loginCaller(HttpSession session) {
+            throw new IllegalStateException("cannot tell");
+        }
+    }
+
+    private static SecureApp withSessionsPerPrincipal(RequestAuthentication hook, int maxActive, int perPrincipal) {
+        return new SecureApp(model(), DeployOptions.defaults(SecureApp.class.getClassLoader())
+                .withSecurity(with(hook))
+                .withRequestLimits(RequestLimits.DEFAULTS.withMaxActiveSessions(maxActive)
+                        .withMaxSessionsPerPrincipal(perPrincipal)));
+    }
+
+    /**
+     * BUG-20261214-16: the login requests of one caller that never send the cookie back keep at most
+     * {@code maxSessionsPerPrincipal} sessions, counted from the caller the runtime names: the live session limit
+     * keeps room for others.
+     */
+    @Test
+    void theLoginsOfOneCallerTheRuntimeNamesAreBounded() throws Exception {
+        try (var app = withSessionsPerPrincipal(new NamingLogins(), 5, 2)) {
+            for (int i = 0; i < 20; i++) assertEquals(302, app.getWithoutCookies("/open?login").statusCode());
+
+            assertEquals(2, app.deployment.sessionManager().store().size());
+            assertEquals(302, app.get("/open?login").statusCode());
+            assertEquals("user=alice type=FORM admin=true", app.get("/open").body());
+        }
+    }
+
+    /** The requests that end authenticated count their session for the request's caller. */
+    @Test
+    void theAuthenticatedRequestsOfOneCallerAreBounded() throws Exception {
+        try (var app = withSessionsPerPrincipal(new Remembering(), 5, 2)) {
+            var client = app.newClient();
+            for (int i = 0; i < 20; i++) {
+                var login = app.request("/open?login").GET().build();
+                assertEquals(302, client.send(login, java.net.http.HttpResponse.BodyHandlers.ofString()).statusCode());
+                var open = app.request("/open").GET().build();
+                assertEquals("user=alice type=FORM admin=true",
+                        client.send(open, java.net.http.HttpResponse.BodyHandlers.ofString()).body());
+                client = app.newClient();
+            }
+
+            assertEquals(2, app.deployment.sessionManager().store().size());
+        }
+    }
+
+    /** A runtime that fails to name the caller leaves the login counted for none: it is kept, as before. */
+    @Test
+    void aLoginWhoseCallerTheRuntimeFailsToNameIsNotCounted() throws Exception {
+        try (var app = withSessionsPerPrincipal(new FailingToName(), 5, 1)) {
+            for (int i = 0; i < 3; i++) assertEquals(302, app.getWithoutCookies("/open?login").statusCode());
+
+            assertEquals(3, app.deployment.sessionManager().store().size());
         }
     }
 }

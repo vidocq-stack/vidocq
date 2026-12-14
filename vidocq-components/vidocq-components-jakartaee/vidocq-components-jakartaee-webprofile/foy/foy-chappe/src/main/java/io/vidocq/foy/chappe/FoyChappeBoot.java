@@ -557,6 +557,21 @@ public final class FoyChappeBoot {
             return this;
         }
 
+        /**
+         * Live HTTP sessions that hold the login of one caller (the name of its principal): 10 by default, {@code -1}
+         * for no ceiling. When a login makes a caller hold one more, the oldest idle session that holds its login is
+         * invalidated, with its listeners, and its client must log in again. A session in use by a request is never
+         * ended this way: a caller that runs more requests at once than the bound stays above it while they run. Such sessions never make room at
+         * {@link #maxActiveSessions}: without this bound, one account that logs in again and again without sending
+         * the session cookie back fills that limit, and every later session creation answers 503.
+         *
+         * @throws IllegalArgumentException when {@code sessions} is {@code 0} or below {@code -1}
+         */
+        public Builder maxSessionsPerPrincipal(int sessions) {
+            this.requestLimits = requestLimits.withMaxSessionsPerPrincipal(sessions);
+            return this;
+        }
+
         SecuritySettings securitySettings() {
             if (identityStore != null && users != null) {
                 throw new IllegalStateException("identityStore(...) and user(...)/certificateUser(...) are exclusive");

@@ -66,19 +66,65 @@
             <artifactId>vauban-classloader-spi</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- An end-to-end test runs a mechanism on Foy over HTTP (FoyChappeBoot on a Chappe server). -->
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-chappe</artifactId>
+            <version>${foy.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.foy</groupId>
+            <artifactId>foy-core</artifactId>
+            <version>${foy.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-api</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.vidocq.chappe</groupId>
+            <artifactId>chappe-core</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
         <plugins>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>default-testCompile</id>
+                        <configuration>
+                            <!-- Test-only: the end-to-end test sends its requests with java.net.http. -->
+                            <compilerArgs combine.children="append">
+                                <arg>--add-modules</arg>
+                                <arg>java.net.http</arg>
+                                <arg>--add-reads</arg>
+                                <arg>io.vidocq.kerckhoffs.foy=java.net.http</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
-                    <!-- Test-only: the tests build a VaubanContainer (a test-scope module this module does not read). -->
+                    <!-- Test-only: the tests build a VaubanContainer (a test-scope module this module does not read),
+                         and the end-to-end test sends its requests with java.net.http. -->
                     <argLine>
                         @{argLine}
                         --add-reads io.vidocq.kerckhoffs.foy=io.vidocq.vauban.core
                         --add-opens io.vidocq.kerckhoffs.foy/io.vidocq.kerckhoffs.foy=io.vidocq.vauban.core
+                        --add-modules java.net.http
+                        --add-reads io.vidocq.kerckhoffs.foy=java.net.http
                     </argLine>
                 </configuration>
             </plugin>

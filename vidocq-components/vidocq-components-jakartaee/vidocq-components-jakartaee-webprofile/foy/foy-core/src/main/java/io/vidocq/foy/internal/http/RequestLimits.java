@@ -45,9 +45,13 @@ package io.vidocq.foy.internal.http;
  *                                   used idle one that holds no login; when every session is in use or holds
  *                                   a login, the creation fails with {@code TooManySessionsException} (503
  *                                   when uncaught)
+ * @param maxSessionsPerPrincipal    live sessions that hold the login of one caller; one more ends that caller's
+ *                                   oldest idle login session (a session in use is spared), so that one account cannot fill {@code maxActiveSessions}
+ *                                   with sessions that never make room
  */
 public record RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize, int maxMultipartParts,
-                            int maxMultipartPartHeaderSize, int maxParameterCount, int maxActiveSessions) {
+                            int maxMultipartPartHeaderSize, int maxParameterCount, int maxActiveSessions,
+                            int maxSessionsPerPrincipal) {
 
     /**
      * 1,000 parameters by default: the default of Jetty's {@code maxFormKeys} and of Tomcat's
@@ -64,11 +68,18 @@ public record RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize
     public static final int DEFAULT_MAX_ACTIVE_SESSIONS = 10_000;
 
     /**
+     * 10 logged-in sessions per caller by default: a person on a few browsers and devices stays logged in on each,
+     * while one account that logs in again and again without the session cookie holds 10 sessions, not the whole
+     * live session limit (BUG-20261214-16).
+     */
+    public static final int DEFAULT_MAX_SESSIONS_PER_PRINCIPAL = 10;
+
+    /**
      * 10 MiB (chappe's Content-Length default), 2 MiB, 50 parts, 8 KiB of headers per part, 1,000 parameters,
-     * 10,000 live sessions.
+     * 10,000 live sessions, 10 logged-in sessions per caller.
      */
     public static final RequestLimits DEFAULTS = new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50,
-            8 * 1024, DEFAULT_MAX_PARAMETER_COUNT, DEFAULT_MAX_ACTIVE_SESSIONS);
+            8 * 1024, DEFAULT_MAX_PARAMETER_COUNT, DEFAULT_MAX_ACTIVE_SESSIONS, DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
 
     public RequestLimits {
         checkSize("maxChunkedRequestBodySize", maxChunkedRequestBodySize);
@@ -80,6 +91,14 @@ public record RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize
         }
         checkCount("maxParameterCount", maxParameterCount);
         checkCount("maxActiveSessions", maxActiveSessions);
+        checkCount("maxSessionsPerPrincipal", maxSessionsPerPrincipal);
+    }
+
+    /** The limits before the bound per caller, with {@link #DEFAULT_MAX_SESSIONS_PER_PRINCIPAL}. */
+    public RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize, int maxMultipartParts,
+                         int maxMultipartPartHeaderSize, int maxParameterCount, int maxActiveSessions) {
+        this(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts, maxMultipartPartHeaderSize,
+                maxParameterCount, maxActiveSessions, DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
     }
 
     /** The four limits of the first releases, with the default parameter count and session limit. */
@@ -93,7 +112,7 @@ public record RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize
     public RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize, int maxMultipartParts,
                          int maxMultipartPartHeaderSize, int maxParameterCount) {
         this(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts, maxMultipartPartHeaderSize,
-                maxParameterCount, DEFAULT_MAX_ACTIVE_SESSIONS);
+                maxParameterCount, DEFAULT_MAX_ACTIVE_SESSIONS, DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
     }
 
     private static void checkSize(String name, long bytes) {
@@ -106,31 +125,36 @@ public record RequestLimits(long maxChunkedRequestBodySize, long maxFormBodySize
 
     public RequestLimits withMaxChunkedRequestBodySize(long bytes) {
         return new RequestLimits(bytes, maxFormBodySize, maxMultipartParts, maxMultipartPartHeaderSize,
-                maxParameterCount, maxActiveSessions);
+                maxParameterCount, maxActiveSessions, maxSessionsPerPrincipal);
     }
 
     public RequestLimits withMaxFormBodySize(long bytes) {
         return new RequestLimits(maxChunkedRequestBodySize, bytes, maxMultipartParts, maxMultipartPartHeaderSize,
-                maxParameterCount, maxActiveSessions);
+                maxParameterCount, maxActiveSessions, maxSessionsPerPrincipal);
     }
 
     public RequestLimits withMaxMultipartParts(int parts) {
         return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, parts, maxMultipartPartHeaderSize,
-                maxParameterCount, maxActiveSessions);
+                maxParameterCount, maxActiveSessions, maxSessionsPerPrincipal);
     }
 
     public RequestLimits withMaxMultipartPartHeaderSize(int bytes) {
         return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts, bytes,
-                maxParameterCount, maxActiveSessions);
+                maxParameterCount, maxActiveSessions, maxSessionsPerPrincipal);
     }
 
     public RequestLimits withMaxParameterCount(int parameters) {
         return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts,
-                maxMultipartPartHeaderSize, parameters, maxActiveSessions);
+                maxMultipartPartHeaderSize, parameters, maxActiveSessions, maxSessionsPerPrincipal);
     }
 
     public RequestLimits withMaxActiveSessions(int sessions) {
         return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts,
-                maxMultipartPartHeaderSize, maxParameterCount, sessions);
+                maxMultipartPartHeaderSize, maxParameterCount, sessions, maxSessionsPerPrincipal);
+    }
+
+    public RequestLimits withMaxSessionsPerPrincipal(int sessions) {
+        return new RequestLimits(maxChunkedRequestBodySize, maxFormBodySize, maxMultipartParts,
+                maxMultipartPartHeaderSize, maxParameterCount, maxActiveSessions, sessions);
     }
 }

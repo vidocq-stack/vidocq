@@ -1306,18 +1306,37 @@ public final class HttpServletRequestImpl implements HttpServletRequest {
      * {@code RequestAuthentication} such as Jakarta Security's), or whose session the installed
      * {@code RequestAuthentication} says {@linkplain RequestAuthentication#holdsLogin holds a
      * login}, first marks its live session: it then never makes room for another at the live
-     * session limit (BUG-20261206-110). A logout removes the mark.
+     * session limit (BUG-20261206-110). A logout removes the mark. The mark names the caller, the
+     * request's or the one the {@code RequestAuthentication} says the session holds: the sessions of
+     * one caller are bounded (BUG-20261214-16).
      */
     public void endSessionAccess() {
         try {
             HttpSessionImpl own = currentSession;
-            if (own != null && !own.isInvalidated() && (identity != null || runtimeHoldsLogin(own))) {
-                own.markAuthenticated();
+            if (own != null && !own.isInvalidated()) {
+                if (identity != null) own.markAuthenticated(identity.name());
+                else if (runtimeHoldsLogin(own)) own.markAuthenticated(runtimeLoginCaller(own));
             }
         } finally {
             // Whatever happened above, the accesses end: a session left in use never expires nor makes room.
             for (HttpSessionImpl s : accessedSessions) s.endAccess();
             accessedSessions.clear();
+        }
+    }
+
+    /**
+     * The caller whose login the installed {@code RequestAuthentication} says {@code session} holds; {@code null} when
+     * it does not tell or fails: the session is then counted for no caller.
+     */
+    private String runtimeLoginCaller(HttpSessionImpl session) {
+        if (!(servletContext instanceof VidocqServletContext v)) return null;
+        RequestAuthentication hook = v.security().settings().requestAuthentication();
+        if (hook == null) return null;
+        try {
+            return hook.loginCaller(session);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.DEBUG, "the request authentication runtime failed to name a login", e);
+            return null;
         }
     }
 

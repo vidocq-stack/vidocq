@@ -112,6 +112,11 @@ public final class HttpSessionImpl implements HttpSession {
      * across {@code changeSessionId} and are dropped on invalidation.
      */
     private final ConcurrentMap<String, Object> notes = new ConcurrentHashMap<>();
+    /**
+     * The caller whose login this session is counted for at {@link LoginsPerCaller}, {@code null} when it is counted
+     * for none; written under that index's lock (BUG-20261214-16).
+     */
+    volatile String loginCaller;
 
     public Object note(String key) { return notes.get(key); }
     public void setNote(String key, Object value) { notes.put(key, value); }
@@ -119,6 +124,7 @@ public final class HttpSessionImpl implements HttpSession {
     public Object removeNote(String key) {
         Object removed = notes.remove(key);
         if (removed != null && (LOGIN_NOTE.equals(key) || AUTHENTICATED_NOTE.equals(key))) {
+            if (!holdsLogin()) loginEnded();
             signalIfSecondChoice();
         }
         return removed;
@@ -220,6 +226,11 @@ public final class HttpSessionImpl implements HttpSession {
         if (candidate) signalSecondChoice();
     }
 
+    /** The session no longer holds a login: it is no longer counted for its caller. */
+    private void loginEnded() {
+        if (manager != null) manager.loginEnded(this);
+    }
+
     private void signalSecondChoice() {
         if (manager != null) manager.secondChoiceMayHaveChanged();
     }
@@ -271,10 +282,25 @@ public final class HttpSessionImpl implements HttpSession {
         if (!invalidated) notes.put(AUTHENTICATED_NOTE, true);
     }
 
+    /**
+     * {@link #markAuthenticated()}, and counts the session as a login of {@code caller}: when that caller then holds
+     * more sessions than the manager's {@code maxSessionsPerPrincipal}, its oldest ones end (BUG-20261214-16).
+     *
+     * A session whose invalidation was claimed is left alone: it is never counted again (BUG-20261214-16).
+     *
+     * @param caller the name of the caller whose login the session holds; {@code null}: unknown, counted for none
+     */
+    public void markAuthenticated(String caller) {
+        if (!isLive()) return;
+        notes.put(AUTHENTICATED_NOTE, true);
+        if (caller != null && manager != null) manager.loggedIn(this, caller);
+    }
+
     /** A logout: the session no longer holds a login of the container nor the mark of an authenticated request. */
     public void forgetLogin() {
         notes.remove(LOGIN_NOTE);
         notes.remove(AUTHENTICATED_NOTE);
+        loginEnded();
         signalIfSecondChoice();
     }
 
@@ -325,6 +351,18 @@ public final class HttpSessionImpl implements HttpSession {
     synchronized Eviction claimLeastRecentlyUsed(long seen) {
         if (invalidating || invalidated || holdsLogin() || lastUse != seen) return Eviction.KEPT;
         if (accessCount > 0 || idChanges > 0) return Eviction.KEPT;
+        invalidating = true;
+        return Eviction.CLAIMED;
+    }
+
+    /**
+     * Claims the session to keep its caller within {@code maxSessionsPerPrincipal} (BUG-20261214-16): only while no
+     * request and no id change uses it, so that the bound never ends a session under a request. {@code KEPT}: it
+     * ended, or its end was claimed already.
+     */
+    synchronized Eviction claimIfIdle() {
+        if (invalidating || invalidated) return Eviction.KEPT;
+        if (accessCount > 0 || idChanges > 0) return Eviction.IN_USE;
         invalidating = true;
         return Eviction.CLAIMED;
     }

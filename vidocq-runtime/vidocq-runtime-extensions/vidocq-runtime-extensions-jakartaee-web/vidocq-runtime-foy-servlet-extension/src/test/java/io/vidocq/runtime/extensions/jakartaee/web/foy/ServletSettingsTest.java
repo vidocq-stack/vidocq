@@ -98,7 +98,8 @@ class ServletSettingsTest {
                 "vidocq.servlet.rotate-session-id-on-login", "vidocq.servlet.order",
                 "vidocq.servlet.max-parameter-count", "vidocq.servlet.max-form-body-size",
                 "vidocq.servlet.max-chunked-request-body-size", "vidocq.servlet.max-multipart-parts",
-                "vidocq.servlet.max-multipart-part-header-size", "vidocq.servlet.max-active-sessions"),
+                "vidocq.servlet.max-multipart-part-header-size", "vidocq.servlet.max-active-sessions",
+                "vidocq.servlet.max-sessions-per-principal"),
                 extension.configKeys());
     }
 
@@ -111,7 +112,8 @@ class ServletSettingsTest {
         Set<String> declared = new FoyExtension().configKeys();
         List<String> limits = List.of("vidocq.servlet.max-parameter-count", "vidocq.servlet.max-form-body-size",
                 "vidocq.servlet.max-chunked-request-body-size", "vidocq.servlet.max-multipart-parts",
-                "vidocq.servlet.max-multipart-part-header-size", "vidocq.servlet.max-active-sessions");
+                "vidocq.servlet.max-multipart-part-header-size", "vidocq.servlet.max-active-sessions",
+                "vidocq.servlet.max-sessions-per-principal");
 
         assertEquals(List.of(), ConfigKeyAudit.unconsumedKeys(limits, declared));
         assertEquals(List.of("vidocq.servlet.max-parameters"),

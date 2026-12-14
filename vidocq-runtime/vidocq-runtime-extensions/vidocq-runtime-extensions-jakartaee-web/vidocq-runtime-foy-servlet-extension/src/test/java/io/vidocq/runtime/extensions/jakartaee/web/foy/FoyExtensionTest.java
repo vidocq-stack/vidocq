@@ -250,6 +250,33 @@ class FoyExtensionTest {
         assertTrue(refused.getMessage().startsWith("vidocq.servlet.max-active-sessions: "), refused.getMessage());
     }
 
+    /**
+     * BUG-20261214-16: the bound on the logged-in sessions of one caller is configurable on the runtime, keeps Foy's
+     * default of 10 unset, and a value that is not -1 or a positive count stops the start.
+     */
+    @Test
+    void theSessionsPerPrincipalComeFromTheConfiguration(@TempDir Path root) throws Exception {
+        try (FoyChappeBoot.Mounted defaults = FoyDeployments.deploy(null, loaderWith(root, WEB_XML), null,
+                1800, "UTF-8", config(Map.of())).orElseThrow()) {
+            assertEquals(10, defaults.deployment().sessionManager().maxSessionsPerPrincipal());
+        }
+        try (FoyChappeBoot.Mounted mounted = FoyDeployments.deploy(null, loaderWith(root, WEB_XML), null,
+                1800, "UTF-8", config(Map.of("vidocq.servlet.max-sessions-per-principal", "-1"))).orElseThrow()) {
+            assertEquals(-1, mounted.deployment().sessionManager().maxSessionsPerPrincipal());
+        }
+        ClassLoader loader = loaderWith(root, WEB_XML);
+        VidocqConfig zero = config(Map.of("vidocq.servlet.max-sessions-per-principal", "0"));
+        var refused = assertThrows(IllegalArgumentException.class,
+                () -> FoyDeployments.deploy(null, loader, null, 1800, "UTF-8", zero));
+        assertTrue(refused.getMessage().startsWith("vidocq.servlet.max-sessions-per-principal: "),
+                refused.getMessage());
+        VidocqConfig many = config(Map.of("vidocq.servlet.max-sessions-per-principal", "many"));
+        var notANumber = assertThrows(IllegalArgumentException.class,
+                () -> FoyDeployments.deploy(null, loader, null, 1800, "UTF-8", many));
+        assertTrue(notANumber.getMessage().startsWith("vidocq.servlet.max-sessions-per-principal must be a number"),
+                notANumber.getMessage());
+    }
+
     @Test
     void anInvalidRequestLimitStopsTheDeploymentAndNamesItsKey(@TempDir Path root) throws Exception {
         ClassLoader loader = loaderWith(root, WEB_XML);

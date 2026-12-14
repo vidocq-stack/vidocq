@@ -176,6 +176,20 @@ class FoyChappeBootTest {
         }
     }
 
+    /** BUG-20261214-16: the bound on the logged-in sessions of one caller is set on the builder. */
+    @Test
+    void theSessionsPerPrincipalAreConfigurableAndReachTheSessionManager() throws Exception {
+        try (var mounted = plainApp(null).contextPath("/").build().orElseThrow()) {
+            assertEquals(10, mounted.deployment().sessionManager().maxSessionsPerPrincipal());
+        }
+        try (var mounted = plainApp(null).contextPath("/").maxSessionsPerPrincipal(3).build().orElseThrow()) {
+            assertEquals(3, mounted.deployment().servletContext().requestLimits().maxSessionsPerPrincipal());
+            assertEquals(3, mounted.deployment().sessionManager().maxSessionsPerPrincipal());
+        }
+        var builder = plainApp(null);
+        assertThrows(IllegalArgumentException.class, () -> builder.maxSessionsPerPrincipal(0));
+    }
+
     @Test
     void invalidRequestLimitsAreRejectedAtTheCallSite() {
         var b = plainApp(null);

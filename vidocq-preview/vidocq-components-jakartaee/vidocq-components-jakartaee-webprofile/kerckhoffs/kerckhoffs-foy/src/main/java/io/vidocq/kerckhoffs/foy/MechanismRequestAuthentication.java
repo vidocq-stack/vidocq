@@ -93,6 +93,17 @@ public final class MechanismRequestAuthentication implements RequestAuthenticati
                 || session.getAttribute(AutoApplySessionSupport.IDENTITY) != null;
     }
 
+    /**
+     * The caller the built-in mechanisms remember in the session: Foy bounds the sessions that hold the login of one
+     * caller, so that one account that logs in again and again without the session cookie cannot fill its live
+     * session limit.
+     */
+    @Override
+    public String loginCaller(HttpSession session) {
+        String caller = FormAuthenticationMechanism.rememberedCaller(session);
+        return caller != null ? caller : AutoApplySessionSupport.keptCallerName(session);
+    }
+
     private ServletContainerProfile profile() throws AuthException {
         HttpAuthenticationMechanism current = mechanism.get();
         if (current == null) throw new AuthException("no HttpAuthenticationMechanism is in service");

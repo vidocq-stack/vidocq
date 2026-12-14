@@ -1,5 +1,41 @@
 # BUG.md — foy
 
+## BUG-20261214-16 — One account fills the live session limit with logged-in sessions, and new sessions answer `503`
+
+- Date: 2026-12-14.
+- Symptom: a session that holds a login never makes room at the live session limit (`maxActiveSessions`,
+  `vidocq.servlet.max-active-sessions`, 10,000 by default), and nothing bounded the logged-in sessions of one caller.
+  A client with one valid account that logs in again and again without sending the session cookie back (each FORM
+  login, container or Jakarta Security, creates a session; so does each request of a mechanism under
+  `@AutoApplySession` that carries its own credential) fills the limit with sessions that never make room. Every later
+  session creation, the FORM challenges and logins of other users included, then answers `503` until those sessions
+  idle out (30 minutes by default).
+- Repro: an application with the Jakarta Security FORM mechanism on Foy and `maxActiveSessions(50)`; 51 POSTs to
+  `/j_security_check` with valid credentials and no cookie: the 51st answers `503`
+  (`LoginSessionsPerCallerTest` in kerckhoffs-foy, on `main` before `fix/foy-sessions-per-account`).
+- Cause: `SessionManager.reservePlace` ends only sessions that hold no login (`HttpSessionImpl.holdsLogin`), and
+  `HttpServletRequestImpl.endSessionAccess` marks every session whose request ended authenticated, or that the
+  `RequestAuthentication` hook says holds its login, with no count per caller.
+- Fix: a new bound, `maxSessionsPerPrincipal` (`FoyChappeBoot.Builder.maxSessionsPerPrincipal`,
+  `vidocq.servlet.max-sessions-per-principal`, default `10`, `-1` lifts it, `0` or below `-1` refuses the start).
+  The mark of a session names its caller: the request's principal, or, for a request that ended without one (the login
+  request of a FORM mechanism, which redirects), the caller the hook names through the new
+  `RequestAuthentication.loginCaller(HttpSession)` (`null` by default: not counted; Kerckhoffs names the caller of its
+  FORM mechanisms and of `@AutoApplySession`). `LoginsPerCaller` keeps the sessions of each caller, oldest login first,
+  under one lock; when a caller holds one more than the bound, its oldest idle sessions are claimed under that lock,
+  leave the index and are invalidated outside it through the regular path (`sessionDestroyed`, unbinding, store and
+  count), once. A session in use by a request is never ended by the bound: the caller stays above it while such
+  requests run, and the end of its next request applies it again. A session whose invalidation was claimed is never
+  counted again. A session is
+  tracked by its object, so an id change keeps it; it is forgotten on logout, on a login as another caller, and when
+  it ends (invalidation, expiry, eviction, export, undeploy), and a caller without a session leaves the index.
+  Anonymous sessions are unchanged. `SessionsPerCallerTest`, `RequestAuthenticationEndToEndTest`,
+  `LoginSessionsPerCallerTest`.
+- Behaviour change: a caller logged in on more than 10 browsers or devices at once is logged out of the oldest idle
+  one (its next request there finds no session). A shared or service account that runs more than 10 requests at once,
+  each with its own session, keeps them while they run and drops back to 10 idle sessions afterwards. Rate limiting of anonymous requests and of logins stays with the operator.
+- Status: Fixed.
+
 ## BUG-20261212-20 — A CLIENT-CERT subject with a KELVIN SIGN gets the roles of the declared `k` subject
 
 - Date: 2026-12-12.

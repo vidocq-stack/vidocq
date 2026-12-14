@@ -194,6 +194,11 @@ public final class FormAuthenticationMechanism implements HttpAuthenticationMech
         }
     }
 
+    /** The name of the caller a login remembered in {@code session}, or {@code null} when it remembers none. */
+    public static String rememberedCaller(HttpSession session) {
+        return session.getAttribute(IDENTITY) instanceof Remembered(var caller, _) ? caller : null;
+    }
+
     private static Remembered remembered(HttpServletRequest request) {
         HttpSession session = request.getSession(false);
         return session != null && session.getAttribute(IDENTITY) instanceof Remembered found ? found : null;

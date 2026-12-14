@@ -40,6 +40,7 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -158,5 +159,15 @@ class MechanismRequestAuthenticationTest {
         assertFalse(adapter.holdsLogin(session(Map.of("io.vidocq.kerckhoffs.form.requested", "/secret"))),
                 "the page an anonymous caller asked for is no login");
         assertFalse(adapter.holdsLogin(session(Map.of())));
+    }
+
+    @Test
+    void onlyACallerTheBuiltInMechanismsRememberedIsNamed() {
+        var adapter = with(logging("reza"));
+
+        // BUG-20261214-16: a value the mechanisms did not store names no caller (LoginSessionsPerCallerTest names one).
+        assertNull(adapter.loginCaller(session(Map.of(FormAuthenticationMechanism.IDENTITY, "reza"))));
+        assertNull(adapter.loginCaller(session(Map.of(AutoApplySessionSupport.IDENTITY, "reza"))));
+        assertNull(adapter.loginCaller(session(Map.of())));
     }
 }

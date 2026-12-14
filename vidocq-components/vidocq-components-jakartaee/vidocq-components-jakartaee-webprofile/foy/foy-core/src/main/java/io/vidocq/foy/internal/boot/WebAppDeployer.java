@@ -192,7 +192,7 @@ public final class WebAppDeployer {
             // The session timeout is read once the initializers and the context listeners ran:
             // ServletContext.setSessionTimeout is honoured from both (section 4.4.1).
             SessionManager sessions = new SessionManager(new InMemorySessionStore(), ctx, sessionTimeoutSeconds(ctx),
-                    ctx.requestLimits().maxActiveSessions());
+                    ctx.requestLimits().maxActiveSessions(), ctx.requestLimits().maxSessionsPerPrincipal());
             rollback.sessions = sessions;
             sessions.setListenerRegistry(registry);
             sessions.start();

@@ -84,4 +84,20 @@ class RequestLimitsTest {
         assertEquals(RequestLimits.DEFAULTS,
                 new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024, 1000));
     }
+
+    /** BUG-20261214-16: the logged-in sessions of one caller are bounded by default. */
+    @Test
+    void theSessionsOfOneCallerAreBoundedByDefault() {
+        assertEquals(10, RequestLimits.DEFAULTS.maxSessionsPerPrincipal());
+        assertEquals(-1, RequestLimits.DEFAULTS.withMaxSessionsPerPrincipal(-1).maxSessionsPerPrincipal());
+        assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxSessionsPerPrincipal(0));
+        assertThrows(IllegalArgumentException.class, () -> RequestLimits.DEFAULTS.withMaxSessionsPerPrincipal(-2));
+        var other = RequestLimits.DEFAULTS.withMaxSessionsPerPrincipal(3);
+        assertEquals(3, other.withMaxFormBodySize(1).withMaxChunkedRequestBodySize(1).withMaxMultipartParts(1)
+                .withMaxMultipartPartHeaderSize(1).withMaxParameterCount(1).withMaxActiveSessions(5)
+                .maxSessionsPerPrincipal(), "the other withers keep it");
+        assertEquals(RequestLimits.DEFAULTS,
+                new RequestLimits(10L * 1024 * 1024, 2L * 1024 * 1024, 50, 8 * 1024, 1000, 10_000),
+                "the six-limit constructor keeps the default bound");
+    }
 }

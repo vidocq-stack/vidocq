@@ -79,6 +79,11 @@ import java.util.function.Supplier;
  * or holds a login (a container login, or the mark of a request that ended authenticated) is the
  * creation refused with {@link TooManySessionsException}. Imported sessions count, even above the
  * limit, and are no longer new. A session id change keeps the count.</p>
+ * <p>The sessions that hold the login of one caller are bounded by {@code maxSessionsPerPrincipal}
+ * (BUG-20261214-16): a request that ends authenticated counts its session for the caller's name, and when that caller
+ * holds one session more than the bound, its oldest idle login session is invalidated, with the listeners of an
+ * invalidation; a session in use is spared, and the end of the caller's next request applies the bound again. Without it, one account that logs in again and again without sending the cookie back fills the live
+ * session limit with sessions that never make room. A login whose caller nobody named is not counted.</p>
  */
 public final class SessionManager implements AutoCloseable {
 
@@ -185,9 +190,13 @@ public final class SessionManager implements AutoCloseable {
     private final AtomicLong lastEvictionWarning = new AtomicLong(Long.MIN_VALUE);
     private final AtomicLong lastLruWarning = new AtomicLong(Long.MIN_VALUE);
     private final AtomicLong lastRefusalWarning = new AtomicLong(Long.MIN_VALUE);
+    private final AtomicLong lastPerCallerWarning = new AtomicLong(Long.MIN_VALUE);
 
     /** A session the last scan of the store found idle, and the position of its latest use then. */
     private record LruCandidate(HttpSessionImpl session, long lastUse) {}
+
+    /** The login sessions counted per caller. */
+    private final LoginsPerCaller logins;
 
     /** A manager with {@link RequestLimits#DEFAULT_MAX_ACTIVE_SESSIONS} live sessions at most. */
     public SessionManager(SessionStore store, ServletContext servletContext,
@@ -196,14 +205,33 @@ public final class SessionManager implements AutoCloseable {
     }
 
     /**
+     * A manager with {@link RequestLimits#DEFAULT_MAX_SESSIONS_PER_PRINCIPAL} login sessions per caller at most.
+     *
      * @param maxActiveSessions the most live sessions, at least 1; {@code -1}: no limit
      * @throws IllegalArgumentException when {@code maxActiveSessions} is {@code 0} or below {@code -1}
      */
     public SessionManager(SessionStore store, ServletContext servletContext,
                           int defaultMaxInactiveSeconds, int maxActiveSessions) {
+        this(store, servletContext, defaultMaxInactiveSeconds, maxActiveSessions,
+                RequestLimits.DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
+    }
+
+    /**
+     * @param maxActiveSessions the most live sessions, at least 1; {@code -1}: no limit
+     * @param maxSessionsPerPrincipal the most sessions that hold the login of one caller, at least 1; {@code -1}: no
+     *                                limit
+     * @throws IllegalArgumentException when either is {@code 0} or below {@code -1}
+     */
+    public SessionManager(SessionStore store, ServletContext servletContext,
+                          int defaultMaxInactiveSeconds, int maxActiveSessions, int maxSessionsPerPrincipal) {
         if (maxActiveSessions != -1 && maxActiveSessions < 1) {
             throw new IllegalArgumentException("maxActiveSessions must be -1 or at least 1: " + maxActiveSessions);
         }
+        if (maxSessionsPerPrincipal != -1 && maxSessionsPerPrincipal < 1) {
+            throw new IllegalArgumentException("maxSessionsPerPrincipal must be -1 or at least 1: "
+                    + maxSessionsPerPrincipal);
+        }
+        this.logins = new LoginsPerCaller(maxSessionsPerPrincipal);
         this.store = store;
         this.servletContext = servletContext;
         this.defaultMaxInactiveSeconds = defaultMaxInactiveSeconds;
@@ -477,6 +505,45 @@ public final class SessionManager implements AutoCloseable {
         return maxActiveSessions;
     }
 
+    /** The most sessions that hold the login of one caller; {@code -1}: no limit. */
+    public int maxSessionsPerPrincipal() {
+        return logins.max();
+    }
+
+    /**
+     * Callback from {@link HttpSessionImpl#markAuthenticated(String)}: counts {@code session} as a login of
+     * {@code caller}, then ends the oldest idle sessions of that caller beyond {@code maxSessionsPerPrincipal}, each
+     * claimed under the index's lock and completed through the regular invalidation ({@code sessionDestroyed}, the
+     * unbinding of its attributes, the removal from the store and the count) outside every lock. A session in use is
+     * never ended this way (BUG-20261214-16).
+     */
+    void loggedIn(HttpSessionImpl session, String caller) {
+        List<HttpSessionImpl> beyond = logins.loggedIn(session, caller);
+        if (beyond.isEmpty()) return;
+        // Each one claimed already, under the index's lock: completed here, once.
+        for (HttpSessionImpl oldest : beyond) oldest.completeInvalidation();
+        warnAtMostEveryMinute(lastPerCallerWarning, () -> WEB_APPLICATION + contextName()
+                + " ended the oldest session of a caller that held more than " + logins.max() + " logged-in"
+                + " sessions (maxSessionsPerPrincipal, vidocq.servlet.max-sessions-per-principal): the client of that"
+                + " session must log in again. A client that never sends its session cookie back logs in at each"
+                + " request.");
+    }
+
+    /** Callback from a session that no longer holds a login: it is no longer counted for its caller. */
+    void loginEnded(HttpSessionImpl session) {
+        logins.ended(session);
+    }
+
+    /** Test seam: the live sessions counted for the login of {@code caller}. */
+    int sessionsHoldingTheLoginOf(String caller) {
+        return logins.sessionsOf(caller);
+    }
+
+    /** Test seam: the callers the login index holds an entry for. */
+    int trackedCallers() {
+        return logins.callers();
+    }
+
     /** Test seam: the sessions tracked as candidates to make room, live or not. */
     int evictionCandidates() {
         return candidates.size();
@@ -570,6 +637,7 @@ public final class SessionManager implements AutoCloseable {
         synchronized (renameLock) {
             store.remove(session.getId());
         }
+        logins.ended(session);
         live.decrementAndGet();
     }
 
@@ -612,7 +680,11 @@ public final class SessionManager implements AutoCloseable {
      * longer make it, so that they never pile up while the limit is not reached.
      */
     void reap() {
-        long now = System.currentTimeMillis();
+        reap(System.currentTimeMillis());
+    }
+
+    /** {@link #reap()} as of {@code now}; a test seam. */
+    void reap(long now) {
         for (HttpSession s : store.sessions()) {
             if (s instanceof HttpSessionImpl impl) expireIfIdle(impl, now);
         }
