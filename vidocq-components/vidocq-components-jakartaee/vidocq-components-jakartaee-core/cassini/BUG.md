@@ -1827,3 +1827,18 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   request target is no URI, the dispatch answers a `BadRequestException` too; the target is parsed only then, so a
   request that reads no URI still builds none (`RequestPathCopiesTest`). A failure of the application itself, an
   unparsable URI of its own included, is still a `500` logged at ERROR.
+
+## BUG-20261214-22 — Two threads sending to one SSE sink mixed their events
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-sse-send-lock)
+- **Severity**: low (a corrupted event stream; vidocq-security-scans#140, scan finding `20261203-F35`)
+- **Symptom**: neither `CassiniSseEventSink.send` nor the streaming sinks of `cassini-jdk-http` and `cassini-servlet`
+  took a lock: two threads sending to one sink, an application thread and a broadcaster say, interleaved their bytes
+  in the JDK's chunked stream or the servlet output stream, and the chunk framing with them, so the client dropped
+  the stream. Chappe hands each chunk to its queue in one piece and was not affected.
+- **Minimal repro**: `SseConcurrentSendTest`.
+- **Cause**: the write and the flush of an event were taken for atomic.
+- **Fix**: `CassiniSseEventSink` holds a lock around the write and the flush of one event, and around the flush of a
+  commit; the next send waits until the event is on the transport. `close` takes no lock: closing the stream is what
+  ends a write blocked on a client that reads nothing.

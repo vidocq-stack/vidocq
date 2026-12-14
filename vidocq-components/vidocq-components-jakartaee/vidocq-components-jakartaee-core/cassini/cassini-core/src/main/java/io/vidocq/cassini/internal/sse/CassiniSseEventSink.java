@@ -64,6 +64,13 @@ public final class CassiniSseEventSink implements SseEventSink {
     /** Mode streaming (JDK ou transport chunked-capable), {@code null} = mode bufferisé. */
     private final CassiniStreamingSink streamingSink;
     private volatile boolean closed = false;
+    /**
+     * Held around the write and the flush of one event on the transport, and around a commit: two threads sending to
+     * one sink (an application thread and a broadcaster) interleaved their bytes and the chunk framing in the stream of
+     * the JDK or servlet transport, which is not thread-safe (vidocq-security-scans#140). {@link #close} does not take
+     * it: closing the stream is what ends a write blocked on a client that reads nothing.
+     */
+    private final java.util.concurrent.locks.ReentrantLock sending = new java.util.concurrent.locks.ReentrantLock();
     private final java.util.concurrent.CompletableFuture<Void> closeFuture =
             new java.util.concurrent.CompletableFuture<>();
 
@@ -96,9 +103,7 @@ public final class CassiniSseEventSink implements SseEventSink {
         try {
             byte[] chunk = serializeEvent(event);
             if (streamingSink != null) {
-                return streamingSink.writeChunk(chunk)
-                        .thenCompose(_ -> streamingSink.flush())
-                        .whenComplete((r, t) -> { if (t != null) closed = true; });
+                return write(chunk);
             }
             buffer.write(chunk);
         } catch (IOException e) {
@@ -107,6 +112,19 @@ public final class CassiniSseEventSink implements SseEventSink {
             return failed;
         }
         return CompletableFuture.completedFuture(null);
+    }
+
+    /** Writes and flushes one serialized event, the next one waiting until it is on the transport. */
+    private CompletionStage<?> write(byte[] chunk) {
+        sending.lock();
+        try {
+            CompletableFuture<Void> written = streamingSink.writeChunk(chunk)
+                    .thenCompose(_ -> streamingSink.flush()).toCompletableFuture();
+            written.exceptionally(_ -> null).join();
+            return written.whenComplete((r, t) -> { if (t != null) closed = true; });
+        } finally {
+            sending.unlock();
+        }
     }
 
     /**
@@ -176,8 +194,12 @@ public final class CassiniSseEventSink implements SseEventSink {
      * response so the connection stays open for those future events.
      */
     public void commitStreaming() {
-        if (streamingSink != null && !closed && streamingSink.isOpen()) {
-            streamingSink.flush();
+        if (streamingSink == null) return;
+        sending.lock();
+        try {
+            if (!closed && streamingSink.isOpen()) streamingSink.flush();
+        } finally {
+            sending.unlock();
         }
     }
 
