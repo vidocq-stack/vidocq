@@ -1272,7 +1272,7 @@ public final class VaubanContainer implements AutoCloseable {
             return EventImpl.injected(eventDispatcher, qualifiers, eventIp);
         }
         if (paramType == Instance.class || paramType == jakarta.inject.Provider.class) {
-            return instanceParameter(genericType, qualifiers, ownerBean, member, param, paramPosition);
+            return instanceParameter(genericType, qualifiers, ownerBean, member, param, paramPosition, ctx);
         }
         if (BeanManager.class.isAssignableFrom(paramType)
                 || paramType == jakarta.enterprise.inject.spi.BeanContainer.class) {
@@ -1323,16 +1323,21 @@ public final class VaubanContainer implements AutoCloseable {
         return qualSet;
     }
 
-    /** An {@code Instance} or {@code Provider} parameter: an {@link InstanceImpl} of its type argument. */
+    /**
+     * An {@code Instance} or {@code Provider} parameter: an {@link InstanceImpl} of its type argument, whose
+     * {@code @Dependent} instances go with {@code holderContext}, the creational context of the bean it is injected
+     * into ({@code null} for none).
+     */
     private Object instanceParameter(java.lang.reflect.Type genericType, Annotation[] qualifiers,
             jakarta.enterprise.inject.spi.Bean<?> ownerBean, java.lang.reflect.Member member,
-            java.lang.reflect.Parameter param, int paramPosition) {
-        return builtInInstance(genericType, qualifiers, ownerBean, member, param, paramPosition).asInjected();
+            java.lang.reflect.Parameter param, int paramPosition, CreationalContext<?> holderContext) {
+        return builtInInstance(genericType, qualifiers, ownerBean, member, param, paramPosition)
+                .asInjected(holderContext);
     }
 
     /**
      * An {@link InstanceImpl} of the type argument of {@code genericType}, an {@code Instance} or {@code Provider}
-     * type, at the given parameter: one no injection gave, until {@link InstanceImpl#asInjected()}.
+     * type, at the given parameter: one no injection gave, until {@link InstanceImpl#asInjected(CreationalContext)}.
      */
     private InstanceImpl<?> builtInInstance(java.lang.reflect.Type genericType, Annotation[] qualifiers,
             jakarta.enterprise.inject.spi.Bean<?> ownerBean, java.lang.reflect.Member member,
@@ -1387,7 +1392,7 @@ public final class VaubanContainer implements AutoCloseable {
         int position = VaubanInjectionPoint.positionOf(injectionPoint);
         var parameter = member instanceof java.lang.reflect.Executable executable && position >= 0
                 ? executable.getParameters()[position] : null;
-        return instanceParameter(type, qualifiers, injectionPoint.getBean(), member, parameter, position);
+        return instanceParameter(type, qualifiers, injectionPoint.getBean(), member, parameter, position, null);
     }
 
     /** The reference to a {@code @Dependent} bean, created while its injection point is the current one. */

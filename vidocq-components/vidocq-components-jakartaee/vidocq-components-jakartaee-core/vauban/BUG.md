@@ -8,7 +8,7 @@ suspected cause, status. Updated on every investigation.
 ## BUG-20261214-18 — The `@Dependent` instances an injected `Instance` obtains are never destroyed with its holder
 
 - **Date**: 2026-12-14
-- **Status**: OPEN, reproduced (found while writing the test of BUG-20261214-14)
+- **Status**: FIXED (`fix/vauban-injected-instance-dependents`)
 - **Module**: `vauban-core` (`InstanceImpl`, `BeanInjector`, `VaubanContainer.builtInInstance`)
 - **Symptom**: a bean holds an injected `Instance<Part>`, `Part` being `@Dependent`. Every `Part` that `get()` or the
   iterator returns and that the caller does not destroy itself is never destroyed: its `@PreDestroy` does not run when
@@ -23,10 +23,15 @@ suspected cause, status. Updated on every investigation.
   `InstanceImpl.injected(…)` passes `null`, from `BeanInjector.builtInValue` (a field) and from
   `VaubanContainer.builtInInstance(…).asInjected()` (a parameter). `get()` then tracks the part only in its own
   `dependentInstances`, which only `releaseAllDependents()` releases, and only the invoker calls that.
-- **Fix**: none yet. Tie the injected `Instance` to the creational context of its holder, so that releasing the
-  holder calls `releaseAllDependents()`, on every injection path (reflection, generated injectors, parameters, a
-  session bean's `InjectionPointReference`), without registering each part in the parent context as well (a part the
-  caller destroyed would then be destroyed twice). Its own pull request, with the CDI TCK.
+- **Fix**: the injected `Instance` gets the creational context of its holder, from a field
+  (`BeanInjector.builtInValue`) and from a parameter (`VaubanContainer.instanceParameter`, constructors, initializer
+  and producer methods). `get()` and the iterator then register each `@Dependent` part in that context, as a lookup
+  with a parent already did, so releasing the holder destroys them. A part the caller destroys
+  (`Instance.destroy`, `releaseAllDependents()`) leaves the holder's context first
+  (`CreationalContextImpl.removeDependentInstance`), so it is not destroyed twice. A value only read back
+  (`injectedBuiltIn`, a session bean's `InjectionPointReference`) creates nothing and keeps no context. Test:
+  `InjectedInstanceDependentsTest` (a field and a constructor `Instance`, `get()` and the iterator, an application and
+  a request holder).
 
 ---
 
@@ -57,9 +62,11 @@ suspected cause, status. Updated on every investigation.
 ## BUG-20261214-14 — The dependent instances an `Instance` obtains are kept in a non-thread-safe map
 
 - **Date**: 2026-12-14
-- **Status**: OPEN, not reproduced: 16 virtual threads × 2,000 calls of `get()` / `destroy()` and of the iterator threw
-  nothing and lost no explicit destruction. The count of `@PreDestroy` calls cannot decide it until
-  BUG-20261214-18 is fixed, since the parts nobody destroys are never destroyed at all. The test waits for that fix.
+- **Status**: FIXED (`fix/vauban-injected-instance-dependents`). Before BUG-20261214-18 was fixed, the parts of an
+  injected `Instance` stayed in its own map, and 16 virtual threads × 2,000 calls threw nothing. Once they are
+  registered in the creational context of the holder that all the threads share, the same test fails 3 runs out of 3
+  without a lock: `NullPointerException` in that context's list of dependent instances, corrupted by concurrent
+  writes.
 - **Module**: `vauban-core` (`io.vidocq.vauban.core.container.InstanceImpl`)
 - **Symptom**: an `Instance<T>` injected into a long-lived bean (`@ApplicationScoped`, `@Singleton`) is called by many
   requests at once. Each `get()` of a `@Dependent` bean puts its result into `dependentInstances` (an
@@ -77,9 +84,11 @@ suspected cause, status. Updated on every investigation.
 - **Suspected cause**: `InstanceImpl.dependentInstances` is a plain `IdentityHashMap` with no lock, and
   `CreationalContextImpl.addDependentInstance` is not known to be safe for concurrent callers either (to check in
   the same test). `releaseAllDependents()` copies the map while another thread may still write to it.
-- **Fix**: none yet. If the test fails: guard the map and the parent context with a lock or an identity-keyed
-  concurrent structure, keep the release order of the parent context, and run the CDI TCK and every stable dependent
-  (a change under `vauban/` goes in its own pull request).
+- **Fix**: `CreationalContextImpl` guards its dependent instances with a `ReentrantLock`; `release()` takes them one
+  by one, the last added first, and destroys each outside the lock (a `@PreDestroy` may add to the same context);
+  `getDependentInstances()` returns a copy. `InstanceImpl.dependentInstances` is a synchronized identity map, which
+  `releaseAllDependents()` copies and clears in one step. Test: `InstanceConcurrencyTest` (16 virtual threads ×
+  2,000 calls of `get()` / `destroy()` and of the iterator: no exception, every part destroyed once).
 
 ---
 

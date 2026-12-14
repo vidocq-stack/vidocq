@@ -230,7 +230,7 @@ final class BeanInjector {
 
         if (isInjectedPerInjectionPoint(rawType)) {
             writeField(instance, field, builtInValue(field, container.findBeanForInstance(instance), typeMapping,
-                    describedQualifiers, describedSet));
+                    describedQualifiers, describedSet, parentCtx));
         } else if (BeanManager.class.isAssignableFrom(rawType)
                 || rawType == jakarta.enterprise.inject.spi.BeanContainer.class) {
             writeField(instance, field, container.getBeanManager());
@@ -262,18 +262,21 @@ final class BeanInjector {
         var describedSet = describedQualifiers == null ? null
                 : new java.util.LinkedHashSet<>(java.util.List.of(describedQualifiers));
         return builtInValue(field, owner, ManagedBean.buildTypeVariableMapping(owner.getBeanClass()),
-                describedQualifiers, describedSet);
+                describedQualifiers, describedSet, null);
     }
 
     /**
      * An {@code Event<T>} field: the events of {@code T} with its qualifiers. An {@code Instance<T>} or
-     * {@code Provider<T>} field: a handle on the beans of {@code T}, resolved lazily. Both are the ones the container
-     * injected, which move with a session bean that holds them.
+     * {@code Provider<T>} field: a handle on the beans of {@code T}, resolved lazily, whose {@code @Dependent} instances
+     * go with {@code holderContext}, the creational context of the bean that holds the field ({@code null} when the
+     * value is only read back). Both are the ones the container injected, which move with a session bean that holds
+     * them.
      */
     private Object builtInValue(Field field, jakarta.enterprise.inject.spi.Bean<?> ownerBean,
                                 Map<java.lang.reflect.TypeVariable<?>, java.lang.reflect.Type> typeMapping,
                                 java.lang.annotation.Annotation[] describedQualifiers,
-                                java.util.Set<java.lang.annotation.Annotation> describedSet) {
+                                java.util.Set<java.lang.annotation.Annotation> describedSet,
+                                CreationalContext<?> holderContext) {
         var ip = new VaubanInjectionPoint(field, ownerBean, describedSet);
         if (field.getType() == Event.class) {
             var eventQualifiers = describedQualifiers != null
@@ -284,7 +287,8 @@ final class BeanInjector {
         var target = instanceTarget(ManagedBean.resolveType(ClassMetadataCache.genericTypeOf(field), typeMapping));
         var fieldQualifiers = describedQualifiers != null
                 ? describedQualifiers : QualifierHelper.extractFieldQualifiers(field);
-        return InstanceImpl.injected(container, target.rawType(), target.lookupType(), fieldQualifiers, ip);
+        return InstanceImpl.injected(container, target.rawType(), target.lookupType(), fieldQualifiers, ip,
+                holderContext);
     }
 
     /**

@@ -26,10 +26,16 @@ import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 public final class CreationalContextImpl<T> implements CreationalContext<T> {
     private final List<Object> incompleteInstances = new ArrayList<>();
+    /**
+     * Guarded by {@link #dependentsLock}: an {@code Instance} injected into a bean that many threads share adds its
+     * dependent instances here from all of them (BUG-20261214-14).
+     */
     private final List<DependentInstance> dependentInstances = new ArrayList<>();
+    private final ReentrantLock dependentsLock = new ReentrantLock();
     private final Map<String, Object> interceptorInstances = new HashMap<>();
     /**
      * The intercepted bean whose one instance this context creates, its interceptors' {@code @Intercepted Bean}
@@ -99,8 +105,13 @@ public final class CreationalContextImpl<T> implements CreationalContext<T> {
         for (var inst : incompleteInstances) {
             if (inst == instance) return true;
         }
-        for (var dep : dependentInstances) {
-            if (dep.instance == instance) return true;
+        dependentsLock.lock();
+        try {
+            for (var dep : dependentInstances) {
+                if (dep.instance == instance) return true;
+            }
+        } finally {
+            dependentsLock.unlock();
         }
         return false;
     }
@@ -113,8 +124,7 @@ public final class CreationalContextImpl<T> implements CreationalContext<T> {
         releasing = true;
         try {
             // CDI spec: release() must destroy all dependent objects
-            while (!dependentInstances.isEmpty()) {
-                var dep = dependentInstances.remove(dependentInstances.size() - 1);
+            for (var dep = lastDependent(); dep != null; dep = lastDependent()) {
                 dep.destroy();
             }
             // The contexts of intercepted instances no dependent destruction took (BUG-20261118-36)
@@ -133,15 +143,54 @@ public final class CreationalContextImpl<T> implements CreationalContext<T> {
      * Register a dependent instance for cleanup on release().
      */
     public void addDependentInstance(Contextual<?> contextual, Object instance, CreationalContext<?> ctx) {
-        dependentInstances.add(new DependentInstance(contextual, instance, ctx));
+        dependentsLock.lock();
+        try {
+            dependentInstances.add(new DependentInstance(contextual, instance, ctx));
+        } finally {
+            dependentsLock.unlock();
+        }
+    }
+
+    /**
+     * Forgets {@code instance} as a dependent instance of this context, without destroying it: the caller destroyed it
+     * already, and releasing this context must not destroy it a second time.
+     */
+    @SuppressWarnings("ReferenceEquality") // instances are registered by identity, as CDI requires
+    public void removeDependentInstance(Object instance) {
+        dependentsLock.lock();
+        try {
+            for (int i = dependentInstances.size() - 1; i >= 0; i--) {
+                if (dependentInstances.get(i).instance == instance) {
+                    dependentInstances.remove(i);
+                }
+            }
+        } finally {
+            dependentsLock.unlock();
+        }
+    }
+
+    /** Removes and returns the dependent instance added last, or {@code null}: they are destroyed in reverse order. */
+    private DependentInstance lastDependent() {
+        dependentsLock.lock();
+        try {
+            return dependentInstances.isEmpty() ? null : dependentInstances.remove(dependentInstances.size() - 1);
+        } finally {
+            dependentsLock.unlock();
+        }
     }
 
     public List<Object> getIncompleteInstances() {
         return incompleteInstances;
     }
 
+    /** A copy of the dependent instances of this context, as they are now. */
     public List<DependentInstance> getDependentInstances() {
-        return dependentInstances;
+        dependentsLock.lock();
+        try {
+            return List.copyOf(dependentInstances);
+        } finally {
+            dependentsLock.unlock();
+        }
     }
 
     public static record DependentInstance(Contextual<?> contextual, Object instance, CreationalContext<?> ctx) {

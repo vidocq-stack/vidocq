@@ -32,8 +32,10 @@ import java.io.Serializable;
 import java.lang.annotation.Annotation;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -62,8 +64,9 @@ public final class InstanceImpl<T> implements Instance<T>, Serializable {
     private final transient Annotation[] qualifiers;
     private final transient jakarta.enterprise.inject.spi.InjectionPoint injectionPoint;
     private final transient CreationalContextImpl<?> parentCreationalContext;
-    private final transient IdentityHashMap<Object, jakarta.enterprise.context.spi.CreationalContext<?>> dependentInstances =
-            new IdentityHashMap<>();
+    /** By identity; synchronized, since threads sharing the bean that holds this {@code Instance} all add to it. */
+    private final transient Map<Object, jakarta.enterprise.context.spi.CreationalContext<?>> dependentInstances =
+            Collections.synchronizedMap(new IdentityHashMap<>());
     /** The container injected it at {@link #injectionPoint}: it moves by that injection point. */
     private final transient boolean injected;
     // The qualifiers of this Instance, reduced to their keys once: select converts, get and its
@@ -77,13 +80,29 @@ public final class InstanceImpl<T> implements Instance<T>, Serializable {
      */
     static <T> InstanceImpl<T> injected(VaubanContainer container, Class<T> type, java.lang.reflect.Type resolveType,
                                         Annotation[] qualifiers,
-                                        jakarta.enterprise.inject.spi.InjectionPoint injectionPoint) {
-        return new InstanceImpl<>(container, type, resolveType, qualifiers, injectionPoint, null, true);
+                                        jakarta.enterprise.inject.spi.InjectionPoint injectionPoint,
+                                        jakarta.enterprise.context.spi.CreationalContext<?> holderContext) {
+        return new InstanceImpl<>(container, type, resolveType, qualifiers, injectionPoint, contextImpl(holderContext),
+                true);
     }
 
-    /** This lookup, as the one the container injects at its injection point: see {@link #injected}. */
-    InstanceImpl<T> asInjected() {
-        return new InstanceImpl<>(container, type, resolveType, qualifiers, injectionPoint, parentCreationalContext,
+    /**
+     * The creational context of the bean an {@code Instance} is injected into: the {@code @Dependent} instances the
+     * {@code Instance} obtains are its dependent objects, destroyed with that bean (CDI 4.1 §6.4.1,
+     * BUG-20261214-18). {@code null} when there is none, or when it is not Vauban's.
+     */
+    static CreationalContextImpl<?> contextImpl(jakarta.enterprise.context.spi.CreationalContext<?> holderContext) {
+        return holderContext instanceof CreationalContextImpl<?> impl ? impl : null;
+    }
+
+
+
+    /**
+     * This lookup, as the one the container injects at its injection point into the bean whose creational context is
+     * {@code holderContext}: see {@link #injected}.
+     */
+    InstanceImpl<T> asInjected(jakarta.enterprise.context.spi.CreationalContext<?> holderContext) {
+        return new InstanceImpl<>(container, type, resolveType, qualifiers, injectionPoint, contextImpl(holderContext),
                 true);
     }
 
@@ -121,10 +140,22 @@ public final class InstanceImpl<T> implements Instance<T>, Serializable {
     }
 
     public void releaseAllDependents() {
-        for (var entry : new IdentityHashMap<>(dependentInstances).entrySet()) {
+        List<Map.Entry<Object, jakarta.enterprise.context.spi.CreationalContext<?>>> entries;
+        synchronized (dependentInstances) {
+            entries = List.copyOf(dependentInstances.entrySet());
+            dependentInstances.clear();
+        }
+        for (var entry : entries) {
+            forgetInParent(entry.getKey());
             entry.getValue().release();
         }
-        dependentInstances.clear();
+    }
+
+    /** The parent context no longer holds {@code instance}, destroyed here: its release must not destroy it again. */
+    private void forgetInParent(Object instance) {
+        if (parentCreationalContext != null) {
+            parentCreationalContext.removeDependentInstance(instance);
+        }
     }
 
     public InstanceImpl(VaubanContainer container, Class<T> type) {
@@ -373,6 +404,7 @@ public final class InstanceImpl<T> implements Instance<T>, Serializable {
         // If the tracked context has this instance, use it directly (most reliable)
         var trackedCtx = dependentInstances.remove(instance);
         if (trackedCtx != null) {
+            forgetInParent(instance);
             trackedCtx.release();
             return;
         }
