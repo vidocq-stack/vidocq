@@ -1766,3 +1766,22 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   `close` closes each sink once the events broadcast before are sent to it, and waits for that 30 s at most. A send
   whose stage fails is now reported to the error listeners too, as one that throws. `SseTest` waited for nothing after
   a broadcast: it now waits for the returned stages.
+
+## BUG-20261214-15 — The temporary file of a File entity outlived its request
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-file-entity-cleanup)
+- **Severity**: medium (disk exhaustion; vidocq-security-scans#132, scan finding `20261203-F20`)
+- **Symptom**: `MessageBodyRegistry.FileReader` copied a `java.io.File` request entity to a `cassini-upload-*.bin`
+  temporary file and only registered it with `deleteOnExit`: the uploads of a running server added up in the
+  temporary directory, up to the body limit of the transport per request (10 MiB on Chappe), and the list of files to
+  delete at exit grew on the heap. A copy that failed left its partial file, neither deleted nor registered, so it
+  outlived a restart. Every transport, the runtime included.
+- **Minimal repro**: `FileEntityLifetimeTest`.
+- **Cause**: nothing tied the file to the request that read it; `RequestCompletion.release`, which ends what a request
+  uses, was not used.
+- **Fix**: a file read for a request is deleted through `RequestCompletion.release` once the response is written, a
+  `File` returned as the response included; one the application moved is left alone. A copy that fails deletes its
+  partial file at once. A file the reader returns outside a request is still the caller's, deleted when the JVM exits.
+  The size of a file is the size of the body, which `ResponsePipeline` reads whole before any reader: bounding the
+  body on every transport is vidocq-security-scans#131.

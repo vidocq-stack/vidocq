@@ -44,8 +44,9 @@ final class RequestCompletion {
     private static final System.Logger LOG = System.getLogger(RequestCompletion.class.getName());
 
     /**
-     * Keeps {@code release}, what ends a resource instance the request uses, for {@link #run} (CASSINI-062). Nothing
-     * to keep when there is no {@code release}, or no request: an instance made outside one lives on, as before.
+     * Keeps {@code release}, what ends something the request uses, for {@link #run}: a resource instance (CASSINI-062),
+     * the upload file of a {@code java.io.File} entity (vidocq-security-scans#132). Nothing to keep when there is no
+     * {@code release}, or no request: what is made outside one lives on, as before.
      */
     static void release(CassiniHttpExchange exchange, Runnable release) {
         if (release == null || exchange == null) return;

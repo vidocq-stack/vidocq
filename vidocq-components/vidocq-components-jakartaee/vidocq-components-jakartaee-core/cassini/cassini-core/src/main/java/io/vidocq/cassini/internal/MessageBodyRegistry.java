@@ -402,17 +402,43 @@ public final class MessageBodyRegistry {
                             .asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))}
                     : new java.nio.file.attribute.FileAttribute<?>[0];
 
+    /**
+     * A {@code java.io.File} entity: the body copied to an {@link #createUploadFile upload file}. Read for a request,
+     * the file lives as long as the request: it is deleted once the response is written, and an application that keeps
+     * it moves it before. A copy that fails deletes its partial file at once. Read outside a request, the file is the
+     * caller's, deleted when the JVM exits. Up to 0.5.0 every file waited for the JVM to exit, so the uploads of a
+     * running server added up on disk and in the {@code deleteOnExit} list, and a copy that failed left its partial
+     * file for good (vidocq-security-scans#132, scan finding {@code 20261203-F20}).
+     */
     static final class FileReader implements MessageBodyReader<File> {
         @Override public boolean isReadable(Class<?> t, Type gt, Annotation[] a, MediaType mt) { return File.class.isAssignableFrom(t); }
         @Override public File readFrom(Class<File> t, Type gt, Annotation[] a, MediaType mt,
                                        MultivaluedMap<String, String> h, InputStream in) throws IOException {
             java.nio.file.Path tmp = createUploadFile();
+            boolean copied = false;
             try (OutputStream os = java.nio.file.Files.newOutputStream(tmp)) {
                 in.transferTo(os);
+                copied = true;
+            } finally {
+                if (!copied) deleteUpload(tmp);
             }
-            File f = tmp.toFile();
-            f.deleteOnExit();
-            return f;
+            var request = Invoker.currentRequest();
+            if (request != null) {
+                RequestCompletion.release(request, () -> deleteUpload(tmp));
+            } else {
+                tmp.toFile().deleteOnExit();
+            }
+            return tmp.toFile();
+        }
+    }
+
+    /** Deletes an upload file, if it is still there: an application may have moved it. */
+    static void deleteUpload(java.nio.file.Path upload) {
+        try {
+            java.nio.file.Files.deleteIfExists(upload);
+        } catch (IOException e) {
+            System.getLogger(MessageBodyRegistry.class.getName()).log(System.Logger.Level.WARNING,
+                    "The upload file " + upload + " could not be deleted", e);
         }
     }
 

@@ -248,6 +248,15 @@ An `application/x-www-form-urlencoded` body holds at most `1000` fields, whether
 
 Behaviour change:: Up to 0.5.0, a form body had no such limit: a 10 MiB body of distinct names kept about 30 times its size in memory, as many map entries and lists (BUG-20261214-01). Raise the limit with its system property if your clients send more fields.
 
+[#file-entities]
+== `File` entities [.tag-new]#NEW#
+
+A request entity read as a `java.io.File`, a parameter of a resource method say, is the body copied to a temporary file of the JVM's temporary directory (`java.io.tmpdir`), named `cassini-upload-*.bin`, readable and writable by its owner only. The file lives as long as the request: Cassini deletes it once the response is written, a `File` returned as the response entity included. An application that keeps the upload moves the file during the request (`Files.move`); a file that is gone by then is left alone. A copy that fails deletes its partial file at once. A `File` that the reader of `Providers` returns outside a request is the caller's, deleted when the JVM exits.
+
+The size of the file is the size of the body, which Cassini reads whole before any reader: Chappe bounds it (`maxRequestSize`, 10 MiB by default), the JDK and servlet transports do not yet.
+
+Behaviour change:: Up to 0.5.0, every such file was deleted only when the JVM exited: the uploads of a running server added up in the temporary directory, the list of files to delete grew on the heap, and a copy that failed left its partial file even after a restart (BUG-20261214-15). Move the file during the request to keep it.
+
 == Bugs and benchmarks
 
 * link:{repo-vidocq}/src/branch/main/vidocq-components/vidocq-components-jakartaee/vidocq-components-jakartaee-core/cassini/BUG.md[`BUG.md`] — reproducible issues.
