@@ -5,6 +5,33 @@ suspected cause, status. Updated on every investigation.
 
 ---
 
+## BUG-20261214-14 — The dependent instances an `Instance` obtains are kept in a non-thread-safe map
+
+- **Date**: 2026-12-14
+- **Status**: OPEN, not reproduced yet (a hypothesis read off the code; a concurrency test in `vauban-core` decides it)
+- **Module**: `vauban-core` (`io.vidocq.vauban.core.container.InstanceImpl`)
+- **Symptom**: an `Instance<T>` injected into a long-lived bean (`@ApplicationScoped`, `@Singleton`) is called by many
+  requests at once. Each `get()` of a `@Dependent` bean puts its result into `dependentInstances` (an
+  `IdentityHashMap`, which is not thread-safe) and into the parent creational context
+  (`parentCreationalContext.addDependentInstance`); `iterator()` does the same. Concurrent calls can lose an entry
+  (the instance is then never released, and its `@PreDestroy` never runs), or corrupt the table (an
+  `IdentityHashMap` that is written by two threads can answer wrongly, throw, or loop in `put`). The dependent
+  instances of an `Instance` also stay reachable until the `Instance` is destroyed, as the specification says; the
+  callers that keep one `Instance` for the life of the application have to destroy what they get (`getHandle()` then
+  `destroy()`, or `Instance.destroy(instance)`), which is not a Vauban defect.
+- **Minimal repro** (to write): one `@ApplicationScoped` bean holding an `Instance<Dependent>` whose bean counts
+  `@PostConstruct` and `@PreDestroy` calls; N virtual threads call `get()` and `destroy(instance)` M times each;
+  after all returned, `releaseAllDependents()` (or the destruction of the holder) must have called `@PreDestroy` as
+  many times as `@PostConstruct`, and no thread may throw or hang. Repeat with `iterator()`.
+- **Suspected cause**: `InstanceImpl.dependentInstances` is a plain `IdentityHashMap` with no lock, and
+  `CreationalContextImpl.addDependentInstance` is not known to be safe for concurrent callers either (to check in
+  the same test). `releaseAllDependents()` copies the map while another thread may still write to it.
+- **Fix**: none yet. If the test fails: guard the map and the parent context with a lock or an identity-keyed
+  concurrent structure, keep the release order of the parent context, and run the CDI TCK and every stable dependent
+  (a change under `vauban/` goes in its own pull request).
+
+---
+
 ## BUG-20261212-33 — A dependency jar can write lines of its own into the `vauban:modularize` log and `report.txt`
 
 - **Date**: 2026-12-12
