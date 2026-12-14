@@ -43,6 +43,61 @@ Reproducible implementation defects. Status: OPEN → INVESTIGATING → FIXED �
 - **Left as is**: `rollback()` tells the listener (`afterRollback`) before it rolls the connection back, so a failure
   of the listener would skip the rollback and the release; the listener only clears in-memory state, the risk is low.
 
+## BUG-20261214-09 — A serialized attribute reads back any JDK class, and any class when declared `Serializable`
+
+- **Date**: 2026-12-14
+- **Status**: FIXED on branch `fix/noether-deserialization-filter`
+- **Symptom**: the deserialization filter of a serialized attribute (a `Serializable` type with no column type, with
+  or without `@Lob`) accepts every class whose name starts with `java.` and every subtype of the declared type. Column
+  bytes are untrusted, and they pass:
+  - sets nested 40 levels deep, two per level (well under the depth limit of 64): hashing them on read never ends,
+    and every read of the row hangs a thread. Hashing a graph of shared references visits every path through it, so
+    16 levels of 4 sets that each hold every set of the next level, a `HashSet` holding a chain of lists that each
+    hold the next one a thousand times, or a set holding one deep set thousands of times take minutes or more with a
+    few hundred to a few tens of thousands of references;
+  - a `java.net.URL` key in a `HashMap`: hashing the key on read resolves its host, a DNS lookup to a host the
+    bytes choose;
+  - for an attribute declared `Serializable`, any serializable class of the class path, since every one is a subtype;
+  - the declared type's package rule also accepted its sub-packages, so a declared type of a shallow package opened
+    whole libraries; and `io.vidocq.noether.serialization.allow` matched raw prefixes: `java.` reopened the JDK,
+    `com.acme` matched `com.acmeevil`.
+- **Repro**: `ValueBindersSerializationFilterTest.aNestedHashSetBombIsRefusedQuickly`,
+  `aWideHashSetBombIsRefusedQuickly`, `aChainOfSharedListsInAHashSetIsRefusedQuickly`,
+  `aSharedSetGraphIsRefusedQuickly` (each times out after 5 s), `theHashBasedCollectionsAreRefusedByDefault`,
+  `aSerializableAttributeRejectsAnApplicationClassOutsideTheAllowlist`,
+  `aSerializableAttributeRejectsAJdkClassOutsideTheAllowlist` (a `java.io.File` is read back),
+  `aClassOfASubPackageOfTheDeclaredTypeIsRefused`, `theAllowPropertyNamesAClassOnANameBoundary`, and the
+  `theAllowPropertyRefuses…` tests.
+- **Cause**: `UnitObjectInputStream.allowed` tested the `java.` prefix, and the filter added
+  `declaredType.isAssignableFrom(c)` and the package of the declared type, with its sub-packages, even when that type
+  is a JDK one (`Serializable`, whose package is `java.io`). It admitted the collections that hash their elements as
+  they are read, and the cost of hashing shared references does not depend on the size of the stream.
+- **Fix**: a filter object per stream accepts a named list of JDK value types and of standard collections that do not
+  hash on read (with the private serial form of `java.time`, the time zone of a calendar, the comparators
+  `String.CASE_INSENSITIVE_ORDER` and `Collections.reverseOrder()`), the enums of the JDK, the declared type itself,
+  and, only when the declared type is not loaded by the boot or platform loader, its subtypes and the classes of its
+  exact package and class loader. A class that hashes on read (`HashMap`, `HashSet`, `Hashtable`,
+  `ConcurrentHashMap`, their subclasses, the serial form of `List.of`, `Set.of` and `Map.of` and the immutable sets
+  and maps) is accepted only when the allow property names it, even as the declared type. Once one is allowed,
+  reading a value can take unbounded time through shared references: allow it only for columns the application
+  alone writes. The filter then still refuses the 33rd hash-based collection of a stream, a last guard that does not
+  bound that time. The depth limit goes from 64 to 20 and the reference limit from 100,000 to 50,000; the array
+  length (1,000,000) and stream size limits stay. The allow property is read when the unit starts; an entry matches a
+  class name on a `.` or `$` boundary; an empty entry, a single segment, an empty segment, and under a JDK root
+  (`java`, `javax`, `jdk`, `sun`, `com.sun`) anything but one existing class, are refused with a
+  `PersistenceException` naming the property.
+- **Behaviour change**: now refused with _filter status: REJECTED_ until named in
+  `io.vidocq.noether.serialization.allow`: `HashMap`, `HashSet`, `LinkedHashMap`, `LinkedHashSet`, `Hashtable`,
+  `Properties`, `ConcurrentHashMap` and `List.of`, `Set.of`, `Map.of`, `Stream.toList()`, also as the declared type
+  (`-Dio.vidocq.noether.serialization.allow=java.util.HashMap`; `java.util.CollSer,java.util.ImmutableCollections`
+  for the immutable ones); another JDK class not on the list (`java.net.URI`, `java.io.File`, `AtomicLong`,
+  `PriorityQueue`, the synchronized, checked and navigable wrappers of `Collections`, other comparators, the
+  Buddhist, Japanese and other non-Gregorian calendars, the `java.time.chrono` dates); an application class under an
+  attribute declared as a JDK type; a class of a sub-package of the declared type. Also refused: a graph more than 20
+  levels deep, and, once allowed, a value of more than 32 hash-based collections. An allow property with an empty
+  entry (a trailing comma), a single segment, an empty segment, a JDK package or an unknown JDK class stops the unit
+  from starting. The configuration page lists what is accepted.
+
 ## BUG-20261204-60 — A `Serializable` attribute gets a character column from schema generation
 
 - **Date**: 2026-12-04 (found on 0.5.0, Vidocq/vidocq#942)

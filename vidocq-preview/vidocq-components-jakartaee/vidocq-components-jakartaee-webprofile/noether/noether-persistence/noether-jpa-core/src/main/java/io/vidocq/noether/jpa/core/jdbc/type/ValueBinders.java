@@ -53,13 +53,15 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.time.OffsetTime;
 import java.time.Year;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -182,9 +184,14 @@ public final class ValueBinders {
         }
     };
 
+    /** The system property that extends the classes a serialized attribute may read back. */
+    static final String SERIALIZATION_ALLOW = "io.vidocq.noether.serialization.allow";
+    private static final Set<String> JDK_ROOTS = Set.of("java", "javax", "jdk", "sun", "com.sun");
+
     private final ClassLoader loader;
     private final Map<Class<?>, AttributeConverter<?, ?>> converters = new ConcurrentHashMap<>();
     private final GeneratedCode generated;
+    private final List<String> allowedPrefixes;
 
     public ValueBinders(ClassLoader loader) {
         this(loader, GeneratedCode.NONE);
@@ -193,11 +200,18 @@ public final class ValueBinders {
     /**
      * Binders that instantiate a converter, and read the enumerated value of an enum, through the access
      * noether-jpa-processor generated for its class when there is one: a package that is neither exported nor
-     * opened then needs no {@code opens} (BUG-20261114-01, BUG-20261114-02).
+     * opened then needs no {@code opens} (BUG-20261114-01, BUG-20261114-02). Reads {@value #SERIALIZATION_ALLOW} and
+     * throws a {@link PersistenceException} when one of its entries is refused (see {@link #allowedPrefixes}).
      */
     public ValueBinders(ClassLoader loader, GeneratedCode generated) {
+        this(loader, generated, System.getProperty(SERIALIZATION_ALLOW));
+    }
+
+    /** Binders whose serialized attributes also read back what {@code serializationAllow} names. */
+    ValueBinders(ClassLoader loader, GeneratedCode generated, String serializationAllow) {
         this.loader = loader;
         this.generated = generated;
+        this.allowedPrefixes = allowedPrefixes(serializationAllow);
     }
 
     /** The access noether-jpa-processor generated for a class, matched by the attributes it lists. */
@@ -586,7 +600,8 @@ public final class ValueBinders {
     }
 
     private Object deserialize(byte[] bytes, Class<?> declaredType) {
-        try (ObjectInputStream in = new UnitObjectInputStream(new ByteArrayInputStream(bytes), loader, declaredType, bytes.length)) {
+        try (ObjectInputStream in = new UnitObjectInputStream(new ByteArrayInputStream(bytes), loader,
+                new SerializedValueFilter(declaredType, allowedPrefixes, bytes.length))) {
             return in.readObject();
         } catch (IOException | ClassNotFoundException e) {
             throw new PersistenceException("Noether cannot deserialize a value read from the database", e);
@@ -594,63 +609,233 @@ public final class ValueBinders {
     }
 
     /**
-     * Resolves the classes of serialized values with the loader of the persistence unit, and installs a JEP 290
-     * {@link java.io.ObjectInputFilter} (security audit F-02): column bytes are untrusted input, so deserialization
-     * is bounded in depth, references, array length and stream size, and only an allowlist of classes is accepted —
-     * JDK types ({@code java.*}), the declared attribute type and its subtypes, classes in the same package as the
-     * declared type, plus the comma-separated package prefixes of the system property
-     * {@code io.vidocq.noether.serialization.allow}. Anything else is rejected.
+     * The names of {@value #SERIALIZATION_ALLOW}, comma-separated: packages (with or without a final dot) or classes.
+     * A blank property names none. Refused, with a {@link PersistenceException} that names the property: an empty
+     * entry or one with an empty segment ({@code com.acme..}), a single segment ({@code com}), and under a root of the
+     * JDK ({@code java}, {@code javax}, {@code jdk}, {@code sun}, {@code com.sun}) anything but one existing class.
      */
-    private static final class UnitObjectInputStream extends ObjectInputStream {
-        private static final int MAX_DEPTH = 64;
-        private static final long MAX_REFERENCES = 100_000;
-        private static final long MAX_ARRAY_LENGTH = 1_000_000;
+    static List<String> allowedPrefixes(String property) {
+        if (property == null || property.isBlank()) {
+            return List.of();
+        }
+        List<String> prefixes = new ArrayList<>();
+        int start = 0;
+        while (start <= property.length()) {
+            int comma = property.indexOf(',', start);
+            int end = comma < 0 ? property.length() : comma;
+            prefixes.add(allowedPrefix(property.substring(start, end).strip()));
+            start = end + 1;
+        }
+        return List.copyOf(prefixes);
+    }
 
+    private static String allowedPrefix(String entry) {
+        if (entry.isEmpty()) {
+            throw refusedEntry("an empty entry", "name packages or classes");
+        }
+        String name = entry.endsWith(".") ? entry.substring(0, entry.length() - 1) : entry;
+        if (name.isEmpty() || name.startsWith(".") || name.endsWith(".") || name.contains("..")) {
+            throw refusedEntry("'" + entry + "'", "a name has no empty segment");
+        }
+        if (name.indexOf('.') < 0) {
+            throw refusedEntry("'" + entry + "'", "a single segment would admit too many packages");
+        }
+        boolean underJdkRoot = JDK_ROOTS.stream().anyMatch(root -> name.equals(root) || name.startsWith(root + "."));
+        if (underJdkRoot && (!name.equals(entry) || !isJdkClass(name))) {
+            throw refusedEntry("'" + entry + "'", "under a root of the JDK " + JDK_ROOTS
+                    + ", name one existing class, never a package");
+        }
+        return name;
+    }
+
+    /** Whether the JDK holds a class of that name: its class file is a resource of the platform loader, unloaded. */
+    private static boolean isJdkClass(String name) {
+        return ClassLoader.getPlatformClassLoader().getResource(name.replace('.', '/') + ".class") != null;
+    }
+
+    private static PersistenceException refusedEntry(String entry, String rule) {
+        return new PersistenceException("The system property " + SERIALIZATION_ALLOW + " names " + entry + ": "
+                + rule);
+    }
+
+    /**
+     * A JEP 290 {@link ObjectInputFilter} for the bytes of one column, a new one per stream: column bytes are untrusted
+     * input, so deserialization is bounded in depth, references, array length and stream size, and only an allowlist
+     * of classes is accepted:
+     * <ul>
+     *   <li>the JDK value types and standard collections of {@link #JDK_VALUE_TYPES}, and the enums of the JDK;</li>
+     *   <li>the declared attribute type itself;</li>
+     *   <li>when the declared type is not a class of the JDK (boot or platform loader; {@code Serializable},
+     *       {@code Number} and {@code ArrayList} are): its subtypes, and the classes of its exact package and class
+     *       loader, not of its sub-packages;</li>
+     *   <li>the packages and classes named by {@code io.vidocq.noether.serialization.allow}, and their sub-packages
+     *       and nested classes.</li>
+     * </ul>
+     * Anything else is rejected. A class that hashes its elements as it is read ({@link #hashesOnRead}) is rejected
+     * unless the property names it, even as the declared type: hashing a graph of shared references visits every path
+     * through it, which no limit on the size of the stream bounds. None of the default classes hashes on read. Once
+     * the property allows one, the filter still refuses a value of more than {@value #MAX_HASH_COLLECTIONS} hash-based
+     * collections, but reading a value can then take unbounded time through shared references.
+     */
+    private static final class SerializedValueFilter implements ObjectInputFilter {
+        private static final int MAX_DEPTH = 20;
+        private static final long MAX_REFERENCES = 50_000;
+        private static final long MAX_ARRAY_LENGTH = 1_000_000;
+        private static final int MAX_HASH_COLLECTIONS = 32;
+
+        /**
+         * The JDK classes a serialized value may hold, by name: some are private and only appear in the stream (the
+         * serial form of {@code java.time}, the time zone of a calendar, the comparators of {@code String} and
+         * {@code Collections}). None hashes its elements as it is read.
+         */
+        private static final Set<String> JDK_VALUE_TYPES = Set.of(
+            "java.lang.String", "java.lang.Boolean", "java.lang.Character", "java.lang.Number", "java.lang.Byte",
+            "java.lang.Short", "java.lang.Integer", "java.lang.Long", "java.lang.Float", "java.lang.Double",
+            "java.lang.Enum", "java.math.BigDecimal", "java.math.BigInteger",
+            "java.time.Ser", "java.time.Instant", "java.time.Duration", "java.time.Period", "java.time.LocalDate",
+            "java.time.LocalTime", "java.time.LocalDateTime", "java.time.OffsetTime", "java.time.OffsetDateTime",
+            "java.time.ZonedDateTime", "java.time.Year", "java.time.YearMonth", "java.time.MonthDay",
+            "java.time.ZoneOffset", "java.time.ZoneRegion",
+            "java.util.Date", "java.sql.Date", "java.sql.Time", "java.sql.Timestamp", "java.util.Calendar",
+            "java.util.GregorianCalendar", "java.util.TimeZone", "java.util.SimpleTimeZone",
+            "sun.util.calendar.ZoneInfo", "java.util.UUID", "java.util.Locale", "java.util.Currency",
+            "java.util.ArrayList", "java.util.LinkedList", "java.util.Vector", "java.util.ArrayDeque",
+            "java.util.concurrent.CopyOnWriteArrayList", "java.util.TreeMap", "java.util.TreeSet",
+            "java.lang.String$CaseInsensitiveComparator", "java.util.Collections$ReverseComparator",
+            "java.util.EnumMap", "java.util.EnumSet$SerializationProxy", "java.util.Arrays$ArrayList",
+            "java.util.Collections$EmptyList", "java.util.Collections$EmptySet", "java.util.Collections$EmptyMap",
+            "java.util.Collections$SingletonList", "java.util.Collections$SingletonSet",
+            "java.util.Collections$SingletonMap",
+            "java.util.Collections$UnmodifiableCollection", "java.util.Collections$UnmodifiableList",
+            "java.util.Collections$UnmodifiableRandomAccessList", "java.util.Collections$UnmodifiableSet",
+            "java.util.Collections$UnmodifiableSortedSet", "java.util.Collections$UnmodifiableMap",
+            "java.util.Collections$UnmodifiableSortedMap");
+
+        /**
+         * What the stream checks once for each hash-based collection it reads: {@code HashMap} and {@code HashSet}
+         * (and their linked variants) check their {@code Map.Entry[]} table before they read their elements; the
+         * immutable sets and maps are checked once built.
+         */
+        private static final Set<String> HASH_COLLECTIONS = Set.of("java.util.ImmutableCollections$Set12",
+            "java.util.ImmutableCollections$SetN", "java.util.ImmutableCollections$Map1",
+            "java.util.ImmutableCollections$MapN");
+
+        /**
+         * The JDK classes that hash elements as they are read, and so do their subclasses: {@code HashMap},
+         * {@code HashSet} and {@code Hashtable} (with their linked variants and {@code Properties}),
+         * {@code ConcurrentHashMap}, the serial form of {@code List.of}, {@code Set.of} and {@code Map.of}, which builds
+         * a set or map as it is resolved, and the immutable sets and maps it resolves to.
+         */
+        private static final Set<String> HASHING_JDK_CLASSES = Set.of("java.util.HashMap", "java.util.HashSet",
+            "java.util.Hashtable", "java.util.CollSer",
+            "java.util.concurrent.ConcurrentHashMap", "java.util.ImmutableCollections$Set12",
+            "java.util.ImmutableCollections$SetN", "java.util.ImmutableCollections$Map1",
+            "java.util.ImmutableCollections$MapN");
+
+        /** The element types of the arrays the JDK collections check while they read themselves. */
+        private static final Set<String> ARRAY_ONLY_TYPES = Set.of("java.lang.Object", "java.util.Map$Entry");
+
+        private final Class<?> declared;
+        private final boolean applicationType;
+        private final List<String> allowedPrefixes;
+        private final long maxStreamBytes;
+        private int hashCollections;
+
+        SerializedValueFilter(Class<?> declaredType, List<String> allowedPrefixes, long maxStreamBytes) {
+            Class<?> component = declaredType;
+            while (component.isArray()) {
+                component = component.getComponentType();
+            }
+            this.declared = component;
+            this.applicationType = !isPlatform(component);
+            this.allowedPrefixes = allowedPrefixes;
+            this.maxStreamBytes = maxStreamBytes;
+        }
+
+        @Override
+        public Status checkInput(FilterInfo info) {
+            if (info.depth() > MAX_DEPTH || info.references() > MAX_REFERENCES
+                    || info.arrayLength() > MAX_ARRAY_LENGTH || info.streamBytes() > maxStreamBytes) {
+                return Status.REJECTED;
+            }
+            Class<?> c = info.serialClass();
+            if (c == null) {
+                return Status.UNDECIDED;
+            }
+            if (isHashCollection(c, info.arrayLength())) {
+                hashCollections++;
+                if (hashCollections > MAX_HASH_COLLECTIONS) {
+                    // Thrown, not returned, so that the message reaches the cause of the InvalidClassException.
+                    throw new IllegalStateException("Noether reads at most " + MAX_HASH_COLLECTIONS
+                            + " hash-based collections in one serialized value");
+                }
+            }
+            boolean array = c.isArray();
+            while (c.isArray()) {
+                c = c.getComponentType();
+            }
+            return c.isPrimitive() || (array && ARRAY_ONLY_TYPES.contains(c.getName())) || accepted(c)
+                    ? Status.ALLOWED
+                    : Status.REJECTED;
+        }
+
+        private static boolean isHashCollection(Class<?> c, long arrayLength) {
+            return (arrayLength >= 0 && c == Map.Entry[].class) || HASH_COLLECTIONS.contains(c.getName());
+        }
+
+        private boolean accepted(Class<?> c) {
+            String className = c.getName();
+            boolean named = allowedPrefixes.stream().anyMatch(prefix -> under(className, prefix));
+            if (hashesOnRead(c)) {
+                return named;
+            }
+            return named
+                    || c == declared
+                    || JDK_VALUE_TYPES.contains(className)
+                    || (c.isEnum() && isPlatform(c))
+                    || (applicationType && (declared.isAssignableFrom(c) || samePackage(c)));
+        }
+
+        /** Whether reading an instance of {@code c} hashes the elements it holds. */
+        private static boolean hashesOnRead(Class<?> c) {
+            for (Class<?> type = c; type != null; type = type.getSuperclass()) {
+                if (HASHING_JDK_CLASSES.contains(type.getName())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean samePackage(Class<?> c) {
+            return Objects.equals(c.getClassLoader(), declared.getClassLoader())
+                    && c.getPackageName().equals(declared.getPackageName());
+        }
+
+        private static boolean under(String className, String prefix) {
+            if (!className.startsWith(prefix)) {
+                return false;
+            }
+            if (className.length() == prefix.length()) {
+                return true;
+            }
+            char next = className.charAt(prefix.length());
+            return next == '.' || next == '$';
+        }
+
+        private static boolean isPlatform(Class<?> c) {
+            ClassLoader classLoader = c.getClassLoader();
+            return classLoader == null || Objects.equals(classLoader, ClassLoader.getPlatformClassLoader());
+        }
+    }
+
+    /** Resolves the classes of serialized values with the loader of the persistence unit, under a filter. */
+    private static final class UnitObjectInputStream extends ObjectInputStream {
         private final ClassLoader loader;
 
-        UnitObjectInputStream(InputStream in, ClassLoader loader, Class<?> declaredType, long maxStreamBytes) throws IOException {
+        UnitObjectInputStream(InputStream in, ClassLoader loader, ObjectInputFilter filter) throws IOException {
             super(in);
             this.loader = loader;
-            setObjectInputFilter(deserializationFilter(declaredType, maxStreamBytes));
-        }
-
-        private static ObjectInputFilter deserializationFilter(Class<?> declaredType, long maxStreamBytes) {
-            Class<?> component = declaredType.isArray() ? declaredType.getComponentType() : declaredType;
-            String pkg = component.getPackageName();
-            List<String> extraPrefixes = extraAllowedPrefixes();
-            return info -> {
-                if (info.depth() > MAX_DEPTH || info.references() > MAX_REFERENCES
-                        || info.arrayLength() > MAX_ARRAY_LENGTH || info.streamBytes() > maxStreamBytes) {
-                    return ObjectInputFilter.Status.REJECTED;
-                }
-                Class<?> c = info.serialClass();
-                if (c == null) {
-                    return ObjectInputFilter.Status.UNDECIDED;
-                }
-                if (c.isArray()) {
-                    Class<?> element = c.getComponentType();
-                    return element.isPrimitive() || allowed(element.getName(), pkg, extraPrefixes)
-                            ? ObjectInputFilter.Status.ALLOWED
-                            : ObjectInputFilter.Status.REJECTED;
-                }
-                return allowed(c.getName(), pkg, extraPrefixes) || declaredType.isAssignableFrom(c)
-                        ? ObjectInputFilter.Status.ALLOWED
-                        : ObjectInputFilter.Status.REJECTED;
-            };
-        }
-
-        private static boolean allowed(String className, String pkg, List<String> extraPrefixes) {
-            return className.startsWith("java.")
-                    || (!pkg.isEmpty() && className.startsWith(pkg + "."))
-                    || extraPrefixes.stream().anyMatch(className::startsWith);
-        }
-
-        private static List<String> extraAllowedPrefixes() {
-            String prop = System.getProperty("io.vidocq.noether.serialization.allow", "");
-            if (prop.isBlank()) {
-                return List.of();
-            }
-            return Arrays.stream(prop.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+            setObjectInputFilter(filter);
         }
 
         @Override

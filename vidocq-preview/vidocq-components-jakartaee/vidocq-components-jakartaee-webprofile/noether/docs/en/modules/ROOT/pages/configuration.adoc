@@ -866,19 +866,33 @@ Noether has no Maven plugin, and no bytecode enhancement to configure. Remove th
 
 | `io.vidocq.noether.serialization.allow`
 | none
-| Packages whose classes may be read from a column that holds a serialized object, comma-separated prefixes: `com.acme.other.`. <<serialization-explained,When you need it>>
+| Packages or classes that may be read from a column that holds a serialized object, comma-separated: `com.acme.other`, `com.acme.money.Amount`. Read when the persistence unit starts. <<serialization-explained,When you need it>>
 |===
 
 [#serialization-explained%collapsible]
 .io.vidocq.noether.serialization.allow: why is my serialized value rejected?
 ====
-*Why it exists.* An attribute whose type is only `Serializable` is stored as a serialized Java object. Reading back any class the database holds is a known way to attack an application, so Noether accepts a short list.
+*Why it exists.* An attribute whose type is `Serializable` and that Noether has no column type for is stored as a serialized Java object. Java serialization is a legacy format: reading back whatever classes the database holds is a known way to attack an application, from a graph that takes hours to read to a class whose reading runs code. So Noether reads back a short list of classes and refuses the rest. Prefer an `AttributeConverter` to a column type, or an `@Embeddable`, for a new attribute.
 
-*What is always accepted*: the JDK classes of `java.*`, the declared type of the attribute, its subtypes, and the classes of its package and sub-packages.
+*What is always accepted*:
 
-*What you observe for another class*, a `com.acme.other.Colour` inside a `com.acme.library.Cover`: _Noether cannot deserialize a value read from the database_, caused by _filter status: REJECTED_.
+* the JDK value types: `String`, the boxed primitives, `BigDecimal`, `BigInteger`, the `java.time` types (`Instant`, `Duration`, `Period`, `LocalDate`, `LocalTime`, `LocalDateTime`, `OffsetTime`, `OffsetDateTime`, `ZonedDateTime`, `Year`, `YearMonth`, `MonthDay`, `ZoneOffset`, a region `ZoneId`), `java.util.Date`, `java.sql.Date`, `Time` and `Timestamp`, `Calendar`, `GregorianCalendar` and `TimeZone`, `UUID`, `Locale`, `Currency`, the enums of the JDK, and arrays of all these and of the primitives;
+* the standard collections that do not hash their elements as they are read: `ArrayList`, `LinkedList`, `Vector`, `ArrayDeque`, `CopyOnWriteArrayList`, `TreeMap`, `TreeSet`, `EnumMap`, `EnumSet`, `Arrays.asList`, the empty and singleton ones of `Collections`, and its unmodifiable `Collection`, `List`, `Set`, `SortedSet`, `Map` and `SortedMap`;
+* the comparators `String.CASE_INSENSITIVE_ORDER` and `Collections.reverseOrder()`, for a `TreeSet` or a `TreeMap`;
+* the declared type of the attribute itself, unless it hashes its elements as it is read (see below);
+* when the declared type is not a class of the JDK: its subtypes, and the classes of the package of the declared class, from the same class loader, not of its sub-packages. When the declared type is a class of a library, that admits its whole package (not its sub-packages).
 
-*What to write.* On the `java` command: `-Dio.vidocq.noether.serialization.allow=com.acme.other.`
+An attribute declared as a JDK type, `Serializable`, `Number` or `ArrayList` for instance, does not accept the subtypes of that type: only the list above. Anything wider, a sub-package or another library, needs the property.
+
+*Hash-based collections are refused by default.* `HashMap`, `HashSet`, `LinkedHashMap`, `LinkedHashSet`, `Hashtable`, `Properties`, `ConcurrentHashMap`, any subclass of these, and the collections of `List.of`, `Set.of`, `Map.of` and `Stream.toList()` (which share one serial form) hash their elements as they are read. Hashing a graph of shared references visits every path through it: a few hundred references can take hours to read, and no limit on the size of the stream prevents it. So Noether reads them only when the property names them, even when the attribute is declared as one of them: `java.util.HashMap`, `java.util.LinkedHashSet`, and for `List.of`, `Set.of` and `Map.of` both `java.util.CollSer` and `java.util.ImmutableCollections`. Once a hash-based collection is allowed, reading a value can take unbounded time through shared references: allow it only for columns your application alone writes. Noether still refuses a value of more than 32 hash-based collections then, a last guard that does not bound that time.
+
+*Limits.* A value is refused when its object graph is more than 20 levels deep, holds more than 50,000 objects, or holds an array or collection of more than 1,000,000 elements.
+
+*What is refused, although legitimate.* The hash-based collections above, until named. Other JDK classes: `java.net.URI`, `java.io.File`, `AtomicLong`, `PriorityQueue`, the synchronized, checked and navigable wrappers of `Collections`, other comparators, the Buddhist, Japanese and other non-Gregorian calendars, the `java.time.chrono` dates. A value that holds one needs the property, a class at a time.
+
+*What you observe for another class*, a `com.acme.other.Colour` inside a `com.acme.library.Cover`, a `HashMap`, or a `java.net.URL` inside an allowed `HashMap`: _Noether cannot deserialize a value read from the database_, caused by _filter status: REJECTED_. Past 32 allowed hash-based collections, the cause of that cause says so.
+
+*What to write.* On the `java` command: `-Dio.vidocq.noether.serialization.allow=com.acme.other,java.util.HashMap` (a final dot is allowed after a package). An entry names a package, with its sub-packages, or a class, with its nested classes: `com.acme` accepts `com.acme.Colour` and `com.acme.paint.Colour`, never `com.acmeevil.Colour`; `java.net.URI` accepts `java.net.URI` only, not `java.net.URISyntaxException`. Under `java`, `javax`, `jdk`, `sun` and `com.sun`, an entry must name one existing class, never a package. Every class an entry names is read back, so name only classes that hold data, never a whole library. An empty entry, an entry of one segment (`com`), an empty segment (`com.acme..`), or a JDK package or unknown JDK class, stops the unit from starting with a `PersistenceException` that names the property.
 
 *What it does not cover.* Give such an attribute `@Lob`. Without it, schema generation makes a text column, which cannot hold the object.
 ====
