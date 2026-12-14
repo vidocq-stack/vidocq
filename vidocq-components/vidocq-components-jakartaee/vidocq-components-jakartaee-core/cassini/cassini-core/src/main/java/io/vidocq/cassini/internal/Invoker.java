@@ -506,12 +506,22 @@ public final class Invoker {
 
     /** 1. §3.7.2: content negotiation; a 415 or a 406 goes through a WebApplicationException so
      *  that an ExceptionMapper can intercept it. The matching rejects the request before any resource method is
-     *  matched, so only the global response filters process it (§6.7.1, CASSINI-053). */
+     *  matched, so only the global response filters process it (§6.7.1, CASSINI-053). A {@code Content-Type} or an
+     *  {@code Accept} that is no media type is the client's fault: a 400 the same way, where it was a 500 and an
+     *  ERROR stack trace (vidocq-security-scans#141). */
     private CassiniHttpResponse negotiate(Invocation inv) throws IOException {
         CassiniHttpExchange request = inv.request;
         ResourceMethod route = inv.route;
         inv.contentTypeHeader = request.firstHeader(CONTENT_TYPE);
-        inv.contentType = MediaTypes.parse(inv.contentTypeHeader);
+        List<MediaType> accepts;
+        try {
+            inv.contentType = MediaTypes.parse(inv.contentTypeHeader);
+            accepts = MediaTypes.parseList(request.firstHeader("Accept"));
+        } catch (IllegalArgumentException _) {
+            return renderWebAppException(new jakarta.ws.rs.BadRequestException(
+                    "The Content-Type or the Accept header is no media type"), route, null,
+                    unmatchedContext(inv.match, request));
+        }
         List<MediaType> consumes = MediaTypes.fromSet(route.consumes());
         // §3.7.2: if the request has a Content-Type or a body, filter on @Consumes.
         boolean checkConsumes = hasRequestBody(request) || inv.contentTypeHeader != null;
@@ -519,7 +529,6 @@ public final class Invoker {
             return renderWebAppException(new jakarta.ws.rs.NotSupportedException(), route, null,
                     unmatchedContext(inv.match, request));
         }
-        List<MediaType> accepts = MediaTypes.parseList(request.firstHeader("Accept"));
         List<MediaType> produces = MediaTypes.fromSet(route.produces());
         Optional<MediaType> negotiated = MediaTypes.pickProduced(accepts, produces);
         if (negotiated.isEmpty() && !produces.isEmpty()) {

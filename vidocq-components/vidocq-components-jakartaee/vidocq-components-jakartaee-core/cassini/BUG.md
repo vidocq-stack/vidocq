@@ -1807,3 +1807,23 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   and `@RolesAllowed` filters of Cervantes among them, and dropping them would remove security checks. A bean that is
   both a `@Provider` and a `@Path` resource the `Application` does not list is registered as a provider, and is no
   route.
+
+## BUG-20261214-21 — A malformed Content-Type, Accept or request target gave a 500 and an ERROR stack trace
+
+- **Date**: 2026-12-14
+- **Status**: FIXED (fix/cassini-malformed-request-400)
+- **Severity**: low (log flooding and an error rate at the will of any client; vidocq-security-scans#141, scan findings
+  `20261203-F31` and `20261203-F32`)
+- **Symptom**: `MediaTypes.parse` throws an `IllegalArgumentException` on a type that is no media type, and
+  `Invoker.negotiate` and `RouteNegotiation.pickBestMatch` called it with no catch: `Content-Type: foo` or `Accept:
+  foo` reached `DefaultCassiniHttpAdapter.dispatch`, which logged it at ERROR with its stack trace and answered `500`.
+  Chappe accepts a request target holding `|`, `{` or a bad `%` escape and builds `Request.uri()` with `URI.create`,
+  which throws once a query or matrix parameter, or `UriInfo`, asks for it: the same `500` and ERROR log. Every
+  transport, the runtime included.
+- **Minimal repro**: `MalformedRequestTest`.
+- **Cause**: a failure to read the request was taken for a failure of the server.
+- **Fix**: `negotiate` answers a header that is no media type with a `BadRequestException`, which the exception
+  mappers see, and `pickBestMatch` falls back to the first candidate for it. When the invocation fails and the
+  request target is no URI, the dispatch answers a `BadRequestException` too; the target is parsed only then, so a
+  request that reads no URI still builds none (`RequestPathCopiesTest`). A failure of the application itself, an
+  unparsable URI of its own included, is still a `500` logged at ERROR.

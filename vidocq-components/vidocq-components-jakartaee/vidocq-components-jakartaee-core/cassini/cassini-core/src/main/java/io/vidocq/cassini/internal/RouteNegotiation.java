@@ -60,11 +60,17 @@ final class RouteNegotiation {
     /** §3.7.2: among the candidates (same path+verb), choose the one whose
      *  @Consumes matches Content-Type AND whose @Produces matches Accept (maximum
      *  specificity). If none matches, return the first one (the Invoker will raise
-     *  415 or 406 later). */
+     *  415 or 406 later), as when a header is no media type (the Invoker answers 400). */
     static MatchResult pickBestMatch(java.util.List<MatchResult> candidates, CassiniHttpExchange request) {
         if (candidates.size() == 1) return candidates.get(0);
-        MediaType ct = MediaTypes.parse(request.firstHeader("Content-Type"));
-        java.util.List<MediaType> accepts = MediaTypes.parseList(request.firstHeader("Accept"));
+        MediaType ct;
+        java.util.List<MediaType> accepts;
+        try {
+            ct = MediaTypes.parse(request.firstHeader("Content-Type"));
+            accepts = MediaTypes.parseList(request.firstHeader("Accept"));
+        } catch (IllegalArgumentException _) {
+            return candidates.get(0);
+        }
         MatchResult best = null;
         double bestScore = -1;
         for (MatchResult c : candidates) {

@@ -151,7 +151,19 @@ public final class InMemoryExchange implements CassiniHttpExchange {
 
     @Override public URI requestUri() {
         requestUriCalls++;
+        // As Chappe's Request.uri() does for a target holding '|', '{' or a bad '%' escape: URI.create throws
+        if (unparsableTarget != null) return URI.create(unparsableTarget);
         return uri;
+    }
+
+    /** A raw target that is no URI, which {@link #requestUri()} fails to parse; routing still sees the path. */
+    private String unparsableTarget;
+
+    /** Gives a raw request target that is no URI, e.g. {@code /q?x=%zz}: {@link #requestUri()} throws, as Chappe's. */
+    InMemoryExchange unparsableTarget(String target) {
+        this.unparsableTarget = target;
+        this.rawTarget = target;
+        return this;
     }
     /** The raw request target, when a test sets one; the request URI otherwise. */
     private String rawTarget;

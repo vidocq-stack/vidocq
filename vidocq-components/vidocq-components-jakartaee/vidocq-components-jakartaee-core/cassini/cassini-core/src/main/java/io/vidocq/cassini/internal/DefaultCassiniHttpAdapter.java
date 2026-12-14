@@ -182,12 +182,35 @@ public final class DefaultCassiniHttpAdapter implements CassiniHttpAdapter {
         List<MatchResult> candidates = router.matchAll(verb, path);
         if (candidates.isEmpty()) return noRoute(verb, path, exchange);
         MatchResult first = candidates.get(0);
-        CassiniHttpResponse out = invoker.invoke(candidates, exchange);
+        CassiniHttpResponse out;
+        try {
+            out = invoker.invoke(candidates, exchange);
+        } catch (RuntimeException failure) {
+            if (!targetIsNoUri(exchange)) throw failure;
+            return invoker.renderThrowable(new jakarta.ws.rs.BadRequestException("The request target is no URI"),
+                    exchange);
+        }
         // §3.3.5: HEAD invoked on a @GET method → the headers without the body.
         if (HEAD.equals(verb) && !HEAD.equals(first.method().httpMethod())) {
             return withoutBody(out);
         }
         return out;
+    }
+
+    /**
+     * Whether the request target is no URI, so that the transport cannot give the request URI: Chappe accepts a
+     * target holding {@code |}, {@code {}} or a bad {@code %} escape, and its {@code Request.uri()} throws once a query
+     * parameter, a matrix parameter or {@code UriInfo} asks for it. That is the client's fault, a 400 through a
+     * {@link jakarta.ws.rs.BadRequestException}, where it was a 500 and an ERROR stack trace
+     * (vidocq-security-scans#141). Asked only once a request failed: the URI is built when something needs it.
+     */
+    private static boolean targetIsNoUri(CassiniHttpExchange exchange) {
+        try {
+            exchange.requestUri();
+            return false;
+        } catch (IllegalArgumentException _) {
+            return true;
+        }
     }
 
     /** No route for this verb and path: 404 when no verb has one, 405 otherwise (§3.7.2), through

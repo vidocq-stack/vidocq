@@ -272,6 +272,9 @@ public Response negotiate(@Context Request request) {
 [[if-match-strong]]
 *`If-Match` compares entity tags strongly* — `Request.evaluatePreconditions(EntityTag)` applies the strong comparison of RFC 9110 §13.1.1 to `If-Match`: a weak tag, on either side, never matches, and the method returns a `412` builder. `If-None-Match` keeps the weak comparison (§13.1.2). Before 0.4.0 `If-Match: W/"a"` met the precondition against the tag `"a"` or `W/"a"`, so a conditional update guarded by a weak tag went through (CASSINI-017).
 
+[#malformed-requests]
+*A request Cassini cannot read is a `400`* [.tag-new]#NEW# — a `Content-Type` or an `Accept` that is no media type (`Content-Type: foo`), and a request target that is no URI (`/orders?id=%zz`, a `|` or a `{` that a transport let through), are answered `400` through a `BadRequestException`, which an `ExceptionMapper` can map, and are logged at no level above DEBUG. The target is checked when something reads it, a query or a matrix parameter or `UriInfo`: a request that reads neither is served as before. Up to 0.5.0, each gave a `500` and an ERROR log with its stack trace, so any client could fill the logs and the error rate at will (BUG-20261214-21).
+
 == Async — `@Suspended AsyncResponse`
 
 [source,java]
