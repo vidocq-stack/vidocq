@@ -47,6 +47,16 @@ final class HostGuard {
     }
 
     /**
+     * Whether the configured host is not {@code localhost} nor a loopback address: the console is then open to the
+     * network, and this guard lets in any IP address, which any client that is no browser can write. A {@code Host}
+     * then proves nothing about who sent the request, so the actions need a credential the snapshot does not hand
+     * out ({@link ConsoleActions.Access}).
+     */
+    boolean openToTheNetwork() {
+        return openToTheNetwork;
+    }
+
+    /**
      * Whether a request carrying {@code host} may be answered.
      *
      * @param host      the {@code Host} header, such as {@code localhost:8888}, or {@code null}

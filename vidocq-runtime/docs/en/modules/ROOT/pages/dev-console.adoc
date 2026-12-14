@@ -113,13 +113,17 @@ When the console is off, its section of the startup report says why, and nothing
 | `vidocq.devconsole.host`
 | `127.0.0.1`
 | The address the console listens on: a host name or an IP address, an IPv6 literal with or without its brackets. Any address that is not a loopback one raises <<vidocq-devc-002>>. A value with anything but ASCII letters, digits and `.-_:%[]`, or longer than 255 characters, is reported as <<vidocq-devc-003>> and means `127.0.0.1`, on the banner too; write a name with a letter outside ASCII in its ASCII form, `hôte.example` as `xn--hte-kna.example`.
+
+| `vidocq.devconsole.secret`
+| unset
+| Read only when `vidocq.devconsole.host` is not `localhost` nor a loopback address, in a `dev` launch: the secret an action request must carry there (<<actions-on-the-network>>). Unset, the actions are off on such an address. Its value is never logged nor shown: the Configuration panel reads it `configured`.
 |===
 
-Like every key, they can be set with `-D`, an environment variable (`VIDOCQ_DEVCONSOLE_PORT`), `vidocq.properties` or a profile (`%dev.vidocq.devconsole.port`). On the Maven command line, `mvn vidocq:dev -Dvidocq.devconsole.port=9000` reaches the application: `vidocq:dev` forwards the `-Dvidocq.*` keys to the JVM it forks, as `vidocq:run` does. The console declares these three keys, so the key audit reports a mistyped one as xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`]: nothing reads a `vidocq.devconsole.prot=18090`, and the console listens on `8888`, but the boot says so.
+Like every key, they can be set with `-D`, an environment variable (`VIDOCQ_DEVCONSOLE_PORT`), `vidocq.properties` or a profile (`%dev.vidocq.devconsole.port`). On the Maven command line, `mvn vidocq:dev -Dvidocq.devconsole.port=9000` reaches the application: `vidocq:dev` forwards the `-Dvidocq.*` keys to the JVM it forks, as `vidocq:run` does. The console declares these four keys, so the key audit reports a mistyped one as xref:modules/vidocq-runtime-core.adoc#vidocq-cfg-003[`VIDOCQ-CFG-003`]: nothing reads a `vidocq.devconsole.prot=18090`, and the console listens on `8888`, but the boot says so.
 
 [source,text]
 ----
-[VIDOCQ-CFG-003] Configuration key 'vidocq.devconsole.prot' is read by nothing and has no effect. Known keys in this namespace: vidocq.devconsole.enabled, vidocq.devconsole.host, vidocq.devconsole.port
+[VIDOCQ-CFG-003] Configuration key 'vidocq.devconsole.prot' is read by nothing and has no effect. Known keys in this namespace: vidocq.devconsole.enabled, vidocq.devconsole.host, vidocq.devconsole.port, vidocq.devconsole.secret
 ----
 
 Without the console on the module path, nothing claims the namespace, and a configured `vidocq.devconsole.*` key is not audited.
@@ -834,7 +838,7 @@ The console shows what the application is made of, so it is built to be seen by 
 * **Loopback by default.** It listens on `127.0.0.1`. Another address raises <<vidocq-devc-002>>, in every mode.
 * **Its own address only.** A request is answered only when its `Host` header names the console: `localhost`, `127.0.0.1`, `[::1]` or the host it listens on, optionally with the port it bound; when that host is not a loopback one, any IP address too. The host it listens on is the configured one only when the console accepted it: a value refused by the ASCII-only rule of <<configuration>> is reported as <<vidocq-devc-003>> and replaced by `127.0.0.1`, for the bind, the banner and this check alike. Anything else gets `403`. This stops DNS rebinding, where a page of another site has its name resolved to `127.0.0.1` to reach local ports: the browser still sends that site's name.
 * **Read-only outside development**. In a `test` or `prod` launch the console answers `GET` and `HEAD` only, anything else gets `405`, `POST /api/action/…` included: no panel's `actions()` is called, and the snapshot carries neither a token nor an action.
-* **Actions in a `dev` launch, for the console's own page only**. A panel may offer actions, such as setting a log level; the console runs one only for a request its own page sent, behind the checks of <<actions>>.
+* **Actions in a `dev` launch, for the console's own page only**. A panel may offer actions, such as setting a log level or running SQL that commits; on the loopback, the console runs one only for a request its own page sent, behind the checks of <<actions>>. Those checks stop another site's page, not a program that is no browser: such a client writes the `Host` and `Origin` it likes and reads the snapshot like the page. On the loopback, that client runs on your machine, unless a reverse proxy or a port forwarder on the machine relays the network to the console, which then hands the token to whoever it relays. On another address, it may be anyone on the network, so there the snapshot carries no token, and the actions are off until you set `vidocq.devconsole.secret`, which each action request must then carry (<<actions-on-the-network>>).
 * **A read-only dev MCP in a `dev` launch**. `POST /mcp` serves the page's facts to a coding agent as MCP tools that change nothing, behind the checks of <<dev-mcp>>: no token, since nothing it answers is not already on the page, but an `Origin`, when there is one, that is the console's own.
 * **Query languages, read-only, in a `dev` launch**. `GET /api/language/<panel>/<id>` serves the vocabulary of a panel's query editor, its entities and attributes, behind the checks of <<query-language>>: `GET` or `HEAD`, no token, an `Origin`, when there is one, that is the console's own; outside `dev`, `404`.
 * **No reading from another site.** No CORS header, so another site's page can send a request but never read the answer. Every answer carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Content-Security-Policy: default-src 'self'; frame-ancestors 'none'`.
@@ -851,10 +855,28 @@ In a `dev` launch, a panel may offer actions, such as setting a log level (xref:
 . the `Host`, as for every request (`403`);
 . the method is `POST` (`405`), and the body is `application/json`, a charset allowed (`415`): a cross-site form cannot send it without a CORS preflight, which the console never answers;
 . `Origin` is present and is `http://` followed by the very `Host` the request was let in with: the origin of the page the console served there (`403`). A missing origin, `null`, `https`, another name for the same address or another port are refused;
-. the header `X-Vidocq-Console-Token` equals the token of the boot, 32 random bytes in hex drawn from `SecureRandom` when the console starts, compared in constant time; the page reads it from `/api/snapshot` (`console.actionToken`), which another site cannot read (`403`);
+. the credential (`403`): on the loopback, the header `X-Vidocq-Console-Token` equals the token of the boot, 32 random bytes in hex drawn from `SecureRandom` when the console starts, compared in constant time; the page reads it from `/api/snapshot` (`console.actionToken`), which another site cannot read. On another address, the header `X-Vidocq-Console-Secret` equals `vidocq.devconsole.secret`, and no action runs when that key is not set (<<actions-on-the-network>>);
 . the panel and the action exist (`404`), the body is at most 64 KiB for an action with a `json` argument, such as the <<mcp-inspector,MCP inspector>>'s, 4 KiB otherwise (`413`), and it is one JSON object of strings whose keys are exactly the arguments the action declared, each value accepted by its check, a `json` value parsing as a JSON object (`400`).
 
-A refusal at step 3 or 4 is logged as <<vidocq-devc-006>>. An action runs on a virtual thread, one at a time per panel (`409` while another runs), and the request waits for it up to 60 seconds: `200 {"result": "..."}`, `500 {"error": "<exception class>"}`, or `202 {"state": "running"}` past the limit, the action going on. The snapshot lists each action with its last outcome of the boot, so the page shows it after a reload too. Every run is logged at INFO, `Vidocq dev console: action <panel>/<action> by <address>: <result>`; a failure at WARNING with the class of the exception, which is all the page shows of it, never its message. The decision and the options set aside are in ADR 0001, `vidocq-runtime/docs/adr/0001-dev-console-actions.md` in the repository; ADR 0001, amendment 1, adds the `json` argument, the structured result and the groups this section and xref:dev-console-panels.adoc#actions[Actions] describe.
+A refusal at step 3 or 4 is logged as <<vidocq-devc-006>>. An action runs on a virtual thread, one at a time per panel (`409` while another runs), and the request waits for it up to 60 seconds: `200 {"result": "..."}`, `500 {"error": "<exception class>"}`, or `202 {"state": "running"}` past the limit, the action going on. The snapshot lists each action with its last outcome of the boot, so the page shows it after a reload too. Every run is logged at INFO, `Vidocq dev console: action <panel>/<action> by <address>: <result>`; a failure at WARNING with the class of the exception, which is all the page shows of it, never its message. The decision and the options set aside are in ADR 0001, `vidocq-runtime/docs/adr/0001-dev-console-actions.md` in the repository; ADR 0001, amendment 1, adds the `json` argument, the structured result and the groups this section and xref:dev-console-panels.adoc#actions[Actions] describe; amendment 3, the secret of a console open to the network.
+
+[#actions-on-the-network]
+=== Actions on another address than the loopback
+
+The checks above keep out a page of another site. They do not keep out a program that is no browser: it writes the `Host` and the `Origin` it likes, and reads `/api/snapshot` as the page does. On the loopback, such a program runs on your machine, as you or another user of it, unless something on the machine relays the network to the console's port: a reverse proxy or a port forwarder (`socat`, a container's published port, an IDE's port sharing) in front of a loopback console makes every client it relays a local one, which reads the token like the page. Do not put one there; use an SSH tunnel, which only you can open. When `vidocq.devconsole.host` is not `localhost` nor a loopback address, the `Host` check lets in any IP address, so that program can be anyone who reaches the machine, and the actions include SQL that commits (a pool's *Execute*), JPQL and JDQL updates and deletes, CSV imports and repository calls. So, on such an address, in a `dev` launch:
+
+* the snapshot carries no token, and says what the actions need in `console.actionAccess`: `token` on the loopback, `secret` or `off` here;
+* without `vidocq.devconsole.secret`, `off`: every action request gets `403`, logged as <<vidocq-devc-006>>, and the page says the actions are off. The page and the dev MCP still show everything they show on the loopback: that is what <<vidocq-devc-002>> warns about;
+* with `vidocq.devconsole.secret`, `secret`: the page asks for it once, in a banner, keeps it in memory only (a reload asks again), and sends it in `X-Vidocq-Console-Secret` instead of the token. An HTTP header carries ISO-8859-1 text only, so the secret must be too: the page says so when you type another character. The console compares the SHA-256 of both in constant time, and never logs it. A wrong one gets `403`, logged as <<vidocq-devc-006>>, and the page asks again. That log names each origin and reason once per boot, 64 at most: repeated guesses from one client are logged once, not counted, and nothing limits their number but the strength of the secret.
+
+"Not a loopback address" is read from the configured value as written, never resolved: `localhost`, `127.0.0.1`, any `127.x.y.z` and `::1` are the loopback, and any other name is the network, even one that resolves to the loopback, such as `localhost.localdomain` or an alias in the hosts file. With such a name the actions are off until the secret is set, while <<vidocq-devc-002>>, which looks at the address bound, does not appear: write `localhost` or `127.0.0.1` instead.
+
+What to do:
+
+* to run actions from another machine, prefer to keep the console on the loopback and reach it through an SSH tunnel, `ssh -L 8888:127.0.0.1:8888 devbox`, then `http://localhost:8888/`: the token works as on your own machine;
+* if you must listen on the network, set `vidocq.devconsole.secret` to a long random value, in the environment (`VIDOCQ_DEVCONSOLE_SECRET`) rather than in a file you commit, on a network you trust: the console speaks plain HTTP, and the secret crosses the network in clear.
+
+The dev MCP and `GET /api/language/<panel>/<id>` need no secret: they only read, the vocabulary of a query editor or what the page shows, which anyone the `Host` check lets in reads anyway, as the snapshot.
 
 [#dev-mcp]
 == Dev MCP
@@ -923,14 +945,21 @@ Remove the key, or scope it to a profile: `%dev.vidocq.devconsole.enabled=true`.
 [#vidocq-devc-002]
 === VIDOCQ-DEVC-002 — not a loopback address
 
-The console listens on an address that is not a loopback one, in any mode, so whoever reaches the machine can read the page:
+The console listens on an address that is not a loopback one, in any mode, so whoever reaches the machine can read the page. In a `dev` launch, the message also says what becomes of the actions, which change the application and its data, committed SQL included (<<actions-on-the-network>>). Without `vidocq.devconsole.secret`, they are off:
 
 [source,text]
 ----
-[VIDOCQ-DEVC-002] The dev console listens on [0:0:0:0:0:0:0:0]:18093, which is not a loopback address: whoever reaches this machine can read the startup report and the live values of this application Remove vidocq.devconsole.host, or set it to 127.0.0.1
+[VIDOCQ-DEVC-002] The dev console listens on [0:0:0:0:0:0:0:0]:18093, which is not a loopback address: whoever reaches this machine can read the startup report and the live values of this application; its actions, which change the application and its data, committed SQL included, are off until vidocq.devconsole.secret is set Remove vidocq.devconsole.host, or set it to 127.0.0.1; to run actions from another machine, prefer an SSH tunnel to the loopback, or set vidocq.devconsole.secret
 ----
 
-The address is the one bound, as the JVM writes it: `0.0.0.0` reads as the IPv6 wildcard.
+With it, whoever knows it runs them:
+
+[source,text]
+----
+[VIDOCQ-DEVC-002] The dev console listens on [0:0:0:0:0:0:0:0]:18093, which is not a loopback address: whoever reaches this machine can read the startup report and the live values of this application; whoever also knows vidocq.devconsole.secret can run its actions, which change the application and its data, committed SQL included Remove vidocq.devconsole.host, or set it to 127.0.0.1; keep vidocq.devconsole.secret long and random, and this network trusted: the console speaks plain HTTP
+----
+
+Outside a `dev` launch there are no actions, and the message stops after "the live values of this application". The address is the one bound, as the JVM writes it: `0.0.0.0` reads as the IPv6 wildcard.
 
 [#vidocq-devc-003]
 === VIDOCQ-DEVC-003 — invalid value
@@ -971,7 +1000,7 @@ It is a bug of the panel: see xref:dev-console-panels.adoc[Writing a dev console
 [#vidocq-devc-006]
 === VIDOCQ-DEVC-006 — an action request from elsewhere
 
-In a `dev` launch, an action request was refused for its `Origin` or its `X-Vidocq-Console-Token` (<<security>>), or a <<dev-mcp,dev MCP>> request for its `Origin`: it did not come from the console's own page. Most likely a page of another site tried to make the console do something, or a stale tab of a previous boot sent its old token. Nothing ran. The WARNING is logged on `io.vidocq.devconsole` with the origin the request named, once per origin, reason and boot, 64 at most:
+In a `dev` launch, an action request was refused for its `Origin` or its `X-Vidocq-Console-Token` (<<security>>), for its `X-Vidocq-Console-Secret` or because the actions are off on a console open to the network (<<actions-on-the-network>>, reasons `no valid X-Vidocq-Console-Secret` and `actions off on the network`), or a <<dev-mcp,dev MCP>> request for its `Origin`: it did not come from the console's own page. Most likely a page of another site tried to make the console do something, a stale tab of a previous boot sent its old token, or a client on the network tried an action. Nothing ran. The WARNING is logged on `io.vidocq.devconsole` with the origin the request named, once per origin, reason and boot, 64 at most:
 
 [source,text]
 ----

@@ -125,6 +125,9 @@ class PageTest {
         assertTrue(script.contains("\"Content-Type\": \"application/json\""), "a body a cross-site form cannot send");
         assertTrue(script.contains("\"X-Vidocq-Console-Token\": token"), "the token of the boot");
         assertTrue(script.contains("console.actionToken"), "read from the snapshot");
+        assertTrue(script.contains("\"X-Vidocq-Console-Secret\": secret"),
+                "on a console open to the network, the secret the developer typed instead");
+        assertTrue(script.contains("console.actionAccess"), "which of the two the snapshot says");
         assertTrue(script.contains("fetch(\"api/action/"), "to the console itself, never another origin");
         assertFalse(Pattern.compile("(?<![\\w.])(confirm|alert|prompt)\\(|window\\.(confirm|alert|prompt)")
                 .matcher(script).find(), "a blocking dialog: the confirmation is asked inline");

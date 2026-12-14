@@ -32,7 +32,9 @@
 // - localStorage keeps the selected panel, the pause and each panel's open sub-tab, nothing else, and may refuse all.
 // - In a dev launch, a panel's actions are buttons. Each sends one same-origin POST, application/json, with the
 //   token of the boot the snapshot carries (console.actionToken); a confirmation is asked inline, never with a
-//   blocking dialog. The page shows the line the action returned, or the class of what it threw.
+//   blocking dialog. The page shows the line the action returned, or the class of what it threw. On a console open
+//   to the network (console.actionAccess "secret"), the snapshot carries no token: a banner asks once for the value
+//   of vidocq.devconsole.secret, which the page keeps in memory only and sends instead; "off" says the actions are off.
 // - An action's json argument is a form generated from its JSON Schema when formShape accepts the schema (scalars,
 //   and objects of scalars one level down), the code editor of editor.js otherwise, with a "JSON" switch to that
 //   editor that keeps the values. The editor colours, checks and completes the JSON against the same schema. A
@@ -126,6 +128,7 @@ const page = {
   tabsKey: "",
   openGroups: new Set(),              // the groups whose boot facts are unfolded, by panel and group
   closedGroups: new Set(),
+  secret: null,                       // vidocq.devconsole.secret as typed, on a console open to the network only
 };
 
 /**
@@ -2107,8 +2110,39 @@ function inlineOutlet(actionId, panelId) {
 /** What the page says when the snapshot carried no token: no action can be sent. */
 const NO_TOKEN = "No token: reload the page.";
 
-/** The action token of the boot, which the snapshot carries in a dev launch only. */
+/** What the page says when the console, open to the network, has no secret configured: no action runs. */
+const ACTIONS_OFF = "The dev console is open to the network: its actions are off until vidocq.devconsole.secret is "
+  + "set.";
+
+/** What the page says when the console, open to the network, wants its secret and the page has none yet. */
+const NO_SECRET = "No secret: type the value of vidocq.devconsole.secret in the banner above.";
+
+/**
+ * A secret an HTTP header can carry: ISO-8859-1 characters only, all that fetch accepts in a header value (it throws
+ * on any other, which the page would otherwise report as a console that did not answer).
+ */
+const LATIN_1 = /^[\u0000-ÿ]*$/;
+
+/** What the page says when the secret typed holds a character a header cannot carry. */
+const SECRET_NOT_LATIN_1 = "The secret must be ISO-8859-1 (Latin-1) text: an HTTP header carries nothing else. "
+  + "Set vidocq.devconsole.secret to such a value.";
+
+/** The action token of the boot, which the snapshot carries in a dev launch on the loopback only. */
 const actionToken = () => page.snapshot && page.snapshot.console && page.snapshot.console.actionToken;
+
+/** What an action request carries: "token" on the loopback, "secret" or "off" on a console open to the network. */
+const actionAccess = () => (page.snapshot && page.snapshot.console && page.snapshot.console.actionAccess) || "token";
+
+/** Why no action can be sent yet, or null when the page holds the credential its console asks for. */
+function noCredential() {
+  const access = actionAccess();
+  if (access === "off") return ACTIONS_OFF;
+  if (access === "secret") {
+    if (!page.secret) return NO_SECRET;
+    return LATIN_1.test(page.secret) ? null : SECRET_NOT_LATIN_1;
+  }
+  return typeof actionToken() === "string" ? null : NO_TOKEN;
+}
 
 /**
  * Sends the action {@code actionId} of the panel with {@code body}, its arguments by name: a same-origin POST of
@@ -2117,16 +2151,25 @@ const actionToken = () => page.snapshot && page.snapshot.console && page.snapsho
  * a console that does not answer is an outcome in state "error" too.
  */
 async function callAction(panelId, actionId, body) {
+  const missing = noCredential();
+  if (missing) return { state: "error", summary: missing, answered: false, millis: null };
+  const access = actionAccess();
+  const secret = page.secret;
   const token = actionToken();
-  if (typeof token !== "string") return { state: "error", summary: NO_TOKEN, answered: false, millis: null };
   const started = performance.now();
   try {
     const response = await fetch("api/action/" + encodeURIComponent(panelId) + "/" + encodeURIComponent(actionId), {
       method: "POST",
       cache: "no-store",
-      headers: { "Content-Type": "application/json", "X-Vidocq-Console-Token": token },
+      headers: access === "secret"
+        ? { "Content-Type": "application/json", "X-Vidocq-Console-Secret": secret }
+        : { "Content-Type": "application/json", "X-Vidocq-Console-Token": token },
       body: JSON.stringify(body),
     });
+    if (access === "secret" && response.status === 403 && page.secret === secret) {
+      page.secret = null;               // a wrong secret, or one changed by a reload: the banner asks again
+      showSecretBanner(page.snapshot && page.snapshot.console);
+    }
     const type = response.headers.get("Content-Type") || "";
     const answer = type.startsWith("application/json") ? await response.json() : { text: await response.text() };
     return { ...actionOutcome(response.status, answer), answer, millis: Math.round(performance.now() - started) };
@@ -2175,7 +2218,8 @@ function actionRow(panelId, action, outlet, selection, folded) {
   const closeAsk = () => { ask.hidden = true; go.hidden = false; };
 
   async function send() {
-    if (typeof actionToken() !== "string") { publish("error", NO_TOKEN); return; }
+    const missing = noCredential();
+    if (missing) { publish("error", missing); return; }
     // Object.create(null): an argument named "__proto__" (a server-declared name like any other) must still reach
     // the request body as an own property, not be swallowed by the prototype's own accessor of that name.
     const body = Object.create(null);
@@ -2965,6 +3009,29 @@ function renderTabs(items) {
   }
 }
 
+/**
+ * The banner of a console open to the network (console.actionAccess, ADR 0001 amendment 3): with "off", that its
+ * actions are off until vidocq.devconsole.secret is set; with "secret", a field that asks for that secret once, until
+ * the page holds it or an action is refused for it. Hidden on the loopback, where the token of the snapshot is enough.
+ */
+function showSecretBanner(c) {
+  const access = c ? c.actionAccess : null;
+  const banner = $("secret-banner");
+  const note = $("secret-note");
+  if (access === "off") {
+    note.textContent = ACTIONS_OFF;
+    $("secret-ask").hidden = true;
+    banner.hidden = false;
+  } else if (access === "secret" && !page.secret) {
+    note.textContent = "The dev console is open to the network: type the value of vidocq.devconsole.secret to run "
+      + "its actions.";
+    $("secret-ask").hidden = false;
+    banner.hidden = false;
+  } else {
+    banner.hidden = true;
+  }
+}
+
 function render() {
   const snapshot = page.snapshot;
   if (!snapshot) return;
@@ -2981,6 +3048,7 @@ function render() {
   } else {
     banner.hidden = true;
   }
+  showSecretBanner(c);
 
   const items = tabItems(snapshot);
   if (!items.some((item) => item.id === page.selected)) page.selected = STARTUP;
@@ -3117,6 +3185,17 @@ tabs.addEventListener("keydown", (event) => {
   select(next.dataset.panel);
   const again = [...tabs.querySelectorAll(".tab")].find((t) => t.dataset.panel === next.dataset.panel);
   if (again) again.focus();
+});
+$("secret-banner").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const field = $("secret-field");
+  if (field.value && !LATIN_1.test(field.value)) {
+    $("secret-note").textContent = SECRET_NOT_LATIN_1;   // kept out of page.secret: fetch would throw on it
+    return;
+  }
+  page.secret = field.value || null;  // kept by this page only, never stored nor sent anywhere but to an action
+  field.value = "";
+  showSecretBanner(page.snapshot && page.snapshot.console);
 });
 $("pause").addEventListener("click", () => {
   page.paused = !page.paused;

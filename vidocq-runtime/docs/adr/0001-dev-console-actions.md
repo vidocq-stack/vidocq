@@ -190,3 +190,38 @@ an action and its arguments, the one edited in place, and an action that puts th
 
 Unchanged: the request is the same `POST` of `application/json` with the per-boot token, run only when every check
 of the transport passes, and the panel still checks every argument, those the page took from its own table included.
+
+## Amendment 3 (2026-12-14) — actions on a console open to the network
+
+* Status: Accepted
+
+Checks 2, 3 and 4 stop a page of another site; none stops a program that is no browser. It writes the `Host` and
+the `Origin` it likes, and reads `GET /api/snapshot`, which needs no credential, to learn the token, as the page does.
+On the loopback, such a program runs on the developer's machine, unless a reverse proxy or a port forwarder there
+relays the network to the console (left to the developer, documented). When `vidocq.devconsole.host` is not
+`localhost` nor a loopback address, `HostGuard` lets in any IP address, so that program can be any peer of the
+network, and the actions it reaches include SQL that commits, JPQL and JDQL updates and deletes, CSV imports and
+repository calls. The token, handed out by an unauthenticated read, is then no credential.
+
+* **The loopback is unchanged.** Same checks, same token, no extra step: the snapshot says `"actionAccess": "token"`.
+* **Open to the network, the snapshot carries no token**, and `console.actionAccess` says what an action needs:
+  * `off`, when `vidocq.devconsole.secret` is not set: check 4 refuses every action request (`403`, logged as
+    `VIDOCQ-DEVC-006`, reason `actions off on the network`), and the page says the actions are off.
+  * `secret`, when it is set: check 4 is the header `X-Vidocq-Console-Secret`, equal to that key, in place of the
+    token. The console compares the SHA-256 of both with `MessageDigest.isEqual`, so the time depends neither on
+    where they differ nor on their lengths, and never logs the value; the configuration panel reads it `configured`.
+    The page asks for it once, in a banner (never a blocking dialog), keeps it in memory only, and asks again after
+    a `403`.
+* **`VIDOCQ-DEVC-002` says it**, in a `dev` launch: whether the actions, committed SQL included, are off or open to
+  whoever knows the secret, and the hint names an SSH tunnel to the loopback as the preferred way, or the secret.
+* **The dev MCP is unchanged**: its tools only read what the snapshot already shows to whoever passes `HostGuard`,
+  which is the read exposure `VIDOCQ-DEVC-002` warns about.
+
+Considered: refusing actions on the network outright (simplest, but it leaves no way to use them on a shared
+development host, and the SSH tunnel stays available anyway); a secret on every request, the snapshot included
+(it would also close the reads, a larger change to what a non-loopback console is, left to a later decision); and
+the separate admin listener the original options set aside, still heavier than one key. The secret is opt-in and
+applies only where the token cannot be a credential, which keeps the loopback as it was.
+
+Left open: the console speaks plain HTTP, so the secret crosses the network in clear, and there is no attempt limit
+beyond the strength of the secret the developer chose.

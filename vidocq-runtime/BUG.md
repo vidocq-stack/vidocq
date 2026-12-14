@@ -24,6 +24,45 @@ Vidocq workspace convention: short id, date, symptom, minimal repro, cause hypot
 
 ---
 
+## BUG-20261214-26 — Dev console on a non-loopback address: any peer of the network reads the action token and runs committed SQL
+
+- **Date**: 2026-12-14
+- **Status**: FIXED on `fix/devconsole-action-token`
+- **Module**: `vidocq-runtime-devconsole-extension` (`Snapshot`, `ConsoleHandler`, `ConsoleActions`, `HostGuard`,
+  `DevConsoleExtension`, `DevConsoleSettings`, the page)
+- **Symptom**: in a `dev` launch with `vidocq.devconsole.host=0.0.0.0` (or any non-loopback address), a client that
+  is no browser reads `GET /api/snapshot` with `Host: <the machine's IP>:8888`, gets `console.actionToken`, then sends
+  `POST /api/action/<panel>/<action>` with `Origin: http://<the machine's IP>:8888`, `application/json` and that
+  token: the action runs, a pool's *Execute* (SQL with commit), JPQL/JDQL updates and deletes, CSV imports, repository
+  calls included. `VIDOCQ-DEVC-002` and the docs only spoke of reading the page, and said the actions ran only for the
+  console's own page.
+- **Minimal reproduction**: `ConsoleActionsOnTheNetworkTest.aPeerOfTheNetworkReadsNoTokenFromTheSnapshotAndRunsNothing`
+  (a handler built with `new HostGuard("0.0.0.0")`, `Host: 192.168.1.20:8888`): before the fix the snapshot carried
+  the token.
+- **Cause**: the token is the only credential of an action, and the snapshot hands it to whoever passes `HostGuard`,
+  with no login. The `Origin`, content type and token checks stop a page of another site, not a program that writes
+  its own `Origin`. On the loopback that program already runs on the machine; on a non-loopback host `HostGuard` lets
+  in any IP-literal `Host` by design, so it can be any peer of the network.
+- **Fix**: per boot, `ConsoleActions.Access`: on the loopback (`localhost` or a loopback address), unchanged, the
+  token of the snapshot (`console.actionAccess: "token"`). Open to the network, the snapshot carries no token; without
+  the new key `vidocq.devconsole.secret` every action is refused (`off`, `403`, `VIDOCQ-DEVC-006`); with it, an action
+  needs `X-Vidocq-Console-Secret` equal to it (`secret`), compared as SHA-256 digests with `MessageDigest.isEqual`,
+  never logged, masked by the configuration panel. The page asks for it once in a banner and keeps it in memory.
+  Chosen over refusing actions outright because a shared development host keeps a way to use them, and over a secret
+  on every request because it keeps the loopback exactly as it was and leaves the read exposure, already warned about,
+  to its own decision. `VIDOCQ-DEVC-002` now says, in a `dev` launch, whether the actions, committed SQL included, are
+  off or open to whoever knows the secret, and names an SSH tunnel to the loopback as the preferred way. The dev MCP is
+  unchanged: its tools only read what the snapshot shows. ADR 0001, amendment 3; `dev-console.adoc`
+  (`#actions-on-the-network`, `#vidocq-devc-002`).
+- **Left open**: the console speaks plain HTTP, so the secret crosses the network in clear; no attempt limit beyond
+  the strength of the secret, and `VIDOCQ-DEVC-006` logs each origin and reason once per boot (64 at most), so
+  repeated guesses soon go unlogged. A reverse proxy or port forwarder on the machine in front of a loopback console
+  makes its clients local: they read the token, as before. A configured host name that resolves to the loopback
+  (`localhost.localdomain`, a hosts alias) counts as the network, the name never being resolved: actions are off
+  until the secret is set, and `VIDOCQ-DEVC-002`, which looks at the bound address, does not appear
+  (`ConsoleActionsOnTheNetworkTest.aHostNameOtherThanLocalhostCountsAsTheNetworkEvenWhenItResolvesToTheLoopback`).
+---
+
 ## BUG-20261211-72 — REST as a Servlet answers 500 on the module path: cassini-servlet cannot create the application
 
 - **Date**: 2026-12-11

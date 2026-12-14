@@ -479,8 +479,63 @@ class DevConsoleExtensionTest {
             assertEquals(List.of("VIDOCQ-DEVC-002"),
                     section.anomalies().stream().map(ReportAnomaly::code).toList());
             assertEquals("The dev console listens on 0.0.0.0:8888, which is not a loopback address: whoever reaches "
+                    + "this machine can read the startup report and the live values of this application; its "
+                    + "actions, which change the application and its data, committed SQL included, are off until "
+                    + "vidocq.devconsole.secret is set", section.anomalies().get(0).message());
+            assertEquals("Remove vidocq.devconsole.host, or set it to 127.0.0.1; to run actions from another "
+                    + "machine, prefer an SSH tunnel to the loopback, or set vidocq.devconsole.secret",
+                    section.anomalies().get(0).hint());
+        } finally {
+            new ChappeServerBootstrap().onStop();
+            console.onStop();
+        }
+    }
+
+    @Test
+    void aNonLoopbackDevBootWithASecretSaysWhoCanRunItsActions() {
+        new ChappeEngineExtension().configure(null);
+        DevConsoleExtension console = new DevConsoleExtension(memory);
+        String secret = "a long and random secret";
+        try {
+            console.onStart(context(LaunchMode.DEV, DevConsoleSettings.HOST_KEY, "0.0.0.0",
+                    DevConsoleSettings.SECRET_KEY, secret));
+
+            console.bound(new InetSocketAddress(InetAddress.ofLiteral("0.0.0.0"), 8888));
+            RecordingSection section = new RecordingSection(console.id(), console.title());
+            console.contribute(new ConsoleReportContext(LaunchMode.DEV), section);
+
+            ReportAnomaly anomaly = section.anomalies().get(0);
+            assertEquals("The dev console listens on 0.0.0.0:8888, which is not a loopback address: whoever reaches "
+                    + "this machine can read the startup report and the live values of this application; whoever "
+                    + "also knows vidocq.devconsole.secret can run its actions, which change the application and its "
+                    + "data, committed SQL included", anomaly.message());
+            assertEquals("Remove vidocq.devconsole.host, or set it to 127.0.0.1; keep vidocq.devconsole.secret long "
+                    + "and random, and this network trusted: the console speaks plain HTTP", anomaly.hint());
+            assertFalse(log.messages().stream().anyMatch(m -> m.contains(secret)), "the secret is never logged");
+        } finally {
+            new ChappeServerBootstrap().onStop();
+            console.onStop();
+        }
+    }
+
+    @Test
+    void aNonLoopbackBindOutsideDevSaysNothingOfActions() {
+        new ChappeEngineExtension().configure(null);
+        DevConsoleExtension console = new DevConsoleExtension(memory);
+        try {
+            console.onStart(context(LaunchMode.PROD, DevConsoleSettings.ENABLED_KEY, "true",
+                    DevConsoleSettings.HOST_KEY, "0.0.0.0"));
+
+            console.bound(new InetSocketAddress(InetAddress.ofLiteral("0.0.0.0"), 8888));
+            RecordingSection section = new RecordingSection(console.id(), console.title());
+            console.contribute(new ConsoleReportContext(LaunchMode.PROD), section);
+
+            ReportAnomaly anomaly = section.anomalies().stream().filter(a -> a.code().equals("VIDOCQ-DEVC-002"))
+                    .findFirst().orElseThrow();
+            assertEquals("The dev console listens on 0.0.0.0:8888, which is not a loopback address: whoever reaches "
                     + "this machine can read the startup report and the live values of this application",
-                    section.anomalies().get(0).message());
+                    anomaly.message());
+            assertEquals("Remove vidocq.devconsole.host, or set it to 127.0.0.1", anomaly.hint());
         } finally {
             new ChappeServerBootstrap().onStop();
             console.onStop();
@@ -513,8 +568,8 @@ class DevConsoleExtensionTest {
         assertEquals("devconsole", console.id());
         assertEquals("Dev console", console.title());
         assertEquals(9000, console.priority());
-        assertEquals(Set.of("vidocq.devconsole.enabled", "vidocq.devconsole.port", "vidocq.devconsole.host"),
-                console.configKeys());
+        assertEquals(Set.of("vidocq.devconsole.enabled", "vidocq.devconsole.port", "vidocq.devconsole.host",
+                "vidocq.devconsole.secret"), console.configKeys());
         RecordingSection section = new RecordingSection(console.id(), console.title());
         console.contribute(new ConsoleReportContext(LaunchMode.DEV), section);
         assertEquals("not started", section.toSection().summary());
@@ -530,7 +585,8 @@ class DevConsoleExtensionTest {
                 "vidocq.devconsole.prot"), declared));
         assertEquals("[VIDOCQ-CFG-003] Configuration key 'vidocq.devconsole.prot' is read by nothing and has no "
                 + "effect. Known keys in this namespace: vidocq.devconsole.enabled, vidocq.devconsole.host, "
-                + "vidocq.devconsole.port", ConfigKeyAudit.warningFor("vidocq.devconsole.prot", declared));
+                + "vidocq.devconsole.port, vidocq.devconsole.secret",
+                ConfigKeyAudit.warningFor("vidocq.devconsole.prot", declared));
     }
 
     /** A {@code POST} of an action, as a client that is no browser may send it, {@code Origin} included. */
@@ -563,6 +619,7 @@ class DevConsoleExtensionTest {
                 .get("console");
         String token = (String) console.get("actionToken");
         assertTrue(token != null && token.matches("[0-9a-f]{64}"), String.valueOf(token));
+        assertEquals("token", console.get("actionAccess"), "on the loopback, the token is the whole credential");
 
         String own = "http://127.0.0.1:" + port;
         assertEquals(403, postAction(port, "/api/action/acme-actions/clear", "https://evil.example.com", token)

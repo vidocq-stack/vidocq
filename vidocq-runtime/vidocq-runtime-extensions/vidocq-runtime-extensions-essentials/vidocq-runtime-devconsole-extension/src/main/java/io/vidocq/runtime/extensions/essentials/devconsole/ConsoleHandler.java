@@ -55,10 +55,13 @@ import java.util.function.IntSupplier;
  * anything (ADR 0001): the {@code Host} ({@code 403}); the method, {@code POST} ({@code 405}), and the content type,
  * {@code application/json} ({@code 415}), which a cross-site form cannot send without a CORS preflight the console
  * never answers; the {@code Origin}, present and equal to {@code http://} followed by the {@code Host} the request
- * was let in with, that is the origin of the page served there ({@code 403}); the {@value ConsoleActions#TOKEN_HEADER}
- * header, equal to the token of the boot, which only a page that could read the snapshot knows ({@code 403}). A
- * refusal for the last two is logged as {@value ConsoleActions#CROSS_SITE}. Then {@link ConsoleActions} checks what
- * the request asks for and runs it.
+ * was let in with, that is the origin of the page served there ({@code 403}); the credential ({@code 403}): on the
+ * loopback, the {@value ConsoleActions#TOKEN_HEADER} header, equal to the token of the boot, which only a page that
+ * could read the snapshot knows; on a console open to the network ({@link HostGuard#openToTheNetwork()}), where any
+ * client that is no browser passes the {@code Host} and {@code Origin} checks and reads the snapshot, the
+ * {@value ConsoleActions#SECRET_HEADER} header, equal to {@value DevConsoleSettings#SECRET_KEY}, and no action at all
+ * when that key is not set. A refusal for the last two is logged as {@value ConsoleActions#CROSS_SITE}. Then
+ * {@link ConsoleActions} checks what the request asks for and runs it.
  *
  * <p>Every answer, a refusal included, carries {@code X-Content-Type-Options: nosniff},
  * {@code Referrer-Policy: no-referrer} and {@code Content-Security-Policy: default-src 'self'; frame-ancestors
@@ -149,10 +152,9 @@ final class ConsoleHandler implements Handler {
             actions.refused("not the console's own origin", origin);
             return ConsoleActions.text(StatusCode.FORBIDDEN, FOREIGN_ORIGIN);
         }
-        if (!actions.tokenMatches(request.header(ConsoleActions.TOKEN_HEADER).orElse(null))) {
-            actions.refused("no valid " + ConsoleActions.TOKEN_HEADER, origin);
-            return ConsoleActions.text(StatusCode.FORBIDDEN, "No valid " + ConsoleActions.TOKEN_HEADER
-                    + ": reload the page.");
+        Response refused = credentialRefused(request, origin, actions);
+        if (refused != null) {
+            return refused;
         }
         String rest = request.pathInfo().substring(ConsoleActions.PATH_PREFIX.length());
         int slash = rest.indexOf('/');
@@ -160,6 +162,32 @@ final class ConsoleHandler implements Handler {
             return ConsoleActions.text(StatusCode.NOT_FOUND, "No such action.");
         }
         return actions.run(request, snapshot.panel(rest.substring(0, slash)), rest.substring(slash + 1));
+    }
+
+    /**
+     * The refusal of an action request whose credential is not the one the boot's {@linkplain ConsoleActions.Access
+     * access} asks for, or {@code null} when it is: the token of the boot on the loopback; on a console open to the
+     * network, {@value DevConsoleSettings#SECRET_KEY}, and no action at all when it is not set. Logged as
+     * {@value ConsoleActions#CROSS_SITE}, never with what the request carried.
+     */
+    private static Response credentialRefused(Request request, String origin, ConsoleActions actions) {
+        return switch (actions.access()) {
+            case TOKEN -> actions.tokenMatches(request.header(ConsoleActions.TOKEN_HEADER).orElse(null)) ? null
+                    : refusal(actions, origin, "no valid " + ConsoleActions.TOKEN_HEADER,
+                            "No valid " + ConsoleActions.TOKEN_HEADER + ": reload the page.");
+            case SECRET -> actions.secretMatches(request.header(ConsoleActions.SECRET_HEADER).orElse(null)) ? null
+                    : refusal(actions, origin, "no valid " + ConsoleActions.SECRET_HEADER,
+                            "No valid " + ConsoleActions.SECRET_HEADER + ": the dev console is open to the network,"
+                                    + " type the value of " + DevConsoleSettings.SECRET_KEY + ".");
+            case OFF -> refusal(actions, origin, "actions off on the network",
+                    "The dev console is open to the network: its actions are off until "
+                            + DevConsoleSettings.SECRET_KEY + " is set.");
+        };
+    }
+
+    private static Response refusal(ConsoleActions actions, String origin, String reason, String message) {
+        actions.refused(reason, origin);
+        return ConsoleActions.text(StatusCode.FORBIDDEN, message);
     }
 
     /**

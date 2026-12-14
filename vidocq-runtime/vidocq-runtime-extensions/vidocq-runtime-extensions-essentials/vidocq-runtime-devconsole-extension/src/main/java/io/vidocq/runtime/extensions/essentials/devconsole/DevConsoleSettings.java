@@ -53,6 +53,11 @@ record DevConsoleSettings(String enabled, boolean on, LaunchMode launchMode, Str
     static final String PORT_KEY = "vidocq.devconsole.port";
     /** The host the console listens on. */
     static final String HOST_KEY = "vidocq.devconsole.host";
+    /**
+     * The secret an action request must carry when the console listens on an address that is not a loopback one;
+     * read by {@link #secret}, never kept in these settings, so that no {@code toString()} prints it.
+     */
+    static final String SECRET_KEY = "vidocq.devconsole.secret";
     /** The port of an unset or invalid {@value #PORT_KEY}. */
     static final int DEFAULT_PORT = 8888;
     /** The host of an unset or invalid {@value #HOST_KEY}: loopback only. */
@@ -176,6 +181,16 @@ record DevConsoleSettings(String enabled, boolean on, LaunchMode launchMode, Str
         return host.length() <= MAX_HOST
                 && host.codePoints().allMatch(c -> c < 0x80
                         && (Character.isLetterOrDigit(c) || ".-_:%[]".indexOf(c) >= 0));
+    }
+
+    /**
+     * {@value #SECRET_KEY}, stripped, or {@code null} when it is unset, blank or cannot be read. Never logged, never
+     * reported: the report says only whether it is set.
+     *
+     * @param config the configuration of the boot
+     */
+    static String secret(VidocqConfig config) {
+        return setting(config, SECRET_KEY);
     }
 
     /**

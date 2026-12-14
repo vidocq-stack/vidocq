@@ -80,8 +80,10 @@ import java.util.regex.Pattern;
  * <p>See {@link ConsoleHandler}: {@code GET /api/snapshot}, the {@link Snapshot} of the boot, and the page, from the
  * resources under {@value #PAGE_RESOURCES}; nothing else, and only to a request that names the console's own
  * address. In a dev launch, {@code POST /api/action/<panel>/<action>} too, behind an origin check and a per-boot
- * token ({@link ConsoleActions}, ADR 0001), and {@code POST /mcp}, the {@linkplain DevMcp dev MCP}: the same facts
- * as read-only tools for a coding agent, whose URL is printed after the console's, {@code Vidocq dev MCP: ...}.
+ * token ({@link ConsoleActions}, ADR 0001) — on a console open to the network, behind
+ * {@value DevConsoleSettings#SECRET_KEY} instead, and off without it (ADR 0001, amendment 3) — and
+ * {@code POST /mcp}, the {@linkplain DevMcp dev MCP}: the same facts as read-only tools for a coding agent, whose
+ * URL is printed after the console's, {@code Vidocq dev MCP: ...}.
  * The page, {@code index.html}, {@code console.css} and the ES module {@code console.js}, loads nothing from another
  * site: it polls the snapshot and draws the report first, then one tab per panel, the console's own
  * {@linkplain ConfigPanel configuration}, {@linkplain CdiPanel CDI}, {@linkplain LogsPanel logs} (in a dev launch),
@@ -140,6 +142,8 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
     private final AtomicReference<InetSocketAddress> boundAddress = new AtomicReference<>();
     private volatile String url;
     private volatile String notStarted;
+    /** What an action request must carry on this boot, {@code null} outside a dev launch. */
+    private volatile ConsoleActions.Access accessOfActions;
     private final AtomicReference<Thread> tickerThread = new AtomicReference<>();
     private final AtomicReference<LogsPanel> logs = new AtomicReference<>();
     private final AtomicReference<TestsPanel> tests = new AtomicReference<>();
@@ -167,12 +171,13 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
     }
 
     /**
-     * The console's three keys, each named: a mistyped {@code vidocq.devconsole.*} key, which nothing reads, is
-     * reported by the key audit ({@code VIDOCQ-CFG-003}), with these three as the known keys.
+     * The console's four keys, each named: a mistyped {@code vidocq.devconsole.*} key, which nothing reads, is
+     * reported by the key audit ({@code VIDOCQ-CFG-003}), with these four as the known keys.
      */
     @Override
     public Set<String> configKeys() {
-        return Set.of(DevConsoleSettings.ENABLED_KEY, DevConsoleSettings.PORT_KEY, DevConsoleSettings.HOST_KEY);
+        return Set.of(DevConsoleSettings.ENABLED_KEY, DevConsoleSettings.PORT_KEY, DevConsoleSettings.HOST_KEY,
+                DevConsoleSettings.SECRET_KEY);
     }
 
     @Override
@@ -197,10 +202,15 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
             return;
         }
         int port = resolved.port() == 0 ? memory.portForAnyPort() : resolved.port();
+        HostGuard guard = new HostGuard(resolved.host());
         // Actions exist in a dev launch only (ADR 0001): anywhere else, no token, and no panel's actions() called.
+        // Open to the network, they need the configured secret instead of the token (ADR 0001, amendment 3).
+        String secret = DevConsoleSettings.secret(context.config());
         ConsoleActions actions = resolved.launchMode() == LaunchMode.DEV
-                ? new ConsoleActions(ConsoleActions.newToken(), clock, ConsoleActions.TIME_LIMIT)
+                ? new ConsoleActions(ConsoleActions.newToken(), guard.openToTheNetwork(), secret, clock,
+                        ConsoleActions.TIME_LIMIT)
                 : null;
+        accessOfActions = actions == null ? null : actions.access();
         // The logs panel shows what the application logs: in a dev launch only, its ring removed in onStop.
         LogsPanel logged = resolved.launchMode() == LaunchMode.DEV ? LogsPanel.start() : null;
         logs.set(logged);
@@ -228,8 +238,7 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
                     new ListenerOptions(true, true, GRACE_PERIOD, this::bound));
             // The dev MCP, like the actions, exists in a dev launch only.
             DevMcp mcp = resolved.launchMode() == LaunchMode.DEV ? new DevMcp(boot, VIDOCQ_VERSION) : null;
-            mountPoint.mount(LISTENER, "", new ConsoleHandler(new HostGuard(resolved.host()), this::boundPort, boot,
-                    page, mcp));
+            mountPoint.mount(LISTENER, "", new ConsoleHandler(guard, this::boundPort, boot, page, mcp));
             tickerThread.set(startTicking(boot));
         } catch (RuntimeException failed) {
             snapshot.set(null);
@@ -404,8 +413,9 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
             section.anomaly(NOT_LOOPBACK, "The dev console listens on "
                     + hostAndPort(address.getAddress().getHostAddress(), address.getPort())
                     + ", which is not a loopback address: whoever reaches this machine can read the startup report "
-                    + "and the live values of this application",
-                    "Remove " + DevConsoleSettings.HOST_KEY + ", or set it to " + DevConsoleSettings.DEFAULT_HOST);
+                    + "and the live values of this application" + notLoopbackActions(accessOfActions),
+                    "Remove " + DevConsoleSettings.HOST_KEY + ", or set it to " + DevConsoleSettings.DEFAULT_HOST
+                            + notLoopbackActionsHint(accessOfActions));
         }
         if (portTaken(resolved, address)) {
             section.anomaly(PORT_TAKEN, "The dev console's port " + resolved.port() + " is taken: it listens on port "
@@ -454,6 +464,38 @@ public final class DevConsoleExtension implements VidocqExtension, StartupReport
         snapshot.set(null);
         boundAddress.set(null);
         url = null;
+        accessOfActions = null;
+    }
+
+    /**
+     * What {@code VIDOCQ-DEVC-002} adds about the actions of a dev boot: they change the application and its data,
+     * committed SQL included, and on the network run only for {@value DevConsoleSettings#SECRET_KEY}.
+     *
+     * @param access what an action request must carry, {@code null} outside a dev launch
+     */
+    private static String notLoopbackActions(ConsoleActions.Access access) {
+        if (access == ConsoleActions.Access.SECRET) {
+            return "; whoever also knows " + DevConsoleSettings.SECRET_KEY + " can run its actions, which change "
+                    + "the application and its data, committed SQL included";
+        }
+        if (access == ConsoleActions.Access.OFF) {
+            return "; its actions, which change the application and its data, committed SQL included, are off until "
+                    + DevConsoleSettings.SECRET_KEY + " is set";
+        }
+        return "";
+    }
+
+    /** What the hint of {@code VIDOCQ-DEVC-002} adds about the actions of a dev boot. */
+    private static String notLoopbackActionsHint(ConsoleActions.Access access) {
+        if (access == ConsoleActions.Access.SECRET) {
+            return "; keep " + DevConsoleSettings.SECRET_KEY + " long and random, and this network trusted: the "
+                    + "console speaks plain HTTP";
+        }
+        if (access == ConsoleActions.Access.OFF) {
+            return "; to run actions from another machine, prefer an SSH tunnel to the loopback, or set "
+                    + DevConsoleSettings.SECRET_KEY;
+        }
+        return "";
     }
 
     private static boolean portTaken(DevConsoleSettings resolved, InetSocketAddress address) {

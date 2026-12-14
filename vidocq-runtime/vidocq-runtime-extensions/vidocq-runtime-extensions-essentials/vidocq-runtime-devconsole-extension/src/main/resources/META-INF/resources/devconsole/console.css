@@ -170,6 +170,7 @@ button:focus-visible, .tab:focus-visible, summary:focus-visible { outline: 2px s
   background: var(--warn-bg); color: var(--warn); border-left: 3px solid var(--warn);
 }
 .banner b { font-family: var(--mono); font-weight: 500; }
+.secret-banner input { margin: 0 6px 0 10px; font-family: var(--mono); font-size: 12.5px; }
 
 /* layout */
 .app { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 28px; padding-top: 22px; }

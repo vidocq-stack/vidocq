@@ -48,6 +48,13 @@
   </header>
 
   <p class="banner" id="port-banner" role="status" hidden></p>
+  <form class="banner secret-banner" id="secret-banner" hidden>
+    <span id="secret-note"></span>
+    <span id="secret-ask" hidden>
+      <input type="password" id="secret-field" autocomplete="new-password" aria-label="vidocq.devconsole.secret">
+      <button type="submit">Use it</button>
+    </span>
+  </form>
 
   <div class="app">
     <nav class="rail" aria-label="Panels">

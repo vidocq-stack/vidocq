@@ -32,6 +32,7 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.HashMap;
@@ -52,7 +53,9 @@ import java.util.function.LongSupplier;
  * {@code dev} launch only: outside it the console has none, and its handler no action endpoint.
  *
  * <p>{@link ConsoleHandler} checks, in this order, the {@code Host}, the method and the content type, the
- * {@code Origin}, and the {@linkplain #tokenMatches token}; this class then checks what the request asks for:
+ * {@code Origin}, and the credential of the boot's {@linkplain Access access}: the {@linkplain #tokenMatches token}
+ * on the loopback, {@value DevConsoleSettings#SECRET_KEY} on a console open to the network, nothing running there
+ * without it; this class then checks what the request asks for:
  * <ol>
  *   <li>the panel and the action exist, else {@code 404};</li>
  *   <li>the body is at most {@value #MAX_BODY} bytes, {@value #MAX_JSON_BODY} for an action with a json argument,
@@ -78,6 +81,8 @@ final class ConsoleActions {
     static final String PATH_PREFIX = "/api/action/";
     /** The header that carries the per-boot token. */
     static final String TOKEN_HEADER = "X-Vidocq-Console-Token";
+    /** The header that carries {@value DevConsoleSettings#SECRET_KEY}, on a console open to the network. */
+    static final String SECRET_HEADER = "X-Vidocq-Console-Secret";
     /** The code of an action request refused for its origin or its token. */
     static final String CROSS_SITE = "VIDOCQ-DEVC-006";
     /** The largest body of an action request, in bytes. */
@@ -99,6 +104,9 @@ final class ConsoleActions {
 
     private final String token;
     private final byte[] tokenBytes;
+    private final Access access;
+    /** The SHA-256 of {@value DevConsoleSettings#SECRET_KEY} when {@link #access} is {@link Access#SECRET}. */
+    private final byte[] secretDigest;
     private final LongSupplier clock;
     private final Duration timeLimit;
     /** The action running, by panel: one at a time per panel. */
@@ -124,15 +132,92 @@ final class ConsoleActions {
     }
 
     /**
+     * The actions of a boot on the loopback, which the per-boot token guards.
+     *
      * @param token     the token of this boot, as {@link #newToken()} draws it
      * @param clock     the server's clock, in epoch milliseconds
      * @param timeLimit how long a request waits for its action
      */
     ConsoleActions(String token, LongSupplier clock, Duration timeLimit) {
+        this(token, false, null, clock, timeLimit);
+    }
+
+    /**
+     * @param token     the token of this boot, as {@link #newToken()} draws it
+     * @param network   whether the console is open to the network ({@link HostGuard#openToTheNetwork()})
+     * @param secret    {@value DevConsoleSettings#SECRET_KEY}, or {@code null} when it is not set; read on the
+     *                  network only, never logged
+     * @param clock     the server's clock, in epoch milliseconds
+     * @param timeLimit how long a request waits for its action
+     */
+    ConsoleActions(String token, boolean network, String secret, LongSupplier clock, Duration timeLimit) {
         this.token = Objects.requireNonNull(token, "token");
         this.tokenBytes = token.getBytes(StandardCharsets.US_ASCII);
         this.clock = Objects.requireNonNull(clock, "clock");
         this.timeLimit = Objects.requireNonNull(timeLimit, "timeLimit");
+        if (!network) {
+            this.access = Access.TOKEN;
+            this.secretDigest = null;
+        } else if (secret != null && !secret.isEmpty()) {
+            this.access = Access.SECRET;
+            this.secretDigest = sha256(secret);
+        } else {
+            this.access = Access.OFF;
+            this.secretDigest = null;
+        }
+    }
+
+    /**
+     * What an action request must carry to run, decided once per boot from where the console listens.
+     *
+     * <p>On the loopback, the {@code Host} and {@code Origin} checks keep every browser page but the console's own
+     * out, and the per-boot token, which the snapshot hands the page, keeps out a page of another site. Open to the
+     * network, the {@code Host} check lets in any IP address and a client that is no browser writes the
+     * {@code Origin} it likes: it would read the token from the snapshot as the page does. There, the credential is
+     * {@value DevConsoleSettings#SECRET_KEY}, which the developer types in the page once and which the snapshot never
+     * carries; without it, the actions are off.
+     */
+    enum Access {
+        /** On the loopback: the per-boot token of the snapshot, as ADR 0001 decided. */
+        TOKEN("token"),
+        /** Open to the network, a secret configured: that secret, in {@value ConsoleActions#SECRET_HEADER}. */
+        SECRET("secret"),
+        /** Open to the network, no secret configured: no action runs. */
+        OFF("off");
+
+        private final String label;
+
+        Access(String label) {
+            this.label = label;
+        }
+
+        /** How the snapshot names it, {@code console.actionAccess}. */
+        String label() {
+            return label;
+        }
+    }
+
+    /** What an action request must carry to run on this boot. */
+    Access access() {
+        return access;
+    }
+
+    /**
+     * Whether {@code presented} is {@value DevConsoleSettings#SECRET_KEY}, on a boot that has one: both are hashed
+     * first, so the comparison takes a time that depends neither on where they differ nor on their lengths.
+     *
+     * @param presented the value of {@value #SECRET_HEADER}, or {@code null}
+     */
+    boolean secretMatches(String presented) {
+        return secretDigest != null && presented != null && MessageDigest.isEqual(secretDigest, sha256(presented));
+    }
+
+    private static byte[] sha256(String text) {
+        try {
+            return MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+        } catch (NoSuchAlgorithmException missing) {
+            throw new IllegalStateException("SHA-256 is a required algorithm of every JVM", missing);
+        }
     }
 
     /** A new token: 32 bytes from {@link SecureRandom}, in lowercase hex. */

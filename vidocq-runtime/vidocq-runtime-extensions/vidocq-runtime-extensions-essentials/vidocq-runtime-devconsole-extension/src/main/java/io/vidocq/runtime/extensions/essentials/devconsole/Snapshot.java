@@ -90,8 +90,11 @@ import java.util.function.Supplier;
  *       exception's class, never its message, which may carry a secret. The console logs
  *       {@code [VIDOCQ-DEVC-005]} once per panel and boot, with the stack trace at DEBUG, and calls the panel
  *       again on the next poll. A sample that took more than 5 ms is {@code slow}.</li>
- *   <li>In a {@code dev} launch only, {@code console.actionToken} is the token of this boot, which the page sends
- *       back with every action request, and each panel has {@code actions}: {@code [{"id", "label",
+ *   <li>In a {@code dev} launch only, {@code console.actionAccess} says what an action request must carry
+ *       ({@link ConsoleActions.Access}): {@code token} on the loopback, where {@code console.actionToken} is the
+ *       token of this boot, which the page sends back with every action request; {@code secret} or {@code off} on a
+ *       console open to the network, where the snapshot, which anyone let in reads, carries no credential. Each
+ *       panel has {@code actions}: {@code [{"id", "label",
  *       "confirmation", "group", "description", "arguments": [{"name", "label", "allowed", "schema"}], "running",
  *       "last": {"text", "time", "ok", "error"}}]}, with {@code group}, {@code description}, {@code schema} and
  *       {@code error} written only when set, {@code schema} being the JSON object of a json argument;
@@ -399,7 +402,10 @@ final class Snapshot implements Handler {
         }
         out.name("historyTruncated").value(history.truncated());
         if (page && actions != null) {
-            out.name("actionToken").value(actions.token());
+            out.name("actionAccess").value(actions.access().label());
+            if (actions.access() == ConsoleActions.Access.TOKEN) {
+                out.name("actionToken").value(actions.token());
+            }
         }
         out.endObject();
     }
