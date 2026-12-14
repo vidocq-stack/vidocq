@@ -33,6 +33,7 @@ import org.eclipse.microprofile.openapi.annotations.media.Encoding;
 import org.eclipse.microprofile.openapi.annotations.media.ExampleObject;
 import org.eclipse.microprofile.openapi.annotations.media.Schema;
 import org.eclipse.microprofile.openapi.annotations.headers.Header;
+import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBody;
 import org.eclipse.microprofile.openapi.annotations.parameters.RequestBodySchema;
 import org.eclipse.microprofile.openapi.models.OpenAPI;
@@ -97,6 +98,44 @@ class JaxRsResourceScannerRequestBodyTest {
         assertEquals(java.util.Set.of("user", "age"), form.getProperties().keySet());
         var multipart = bodyOf(model, "/forms/multipart").getContent();
         assertNotNull(multipart.getMediaType(MULTIPART).getSchema().getProperties().get("file"));
+    }
+
+    @Path("/hidden-forms")
+    static class HiddenFormResource {
+        @POST
+        public String login(@FormParam("user") String user,
+                            @FormParam("debugBypass") @Parameter(hidden = true) boolean debugBypass,
+                            @FormParam("internal") @Schema(hidden = true) String internal) {
+            return user + debugBypass + internal;
+        }
+
+        @POST
+        @Path("multipart")
+        @Consumes(MULTIPART)
+        public String upload(@FormParam("file") String file,
+                             @FormParam("trace") @Parameter(hidden = true) String trace) {
+            return file + trace;
+        }
+
+        @POST
+        @Path("only-hidden")
+        public String onlyHidden(@FormParam("token") @Parameter(hidden = true) String token) {
+            return token;
+        }
+    }
+
+    @Test
+    void hiddenFormParametersAreNotPublished() {
+        // §5.1 / §5.2 @Parameter(hidden = true) and @Schema(hidden = true): a hidden form field is
+        // not a property of the form request body.
+        OpenAPI model = scan(HiddenFormResource.class);
+
+        var form = bodyOf(model, "/hidden-forms").getContent().getMediaType(FORM).getSchema();
+        assertEquals(java.util.Set.of("user"), form.getProperties().keySet());
+        var multipart = bodyOf(model, "/hidden-forms/multipart").getContent().getMediaType(MULTIPART).getSchema();
+        assertEquals(java.util.Set.of("file"), multipart.getProperties().keySet());
+        // No published field left: no request body at all.
+        assertNull(bodyOf(model, "/hidden-forms/only-hidden"));
     }
 
     @Test

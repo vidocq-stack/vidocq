@@ -726,7 +726,9 @@ final class JaxRsResourceScanner {
         for (int i = 0; i < paramAnnotations.length; i++) {
             Annotation[] anns = paramAnnotations[i];
             if (hasAnnotation(anns, FormParam.class)) {
-                formParamIndices.add(i);
+                if (!isHiddenFormParameter(anns)) {
+                    formParamIndices.add(i);
+                }
             } else if (!isNonBodyJaxRsParameter(anns)) {
                 // Non-body JAX-RS params are handled in processParameters.
                 RequestBody rb = findAnnotation(anns, RequestBody.class);
@@ -744,6 +746,19 @@ final class JaxRsResourceScanner {
             }
         }
         return new BodyArguments(explicit, entityIndex, requestBodySchemaType, formParamIndices);
+    }
+
+    /**
+     * A form argument marked {@code @Parameter(hidden = true)} or {@code @Schema(hidden = true)} is
+     * not a property of the form request body.
+     */
+    private static boolean isHiddenFormParameter(Annotation[] anns) {
+        Parameter parameter = findAnnotation(anns, Parameter.class);
+        if (parameter != null && parameter.hidden()) {
+            return true;
+        }
+        var schema = findAnnotation(anns, org.eclipse.microprofile.openapi.annotations.media.Schema.class);
+        return schema != null && schema.hidden();
     }
 
     private void applyExplicitRequestBody(org.eclipse.microprofile.openapi.models.parameters.RequestBody modelBody, RequestBody explicit,

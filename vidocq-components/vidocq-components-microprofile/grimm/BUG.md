@@ -693,3 +693,19 @@ Track reproducible bugs with:
   named in `mp.openapi.servers`.
 - **Regression tests**: the one above, `ModelBuilderTest` (three tests), `GrimmModelCacheTest`,
   `GrimmOpenApiExtensionTest`, `ChappeMountPointTest.thePathAnOwnerServesUnderIsKnownWhileTheServerRuns`.
+
+## BUG-20261213-24 — a hidden `@FormParam` argument is published in the form request body
+- **Date**: 2026-12-13 — **Status**: FIXED
+- **Symptom**: `@POST login(@FormParam("user") String u, @FormParam("debugBypass") @Parameter(hidden = true) boolean b)`
+  is documented with a `debugBypass` property in its `application/x-www-form-urlencoded` request body schema, so
+  anyone who reads `/openapi` learns the name and type of a field the developer chose to hide. Same with
+  `@Schema(hidden = true)`, and with a `multipart/form-data` body. A hidden `@QueryParam`, `@PathParam`,
+  `@HeaderParam` or `@CookieParam` was already left out.
+- **Minimal repro**: `JaxRsResourceScannerRequestBodyTest.hiddenFormParametersAreNotPublished`: the form schema had
+  `user`, `debugBypass` and `internal` before the fix.
+- **Root cause**: `JaxRsResourceScanner.bodyArguments` collected every `@FormParam` argument, and
+  `buildFormUrlEncodedBody` added each one as a property; `inferredParameter`, which reads `@Parameter.hidden()`,
+  returns early for a form argument, so the flag was never read on that path.
+- **Fix**: `bodyArguments` leaves out a form argument marked `@Parameter(hidden = true)` or `@Schema(hidden = true)`.
+  When every form argument is hidden, the operation has no request body. `grimm-processor` is not concerned: it
+  leaves any class with a form parameter or an OpenAPI annotation to the run-time scan.
