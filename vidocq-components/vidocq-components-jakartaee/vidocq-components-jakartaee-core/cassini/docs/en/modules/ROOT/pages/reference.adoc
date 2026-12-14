@@ -255,7 +255,7 @@ A request entity read as a `java.io.File`, a parameter of a resource method say,
 
 The size of the file is the size of the body, which Cassini reads whole before any reader: Chappe bounds it (`maxRequestSize`, 10 MiB by default), the JDK and servlet transports do not yet.
 
-Behaviour change:: Up to 0.5.0, every such file was deleted only when the JVM exited: the uploads of a running server added up in the temporary directory, the list of files to delete grew on the heap, and a copy that failed left its partial file even after a restart (BUG-20261214-15). Move the file during the request to keep it.
+Behaviour change:: Up to 0.5.0, every such file was deleted only when the JVM exited: the uploads of a running server added up in the temporary directory, the list of files to delete grew on the heap, and a copy that failed left its partial file even after a restart (BUG-20261214-19). Move the file during the request to keep it.
 
 == Bugs and benchmarks
 

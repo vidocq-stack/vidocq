@@ -1767,9 +1767,10 @@ The 500 is empty, and the log line names the exception's class only, with a mess
   whose stage fails is now reported to the error listeners too, as one that throws. `SseTest` waited for nothing after
   a broadcast: it now waits for the returned stages.
 
-## BUG-20261214-15 — The temporary file of a File entity outlived its request
+## BUG-20261214-19 — The temporary file of a File entity outlived its request
 
 - **Date**: 2026-12-14
+- **Id**: first logged as BUG-20261214-15 (commit `16901983b`), an id a Kerckhoffs entry merged first holds
 - **Status**: FIXED (fix/cassini-file-entity-cleanup)
 - **Severity**: medium (disk exhaustion; vidocq-security-scans#132, scan finding `20261203-F20`)
 - **Symptom**: `MessageBodyRegistry.FileReader` copied a `java.io.File` request entity to a `cassini-upload-*.bin`
