@@ -31,6 +31,7 @@ import java.util.function.Supplier;
 /**
  * Creates the FORM mechanism of a {@code @FormAuthenticationMechanismDefinition}, or the custom FORM one of a
  * {@code @CustomFormAuthenticationMechanismDefinition}, whose application's login page shows the failures itself.
+ * The identity store handler is resolved at each validation, and destroyed after it when it is {@code @Dependent}.
  */
 public class FormMechanismCreator implements SyntheticBeanCreator<HttpAuthenticationMechanism> {
 
@@ -38,7 +39,8 @@ public class FormMechanismCreator implements SyntheticBeanCreator<HttpAuthentica
     public HttpAuthenticationMechanism create(Instance<Object> lookup, Parameters params) {
         String loginPage = params.get("loginPage", String.class);
         boolean forwardToLogin = params.get("forwardToLogin", Boolean.class);
-        Supplier<IdentityStoreHandler> handler = () -> lookup.select(IdentityStoreHandler.class).get();
+        IdentityStoreHandler lent = DependentInstances.identityStoreHandler(lookup);
+        Supplier<IdentityStoreHandler> handler = () -> lent;
         if (Boolean.TRUE.equals(params.get("custom", Boolean.class, false))) {
             return FormAuthenticationMechanism.customForm(loginPage, forwardToLogin, handler);
         }

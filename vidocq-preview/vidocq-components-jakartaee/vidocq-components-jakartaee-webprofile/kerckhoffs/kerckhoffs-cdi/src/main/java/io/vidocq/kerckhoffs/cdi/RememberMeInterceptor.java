@@ -53,6 +53,10 @@ public class RememberMeInterceptor implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /** The store of the application, lent for each call and destroyed after it when it is {@code @Dependent}. */
+    private transient Instance<RememberMeIdentityStore> stores;
+
+    /** The store as a caller supplies it, when there is no {@link #stores}. */
     private transient Supplier<RememberMeIdentityStore> store;
 
     /** For the container: the store is injected. */
@@ -60,8 +64,8 @@ public class RememberMeInterceptor implements Serializable {
     }
 
     /**
-     * For a runtime that weaves the interceptor as a bean of its own (the Vidocq runtime extension): the store is
-     * looked up by the caller, at each use.
+     * For a runtime that weaves the interceptor as a bean of its own: the store is looked up by the caller, at each
+     * use, and released by it.
      *
      * @param store where the store of the application is found
      */
@@ -69,9 +73,32 @@ public class RememberMeInterceptor implements Serializable {
         this.store = store;
     }
 
+    /**
+     * For a runtime that weaves the interceptor as a bean of its own (the Vidocq runtime extension): the store is
+     * resolved from {@code stores} for each call, and a {@code @Dependent} one is destroyed after it.
+     *
+     * @param stores where the store of the application is found
+     */
+    public RememberMeInterceptor(Instance<RememberMeIdentityStore> stores) {
+        this.stores = stores;
+    }
+
     @Inject
     void store(Instance<RememberMeIdentityStore> stores) {
-        this.store = stores::get;
+        this.stores = stores;
+    }
+
+    private <R, X extends Exception> R withStore(DependentInstances.Call<RememberMeIdentityStore, R, X> call) throws X {
+        return stores != null ? DependentInstances.with(stores, call) : call.apply(store.get());
+    }
+
+    /** Forgets the token of the caller who logs out, with the store lent for that call. */
+    private void forget(HttpServletRequest request, HttpServletResponse response, InvocationContext invocation,
+                        HttpMessageContext context) {
+        withStore(lent -> {
+            RememberMeSupport.cleanSubject(request, response, lent, settings(invocation, context));
+            return lent;
+        });
     }
 
     @AroundInvoke
@@ -83,14 +110,14 @@ public class RememberMeInterceptor implements Serializable {
             // The response may be null for a logout: HttpServletRequest.logout() has none to give (cleanSubject only).
             HttpServletResponse response = parameters[1] instanceof HttpServletResponse sent ? sent : null;
             if ("validateRequest".equals(method) && response != null) {
-                return RememberMeSupport.validateRequest(request, response, context, store.get(),
-                        () -> settings(invocation, context), () -> (AuthenticationStatus) invocation.proceed());
+                return withStore(lent -> RememberMeSupport.validateRequest(request, response, context, lent,
+                        () -> settings(invocation, context), () -> (AuthenticationStatus) invocation.proceed()));
             }
             if ("cleanSubject".equals(method)) {
                 try {
                     return invocation.proceed();
                 } finally {
-                    RememberMeSupport.cleanSubject(request, response, store.get(), settings(invocation, context));
+                    forget(request, response, invocation, context);
                 }
             }
         }

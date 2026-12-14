@@ -26,12 +26,15 @@ import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
 import jakarta.security.enterprise.authentication.mechanism.http.HttpAuthenticationMechanism;
 import jakarta.security.enterprise.identitystore.IdentityStoreHandler;
 
-/** Creates the BASIC mechanism of a {@code @BasicAuthenticationMechanismDefinition}. */
+/**
+ * Creates the BASIC mechanism of a {@code @BasicAuthenticationMechanismDefinition}. The identity store handler is
+ * resolved at each validation, and destroyed after it when it is {@code @Dependent}.
+ */
 public class BasicMechanismCreator implements SyntheticBeanCreator<HttpAuthenticationMechanism> {
 
     @Override
     public HttpAuthenticationMechanism create(Instance<Object> lookup, Parameters params) {
-        return new BasicAuthenticationMechanism(params.get("realmName", String.class),
-                () -> lookup.select(IdentityStoreHandler.class).get());
+        IdentityStoreHandler handler = DependentInstances.identityStoreHandler(lookup);
+        return new BasicAuthenticationMechanism(params.get("realmName", String.class), () -> handler);
     }
 }

@@ -34,7 +34,8 @@ import java.io.Serializable;
 /**
  * The interceptor of {@link RememberMe} (Jakarta Security 4.0, section 3.8.2), as a bean of this module: Vauban weaves
  * it ahead of time, which it cannot do for {@link RememberMeInterceptor}, a class of a module it does not process. The
- * work is Kerckhoffs's; the {@link RememberMeIdentityStore} is the one of the application, looked up at each call, so
+ * work is Kerckhoffs's; the {@link RememberMeIdentityStore} is the one of the application, looked up at each call (a
+ * {@code @Dependent} one is destroyed after it), so
  * an application without it fails when a mechanism asks for the remember-me, never silently runs without it.
  */
 @RememberMe
@@ -48,7 +49,7 @@ public class VidocqRememberMeInterceptor implements Serializable {
 
     @Inject
     public VidocqRememberMeInterceptor(Instance<RememberMeIdentityStore> stores) {
-        this.interceptor = new RememberMeInterceptor(stores::get);
+        this.interceptor = new RememberMeInterceptor(stores);
     }
 
     @AroundInvoke

@@ -20,7 +20,6 @@
 package io.vidocq.kerckhoffs.cdi;
 
 import io.vidocq.kerckhoffs.core.internal.identitystore.DefaultIdentityStoreHandler;
-import jakarta.enterprise.context.Dependent;
 import jakarta.enterprise.inject.Instance;
 import jakarta.enterprise.inject.build.compatible.spi.Parameters;
 import jakarta.enterprise.inject.build.compatible.spi.SyntheticBeanCreator;
@@ -36,8 +35,6 @@ import java.util.List;
  * nothing of a call stays in the container, and calls share no state.
  */
 public class IdentityStoreHandlerCreator implements SyntheticBeanCreator<IdentityStoreHandler> {
-
-    private static final System.Logger LOG = System.getLogger(IdentityStoreHandlerCreator.class.getName());
 
     @Override
     public IdentityStoreHandler create(Instance<Object> lookup, Parameters params) {
@@ -57,7 +54,7 @@ public class IdentityStoreHandlerCreator implements SyntheticBeanCreator<Identit
             leased = true;
         } finally {
             if (!leased) {
-                release(handles, null);
+                release(handles);
             }
         }
         return new DefaultIdentityStoreHandler.Lease() {
@@ -68,26 +65,15 @@ public class IdentityStoreHandlerCreator implements SyntheticBeanCreator<Identit
 
             @Override
             public void close() {
-                release(handles, null);
+                release(handles);
             }
         };
     }
 
     /** Destroys the dependent instances only: a handle's destroy would also end a shared instance. */
-    private static void release(List<Instance.Handle<IdentityStore>> handles, Throwable failure) {
+    private static void release(List<Instance.Handle<IdentityStore>> handles) {
         for (Instance.Handle<IdentityStore> handle : handles) {
-            if (handle.getBean().getScope() != Dependent.class) {
-                continue;
-            }
-            try {
-                handle.destroy();
-            } catch (RuntimeException e) {
-                if (failure != null) {
-                    failure.addSuppressed(e);
-                } else {
-                    LOG.log(System.Logger.Level.WARNING, "An identity store could not be destroyed after a validation", e);
-                }
-            }
+            DependentInstances.release(handle);
         }
     }
 }

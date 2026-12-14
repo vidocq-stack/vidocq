@@ -19,6 +19,7 @@
  */
 package io.vidocq.kerckhoffs.cdi;
 
+import io.vidocq.vauban.core.container.VaubanContainer;
 import jakarta.interceptor.InvocationContext;
 import jakarta.security.enterprise.AuthenticationStatus;
 import jakarta.security.enterprise.CallerPrincipal;
@@ -40,6 +41,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** The interceptor puts {@code @RememberMe} around {@code validateRequest} and {@code cleanSubject}. */
@@ -191,5 +193,60 @@ class RememberMeInterceptorTest {
         assertEquals(List.of("cleanSubject"), calls);
         assertEquals(List.of("remove known"), events);
         assertTrue(cookiesSet.isEmpty());
+    }
+
+    /** The interceptor as the container makes it: the store is the one of the application, found in CDI. */
+    private static RememberMeInterceptor injected(VaubanContainer container) {
+        RememberMeInterceptor injected = new RememberMeInterceptor();
+        injected.store(container.getBeanManager().createInstance().select(RememberMeIdentityStore.class));
+        return injected;
+    }
+
+    @Test
+    void aDependentStoreIsDestroyedAfterEachRequest() throws Exception {
+        CountingRememberMeStore.reset();
+        try (var container = VaubanContainer.builder().addBeanClass(CountingRememberMeStore.class).build()) {
+            RememberMeInterceptor injected = injected(container);
+            cookiesSent.add(new Cookie("JREMEMBERMEID", "known"));
+            for (int i = 0; i < 5; i++) {
+                assertEquals(AuthenticationStatus.SUCCESS, injected.intercept(invocation("validateRequest", false)));
+                injected.intercept(invocation("cleanSubject", false));
+            }
+
+            assertEquals(10, CountingRememberMeStore.CREATED.get(), "one instance per request");
+            assertEquals(0, CountingRememberMeStore.alive(), "every instance made for a request is destroyed after it");
+        }
+    }
+
+    @Test
+    void aDependentStoreThatFailsIsDestroyedToo() throws Exception {
+        CountingRememberMeStore.reset();
+        try (var container = VaubanContainer.builder().addBeanClass(CountingRememberMeStore.class).build()) {
+            RememberMeInterceptor injected = injected(container);
+            cookiesSent.add(new Cookie("JREMEMBERMEID", "broken"));
+            InvocationContext invocation = invocation("validateRequest", false);
+
+            assertThrows(IllegalStateException.class, () -> injected.intercept(invocation));
+            assertEquals(1, CountingRememberMeStore.CREATED.get());
+            assertEquals(0, CountingRememberMeStore.alive(), "the failure still releases the store");
+        }
+    }
+
+    @Test
+    void aStoreOfASharedScopeIsNotDestroyedByARequest() throws Exception {
+        SharedRememberMeStore.reset();
+        try (var container = VaubanContainer.builder().addBeanClass(SharedRememberMeStore.class).build()) {
+            // As the Vidocq runtime extension makes it.
+            RememberMeInterceptor injected = new RememberMeInterceptor(
+                    container.getBeanManager().createInstance().select(RememberMeIdentityStore.class));
+            cookiesSent.add(new Cookie("JREMEMBERMEID", "known"));
+            for (int i = 0; i < 5; i++) {
+                assertEquals(AuthenticationStatus.SUCCESS, injected.intercept(invocation("validateRequest", false)));
+            }
+
+            assertEquals(1, SharedRememberMeStore.CREATED.get(), "the shared store is created once");
+            assertEquals(0, SharedRememberMeStore.DESTROYED.get(), "and outlives the requests");
+        }
+        assertEquals(1, SharedRememberMeStore.DESTROYED.get(), "it is destroyed when the container closes");
     }
 }
