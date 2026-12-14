@@ -82,28 +82,15 @@ public final class InstanceImpl<T> implements Instance<T>, Serializable {
                                         Annotation[] qualifiers,
                                         jakarta.enterprise.inject.spi.InjectionPoint injectionPoint,
                                         jakarta.enterprise.context.spi.CreationalContext<?> holderContext) {
-        return new InstanceImpl<>(container, type, resolveType, qualifiers, injectionPoint, contextImpl(holderContext),
-                true);
+        return new InstanceImpl<>(container, type, resolveType, qualifiers, injectionPoint, holderContext, true);
     }
-
-    /**
-     * The creational context of the bean an {@code Instance} is injected into: the {@code @Dependent} instances the
-     * {@code Instance} obtains are its dependent objects, destroyed with that bean (CDI 4.1 §6.4.1,
-     * BUG-20261214-18). {@code null} when there is none, or when it is not Vauban's.
-     */
-    static CreationalContextImpl<?> contextImpl(jakarta.enterprise.context.spi.CreationalContext<?> holderContext) {
-        return holderContext instanceof CreationalContextImpl<?> impl ? impl : null;
-    }
-
-
 
     /**
      * This lookup, as the one the container injects at its injection point into the bean whose creational context is
      * {@code holderContext}: see {@link #injected}.
      */
     InstanceImpl<T> asInjected(jakarta.enterprise.context.spi.CreationalContext<?> holderContext) {
-        return new InstanceImpl<>(container, type, resolveType, qualifiers, injectionPoint, contextImpl(holderContext),
-                true);
+        return new InstanceImpl<>(container, type, resolveType, qualifiers, injectionPoint, holderContext, true);
     }
 
     /**
@@ -192,12 +179,16 @@ public final class InstanceImpl<T> implements Instance<T>, Serializable {
     private InstanceImpl(VaubanContainer container, Class<T> type, java.lang.reflect.Type resolveType,
                          Annotation[] qualifiers,
                          jakarta.enterprise.inject.spi.InjectionPoint injectionPoint,
-                         CreationalContextImpl<?> parentCreationalContext, boolean injected) {
+                         jakarta.enterprise.context.spi.CreationalContext<?> parentCreationalContext,
+                         boolean injected) {
         this.container = container;
         this.type = type;
         this.resolveType = resolveType != null ? resolveType : type;
         this.injectionPoint = injectionPoint;
-        this.parentCreationalContext = parentCreationalContext;
+        // The creational context of the bean this Instance is injected into, or of its lookup: the @Dependent
+        // instances it obtains are dependent objects of that bean, destroyed with it (CDI 4.1 §6.4.1,
+        // BUG-20261214-18). Kept only when it is Vauban's.
+        this.parentCreationalContext = parentCreationalContext instanceof CreationalContextImpl<?> impl ? impl : null;
         this.injected = injected;
         // If qualifiers are empty, default to @Any and @Default
         if (qualifiers == null || qualifiers.length == 0) {
